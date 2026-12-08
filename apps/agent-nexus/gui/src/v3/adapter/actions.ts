@@ -20,6 +20,7 @@ import type { SessionMenuItem, V3Action } from "../window.js";
 import type { MoveHow, NewSessionPlan, SheetMove } from "../dialogs.js";
 import { canFocus, ciPrompt, ciSession, CODEX_RESPAWN_WHY, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice, waitsInTerminal } from "./data.js";
 import { parsePr } from "./feeds.js";
+import { onWindows } from "../platform.js";
 import { PrConfirm, type PrConfirmState } from "./PrConfirm.js";
 import { firstLine, ShipSheet, shipTodo, type ShipSheetState, type ShipSuggest } from "./ShipSheet.js";
 import { askSuggestion } from "./ship-suggest.js";
@@ -167,7 +168,8 @@ export function openSignIn(accountId: string, deps: Pick<DispatchDeps, "open" | 
 /** A session's link (its PR, its checks): in the session account's browser when
  *  Settings › Open in says so (road-to-a-browser-that-opens-as-the-account 5.1); else as always. */
 function openSessionLink(key: string, url: string, deps: DispatchDeps): Promise<void> | void {
-  if (!deps.linksAsAccount?.()) return deps.openUrl(url);
+  // `browser open` is refused on Windows: a preference stored earlier is ignored there, links open as always.
+  if (onWindows() || !deps.linksAsAccount?.()) return deps.openUrl(url);
   const [provider, account] = key.split("/");
   if (!account) return deps.openUrl(url);
   // A CLI without `browser` (older-cli.ts) cannot open it as the account: the link opens as always.
