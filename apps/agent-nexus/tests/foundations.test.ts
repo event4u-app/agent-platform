@@ -631,7 +631,7 @@ test("dir: on a level tie the account with the most room in its fullest window w
   const usage = (n: string) => ({
     snapshot: {
       windows: [
-        { key: "five_hour", label: "5h", utilization: n === "busy" ? 94 : 20, resetsAt: "2026-10-28T13:00:00Z" },
+        { key: "five_hour", label: "5h", utilization: n === "busy" ? 80 : 20, resetsAt: "2026-10-28T13:00:00Z" },
         { key: "seven_day", label: "All", utilization: 50, resetsAt: week },
       ],
       routines: null,
