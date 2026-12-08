@@ -27,6 +27,16 @@ on:
         required: false
         default: true
         type: boolean
+      tests:
+        description: "The unit test files to run, as JSON: \"all\", \"none\" or a list (scripts/select-tests.mjs)"
+        required: false
+        default: '"all"'
+        type: string
+      gui-tests:
+        description: "The GUI test files to run, as JSON, like tests"
+        required: false
+        default: '"all"'
+        type: string
 
 permissions:
   contents: read
@@ -55,8 +65,19 @@ jobs:
         working-directory: .
       - run: pnpm run build
       # Contract tests (AGENT_SWITCH_CONTRACT_TESTS) stay opt-in / local — they need
-      # a real Claude Code login and live network, so CI runs the unit suite only.
-      - run: pnpm test
+      # a real Claude Code login and live network, so CI runs the unit suite only:
+      # on a pull request the selected files, otherwise all (scripts/select-tests.mjs).
+      # The nightly run keeps a JUnit file of each Linux leg for the selection-miss report.
+      - run: node ../../scripts/select-tests.mjs --run node --product ${{ inputs.module }}
+        env:
+          SELECTION: ${{ inputs.tests }}
+          JUNIT_OUT: ${{ github.event_name == 'schedule' && matrix.os == 'ubuntu-latest' && format('{0}/junit/{1}-node-{2}.xml', github.workspace, inputs.module, matrix.node) || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'schedule' && matrix.os == 'ubuntu-latest'
+        with:
+          name: junit-${{ inputs.module }}-node-${{ matrix.node }}
+          path: junit/
+          if-no-files-found: ignore
       # road-to-views-that-are-told 0.2: what one newest-page history read costs on
       # each platform. Prints numbers only; gate GA1 is read from them, never asserted here.
       - name: Measure one history read
@@ -172,8 +193,17 @@ jobs:
       - name: Install the workspace
         run: pnpm install --frozen-lockfile
         working-directory: .
-      - run: pnpm test
+      - run: node ../../../scripts/select-tests.mjs --run gui --product ${{ inputs.module }}
         working-directory: apps/${{ inputs.module }}/gui
+        env:
+          SELECTION: ${{ inputs.gui-tests }}
+          JUNIT_OUT: ${{ github.event_name == 'schedule' && format('{0}/junit/{1}-gui.xml', github.workspace, inputs.module) || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'schedule'
+        with:
+          name: junit-${{ inputs.module }}-gui
+          path: junit/
+          if-no-files-found: ignore
       - run: pnpm exec tsc --noEmit
         working-directory: apps/${{ inputs.module }}/gui
       - run: pnpm run build
@@ -220,7 +250,9 @@ jobs:
       run:
         working-directory: apps/${{ inputs.module }}
     # Floors live in package.json (module root) and gui/vite.config.ts (GUI).
-    # Raise them when coverage rises; never lower them. Measured on Linux.
+    # Raise them when coverage rises; never lower them. Measured on Linux, on a
+    # full suite only: a pull request that runs selected files leaves the floor
+    # to the push to main and the nightly run.
     name: coverage floor (ubuntu · node 24)
     runs-on: ubuntu-latest
     steps:
@@ -234,8 +266,13 @@ jobs:
         run: pnpm install --frozen-lockfile
         working-directory: .
       - run: pnpm run coverage
+        if: ${{ fromJSON(inputs.tests) == 'all' }}
       - run: pnpm run coverage
+        if: ${{ fromJSON(inputs.gui-tests) == 'all' }}
         working-directory: apps/${{ inputs.module }}/gui
+      - if: ${{ fromJSON(inputs.tests) != 'all' || fromJSON(inputs.gui-tests) != 'all' }}
+        run: echo "A selected test run measures no coverage floor; the push to main and the nightly run do." | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
 
   audit:
     defaults:

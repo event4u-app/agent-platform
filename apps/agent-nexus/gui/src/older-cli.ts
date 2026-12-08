@@ -100,6 +100,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "swarm end", field: "steps", since: "next", absent: "the plan of ending the others is shown in the CLI's English lines", as: undefined },
   { readout: "swarm take", since: "next", absent: "no Take this one button; should a call reach an older CLI nothing is said" },
   { readout: "swarm lineup list", since: "next", absent: "New swarm has no line-ups section: nothing to pick, no Save as line-up" },
+  { readout: "crowd list", since: "next", absent: "Crowd runs says a newer CLI is needed; the page is not offered" },
   { readout: "project list", since: "next", absent: "no stored project: no header switcher, the Projects page says there is none, the dialog offers folders only" },
   { readout: "project git", since: "next", absent: "the project's Git view says the CLI cannot read it yet" },
 ];

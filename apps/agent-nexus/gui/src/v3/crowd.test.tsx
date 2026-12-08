@@ -1,0 +1,458 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+const shell = vi.hoisted(() => ({ calls: [] as string[][], answers: new Map<string, unknown>() }));
+vi.mock("../cli-command.js", () => ({
+  Command: {
+    create: (_prog: string, args: string[]) => ({
+      execute: async () => {
+        shell.calls.push(args);
+        const key = args.slice(0, 2).join(" ");
+        return { code: 0, signal: null, stdout: JSON.stringify(shell.answers.get(key) ?? {}), stderr: "" };
+      },
+    }),
+  },
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null, Channel: class {} }));
+vi.mock("@tauri-apps/api/event", () => ({ emitTo: async () => {}, emit: async () => {}, listen: async () => () => {} }));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ label: "main" }) }));
+vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: async () => {}, disable: async () => {}, isEnabled: async () => false }));
+
+import { CrowdPage, crowdSize } from "./crowd.js";
+import { CrowdsSlot, CROWD_POLL_MS, CROWD_IDLE_POLL_MS } from "./adapter/crowds.js";
+import { setLangForTests, t } from "../i18n/index.js";
+import { shapeFor } from "../cli-allowlist-match.js";
+import { leftItems } from "./frame.js";
+import type { CrowdCardJson, CrowdRunJson } from "../ipc.js";
+
+const isAllowed = (window: string, args: string[]) => shapeFor({ window, args }) !== undefined;
+
+beforeEach(() => {
+  shell.calls = [];
+  shell.answers = new Map();
+  setLangForTests("en");
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  setLangForTests("en");
+});
+
+const SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const card = (over: Partial<CrowdCardJson> = {}): CrowdCardJson => ({
+  id: "cr-20261207-a1b2c3",
+  target: "http://127.0.0.1:4173/shop",
+  host: "127.0.0.1:4173",
+  targetClass: "local",
+  shares: [],
+  visitors: 20,
+  seconds: 300,
+  estimatedRequests: 6000,
+  writes: false,
+  stops: ["error-share", "slow", "too-many", "planned-end", "stop-button", "crowd-off"],
+  visit: { file: "visits/shop.spec.ts", sha: SHA },
+  hosts: ["127.0.0.1:4173", "cdn.example.test"],
+  answerableBy: "person",
+  canAnswer: true,
+  verdict: { verdict: "ask", reason: "every run asks" },
+  ...over,
+});
+const run = (over: Partial<CrowdRunJson> = {}): CrowdRunJson => ({
+  id: "cr-20261207-a1b2c3",
+  host: "127.0.0.1:4173",
+  origin: "http://127.0.0.1:4173",
+  path: "/shop",
+  targetClass: "local",
+  shares: [],
+  hosts: ["127.0.0.1:4173"],
+  visit: { file: "visits/shop.spec.ts", sha: SHA },
+  project: "/repo",
+  commit: null,
+  runner: { name: "playwright", version: null },
+  load: { planned: { visitors: 20, seconds: 300 } as never },
+  state: "asked",
+  verdict: { verdict: "ask", reason: "every run asks" },
+  askedAt: "2026-12-07T10:00:00.000Z",
+  ...over,
+});
+
+const page = (over: Partial<Parameters<typeof CrowdPage>[0]> = {}) => {
+  const props = { runs: [run()], cards: [card()], off: false, nowMs: Date.parse("2026-12-07T10:00:30.000Z"), onAnswer: vi.fn(), onStop: vi.fn(), onOff: vi.fn(), onOn: vi.fn(), ...over };
+  render(<CrowdPage {...props} />);
+  return props;
+};
+
+describe("the declared environment line", () => {
+  const env = { file: ".agent-nexus/environment.yml", confirmedAt: "2026-12-01T09:30:00.000Z" };
+  const line = () => screen.getByRole("group", { name: t("crowd.card.label") }).textContent ?? "";
+
+  it("shows file and date in English", () => {
+    page({ cards: [card({ targetClass: "staging", environment: env })] });
+    expect(line()).toContain(t("crowd.environment.confirmed", { file: env.file, date: "2026-12-01" }));
+    expect(line()).toContain("Declared in .agent-nexus/environment.yml, confirmed 2026-12-01");
+  });
+
+  it("shows it in German", () => {
+    setLangForTests("de");
+    page({ cards: [card({ targetClass: "staging", environment: env })] });
+    expect(line()).toContain("Deklariert in .agent-nexus/environment.yml, bestätigt 2026-12-01");
+  });
+
+  it("says not confirmed when confirmedAt is null, in both languages", () => {
+    page({ cards: [card({ environment: { file: "env.yml", confirmedAt: null } })] });
+    expect(line()).toContain("Declared in env.yml, not confirmed");
+    cleanup();
+    setLangForTests("de");
+    page({ cards: [card({ environment: { file: "env.yml", confirmedAt: null } })] });
+    expect(line()).toContain("Deklariert in env.yml, nicht bestätigt");
+  });
+
+  it("is absent for a loopback card", () => {
+    page();
+    expect(line()).not.toContain("Declared in");
+  });
+});
+
+describe("the question card", () => {
+  it("shows every field in English", () => {
+    page({ cards: [card({ targetClass: "development", entry: "dev-app" })], runs: [run({ targetClass: "development", entry: "dev-app" })] });
+    const c = screen.getByRole("group", { name: t("crowd.card.label") });
+    const text = c.textContent ?? "";
+    expect(text).toContain("http://127.0.0.1:4173/shop");
+    expect(text).toContain("Development · dev-app");
+    expect(text).toContain("Nothing");
+    expect(text).toContain("20 visitors at once for 5 minutes, about 6,000 requests");
+    expect(text).toContain("Read-only — writes are not offered");
+    for (const s of ["too many requests fail", "the site gets too slow", "the site answers HTTP 429 or 503 (too many requests)", "the planned time is up", "you press Stop", "crowd runs are turned off"]) expect(text).toContain(s);
+    expect(text).toContain("visits/shop.spec.ts · 01234567");
+    expect(text).not.toContain(SHA);
+    expect(text).toContain("127.0.0.1:4173");
+    expect(text).toContain("cdn.example.test");
+    expect(text).toContain("The visit is code: the browser's requests go through a gate that keeps them to these hosts and below the rate ceiling; code inside the visit is not gated.");
+  });
+
+  it("shows every field in German", () => {
+    setLangForTests("de");
+    page();
+    const c = screen.getByRole("group", { name: t("crowd.card.label") });
+    const text = c.textContent ?? "";
+    expect(text).toContain("Diesen Crowd-Lauf starten?");
+    expect(text).toContain("Dieser Computer");
+    expect(text).toContain("20 Besucher gleichzeitig für 5 Minuten, etwa 6.000 Anfragen");
+    expect(text).toContain("Nur lesend");
+    expect(text).toContain("Der Besuch ist Code");
+    expect(within(c).getByRole("button", { name: "Starten" })).toBeTruthy();
+    expect(within(c).getByRole("button", { name: "Ablehnen" })).toBeTruthy();
+  });
+
+  it("keeps null (not recorded) and [] (nothing) apart", () => {
+    page({ cards: [card({ shares: null })] });
+    expect(screen.getByRole("group").textContent).toContain("Not recorded — asked every run");
+    expect(screen.getByRole("group").textContent).not.toContain("Nothing");
+    cleanup();
+    page({ cards: [card({ shares: [] })] });
+    expect(screen.getByRole("group").textContent).toContain("Nothing");
+    cleanup();
+    page({ cards: [card({ shares: ["cookies", "analytics id"] })] });
+    expect(screen.getByRole("group").textContent).toContain("cookies, analytics id");
+  });
+
+  it("puts the size in plain words, singular and in seconds too", () => {
+    expect(crowdSize({ visitors: 1, seconds: 90, estimatedRequests: 1 })).toBe("1 visitor at once for 90 seconds, about 1 request");
+    expect(crowdSize({ visitors: 20, seconds: 300, estimatedRequests: 6000 })).toBe("20 visitors at once for 5 minutes, about 6,000 requests");
+    expect(crowdSize({ visitors: 2, seconds: 60, estimatedRequests: 10 })).toBe("2 visitors at once for 1 minute, about 10 requests");
+  });
+
+  it("Start and Decline answer through the window, only the person's click", () => {
+    const p = page();
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.action.start") }));
+    expect(p.onAnswer).toHaveBeenCalledWith("cr-20261207-a1b2c3", "start");
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.action.decline") }));
+    expect(p.onAnswer).toHaveBeenCalledWith("cr-20261207-a1b2c3", "decline");
+  });
+
+  it("a production or unknown card has no answer button and shows the refusal reason, and no seat control", () => {
+    const refused = card({ targetClass: "production", canAnswer: false, verdict: { verdict: "refuse", reason: "production targets wait for CQ8 (Phase 5)" } });
+    page({ cards: [refused], runs: [run({ targetClass: "production", verdict: refused.verdict })] });
+    expect(screen.queryByRole("button", { name: t("crowd.action.start") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("crowd.action.decline") })).toBeNull();
+    expect(screen.getByText(t("crowd.refused", { reason: "production targets wait for CQ8 (Phase 5)" }))).toBeTruthy();
+    expect(screen.queryByText(/seat|agent decide|let a/i)).toBeNull();
+    cleanup();
+    const unknown = card({ targetClass: "unknown", canAnswer: false, verdict: { verdict: "refuse", reason: "the target is not known" } });
+    page({ cards: [unknown], runs: [run({ targetClass: "unknown", verdict: unknown.verdict })] });
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).not.toContain(t("crowd.action.start"));
+    expect(screen.getByText(t("crowd.refused", { reason: "the target is not known" }))).toBeTruthy();
+  });
+
+  it("no card for a run that is not asked", () => {
+    page({ runs: [run({ state: "ended", stopReason: "planned-end" })], cards: [] });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByText(t("crowd.stopReason.planned-end"), { exact: false })).toBeTruthy();
+  });
+});
+
+describe("the runs list and live view", () => {
+  it("lists target, class, size, state and the stop reason", () => {
+    page({
+      runs: [run({ id: "cr-20261207-000001", state: "ended", stopReason: "slow", startedAt: "2026-12-07T09:00:00.000Z", endedAt: "2026-12-07T09:05:00.000Z" })],
+      cards: [],
+    });
+    const row = document.querySelector('[data-crowd="cr-20261207-000001"]') as HTMLElement;
+    expect(row.textContent).toContain("http://127.0.0.1:4173/shop");
+    expect(row.textContent).toContain("This computer");
+    expect(row.textContent).toContain("20 visitors · 5 minutes");
+    expect(row.textContent).toContain("Ended");
+    expect(row.textContent).toContain("the site got too slow");
+  });
+
+  it("a running run shows elapsed against planned and a Stop button that stops it", () => {
+    const p = page({ runs: [run({ state: "running", startedAt: "2026-12-07T10:00:00.000Z" })], cards: [], nowMs: Date.parse("2026-12-07T10:01:30.000Z") });
+    const row = document.querySelector('[data-crowd="cr-20261207-a1b2c3"]') as HTMLElement;
+    expect(row.textContent).toContain("Running");
+    expect(row.textContent).toContain("1m 30s of 5m 0s");
+    fireEvent.click(within(row).getByRole("button", { name: t("crowd.action.stop") }));
+    expect(p.onStop).toHaveBeenCalledWith("cr-20261207-a1b2c3");
+  });
+
+  it("an ended run has no Stop button", () => {
+    page({ runs: [run({ state: "ended", stopReason: "stopped" })], cards: [] });
+    expect(screen.queryByRole("button", { name: t("crowd.action.stop") })).toBeNull();
+  });
+});
+
+describe("the kill switch", () => {
+  it("off: a banner and Turn on; the page offers no answer", () => {
+    const p = page({ off: true, cards: [card({ canAnswer: false })] });
+    expect(screen.getByText(t("crowd.off.banner"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("crowd.action.start") })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.off.turnOn") }));
+    expect(p.onOn).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: t("crowd.on.turnOff") })).toBeNull();
+  });
+
+  it("on: Turn off is on the page and no banner", () => {
+    const p = page();
+    expect(screen.queryByText(t("crowd.off.banner"))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.on.turnOff") }));
+    expect(p.onOff).toHaveBeenCalled();
+  });
+});
+
+describe("the slot", () => {
+  const list = (runs: CrowdRunJson[], cards: CrowdCardJson[] = [], off = false) => ({ off, runs, cards });
+
+  it("polls every 2 s while a run is starting, running or stopping, and stops once none is", async () => {
+    vi.useFakeTimers();
+    const states: CrowdRunJson["state"][] = ["running", "running", "stopping", "ended", "ended", "ended"];
+    let n = 0;
+    const read = vi.fn(async () => list([run({ state: states[Math.min(n++, states.length - 1)]! })]));
+    render(<CrowdsSlot toast={() => {}} read={read} nowMs={() => 0} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_POLL_MS)));
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_POLL_MS)));
+    expect(read).toHaveBeenCalledTimes(3);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_POLL_MS)));
+    expect(read).toHaveBeenCalledTimes(4); // read "ended": the last one
+    const after = read.mock.calls.length;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_POLL_MS * 4)));
+    expect(read).toHaveBeenCalledTimes(after); // idle: slower than 2 s
+    expect(CROWD_POLL_MS).toBe(2000);
+    expect(CROWD_IDLE_POLL_MS).toBe(10000);
+  });
+
+  it("polls slowly while mounted and nothing is active, and an asked run appearing shows its card", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const read = vi.fn(async () => (n++ === 0 ? list([]) : list([run({ state: "asked" })], [card()])));
+    render(<CrowdsSlot toast={() => {}} read={read} nowMs={() => 0} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: t("crowd.action.start") })).toBeNull();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_IDLE_POLL_MS - 1)));
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: t("crowd.action.start") })).toBeTruthy();
+  });
+
+  it("stops polling once unmounted", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn(async () => list([]));
+    const view = render(<CrowdsSlot toast={() => {}} read={read} nowMs={() => 0} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    view.unmount();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_IDLE_POLL_MS * 3)));
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("a slow earlier read resolving after a later one does not overwrite it", async () => {
+    vi.useFakeTimers();
+    const resolvers: Array<() => void> = [];
+    let n = 0;
+    const read = vi.fn(() => {
+      const i = n++;
+      if (i === 0) return Promise.resolve(list([], [], false));
+      if (i === 1) return new Promise<ReturnType<typeof list>>((res) => resolvers.push(() => res(list([], [], false)))); // slow, pre-Off
+      return Promise.resolve(list([], [], true)); // later, post-Off
+    });
+    render(<CrowdsSlot toast={() => {}} read={read} nowMs={() => 0} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_IDLE_POLL_MS)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_IDLE_POLL_MS)));
+    expect(screen.getByText(t("crowd.off.banner"))).toBeTruthy();
+    await act(async () => void resolvers[0]!());
+    expect(screen.getByText(t("crowd.off.banner"))).toBeTruthy();
+  });
+
+  it("Start runs `crowd answer <id> --start --from-window`, Decline the same with --decline", async () => {
+    shell.answers.set("crowd list", list([run()], [card()]));
+    render(<CrowdsSlot toast={() => {}} nowMs={() => 0} />);
+    fireEvent.click(await screen.findByRole("button", { name: t("crowd.action.start") }));
+    await waitFor(() => expect(shell.calls).toContainEqual(["crowd", "answer", "cr-20261207-a1b2c3", "--start", "--from-window"]));
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.action.decline") }));
+    await waitFor(() => expect(shell.calls).toContainEqual(["crowd", "answer", "cr-20261207-a1b2c3", "--decline", "--from-window"]));
+  });
+
+  it("Stop runs `crowd stop <id>`; Turn off `crowd off`; Turn on `crowd on --from-window`", async () => {
+    shell.answers.set("crowd list", list([run({ state: "running", startedAt: "2026-12-07T10:00:00.000Z" })]));
+    render(<CrowdsSlot toast={() => {}} nowMs={() => 0} />);
+    fireEvent.click(await screen.findByRole("button", { name: t("crowd.action.stop") }));
+    await waitFor(() => expect(shell.calls).toContainEqual(["crowd", "stop", "cr-20261207-a1b2c3"]));
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.on.turnOff") }));
+    await waitFor(() => expect(shell.calls).toContainEqual(["crowd", "off"]));
+    cleanup();
+    shell.answers.set("crowd list", list([], [], true));
+    render(<CrowdsSlot toast={() => {}} nowMs={() => 0} />);
+    fireEvent.click(await screen.findByRole("button", { name: t("crowd.off.turnOn") }));
+    await waitFor(() => expect(shell.calls).toContainEqual(["crowd", "on", "--from-window"]));
+  });
+
+  it("a failed answer is a toast, not a start", async () => {
+    const toast = vi.fn();
+    const read = vi.fn(async () => list([run()], [card()]));
+    const answer = vi.fn(async () => {
+      throw new Error("refused: not asked\nmore");
+    });
+    render(<CrowdsSlot toast={toast} read={read} answer={answer} nowMs={() => 0} />);
+    fireEvent.click(await screen.findByRole("button", { name: t("crowd.action.start") }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ tone: "alert", text: `${t("crowd.toast.answer")}: refused: not asked` }));
+  });
+});
+
+describe("the allowlist and the stripe", () => {
+  const id = "cr-20261207-a1b2c3";
+  it("lets the window read, answer with --from-window, stop, and switch", () => {
+    expect(isAllowed("main", ["crowd", "list", "--json"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "show", id, "--json"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "answer", id, "--start", "--from-window"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "answer", id, "--decline", "--from-window"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "stop", id])).toBe(true);
+    expect(isAllowed("main", ["crowd", "off"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "on", "--from-window"])).toBe(true);
+  });
+  it("refuses asking from the window, answering without --from-window, and a bad id", () => {
+    expect(isAllowed("main", ["crowd", "ask", "--url", "http://localhost:3000"])).toBe(false);
+    expect(isAllowed("main", ["crowd", "answer", id, "--start"])).toBe(false);
+    expect(isAllowed("main", ["crowd", "answer", id, "--start", "--decline", "--from-window"])).toBe(false);
+    expect(isAllowed("main", ["crowd", "answer", "cr-1", "--start", "--from-window"])).toBe(false);
+    expect(isAllowed("main", ["crowd", "on"])).toBe(false);
+    expect(isAllowed("tray", ["crowd", "list", "--json"])).toBe(false);
+    expect(isAllowed("main", ["crowd", "stop", "--all"])).toBe(false);
+  });
+  it("the stripe has a Crowd runs entry only when the page exists", () => {
+    expect(leftItems(false, undefined, 0, false, false, false, false).some((i) => i.id === "crowds")).toBe(false);
+    expect(leftItems(false, undefined, 0, false, false, false, false, true).find((i) => i.id === "crowds")?.label).toBe(t("crowd.stripe"));
+  });
+});
+
+describe("retrying a stop that did not finish", () => {
+  const stopping = () => run({ state: "stopping", startedAt: "2026-12-07T10:00:00.000Z" });
+
+  it("a stopping run keeps an enabled Stop again button that stops it", () => {
+    const p = page({ runs: [stopping()], cards: [] });
+    const b = screen.getByRole("button", { name: t("crowd.action.stopAgain") });
+    expect((b as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(b);
+    expect(p.onStop).toHaveBeenCalledWith("cr-20261207-a1b2c3");
+  });
+
+  it("a running run still says Stop", () => {
+    page({ runs: [run({ state: "running", startedAt: "2026-12-07T10:00:00.000Z" })], cards: [] });
+    expect(screen.queryByRole("button", { name: t("crowd.action.stopAgain") })).toBeNull();
+    expect(screen.getByRole("button", { name: t("crowd.action.stop") })).toBeTruthy();
+  });
+
+  it("with crowd off, the banner offers Stop again for every unfinished run", () => {
+    const onStop = vi.fn();
+    page({
+      onStop,
+      off: true,
+      cards: [],
+      runs: [stopping(), run({ id: "cr-2", state: "running", startedAt: "2026-12-07T10:00:00.000Z" }), run({ id: "cr-3", state: "ended" })],
+    });
+    const banner = screen.getByText(t("crowd.off.banner")).parentElement as HTMLElement;
+    const buttons = within(banner).getAllByRole("button", { name: t("crowd.action.stopAgain") });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]!);
+    fireEvent.click(buttons[1]!);
+    expect(onStop.mock.calls.map((c) => c[0])).toEqual(["cr-20261207-a1b2c3", "cr-2"]);
+  });
+
+  it("with crowd off and nothing unfinished, the banner has only Turn on", () => {
+    page({ off: true, cards: [], runs: [run({ state: "ended" })] });
+    const banner = screen.getByText(t("crowd.off.banner")).parentElement as HTMLElement;
+    expect(within(banner).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("the German label exists", () => {
+    setLangForTests("de");
+    expect(t("crowd.action.stopAgain")).toBe("Nochmal stoppen");
+  });
+});
+
+describe("card honesty lines", () => {
+  it("says writes and the rate cannot be checked inside https when writesChecked is false", () => {
+    page({ cards: [card({ writesChecked: false })] });
+    expect(screen.getByRole("group", { name: t("crowd.card.label") }).textContent).toContain("Writes and the per-request rate cannot be checked inside https");
+    cleanup();
+    setLangForTests("de");
+    page({ cards: [card({ writesChecked: false })] });
+    expect(screen.getByRole("group", { name: t("crowd.card.label") }).textContent).toContain(t("crowd.writes.unchecked"));
+    expect(t("crowd.writes.unchecked")).not.toContain("cannot be checked");
+  });
+
+  it("omits the line when writesChecked is true or absent", () => {
+    page({ cards: [card({ writesChecked: true })] });
+    expect(screen.getByRole("group", { name: t("crowd.card.label") }).textContent).not.toContain("cannot be checked");
+  });
+
+  it("shows the verdict reason instead of buttons when the card cannot be answered", () => {
+    page({ cards: [card({ canAnswer: false, verdict: { verdict: "ask", reason: "crowd runs are not available on Windows" } })] });
+    const c = screen.getByRole("group", { name: t("crowd.card.label") });
+    expect(c.textContent).toContain("crowd runs are not available on Windows");
+    expect(within(c).queryByRole("button")).toBeNull();
+  });
+
+  it("says that extra hosts are plain http only, in the window's own words, when the CLI flags it", () => {
+    page({ cards: [card({ hosts: ["127.0.0.1:4173", "127.0.0.1:5000"], extraHostsHonesty: "Extra hosts (--allow-host) are reached over plain http only" })] });
+    const c = screen.getByRole("group", { name: t("crowd.card.label") });
+    expect(c.textContent).toContain(t("crowd.hosts.extraHttpOnly"));
+    expect(c.textContent).not.toContain("--allow-host");
+  });
+
+  it("has no extra-host line when the CLI does not flag it", () => {
+    page({ cards: [card({})] });
+    expect(screen.getByRole("group", { name: t("crowd.card.label") }).textContent).not.toContain(t("crowd.hosts.extraHttpOnly"));
+  });
+
+  it("shows its own words, not the CLI's text, when the system cannot start the run", () => {
+    page({ cards: [card({ canAnswer: false, answerBlocked: "crowd runs are not supported on Windows yet", verdict: { verdict: "run", reason: "load within the local ceiling" } })] });
+    const c = screen.getByRole("group", { name: t("crowd.card.label") });
+    expect(c.textContent).toContain(t("crowd.answerBlocked"));
+    expect(c.textContent).not.toContain("load within the local ceiling");
+    expect(within(c).queryByRole("button")).toBeNull();
+  });
+});

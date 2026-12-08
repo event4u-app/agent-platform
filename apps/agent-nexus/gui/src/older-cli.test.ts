@@ -69,6 +69,7 @@ import { useResumeRequests } from "./v3/adapter/resume-requests.js";
 import { useSignInRequests } from "./redesign/engines/sign-in-requests.js";
 import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
 import { SwarmFields } from "./v3/swarm.js";
+import { CrowdsSlot, useCrowdKnown } from "./v3/adapter/crowds.js";
 import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
 import { PROVIDER_CAPABILITIES } from "./provider-capabilities.js";
 import { parseAgents } from "./v3/adapter/feeds.js";
@@ -132,6 +133,7 @@ const CURRENT: Record<string, unknown> = {
   "protection default": { enabled: true, thresholdPct: 90 },
   "swarm list": { hostable: true, swarms: [] },
   "swarm lineup list": { lineups: [] },
+  "crowd list": { off: false, runs: [], cards: [] },
   "project list": { schema: 1, state: "ok", projects: [] },
   "project git": { ok: true, schema: 1, project: { id: "p-1a2b3c4d", name: "Shop", revision: 1 }, readAt: "2026-12-07T10:00:00.000Z", members: [] },
 };
@@ -445,6 +447,14 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect(view.getByText(t("settings.protection.newNotRead"))).toBeTruthy();
     expect(switchNamed(t("settings.protection.protectNew")).disabled).toBe(true);
   },
+  "crowd list": async () => {
+    const toast = vi.fn();
+    inWindow(h(CrowdsSlot, { toast }));
+    await asked("crowd list");
+    await waitFor(() => expect(view.getByText(t("crowd.page.lacking"))).toBeTruthy());
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+  },
   "project list": async () => {
     function Projects() {
       const stored = useStoredProjects();
@@ -541,6 +551,21 @@ describe("the places beside a command an older CLI lacks", () => {
     inWindow(h(Probe), CURRENT);
     await asked("swarm list");
     expect(offered).toBe(true);
+  });
+
+  it("the Crowd runs page is not offered on a CLI without `crowd`, and is on today's", async () => {
+    let known: boolean | null = null;
+    function Probe() {
+      known = useCrowdKnown();
+      return null;
+    }
+    inWindow(h(Probe), OLD);
+    await asked("crowd list");
+    await waitFor(() => expect(known).toBe(false));
+    cleanup();
+    inWindow(h(Probe), CURRENT);
+    await asked("crowd list");
+    expect(known).toBe(true);
   });
 
   it("the window leaves the New swarm switch out when told the CLI has no `swarm`", () => {

@@ -30,6 +30,8 @@ const FETCH_PATTERNS: readonly RegExp[] = [
 const NOT_FETCHERS: Record<string, string> = {
   "src/engine/client.ts": "connects to Agent Nexus's own engine socket on this machine",
   "src/engine/server.ts": "connects to Agent Nexus's own engine socket on this machine",
+  "src/crowd-proxy.ts": "the crowd run's gate proxy: it forwards the browser's own traffic and keeps only method, host, path, status and timing; no content reaches a session",
+  "src/crowd-visit.ts": "names fetch( only in the list of words a visit file may not contain; it reads nothing from outside",
 };
 
 function sources(dir: string): string[] {
