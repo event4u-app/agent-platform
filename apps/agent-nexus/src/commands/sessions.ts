@@ -34,6 +34,7 @@ import {
 import { turnInFlight } from "../telemetry.js";
 import { KEY_RE } from "../debug-log.js";
 import { readPreview, type SessionPreview } from "../session-preview.js";
+import { readLastReply } from "../timeline/last-reply.js";
 import {
   installHooks,
   uninstallHooks,
@@ -805,6 +806,8 @@ export async function cmdSessions(
           ? { pct: c.pct, contextTokens: c.contextTokens, windowTokens: c.windowTokens, model: c.model, effort: c.effort ?? null, confidence: c.confidence, source: "transcript" }
           : null,
         cache: cacheOf(r),
+        // 6.3: the newest assistant text, from a bounded tail (ADR-010); only for rows this listing returns.
+        lastReply: r.file ? readLastReply(providerId, r.file) : null,
         git,
         ...repositoriesField(git?.cwd ?? r.cwd ?? null, git, launches.reachOf(r)),
         ...projectOf(git?.repoRoot ?? git?.toplevel ?? r.cwd ?? null),

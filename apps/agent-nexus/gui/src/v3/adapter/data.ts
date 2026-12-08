@@ -3,6 +3,7 @@
  *  sources disagree about a session, the CLI's `sessions --json` row wins over
  *  the engine's lists (it is the one that read the transcript last). */
 
+import { rowReading, type SeenMarks } from "./unread.js";
 import type { SessionRow } from "../../transforms.js";
 import { accountId, activityFromEntries } from "../../vm/build.js";
 import { ACTIVE_SESSION_STATES, QUIET_SESSION_STATES, sessionFromRow } from "../../vm/build.js";
@@ -61,6 +62,10 @@ export interface AdapterEnv {
   terminals?: ReadonlyMap<string, SessionTerminal>;
   /** Ask for a session's terminal; the caller dedupes and reads. */
   wantTerminal?: (key: string) => void;
+  /** The seen marks (6.3 unread state); absent until read: nothing is unread. */
+  seen?: SeenMarks | null;
+  /** The session is open in the window: its last reply counts as read. */
+  markSeen?: (key: string) => void;
   /** Where a plain start in the plan's folder would go and why (`dir --json`); null until read.
    *  `for` names the tool and folder it was read for: a route read for another one is ignored. */
   route?: { profile: string | null; why: string[]; blocked?: string; ask?: string[]; for?: { tool: string; folder: string } } | null;
@@ -658,6 +663,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       // D6: a Needs-you item on this session or any descendant.
       needsYou,
       ...(when === "older" ? { older: true } : when === "week" ? { lastWeek: true } : {}),
+      ...rowReading(r, key, env.seen ?? null, vm.hideSummaries, now),
     };
   };
   const sessions: RowSession[] = roots.map(toRow);
@@ -935,6 +941,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     },
     shelves: (key) => (env.changesExtra?.get(key)?.shelves ?? []).map((e) => ({ id: e.id, message: e.message, ago: `${shortAge(e.created, now ?? Date.now())} ago`, files: e.files, kind: e.kind })),
     stashes: (key) => (env.changesExtra?.get(key)?.stashes ?? []).map((e) => ({ ref: e.ref, message: e.message, ago: `${shortAge(e.created, now ?? Date.now())} ago`, files: e.files, branch: e.branch })),
+    ...(env.markSeen ? { markSeen: env.markSeen } : {}),
     next: (key) => {
       const r = byKey.get(key);
       const n = r ? nextStep(r, waitingIn.has(key) && focusOk(r, key)) : null;

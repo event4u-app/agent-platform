@@ -48,7 +48,7 @@ import { useHeldUpdates } from "./update-later.js";
 import { conversationKey } from "./adapter/data.js";
 import { dropShotLinks, linkShot, requestPick, setShotAnswer } from "./shot-link.js";
 import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } from "./clear-context.js";
-import { AFTER_TURN_DOWN_WHY, BlockerStrip, terminalLockedWhy, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
+import { afterTurnDownWhy, BlockerStrip, terminalLockedWhy, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, hostedHint, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
 import { startTabs, type LayoutStore } from "./layout.js";
@@ -125,6 +125,8 @@ export interface V3Data {
   /** Rollback, Shelve, Stash… can run; when false the toolbar says they arrive later. */
   changesOps?: boolean;
   next:(key: string) => { text: string; action: string } | null;
+  /** The session is open in the window: its last reply counts as read (6.3). */
+  markSeen?: (key: string) => void;
   /** The session-menu entries that do something for this session; all when absent. */
   menu?: (key: string) => readonly SessionMenuItem[];
   /** "Commit…" in the Changes window; disabled with its reason when false. */
@@ -668,7 +670,7 @@ export function V3Window({
     if (moved.includes("account")) items.push({ id: "chip:account", label: "Account…", icon: <AccountMark color={b.account.color} />, hint: `${b.account.name}${b.account.fiveH != null ? ` · ${b.account.fiveH}%` : ""}`, ...why(moveWhy(key)), onClick: run(() => openMove(key)) });
     if (moved.includes("model")) items.push({ id: "chip:model", label: "Model and thinking…", hint: [b.model, b.thinking && b.thinking[0].toUpperCase() + b.thinking.slice(1)].filter(Boolean).join(" · ") || undefined, ...why(locked && (b.hosted ? locked : "Locked: change it in your terminal (/model)")), onClick: () => setOverlay({ model: key, x, chip: "model" }) });
     if (moved.includes("ctx") && b.contextPct != null) items.push({ label: "", note: `Context ${Math.round(b.contextPct)}% used` });
-    if (moved.includes("where")) items.push({ label: "", note: b.hosted ? `Hosted by Agent Nexus: ${HOSTED_HINT}` : `${b.where ?? "Your terminal"} · read-only. Take over to type here.` });
+    if (moved.includes("where")) items.push({ label: "", note: b.hosted ? `Hosted by Agent Nexus: ${hostedHint()}` : `${b.where ?? "Your terminal"} · read-only. Take over to type here.` });
     return [...items, { divider: true, label: "" }];
   };
 
@@ -854,6 +856,15 @@ export function V3Window({
   useEffect(() => {
     if (activeSession) setMru((m) => (m[0] === activeSession ? m : [activeSession, ...m.filter((k) => k !== activeSession)]));
   }, [activeSession]);
+  // 6.3: the open session's last reply is read — when it is opened, and when a reply arrives while it is open —
+  // but only while the person can see it: a hidden, minimised or background window reads nothing, and showing
+  // or focusing it again reads the open session then. Live and paused rows both carry a reply.
+  const attending = useAttending();
+  const activeRow = activeSession ? [...data.sessions, ...(data.paused ?? [])].find((x) => x.key === activeSession || x.key === conversationKey(data.sessions, activeSession)) : undefined;
+  const activeReplyAt = activeRow?.replyAt ?? null;
+  useEffect(() => {
+    if (activeSession && attending) data.markSeen?.(activeRow?.key ?? activeSession);
+  }, [activeSession, activeRow?.key, activeReplyAt, attending]);
   /** A session's title and state: the sidebar's row, else any row the window knows. */
   const rowOf = (key: string): { title: string; state: RowSession["state"] } | undefined => sessionFor(key) ?? tableFor(key);
   // The tree's scope (R2): a session tab puts it on that session's checkout, another page on the project; a file
@@ -1534,7 +1545,7 @@ export function V3Window({
         {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, ...(slots.swarmLineups ? { lineups: slots.swarmLineups } : {}), onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
-      <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />
+      <DecisionSheet {...decision} afterTurnWhy={down ? afterTurnDownWhy() : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />
     ) : overlay && typeof overlay === "object" && "switcher" in overlay ? (
       <Switcher
         pick={overlay.switcher}
@@ -1724,3 +1735,25 @@ export function V3Window({
 
 /** A tab's or button's count, the pill the stripe and groups use. */
 const PaneCount = CountBadge;
+
+/** The window is shown and focused: what is open in it is what the person sees. */
+function isAttending(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
+}
+
+/** {@link isAttending}, kept current by visibility and focus changes; the listeners go on unmount. */
+function useAttending(): boolean {
+  const [on, setOn] = useState(isAttending);
+  useEffect(() => {
+    const check = () => setOn(isAttending());
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("blur", check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("blur", check);
+    };
+  }, []);
+  return on;
+}

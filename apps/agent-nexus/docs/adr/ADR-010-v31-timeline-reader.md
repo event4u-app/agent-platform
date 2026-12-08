@@ -37,3 +37,15 @@ history (spike C3).
 - A Claude Code update can break the reader without breaking the window: unknown
   lines show as unknown, and the version notice says why.
 - Every supported version costs one fixture and one test run.
+- **Use: the session list's last-reply line** (road-to-the-workbench-second-pass
+  6.3). `src/timeline/last-reply.ts` runs this reader's `fromClaudeLine` over a
+  bounded tail of the transcript (the last 64 KiB, whole lines, every parse
+  fenced) and keeps only the newest assistant `message` text — never tool
+  output, thinking, prompts or sidechain lines — whitespace-collapsed, masked by
+  `redactSecrets` plus a stricter pass that masks the value after a credential
+  word ("password is …", "Passwort ist …", `token: …`), then capped at 140 code
+  points. `sessions --json` carries it as `lastReply` (`{ text, at }` or null)
+  for the rows it already lists; `at` is the line's own time and null when the
+  line has none (never the file's mtime, which a later prompt moves), and the
+  window never shows a reply without a time as unread. Codex and anything
+  unreadable give null. It is a use of this reader, not a new one.
