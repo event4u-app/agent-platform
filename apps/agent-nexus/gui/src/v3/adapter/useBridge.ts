@@ -38,8 +38,9 @@ export interface BridgeState {
 }
 
 export interface BridgeActions {
-  /** `input`: how the text reached the composer when it was not typed (a dictation); only mode and seen go to the bridge. */
-  send: (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => void;
+  /** `input`: how the text reached the composer when it was not typed (a dictation); only mode and seen go to the bridge.
+   *  Resolves true once the bridge took the write, false when there is no bridge or the write was refused; never rejects. */
+  send: (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => Promise<boolean>;
   /** A raw bridge command line (`clear`, `compact`); never text sent to the agent. The hook always offers it; optional so a stand-in chat without one still types. */
   command?: (c: object) => void;
   /** Add to the running turn (Codex steering); the bridge queues it where the agent cannot. */
@@ -184,16 +185,21 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [specKey, deps]);
 
-  const send = useCallback(
-    (c: object) =>
-      void proc.current?.send(c).catch((e: unknown) => {
+  /** True once the bridge took the write; false with no bridge process or a refused write. Never rejects: most callers ignore it. */
+  const send = useCallback((c: object): Promise<boolean> => {
+    const child = proc.current;
+    if (!child) return Promise.resolve(false);
+    return child.send(c).then(
+      () => true,
+      (e: unknown) => {
         const message = e instanceof Error ? e.message : String(e);
         // What was sent stays out: only the command's name and why it did not reach the chat.
         recordDebug({ kind: "bridge", what: `${String((c as { cmd?: unknown }).cmd ?? "command")} did not reach the chat`, ok: false, error: message });
         set((p) => failed(p, message));
-      }),
-    [],
-  );
+        return false;
+      },
+    );
+  }, []);
   return {
     ...s,
     command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),

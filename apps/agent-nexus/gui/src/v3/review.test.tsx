@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReviewFileJson, ReviewJson } from "../ipc.js";
 import { Review, REVIEW_COLLAPSE_OVER, type ReviewActions } from "./review.js";
 import { REVIEW_POLL_MS, ReviewHost } from "./adapter/ReviewHost.js";
+import { createReviewDrafts } from "./review-drafts.js";
 
 afterEach(cleanup);
 
@@ -27,7 +28,7 @@ function on(over: Partial<ReviewActions> = {}): ReviewActions {
 
 describe("Review", () => {
   it("the file tree with the Marker, hunks by layer with the actions that fit them", () => {
-    const o = on({ comment: vi.fn() });
+    const o = on();
     render(<Review title="v3 engine" scope="worktree" files={FILES} shared={[]} running={false} loading={false} error={null} undoable={false} on={o} />);
     expect(screen.getByText("Review · v3 engine")).toBeTruthy();
     expect(screen.getByRole("treeitem", { current: true }).textContent).toContain("ingest.ts");
@@ -80,19 +81,155 @@ describe("Review", () => {
       }
   });
 
-  it("a line comment is queued as the next prompt; without a chat it cannot be written", () => {
-    const comment = vi.fn();
-    const { unmount } = render(<Review title="t" scope="worktree" files={FILES.slice(2)} shared={[]} running={false} loading={false} error={null} undoable={false} on={on({ comment })} />);
-    fireEvent.click(screen.getByText("Comment → next prompt"));
+  it("a line comment becomes a draft for this review; without a way to send it cannot be written", () => {
+    const add = vi.fn();
+    const comments = { drafts: [], target: "chat" as const, sending: false, error: null, add, edit: vi.fn(), remove: vi.fn(), send: vi.fn() };
+    const { unmount } = render(<Review title="t" scope="worktree" files={FILES.slice(2)} shared={[]} running={false} loading={false} error={null} undoable={false} on={on()} comments={comments} />);
+    fireEvent.click(screen.getByText("Comment"));
     const box = screen.getByLabelText("Comment on notes.md line 1");
     fireEvent.change(box, { target: { value: "say why" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(comment).toHaveBeenCalledWith("In notes.md, line 1: say why");
-    expect(screen.getByText("queued as next prompt")).toBeTruthy();
-    expect(screen.getByText("sent when the turn ends")).toBeTruthy();
+    expect(add).toHaveBeenCalledWith("notes.md", 1, "say why");
+    expect(screen.queryByLabelText("Comment on notes.md line 1")).toBeNull();
+    // Zero drafts: nothing to send.
+    expect((screen.getByRole("button", { name: "Send to agent (0)" }) as HTMLButtonElement).disabled).toBe(true);
     unmount();
     render(<Review title="t" scope="worktree" files={FILES.slice(2)} shared={[]} running={false} loading={false} error={null} undoable={false} on={on()} />);
-    expect((screen.getByText("Comment → next prompt").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText("Comment").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Send to agent/ })).toBeNull();
+  });
+
+  it("drafts show file and line, can be edited and removed, and go together with Send to agent (N); one on a file no longer changed is marked", () => {
+    const c = {
+      drafts: [
+        { id: "1", file: "notes.md", line: 1, text: "say why" },
+        { id: "2", file: "gone.ts", line: 7, text: "and here" },
+        { id: "3", file: "notes.md", line: 1, text: "   " },
+      ],
+      target: "terminal" as const,
+      sending: false,
+      error: null,
+      add: vi.fn(),
+      edit: vi.fn(),
+      remove: vi.fn(),
+      send: vi.fn(),
+    };
+    render(<Review title="t" scope="uncommitted" files={FILES} shared={[]} running loading={false} error={null} undoable={false} on={on()} comments={c} />);
+    expect(screen.getByText("gone.ts:7")).toBeTruthy();
+    expect(screen.getAllByText("file no longer changed")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Edit comment on notes.md line 1", { selector: "[data-draft='1']" }), { target: { value: "say why, please" } });
+    expect(c.edit).toHaveBeenCalledWith("1", "say why, please");
+    fireEvent.click(screen.getByRole("button", { name: "Remove comment on gone.ts line 7" }));
+    expect(c.remove).toHaveBeenCalledWith("2");
+    // The empty draft is not counted.
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (2)" }));
+    expect(c.send).toHaveBeenCalled();
+    expect(screen.getByText("Typed into the session's terminal — sent when the turn ends")).toBeTruthy();
+  });
+
+  it("a hunk that only removes lines is commented at its old line; the draft says so", () => {
+    const add = vi.fn();
+    const files: ReviewFileJson[] = [{ path: "gone.ts", status: "M", added: 0, removed: 2, hunks: [{ oldStart: 12, newStart: 11, lines: ["-a", "-b"], layer: "unstaged", hash: "hx", header: "@@ -12,2 +11,0 @@" }] }];
+    const c = { drafts: [{ id: "1", file: "gone.ts", line: 12, side: "old" as const, text: "why?" }], target: "chat" as const, sending: false, error: null, add, edit: vi.fn(), remove: vi.fn(), send: vi.fn() };
+    render(<Review title="t" scope="uncommitted" files={files} shared={[]} running={false} loading={false} error={null} undoable={false} on={on()} comments={c} />);
+    fireEvent.click(screen.getByText("Comment"));
+    const box = screen.getByLabelText("Comment on gone.ts old line 12");
+    fireEvent.change(box, { target: { value: "why removed" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(add).toHaveBeenCalledWith("gone.ts", 12, "why removed", "old");
+    expect(screen.getByText("gone.ts:12 (old)")).toBeTruthy();
+    expect(screen.getByLabelText("Edit comment on gone.ts old line 12")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove comment on gone.ts old line 12" })).toBeTruthy();
+  });
+
+  it("while a send is in flight its drafts cannot be edited or removed and Send is off; a newer draft stays editable", () => {
+    const c = {
+      drafts: [
+        { id: "1", file: "notes.md", line: 1, text: "being sent" },
+        { id: "2", file: "notes.md", line: 1, text: "written meanwhile" },
+      ],
+      target: "chat" as const,
+      sending: true,
+      locked: ["1"],
+      error: null,
+      add: vi.fn(),
+      edit: vi.fn(),
+      remove: vi.fn(),
+      send: vi.fn(),
+    };
+    render(<Review title="t" scope="uncommitted" files={FILES} shared={[]} running={false} loading={false} error={null} undoable={false} on={on()} comments={c} />);
+    const [sent, fresh] = screen.getAllByLabelText("Edit comment on notes.md line 1") as HTMLInputElement[];
+    expect(sent.readOnly).toBe(true);
+    expect(fresh.readOnly).toBe(false);
+    const [rmSent, rmFresh] = screen.getAllByRole("button", { name: "Remove comment on notes.md line 1" }) as HTMLButtonElement[];
+    expect(rmSent.disabled).toBe(true);
+    expect(rmFresh.disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /Sending/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a failed send keeps the drafts and says why", () => {
+    const c = { drafts: [{ id: "1", file: "notes.md", line: 1, text: "x" }], target: "chat" as const, sending: false, error: "Not sent: boom", add: vi.fn(), edit: vi.fn(), remove: vi.fn(), send: vi.fn() };
+    render(<Review title="t" scope="uncommitted" files={FILES} shared={[]} running={false} loading={false} error={null} undoable={false} on={on()} comments={c} />);
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: boom");
+    expect(screen.getByText("notes.md:1")).toBeTruthy();
+  });
+
+  it("j / k move to the next / previous file in tree order and scroll it into view; never from a text field or with a modifier", () => {
+    const spy = vi.fn();
+    const orig = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = spy;
+    try {
+      const comments = { drafts: [{ id: "1", file: "notes.md", line: 1, text: "x" }], target: "chat" as const, sending: false, error: null, add: vi.fn(), edit: vi.fn(), remove: vi.fn(), send: vi.fn() };
+      render(<Review title="t" scope="uncommitted" files={FILES} shared={[]} running={false} loading={false} error={null} undoable={false} on={on()} comments={comments} />);
+      const current = () => screen.getByRole("treeitem", { current: true }).textContent;
+      expect(current()).toContain("ingest.ts");
+      fireEvent.keyDown(window, { key: "j" });
+      expect(current()).toContain("store.ts");
+      expect(spy).toHaveBeenCalledWith({ block: "nearest" });
+      fireEvent.keyDown(window, { key: "j" });
+      expect(current()).toContain("notes.md");
+      fireEvent.keyDown(window, { key: "j" });
+      expect(current()).toContain("notes.md");
+      fireEvent.keyDown(window, { key: "k" });
+      expect(current()).toContain("store.ts");
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      expect(current()).toContain("store.ts");
+      fireEvent.keyDown(screen.getByLabelText("Edit comment on notes.md line 1"), { key: "k" });
+      expect(current()).toContain("store.ts");
+    } finally {
+      HTMLElement.prototype.scrollIntoView = orig;
+    }
+  });
+
+  it("Branch vs main offers its candidate bases when there are two or more", () => {
+    const setBase = vi.fn();
+    const props = { title: "t", files: FILES, shared: [], running: false, loading: false, error: null, undoable: false, on: on({ setBase }) };
+    const { rerender } = render(<Review {...props} scope="worktree" bases={["origin/main", "main", "origin/dev"]} base={null} />);
+    const pick = screen.getByLabelText("Compare with") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["origin/main", "main", "origin/dev"]);
+    expect(pick.value).toBe("origin/main");
+    fireEvent.change(pick, { target: { value: "main" } });
+    expect(setBase).toHaveBeenCalledWith("main");
+    rerender(<Review {...props} scope="worktree" bases={["origin/main"]} base={null} />);
+    expect(screen.queryByLabelText("Compare with")).toBeNull();
+    rerender(<Review {...props} scope="uncommitted" bases={["origin/main", "main"]} base={null} />);
+    expect(screen.queryByLabelText("Compare with")).toBeNull();
+  });
+
+  it("Branch vs main with a default base shows it selected; without a main line it asks to choose, even with one candidate", () => {
+    const setBase = vi.fn();
+    const props = { title: "t", files: FILES, shared: [], running: false, loading: false, error: null, undoable: false, on: on({ setBase }) };
+    const { rerender } = render(<Review {...props} scope="worktree" bases={["origin/main", "main"]} baseDefault="main" base={null} />);
+    expect((screen.getByLabelText("Compare with") as HTMLSelectElement).value).toBe("main");
+    rerender(<Review {...props} scope="worktree" bases={["origin/dev"]} baseDefault={null} base={null} />);
+    const pick = screen.getByLabelText("Compare with") as HTMLSelectElement;
+    expect(pick.value).toBe("");
+    expect(pick.options[0].textContent).toBe("Choose a base");
+    fireEvent.change(pick, { target: { value: "origin/dev" } });
+    expect(setBase).toHaveBeenCalledWith("origin/dev");
+    rerender(<Review {...props} scope="worktree" bases={["origin/dev"]} baseDefault={null} base="origin/dev" />);
+    expect((screen.getByLabelText("Compare with") as HTMLSelectElement).value).toBe("origin/dev");
   });
 
   it("split layout, scope change, shared worktree warning, empty scope, Codex review", () => {
@@ -338,5 +475,230 @@ describe("Review: whole files", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("ReviewHost: comments batched into one prompt (3.1)", () => {
+  const io = (files: ReviewFileJson[] = FILES) => ({
+    sessionReview: vi.fn(async (_k: string, _s: string, _since?: string, _repo?: string, base?: string): Promise<ReviewJson> => ({ files, shared: [], base: null, baseRef: base ?? "HEAD", note: null, omitted: 0, fingerprint: "fp1" })),
+    reviewAct: vi.fn(async () => ""),
+    reviewUndo: vi.fn(async () => ""),
+    reviewCommit: vi.fn(async () => ""),
+  });
+  const props = { title: "t", running: false, toast: vi.fn(), askMessage: vi.fn(), createPr: vi.fn() };
+  const write = (file: string, line: number, text: string, nth = 0) => {
+    fireEvent.click(screen.getAllByText("Comment")[nth]);
+    const box = screen.getByLabelText(`Comment on ${file} line ${line}`);
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.keyDown(box, { key: "Enter" });
+  };
+
+  it("collects comments and sends all of them as one prompt; clears them only on success, keeps them with the reason on failure", async () => {
+    const send = vi.fn(async (_t: string) => {});
+    send.mockRejectedValueOnce(new Error("the chat is closed"));
+    render(<ReviewHost {...props} sessionKey="claude/w/s" io={io()} send={send} sendTarget="chat" />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("src/engine/ingest.ts", 40, "say why");
+    write("notes.md", 1, "drop this", 3);
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (2)" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Not sent: the chat is closed"));
+    expect(send).toHaveBeenCalledWith("1. In `src/engine/ingest.ts` (hunk at line 40): say why\n2. In `notes.md` (hunk at line 1): drop this");
+    expect(screen.getByText("notes.md:1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (2)" }));
+    await waitFor(() => expect(screen.queryByText("notes.md:1")).toBeNull());
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drafts belong to one session and checkout: another session's review never sends them", async () => {
+    const send = vi.fn(async (_t: string) => {});
+    const x = io();
+    const { rerender } = render(<ReviewHost {...props} sessionKey="claude/w/a" io={x} send={send} sendTarget="chat" />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("notes.md", 1, "from a", 3);
+    expect(screen.getByText("notes.md:1")).toBeTruthy();
+    rerender(<ReviewHost {...props} sessionKey="claude/w/a" repo="/r/other" io={x} send={send} sendTarget="chat" />);
+    expect(screen.queryByText("notes.md:1")).toBeNull();
+    rerender(<ReviewHost {...props} sessionKey="claude/w/b" io={x} send={send} sendTarget="chat" />);
+    expect(screen.queryByText("notes.md:1")).toBeNull();
+    await waitFor(() => expect((screen.getAllByText("Comment")[0].closest("button") as HTMLButtonElement).disabled).toBe(false));
+    write("src/engine/store.ts", 1, "from b", 2);
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (1)" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("In `src/engine/store.ts` (hunk at line 1): from b"));
+    expect(send.mock.calls.flat().join(" ")).not.toContain("from a");
+  });
+
+  it("to a terminal the prompt is one line, even for a path with a newline; nothing of the diff goes with it", async () => {
+    const files: ReviewFileJson[] = [{ path: "evil\nrm -rf ~.ts", status: "M", added: 1, removed: 0, hunks: [{ oldStart: 1, newStart: 5, lines: ["+SECRET_LINE"], layer: "unstaged", hash: "h", header: "@@ -1 +5 @@" }] }];
+    const send = vi.fn(async (_t: string) => {});
+    render(<ReviewHost {...props} sessionKey="claude/w/s" io={io(files)} send={send} sendTarget="terminal" />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("evil rm -rf ~.ts", 5, "first"); // the label reads the newline as a space
+    write("evil rm -rf ~.ts", 5, "second"); // the label reads the newline as a space
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (2)" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    const text = send.mock.calls[0][0];
+    expect(text).not.toMatch(/[\r\n]/);
+    expect(text).not.toContain("SECRET_LINE");
+    expect(text).toBe("1. In `evil?rm -rf ~.ts` (hunk at line 5): first  2. In `evil?rm -rf ~.ts` (hunk at line 5): second");
+  });
+
+  it("a prompt over the cap is refused with a message and nothing is sent or dropped", async () => {
+    const send = vi.fn(async (_t: string) => {});
+    render(<ReviewHost {...props} sessionKey="claude/w/s" io={io()} send={send} sendTarget="chat" />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("notes.md", 1, "x".repeat(8100), 3);
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (1)" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Too long to send at once/);
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByText("notes.md:1")).toBeTruthy();
+  });
+
+  it("drafts in the window's store survive leaving the review and coming back, and stay with their own session and checkout", async () => {
+    const store = createReviewDrafts();
+    const send = vi.fn(async (_t: string) => {});
+    const x = io();
+    const first = render(<ReviewHost {...props} sessionKey="claude/w/a" io={x} send={send} sendTarget="terminal" drafts={store} />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("notes.md", 1, "kept across views", 3);
+    first.unmount();
+    // Another session's and another checkout's review never show it.
+    const other = render(<ReviewHost {...props} sessionKey="claude/w/b" io={x} send={send} sendTarget="terminal" drafts={store} />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    expect(screen.queryByText("notes.md:1")).toBeNull();
+    other.unmount();
+    const checkout = render(<ReviewHost {...props} sessionKey="claude/w/a" repo="/r/other" io={x} send={send} sendTarget="terminal" drafts={store} />);
+    expect(screen.queryByText("notes.md:1")).toBeNull();
+    checkout.unmount();
+    render(<ReviewHost {...props} sessionKey="claude/w/a" io={x} send={send} sendTarget="terminal" drafts={store} />);
+    expect(screen.getByText("notes.md:1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (1)" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("In `notes.md` (hunk at line 1): kept across views"));
+    await waitFor(() => expect(screen.queryByText("notes.md:1")).toBeNull());
+    expect(store.list("claude/w/a", undefined)).toEqual([]);
+  });
+
+  it("a review of one named checkout names the checkout's folder in front of the path", async () => {
+    const send = vi.fn(async (_t: string) => {});
+    render(<ReviewHost {...props} sessionKey="claude/w/s" repo="/Users/me/code/web" io={io()} send={send} sendTarget="chat" />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("notes.md", 1, "here", 3);
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (1)" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("In `web/notes.md` (hunk at line 1): here"));
+  });
+
+  it("a send in flight survives leaving and reopening the review: Send stays off, its drafts stay locked, one written meanwhile stays after", async () => {
+    const store = createReviewDrafts();
+    let done: () => void = () => {};
+    const send = vi.fn((_t: string) => new Promise<void>((r) => (done = r)));
+    const x = io();
+    const first = render(<ReviewHost {...props} sessionKey="claude/w/a" io={x} send={send} sendTarget="chat" drafts={store} />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    write("notes.md", 1, "first", 3);
+    fireEvent.click(screen.getByRole("button", { name: "Send to agent (1)" }));
+    expect(send).toHaveBeenCalledTimes(1);
+    first.unmount();
+    render(<ReviewHost {...props} sessionKey="claude/w/a" io={x} send={send} sendTarget="chat" drafts={store} />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    const button = screen.getByRole("button", { name: /Sending/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(send).toHaveBeenCalledTimes(1);
+    const box = screen.getByLabelText("Edit comment on notes.md line 1") as HTMLInputElement;
+    expect(box.readOnly).toBe(true);
+    fireEvent.change(box, { target: { value: "edited during the wait" } });
+    expect(store.list("claude/w/a", undefined)[0].text).toBe("first");
+    write("notes.md", 1, "second", 3);
+    await act(async () => done());
+    await waitFor(() => expect(store.list("claude/w/a", undefined).map((d) => d.text)).toEqual(["second"]));
+    expect((screen.getByRole("button", { name: "Send to agent (1)" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("without a way to send, a comment cannot be written", async () => {
+    render(<ReviewHost {...props} sessionKey="claude/w/s" io={io()} />);
+    await waitFor(() => expect(screen.getAllByText("Comment").length).toBeGreaterThan(0));
+    expect((screen.getAllByText("Comment")[0].closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("ReviewHost: compare base (3.2) and re-read on focus (3.3)", () => {
+  const io = (bases?: string[]) => ({
+    sessionReview: vi.fn(async (_k: string, _s: string, _since?: string, _repo?: string, base?: string): Promise<ReviewJson> => ({ files: FILES, shared: [], base: null, baseRef: base ?? "origin/main", note: null, omitted: 0, fingerprint: "fp1", ...(bases ? { bases } : {}) }) as ReviewJson),
+    reviewAct: vi.fn(async () => ""),
+    reviewUndo: vi.fn(async () => ""),
+    reviewCommit: vi.fn(async () => ""),
+  });
+  const props = { sessionKey: "claude/w/s", title: "t", toast: vi.fn(), askMessage: vi.fn(), createPr: vi.fn() };
+
+  it("Branch vs main reads against the picked base, names it, and goes back to the default on a scope change", async () => {
+    const x = io(["origin/main", "main"]);
+    render(<ReviewHost {...props} running={false} io={x} />);
+    await waitFor(() => expect(x.sessionReview).toHaveBeenCalledWith("claude/w/s", "uncommitted"));
+    expect(screen.queryByLabelText("Compare with")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Branch vs main" }));
+    await waitFor(() => expect(screen.getByLabelText("Compare with")).toBeTruthy());
+    expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "worktree");
+    fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "main" } });
+    await waitFor(() => expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "worktree", undefined, undefined, "main"));
+    await waitFor(() => expect(screen.getByText("Compared with main")).toBeTruthy());
+    fireEvent.click(screen.getByRole("radio", { name: "Staged" }));
+    await waitFor(() => expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "staged"));
+    fireEvent.click(screen.getByRole("radio", { name: "Branch vs main" }));
+    await waitFor(() => expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "worktree"));
+    await waitFor(() => expect((screen.getByLabelText("Compare with") as HTMLSelectElement).value).toBe("origin/main"));
+  });
+
+  it("the CLI's default base is sent as no base; without a main line every pick, the first candidate too, goes as --base", async () => {
+    const withDefault = (baseDefault: string | null) => ({
+      ...io(["origin/main", "main"]),
+      sessionReview: vi.fn(async (_k: string, _s: string, _since?: string, _repo?: string, base?: string): Promise<ReviewJson> => ({ files: FILES, shared: [], base: null, baseRef: base ?? baseDefault, note: null, omitted: 0, fingerprint: "fp1", bases: ["origin/main", "main"], baseDefault }) as ReviewJson),
+    });
+    const x = withDefault("main");
+    const { unmount } = render(<ReviewHost {...props} running={false} io={x} />);
+    await waitFor(() => expect(x.sessionReview).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("radio", { name: "Branch vs main" }));
+    await waitFor(() => expect((screen.getByLabelText("Compare with") as HTMLSelectElement).value).toBe("main"));
+    fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "origin/main" } });
+    await waitFor(() => expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "worktree", undefined, undefined, "origin/main"));
+    fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "main" } });
+    await waitFor(() => expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "worktree"));
+    unmount();
+    const y = withDefault(null);
+    render(<ReviewHost {...props} running={false} io={y} />);
+    await waitFor(() => expect(y.sessionReview).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("radio", { name: "Branch vs main" }));
+    await waitFor(() => expect((screen.getByLabelText("Compare with") as HTMLSelectElement).value).toBe(""));
+    fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "origin/main" } });
+    await waitFor(() => expect(y.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "worktree", undefined, undefined, "origin/main"));
+  });
+
+  it("an idle review re-reads once when the window regains focus, with its fingerprint", async () => {
+    const x = io();
+    render(<ReviewHost {...props} running={false} io={x} />);
+    await waitFor(() => expect(x.sessionReview).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getAllByRole("treeitem").length).toBe(FILES.length));
+    x.sessionReview.mockResolvedValue({ unchanged: true, fingerprint: "fp1" });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(x.sessionReview).toHaveBeenCalledTimes(2));
+    expect(x.sessionReview).toHaveBeenLastCalledWith("claude/w/s", "uncommitted", "fp1");
+    expect(screen.getAllByRole("treeitem")).toHaveLength(FILES.length);
+  });
+
+  it("a page that becomes visible re-reads too; while a turn runs focus adds no read of its own", async () => {
+    const idle = io();
+    const { unmount } = render(<ReviewHost {...props} running={false} io={idle} />);
+    await waitFor(() => expect(idle.sessionReview).toHaveBeenCalledTimes(1));
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(idle.sessionReview).toHaveBeenCalledTimes(2));
+    unmount();
+    const busy = io();
+    render(<ReviewHost {...props} running io={busy} />);
+    await waitFor(() => expect(busy.sessionReview).toHaveBeenCalledTimes(1));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(busy.sessionReview).toHaveBeenCalledTimes(1);
   });
 });
