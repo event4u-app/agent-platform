@@ -723,7 +723,11 @@ test("real tmux: a menu on the pane that the screen read did not see is refused 
       } catch (err) {
         refused = err;
       }
-      assert.ok(refused instanceof TypeFailed && refused.message === `nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`, `${JSON.stringify(clip)}: ${String(refused)}`);
+      // Below tmux 3.7 a multi-line clip is refused before any buffer or screen read, so the server's menu search never runs for it.
+      const expected = clip.includes("\n") && !takesMultiLine
+        ? `nothing was sent: ${key} does not take a multi-line paste; copy the clip instead (needs tmux 3.7 or later)`
+        : `nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`;
+      assert.ok(refused instanceof TypeFailed && refused.message === expected, `${JSON.stringify(clip)}: ${String(refused)}`);
       refused = undefined;
     }
     left = host.run(["list-buffers", "-F", "#{buffer_name}"]).out;
