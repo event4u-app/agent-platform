@@ -17,6 +17,7 @@ import { NeedRow, type NeedItem } from "./needs.js";
 import { useModalFocus } from "./focus.js";
 import { MenuSection } from "./menus.js";
 import { t } from "../i18n/index.js";
+import { secondaryOf } from "./palette-commands.js";
 
 /** A modal layer over the window: it takes focus, traps Tab and closes on Esc (focus.ts). */
 function Overlay({ children, top = 72, onClose }: { children: ReactNode; top?: number; onClose: () => void }) {
@@ -42,32 +43,60 @@ export interface PaletteEntry {
   meta?: string;
   /** Shown on the cursor row, e.g. "↵ Resume…" or "⌘⇧M". */
   hint?: string;
+  /** What ⌘↵ (Ctrl+↵ off macOS) does on the row: `tab` opens it in a new tab, `resume` resumes the session. Absent: see `secondaryOf` (palette-commands.ts). */
+  secondary?: "tab" | "resume";
   state?: SessionState;
   /** Older than a week: shown under "All" only. */
   old?: boolean;
 }
 
 const GROUP_LABEL = {
-  sessions: "Sessions",
+  get sessions() {
+    return t("palette.groupSessions");
+  },
   get projects() {
     return t("projects.stripe");
   },
-  branches: "Branches & PRs",
-  commands: "Commands",
+  get branches() {
+    return t("palette.groupBranches");
+  },
+  get commands() {
+    return t("palette.groupCommands");
+  },
 };
 const GROUPS = ["sessions", "projects", "branches", "commands"] as const;
 type PaletteTab = "all" | PaletteEntry["group"];
 const PALETTE_TABS: { id: PaletteTab; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "sessions", label: "Sessions" },
+  {
+    id: "all",
+    get label() {
+      return t("palette.scopeAll");
+    },
+  },
+  {
+    id: "sessions",
+    get label() {
+      return t("palette.groupSessions");
+    },
+  },
   {
     id: "projects",
     get label() {
       return t("projects.stripe");
     },
   },
-  { id: "branches", label: "Branches & PRs" },
-  { id: "commands", label: "Commands" },
+  {
+    id: "branches",
+    get label() {
+      return t("palette.groupBranches");
+    },
+  },
+  {
+    id: "commands",
+    get label() {
+      return t("palette.groupCommands");
+    },
+  },
 ];
 
 /** Entries matching every word of the query; `>` limits to commands. Pure. */
@@ -79,7 +108,7 @@ export function filterPalette(entries: readonly PaletteEntry[], query: string, s
   );
 }
 
-export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entries: PaletteEntry[]; onOpen: (e: PaletteEntry, newTab: boolean) => void; onClose: () => void; /** ⌘↵ on macOS, Ctrl+↵ elsewhere. */ platform?: "mac" | "other" }) {
+export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entries: PaletteEntry[]; /** `secondary`: ⌘↵ asked for the row's own secondary action (resume). */ onOpen: (e: PaletteEntry, newTab: boolean, secondary?: "resume") => void; onClose: () => void; /** ⌘↵ on macOS, Ctrl+↵ elsewhere. */ platform?: "mac" | "other" }) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"all" | "week">("all");
   const [cursor, setCursor] = useState(0);
@@ -94,37 +123,48 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
       pick(PALETTE_TABS[(i + (e.shiftKey ? PALETTE_TABS.length - 1 : 1)) % PALETTE_TABS.length].id);
     } else if (e.key === "ArrowDown") setCursor((c) => Math.min(c + 1, ordered.length - 1));
     else if (e.key === "ArrowUp") setCursor((c) => Math.max(c - 1, 0));
-    else if (e.key === "Enter" && ordered[cursor]) onOpen(ordered[cursor], platform === "mac" ? e.metaKey : e.ctrlKey);
+    else if (e.key === "Enter" && ordered[cursor]) {
+      const hit = ordered[cursor];
+      if (!(platform === "mac" ? e.metaKey : e.ctrlKey)) onOpen(hit, false);
+      else {
+        const sec = secondaryOf(hit);
+        if (sec === "resume") onOpen(hit, false, "resume");
+        else onOpen(hit, sec === "tab");
+      }
+    }
     else if (e.key === "Escape") onClose();
     else return;
     e.preventDefault();
   };
   let row = -1;
+  const mod = platform === "mac" ? "⌘↵" : "Ctrl+↵";
+  const onRow = ordered[cursor];
+  const onRowSecondary = onRow ? secondaryOf(onRow) : null;
   return (
     <Overlay onClose={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Go to or do" className="w-[640px] overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel" style={{ boxShadow: "var(--ac-shadow)" }}>
+      <div role="dialog" aria-modal="true" aria-label={t("palette.dialog")} className="w-[640px] overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel" style={{ boxShadow: "var(--ac-shadow)" }}>
         <div className="flex h-12 items-center gap-2.5 border-b border-ac-line px-4">
           <Search className="size-4 text-ac-muted" />
           <input
             data-autofocus
             data-palette
-            aria-label="Search"
+            aria-label={t("palette.search")}
             value={query}
             onChange={(e) => (setQuery(e.target.value), setCursor(0))}
             onKeyDown={key}
-            placeholder="Go to session, branch, PR, or run a command…"
+            placeholder={t("palette.placeholder")}
             className="flex-1 bg-transparent text-[14px] text-ac-text outline-none placeholder:text-ac-muted"
           />
           <span className="ml-auto flex gap-1">
             <button type="button" onClick={() => setScope("all")}>
-              <Chip kind={scope === "all" ? "meta" : "tag"}>All</Chip>
+              <Chip kind={scope === "all" ? "meta" : "tag"}>{t("palette.scopeAll")}</Chip>
             </button>
             <button type="button" onClick={() => setScope("week")}>
-              <Chip kind={scope === "week" ? "meta" : "tag"}>Last week</Chip>
+              <Chip kind={scope === "week" ? "meta" : "tag"}>{t("palette.scopeWeek")}</Chip>
             </button>
           </span>
         </div>
-        <div role="tablist" aria-label="Show" className="flex h-9 items-end gap-1 border-b border-ac-line px-3">
+        <div role="tablist" aria-label={t("palette.tabsLabel")} className="flex h-9 items-end gap-1 border-b border-ac-line px-3">
           {PALETTE_TABS.map((t) => {
             const n = t.id === "all" ? hits.length : hits.filter((h) => h.group === t.id).length;
             return (
@@ -143,7 +183,7 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
             );
           })}
           <span className="ml-auto pb-2 text-[11px] text-ac-faint">
-            <Kbd>Tab</Kbd> next
+            <Kbd>Tab</Kbd> {t("palette.tabNext")}
           </span>
         </div>
         <div className="max-h-[520px] relative overflow-y-auto p-2">
@@ -163,27 +203,29 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[13px] text-ac-text">{h.title}</span>
                       {h.meta && <span className="shrink-0 truncate text-[11px] text-ac-muted">{h.meta}</span>}
-                      {on && h.hint && <Kbd>{h.hint}</Kbd>}
+                      {on && (h.hint ?? (secondaryOf(h) === "resume" ? `${mod} ${t("palette.hintResume")}` : null)) && <Kbd>{h.hint ?? `${mod} ${t("palette.hintResume")}`}</Kbd>}
                     </div>
                   );
                 })}
               </div>
             );
           })}
-          {!ordered.length && <div className="px-2.5 py-3 text-[13px] text-ac-muted">Nothing matches.</div>}
+          {!ordered.length && <div className="px-2.5 py-3 text-[13px] text-ac-muted">{t("palette.nothing")}</div>}
         </div>
         <div className="flex items-center gap-3 border-t border-ac-line px-4 py-2 text-[11px] text-ac-muted">
           <span>
-            <Kbd>↑↓</Kbd> move
+            <Kbd>↑↓</Kbd> {t("palette.footMove")}
           </span>
           <span>
-            <Kbd>↵</Kbd> open
+            <Kbd>↵</Kbd> {onRow?.group === "commands" && !onRow.id.startsWith("page:") ? t("palette.footRun") : t("palette.footOpen")}
           </span>
-          <span>
-            <Kbd>{platform === "mac" ? "⌘↵" : "Ctrl+↵"}</Kbd> in new tab
-          </span>
+          {onRowSecondary && (
+            <span>
+              <Kbd>{mod}</Kbd> {onRowSecondary === "resume" ? t("palette.secResume") : t("palette.secTab")}
+            </span>
+          )}
           <span className="ml-auto">
-            <Kbd>&gt;</Kbd> commands only
+            <Kbd>&gt;</Kbd> {t("palette.footCommands")}
           </span>
         </div>
       </div>
