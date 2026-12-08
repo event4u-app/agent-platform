@@ -10,7 +10,7 @@ import { Kbd as NexusKbd } from "../../ui/Typography.js";
 import { SubviewBar as NexusSubviewBar } from "../workbench.js";
 
 /** Every word the editor shows goes through the window's language. */
-export { t } from "../../i18n/index.js";
+export { t, tp } from "../../i18n/index.js";
 
 export interface EditorButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "danger" | null;

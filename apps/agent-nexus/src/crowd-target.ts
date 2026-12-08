@@ -29,6 +29,9 @@ import * as path from "node:path";
 import type { CrowdRun } from "./crowd-runs.js";
 import { decideLoad, entriesFor, resolveTarget, validate, type EnvironmentEntry, type EnvironmentFile, type Load, type TargetClass } from "./vendor/harness/index.js";
 
+/** The longest target path an ask takes, counted after the URL is normalised (percent-encoded). */
+export const MAX_TARGET_PATH = 2048;
+
 /** CQ3 (council, provisional): the off-production ceiling, the same for every target class in this lane. */
 export const CROWD_CEILING: Readonly<{ maxVisitors: number; maxSeconds: number }> = Object.freeze({ maxVisitors: 20, maxSeconds: 300 });
 
@@ -221,6 +224,7 @@ const refusedClass = (what: string, cls: TargetClass) =>
 export function askDecision(input: AskInput, io: AskIo): { refused: string } | { run: CrowdRun } {
   const target = parseTargetUrl(input.url);
   if (!target.ok) return refuse(target.reason);
+  if (target.url.path.length > MAX_TARGET_PATH) return refuse(`the target path is ${target.url.path.length} characters long; a crowd's target path is at most ${MAX_TARGET_PATH} (the window shows it whole before a start)`);
   const visitors = parseSize(input.visitors, "visitors");
   if (!visitors.ok) return refuse(visitors.reason);
   const seconds = parseSize(input.seconds, "seconds");

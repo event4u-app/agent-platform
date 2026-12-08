@@ -6,6 +6,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useContext, useState } from "react";
 import { Check, Cpu, ExternalLink, Globe, KeyRound, Lock, Monitor, Moon, Plus, Server, Sun, Wifi } from "lucide-react";
+import { t, type TKey } from "../i18n/index.js";
+import { tx } from "../i18n/react.js";
 import { cn } from "../lib/utils.js";
 import { AcRoot } from "../ui/AcRoot.js";
 import { Button } from "../ui/Button.js";
@@ -16,26 +18,47 @@ import { Switch } from "../ui/Switch.js";
 import { Chip, Marker, PageHeader } from "./kit.js";
 import { Anchored, monogram } from "./menus.js";
 import { WebSeatsContext } from "./web-seat.js";
+import { onWindows } from "./platform.js";
 import { THEMES, themeById, type ThemeDef, type ThemeGroup } from "./themes/registry.js";
 import { resolveTheme, type Accent, type Appearance } from "./themes/resolve.js";
 
 export const SETTINGS_NAV = ["General", "Appearance", "Sign-ins", "Login mail", "Protection", "Distribution", "Notifications", "Desktop pet", "Clips", "Providers", "Claude Code", "Open in", "Agents", "Remote", "Updates", "Advanced"] as const;
 export type SettingsSection = (typeof SETTINGS_NAV)[number];
 
+/** The section ids stay English (they are identifiers); the nav shows the translated name. */
+const NAV_KEY: Record<SettingsSection, TKey> = {
+  General: "settings.group.general",
+  Appearance: "settings.v3.nav.appearance",
+  "Sign-ins": "settings.group.signIns",
+  "Login mail": "settings.v3.nav.loginMail",
+  Protection: "settings.group.protection",
+  Distribution: "settings.group.distribution",
+  Notifications: "settings.group.notifications",
+  "Desktop pet": "settings.group.pet",
+  Clips: "settings.v3.nav.clips",
+  Providers: "settings.group.providers",
+  "Claude Code": "settings.group.claude",
+  "Open in": "settings.v3.nav.openIn",
+  Agents: "settings.v3.nav.agents",
+  Remote: "settings.v3.nav.remote",
+  Updates: "settings.group.updates",
+  Advanced: "settings.group.advanced",
+};
+
 export function SettingsPage({ current, onSection, children }: { current: SettingsSection; onSection: (s: SettingsSection) => void; children: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1">
-      <nav aria-label="Settings" className="w-[220px] shrink-0 space-y-0.5 relative overflow-y-auto border-r border-ac-line bg-ac-panel p-3">
+      <nav aria-label={t("settings.v3.nav.label")} className="w-[220px] shrink-0 space-y-0.5 relative overflow-y-auto border-r border-ac-line bg-ac-panel p-3">
         {SETTINGS_NAV.map((n) => (
           <button key={n} type="button" aria-current={n === current ? "page" : undefined} onClick={() => onSection(n)} className={cn("relative flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px]", n === current ? "bg-ac-raise font-medium text-ac-text" : "text-ac-muted hover:text-ac-text")}>
             {n === current && <Marker />}
-            {n}
+            {t(NAV_KEY[n])}
           </button>
         ))}
       </nav>
       <div className="min-h-0 min-w-0 flex-1 relative overflow-y-auto">
         <div className="mx-auto max-w-[920px] px-8 pb-10 pt-6">
-          <PageHeader title={current} />
+          <PageHeader title={t(NAV_KEY[current])} />
           {children}
         </div>
       </div>
@@ -120,12 +143,18 @@ export function Swatch({ def, accent, selected }: { def: ThemeDef; accent: Accen
   );
 }
 
-const GROUPS: { id: ThemeGroup; label: string }[] = [
-  { id: "jetbrains", label: "JetBrains" },
-  { id: "agent-switch", label: "Agent Nexus" },
-  { id: "popular", label: "Popular" },
-  { id: "accessible", label: "Accessibility" },
+const GROUPS: { id: ThemeGroup; key: TKey | null }[] = [
+  { id: "jetbrains", key: null },
+  { id: "agent-switch", key: null },
+  { id: "popular", key: "settings.v3.appearance.groupPopular" },
+  { id: "accessible", key: "settings.v3.appearance.groupAccessible" },
 ];
+
+/** Product names stay as they are; the other groups are translated. */
+function groupName(g: { id: ThemeGroup; key: TKey | null }): string {
+  if (g.key) return t(g.key);
+  return g.id === "jetbrains" ? "JetBrains" : "Agent Nexus";
+}
 
 /** Picking a theme sets the slot of its own mode; "Sync with OS" keeps one per mode. Pure. */
 export function pickTheme(a: Appearance, def: ThemeDef): Appearance {
@@ -136,41 +165,41 @@ export function pickTheme(a: Appearance, def: ThemeDef): Appearance {
 export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance; prefersDark: boolean; onChange: (a: Appearance) => void }) {
   const currentId = a.mode === "light" || (a.mode === "system" && !prefersDark) ? a.light : a.dark;
   const current = themeById(currentId);
-  const lights = THEMES.filter((t) => t.mode === "light").length;
+  const lights = THEMES.filter((th) => th.mode === "light").length;
   return (
     <>
-      <Group title="Theme" detail="Colours for the whole app, the tray, the pet bubble and the terminal dock.">
+      <Group title={t("settings.v3.appearance.theme")} detail={t("settings.v3.appearance.themeDetail")}>
         <div className="mb-4 flex items-center gap-3">
           <Segmented
-            label="Mode"
+            label={t("settings.v3.appearance.mode")}
             value={a.mode}
             onChange={(mode) => onChange({ ...a, mode })}
             options={[
-              { value: "dark", label: <span className="inline-flex items-center gap-1.5"><Moon className="size-3.5" />Dark</span> },
-              { value: "light", label: <span className="inline-flex items-center gap-1.5"><Sun className="size-3.5" />Light</span> },
-              { value: "system", label: <span className="inline-flex items-center gap-1.5"><Monitor className="size-3.5" />Sync with OS</span> },
+              { value: "dark", label: <span className="inline-flex items-center gap-1.5"><Moon className="size-3.5" />{t("settings.general.themeDark")}</span> },
+              { value: "light", label: <span className="inline-flex items-center gap-1.5"><Sun className="size-3.5" />{t("settings.general.themeLight")}</span> },
+              { value: "system", label: <span className="inline-flex items-center gap-1.5"><Monitor className="size-3.5" />{t("settings.v3.appearance.sync")}</span> },
             ]}
           />
           <span className="text-xs text-ac-muted">
-            With “Sync with OS”: dark → <span className="text-ac-text">{themeById(a.dark).name}</span>, light → <span className="text-ac-text">{themeById(a.light).name}</span>
+            {tx("settings.v3.appearance.syncHint", { dark: <span className="text-ac-text">{themeById(a.dark).name}</span>, light: <span className="text-ac-text">{themeById(a.light).name}</span> })}
           </span>
         </div>
         {GROUPS.map((g) => (
           <div key={g.id} className="mb-4">
-            <div className="ac-caps mb-2">{g.label}</div>
+            <div className="ac-caps mb-2">{groupName(g)}</div>
             <div className="grid grid-cols-4 gap-3">
-              {THEMES.filter((t) => t.group === g.id).map((t) => {
-                const selected = a.mode === "system" ? t.id === a.dark || t.id === a.light : t.id === currentId;
+              {THEMES.filter((th) => th.group === g.id).map((th) => {
+                const selected = a.mode === "system" ? th.id === a.dark || th.id === a.light : th.id === currentId;
                 return (
-                  <button key={t.id} type="button" aria-pressed={selected} onClick={() => onChange(pickTheme(a, t))} className="min-w-0 text-left">
-                    <Swatch def={t} accent={a.accent} selected={selected} />
+                  <button key={th.id} type="button" aria-pressed={selected} onClick={() => onChange(pickTheme(a, th))} className="min-w-0 text-left">
+                    <Swatch def={th} accent={a.accent} selected={selected} />
                     <div className="mt-1.5 flex items-center gap-1.5">
                       {selected && <Check className="size-3.5 shrink-0 text-ac-brand-text" />}
                       {/* Keyed on the weight, see SessionRow: the ellipsis must be decided again. */}
-                      <span key={selected ? "on" : "off"} className={cn("truncate text-[13px]", selected ? "font-semibold text-ac-text" : "text-ac-soft")}>{t.name}</span>
-                      {t.id === "darcula" && <Chip>default</Chip>}
+                      <span key={selected ? "on" : "off"} className={cn("truncate text-[13px]", selected ? "font-semibold text-ac-text" : "text-ac-soft")}>{th.name}</span>
+                      {th.id === "darcula" && <Chip>{t("settings.v3.appearance.default")}</Chip>}
                     </div>
-                    <div className="truncate text-[11px] text-ac-muted">{t.note}</div>
+                    <div className="truncate text-[11px] text-ac-muted">{th.note}</div>
                   </button>
                 );
               })}
@@ -178,23 +207,23 @@ export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance
           </div>
         ))}
         <p className="text-[11px] text-ac-muted">
-          {lights} light and {THEMES.length - lights} dark themes. Colours come from each theme's published source; see “About {current.name}”.
+          {t("settings.v3.appearance.summary", { light: lights, dark: THEMES.length - lights, name: current.name })}
         </p>
       </Group>
-      <Group title="Details">
+      <Group title={t("settings.v3.appearance.details")}>
         <Card>
-          <Row title="Accent" detail="Buttons, selection, active tab. The theme's own, or Agent Nexus orange.">
-            <Segmented size="sm" label="Accent" value={a.accent} onChange={(accent) => onChange({ ...a, accent })} options={[{ value: "theme", label: "Theme" }, { value: "agent-switch", label: <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#ff8c2a]" />Agent Nexus</span> }]} />
+          <Row title={t("settings.v3.appearance.accent")} detail={t("settings.v3.appearance.accentDetail")}>
+            <Segmented size="sm" label={t("settings.v3.appearance.accent")} value={a.accent} onChange={(accent) => onChange({ ...a, accent })} options={[{ value: "theme", label: t("settings.v3.appearance.accentTheme") }, { value: "agent-switch", label: <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#ff8c2a]" />Agent Nexus</span> }]} />
           </Row>
-          <Row title="Terminal uses the theme's colours" detail="Off: the agent's own colours on the theme background.">
-            <Switch checked={a.terminalFollows} onChange={(terminalFollows) => onChange({ ...a, terminalFollows })} label="Terminal uses the theme's colours" />
+          <Row title={t("settings.v3.appearance.terminalFollows")} detail={t("settings.v3.appearance.terminalFollowsDetail")}>
+            <Switch checked={a.terminalFollows} onChange={(terminalFollows) => onChange({ ...a, terminalFollows })} label={t("settings.v3.appearance.terminalFollows")} />
           </Row>
-          <Row title="Contrast" detail="Text that misses WCAG AA on a theme is lifted just enough. Nothing else changes.">
-            <span className="text-xs text-ac-muted">always on</span>
+          <Row title={t("settings.v3.appearance.contrast")} detail={t("settings.v3.appearance.contrastDetail")}>
+            <span className="text-xs text-ac-muted">{t("settings.v3.appearance.alwaysOn")}</span>
           </Row>
-          <Row title={`About ${current.name}`} detail={current.source.label}>
+          <Row title={t("settings.v3.appearance.about", { name: current.name })} detail={current.source.label}>
             <a href={current.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-ac-info-text">
-              source <ExternalLink className="size-3" />
+              {t("settings.v3.appearance.source")} <ExternalLink className="size-3" />
             </a>
           </Row>
         </Card>
@@ -217,70 +246,70 @@ export interface OpenTarget {
 }
 
 /** "/Applications/PhpStorm.app · phpstorm launcher", or the launcher's path alone. Pure. */
-export function targetWhere(t: OpenTarget): string {
-  if (!t.installed) return "not installed";
-  const name = t.launcher ? t.launcher.split("/").pop()! : null;
-  if (t.app && name) return `${t.app} · ${name} launcher`;
-  return t.app ?? t.launcher ?? (t.kind === "files" || t.kind === "terminal" ? "built in" : "");
+export function targetWhere(target: OpenTarget): string {
+  if (!target.installed) return t("settings.v3.openIn.notInstalled");
+  const name = target.launcher ? target.launcher.split("/").pop()! : null;
+  if (target.app && name) return t("settings.v3.openIn.where", { app: target.app, launcher: name });
+  return target.app ?? target.launcher ?? (target.kind === "files" || target.kind === "terminal" ? t("settings.v3.openIn.builtIn") : "");
 }
 
 /** The default select's value while no default is set (an option value cannot be empty). */
 const NO_DEFAULT = "none";
 
-export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo, focusTerminal, linksAsAccount = false, terminalSync = null, terminal = null, terminals = [], on }: { targets: OpenTarget[]; agentApps?: { id: string; label: string; tool: string }[]; defaultTarget: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** `terminal-sync`, as last read; null before the first read. */ terminalSync?: boolean | null; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[]; on: { setDefault: (target: string, repo?: string) => void; setTerminal?: (id: string) => void; focusTerminal: (v: boolean) => void; terminalSync?: (v: boolean) => void; linksAsAccount?: (v: boolean) => void } }) {
+export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo, focusTerminal, linksAsAccount = false, windows = onWindows(), terminalSync = null, terminal = null, terminals = [], on }: { targets: OpenTarget[]; agentApps?: { id: string; label: string; tool: string }[]; defaultTarget: string | null; perRepo: Record<string, string>; focusTerminal: boolean; /** A session's links open in its account's browser (default off). */ linksAsAccount?: boolean; /** Windows: `browser open` is not supported there, so the links switch is not offered. */ windows?: boolean; /** `terminal-sync`, as last read; null before the first read. */ terminalSync?: boolean | null; terminal?: string | null; terminals?: { id: string; name: string; installed: boolean }[]; on: { setDefault: (target: string, repo?: string) => void; setTerminal?: (id: string) => void; focusTerminal: (v: boolean) => void; terminalSync?: (v: boolean) => void; linksAsAccount?: (v: boolean) => void } }) {
   // A CLI without `browser` (older-cli.ts) cannot open a link as the account: the switch is not offered.
   const browserAbsent = useContext(WebSeatsContext)?.absent === true;
-  const usable = targets.filter((t) => t.installed);
-  const installedTerminals = terminals.filter((t) => t.installed);
-  const options = usable.map((t) => ({ value: t.target, label: t.label }));
+  const usable = targets.filter((x) => x.installed);
+  const installedTerminals = terminals.filter((x) => x.installed);
+  const options = usable.map((u) => ({ value: u.target, label: u.label }));
   return (
     <>
-      <Group title="Targets" detail="What “Open in” offers. Agent apps only for their own tool; editors open the worktree root with their own launcher. Missing apps stay hidden.">
+      <Group title={t("settings.v3.openIn.targets")} detail={t("settings.v3.openIn.targetsDetail")}>
         <Card>
           {agentApps.map((a) => (
-            <Row key={a.id} title={<TargetTitle mono={monogram(a.id, a.label)} label={a.label} />} detail={<span className="font-ac-mono">{`${a.tool === "codex" ? "Codex" : "Claude"} sessions`}</span>}>
-              <span className="text-xs text-ac-soft">found</span>
+            <Row key={a.id} title={<TargetTitle mono={monogram(a.id, a.label)} label={a.label} />} detail={<span className="font-ac-mono">{t("settings.v3.openIn.toolSessions", { tool: a.tool === "codex" ? "Codex" : "Claude" })}</span>}>
+              <span className="text-xs text-ac-soft">{t("settings.v3.openIn.found")}</span>
             </Row>
           ))}
           {/* Terminal and Finder are built in; the list names what has to be found (board "editors"). */}
-          {targets.filter((t) => t.kind === "editor").map((t) => (
-            <Row key={t.target} title={<TargetTitle mono={monogram(t.target, t.label)} label={t.label} />} detail={<span className="font-ac-mono">{targetWhere(t)}</span>}>
-              <span className={cn("text-xs", t.installed ? "text-ac-soft" : "text-ac-muted")}>{t.installed ? "found" : "not installed · hidden"}</span>
+          {targets.filter((x) => x.kind === "editor").map((e) => (
+            <Row key={e.target} title={<TargetTitle mono={monogram(e.target, e.label)} label={e.label} />} detail={<span className="font-ac-mono">{targetWhere(e)}</span>}>
+              <span className={cn("text-xs", e.installed ? "text-ac-soft" : "text-ac-muted")}>{e.installed ? t("settings.v3.openIn.found") : t("settings.v3.openIn.hidden")}</span>
             </Row>
           ))}
         </Card>
       </Group>
-      <Group title="Default for the Open button (⌘O)">
+      <Group title={t("settings.v3.openIn.defaultTitle")}>
         <Card>
-          <Row title="All repositories" detail="Used by the primary Open button.">
+          <Row title={t("settings.v3.openIn.allRepos")} detail={t("settings.v3.openIn.allReposDetail")}>
             {/* No default is shown as such, never offered as a choice: the CLI has no "ask" default to set. */}
-            <Select ariaLabel="Default for all repositories" value={defaultTarget ?? NO_DEFAULT} onChange={(v) => v !== NO_DEFAULT && on.setDefault(v)} options={[...(defaultTarget ? [] : [{ value: NO_DEFAULT, label: "Not set", disabled: true }]), ...options]} />
+            <Select ariaLabel={t("settings.v3.openIn.allReposAria")} value={defaultTarget ?? NO_DEFAULT} onChange={(v) => v !== NO_DEFAULT && on.setDefault(v)} options={[...(defaultTarget ? [] : [{ value: NO_DEFAULT, label: t("settings.v3.openIn.notSet"), disabled: true }]), ...options]} />
           </Row>
           {Object.entries(perRepo).map(([repo, target]) => (
-            <Row key={repo} title={<span className="font-ac-mono text-xs">{repo}</span>} detail="Per-repository override">
-              <Select ariaLabel={`Default for ${repo}`} value={target} onChange={(v) => on.setDefault(v, repo)} options={options} />
+            <Row key={repo} title={<span className="font-ac-mono text-xs">{repo}</span>} detail={t("settings.v3.openIn.perRepo")}>
+              <Select ariaLabel={t("settings.v3.openIn.repoAria", { repo })} value={target} onChange={(v) => on.setDefault(v, repo)} options={options} />
             </Row>
           ))}
           {installedTerminals.length > 0 && on.setTerminal && (
-            <Row title="Terminal" detail="What “Open in → Terminal” opens, and where a takeover starts its new window. Only installed terminals are listed.">
-              <Select ariaLabel="Terminal app" value={terminal ?? installedTerminals[0]!.id} onChange={(v) => on.setTerminal!(v)} options={installedTerminals.map((t) => ({ value: t.id, label: t.name }))} />
+            <Row title={t("settings.v3.openIn.terminal")} detail={t("settings.v3.openIn.terminalDetail")}>
+              <Select ariaLabel={t("settings.v3.openIn.terminalAria")} value={terminal ?? installedTerminals[0]!.id} onChange={(v) => on.setTerminal!(v)} options={installedTerminals.map((x) => ({ value: x.id, label: x.name }))} />
             </Row>
           )}
           {terminalSync !== null && on.terminalSync && (
-            <Row title="Terminal starts run in Agent Nexus" detail="A claude or codex typed in your own terminal runs in Agent Nexus, and that terminal shows it: you can type into the same session there and here, and both see everything. Needs tmux and the shell integration. Closing the terminal window leaves the session running; ending the program ends it. Off: they run in the terminal only, and Agent Nexus can just read them.">
-              <Switch checked={terminalSync} onChange={on.terminalSync} label="Terminal starts run in Agent Nexus" />
+            <Row title={t("settings.v3.openIn.terminalSync")} detail={t("settings.v3.openIn.terminalSyncDetail")}>
+              <Switch checked={terminalSync} onChange={on.terminalSync} label={t("settings.v3.openIn.terminalSync")} />
             </Row>
           )}
-          <Row title="Focus terminal" detail="Lets Agent Nexus bring a Claude session's own terminal to the front (Open in, Focus terminal). Works with Terminal and iTerm2; macOS asks once for Automation access (error −1743 is explained, not hidden). Off: Agent Nexus never brings a terminal to the front.">
-            <Switch checked={focusTerminal} onChange={on.focusTerminal} label="Focus terminal" />
+          <Row title={t("settings.v3.openIn.focusTerminal")} detail={t("settings.v3.openIn.focusTerminalDetail")}>
+            <Switch checked={focusTerminal} onChange={on.focusTerminal} label={t("settings.v3.openIn.focusTerminal")} />
           </Row>
-          {on.linksAsAccount && !browserAbsent && (
-            <Row title="Open a session's links in its account's browser" detail="A session's pull request and checks open in the browser seat of the account it runs on (Browser for this account), signed in as that account. Off: they open in your default browser.">
-              <Switch checked={linksAsAccount} onChange={on.linksAsAccount} label="Open a session's links in its account's browser" />
+          {on.linksAsAccount && !browserAbsent && !windows && (
+            <Row title={t("settings.openIn.linksAsAccount.title")} detail={t("settings.openIn.linksAsAccount.detail")}>
+              <Switch checked={linksAsAccount} onChange={on.linksAsAccount} label={t("settings.openIn.linksAsAccount.title")} />
             </Row>
           )}
         </Card>
-        <p className="mt-2 text-[11px] text-ac-muted">Launchers are allowlisted, paths must be inside a known worktree, arguments are passed as argv — never as a URL scheme.</p>
+        <p className="mt-2 text-[11px] text-ac-muted">{t("settings.v3.openIn.footnote")}</p>
       </Group>
     </>
   );
@@ -313,10 +342,10 @@ export interface AgentSuggestionView {
   install: string[];
 }
 
-const CLASSES = {
-  deep: { label: "deep", detail: "accounts, limits, switching" },
-  acp: { label: "ACP", detail: "chat view; limits only if reported" },
-  terminal: { label: "terminal only", detail: "dock tab, no structured view" },
+const CLASSES: Record<AgentRowView["cls"], { labelKey: TKey; detailKey: TKey }> = {
+  deep: { labelKey: "settings.v3.agents.classDeep", detailKey: "settings.v3.agents.classDeepDetail" },
+  acp: { labelKey: "settings.v3.agents.classAcp", detailKey: "settings.v3.agents.classAcpDetail" },
+  terminal: { labelKey: "settings.v3.agents.classTerminal", detailKey: "settings.v3.agents.classTerminalDetail" },
 };
 
 const RUNNER: Record<string, string> = { ollama: "Ollama", lmstudio: "LM Studio" };
@@ -326,50 +355,50 @@ const COLS = "grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_120px_minmax(0,1.3fr)_56p
 export function AgentsSettings({ agents, suggestions, on }: { agents: AgentRowView[]; suggestions: AgentSuggestionView[]; on: { toggle: (id: string, value: boolean) => void; install: (id: string) => void } }) {
   const [adding, setAdding] = useState(false);
   return (
-    <Group title="Agents" detail="Every agent goes through the same session model. AS installs nothing silently and runs no model itself — local models come through agents that support them.">
+    <Group title={t("settings.v3.agents.title")} detail={t("settings.v3.agents.detail")}>
       <div className="rounded-[10px] border border-ac-line bg-ac-panel">
         <div className={cn("grid gap-3 border-b border-ac-line px-4 py-2 text-[11px] font-medium text-ac-muted", COLS)}>
-          <span>Agent</span>
-          <span>Binary</span>
-          <span>Class</span>
-          <span>Model</span>
+          <span>{t("settings.v3.agents.colAgent")}</span>
+          <span>{t("settings.v3.agents.colBinary")}</span>
+          <span>{t("settings.v3.agents.colClass")}</span>
+          <span>{t("settings.v3.agents.colModel")}</span>
           <span />
         </div>
         {agents.map((a) => (
           <div key={a.id} className={cn("grid items-center gap-3 border-b border-ac-line px-4 py-2.5 last:border-b-0", COLS)}>
             <span className="truncate text-[13px] text-ac-text">{a.name}</span>
-            <span className="truncate font-ac-mono text-xs text-ac-soft" title={a.version ? `${a.binary} ${a.version}` : `${a.binary} · not found on this machine`}>
+            <span className="truncate font-ac-mono text-xs text-ac-soft" title={a.version ? `${a.binary} ${a.version}` : t("settings.v3.agents.binaryTitle", { binary: a.binary })}>
               {a.binary}
             </span>
-            <span title={CLASSES[a.cls].detail}>
-              <Chip>{CLASSES[a.cls].label}</Chip>
+            <span title={t(CLASSES[a.cls].detailKey)}>
+              <Chip>{t(CLASSES[a.cls].labelKey)}</Chip>
             </span>
             <span className="min-w-0">
               {a.local ? (
                 <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-ac-ok-text">
                   <Cpu className="size-3.5 shrink-0" />
                   <span className="truncate">
-                    local · {RUNNER[a.local.runner] ?? a.local.runner} · {a.local.model}
+                    {t("settings.v3.agents.localModel", { runner: RUNNER[a.local.runner] ?? a.local.runner, model: a.local.model })}
                   </span>
                 </span>
               ) : (
-                <span className="text-xs text-ac-faint">provider default</span>
+                <span className="text-xs text-ac-faint">{t("settings.v3.agents.providerDefault")}</span>
               )}
             </span>
             <span className="flex justify-end">
-              <Switch checked={a.enabled} onChange={(v) => on.toggle(a.id, v)} label={`Use ${a.name}`} />
+              <Switch checked={a.enabled} onChange={(v) => on.toggle(a.id, v)} label={t("settings.v3.agents.use", { name: a.name })} />
             </span>
           </div>
         ))}
       </div>
       <div className="relative mt-2 flex items-center gap-2">
         <Button size="sm" data-popover-trigger="" onClick={() => setAdding((v) => !v)} aria-expanded={adding} disabled={!suggestions.length}>
-          <Plus /> Add agent
+          <Plus /> {t("settings.v3.agents.add")}
         </Button>
-        <span className="text-[11px] text-ac-muted">Suggestions from the ACP agent list · install commands run visibly in the terminal sheet</span>
+        <span className="text-[11px] text-ac-muted">{t("settings.v3.agents.addHint")}</span>
         {adding && (
           <Anchored onClose={() => setAdding(false)} className="absolute left-0 top-9 z-20">
-          <div role="menu" aria-label="Add agent" className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
+          <div role="menu" aria-label={t("settings.v3.agents.add")} className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
             {suggestions.map((s) => (
               <button key={s.id} type="button" role="menuitem" onClick={() => (setAdding(false), on.install(s.id))} className="flex w-full flex-col items-start rounded-md px-2.5 py-1.5 text-left hover:bg-ac-raise">
                 <span className="text-[13px] text-ac-text">{s.name}</span>
@@ -396,7 +425,7 @@ function Stage({ title, detail, icon: Icon, state, onToggle, children }: { title
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="text-[13.5px] font-semibold text-ac-text">{title}</span>
-            {state === "later" && <span className="text-[11px] text-ac-muted">not available yet</span>}
+            {state === "later" && <span className="text-[11px] text-ac-muted">{t("settings.v3.remote.notYet")}</span>}
           </div>
           <p className="mt-0.5 text-xs text-ac-muted">{detail}</p>
           {children}
@@ -416,47 +445,47 @@ export function RemoteSettings({ claudeAccounts, remoteControl, ssh, on }: { cla
   const r1 = remoteControl.length > 0;
   return (
     <>
-      <Group title="Reach your sessions from elsewhere" detail="In stages. No stage opens a port outside your own network. Remote devices may answer approvals — never loosen permission modes.">
+      <Group title={t("settings.v3.remote.title")} detail={t("settings.v3.remote.detail")}>
         <div className="space-y-3">
-          <Stage icon={Globe} state={r1 ? "on" : "off"} title="Claude Remote Control" detail="Per session or account: starts with --remote-control. Uses Anthropic's own channel; no inbound port." onToggle={(v) => claudeAccounts.forEach((a) => on.rc(a, v))}>
+          <Stage icon={Globe} state={r1 ? "on" : "off"} title={t("settings.v3.remote.rcTitle")} detail={t("settings.v3.remote.rcDetail")} onToggle={(v) => claudeAccounts.forEach((a) => on.rc(a, v))}>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {claudeAccounts.map((a) => (
                 <button key={a} type="button" onClick={() => on.rc(a, !remoteControl.includes(a))} aria-pressed={remoteControl.includes(a)}>
                   {remoteControl.includes(a) ? (
                     <Chip kind="status" tone="ok">
-                      {a} · on
+                      {t("settings.v3.remote.accountOn", { account: a })}
                     </Chip>
                   ) : (
-                    <Chip>{a} · off</Chip>
+                    <Chip>{t("settings.v3.remote.accountOff", { account: a })}</Chip>
                   )}
                 </button>
               ))}
-              <span className="text-[11px] text-ac-muted">Codex: use the ChatGPT app's remote connections</span>
+              <span className="text-[11px] text-ac-muted">{t("settings.v3.remote.codexHint")}</span>
             </div>
           </Stage>
-          <Stage icon={Wifi} state={ssh ? "on" : "off"} title="Own tunnel (SSH / Tailscale)" detail="ssh <this machine> agent-nexus remote rpc — open approvals, allow once or deny. An SSH login is you; the phone web client inside your tailnet comes later." onToggle={on.ssh}>
+          <Stage icon={Wifi} state={ssh ? "on" : "off"} title={t("settings.v3.remote.sshTitle")} detail={t("settings.v3.remote.sshDetail")} onToggle={on.ssh}>
             <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] text-ac-muted">
               <span className="inline-flex items-center gap-1.5">
-                <Lock className="size-3.5" /> SSH is the sign-in
+                <Lock className="size-3.5" /> {t("settings.v3.remote.sshSignIn")}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <KeyRound className="size-3.5" /> no port, no stored token
+                <KeyRound className="size-3.5" /> {t("settings.v3.remote.noPort")}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Check className="size-3.5" /> scopes: view · approve
+                <Check className="size-3.5" /> {t("settings.v3.remote.scopes")}
               </span>
             </div>
           </Stage>
-          <Stage icon={Server} state="later" title="End-to-end encrypted relay" detail="Only with E2E encryption and a self-hostable relay." />
+          <Stage icon={Server} state="later" title={t("settings.v3.remote.relayTitle")} detail={t("settings.v3.remote.relayDetail")} />
         </div>
       </Group>
-      <Group title="Paired devices">
+      <Group title={t("settings.v3.remote.paired")}>
         <Card>
-          <Row title="No paired devices" detail="Pairing comes with the phone web client inside your tailnet. Claude Remote Control devices are managed in Claude.">
+          <Row title={t("settings.v3.remote.noPaired")} detail={t("settings.v3.remote.noPairedDetail")}>
             <span />
           </Row>
         </Card>
-        <p className="mt-2 text-[11px] text-ac-muted">Terminal write, uploads and git write are separate scopes, off by default.</p>
+        <p className="mt-2 text-[11px] text-ac-muted">{t("settings.v3.remote.scopesNote")}</p>
       </Group>
     </>
   );

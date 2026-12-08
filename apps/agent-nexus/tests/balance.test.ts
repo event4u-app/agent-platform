@@ -117,3 +117,81 @@ test("balance: the account with the most room to lose at its reset is picked", (
   const r = R.resolveForDir(inputs({ a: week(10, 50), b: week(0, 10) }));
   assert.equal(r.name, "b");
 });
+
+// ---------- a reserve for the account's own use ----------
+
+test("inReserve: under RESERVE_PCT left in the fullest window", () => {
+  assert.equal(B.RESERVE_PCT, 10);
+  assert.equal(B.inReserve(usable(B.weigh(snap([{ key: "five_hour", util: 95, resetInH: 1 }]), NOW, 99))), true);
+  assert.equal(B.inReserve(usable(B.weigh(snap([{ key: "five_hour", util: 90, resetInH: 1 }]), NOW, 99))), false);
+  assert.equal(B.inReserve(usable(B.weigh(snap([{ key: "five_hour", util: 20, resetInH: 1 }, { key: "seven_day", util: 92, resetInH: 100 }]), NOW, 99))), true);
+  assert.equal(B.inReserve(usable(B.weigh(snap([{ key: "five_hour", util: 20 }]), NOW, 99))), false);
+});
+
+test("balance: an account in reserve is kept out while another has room", () => {
+  const usage = {
+    // Without the reserve a wins: 5 %/h (5 left in 1 h) against b's 2 %/h (20 left in 10 h).
+    a: snap([{ key: "five_hour", util: 95, resetInH: 1 }]),
+    b: snap([{ key: "five_hour", util: 80, resetInH: 10 }]),
+  };
+  assert.ok(usable(B.weigh(usage.a, NOW, 99)).need > usable(B.weigh(usage.b, NOW, 99)).need);
+  const r = R.resolveForDir(inputs(usage, { threshold: () => 99 }));
+  assert.equal(r.name, "b", r.why.join("\n"));
+  assert.ok(r.why.includes("Kept in reserve: claude/a (5h) — under 10% left while another account has room"), r.why.join("\n"));
+  assert.ok(!r.why.some((l) => /^Skipped claude\/a/.test(l)), r.why.join("\n"));
+});
+
+test("balance: when every account is in reserve the current rule decides and no reserve line appears", () => {
+  const usage = {
+    a: snap([{ key: "five_hour", util: 95, resetInH: 1 }]),
+    b: snap([{ key: "five_hour", util: 92, resetInH: 4 }]),
+  };
+  const r = R.resolveForDir(inputs(usage, { threshold: () => 99 }));
+  assert.equal(r.name, "a", r.why.join("\n"));
+  assert.ok(!r.why.some((l) => l.startsWith("Kept in reserve")), r.why.join("\n"));
+});
+
+test("balance: an account at exactly 90% is not in reserve", () => {
+  const usage = {
+    a: snap([{ key: "five_hour", util: 90, resetInH: 1 }]),
+    b: snap([{ key: "five_hour", util: 50, resetInH: 8 }]),
+  };
+  const r = R.resolveForDir(inputs(usage, { threshold: () => 99 }));
+  assert.equal(r.name, "a", r.why.join("\n"));
+  assert.ok(!r.why.some((l) => l.startsWith("Kept in reserve")), r.why.join("\n"));
+});
+
+test("balance: the reserve reads the fullest window, not the window that is weighed", () => {
+  // a's weighed window is the week (later reset, plenty left); its 5h window is nearly full.
+  const usage = {
+    a: snap([{ key: "five_hour", util: 95, resetInH: 1 }, { key: "seven_day", util: 10, resetInH: 24 }]),
+    b: snap([{ key: "five_hour", util: 20, resetInH: 3 }, { key: "seven_day", util: 60, resetInH: 24 }]),
+  };
+  assert.ok(usable(B.weigh(usage.a, NOW, 99)).need > usable(B.weigh(usage.b, NOW, 99)).need);
+  const r = R.resolveForDir(inputs(usage, { threshold: () => 99 }));
+  assert.equal(r.name, "b", r.why.join("\n"));
+});
+
+test("balance: several accounts in reserve share one reason line", () => {
+  const usage = {
+    a: snap([{ key: "five_hour", util: 95, resetInH: 1 }]),
+    c: snap([{ key: "seven_day", util: 93, resetInH: 2 }]),
+    b: snap([{ key: "five_hour", util: 80, resetInH: 10 }]),
+  };
+  const r = R.resolveForDir(inputs(usage, { threshold: () => 99 }));
+  assert.equal(r.name, "b", r.why.join("\n"));
+  assert.equal(r.why.filter((l) => l.startsWith("Kept in reserve")).length, 1, r.why.join("\n"));
+  assert.ok(r.why.includes("Kept in reserve: claude/a (5h), claude/c (7d) — under 10% left while another account has room"), r.why.join("\n"));
+});
+
+test("balance: a pool keeps its own rule — the reserve applies only to the plain balanced pick", () => {
+  const usage = {
+    a: snap([{ key: "five_hour", util: 95, resetInH: 1 }]),
+    b: snap([{ key: "five_hour", util: 80, resetInH: 10 }]),
+  };
+  const r = R.resolveForDir(
+    inputs(usage, { threshold: () => 99, mapping: { path: "/x", name: "pool:p" }, pool: (id) => ({ id, name: "P", members: ["claude/a", "claude/b"], createdAt: "" }) }),
+  );
+  assert.equal(r.name, "a", r.why.join("\n"));
+  assert.ok(!r.why.some((l) => l.startsWith("Kept in reserve")), r.why.join("\n"));
+});

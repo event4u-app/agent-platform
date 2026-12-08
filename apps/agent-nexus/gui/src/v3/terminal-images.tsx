@@ -4,6 +4,7 @@
 import { cn } from "../lib/utils.js";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Image as ImageIcon, X } from "lucide-react";
+import { t, tp } from "../i18n/index.js";
 
 export interface TerminalImage {
   /** The file's absolute path: what the terminal was given. */
@@ -68,16 +69,16 @@ function Thumb({ image, read, onOpen, onRemove, open }: { image: TerminalImage; 
       <button
         type="button"
         disabled={!src}
-        aria-label={`Open ${image.name} to look at or mark up`}
+        aria-label={t("transcript.images.open", { name: image.name })}
         aria-current={open || undefined}
-        title={failed ? `${image.name} — could not be read` : `${image.name} — open to look at or mark up`}
+        title={failed ? t("transcript.images.failed", { name: image.name }) : t("transcript.images.openTip", { name: image.name })}
         onClick={() => src && onOpen(src)}
         className={cn("inline-flex h-10 max-w-[180px] items-center gap-2 rounded-md border pl-1 pr-2 text-[11.5px] hover:border-ac-brand-line hover:text-ac-text disabled:opacity-60", open ? "border-ac-brand-line bg-ac-brand-tint text-ac-text" : "border-ac-line2 bg-ac-raise text-ac-soft")}
       >
         {src ? <img src={src} alt="" className="h-8 w-10 rounded object-cover" /> : <ImageIcon className="mx-2 size-4 text-ac-faint" />}
         <span className="truncate">{image.name}</span>
       </button>
-      <button type="button" aria-label={`Remove ${image.name} from the strip`} onClick={onRemove} className="absolute -right-1.5 -top-1.5 hidden size-4 items-center justify-center rounded-full border border-ac-line2 bg-ac-panel text-ac-faint hover:text-ac-text group-hover/thumb:inline-flex focus-visible:inline-flex [&_svg]:size-2.5">
+      <button type="button" aria-label={t("transcript.images.remove", { name: image.name })} onClick={onRemove} className="absolute -right-1.5 -top-1.5 hidden size-4 items-center justify-center rounded-full border border-ac-line2 bg-ac-panel text-ac-faint hover:text-ac-text group-hover/thumb:inline-flex focus-visible:inline-flex [&_svg]:size-2.5">
         <X />
       </button>
     </span>
@@ -93,16 +94,16 @@ export function TerminalImageStrip({ session, read, onOpen, openPath }: { sessio
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-ac-line bg-ac-panel px-3 py-1.5">
       <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-ac-muted">
-        <ImageIcon className="size-3.5" aria-hidden /> {images.length} {images.length === 1 ? "image" : "images"}
+        <ImageIcon className="size-3.5" aria-hidden /> {tp("transcript.images.count", images.length)}
       </span>
-      <div role="list" aria-label="Images in this session" className="flex min-w-0 items-center gap-2 overflow-x-auto py-1">
+      <div role="list" aria-label={t("transcript.images.list")} className="flex min-w-0 items-center gap-2 overflow-x-auto py-1">
         {images.map((i) => (
           <span role="listitem" key={i.path}>
             <Thumb image={i} read={read} open={i.path === openPath} onOpen={(src) => onOpen(i, src)} onRemove={() => removeTerminalImage(session, i.path)} />
           </span>
         ))}
       </div>
-      <span className="ml-auto hidden shrink-0 text-[11.5px] text-ac-faint lg:inline">Click one to look at or mark it up · drop more anywhere</span>
+      <span className="ml-auto hidden shrink-0 text-[11.5px] text-ac-faint lg:inline">{t("transcript.images.hint")}</span>
     </div>
   );
 }

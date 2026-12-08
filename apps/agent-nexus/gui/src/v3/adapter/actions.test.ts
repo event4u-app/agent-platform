@@ -27,6 +27,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     needsSeen: vi.fn(async () => {}),
     needsAnswer: vi.fn(async () => {}),
     needsDecide: vi.fn(async (_id: string, _decision: "accept" | "decline"): Promise<ProposalReceipt> => ({ state: "declined" })),
+    needsShot: vi.fn(async (_id: string, _op: "answered" | "dismiss") => {}),
     hostStart: vi.fn(async () => {}),
     startInTerminal: vi.fn(async () => {}),
     hostEnd: vi.fn(async () => {}),
@@ -464,6 +465,22 @@ describe("dispatchV3", () => {
     d.ipc.browserOpen.mockRejectedValueOnce(new Error("seat gone"));
     await dispatchV3({ type: "open-pr", key: "claude/work/a" }, { ...d, linksAsAccount: () => true });
     expect(d.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "alert" }));
+  });
+
+  it.each([
+    ["Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", false],
+    ["macOS", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)", true],
+    ["Linux", "Mozilla/5.0 (X11; Linux x86_64)", true],
+  ])("a stored links-as-account preference is ignored on Windows, where `browser open` is refused (%s)", async (_os, ua, viaBrowser) => {
+    const spy = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+    try {
+      const d = deps([]);
+      await dispatchV3({ type: "open-pr", key: "claude/work/a" }, { ...d, linksAsAccount: () => true });
+      expect(d.ipc.browserOpen).toHaveBeenCalledTimes(viaBrowser ? 1 : 0);
+      expect(d.openUrl).toHaveBeenCalledTimes(viaBrowser ? 0 : 1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("a lent login's Needs-you item ends the lease instead of opening the sign-in (profile 4.3); End now does the same (3.6)", async () => {
@@ -1019,5 +1036,26 @@ describe("an MCP proposal answered from Needs you (road-to-one-session-behind-ev
     expect(d.refresh).toHaveBeenCalledOnce();
     await dispatchV3({ type: "need-decide", item: need({ kind: "approval" }), decision: "accept" }, d);
     expect(d.ipc.needsDecide).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a screenshot request closed from Needs you (road-to-one-bar 9.2)", () => {
+  const SHOT = "0123456789abcdef";
+
+  it("Dismiss and answered run `needs shot <id> …` and refresh the queue", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need-shot", id: SHOT, op: "dismiss" }, d);
+    await dispatchV3({ type: "need-shot", id: SHOT, op: "answered" }, d);
+    expect(d.ipc.needsShot.mock.calls).toEqual([[SHOT, "dismiss"], [SHOT, "answered"]]);
+    expect(d.refresh).toHaveBeenCalledTimes(2);
+    expect(d.toast).not.toHaveBeenCalled();
+  });
+
+  it("a failure says so in a toast and still refreshes", async () => {
+    const d = deps();
+    d.ipc.needsShot.mockRejectedValueOnce(new Error("no request 0123456789abcdef"));
+    await dispatchV3({ type: "need-shot", id: SHOT, op: "dismiss" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Could not close the screenshot request: no request 0123456789abcdef" });
+    expect(d.refresh).toHaveBeenCalledOnce();
   });
 });

@@ -12,6 +12,7 @@
 import { useState } from "react";
 import { ChevronRight, Swords, Users, Gavel } from "lucide-react";
 import { cn } from "../lib/utils.js";
+import { t } from "../i18n/index.js";
 import { Segmented } from "../ui/Segmented.js";
 import { Filter, PageBody, Table, matches } from "./pages.js";
 import "./board/board.css";
@@ -24,16 +25,14 @@ export interface RunRow {
   id: string;
   kind: RunKind;
   label: string;
+  /** The name shown in the list, derived from the run's data; absent = the label without its kind prefix. */
+  name?: string;
   sessionKey: string;
   sessionTitle: string;
   running: boolean;
 }
 
-export const RUN_PAGE: Record<RunKind, { title: string; one: string; sub: string; icon: typeof Swords }> = {
-  arena: { title: "Arenas", one: "arena", sub: "Tournaments of competing lines, in the recent sessions.", icon: Swords },
-  council: { title: "Councils", one: "council", sub: "Round tables of different models, in the recent sessions.", icon: Users },
-  panel: { title: "Panels", one: "panel", sub: "Independent judges on one question or document, in the recent sessions.", icon: Gavel },
-};
+export const RUN_ICON: Record<RunKind, typeof Swords> = { arena: Swords, council: Users, panel: Gavel };
 
 const kindOf = (c: ChildModel): RunKind | null =>
   c.kind === "arena-board" ? "arena" : c.kind === "council-board" ? "council" : c.kind !== "workflow" ? null : /panel/i.test(c.label) ? "panel" : /arena/i.test(c.label) ? "arena" : null;
@@ -68,7 +67,7 @@ export function runRows(sessions: readonly RunSource[]): RunRow[] {
     for (const c of s.children ?? []) {
       const kind = kindOf(c);
       if (!kind) continue;
-      const row: RunRow = { id: c.id, kind, label: c.label, sessionKey: s.key, sessionTitle: s.title, running: c.state === "working" };
+      const row: RunRow = { id: c.id, kind, label: c.label, name: stripKind(c.label), sessionKey: s.key, sessionTitle: s.title, running: c.state === "working" };
       if (c.kind !== "arena-board") {
         out.push(row);
         continue;
@@ -88,7 +87,8 @@ export function runRows(sessions: readonly RunSource[]): RunRow[] {
       const o = rec(p);
       const verb = String(o.command ?? "panel").replace(/^panel:?/, "") || "panel";
       const args = typeof o.args === "string" ? o.args.trim() : "";
-      out.push({ id: `panel:${s.key}#${i}`, kind: "panel", label: `Panel · ${verb}${args ? ` · ${args.length > 60 ? `${args.slice(0, 59)}…` : args}` : ""}`, sessionKey: s.key, sessionTitle: s.title, running: o.running === true });
+      const shown = args.length > 60 ? `${args.slice(0, 59)}…` : args;
+      out.push({ id: `panel:${s.key}#${i}`, kind: "panel", name: shown ? `${verb} · ${shown}` : verb, label: args ? t("runs.panel.labelArgs", { verb, args: shown }) : t("runs.panel.label", { verb }), sessionKey: s.key, sessionTitle: s.title, running: o.running === true });
     });
   }
   return out;
@@ -102,15 +102,16 @@ export function runningCounts(rows: readonly RunRow[]): Record<RunKind, number> 
 }
 
 /** The row's name without the kind prefix the tree needs ("Arena · tcc-signing · …" → "tcc-signing · …"). Pure. */
-export const runName = (r: RunRow) => r.label.replace(/^(Arena|Council|Panel)\s*·\s*/i, "") || RUN_PAGE[r.kind].title.slice(0, -1);
+const stripKind = (label: string) => label.replace(/^(Arena|Council|Panel)\s*·\s*/i, "");
+export const runName = (r: RunRow) => (r.name ?? stripKind(r.label)) || t(`runs.page.${r.kind}.head`);
 
 type Show = "running" | "finished" | "all";
 
 /** What the empty list says: a filter only when a search is typed (audit 91). Pure. */
-export function emptyText(one: string, show: Show, q: string, total: number): string {
-  if (q.trim()) return `No ${one} matches.`;
-  if (!total) return `No ${one} found in the recent sessions.`;
-  return show === "running" ? `No ${one} runs right now.` : `No finished ${one} yet.`;
+export function emptyText(kind: RunKind, show: Show, q: string, total: number): string {
+  if (q.trim()) return t(`runs.page.${kind}.noMatch`);
+  if (!total) return t(`runs.page.${kind}.none`);
+  return show === "running" ? t(`runs.page.${kind}.noneRunning`) : t(`runs.page.${kind}.noneFinished`);
 }
 
 /** `onOpen`: a board row's id opens the board there; a panel's opens its session (`row.sessionKey`). */
@@ -120,19 +121,18 @@ export function RunsPage({ kind, rows, onOpen }: { kind: RunKind; rows: readonly
   // Owner, 2026-11-25: a run page opens on what runs now, also when nothing does; finished is one click away.
   const [show, setShow] = useState<Show>("running");
   const [q, setQ] = useState("");
-  const meta = RUN_PAGE[kind];
-  const Icon = meta.icon;
+  const Icon = RUN_ICON[kind];
   const visible = mine.filter((r) => (show === "all" ? true : show === "running" ? r.running : !r.running) && matches(q, r.label, r.sessionTitle)).sort((a, b) => Number(b.running) - Number(a.running));
   const cols = "grid-cols-[16px_minmax(0,1.4fr)_minmax(0,1fr)_96px_16px]";
   return (
-    <PageBody title={meta.title} sub={meta.sub}>
+    <PageBody title={t(`runs.page.${kind}.title`)} sub={t(`runs.page.${kind}.sub`)}>
       <div className="mb-3 flex items-center gap-2">
-        <Filter value={q} onChange={setQ} placeholder={`Name or session…`} width={340} />
-        <Segmented size="sm" label="Show" value={show} onChange={setShow} options={[{ value: "running", label: `Running ${live}` }, { value: "finished", label: `Finished ${mine.length - live}` }, { value: "all", label: "All" }]} />
+        <Filter value={q} onChange={setQ} placeholder={t("runs.filter.placeholder")} width={340} />
+        <Segmented size="sm" label={t("runs.show.label")} value={show} onChange={setShow} options={[{ value: "running", label: t("runs.show.running", { count: live }) }, { value: "finished", label: t("runs.show.finished", { count: mine.length - live }) }, { value: "all", label: t("runs.show.all") }]} />
       </div>
-      <Table cols={cols} heads={["", meta.title.slice(0, -1), "Session", "Status", ""]}>
+      <Table cols={cols} heads={["", t(`runs.page.${kind}.head`), t("runs.col.session"), t("runs.col.status"), ""]}>
         {visible.map((r) => (
-          <button key={r.id} type="button" data-run-row="" onClick={() => onOpen(r.id, r)} title={r.id.startsWith("board:") ? `Open the ${meta.one} in its board` : `Open the session the ${meta.one} ran in`} className={cn("grid w-full items-center gap-3 border-b border-ac-line px-3 py-2.5 text-left last:border-b-0 hover:bg-ac-raise", cols)}>
+          <button key={r.id} type="button" data-run-row="" onClick={() => onOpen(r.id, r)} title={r.id.startsWith("board:") ? t(`runs.page.${kind}.board`) : t(`runs.page.${kind}.session`)} className={cn("grid w-full items-center gap-3 border-b border-ac-line px-3 py-2.5 text-left last:border-b-0 hover:bg-ac-raise", cols)}>
             <Icon className={cn("size-3.5", r.running ? "text-ac-brand-text" : "text-ac-muted")} />
             <span className="truncate text-[12.5px] text-ac-text">{runName(r)}</span>
             <span className="truncate text-xs text-ac-soft">{r.sessionTitle}</span>
@@ -140,16 +140,16 @@ export function RunsPage({ kind, rows, onOpen }: { kind: RunKind; rows: readonly
               {r.running ? (
                 <>
                   <span className="ab-pulse inline-block size-1.5 rounded-full bg-ac-brand" />
-                  <span className="text-ac-brand-text">Running</span>
+                  <span className="text-ac-brand-text">{t("runs.status.running")}</span>
                 </>
               ) : (
-                <span className="text-ac-muted">Finished</span>
+                <span className="text-ac-muted">{t("runs.status.finished")}</span>
               )}
             </span>
             <ChevronRight className="size-3.5 text-ac-faint" />
           </button>
         ))}
-        {visible.length === 0 && <div className="px-3 py-8 text-center text-xs text-ac-muted">{emptyText(meta.one, show, q, mine.length)}</div>}
+        {visible.length === 0 && <div className="px-3 py-8 text-center text-xs text-ac-muted">{emptyText(kind, show, q, mine.length)}</div>}
       </Table>
     </PageBody>
   );

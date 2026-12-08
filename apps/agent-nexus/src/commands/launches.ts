@@ -27,6 +27,7 @@ import {
   validLaunchId,
   type LaunchRecord,
 } from "../launches.js";
+import { carriedLaunch, defaultCarryDeps } from "../launch-carry.js";
 import { configDir, die, listProfiles, ROOT } from "../profiles.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers.js";
 import { listCodexSessions, listSessions, locateSession } from "../sessions.js";
@@ -242,6 +243,12 @@ export function launchFields(
     }
   }
   /** The checkouts the row's launch reaches, its start checkout first (projects 4.1); null without a launch record. */
-  const reachOf = (r: ScannedRow): string[] | null => byKey.get(sessionKey(provider, r.profile, r.sessionId))?.reach ?? null;
+  // The listed accounts' records are already in memory; only a takeover from an unlisted account opens the store.
+  const store = defaultCarryDeps(root);
+  const carry = { ...store, find: (p: string, a: string, s: string) => (p === provider && profiles.includes(a) ? (byKey.get(sessionKey(p, a, s)) ?? null) : store.find(p, a, s)) };
+  const reachOf = (r: ScannedRow): string[] | null => {
+    const key = sessionKey(provider, r.profile, r.sessionId);
+    return byKey.get(key)?.reach ?? carriedLaunch(key, carry)?.record.reach ?? null;
+  };
   return { of, extra, reachOf };
 }

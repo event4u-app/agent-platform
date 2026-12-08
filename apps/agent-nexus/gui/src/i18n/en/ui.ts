@@ -37,4 +37,6 @@ export const ui = {
   "ui.command.copy": "Copy command",
   "ui.command.play": "Ask the agent to run this command",
   "ui.command.promptBusy": "The prompt is not empty, or this is not Claude Code's prompt — send or clear what is typed there, then try again",
+  "ui.ago.now": "now",
+  "ui.ago.ago": "{age} ago",
 } as const;

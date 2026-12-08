@@ -62,7 +62,42 @@ export interface InboxMessage {
   mode?: "remote" | "mcp" | "voice";
 }
 
-export type InboxItem = InboxAnswer | InboxMessage;
+/**
+ * A clip's image in a draft request: the stored blob's digest (lowercase hex
+ * sha256), never a path. The bridge builds the blob's path itself and checks it
+ * when it decides (clips C7).
+ */
+export interface DraftAttachment {
+  sha256: string;
+  name: string;
+}
+
+/** A clip image as the bridge hands it to the window: the checked blob path, read by the window into an inline image. */
+export interface DraftImage {
+  path: string;
+  name: string;
+}
+
+/**
+ * Text (and clip images) for the chat's composer, from outside the window
+ * (`clip paste --into`, clips C7). Never a turn: the window appends it to what
+ * is typed and the person presses send.
+ */
+export interface InboxDraft {
+  kind: "draft";
+  text: string;
+  attachments?: DraftAttachment[];
+  source: string;
+  at: string;
+}
+
+export type InboxItem = InboxAnswer | InboxMessage | InboxDraft;
+
+/** What the bridge writes for the window to put into the composer. */
+export interface DraftOut {
+  text: string;
+  attachments: DraftImage[];
+}
 
 /** What the inbox hands the bridge: the chat's own commands, never "always". */
 export type BridgeSend = { cmd: "approve"; id: string } | { cmd: "deny"; id: string; message?: string } | { cmd: "send"; text: string; input: TurnInput };
@@ -142,10 +177,28 @@ export function inboxVerdict(valid: boolean, age: number): "take" | "expired" | 
 /**
  * The bridge's half: answer through `send` only what is open in it right now;
  * deliver a message only between turns (`busy` false; null = not now). Allow is
- * always once.
+ * always once. A draft goes to `draft` only — never through `send` — and is not
+ * held back by a running turn: the composer is the person's, not the agent's.
+ * Without `draft` a draft is rejected. A draft's images are looked up by digest
+ * through `blob` at this moment (the host checks the stored file); one it does
+ * not hold rejects the whole draft. `applied` means handed to the window, not
+ * that the window has shown it.
  */
-export function bridgeApplier(open: () => readonly string[], send: (c: BridgeSend) => void, busy: () => boolean = () => false): (r: InboxItem) => InboxAck | null {
+export function bridgeApplier(open: () => readonly string[], send: (c: BridgeSend) => void, busy: () => boolean = () => false, draft?: (d: DraftOut) => void, blob: (sha256: string) => string | null = () => null): (r: InboxItem) => InboxAck | null {
   return (r) => {
+    if (r.kind === "draft") {
+      if (!draft) return { status: "rejected", reason: "this chat does not take a draft" };
+      const wanted = r.attachments ?? [];
+      if (!r.text.trim() && !wanted.length) return { status: "rejected", reason: "nothing to put in the message" };
+      const attachments: DraftImage[] = [];
+      for (const a of wanted) {
+        const p = blob(a.sha256);
+        if (!p) return { status: "rejected", reason: "a clip image is not in the store" };
+        attachments.push({ path: p, name: a.name });
+      }
+      draft({ text: r.text, attachments });
+      return { status: "applied", reason: "handed to the chat window, not sent" };
+    }
     if (r.kind === "message") {
       if (busy()) return null;
       send({ cmd: "send", text: r.text, input: messageInput(r) });

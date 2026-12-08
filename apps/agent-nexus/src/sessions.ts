@@ -887,8 +887,9 @@ export function restoreSession(configDir: string, trashId: string): { restored: 
 }
 
 /** Drop trashed sessions older than the TTL. Best-effort; `now`/`ttlMs`
- *  injectable for tests. Returns how many trash entries were removed. */
-export function sweepTrash(configDir: string, now = Date.now(), ttlMs = TRASH_TTL_MS): number {
+ *  injectable for tests. Returns how many trash entries were removed; `onSwept`
+ *  hears the session id of each one (the name after the first `-`). */
+export function sweepTrash(configDir: string, now = Date.now(), ttlMs = TRASH_TTL_MS, onSwept?: (sessionId: string) => void): number {
   const trash = path.join(configDir, TRASH_DIRNAME);
   let entries: fs.Dirent[];
   try {
@@ -903,6 +904,7 @@ export function sweepTrash(configDir: string, now = Date.now(), ttlMs = TRASH_TT
     if (Number.isFinite(ts) && now - ts > ttlMs) {
       fs.rmSync(path.join(trash, d.name), { recursive: true, force: true });
       swept++;
+      onSwept?.(d.name.slice(d.name.indexOf("-") + 1));
     }
   }
   return swept;

@@ -162,3 +162,22 @@ test("a workspace store lives in the person's repository, so the tracked-path ch
   assert.deepEqual(kinds({}, [{ ...ROW, root: "workspace" }]), []);
   assert.deepEqual(kinds({}, [{ ...ROW, root: "repo" }]), ["tracked-private"]);
 });
+
+// privacy-carried 1.6: the real clip-store rows of Nexus (personal, user-owned)
+// planted under a path Git would track are refused; ignored, they pass.
+test("a planted clip-store path under a tracked folder fails the check", () => {
+  const m = parseManifest(fs.readFileSync(path.join(ROOT, "apps", "agent-nexus", "store-manifest.json"), "utf8"));
+  const clips = m.stores.filter((s) => /^clips(-|$)/.test(s.name));
+  assert.deepEqual(clips.map((s) => s.name).sort(), ["clips", "clips-blobs", "clips-db", "clips-settings"]);
+  for (const s of clips) {
+    assert.equal(s.privacy, "personal", s.name);
+    assert.equal(s.owner, "user", s.name);
+    assert.equal(s.root, "home", s.name);
+    assert.ok(s.delete_path, s.name);
+    assert.ok(s.guard, s.name);
+    const planted = { ...s, root: "repo", writer: ROW.writer, readers: ROW.readers, guard: ROW.guard };
+    assert.deepEqual(kinds({}, [planted]), ["tracked-private"], s.name);
+    const [root, home, pm] = product({ ".gitignore": ".agent-switch/\n" }, [planted]);
+    assert.deepEqual(checkManifest(root, home, pm), [], `${s.name} ignored`);
+  }
+});

@@ -29,7 +29,9 @@ flowchart TD
    clone of that owner or repo, as if it were a rule on the clone's root folder.
 2. **Balanced pick.** Without a rule, the start is balanced across all enabled
    accounts of that tool. It goes to the account that would lose the most of
-   what is left at its next reset.
+   what is left at its next reset. An account with less than 10 % left in any
+   of its windows is kept out of the balanced pick while another account has
+   room; when every account is that low, the pick goes on as before.
 3. **Your preferred account.** When the accounts are level, or no usage numbers
    are fresh, the start uses your preferred account: the one you set with
    `asw <name>` (or `agent-nexus use <name>`), marked with `*` in `asw`.

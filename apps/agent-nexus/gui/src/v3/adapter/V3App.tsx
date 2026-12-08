@@ -36,7 +36,7 @@ import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, next
 import { ProjectsSlot, useStoredProjects } from "./projects.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
-import { CrowdsSlot, useCrowdKnown } from "./crowds.js";
+import { CrowdsSlot, crowdAskOffered, useCrowdProbe } from "./crowds.js";
 import { WorktreesSlot } from "./worktrees.js";
 import { FileViewSlot, FilesSlot } from "./files.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
@@ -579,12 +579,13 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     }
   }, []);
   const newSwarm = useNewSwarm();
-  const crowdKnown = useCrowdKnown();
+  const crowdProbe = useCrowdProbe();
+  const crowdKnown = crowdProbe !== "lacking";
   const slots: V3Slots = {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} tab={tab} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });
@@ -614,8 +615,10 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     deliberation: { global: () => <DeliberationGlobalSlot />, chip: (key) => <DeliberationChipSlot key={key} sessionKey={key} /> },
     swarms: (nav) => <SwarmsSlot {...nav} openNew={openTab} toast={s.toast} refresh={refresh} />,
     newSwarm,
-    // The Crowd runs page: only where the CLI knows `crowd` (older-cli.ts).
+    // The Crowd runs page: only where the CLI knows `crowd` (older-cli.ts). New crowd run: once
+    // the probe confirmed it, and not where a run cannot start (crowdAskOffered).
     ...(crowdKnown ? { crowds: () => <CrowdsSlot toast={s.toast} /> } : {}),
+    ...(crowdKnown && crowdAskOffered(crowdProbe, s.platform) ? { crowdAsk: ipc.askCrowd } : {}),
     swarmPlace: ipc.placeSwarm,
     swarmLineups: SWARM_LINEUPS,
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).

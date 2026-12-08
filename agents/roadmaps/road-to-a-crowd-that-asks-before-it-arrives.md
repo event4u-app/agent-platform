@@ -160,16 +160,28 @@ recognition, O10 amended. This file checks only that they landed.
       conditions, visit and sha, hosts, honesty lines. Start only from a terminal (host typed back) or the window
       (`--from-window`); no seat path. gui/src/v3/crowd.test.tsx "a production card and an unknown card ... no
       answer button"; tests/crowd-card.test.ts.
-- [ ] **2.4 Live view and stop** on the swarm page pattern, own entry under
+- [x] **2.4 Live view and stop** on the swarm page pattern, own entry under
       "What to start". verify: stop ends the fixture run within its grace time.
-      partial: the Crowd runs page, live view, Stop / Stop again and the kill switch are in (tests/crowd-supervise.test.ts
-      stop tests, tests/crowd-runner.test.ts real-Chromium fixture run, gui/src/v3/crowd.test.tsx). The "What to start"
-      entry was built, then withdrawn before merge, because webview code could ask and answer alone. It returns once a
-      start from the window needs a native confirmation outside the webview (Tauri dialog plugin), owner choice.
+      done: 2026-12-08. The Crowd runs page, live view, Stop / Stop again and the kill switch (tests/crowd-supervise.test.ts
+      stop tests, tests/crowd-runner.test.ts real-Chromium fixture run, gui/src/v3/crowd.test.tsx). New crowd run is back
+      under "What to start" (ask only, `crowd ask --json`). A start from the window now needs a native confirmation the
+      webview cannot produce: `crowd_start` (`NX:gui/src-tauri/src/crowd_confirm.rs`) reads the run through `crowd show`,
+      shows a Rust-side dialog (tauri-plugin-dialog =2.7.3, Apache-2.0 OR MIT, no `dialog:*` permission for any webview;
+      Start is never the Return or Escape button), then writes a one-time proof (token hash, 60 s, the run's facts and
+      hosts) and runs `crowd answer --start --from-window` with the token in the CLI's environment only. The CLI
+      (`NX:src/crowd-confirm.ts`) refuses without a matching, unexpired, unused proof; the webview's allowlist keeps
+      `--decline` only. The terminal path is refused below an agent or in the app's own terminal (`NX:src/crowd-answerer.ts`).
+      Proofs: store-manifest row `crowd-confirm` (consumed on use, swept when expired, `crowd remove`, uninstall).
+      tests/crowd-confirm.test.ts (forged, reused, expired, too long, future, facts and hosts mismatch, symlink),
+      tests/crowd-answerer.test.ts, `cargo test` crowd_confirm::tests and cli::tests::only_the_native_crowd_start_carries_an_environment,
+      gui/src/capabilities.test.ts (crowd_start main only, no dialog permission), gui/src/crowd-confirm-strings.test.ts.
+      Residual, stated: a process of the same OS user can still write a proof and set the environment; 3.5 now refuses
+      the direct forms an agent's tool call takes, and names what it cannot see.
 
 ## Phase 3 — Handover to AC (arrival on AC's roadmaps)
 
-blocked (3.1–3.7): edits in `AC:` (agent-config's own repository until cutover 6.2); handed over.
+blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository until cutover 6.2); handed over.
+3.5's Nexus side is built here (2026-12-08); AC's own hook dispatcher for sessions outside Nexus profiles stays handed over with 3.2.
 
 - [ ] **3.1 Visit contract:** a browser spec plus header: area (routes), `writes`,
   hosts needed, stubs, test users by reference.
@@ -182,7 +194,25 @@ blocked (3.1–3.7): edits in `AC:` (agent-config's own repository until cutover
 - [ ] **3.4 Skill** carrying the method (closed and open crowd, think time, what a
   local run proves, what a stop means), as an extension of an existing skill
   unless a growth claim is recorded.
-- [ ] **3.5 Hook side:** the gate's seam for runner command lines (after 0.6).
+- [x] **3.5 Hook side:** the gate's seam for runner command lines (after 0.6).
+  done: 2026-12-08, Nexus side. `NX:src/crowd-seam.ts`: a synchronous Claude `PreToolUse` hook (`asw_crowd_seam`,
+  matcher Bash|Write|Edit|MultiEdit|NotebookEdit) installed with the guard by `NX:src/hooks.ts` into every profile
+  Nexus hooks, removed with them (`hooks uninstall`, `uninstall`). It refuses an agent's tool call that writes the
+  window's proofs (`crowd-confirm/`) or the crowd store (`crowd-runs.json` and its lock), names the proof token, starts
+  or re-enables a crowd (`crowd on`, `answer --start`, `--from-window`), or runs a load runner the harness recognises
+  (9.7 `loadcmd`) anywhere but `local` within its ceiling or on the runner's own cloud (`k6 cloud`), a Playwright run
+  above the local ceiling, or a runner line it cannot read with certainty; nested `sh -c`/`bash.exe -c`/`eval` lines,
+  subshells and `.exe`/`.cmd` runners are decided like the plain line. A shell prefilter keeps ordinary Bash calls off
+  node. Only the seam's own refusal blocks: the seam turns its own errors into a refusal, and when `agent-nexus` cannot
+  run it at all (not on a desktop-started Claude's PATH, an older CLI) the call goes through with a stderr note rather
+  than block every write. The CLI refuses the window path below an agent too (`windowRefusal`, before the proof is used up).
+  tests/crowd-seam.test.ts, tests/hooks.test.ts (install, migration, removal), tests/crowd-answerer.test.ts,
+  tests/crowd-confirm.test.ts; three Codex passes (`agents/evidence/crowd-seam-2026-12-08/`, local only). Built on Claude's documented envelope; 0.6's recording on real hosts stays open.
+  Residual, stated: script files run later, encoded or built-up text, Codex and agy sessions (no hook that holds a
+  tool call), profiles without Nexus hooks, a nested `claude` started with a trimmed PATH or an older CLI first on PATH, a Bash write through a symlink made
+  earlier without naming the crowd files, and a re-parented process
+  with a stripped environment. Only an OS
+  identity (the signed app as the trust anchor) would close a same-user boundary — owner question.
 - [ ] **3.6 Shared-record visits** (merged): several test users on the same
   records; invariants (no lost update, no duplicate, no cross-tenant read)
   declared before the run and checked by code after it.

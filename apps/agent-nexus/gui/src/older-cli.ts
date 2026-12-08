@@ -12,7 +12,9 @@
  * the field changes nothing on screen.
  *
  * gui/src/older-cli.test.ts feeds the loaders an old-CLI fixture and fails on a
- * field an older CLI lacks that is not listed here.
+ * field an older CLI lacks that is not listed here. A command is lacking when the CLI
+ * answers with its whole usage text, or with the usage line of a parent command whose
+ * alternatives do not name the subcommand (ipc.ts, parentUsageLacks).
  */
 
 import { PROVIDER_CAPABILITIES } from "./provider-capabilities.js";
@@ -71,7 +73,10 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "launcher list", since: "2.2.0", absent: "no launchers are shown" },
   { readout: "switch list", since: "2.12.0", absent: "no switch requests are shown" },
   // Commands the 2.12.0 CLI did not have at all: it answers with its usage text and exit 1,
-  // which ipc.ts reads as CliLacksCommand. Each place shows its own absent state, never an error.
+  // which ipc.ts reads as CliLacksCommand. A CLI that has the parent but not the subcommand (`clip`
+  // before `clip marks`, `browser` before `browser agent-seat`, 2.12.0's `protection` before
+  // `protection default`) answers with the parent's usage line on stderr, read the same way
+  // (parentUsageLacks). Each place shows its own absent state, never an error.
   { readout: "terminal-sync status", since: "next", absent: "Settings › Open in leaves the terminal-sync switch out" },
   { readout: "sync status", since: "next", absent: "the updates card is not shown" },
   { readout: "sync run", since: "next", absent: "not offered: Sync now sits on the updates card" },
@@ -118,7 +123,8 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "swarm end", since: "next", absent: "no swarm card is drawn, so there is nothing to end" },
   { readout: "swarm remove", since: "next", absent: "no swarm card is drawn, so there is nothing to remove" },
   { readout: "swarm lineup list", since: "next", absent: "New swarm has no line-ups section: nothing to pick, no Save as line-up" },
-  { readout: "crowd list", since: "next", absent: "Crowd runs says a newer CLI is needed; the page is not offered" },
+  { readout: "crowd list", since: "next", absent: "Crowd runs says a newer CLI is needed; the page is not offered, nor New crowd run" },
+  { readout: "crowd ask", since: "next", absent: "New crowd run is not offered: it shows only once crowd list answered" },
   { readout: "crowd show", since: "next", absent: "no window screen reads one crowd run; the page that lists them is not offered" },
   { readout: "crowd answer", since: "next", absent: "the page that holds the question card says a newer CLI is needed; no answer is offered" },
   { readout: "crowd stop", since: "next", absent: "the page that lists runs says a newer CLI is needed; no Stop is offered" },

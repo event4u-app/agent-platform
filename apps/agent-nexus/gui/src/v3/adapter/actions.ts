@@ -20,6 +20,7 @@ import type { SessionMenuItem, V3Action } from "../window.js";
 import type { MoveHow, NewSessionPlan, SheetMove } from "../dialogs.js";
 import { canFocus, ciPrompt, ciSession, codexRespawnWhy, conflictPrompt, menuFor, NEW_CHAT, nextStep, sessionKey, startChoice, waitsInTerminal } from "./data.js";
 import { parsePr } from "./feeds.js";
+import { onWindows } from "../platform.js";
 import { PrConfirm, type PrConfirmState } from "./PrConfirm.js";
 import { firstLine, ShipSheet, shipTodo, type ShipSheetState, type ShipSuggest } from "./ShipSheet.js";
 import { askSuggestion } from "./ship-suggest.js";
@@ -50,6 +51,8 @@ export interface DispatchIpc {
   needsAnswer(key: string, approvalId: string, decision: "allow" | "deny"): Promise<void>;
   /** `needs accept|decline <proposal> --json`: an MCP proposal decided (7.5); absent: proposals are not answered here. */
   needsDecide?(id: string, decision: "accept" | "decline"): Promise<ProposalReceipt>;
+  /** `needs shot <id> answered|dismiss --json`: a screenshot request closed (road-to-one-bar 9.2); absent: not closed here. */
+  needsShot?(id: string, op: "answered" | "dismiss"): Promise<void>;
   /** Resolves to the new session's key when the CLI names it. */
   hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null | void>;
   /** Starts a session in a new window of the user's terminal (`run … --new-window`). */
@@ -167,7 +170,8 @@ export function openSignIn(accountId: string, deps: Pick<DispatchDeps, "open" | 
 /** A session's link (its PR, its checks): in the session account's browser when
  *  Settings › Open in says so (road-to-a-browser-that-opens-as-the-account 5.1); else as always. */
 function openSessionLink(key: string, url: string, deps: DispatchDeps): Promise<void> | void {
-  if (!deps.linksAsAccount?.()) return deps.openUrl(url);
+  // `browser open` is refused on Windows: a preference stored earlier is ignored there, links open as always.
+  if (onWindows() || !deps.linksAsAccount?.()) return deps.openUrl(url);
   const [provider, account] = key.split("/");
   if (!account) return deps.openUrl(url);
   // A CLI without `browser` (older-cli.ts) cannot open it as the account: the link opens as always.
@@ -594,6 +598,16 @@ async function onDecide(n: NeedItem, decision: "accept" | "decline", deps: Dispa
   }
   deps.refresh();
 }
+/** A screenshot request closed by its id: dismissed by the person, or answered by the send from its composer. */
+async function onShot(id: string, op: "answered" | "dismiss", deps: DispatchDeps): Promise<void> {
+  if (!deps.ipc.needsShot) return;
+  try {
+    await deps.ipc.needsShot(id, op);
+  } catch (e) {
+    deps.toast({ tone: "alert", text: t("needs.shot.error", { reason: e instanceof Error ? e.message : String(e) }) });
+  }
+  deps.refresh();
+}
 function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Promise<void> | void {
   const row = deps.rows().get(key);
   switch (item) {
@@ -636,6 +650,8 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return onAnswer(a.item, a.decision, deps);
     case "need-decide":
       return onDecide(a.item, a.decision, deps);
+    case "need-shot":
+      return onShot(a.id, a.op, deps);
     case "needs-later-all":
       holdUpdates(a.updates ?? []);
       return run(deps, t("actions.what.later"), Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));

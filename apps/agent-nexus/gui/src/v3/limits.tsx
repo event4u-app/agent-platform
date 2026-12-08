@@ -6,6 +6,7 @@
  * reference boards; nothing here ever switches an account.
  */
 
+import { t } from "../i18n/index.js";
 import { Skeleton } from "../ui/Skeleton.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Segmented } from "../ui/Segmented.js";
@@ -13,7 +14,7 @@ import { cn } from "../lib/utils.js";
 import type { IdentityColor } from "../vm/types.js";
 import { AppWindow } from "lucide-react";
 import { CopyButton } from "../ui/CopyButton.js";
-import { AccountMark, Chip, Marker, checkedAgo, duration, pct } from "./kit.js";
+import { AccountMark, Chip, Marker, duration, pct } from "./kit.js";
 import { WebButton } from "./web-seat.js";
 import { byProvider, providerName } from "../provider-identity.js";
 
@@ -56,8 +57,8 @@ export const leaseBorrower = (a: Pick<LimitAccount, "name" | "lease">): string |
 
 /** Why the lease note shows, for its tooltip. Pure. */
 export function leaseTitle(a: Pick<LimitAccount, "name" | "lease">): string {
-  if (a.lease?.lentTo) return `${a.name}'s login is lent to ${a.lease.lentTo} through a rebind. End now gives ${a.lease.lentTo} its own account back and ${a.name} its login.`;
-  if (a.lease?.borrowedFrom) return `${a.name} runs on ${a.lease.borrowedFrom}'s login through a rebind (a lease). End now gives it its own account back.`;
+  if (a.lease?.lentTo) return t("limits.lease.lenderTitle", { name: a.name, to: a.lease.lentTo });
+  if (a.lease?.borrowedFrom) return t("limits.lease.borrowerTitle", { name: a.name, from: a.lease.borrowedFrom });
   return "";
 }
 
@@ -66,11 +67,11 @@ export function LeaseNote({ a }: { a: Pick<LimitAccount, "name" | "lease"> }) {
   if (!a.lease) return null;
   return a.lease.lentTo ? (
     <span data-lease="lender" className="shrink-0 text-[10.5px] text-ac-muted" title={leaseTitle(a)}>
-      lent to {a.lease.lentTo}
+      {t("limits.lease.lentTo", { name: a.lease.lentTo })}
     </span>
   ) : (
     <span data-lease="borrower" className="shrink-0 text-[10.5px] text-ac-brand-text" title={leaseTitle(a)}>
-      on {a.lease.borrowedFrom}
+      {t("limits.lease.on", { name: a.lease.borrowedFrom ?? "" })}
     </span>
   );
 }
@@ -100,10 +101,10 @@ const TEXT = { ok: "text-ac-soft", warn: "text-ac-warn-text", alert: "text-ac-al
 export const isStale = (a: Pick<LimitAccount, "checkedMs">, nowMs: number) => a.checkedMs !== null && nowMs - a.checkedMs > STALE_MS;
 
 /** The chip word for a tone: at or over the protect line the account is at its limit (the CLI no longer uses it), below it near. Pure. */
-export const limitWord = (t: ReturnType<typeof tone>): string | null => (t === "alert" ? "At limit" : t === "warn" ? "Near limit" : null);
+export const limitWord = (level: ReturnType<typeof tone>): string | null => (level === "alert" ? t("limits.word.atLimit") : level === "warn" ? t("limits.word.nearLimit") : null);
 
 /** What follows an old reading: a signed-out account is not refreshed until it is signed in again. Pure. */
-export const staleNext = (a: Pick<LimitAccount, "signIn">) => (a.signIn ? "sign in to update" : "refreshing");
+export const staleNext = (a: Pick<LimitAccount, "signIn">) => (a.signIn ? t("limits.stale.signIn") : t("limits.stale.refreshing"));
 
 /** The window nearest to running out. Pure. */
 export function tightest(a: Pick<LimitAccount, "windows">): LimitWindow | undefined {
@@ -111,25 +112,32 @@ export function tightest(a: Pick<LimitAccount, "windows">): LimitWindow | undefi
 }
 
 /** The same three cells on every limit row (proposal D): bar · used · reset. `tick`: the pace tick (full-size rows only). */
-function LimitCells({ w, protect, stale, nowMs, tick = true, bar = "h-1.5" }: { w: LimitWindow; protect: number; stale?: boolean; nowMs: number; tick?: boolean; bar?: string }) {
-  const t = stale ? "none" : tone(w.used, protect);
+function LimitCells({ w, protect, stale, nowMs, tick = true, className: bar = "h-1.5" }: { w: LimitWindow; protect: number; stale?: boolean; nowMs: number; tick?: boolean; className?: string }) {
+  const level = stale ? "none" : tone(w.used, protect);
   return (
     <>
       <span className={cn("relative block rounded-full bg-ac-raise", bar)}>
-        <span className={cn("absolute inset-y-0 left-0 rounded-full", FILL[t], stale && "opacity-50")} style={{ width: `${w.used ?? 0}%` }} />
+        <span className={cn("absolute inset-y-0 left-0 rounded-full", FILL[level], stale && "opacity-50")} style={{ width: `${w.used ?? 0}%` }} />
         {tick && w.pace != null && <span data-testid="pace-tick" className="absolute -top-1 h-3.5 w-0.5 -translate-x-1/2 rounded-full bg-ac-text" style={{ left: `${w.pace}%` }} />}
       </span>
-      <span className={cn("text-right font-ac-mono text-[11px]", TEXT[t], stale && "italic")}>{pct(w.used)}</span>
+      <span className={cn("text-right font-ac-mono text-[11px]", TEXT[level], stale && "italic")}>{pct(w.used)}</span>
       <span className={cn("truncate text-right font-ac-mono text-[11px] text-ac-muted", stale && "italic")}>{w.resetsAtMs ? `↻ ${duration(w.resetsAtMs - nowMs)}` : ""}</span>
     </>
   );
 }
 
+/** A window label as shown: the CLI's raw "week" word is translated, "5h" and model names stay. The raw label stays the lookup value. Pure. */
+export const windowName = (label: string): string => label.replace(/^week\b/, t("limits.window.week"));
+
+/** A window as one tooltip line: label, used, and when it resets. Pure. */
+const windowTip = (x: LimitWindow, nowMs: number): string =>
+  x.resetsAtMs ? t("limits.window.resetsIn", { label: windowName(x.label), used: pct(x.used), time: duration(x.resetsAtMs - nowMs) }) : t("limits.window.plain", { label: windowName(x.label), used: pct(x.used) });
+
 /** One window, full size: label · bar with pace tick · used · reset. */
 export function LimitBar({ w, protect, stale, nowMs }: { w: LimitWindow; protect: number; stale?: boolean; nowMs: number }) {
   return (
     <div className="grid grid-cols-[76px_1fr_36px_64px] items-center gap-2">
-      <span className="truncate text-[11px] text-ac-muted">{w.label.replace("week · ", "week ")}</span>
+      <span className="truncate text-[11px] text-ac-muted">{windowName(w.label).replace(" · ", " ")}</span>
       <LimitCells w={w} protect={protect} stale={stale} nowMs={nowMs} />
     </div>
   );
@@ -150,8 +158,8 @@ const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_44px_34px_58px] items-center gap
 export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn }: { a: LimitAccount; nowMs: number; open?: boolean; /** The tool switch above already names the tool: the row leaves it out. */ toolShown?: boolean; /** The account the open session runs on (owner, 2026-11-24): marked like the active session row. */ current?: boolean; onOpen: (key: string) => void; onSignIn: (key: string) => void }) {
   const w = rowWindow(a);
   const stale = isStale(a, nowMs);
-  const age = stale ? `${duration(nowMs - a.checkedMs!)} old` : null;
-  const tip = [age && `Read ${age} — ${staleNext(a)}`, ...a.windows.map((x) => `${x.label} ${pct(x.used)}${x.resetsAtMs ? ` · resets in ${duration(x.resetsAtMs - nowMs)}` : ""}`)].filter(Boolean).join("\n");
+  const age = stale ? duration(nowMs - a.checkedMs!) : null;
+  const tip = [age && t("limits.stale.read", { age, next: staleNext(a) }), ...a.windows.map((x) => windowTip(x, nowMs))].filter(Boolean).join("\n");
   return (
     <div
       role="button"
@@ -164,7 +172,7 @@ export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn 
         e.preventDefault();
         onOpen(a.key);
       }}
-      title={[current && "The open session runs on this account", tip].filter(Boolean).join("\n") || undefined}
+      title={[current && t("limits.row.current"), tip].filter(Boolean).join("\n") || undefined}
       aria-current={current || undefined}
       data-current={current ? "" : undefined}
       className={cn(ROW_GRID, "relative h-6 rounded-md px-2", open || current ? "bg-ac-raise" : "hover:bg-ac-raise")}
@@ -175,10 +183,10 @@ export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn 
         <span className={cn("shrink-0", current && "font-semibold")}>{a.name}</span>
         <span className="min-w-0 truncate text-[11px] text-ac-muted">
           {!toolShown && providerName(a.tool)}
-          {w && w.label !== "5h" && `${toolShown ? "" : " · "}${w.label.replace("week · ", "week ")}`}
+          {w && w.label !== "5h" && `${toolShown ? "" : " · "}${windowName(w.label).replace(" · ", " ")}`}
         </span>
         {a.next && (
-          <span className="shrink-0 text-ac-muted" title="Next for new sessions">
+          <span className="shrink-0 text-ac-muted" title={t("limits.row.nextTip")}>
             →
           </span>
         )}
@@ -187,14 +195,14 @@ export function LimitRow({ a, nowMs, open, current, toolShown, onOpen, onSignIn 
       </span>
       {a.signIn ? (
         <button type="button" onClick={(e) => (e.stopPropagation(), onSignIn(a.key))} className="col-span-3 justify-self-end text-[11px] font-medium text-ac-brand-text hover:underline">
-          Sign in ›
+          {t("limits.row.signIn")}
         </button>
       ) : !w ? (
         // Not read yet: never an empty track, which reads as 0 % used.
-        <span className="col-span-3 justify-self-end text-[11px] text-ac-muted">no data yet</span>
+        <span className="col-span-3 justify-self-end text-[11px] text-ac-muted">{t("limits.row.noData")}</span>
       ) : (
         // On a raised row (open, or the current account) the track steps up a shade so it stays visible.
-        <LimitCells w={w} protect={a.protect} stale={stale} nowMs={nowMs} tick={false} bar={open || current ? "h-1 bg-ac-line2" : "h-1"} />
+        <LimitCells w={w} protect={a.protect} stale={stale} nowMs={nowMs} tick={false} className={open || current ? "h-1 bg-ac-line2" : "h-1"} />
       )}
     </div>
   );
@@ -212,7 +220,7 @@ export const STRIP_ROWS = 4;
 /** Rows shaped like limit rows while no account is read yet (first start, no data from before). */
 export function LimitSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading limits" className="flex flex-col gap-1.5 px-1.5 py-1">
+    <div role="status" aria-label={t("limits.skeleton.label")} className="flex flex-col gap-1.5 px-1.5 py-1">
       {[38, 30, 34, 26].slice(0, rows).map((w) => (
         <div key={w} className="flex h-5 items-center gap-2">
           <Skeleton className="h-2.5 shrink-0" width={`${w}%`} />
@@ -225,7 +233,7 @@ export function LimitSkeleton({ rows = 3 }: { rows?: number }) {
 }
 
 export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSignIn, loading }: { accounts: LimitAccount[]; nowMs: number; openKey: string | null; /** The open session's account; absent: none marked. */ currentKey?: string | null; onOpen: (key: string) => void; onSignIn: (key: string) => void; /** The first read has not settled and nothing is known yet: placeholder rows. */ loading?: boolean }) {
-  const tools = (["claude", "codex"] as const).filter((t) => accounts.some((a) => a.tool === t));
+  const tools = (["claude", "codex"] as const).filter((tl) => accounts.some((a) => a.tool === tl));
   const currentTool = accounts.find((a) => a.key === currentKey)?.tool;
   const [picked, setPicked] = useState<"claude" | "codex" | null>(null);
   const tab = picked && tools.includes(picked) ? picked : currentTool && tools.includes(currentTool) ? currentTool : (tools[0] ?? "claude");
@@ -244,21 +252,21 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
     if (to != null) el.scrollTo?.({ top: Math.max(0, to), behavior: "smooth" });
   }, [currentKey, tab]);
   return (
-    <section aria-label="Limits" className="relative shrink-0 rounded-t-[10px] bg-ac-panel px-1.5 pb-1.5 pt-1.5">
+    <section aria-label={t("limits.strip.label")} className="relative shrink-0 rounded-t-[10px] bg-ac-panel px-1.5 pb-1.5 pt-1.5">
       {tools.length > 1 && (
         <div className="px-1">
           <Segmented
-            label="Tool"
+            label={t("limits.strip.tool")}
             size="xs"
             fill
             value={tab}
             onChange={setPicked}
-            options={tools.map((t) => ({
-              value: t,
+            options={tools.map((tl) => ({
+              value: tl,
               label: (
                 <>
-                  {providerName(t)}
-                  <span className="ml-1.5 font-ac-mono text-[10.5px] font-normal text-ac-muted">{accounts.filter((a) => a.tool === t).length}</span>
+                  {providerName(tl)}
+                  <span className="ml-1.5 font-ac-mono text-[10.5px] font-normal text-ac-muted">{accounts.filter((a) => a.tool === tl).length}</span>
                 </>
               ),
             }))}
@@ -268,11 +276,11 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
       {/* The head sits under the switch (owner, 2026-11-24), right above the rows it names. */}
       <div className={cn(ROW_GRID, "h-7 px-2 text-[11px]")}>
         <span className="font-semibold text-ac-soft">
-          Limits <span className="font-normal text-ac-muted">· 5h</span>
+          {t("limits.strip.head")} <span className="font-normal text-ac-muted">· 5h</span>
         </span>
-        <span className="col-span-3 justify-self-end text-ac-muted">resets</span>
+        <span className="col-span-3 justify-self-end text-ac-muted">{t("limits.strip.resets")}</span>
       </div>
-      <div ref={box} data-limit-rows="" role="region" aria-label={tools.length > 1 ? `${providerName(tab)} limits` : undefined} className="mx-1 h-[106px] overflow-y-auto rounded-md border border-ac-line bg-ac-bg p-1">
+      <div ref={box} data-limit-rows="" role="region" aria-label={tools.length > 1 ? t("limits.strip.region", { tool: providerName(tab) }) : undefined} className="mx-1 h-[106px] overflow-y-auto rounded-md border border-ac-line bg-ac-bg p-1">
         {loading && accounts.length === 0 && <LimitSkeleton />}
         {shown.map((a) => (
           <LimitRow key={a.key} a={a} nowMs={nowMs} open={a.key === openKey} current={a.key === currentKey} toolShown={tools.length > 1} onOpen={onOpen} onSignIn={onSignIn} />
@@ -294,14 +302,14 @@ export function PaceLine({ a }: { a: LimitAccount }) {
       {ahead.length ? (
         ahead.map((w) => (
           <span key={w.label} className="block">
-            <span className="text-ac-warn-text">{w.label} runs ahead</span> · {w.used}% used, {w.pace}% expected by now
+            <span className="text-ac-warn-text">{t("limits.pace.ahead", { label: windowName(w.label) })}</span> · {t("limits.pace.aheadDetail", { used: w.used!, pace: w.pace! })}
           </span>
         ))
       ) : (
-        <span className="block">Every window is on pace</span>
+        <span className="block">{t("limits.pace.onPace")}</span>
       )}
       <span className="block">
-        Tick = even pace · amber from {a.protect - 15}%, red from {a.protect}%
+        {t("limits.pace.legend", { amber: a.protect - 15, red: a.protect })}
       </span>
     </p>
   );
@@ -312,7 +320,7 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, onEndLeas
   const borrower = leaseBorrower(a);
   const word = limitWord(tone(tightest(a)?.used ?? null, a.protect));
   return (
-    <div role="dialog" aria-label={`${a.name} limits`} className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
+    <div role="dialog" aria-label={t("limits.popover.label", { name: a.name })} className="w-[320px] rounded-xl border border-ac-line2 bg-ac-panel p-3" style={{ boxShadow: "var(--ac-shadow)" }}>
       <div className="mb-2 flex items-center gap-2">
         <AccountMark color={a.color} />
         <span className="text-[13px] font-medium text-ac-text">
@@ -323,7 +331,7 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, onEndLeas
             {word}
           </Chip>
         )}
-        <span className="ml-auto text-[11px] text-ac-muted">{a.checkedMs === null ? "" : nowMs - a.checkedMs < 60_000 ? "checked just now" : `checked ${duration(nowMs - a.checkedMs)} ago`}</span>
+        <span className="ml-auto text-[11px] text-ac-muted">{a.checkedMs === null ? "" : nowMs - a.checkedMs < 60_000 ? t("limits.checkedJustNow") : t("limits.checkedAgo", { age: duration(nowMs - a.checkedMs) })}</span>
       </div>
       <div className="space-y-1.5">
         {a.windows.map((w) => (
@@ -336,7 +344,7 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, onEndLeas
           <LeaseNote a={a} />
           {onEndLease && (
             <button type="button" onClick={() => onEndLease(borrower)} className="ml-auto h-6 rounded-md px-2 text-[11px] font-medium text-ac-brand-text hover:bg-ac-brand-tint">
-              End now
+              {t("limits.lease.endNow")}
             </button>
           )}
         </div>
@@ -344,15 +352,18 @@ export function LimitsPopover({ a, nowMs, moveWhy, onMove, onAccounts, onEndLeas
       {running}
       <div className="mt-2.5 flex gap-1.5">
         <button type="button" onClick={moveWhy ? undefined : onMove} aria-disabled={moveWhy ? true : undefined} title={moveWhy ?? undefined} aria-description={moveWhy ?? undefined} className={cn("h-7 rounded-md border border-ac-line2 px-2.5 text-xs", moveWhy ? "cursor-default text-ac-faint" : "text-ac-soft hover:text-ac-text")}>
-          Move its session…
+          {t("limits.popover.move")}
         </button>
         <button type="button" onClick={onAccounts} className="h-7 rounded-md px-2.5 text-xs font-medium text-ac-brand-text hover:underline">
-          Open Accounts
+          {t("limits.popover.openAccounts")}
         </button>
       </div>
     </div>
   );
 }
+
+/** How long ago an account was read, without the "checked" word; empty when never read. Pure. */
+const agoText = (a: Pick<LimitAccount, "checkedMs">, nowMs: number): string => (a.checkedMs === null ? "" : nowMs - a.checkedMs < 60_000 ? t("limits.agoJustNow") : t("limits.ago", { age: duration(nowMs - a.checkedMs) }));
 
 /** "Room left" in the decision sheet: every account of the tool with all its windows (spec §8.2). */
 export function RoomLeft({ accounts, nowMs }: { accounts: LimitAccount[]; nowMs: number }) {
@@ -364,13 +375,13 @@ export function RoomLeft({ accounts, nowMs }: { accounts: LimitAccount[]; nowMs:
           <div className="flex min-w-0 items-center gap-2">
             <AccountMark color={a.color} />
             <span className="truncate text-xs font-medium text-ac-text">{a.name}</span>
-            {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">→ next</span>}
+            {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">{t("limits.room.next")}</span>}
             {!isStale(a, nowMs) && limitWord(tone(tightest(a)?.used ?? null, a.protect)) && (
               <Chip kind="status" tone="warn">
                 {limitWord(tone(tightest(a)?.used ?? null, a.protect))}
               </Chip>
             )}
-            <span className="ml-auto shrink-0 font-ac-mono text-[10.5px] text-ac-muted">{a.checkedMs === null ? "" : nowMs - a.checkedMs < 60_000 ? "just now" : `${duration(nowMs - a.checkedMs)} ago`}</span>
+            <span className="ml-auto shrink-0 font-ac-mono text-[10.5px] text-ac-muted">{agoText(a, nowMs)}</span>
           </div>
           {a.windows.length ? (
             <div className="mt-1.5 space-y-1 pl-4">
@@ -379,7 +390,7 @@ export function RoomLeft({ accounts, nowMs }: { accounts: LimitAccount[]; nowMs:
               ))}
             </div>
           ) : (
-            <div className="mt-1 pl-4 text-[11px] text-ac-muted">{a.signIn ? "No usage before the first sign-in" : "no data yet"}</div>
+            <div className="mt-1 pl-4 text-[11px] text-ac-muted">{a.signIn ? t("limits.room.noUsageBeforeSignIn") : t("limits.row.noData")}</div>
           )}
         </div>
       ))}
@@ -397,13 +408,13 @@ export const currentWindow = (a: LimitAccount): LimitWindow | undefined => a.win
 
 export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccount; nowMs: number; onOpen: (key: string) => void; onSignIn: (key: string) => void; app?: { name: string; onOpen: () => void } }) {
   const stale = isStale(a, nowMs);
-  const t = stale ? "none" : tone(tightest(a)?.used ?? null, a.protect);
+  const level = stale ? "none" : tone(tightest(a)?.used ?? null, a.protect);
   const id = [a.identity, a.plan].filter(Boolean).join(" · ");
   const now = currentWindow(a);
   return (
     <div className="group rounded-md px-2 py-1 hover:bg-ac-raise">
       <div className="flex h-6 min-w-0 items-center gap-2">
-        <button type="button" data-popover-trigger="" onClick={() => onOpen(a.key)} title="Every window, pace and actions" className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <button type="button" data-popover-trigger="" onClick={() => onOpen(a.key)} title={t("limits.tray.openTip")} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <AccountMark color={a.color} />
           <span className="shrink-0 text-[12.5px] font-medium text-ac-text">{a.name}</span>
           {/* The email shortened right after the name, like v2; email and plan in full on hover. */}
@@ -414,23 +425,23 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
           )}
         </button>
         {a.identity && (
-          <CopyButton text={a.identity} label="Copy email" className="-ml-1 opacity-0 focus-visible:opacity-100 group-hover:opacity-100" />
+          <CopyButton text={a.identity} label={t("limits.tray.copyEmail")} className="-ml-1 opacity-0 focus-visible:opacity-100 group-hover:opacity-100" />
         )}
-        {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">→ next</span>}
-        {a.disabled && <span className="shrink-0 text-[10.5px] text-ac-muted">disabled</span>}
+        {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">{t("limits.room.next")}</span>}
+        {a.disabled && <span className="shrink-0 text-[10.5px] text-ac-muted">{t("limits.tray.disabled")}</span>}
         <LeaseNote a={a} />
-        {(t === "warn" || t === "alert") && (
-          <Chip kind="status" tone={t}>
-            {limitWord(t)}
+        {(level === "warn" || level === "alert") && (
+          <Chip kind="status" tone={level}>
+            {limitWord(level)}
           </Chip>
         )}
         {a.checkedMs !== null && (
-          <span className={cn("shrink-0 font-ac-mono text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-muted")} title={stale ? `Usage data is old — ${staleNext(a)}` : undefined}>
-            {stale ? `${duration(nowMs - a.checkedMs)} old` : checkedAgo(nowMs - a.checkedMs).replace("checked ", "")}
+          <span className={cn("shrink-0 font-ac-mono text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-muted")} title={stale ? t("limits.stale.tray", { next: staleNext(a) }) : undefined}>
+            {stale ? t("limits.stale.age", { age: duration(nowMs - a.checkedMs) }) : agoText(a, nowMs)}
           </span>
         )}
         {app && (
-          <button type="button" onClick={app.onOpen} aria-label={`Open ${app.name} as ${a.name}`} title={`Open ${app.name} as ${a.name}`} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-line hover:text-ac-text">
+          <button type="button" onClick={app.onOpen} aria-label={t("limits.tray.openApp", { app: app.name, name: a.name })} title={t("limits.tray.openApp", { app: app.name, name: a.name })} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-line hover:text-ac-text">
             <AppWindow className="size-3.5" />
           </button>
         )}
@@ -438,20 +449,20 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
       </div>
       {a.signIn ? (
         <div className="flex h-5 items-center gap-2 pl-[18px] text-[11px] text-ac-muted">
-          Sign-in needed
+          {t("limits.tray.signInNeeded")}
           <button type="button" onClick={() => onSignIn(a.key)} className="-mr-1.5 ml-auto h-5 rounded px-1.5 text-[11px] font-medium text-ac-brand-text hover:bg-ac-brand-tint">
-            Sign in
+            {t("limits.tray.signIn")}
           </button>
         </div>
       ) : now ? (
         // Only the current (5h) window; the others are in the tooltip and the popover.
-        <div className="flex h-5 items-center pl-[18px]" title={a.windows.map((w) => `${w.label} ${pct(w.used)}${w.resetsAtMs ? ` · resets in ${duration(w.resetsAtMs - nowMs)}` : ""}`).join("\n")}>
+        <div className="flex h-5 items-center pl-[18px]" title={a.windows.map((w) => windowTip(w, nowMs)).join("\n")}>
           <div className="min-w-0 flex-1">
             <LimitBar w={now} protect={a.protect} stale={stale} nowMs={nowMs} />
           </div>
         </div>
       ) : (
-        <div className="flex h-5 items-center pl-[18px] text-[11px] text-ac-muted">No usage read yet</div>
+        <div className="flex h-5 items-center pl-[18px] text-[11px] text-ac-muted">{t("limits.tray.noUsage")}</div>
       )}
     </div>
   );

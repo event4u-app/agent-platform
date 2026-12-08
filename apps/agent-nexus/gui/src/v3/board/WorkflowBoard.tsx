@@ -6,6 +6,7 @@
 import { CheckCircle2, CircleSlash, Loader2, RotateCcw, Workflow as WorkflowIcon, XCircle } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
+import { t, tp, type TKey } from "../../i18n/index.js";
 import type { WorkflowAgent, WorkflowRun } from "./types.js";
 import "./board.css";
 
@@ -16,24 +17,24 @@ export function resultPreview(r: unknown): string | null {
   if (typeof r === "object") {
     const o = r as Record<string, unknown>;
     if (o.truncated === true && typeof o.preview === "string") return o.preview.split("\n")[0].slice(0, 140);
-    if (o.pick === "a" || o.pick === "b") return `pick ${o.pick}`;
+    if (o.pick === "a" || o.pick === "b") return t("council.workflow.pick", { pick: o.pick });
     const first = Object.entries(o).find(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean");
-    return first ? `${first[0]}: ${String(first[1]).slice(0, 120)}` : `${Object.keys(o).length} fields`;
+    return first ? `${first[0]}: ${String(first[1]).slice(0, 120)}` : tp("council.workflow.fields", Object.keys(o).length);
   }
   return String(r).slice(0, 140);
 }
 
 const duration = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)}m` : `${(ms / 3_600_000).toFixed(1)}h`);
 
-const STATUS: Record<WorkflowRun["status"], { label: string; className: string }> = {
-  running: { label: "Running", className: "bg-ac-brand-tint text-ac-brand-text" },
-  completed: { label: "Completed", className: "bg-ac-ok-tint text-ac-ok-text" },
-  failed: { label: "Failed", className: "bg-ac-alert-tint text-ac-alert-text" },
-  stopped: { label: "Stopped", className: "bg-ac-raise text-ac-muted" },
+const STATUS: Record<WorkflowRun["status"], { key: TKey; className: string }> = {
+  running: { key: "council.workflow.running", className: "bg-ac-brand-tint text-ac-brand-text" },
+  completed: { key: "council.workflow.completed", className: "bg-ac-ok-tint text-ac-ok-text" },
+  failed: { key: "council.workflow.failed", className: "bg-ac-alert-tint text-ac-alert-text" },
+  stopped: { key: "council.workflow.stopped", className: "bg-ac-raise text-ac-muted" },
 };
 
 export function WorkflowBoard({ runs, onAgent }: { runs: WorkflowRun[]; onAgent?: (agentId: string, title: string) => void }) {
-  if (!runs.length) return <p className="m-auto text-[12px] text-ac-muted">This session ran no workflow.</p>;
+  if (!runs.length) return <p className="m-auto text-[12px] text-ac-muted">{t("council.workflow.none")}</p>;
   const newest = [...runs].reverse();
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
@@ -59,11 +60,11 @@ function RunCard({ run, onAgent }: { run: WorkflowRun; onAgent?: (agentId: strin
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="truncate text-[13px] font-semibold text-ac-text">{run.name}</h3>
-            <span className={cn("shrink-0 rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{s.label}</span>
+            <span className={cn("shrink-0 rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{t(s.key)}</span>
             {run.resumed && (
-              <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ac-muted" title="Resumed: calls that had finished came from the cache">
+              <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ac-muted" title={t("council.workflow.resumedTip")}>
                 <RotateCcw className="size-3" />
-                resumed
+                {t("council.workflow.resumed")}
               </span>
             )}
           </div>
@@ -71,9 +72,9 @@ function RunCard({ run, onAgent }: { run: WorkflowRun; onAgent?: (agentId: strin
         </div>
         <div className="shrink-0 text-right text-[11px] tabular-nums text-ac-soft">
           <div>
-            {done}/{run.agents.length} done
+            {t("council.workflow.done", { done, total: run.agents.length })}
           </div>
-          <div className="text-ac-muted">{[run.durationMs !== undefined ? duration(run.durationMs) : null, run.totalTokens !== undefined ? `${Math.round(run.totalTokens / 1000)}k tok` : null].filter(Boolean).join(" · ")}</div>
+          <div className="text-ac-muted">{[run.durationMs !== undefined ? duration(run.durationMs) : null, run.totalTokens !== undefined ? t("council.workflow.tokens", { k: Math.round(run.totalTokens / 1000) }) : null].filter(Boolean).join(" · ")}</div>
         </div>
       </header>
       <div className="h-1 bg-ac-raise">
@@ -107,7 +108,7 @@ function AgentChip({ a, onAgent }: { a: WorkflowAgent; onAgent?: (agentId: strin
     <button
       type="button"
       onClick={onAgent ? () => onAgent(a.agentId, a.label) : undefined}
-      title={[a.label, a.state, a.doing, preview, a.error, a.attempts > 1 ? `${a.attempts} attempts` : null].filter(Boolean).join("\n")}
+      title={[a.label, t(`council.agent.${a.state}`), a.doing, preview, a.error, a.attempts > 1 ? t("council.workflow.attempts", { n: a.attempts }) : null].filter(Boolean).join("\n")}
       className={cn("relative flex max-w-[260px] items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] outline-none hover:bg-ac-raise focus-visible:ring-2 focus-visible:ring-ac-brand", a.state === "running" ? "ab-ring border-ac-brand-line" : a.state === "failed" ? "border-ac-alert" : "border-ac-line")}
     >
       {icon}

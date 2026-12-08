@@ -3,7 +3,7 @@
 The contract between the clip code (`src/clips/`, CLI `src/commands/clip.ts`,
 MCP `clip_add`) and its callers. Roadmap:
 `agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md` (decisions
-C1, C2, C4, C7, C8, C10, C14; steps 1.1–1.4, 3.1, 3.2, 3.4, 4.2, 7.2, 8.1, 9.1). No model
+C1, C2, C4, C7, C8, C9, C10, C14; steps 1.1–1.4, 3.1, 3.2, 3.4, 4.1, 4.2, 4.4, 4.5, 7.2, 8.1, 9.1). No model
 is called anywhere in it; nothing listens on a port.
 
 ## Where it lives (O1 (a), C1)
@@ -19,7 +19,7 @@ second host exists.
 
 ```
 <root>/clips/            0700   root = $AGENT_SWITCH_HOME or os.homedir()/.agent-switch (as src/profiles.ts)
-  clips.db               0600   SQLite (WAL, secure_delete; -wal and -shm beside it): clips, collections, aliases, stack, marks, full-text index
+  clips.db               0600   SQLite (WAL, secure_delete; -wal and -shm beside it): clips, collections, aliases, stack, marks, text checks, collection op log, full-text index
   blobs/<sha256>         0600   file and image bytes, content-addressed
   settings.json          0600   on, retentionDays, ignoreApps, limits
 ```
@@ -74,7 +74,8 @@ second host exists.
   by the published policy.
 - `purge` empties the store in place; it never renames or removes the folder
   or `clips.db`. Inside one `BEGIN IMMEDIATE` it deletes every row of every
-  table (marks, clips, collections, collection members, aliases, stack), raises the
+  table (marks, clips, collections, collection members, aliases, stack, the
+  collection op log and the device id), raises the
   purge counter, drops and recreates the full-text index, deletes
   `settings.json` and leftover settings temp files, and commits. The
   AUTOINCREMENT counters stay, so an id is never handed out twice: a
@@ -180,7 +181,8 @@ in the editor again brings them back as objects.
   of a mark is left in `clips.db`, `-wal` or `-shm` afterwards; `uninstall
   --force` removes the folder.
 - **Stated limit:** the guard sees text; a credential drawn by hand with the
-  pen is a picture, not text (text in pictures is step 7.5).
+  pen is part of the picture only once it is rendered, and the marks are not
+  rendered for text recognition (§ "Text in pictures" reads the clip's bytes).
 
 ## Guard (C4)
 
@@ -199,7 +201,11 @@ Three layers, all before a byte reaches the disk:
    scan), and also as UTF-16LE and UTF-16BE (whole file) when it holds any NUL
    byte or starts with a UTF-16 BOM — so UTF-16 behind a long prefix of
    characters without a NUL byte (CJK) is still scanned. A hit refuses the
-   write; the message names the category, never the value.
+   write; the message names the category, never the value. A clip's text is
+   checked twice: as given, and as a terminal would get it (control
+   characters removed, as in C7), so a token split by an ESC is refused too.
+   A collection name and an alias are kept in the same store and pass the same
+   guard (`ClipsError` `secret`); a refused one leaves no row.
 
 Metadata is checked before any of this: `sourceApp` must match
 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$` (an `agent:` prefix fits) and a name is
@@ -222,9 +228,95 @@ source app, mime and file contents). The detector's writer is agent-config
 (`packages/secret-guard`, vendored here as `src/vendor/secret-guard/`), not
 this product; a missing format is fixed there.
 
+## Text in pictures (C4, step 7.5)
+
+A picture can show a credential (a screenshot of a terminal or a token page).
+On-device text recognition reads it and feeds C4 (spike 0.11,
+`agents/evidence/2026-12-08-on-device-ocr.md`).
+
+- **Which clips:** an `image` clip, a `file` clip whose type is `image/*` or whose
+  name ends in an image extension, and any file clip whose bytes start like a
+  PNG, JPEG, GIF, WebP, BMP, TIFF or an ISO media file with a HEIF/HEIC/AVIF
+  brand as its major brand or among its compatible brands (at most the first 64
+  brands of the `ftyp` box are read). The gate follows these formats, not "any
+  bytes the recognizer could decode": a format outside the list (a PDF, an ICO,
+  a PSD) is a plain file, guarded as text only (stated limit).
+- **The recognizer** is given by the host (`OpenOptions.recognizeText`,
+  `src/clips-ocr.ts` through `src/clips-host.ts`; `src/clips/` imports nothing
+  else). On macOS it runs a precompiled helper (`scripts/nexus-ocr.swift`, Vision
+  `accurate`, language correction off) with the picture on **stdin** (never a
+  temp file, never on argv), a fixed argument, a small environment, a 20 s
+  timeout (SIGKILL) and a 1 MiB output cap; the helper refuses more than 64 MB
+  of input and pictures over 80 million pixels. The helper is
+  `$AGENT_NEXUS_OCR_HELPER` (an absolute path; `off` for none), else `nexus-ocr`
+  beside the compiled `dist/clips-ocr.js`; it is never looked up on `PATH` and
+  never compiled on the person's machine. Elsewhere, with no helper, or when it
+  fails, times out, says too much or answers anything but
+  `{"v":1,"lines":[strings]}`, the answer is **null: not checked**, never "no
+  text". More than 2,000 lines or a line over 4,096 characters is also null,
+  never cut to fit (a token past the cut would pass as checked); the helper
+  exits non-zero instead of dropping lines.
+- **At add,** after the cheap refusals (clips off, over the file limit, an
+  ignored app, a pasteboard marker: no picture that would not be kept is read)
+  and before the write lock (recognition can take seconds): the lines go
+  through the guard raw, normalized (look-alike characters mapped: `Ø`/`ø`/`Θ`
+  and `@` inside a run of letters and digits to `0`, Cyrillic and Greek
+  look-alikes to Latin, dashes to `-`; `AKlA`/`AK1A` to `AKIA`, `Alza` to
+  `AIza`), normalized and upper-cased (a base32 key read in the wrong case), and
+  as each two neighbouring lines joined with a space (a keyword on the line
+  above) and without one (a token wrapped over two lines). A hit refuses the
+  add `secret` (category only) and writes nothing: no row, blob, index entry or
+  check. Otherwise the clip is kept, and a row in `text_checks` records that
+  text recognition read it. With no recognizer it is kept **not checked**. While
+  clips are off the recognizer is not run.
+- **Before a picture leaves the machine or enters a session** (`clip send`,
+  `clip paste --into` a chat, `clip devices sync` on either side): the
+  recognizer, when there is one, reads it again (the rules may have grown; a
+  picture kept without one may be read now). A credential refuses `secret`
+  **also with `--yes`**: C4 sends no hit. The hit is recorded with the clip
+  (`text_checks.hit`, its categories only): from then on that clip, and any clip
+  with the same bytes, is refused `secret` without reading again, also where
+  no recognizer runs and also with `--yes`; a later clean read never clears it. A picture it read clean goes. When
+  nothing could read it now, the recorded check decides: a picture not checked
+  is refused `unchecked-image` with the command that confirms it (`clip send
+  <ID> <HOST> --yes`, `clip paste <ID> --into <SESSION> --yes`, `clip devices
+  sync <HOST> --yes`); with `--yes` it goes. The far side of a sync never has a
+  confirm: it keeps its unchecked pictures (reported `unchecked-image` in
+  `refused.there`); run the sync on that machine with `--yes`. A sync reads at
+  most for 60 s per message and side (a read starts only while the time spent
+  plus one read's 20 s timeout stays within it), so a side answers well within
+  the 120 s ssh call; a picture past the budget is kept, or sent, as not
+  checked (`unchecked-image` without `--yes`), and the report counts what was
+  really kept and sent. `clip receive`
+  and a sync's received clips go through the receiving store's own add, so its
+  recognizer applies there.
+- **What does not move a picture:** `remote-list` and `devices show` carry
+  names and sizes only, never bytes; MCP's `clip_add` keeps text only and no
+  tool reads clips; `clip get --out` writes to this machine.
+- **`text_checks`:** one row per picture clip read: when, and whether a
+  credential was found (`hit`, with the categories only). No recognized text
+  is ever stored. A table from before the `hit` column gets it on open.
+- **The way out:** `text_checks` rows go with their clip on `rm`, prune and
+  purge (and `ON DELETE CASCADE`); a store from before this table gets it on
+  open, and its pictures count as not checked.
+- **Stated limits:** text recognition is best effort. It misses small, low
+  contrast, blurred, rotated, partly covered or split text, unusual fonts, every
+  frame but the first, a QR code, and a token mangled past the normalization
+  (spike 0.11: 6 of 7 synthetic tokens exact). A picture is "checked as far as
+  text recognition sees it", never "clean". No helper ships yet (release work),
+  so today every picture is not checked and asks before it leaves. A check
+  recorded at add is not redone on a machine without a recognizer, so a guard
+  rule added since is applied to a picture only where a recognizer runs.
+
 ## Into a hosted terminal (C7)
 
-`InputLeases.paste` puts a clip into a hosted session's input line:
+`InputLeases.paste` puts a clip into a hosted session's input line. Before it
+does, `clip paste` passes the text the lease would send (`pasteText`: the
+cleaning below, final line feeds stripped) through the guard again
+(`ClipStore.checkOutgoing`): a clip kept before the guard learned a pattern is
+refused `secret` with its categories, and nothing is sent. The check runs
+before the destination is resolved, so such a clip answers `secret` (exit 2)
+even for a destination that would answer `not-hosted`.
 
 - only as the input-lease holder, after the same "someone is typing" wait as
   `type` (G3). The wait can last up to 60 s, longer than the lease's 15 s: on
@@ -291,6 +383,328 @@ this product; a missing format is fixed there.
   offers no compare-and-swap rename;
 - **Enter is never sent.** The person submits.
 
+## To another machine (C9)
+
+`agent-nexus clip send <ID|ALIAS> <HOST>` (`src/commands/clip-remote.ts`) puts
+one clip into the clips of another machine of the owner, over the owner's own
+`ssh`. Nexus never listens, opens no port, makes no account and runs no server:
+the other side is `agent-nexus clip receive`, started by the owner's sshd.
+
+- **Off on both sides** until `agent-nexus remote clips on` (`remote.json`
+  `clips`, default `false`, shown by `remote status`). The sender refuses `off`
+  before it looks up the clip, and reads the switch again right before it starts
+  `ssh`; the receiver refuses `off` before it reads stdin or opens the store,
+  and reads the switch (and `clip on`) again once the frame is in, right before
+  the add — a `remote clips off` while a clip was on its way saves nothing.
+  `remote.json` is changed under a writer lock (`remote.json.lock`, created
+  exclusively, holding the writer's pid, removed after the write; a lock whose
+  pid is gone or that is older than 10 s is cleared), each write through its
+  own temp file and one rename, so `remote ssh on` cannot restore `clips: true`
+  over a concurrent `remote clips off`. The receiver also needs
+  clips on (`clip on`): a store that is off or was never created is refused
+  `off` and nothing is created.
+- **Host:** `^[A-Za-z0-9][A-Za-z0-9._@:-]{0,253}$`, else `bad-host` before
+  anything runs. No leading `-`, so a host can never be read as an ssh option
+  (`-oProxyCommand=…`), and no shell, quote, space, slash or URL character.
+- **The call:** `ssh -o BatchMode=yes -o ConnectTimeout=15 -- <HOST> agent-nexus
+  clip receive --json`, spawned from `PATH` with an argument list, no shell. The
+  remote command is fixed; `--` ends ssh's options (and stops OpenSSH from
+  reading options after the host). BatchMode never prompts for a password or a
+  host key. The whole call is ended after 120 s (`timeout`; the clip may have
+  arrived, the message says where to look).
+- **The frame:** the clip goes on stdin as one JSON line, never on argv:
+  `{v:1, kind: "text"|"file"|"image", name?, mime?, sha256, data}`, `data` the
+  clip's bytes in base64 (a text clip's UTF-8). Before it is written the sender
+  re-checks the size caps (text 1 MB, a file 20 MB) and runs the clip (text or
+  the file's texts, its name and mime) through the guard again — a rule added
+  since the clip was kept refuses it `secret`, and nothing leaves.
+- **Receive:** reads one line from stdin, at most the base64 of the file cap
+  plus 8 KiB (`too-large` beyond it, reading stops). The frame is strict: a line
+  that is not UTF-8 (decoded fatally, never repaired), an unknown field, another
+  version or kind, bad base64 (canonical and padded, checked by length, one
+  character class and a re-encode, never a per-group pattern), bytes that do
+  not match the `sha256`, or a text clip that is not UTF-8 is refused
+  `bad-input`. The
+  name is the sender's claim: only its last path part, control characters
+  removed, at most 255 characters. Then the bytes go through this machine's
+  own `ClipStore.add` with the source app `remote:ssh`, so every guard layer of
+  § Guard runs here, with this machine's ignore list and limits; a refusal
+  writes no file, row or index entry and answers the category only. A kept clip
+  is put into the collection **Inbox** (created when missing; an existing
+  collection of that name is used). The add and the collection are two writes:
+  filing finds or makes Inbox and adds the clip, tried up to three times when a
+  concurrent delete or create gets between; if it still fails, the clip is kept
+  outside Inbox and the reply is a success without `collection` — never a
+  refusal for a clip that was kept.
+- **Retention:** a clip in a collection is exempt from retention (§ Store), so a
+  received clip stays until it is removed — `clip rm`, `clip collection remove
+  Inbox <ID>`, `clip collection delete Inbox` (then retention applies again) or
+  `clip purge --yes`.
+- **Replies:** stdout's last line `{v:1, ok:true, id, kind, bytes, sha256,
+  collection?}` (exit 0; `collection: "Inbox"` only when the clip is in it), or
+  `{v:1, ok:false, reason, message, categories?}` (exit 2). The text itself is
+  never echoed. The sender keeps the last 64 KiB of stdout (earlier output, a
+  login banner, is dropped first; a partial first line is never read; more than
+  4 MiB past that ends the call, `too-large`) and reads the last line that is a
+  `{v:1, ok}` object. It checks the reply strictly: `sha256` equal to what it
+  sent, `id` a positive safe integer, `kind` and `bytes` equal to the clip sent
+  (`bad-reply` otherwise); `collection` is kept only when it is exactly `Inbox`,
+  so no other string of the peer's is shown. A refusal's reason is passed on
+  only when it is `[a-z-]{1,40}`, its message with control characters removed
+  and the host in front. Its own reasons:
+  `off`, `bad-host`, `not-found` (exit 1), `too-large`, `secret`, `no-ssh`
+  (ssh not on PATH), `ssh-failed` (exit 255), `no-receiver` (exit 127:
+  `agent-nexus` is not on the PATH a command run over ssh gets), `timeout`,
+  `bad-reply`.
+- **Receiving runs nothing else:** no paste, no send into a session, no model.
+  History is not replicated; only the one clip moves.
+- **Way out:** `agent-nexus remote clips off` on a machine stops it sending
+  and receiving clips; received clips go as above; `uninstall --force`
+  removes `remote.json` with the root.
+- **Stated limits:** ssh is the authentication, and an ssh login is the owner;
+  `clip receive` is a narrow convenience, not a sandbox. The receiver trusts
+  nothing in the frame but checks it as above; the sender trusts the reply only
+  for the id it names.
+
+## Devices and collection merge (C9)
+
+History is not replicated. A **paired device** is a host the owner listed; the
+Devices view asks it live, and only **collections** merge
+(`src/commands/clip-devices.ts`, `src/clips/oplog.ts`). Everything runs over the
+owner's own `ssh` as in § "To another machine": nothing listens, no port, no
+account, no server.
+
+- **Pairing is a local list.** `clip devices add <HOST>` (host pattern as `clip
+  send`, else `bad-host`; at most 32, else `too-many`) writes
+  `<root>/clip-devices.json` (`{v:1, hosts}`, 0600, temp file and rename,
+  read-change-write under `clip-devices.json.lock` like `remote.json`, so two
+  adds at once keep both);
+  `clip devices rm <HOST>` removes it (ok also when it was not there). It grants
+  nothing: `show` and `sync` refuse an unpaired host (`not-paired`) and run only
+  while `remote clips` is on on this machine (`off`), before ssh starts; the
+  other machine needs `remote clips on` and clips on (`clip on`), else it
+  answers `off` before it reads stdin or writes anything. Both sides read the
+  switch again before each ssh call and before each write (the far side once
+  its message is in, this side before it applies the answer), so `remote clips
+  off` during a sync stops it before anything more is written.
+- **Live query.** `clip devices show <HOST> [--limit N]` (1-200, default 20)
+  runs `ssh -o BatchMode=yes -o ConnectTimeout=15 -- <HOST> agent-nexus clip
+  remote-list --json --limit <N>`: a fixed command, only a number on argv,
+  nothing on stdin. The far side answers its newest clips as metadata: `{id,
+  kind, name, bytes, createdAt, starred, collections, preview?}`. Never bytes.
+  `preview` is a text clip's first 80 characters on one line (control
+  characters as spaces), passed through the far side's guard again and left out
+  on a hit: without it the rows could not be told apart, and the owner owns
+  both machines. A row names at most 50 collections (the far side cuts there).
+  The reply is checked strictly (an unknown field, a wrong type, more rows than
+  asked for, more than 50 collections in a row or a longer preview refuse it
+  all, `bad-reply`); names lose their control characters, and the human output
+  of `show` and `remote-list` prints every C0/C1 control as a space. **Nothing
+  received is written on the asking side**: no cache, no row, no file.
+- **The op log.** Every collection change — create, rename, delete, add a clip,
+  remove a clip — appends one op to `collection_ops` in `clips.db` **inside the
+  same write transaction** (a write that fails leaves no op). An op is `{d, s,
+  t, o, c, n?, k?}`: `d` this store's device id (16 hex, in `sync_meta`, made on
+  first use), `s` its counter, `t` its clock in ms, `c` the collection's uid
+  (32 hex, a new `uid` column of `collections`), `n` a name (create, rename),
+  `k` a clip key `<kind>:<sha256>` of its bytes (a text clip's UTF-8; add,
+  remove). Clips are named by content, never by a store's local id. A
+  collection's uid is a hash of its name when it is created (so an `Inbox` made
+  on two machines is one collection), a random one when a renamed collection
+  here already holds that hash. A collection made before the log gets its uid,
+  a create and an add per member once, on its next change or sync; a name of
+  such a collection that the guard refuses (kept before names were guarded) is
+  never written into the log: the collection gets a random uid and the name
+  `Collection <first 6 of its uid>`, here and in the log. `clip rm`
+  logs a remove from every collection the clip was in (unless another member
+  there has the same content), so a sync does not bring it back. Retention
+  never removes a collected clip (§ Store), so it never needs an op.
+- **Merge semantics** (`mergeOps`, pure: the collections a store shows are a
+  function of the set of ops it holds, so the same ops in any order give the
+  same collections). Ops are totally ordered by (`t`, `d`, `s`). Per
+  collection, its **name** is the last create or rename (last writer wins); a
+  **delete is a tombstone**; the collection exists when its last create, rename
+  or add comes after its last delete. Per (collection, clip key) the clip is a
+  **member** when the last of its adds, its removes and the collection's
+  deletes is an add — so an add after a delete revives the collection with that
+  clip only, and the later of a concurrent add and remove wins. Two ops with
+  one (`d`, `s`) keep the one whose fields sort last, in the merge **and in the
+  stored log** (applying the winner replaces the loser), so both sides end
+  with the same log. Two collections ending with one name: the smaller uid
+  keeps it, each other gets a bracketed part of its uid (6, 8, 12, 16 or 32
+  characters, then a counter after it), allocated against every name the
+  result holds, so a suffix never equals another name (a literal `Work
+  (abcdef)` included). Applying rebuilds the local `collections` and members
+  from the whole log and logs nothing itself; a member is the clip already in
+  the collection with that content, else the oldest clip with it.
+- **Incoming ops.** Applying refuses, by reason and never the value: an op
+  that does not parse (`bad-input`, also a counter above 2^40), one under this
+  store's own device id (`own-device`: only this store writes its ops), one
+  stamped more than 24 h past this store's clock (`future`), and a name the
+  guard refuses (`secret`). **A local op always sorts after what the store
+  holds:** its counter is this device's highest + 1, and its time is this
+  clock but never at or below the latest op the store holds for that
+  collection (+1). So an owner's later local action — recreating a collection
+  a peer deleted, a rename — beats every op accepted before it, also one a
+  peer stamped up to a day ahead.
+- **Sync.** `clip devices sync <HOST>` runs `ssh … -- <HOST> agent-nexus clip
+  sync --json` at most twice, one JSON line on stdin each time:
+  1. `{v:1, step:"ops", ops}` — every op here. The far side parses every op
+     before it applies any, applies them, and answers its ops this side did
+     not send (compared by whole content, so one id with two contents goes
+     back and both sides keep the winner), the member keys it lacks (`want`)
+     and the member keys it may send (`offer`).
+  2. Only when a member is missing on either side: `{v:1, step:"clips",
+     clips, fetch}` — the frames (§ "To another machine", same shape) for keys
+     in `want` this side may send, and every key this side lacks that is in
+     `offer` (up to 4096); the far side keeps the frames and answers the
+     frames for `fetch`: the first 64 it does not refuse, so a member it
+     refuses every time does not keep the ones after it from arriving.
+
+  **What a side may send.** A clip is sendable only when it is a member of a
+  live collection through an add **this store's own device wrote** that no
+  later remove or delete undid, or when it arrived through a sync (source app
+  `remote:sync`: another paired device sent it, so it is collection content).
+  Each side fixes that set before it applies the other side's ops in the
+  exchange and sends only keys in it (and still in it after): ops a peer
+  wrote — under any device id but this store's own, which is refused — never
+  make a clip here sendable, so a peer that knows a hash of a clip in this
+  machine's history cannot pull it by adding it to a collection.
+
+  A frame leaves only through the sender's `outgoing` check (the size caps and
+  the guard again, also when a rule was added since the clip was kept; a hit
+  is refused `secret` and nothing leaves) and is kept only through the
+  receiver's full `ClipStore.add` (every layer of § Guard, source app
+  `remote:sync`); a refusal writes no file, row or index entry and is reported
+  by reason and category only (`refused.here`, `refused.there`). A side keeps
+  only frames whose key its merged collections name and it lacks (else
+  `not-wanted`) and sends only sendable member clips: **history outside
+  collections is never sent**. Every frame of a message is decoded and its
+  bytes counted before the first is kept: more than 32 MiB refuses them all
+  (`too-large`, nothing written); then each is added on its own, and one whose
+  add fails is reported while the others are kept. Op names pass the guard on
+  the way in (a hit skips that op, `secret`) **and on the way out** (an op
+  whose name the guard refuses now — a rule added since — is withheld and
+  reported `secret`). Both sides refuse a message with an unknown field or
+  step (`bad-input`). Applying ops is refused while clips are off, and then
+  nothing is written.
+- **Caps.** At most 20 000 ops and 64 clips per message, 32 MiB of clip bytes
+  per message (members past it wait for the next sync; `missing` counts what is
+  still absent), one stdin line up to the cap that follows from those (not
+  UTF-8: `bad-input`), and the same cap on the stdout tail kept (output before
+  the answer is dropped first; more than 4 MiB past the cap ends the call,
+  `too-large`). The cap is on the **log**, not only on one message: a sync
+  whose ops would leave either log over 20 000 is refused `too-large` before
+  anything is applied, so two stores never merge into one that cannot start a
+  sync again; there is no compaction yet.
+- **Replies.** `{v:1, ok:true, host, sent:{ops, clips}, received:{ops,
+  clips}, refused:{here, there}, missing, collections}`; refusals as `clip
+  send` (`off`, `bad-host`, `not-paired`, `no-ssh`, `ssh-failed`,
+  `no-receiver`, `timeout`, `too-large`, `bad-reply`), exit 2.
+- **Purge and `rm`.** `clip purge` empties the op log and the device id with
+  everything else; a later sync with a paired host brings that host's
+  collections (and their clips) back — to stop that, `clip devices rm` or
+  `remote clips off` first. A clip removed with `clip rm` leaves a remove op,
+  so the other machine drops it from its collections on the next sync (the clip
+  itself stays in its history there).
+- **The app** (Settings › Clips › Other machines,
+  `gui/src/v3/settings-clip-devices.tsx`) lists the paired hosts, pairs and
+  unpairs one, shows a host's newest clips (rendered, never kept) and syncs
+  collections, through the allowlist entries named in § CLI.
+- **Way out:** `clip devices rm <HOST>`; `remote clips off` on either machine
+  stops show and sync; `clip purge --yes` empties the log; `uninstall --force`
+  removes the root with `clip-devices.json`.
+- **Stated limits:** the order is by each machine's clock: a machine whose
+  clock runs ahead (up to the 24 h accepted) wins concurrent renames and
+  adds/removes, until the owner's next local action on that collection. A
+  paired host is trusted as an ssh login is (§ "To another machine") for
+  collection **content**: it can add, rename and delete collections, and put
+  clips it holds into them, under any device id but this store's own. It
+  cannot make this machine send a clip that is not sendable here. Two stores
+  that share one device id (a copied `clips.db`) refuse each other's ops. An op
+  one side's guard refuses is skipped there, so the two sides can differ by that
+  op. A member whose clip neither side has, or that the giving side refuses
+  beyond the first 4096 offered keys, stays in the log and is reported as
+  `missing`. A clip that arrived through a sync stays sendable while it is a
+  member, also to a third paired device.
+
+## Into a chat (C7)
+
+`clip paste <ID> --into <SESSION>` on a session whose chat is open in the
+window (its bridge holds the input lease, `bridge:<pid>`, not stale) puts the
+clip into that chat's **composer**, never into a turn. The person reads it
+there and presses Send.
+
+- **Route.** A chat that holds the session wins, as for `send` (`routeOf`): the
+  draft path. Otherwise a hosted session takes the terminal path above,
+  unchanged. Otherwise refused, nothing written: `no-bridge` ("open the chat in
+  the window first") when a bridge's lease is left behind or the library knows
+  the session as a chat; `not-hosted` for anything else. The route is decided
+  before the clip's kind: an image clip into a closed chat is `no-bridge`, and
+  `not-text` is only for a hosted terminal.
+- **Through the bridge inbox** (`src/bridge/inbox.ts`, kind `draft`): one
+  request file, mode 0600 in a 0700 folder, written by temp file and rename.
+  The bridge takes it (claimed by rename, so a withdrawal and a take never both
+  succeed), writes one `{bridge:"draft", text, attachments}` line on stdout
+  (docs/contracts/session.md) and acknowledges `applied` ("handed to the chat
+  window, not sent"): the line was written for the window, not shown by it, so
+  the CLI says it handed the clip to the chat, never that it is in the message
+  box. The applier never
+  calls the agent: no `send`, no approval; it is not held back by a running
+  turn, since the composer is the person's. The 120 s rule applies: an older
+  request is `expired` and never put in.
+- **The CLI waits** up to 5 s for the acknowledgement (the bridge reads its
+  inbox every 300 ms), then takes the request back; a bridge that
+  wakes later finds nothing. The request file is gone once taken (or taken
+  back), and the CLI removes the acknowledgement after reading it; old ones are
+  swept after 10 minutes. A clip is marked used only on `applied`.
+- **Text** has its control characters stripped as for a terminal
+  (`cleanForTerminal`: C0 but tab and line feed, DEL, C1; `\r\n` → `\n`), so the
+  person sees exactly what will be sent. Over the inbox cap (64 Ki characters,
+  `MESSAGE_MAX`) it is refused `too-large` before anything is written. The text
+  passes the store guard (`refuseSecrets("bridge-inbox", …)`) before it is
+  written, as a `message` does; a hit is refused `secret`, nothing written.
+- **Request size.** The bridge checks a request file's size before reading it
+  (`lstat`, then `fstat` on the opened file) and reads exactly that many bytes:
+  a file over `REQUEST_MAX_BYTES` (64 Ki characters at six JSON bytes each, plus
+  64 KiB) or one that is not a regular file is invalid unread and removed. This
+  holds for every kind (`answer`, `message`, `draft`).
+- **The window** (`gui/src/v3/adapter/useBridge.ts`, `composer.tsx`) appends the
+  text to what is typed — after a line break, never over it — and never sends.
+  Drafts wait in a queue, numbered in arrival order, so two that arrive in the
+  same moment both go in, in order. The composer takes every draft in the queue
+  (also one waiting when it mounts) and tells the queue (`takeDrafts`), which
+  lets go of it: a composer mounted later never puts it in again. A one-line
+  notice says a clip came from outside. Text that came from a draft is never
+  run as a local slash action (`/clear`, `/compact`) until the person types in
+  the box; Send sends it as text. Send keeps the first line's indent (a pasted
+  code block); only blank lines before it and whitespace at the end go, for
+  typed text too.
+- **Image clips** (an `image` clip, or a `file` clip whose blob starts with PNG,
+  JPEG, GIF or WebP bytes, checked by `sniffImage` after `readBlob` verified the
+  hash) go as their **blob digest** (`{sha256, name}`), never a path: a request
+  carrying anything but a lowercase sha256 is invalid, and a planted `path`
+  field is ignored. The bridge builds `<real root>/clips/blobs/<sha256>` itself
+  (`clipBlobPath`) when it decides, and takes it only as a regular file whose
+  real path (`realpathSync.native`) is exactly that: a link or junction as the
+  blob, as `blobs` or as `clips` is refused, and the whole draft is `rejected`
+  ("a clip image is not in the store"). Writing the request checks the same.
+  Only that checked path goes on the `{bridge:"draft"}` line. The window reads
+  that path itself (`image_read`, images only) into
+  an **inline image** chip. So the agent gets the picture, never a path into the
+  clips folder: a `{path}` attachment inside the session's folder would become
+  an `@path` reference, and a chat whose folder is the home folder would then
+  point the agent at the clips folder (C8). No byte of the clip is copied
+  anywhere new. An image that cannot be read is said in the composer and not
+  added.
+- **Any other file clip** is refused `not-image`: putting it in would mean
+  staging a copy of its bytes for the agent (`src/bridge/attachments.ts`),
+  which the store does not do. Copy it instead.
+- **Way out:** the request file is removed when taken or taken back, the
+  acknowledgement by the CLI after reading (else swept after 10 minutes);
+  nothing else is written. The draft lives only in the composer until sent or
+  cleared.
+
 ## Agents (C8, O8)
 
 - Agents may **add** a clip (`clip_add` on the stdio MCP server, group
@@ -342,6 +756,17 @@ this product; a missing format is fixed there.
 | `get --out --force` truncates the store through a hard link | `get --out` | after the open the fd is checked: a file with more than one link is refused (`linked`) before its mode or length changes; a FILE ending in a separator is refused (`bad-path`) | `clips-cli.test.ts` |
 | A clip is typed into someone's draft | terminal send | lease holder only, G3 wait; the lease re-checked and renewed on every wait step and once more after the buffer is loaded, so a lease taken over during the wait or before the paste sends nothing and deletes the buffer | `clips-terminal.test.ts` |
 | An old holder's renewal overwrites a handover | lease | compare-then-rename renewal, re-read after the rename; residual: a handover renamed in between the compare and the rename | `clips-terminal.test.ts` |
+| A clip pasted into a chat is sent as a turn without the person | chat draft | the inbox `draft` kind goes only to the composer line (`{bridge:"draft"}`); the applier never calls `send`; the window appends and never submits | `packages/agent-core/test/act.test.mjs`, `bridge-inbox.test.ts`, `gui/src/v3/composer-draft.test.tsx` |
+| A pasted clip overwrites what the person typed | chat draft | appended after a line break; taken once per draft number | `gui/src/v3/composer-draft.test.tsx` |
+| A draft is lost while the CLI said it went in | chat draft | drafts queue (no single slot); the composer takes every waiting one, also on mount, and only then does the queue let go; the CLI says "handed to the chat", not "in the message box"; an image the window cannot read is said in the composer | `gui/src/v3/adapter/useBridge.test.tsx`, `gui/src/v3/composer-draft.test.tsx`, `clips-chat.test.ts` |
+| A pasted `/clear` or `/compact` runs a local action on Send | chat draft | text from a draft is never a slash action until the person types in the box | `gui/src/v3/composer-draft.test.tsx` |
+| A clip steers a chat through control characters | chat draft | `cleanForTerminal` before the inbox; the person sees the text before sending | `clips-chat.test.ts` |
+| A credential in a clip sits in the inbox file | chat draft | the store guard before the write (a hit writes nothing); 0600 file in a 0700 folder; removed when taken or taken back, the acknowledgement removed by the CLI | `bridge-inbox.test.ts` |
+| A planted draft makes the window read or attach any file | chat draft | a request names an image by sha256 only, never a path; the bridge builds the path and takes only a regular file whose real path is `<real root>/clips/blobs/<sha256>` (no link, no junction, no `..`), checked on write and when it decides (else rejected); the window reads images only (`image_read`); the person sees the chip before sending | `bridge-inbox.test.ts` |
+| A planted huge request file stalls the bridge | bridge inbox | size checked before reading (`REQUEST_MAX_BYTES`, regular files only), exactly that many bytes read; over it: invalid unread, removed; every kind | `bridge-inbox.test.ts` |
+| The agent learns a path into the clips folder | chat draft | an image goes to the agent inline, read by the window; never as `{path}`, which could become `@path` | `gui/src/v3/composer-draft.test.tsx` |
+| A file clip is copied out of the store | chat draft | non-image file clips refused `not-image`; nothing staged | `clips-chat.test.ts` |
+| A draft is put in late, or twice | chat draft | 120 s expiry; the CLI takes an unacknowledged request back; claim by rename | `bridge-inbox.test.ts`, `clips-chat.test.ts` |
 | An agent reads private clips | MCP, shell | no read tool; deny rule open (0.7), limit stated above | `clips-mcp.test.ts` |
 | The store grows without bound | disk | retention, size caps, prune | `clips-store.test.ts` |
 | `stack next` hands out a clip its own write pruned | stack | stacked clips are exempt from retention; `stack next` prunes before it pops | `clips-store.test.ts` |
@@ -353,7 +778,51 @@ this product; a missing format is fixed there.
 | Marks saved onto a clip that retention removes in the same write | marks set | retention runs before the clip is looked up: `not-found`, not ok | `clips-marks.test.ts` |
 | A restored store with loose modes | marks set | folder and `blobs/` 0700, `clips.db`/`-wal`/`-shm` 0600 again (POSIX) | `clips-marks.test.ts` |
 | Malformed marks crash the editor | app read | each mark checked against what the editor draws; bad ones dropped | `gui/src/v3/clip-marks.test.ts` |
+| A host turns into an ssh option (`-oProxyCommand=…`) or a shell word | clip send | host pattern (no leading `-`, no shell or URL characters), `--` before the host, argv without a shell, fixed remote command | `clips-send.test.ts` |
+| A clip shows up in `ps`, shell history or the remote's logs | clip send | the clip goes as one frame on stdin; argv holds only the fixed call | `clips-send.test.ts` (fake ssh records argv) |
+| A credential leaves the machine | clip send | the guard runs again on the sender before ssh starts; the receiver's own guard runs before any write | `clips-send.test.ts` |
+| A received credential, or a refused clip's bytes, land on the receiver's disk | clip receive | the frame goes through `ClipStore.add` (every guard layer, before any write); a refusal leaves no file, row or index entry | `clips-send.test.ts` (corpus fixture, store files scanned) |
+| Clips arrive while the owner has it off | clip receive | `remote clips` off refuses before reading stdin or opening the store; clips off refuses `off`; both read again once the frame is in, right before the add | `clips-send.test.ts`, `clips-send-sshd.test.ts` |
+| `remote clips off` is lost to a concurrent `remote ssh on` | remote.json | writers serialized by an exclusive lock file (pid, stale after the pid is gone or 10 s), one temp file each, one rename | `remote.test.ts` (two processes) |
+| A large legitimate clip crashes the receiver before it answers | clip receive | base64 checked by length, one character class and a re-encode, no repeated-group pattern | `clips-send.test.ts` (near-cap file) |
+| A peer's reply puts terminal control sequences or false facts on the sender's screen | clip send, devices show | reply checked strictly (positive id, kind and size as sent, `collection` only `Inbox`); refusal reasons pattern-checked, messages and remote rows stripped of C0/C1 controls | `clips-send.test.ts`, `clips-devices.test.ts` |
+| A long login banner hides the reply | clip send, devices show/sync | the stdout tail is kept, not the head; the last reply line is read | `clips-send.test.ts` |
+| A sender claims a kept clip was refused, or that it is in Inbox when it is not | clip receive | filing into Inbox retried; a failure after the add is a success without `collection` | `clips-send.test.ts` |
+| Invalid UTF-8 in a frame is repaired into a different name | clip receive, clip sync | the line is decoded fatally and refused `bad-input` | `clips-send.test.ts`, `clips-devices.test.ts` |
+| A sender's name writes outside the store or carries control characters | clip receive | the name is reduced to its last path part without control characters; blobs are named by sha-256 only | `clips-send.test.ts` |
+| A huge or never-ending stdin fills memory | clip receive | one line, read up to the frame cap, then refused `too-large` and reading stops | `clips-send.test.ts` |
+| Bytes change on the way | clip send/receive | sha-256 in the frame checked on arrival, returned and checked by the sender | `clips-send.test.ts`, `clips-send-sshd.test.ts` |
+| A password prompt hangs `clip send` | clip send | `BatchMode=yes`, `ConnectTimeout=15`, the call ended after 120 s | `clips-send.test.ts` |
+| A paired host reads this machine's history | devices show | the far side answers metadata and a guarded 80-character preview only, never bytes, and only while `remote clips` and clips are on there; nothing of the answer is written on the asking side | `clips-devices.test.ts`, `clips-devices-sshd.test.ts` |
+| A sync carries history that is not in a collection | devices sync | only clips a merged collection names are sent, and a side keeps only frames for members it lacks (`not-wanted` otherwise) | `clips-devices.test.ts` |
+| A peer pulls a clip from this machine's history by adding its hash to a collection | devices sync, either role | a side sends only keys sendable here: a member through this device's own add (or one that arrived by sync), fixed before the peer's ops are applied; the peer's ops never make a clip sendable | `clips-devices.test.ts` (hostile peer as initiator and as responder) |
+| A peer forges this store's ops, or breaks its next op with a huge counter | op log | incoming ops under this store's device id refused `own-device`; counters above 2^40 refused | `clips-oplog.test.ts` |
+| A delete stamped far in the future hides a collection for good | op log | ops more than 24 h past the receiver's clock refused `future`; a local op is stamped after every op held for that collection, so the owner's recreate wins | `clips-oplog.test.ts` |
+| A name from before the guard leaves the machine | devices sync | names guarded on export (withheld, reported `secret`) and in the legacy migration (a refused name never enters the log) | `clips-oplog.test.ts` |
+| A name collision rolls the whole merge back for good | merge | suffixes allocated against every final name, longer uid parts then a counter | `clips-oplog.test.ts` |
+| One op id with two contents keeps two stores apart | merge, sync | the winner replaces the loser in the stored log; the exchange compares ops by whole content | `clips-oplog.test.ts`, `clips-devices.test.ts` |
+| A peer's malformed op is applied and then the sync throws | clip sync | every op parsed (type checks, no implicit conversion) before any is applied; the whole log cap checked before applying | `clips-devices.test.ts` |
+| A batch of clips over the byte cap, or one failing add, leaves a half-written sync | devices sync | decoded bytes counted for the whole batch before the first write (`too-large`); each add then on its own, a failure reported per frame | `clips-devices.test.ts` |
+| Members the giving side always refuses starve the rest | devices sync | the asking side sends every offered missing key (up to 4096); the giving side sends the first 64 it does not refuse | `clips-devices.test.ts` |
+| A credential reaches the other machine through a collection | devices sync | the sender's `outgoing` re-runs the caps and the guard before a frame leaves; the receiver adds through `ClipStore.add`; collection names guarded on apply and on create/rename | `clips-devices.test.ts`, `clips-devices-sshd.test.ts`, `clips-oplog.test.ts` |
+| A collection change and its op part ways | op log | the op is written in the same write transaction as the change; a failed write leaves neither | `clips-oplog.test.ts` |
+| Two machines end with different collections | merge | `mergeOps` is a pure function of the op set under a total order; convergence checked over every order of the ops; a conflicting op under one id converges to one winner in both logs; residual: clock skew within 24 h (see the section's stated limits) | `clips-oplog.test.ts`, `clips-devices-sshd.test.ts` |
+| A removed clip comes back from the other machine | `clip rm`, sync | `rm` logs a remove for each collection it was in | `clips-oplog.test.ts`, `clips-devices-sshd.test.ts` |
+| A host turns into an ssh option, or data rides on argv | devices show/sync | host pattern, `--` before it, fixed remote commands, the limit as a number; ops and clips on stdin | `clips-devices.test.ts` |
+| An endless or huge sync message fills memory | clip sync | one line up to the message cap, op and clip counts capped, rows per `show` reply capped at the limit asked, the stdout read capped | `clips-devices.test.ts` |
+| Two `clip devices add` at once lose a host | devices add/rm | read-change-write under a lock file, as `remote.json` | `clips-devices.test.ts` (two processes) |
+| Pairing alone opens a machine | devices add | the list grants nothing: `remote clips on` and clips on are needed on both machines, checked before ssh and before stdin is read | `clips-devices.test.ts`, `clips-devices-sshd.test.ts` |
+| A purged op log lingers | purge | `collection_ops` and `sync_meta` emptied in the purge transaction, secure delete, WAL truncated | `clips-oplog.test.ts` |
 | A search pattern runs away | search | FTS5 query is passed as a quoted phrase string, never as SQL | `clips-store.test.ts` |
+| A picture showing a token is kept | add of a picture | recognized lines guarded raw, normalized, upper-cased and as joined neighbours; a hit writes nothing | `clips-ocr.test.ts` |
+| A picture showing a token leaves the machine or enters a chat | send, paste into a chat, sync (both sides) | read again before it goes; a hit is refused even with `--yes`; a picture nothing could read goes only with `--yes`; the far side of a sync keeps its own | `clips-ocr.test.ts`, `clips-chat.test.ts`, `clips-send-sshd.test.ts` |
+| No recognizer, a crash or a hang passes a picture as clean | text in pictures | null is "not checked", never "no text"; a throwing recognizer, a non-zero exit, a signal, the timeout, an output over the cap or a bad answer are null | `clips-ocr.test.ts`, `clips-ocr-host.test.ts` |
+| A hostile picture makes the helper hang or eat memory | text in pictures | 20 s timeout with SIGKILL, 1 MiB output cap; the helper refuses over 64 MB of input and over 80 million pixels; recognition runs outside the write lock and only after the cheap refusals | `clips-ocr-host.test.ts`, `clips-ocr.test.ts` |
+| A token past an output limit passes as checked | text in pictures | over 2,000 lines or a line over 4,096 characters is "not checked", never cut; the helper exits non-zero rather than drop lines | `clips-ocr.test.ts`, `clips-ocr-host.test.ts` |
+| A send-time hit is forgotten and an older check lets the picture go later | send | the hit is recorded with the clip and refuses every later send of those bytes, with or without a recognizer, also with `--yes` | `clips-ocr.test.ts` |
+| A HEIF named `data.bin` with no type skips the gate | add, send | ISO brands read from the major and compatible brands of `ftyp` | `clips-ocr.test.ts` |
+| Slow reads make a sync outlast its ssh call after writes | sync | 60 s of reading per message and side; the rest kept or sent as not checked | `clips-ocr.test.ts` |
+| A path or option is injected into the helper | text in pictures | the picture goes on stdin, the only argument is `recognize`, no shell; the helper is an absolute path to an executable regular file, never searched on `PATH` | `clips-ocr-host.test.ts` |
 
 ## What the store does not defend against
 
@@ -461,8 +930,29 @@ there exits 1, a usage error exits 2.
   `marks set` (allowlist `clip-marks-get`, `clip-marks-set`).
 - `transforms`, `transform <ID|ALIAS> <TRANSFORM> [--sep S]` print a preview and
   write nothing; a non-text clip is refused with `not-text`.
-- `paste <ID|ALIAS> --into <SESSION>` is the C7 path: resolve the session ref, take
-  the input lease, `InputLeases.paste`, release in `finally`; never Enter. Only
-  hosted sessions: anything else is `not-hosted` (chat sessions are not supported
-  yet); a file clip is `not-text`; a held lease is `lease-held`. A pasted clip is
-  marked used.
+- `paste <ID|ALIAS> --into <SESSION> [--yes]` is the C7 path, never Enter, never a turn.
+  A chat open in the window (its bridge holds the lease) → the clip goes into
+  its composer through the bridge inbox (§ Into a chat): `{v:1, ok:true, clip,
+  into, via:"chat"}`; a text clip over 64 Ki characters is `too-large`, a file
+  clip that is not an image is `not-image`, a picture with a credential in its
+  recognized text is `secret` and one text recognition did not check is
+  `unchecked-image` without `--yes` (§ "Text in pictures"), a bridge that does not take it
+  within 5 s is `not-applied` (taken back, nothing put in). Else a hosted
+  session → resolve the session ref, take the input lease, `InputLeases.paste`,
+  release in `finally`: `{v:1, ok:true, clip, into}`; a file clip is
+  `not-text`, a held lease `lease-held`. Else refused, nothing written:
+  `no-bridge` (a chat session not open in the window: open the chat in the
+  window first) or `not-hosted`. A clip is marked used only once it went in.
+- `send <ID|ALIAS> <HOST> [--yes]` and `receive`: § "To another machine (C9)";
+  `--yes` lets a picture text recognition did not check go (§ "Text in
+  pictures"). Not run by the app (no allowlist entry).
+- `devices [list]`, `devices add|rm <HOST>`, `devices show <HOST> [--limit N]`,
+  `devices sync <HOST> [--yes]` (`--yes`: § "Text in pictures"); on the far side `remote-list [--limit N]` and `sync`:
+  § "Devices and collection merge (C9)". The app runs `devices list`, `devices
+  add|rm`, `devices show … --limit N` and `devices sync` (allowlist
+  `clip-devices`, `clip-devices-set`, `clip-devices-show`, `clip-devices-sync`;
+  Settings › Clips › Other machines, `gui/src/v3/settings-clip-devices.tsx`),
+  never `remote-list` or `sync`, and never `--yes`: a sync from the app keeps
+  this machine's unchecked pictures here and says how many.
+- `collection create|rename` refuses a name with control characters
+  (`bad-name`) or one the guard refuses (`secret`, category only).

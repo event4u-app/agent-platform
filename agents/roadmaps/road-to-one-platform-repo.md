@@ -420,7 +420,7 @@ now), the other did not, so R17 stands.
       modules and order the modules to unify.
       verify: the list in `agents/evidence/` names, per module, which behaviour
       wins.
-- [ ] **6.2 `packages/protocol`**: only the shapes both products use. Chat and
+- [x] **6.2 `packages/protocol`**: only the shapes both products use. Chat and
       session shapes stay in Nexus.
       verify: both GUIs import the shared shapes type-only; changing one fails
       `tsc` in both until handled; the engine's capability keys
@@ -437,8 +437,17 @@ now), the other did not, so R17 stands.
       `SwitchRequestRow` (byte-identical in both `ipc.ts`) moved the same way,
       23 shapes now; renaming `ToolingEntry.hint` failed `tsc` in both GUIs
       (`src/vm/build.test.ts`). Same tests.
-      Open: `SelfUpdateResult` waits for 3.2; `AutoSwitch*` needs `ProfileLabel`,
-      which is derived from a runtime const.
+      progress (2026-12-08, third slice): `ProfileLabel`, `AutoSwitchTag`,
+      `AutoSwitch` and `AutoSwitchMap` moved too, 27 shapes now. `ProfileLabel`
+      became the literal union in the package; each `transforms.ts` keeps its
+      runtime `PROFILE_LABELS` as `as const satisfies readonly ProfileLabel[]`
+      and re-exports the type, so no importer changed. Renaming
+      `AutoSwitch.threshold` failed `tsc` in both GUIs; both GUI suites pass
+      (Nexus 2819, Switch 654), the drift test and the package tests are green.
+      done (2026-12-08): every shape both `ipc.ts` carry identically has moved.
+      What stays, each with its reason: `SelfUpdateResult` differs by the update
+      source until 3.2 changes it in the old repository (it moves after the 3.2
+      catch-up); the capability keys stay in Nexus (below).
       Capability keys stay in Nexus: they have one consumer (Switch has no
       engine, T18), so moving them contradicts this step's first sentence
       ("only the shapes both products use"); they move when a second consumer
@@ -457,6 +466,14 @@ now), the other did not, so R17 stands.
       1121 and Nexus 2824 tests pass, as before.
       blocked: the other modules are diverged; R17 as amended keeps them until
       3.2 is caught up and Switch's owner accepts each module's winner.
+      Re-screen 2026-12-08 (`scripts/divergence.mjs`): old `main` still `527de08`
+      (the revisit trigger has not fired); 72 modules diverged, none movable.
+      Identical with closed imports and not yet moved: `history.ts`, `notify.ts`,
+      `keep-unknown.ts`, `privacy-status.ts`, `release-notes.ts`,
+      `link/candidates.ts`, `link/pace.ts`, `link/summary.ts`. They are not
+      account modules by name (history, notify and the `link/` files belong to
+      other roadmaps' surfaces), so whether they belong in `packages/accounts`
+      is a placement question for the owner; nothing was moved.
 
 ## Deferred, each with its trigger
 

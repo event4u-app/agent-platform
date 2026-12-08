@@ -274,13 +274,23 @@ mod tests {
         let d = dir("dir-swap");
         let moved = dir("dir-swap-moved");
         let mut a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
-        plant::moved(&d, &moved);
-        Store::new(&d).ensure_dir().unwrap();
-        assert!(a.tick(1_002_000).is_err());
-        assert!(!d.join(FILE).exists());
-        let record = std::fs::read_to_string(moved.join(FILE)).unwrap();
-        a.release();
-        assert_eq!(std::fs::read_to_string(moved.join(FILE)).unwrap(), record, "release touched the moved dir");
+        let move_result = plant::moved(&d, &moved);
+        if cfg!(windows) {
+            // Windows refuses to rename a dir while a file in it is open, and the
+            // lease holds owner.lock open: the dir cannot move under a live ear.
+            assert!(move_result.is_err(), "Windows let the dir move under an open lock");
+            a.tick(1_002_000).unwrap();
+            a.release();
+            assert!(!d.join(FILE).exists());
+        } else {
+            move_result.unwrap();
+            Store::new(&d).ensure_dir().unwrap();
+            assert!(a.tick(1_002_000).is_err());
+            assert!(!d.join(FILE).exists());
+            let record = std::fs::read_to_string(moved.join(FILE)).unwrap();
+            a.release();
+            assert_eq!(std::fs::read_to_string(moved.join(FILE)).unwrap(), record, "release touched the moved dir");
+        }
         wipe(&d);
         wipe(&moved);
 

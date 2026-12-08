@@ -32,6 +32,7 @@ import { worktreeOf } from "./data.js";
 import { modelLabel } from "../model-label.js";
 import { AgentConfigCard, INSTALLABLE_TOOLS, copyCommand, NoAgentConfigCard, agentConfigMissing, forgetFailedReleaseLookups, isolatedLabel, sortTools, useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import { useAS } from "../../vm/store.js";
+import { t as tr } from "../../i18n/index.js";
 import { getDevMode } from "../../settings-store.js";
 import { toolStatus } from "../../vm/rules.js";
 import { ToolsPage, type ToolRowView } from "../tools.js";
@@ -92,13 +93,13 @@ export function SessionBody({ sessionKey, row, hosted, ownView = "chat", vars, f
   if (hosted) return <HostedTerminal sessionKey={sessionKey} vars={vars} followTheme={followTheme} backend={tauriBackend} onExit={onExit} title={row?.summary ?? undefined} promptStrip={(line) => <TerminalPromptStrip sessionKey={sessionKey} line={line} />} />;
   const facts = row ? (
     <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1">
-      <dt className="text-ac-faint">Folder</dt>
+      <dt className="text-ac-faint">{tr("seatSlots.folder")}</dt>
       <dd className="truncate font-ac-mono text-[12px]">{row.cwd ?? ""}</dd>
-      <dt className="text-ac-faint">Branch</dt>
+      <dt className="text-ac-faint">{tr("seatSlots.branch")}</dt>
       <dd>{row.git?.branch ?? ""}</dd>
-      <dt className="text-ac-faint">Model</dt>
+      <dt className="text-ac-faint">{tr("seatSlots.model")}</dt>
       <dd title={row.context?.model ?? undefined}>{modelLabel(row.context?.model) ?? ""}</dd>
-      <dt className="text-ac-faint">Account</dt>
+      <dt className="text-ac-faint">{tr("seatSlots.account")}</dt>
       <dd>{row.profile}</dd>
     </dl>
   ) : null;
@@ -138,15 +139,15 @@ export function SubagentTranscript({ parent, agentId, read = ipc.subagentTimelin
 /** The read-only timeline of a session running elsewhere (ADR-010). Falls back
  *  to the facts while it loads or when it cannot be read. `sayEarlier`: say so when only the end was read. */
 export function ReadOnlyTimeline({ t, row, where, focusable = false, terminal, sayEarlier = false, copyBar = true }: { t: TimelineState; row?: SessionRow; /** false: the session's ⋯ menu copies it (proposal C); a subagent's view keeps its own bar. */ copyBar?: boolean; /** Where the session runs, for "answer it there". */ where?: string; /** A Focus terminal button is offered next to it. */ focusable?: boolean; terminal?: boolean; /** Say so when only the end was read (a subagent's view). */ sayEarlier?: boolean }) {
-  if (!t.loaded) return <p className="m-auto text-[13px] text-ac-muted">Reading the conversation…</p>;
+  if (!t.loaded) return <p className="m-auto text-[13px] text-ac-muted">{tr("seatSlots.reading")}</p>;
   const earlier = sayEarlier && t.cut ? <EarlierNotShown /> : null;
   const state = t.error ? (
     <p role="status" className="shrink-0 border-b border-ac-line bg-ac-warn-tint px-4 py-1.5 text-xs text-ac-warn-text">
-      The conversation could not be read: {t.error}
+      {tr("seatSlots.unreadable", { error: t.error })}
     </p>
   ) : t.newerThanFixtures && getDevMode() ? (
     <p role="status" className="shrink-0 border-b border-ac-line bg-ac-info-tint px-4 py-1.5 text-xs text-ac-info-text">
-      Claude Code {t.version} is newer than the versions Agent Nexus was tested with — some steps may show as not shown. Focus the terminal to see everything.
+      {tr("seatSlots.newer", { version: t.version ?? "" })}
     </p>
   ) : null;
   const notice = earlier || state ? (
@@ -163,7 +164,7 @@ export function ReadOnlyTimeline({ t, row, where, focusable = false, terminal, s
         <TranscriptTerminal events={t.events} />
       </div>
     );
-  return <ChatTimeline events={t.events} notice={notice} earlier={t.earlier} copyBar={copyBar} agent={row?.provider === "codex" ? "Codex" : "Claude"} on={{ worktreeOf: worktreeOf(row), ...(where ? { unanswerable: focusable ? `Answer it in ${where} — Focus terminal brings it up.` : `Answer it in ${where}.` } : {}) }} />;
+  return <ChatTimeline events={t.events} notice={notice} earlier={t.earlier} copyBar={copyBar} agent={row?.provider === "codex" ? "Codex" : "Claude"} on={{ worktreeOf: worktreeOf(row), ...(where ? { unanswerable: focusable ? tr("seatSlots.answerFocus", { where }) : tr("seatSlots.answer", { where }) } : {}) }} />;
 }
 
 /** Tools on the store: the board's rows, then the 2.11 agent-config card

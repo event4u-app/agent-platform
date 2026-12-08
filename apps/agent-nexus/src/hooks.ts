@@ -21,6 +21,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { crowdSeamInstalled, SEAM_MARKER, withCrowdSeamHook } from "./crowd-seam.js";
 import { guardHooksInstalled, withGuardHooks } from "./guard.js";
 import { cleanJson, onRearm } from "./store-guard.js";
 import type { ResumeFacts } from "./telemetry.js";
@@ -127,11 +128,11 @@ function isCurrent(entry: any, command?: string): boolean {
   );
 }
 
-/** Are our hooks present, in the current shape (and with `command`, when given), for every event? Pure. */
-export function hooksInstalled(settings: Settings, command?: string): boolean {
+/** Are our hooks present, in the current shape (and with `command`, when given), for every event, with the crowd seam on `seamBin` when given? Pure. */
+export function hooksInstalled(settings: Settings, command?: string, seamBin?: string): boolean {
   const hooks = settings.hooks;
   if (!hooks || typeof hooks !== "object") return false;
-  return HOOK_EVENTS.every((ev) => Array.isArray(hooks[ev]) && hooks[ev].some((e: any) => isCurrent(e, command)) && hooks[ev].filter(isOurs).length === 1) && guardHooksInstalled(settings);
+  return HOOK_EVENTS.every((ev) => Array.isArray(hooks[ev]) && hooks[ev].some((e: any) => isCurrent(e, command)) && hooks[ev].filter(isOurs).length === 1) && guardHooksInstalled(settings) && crowdSeamInstalled(settings, seamBin);
 }
 
 /** Does this install record subagents? `sessions --json` leaves `children`
@@ -173,7 +174,9 @@ export function withHooksInstalled(settings: Settings, bin = "agent-nexus", rela
   }
   // The protection brake (guard.ts): synchronous, on prompts and tool calls; the
   // agent-nexus binary, not the relay — it has to answer, not just record.
-  return withGuardHooks(next, bin);
+  // The crowd seam (crowd-seam.ts): synchronous on Bash and the write tools, the
+  // same binary; `withHooksRemoved` takes it out with the rest of ours.
+  return withCrowdSeamHook(withGuardHooks(next, bin), bin);
 }
 
 /** Return a NEW settings object with ONLY our entries removed. Pure. Empty
@@ -183,7 +186,9 @@ export function withHooksRemoved(settings: Settings): Settings {
   const hooks: Settings = {};
   for (const [ev, arr] of Object.entries(settings.hooks)) {
     if (!Array.isArray(arr)) { hooks[ev] = arr; continue; }
-    const kept = arr.filter((e) => !isOurs(e));
+    // A crowd seam entry is ours by its own marker too, so removal agrees with
+    // `crowdSeamInstalled` (which reads that marker) when asw_managed was stripped.
+    const kept = arr.filter((e) => !isOurs(e) && !(e && typeof e === "object" && e[SEAM_MARKER] === true));
     if (kept.length > 0) hooks[ev] = kept;
   }
   const next: Settings = { ...settings };
@@ -194,7 +199,7 @@ export function withHooksRemoved(settings: Settings): Settings {
 
 export function installHooks(configDir: string, bin = "agent-nexus", relay?: string | null): { changed: boolean } {
   const before = readSettingsStrict(configDir);
-  if (hooksInstalled(before, hookCommand(bin, relay))) return { changed: false };
+  if (hooksInstalled(before, hookCommand(bin, relay), bin)) return { changed: false };
   writeSettings(configDir, withHooksInstalled(before, bin, relay));
   return { changed: true };
 }
@@ -540,6 +545,11 @@ const PINNED_EVENTS = new Set(["Notification", "StopFailure"]);
  */
 const MAX_KEPT_CLEARS = 2_000;
 
+/** A SessionStart carrying a `continued_from` lineage: a cross-account takeover edge (src/launch-carry.ts). Pure. */
+function isRecordedTakeover(e: HookEventRecord): boolean {
+  return e.event === "SessionStart" && e.lineage?.kind === "continued_from" && typeof e.lineage.parent === "string" && e.lineage.parent !== "";
+}
+
 /** A SessionStart carrying a `cleared` lineage: a conversation edge (src/conversation-edges.ts). Pure. */
 function isRecordedClear(e: HookEventRecord): boolean {
   return e.event === "SessionStart" && e.lineage?.kind === "cleared" && typeof e.lineage.parent === "string" && e.lineage.parent !== "";
@@ -624,15 +634,20 @@ function rotate(file: string, rotateBytes: number): void {
     const pins = new Map<string, HookEventRecord>();
     // A recorded clear is who a session is (the conversation chain): kept, in order, whatever came after it.
     const clears = new Map<string, HookEventRecord>();
+    // A recorded takeover is kept the same way: one per (session, parent), since a session can move back and forth.
+    const takeovers = new Map<string, HookEventRecord>();
     for (const e of [...readLines(`${file}.pin`), ...readLines(`${file}.1`)]) {
       if (!e.sessionId) continue;
-      if (isRecordedClear(e)) {
+      if (isRecordedTakeover(e)) {
+        const k = `${e.sessionId}\0${e.lineage?.parent}`;
+        if (!takeovers.has(k)) takeovers.set(k, e);
+      } else if (isRecordedClear(e)) {
         if (!clears.has(e.sessionId)) clears.set(e.sessionId, e);
       } else if (PINNED_EVENTS.has(e.event)) pins.set(e.sessionId, e);
       else pins.delete(e.sessionId);
     }
     const cutoff = Date.now() - PIN_MAX_AGE_MS;
-    const kept = [...[...clears.values()].slice(-MAX_KEPT_CLEARS), ...[...pins.values()].filter((e) => Date.parse(e.at) >= cutoff)];
+    const kept = [...[...clears.values()].slice(-MAX_KEPT_CLEARS), ...[...takeovers.values()].slice(-MAX_KEPT_CLEARS), ...[...pins.values()].filter((e) => Date.parse(e.at) >= cutoff)];
     const tmp = `${file}.pin.tmp`;
     fs.writeFileSync(tmp, kept.map((e) => JSON.stringify(e) + "\n").join(""), { mode: 0o600 });
     fs.renameSync(tmp, `${file}.pin`);

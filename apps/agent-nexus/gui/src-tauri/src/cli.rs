@@ -200,6 +200,7 @@ fn refused(program: &str, args: &[String]) -> String {
 }
 
 use gate::admit;
+pub use gate::{native_crowd_show, native_crowd_start};
 
 /// The only way to a process: `admit` checks the call and returns an
 /// `Admitted`, and only an `Admitted` builds the command.
@@ -210,6 +211,8 @@ mod gate {
         program: String,
         args: Vec<String>,
         cwd: Option<std::path::PathBuf>,
+        /// Set only by `native_crowd_start`: a window's call never carries one.
+        env: Option<(&'static str, String)>,
     }
 
     /// The call `window` asked for, when the allowlist and the shape's checks let it run.
@@ -229,12 +232,49 @@ mod gate {
             }
             _ => return Err(refused(program, args)),
         };
-        Ok(Admitted { program: shape.program.clone(), args: args.to_vec(), cwd })
+        Ok(Admitted { program: shape.program.clone(), args: args.to_vec(), cwd, env: None })
+    }
+
+    fn native(args: &[&str]) -> Admitted {
+        Admitted { program: DEFAULT_PROGRAM.to_string(), args: args.iter().map(|a| a.to_string()).collect(), cwd: None, env: None }
+    }
+
+    /// `agent-nexus crowd show <id> --json`, run by the app itself (crowd_confirm.rs), never by a window.
+    pub fn native_crowd_show(id: &str) -> Result<Admitted, String> {
+        if !crate::crowd_confirm::valid_id(id) {
+            return Err("refused: not a crowd run id".into());
+        }
+        Ok(native(&["crowd", "show", id, "--json"]))
+    }
+
+    /// `agent-nexus crowd answer <id> --start --from-window` with the confirmation token the
+    /// native dialog produced. The only call that carries an environment.
+    pub fn native_crowd_start(id: &str, token: String) -> Result<Admitted, String> {
+        if !crate::crowd_confirm::valid_id(id) {
+            return Err("refused: not a crowd run id".into());
+        }
+        if !(token.len() == 64 && token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+            return Err("refused: not a confirmation token".into());
+        }
+        let mut a = native(&["crowd", "answer", id, "--start", "--from-window"]);
+        a.env = Some((crate::crowd_confirm::CONFIRM_ENV, token));
+        Ok(a)
     }
 
     impl Admitted {
+        pub fn args(&self) -> &[String] {
+            &self.args
+        }
+
+        pub fn env(&self) -> Option<(&str, &str)> {
+            self.env.as_ref().map(|(k, v)| (*k, v.as_str()))
+        }
+
         pub fn command(self, app: &AppHandle) -> tauri_plugin_shell::process::Command {
-            let cmd = app.shell().command(&self.program).args(&self.args);
+            let mut cmd = app.shell().command(&self.program).args(self.args());
+            if let Some((key, value)) = self.env() {
+                cmd = cmd.env(key, value);
+            }
             match self.cwd {
                 Some(dir) => cmd.current_dir(dir),
                 None => cmd,
@@ -428,6 +468,40 @@ mod tests {
         assert!(link_call("claude", "claude").is_err(), "a relative path");
         assert!(link_call("claude", &dir.join("missing/claude").to_string_lossy()).is_err(), "no such file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_native_crowd_start_carries_an_environment() {
+        let id = "cr-20261208-0a1b2c";
+        for args in [
+            vec!["crowd", "answer", id, "--decline", "--from-window"],
+            vec!["crowd", "show", id, "--json"],
+            vec!["list", "--json"],
+            vec!["uninstall", "--force"],
+        ] {
+            if let Ok(a) = admit("main", "agent-nexus", false, &s(&args), None) {
+                assert_eq!(a.env(), None, "{args:?}: a window's call never carries an environment");
+            }
+        }
+        let show = gate::native_crowd_show(id).unwrap();
+        assert_eq!(show.args(), &s(&["crowd", "show", id, "--json"])[..]);
+        assert_eq!(show.env(), None);
+        let start = gate::native_crowd_start(id, "ab".repeat(32)).unwrap();
+        assert_eq!(start.args(), &s(&["crowd", "answer", id, "--start", "--from-window"])[..]);
+        assert_eq!(start.env(), Some(("AGENT_NEXUS_CROWD_CONFIRM", "ab".repeat(32).as_str())));
+        for bad in ["cr-2026120-0a1b2c", "cr-20261208-0A1B2C", "cr-20261208-0a1b2c ", "--start", "cr-20261208-0a1b2c\n", "../x", ""] {
+            assert!(gate::native_crowd_show(bad).is_err(), "{bad:?}");
+            assert!(gate::native_crowd_start(bad, "ab".repeat(32)).is_err(), "{bad:?}");
+        }
+        assert!(gate::native_crowd_start(id, "short".into()).is_err(), "a token is 64 lower-case hex characters");
+
+        let src = include_str!("cli.rs");
+        let prod = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert_eq!(prod.matches("env = Some(").count(), 1, "one constructor sets an environment");
+        assert_eq!(prod.matches("env: Some(").count(), 0);
+        let at = prod.find("env = Some(").unwrap();
+        let start_fn = prod.find("pub fn native_crowd_start").expect("the native start constructor");
+        assert!(at > start_fn && prod[start_fn..at].matches("pub fn ").count() == 1, "and it is the native start");
     }
 
     #[test]

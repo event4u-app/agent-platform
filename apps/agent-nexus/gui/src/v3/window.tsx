@@ -14,7 +14,7 @@ import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
 import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
 import { t } from "../i18n/index.js";
-import type { ProjectJson } from "../ipc.js";
+import type { CrowdAsk, ProjectJson } from "../ipc.js";
 import type { ProjectsPageNav } from "./projects.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type PageId } from "./frame.js";
@@ -46,6 +46,7 @@ import type { Appearance } from "./themes/resolve.js";
 import { allNeeds } from "./tools.js";
 import { useHeldUpdates } from "./update-later.js";
 import { conversationKey } from "./adapter/data.js";
+import { dropShotLinks, linkShot, requestPick, setShotAnswer } from "./shot-link.js";
 import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } from "./clear-context.js";
 import { AFTER_TURN_DOWN_WHY, BlockerStrip, terminalLockedWhy, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
@@ -155,6 +156,8 @@ export interface V3Slots {
   swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
   /** The Crowd runs page (road-to-a-crowd-that-asks-before-it-arrives 2.3): it reads, asks and stops runs itself. Absent: no Crowd runs page. */
   crowds?: () => ReactNode;
+  /** New crowd run's ask (`crowd ask --json`, crowd 2.4): records the run and its card, starts nothing. With `crowds`, the dialog offers it. */
+  crowdAsk?: (a: CrowdAsk) => Promise<unknown>;
   /** False: the CLI has no `swarm` (older-cli.ts), so New session offers no New swarm. */
   newSwarm?: boolean;
   /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
@@ -183,6 +186,8 @@ export type V3Action =
   | { type: "need-answer"; item: NeedItem; decision: "allow" | "always" | "deny" }
   /** An MCP proposal accepted or declined (road-to-one-session-behind-every-door 7.5). */
   | { type: "need-decide"; item: NeedItem; decision: "accept" | "decline" }
+  /** A screenshot request closed (road-to-one-bar 9.2): dismissed, or answered by the send from its composer. */
+  | { type: "need-shot"; id: string; op: "answered" | "dismiss" }
   | { type: "away" }
   /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
   | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
@@ -676,6 +681,10 @@ export function V3Window({
   // Tool updates join the queue (spec §10.4); limit items open the decision sheet.
   const heldUpdates = useHeldUpdates();
   const needs = useMemo(() => allNeeds({ needs: data.needs, tools: data.tools, nowMs: data.nowMs, held: heldUpdates }), [data.needs, data.tools, data.nowMs, heldUpdates]);
+  // A screenshot request that left the queue (dismissed, expired, its session ended) takes its composer link with it.
+  useEffect(() => {
+    if (!data.loading) dropShotLinks(new Set(data.needs.flatMap((n) => (n.kind === "shot" && n.shot ? [n.shot.id] : []))));
+  }, [data.needs, data.loading]);
   const needsKind = needsKindPick ?? (needs.some((n) => !!needSession(n)) || data.sessions.some((x) => statusGroup(x) === "Needs you") ? "sessions" : "system");
   // The tray's Start session opens the same New-session dialog as ⌘N, once per request.
   const newSessionDone = useRef<number | null>(null);
@@ -802,10 +811,40 @@ export function V3Window({
     else if ((n.kind === "approval" || n.kind === "question") && barOf(n.subject)?.hosted) openSession(n.subject);
     // A result that departs from the order (harness 5.8): its session holds the closing card.
     else if (n.kind === "order" && barOf(n.subject)) openSession(n.subject);
-    else act({ type: "need", item: n });
+    // A screenshot request is answered in its session's chat (road-to-one-bar 9.2): its one button opens that session.
+    else if (n.kind === "shot") {
+      const key = needSession(n);
+      if (key) openSession(key);
+    } else act({ type: "need", item: n });
   };
   // An MCP proposal is answered in its row: Accept or Decline, never "always" (7.5).
   const onDecide = (n: NeedItem, decision: "accept" | "decline") => act({ type: "need-decide", item: n, decision });
+  // A screenshot request (road-to-one-bar 9.2): the app's label of its session (never the MCP client's name), and
+  // Attach only where that session runs as a chat in this window, so its composer exists to answer through:
+  // `hosted` is not that fact (it is also true for a session in an Agent Nexus terminal, which has no composer).
+  const sessionLabel = (key: string) => sessionFor(key)?.title || key;
+  const shotAttachable = (n: NeedItem) => {
+    const key = n.kind === "shot" ? needSession(n) : null;
+    return !!key && [key, conversationKey(data.sessions, key)].some((k) => !!data.chatHere?.(k));
+  };
+  const onShot = (n: NeedItem, op: "attach" | "dismiss") => {
+    if (n.kind !== "shot" || !n.shot) return;
+    if (op === "dismiss") return act({ type: "need-shot", id: n.shot.id, op: "dismiss" });
+    const key = needSession(n);
+    if (!key || !shotAttachable(n)) return;
+    const keys = [...new Set([key, conversationKey(data.sessions, key)])];
+    linkShot(keys, { shot: n.shot.id, label: sessionLabel(key) });
+    openSession(key);
+    // Within the click: a composer already shown opens its picker now; one about to mount opens it as it does.
+    requestPick(keys);
+  };
+  // The send that answers a request closes it through the queue, which is then read again.
+  const actRef = useRef(act);
+  actRef.current = act;
+  useEffect(() => {
+    setShotAnswer((id) => actRef.current({ type: "need-shot", id, op: "answered" }));
+    return () => setShotAnswer(null);
+  }, []);
 
   const activeSession = active && !active.startsWith("page:") ? sessionOf(active) : null;
   const activeHandle = useChatHandle(activeSession ?? "");
@@ -1357,7 +1396,7 @@ export function V3Window({
           </div>
         )}
         {paneTab === "you" && needsKind === "system" ? (
-          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onMore={openInbox} onAway={() => act({ type: "away" })} />
+          <NeedsZone full items={foundNeeds.filter((n) => !needSession(n))} away={data.away} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={shotAttachable} labelOf={sessionLabel} onMore={openInbox} onAway={() => act({ type: "away" })} />
         ) : (
         <SessionsZone
           // Needs you › Sessions: the waiting sessions as normal tiles; Current; 24h (owner, 2026-11-29).
@@ -1394,7 +1433,7 @@ export function V3Window({
           onSelect={openSession}
           onRowMenu={(key, at) => setOverlay({ rowMenu: key, ...shellPoint(at) })}
           currentChild={subView && subView.parent === activeSession ? subView.agentId : null}
-          under={paneTab === "you" ? (key) => needs.filter((n) => needSession(n) === key).map((n) => <NeedRow key={n.id} bare n={n} focused={n.id === focusedNeed} always={!!data.chatHere?.(n.subject)} onVerb={onVerb} />) : undefined}
+          under={paneTab === "you" ? (key) => needs.filter((n) => needSession(n) === key).map((n) => <NeedRow key={n.id} bare n={n} focused={n.id === focusedNeed} always={!!data.chatHere?.(n.subject)} onVerb={onVerb} onShot={onShot} canAttach={shotAttachable(n)} sessionLabel={sessionLabel(key)} />) : undefined}
           // One session unfolded at a time (owner, 2026-11-24): opening one folds the other.
           onToggleChildren={(k) => setOpenKids((c) => (c.has(k) ? new Set() : new Set([k])))}
           onCheck={(k) => setSelection((c) => { const n = new Set(c ?? []); n.has(k) ? n.delete(k) : n.add(k); return n; })}
@@ -1403,7 +1442,7 @@ export function V3Window({
         />
         )}
         {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
-          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onMore={openInbox} onAway={() => act({ type: "away" })} />
+          <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={shotAttachable} labelOf={sessionLabel} onMore={openInbox} onAway={() => act({ type: "away" })} />
         )}
       </div>
       </div>
@@ -1458,7 +1497,7 @@ export function V3Window({
           sheet
           items={needs}
           history={data.history}
-          focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onDecide={onDecide} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
+          focusedId={focusedNeed} nowMs={data.nowMs} always={(n) => !!data.chatHere?.(n.subject)} onVerb={(n) => (closeInbox(), onVerb(n))} onDecide={onDecide} onShot={(n, op) => (op === "attach" && closeInbox(), onShot(n, op))} canAttach={shotAttachable} labelOf={sessionLabel} onAllLater={() => (closeInbox(), act({ type: "needs-later-all", updates: needs.filter((n) => n.kind === "update").map((n) => ({ id: n.id, version: n.version })) }))} />
       </Anchored>
     ) : overlay === "new" ? (
       <NewSessionDialog
@@ -1474,6 +1513,7 @@ export function V3Window({
           if (rev !== undefined) act({ type: "project-default", plan, revision: rev });
         }}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
+        {...(slots.crowds && slots.crowdAsk ? { crowd: { ask: async (a: CrowdAsk) => void (await slots.crowdAsk!(a)), onAsked: () => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openPage("crowds")) } } : {})}
         {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, ...(slots.swarmLineups ? { lineups: slots.swarmLineups } : {}), onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (

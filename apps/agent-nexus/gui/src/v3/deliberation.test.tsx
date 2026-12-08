@@ -4,8 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { DeliberationChip, DeliberationSettings } from "./deliberation.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./adapter/deliberation.js";
 import { StatusBar } from "./workbench.js";
+import { setLangForTests } from "../i18n/index.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLangForTests("en");
+});
 
 describe("council, arena, panel: global setting and one chat's control (owner, 2026-11-26)", () => {
   it("Settings › Agents: off by default until turned on; Off, Offer, Auto say what they do", () => {
@@ -53,5 +57,21 @@ describe("council, arena, panel: global setting and one chat's control (owner, 2
     render(<DeliberationGlobalSlot read={async () => ({ mode: "offer", source: "default" })} write={write} />);
     fireEvent.click(await screen.findByRole("radio", { name: "Auto" }));
     await waitFor(() => expect(write).toHaveBeenCalledWith("auto", undefined));
+  });
+
+  it("in German the whole setting and the chip read German: no English frame around the one German line", () => {
+    setLangForTests("de");
+    const { rerender } = render(<DeliberationSettings state={null} onChange={() => {}} />);
+    expect(screen.getByText("Wenn eine Frage es rechtfertigt")).toBeTruthy();
+    expect(screen.getByText("agent-config wird gelesen…")).toBeTruthy();
+    rerender(<DeliberationSettings state={null} error="boom" onChange={() => {}} />);
+    expect(screen.getByText("Nicht verfügbar: boom")).toBeTruthy();
+    rerender(<DeliberationSettings state={{ mode: "offer", source: "global" }} onChange={() => {}} />);
+    expect(screen.getByRole("radio", { name: "Anbieten" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Aus" })).toBeTruthy();
+    cleanup();
+    render(<DeliberationChip state={{ mode: "auto", source: "session" }} global="offer" onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Council, Arena, Panel: Automatisch für diesen Chat" }));
+    expect(screen.getByText("Wie global (Anbieten)")).toBeTruthy();
   });
 });

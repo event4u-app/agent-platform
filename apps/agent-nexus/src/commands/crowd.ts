@@ -18,10 +18,39 @@
  * stdout both TTYs) where the person types the target host back exactly, or
  * from the Agent Nexus window (`--from-window`, an allowlisted GUI call).
  *
- * Residual, stated rather than hidden: an agent running as the same OS user can
- * pass `--from-window` itself. The harness hook seam for runner command lines
- * (roadmap 3.5) is where that gets closed; until then the window flag is a
- * convention between the app and this CLI, not a proof of a person. No MCP tool
+ * `--start --from-window` also needs the window's proof (src/crowd-confirm.ts):
+ * the app's Rust side shows the run's facts in a native dialog and, on Confirm,
+ * writes `crowd-confirm/<id>.json` and passes a one-time token in
+ * AGENT_NEXUS_CROWD_CONFIRM. Without a matching, fresh, unused proof the start
+ * is refused and the run stays asked. The window's script cannot write one.
+ *
+ * The terminal path (the host typed back, and `crowd on` from a terminal) is
+ * refused when this process runs below an agent or inside the app
+ * (src/crowd-answerer.ts): a `claude`, `codex` or `agy` process among its
+ * parents, an Agent Nexus pane, an agent's marker or AGENT_SWITCH_ORIGIN=pty in
+ * the environment, or a process table that cannot be read. An agent in the app's
+ * embedded terminal therefore cannot type the host back itself.
+ *
+ * The window path is refused below an agent too (windowRefusal), and that check
+ * comes before the proof is consumed, so an agent's call cannot burn the
+ * person's confirmation. `--decline` stays open on every path.
+ *
+ * The crowd seam (src/crowd-seam.ts, roadmap 3.5) is a PreToolUse hook in every
+ * Claude profile with Agent Nexus's hooks: before an agent's tool call runs it
+ * refuses a write into the proof folder or the crowd store, a command naming
+ * them or the token, `crowd on` / `answer --start` / `--from-window`, and a load
+ * runner aimed past this machine or its local ceiling.
+ *
+ * Residual, stated rather than hidden: the seam cannot see what a script file
+ * does when it runs later, a command whose names are encoded or built so they
+ * never appear, a symlink made earlier without naming the crowd files and written
+ * through later by a Bash command (symlinks are followed for the write tools
+ * only), Codex and agy sessions (no hook there holds a tool call), a Claude
+ * profile without Agent Nexus's hooks, or a session whose hook cannot run the
+ * seam (not on PATH, an older CLI: the call goes through); and a same-user process that
+ * strips its environment and re-parents away from every agent can pass for the
+ * person on a terminal and can write a proof file. Closing that needs an OS
+ * identity (the signed app's code signature), an owner question. No MCP tool
  * and no `remote rpc` method reaches this command.
  */
 
@@ -31,6 +60,8 @@ import * as path from "node:path";
 import * as readline from "node:readline";
 
 import { die } from "../profiles.js";
+import { answererFactsHere, terminalRefusal, windowRefusal, type AnswererFacts } from "../crowd-answerer.js";
+import { consumeProof, removeProof, takeConfirmToken } from "../crowd-confirm.js";
 import { cardOf, cardText } from "../crowd-card.js";
 import { addRun, claimHost, CROWD_FILE, CrowdEvidenceOutside, CrowdEvidenceUsed, CrowdLockLost, CrowdNotSaved, CrowdStoreInvalid, CrowdStoreUnreadable, findRun, processStart, readCrowd, removeRun, setOff, updateRun, type CrowdRun } from "../crowd-runs.js";
 import { findPlaywright, runnerFor } from "../crowd-runner.js";
@@ -54,12 +85,22 @@ export function allowHosts(argv: readonly string[]): { hosts: string[] } | { ref
   return { hosts: out };
 }
 
-const terminal = (): boolean => !!process.stdin.isTTY && !!process.stdout.isTTY;
-
 /** Who is answering: the window flag, a terminal, or nobody the crowd may start for. */
-function answerer(flags: Record<string, string | boolean>): "window" | "terminal" | null {
+function answerer(flags: Record<string, string | boolean>, facts: () => AnswererFacts): "window" | "terminal" | null {
   if (flags["from-window"] === true) return "window";
-  return terminal() ? "terminal" : null;
+  return facts().tty ? "terminal" : null;
+}
+
+/** Facts read at most once per command, and only when a decision needs them. */
+function once(read: () => AnswererFacts): () => AnswererFacts {
+  let f: AnswererFacts | undefined;
+  return () => (f ??= read());
+}
+
+/** Refuses either path below an agent or inside the app (src/crowd-answerer.ts): the terminal's typed answer, or the window's call made by an agent. */
+function refuseBelowAgent(via: "window" | "terminal", what: string, facts: () => AnswererFacts, after = ""): void {
+  const why = via === "window" ? windowRefusal(facts()) : terminalRefusal(facts());
+  if (why) die(`${what}: ${why}${after}`);
 }
 
 async function typedBack(question: string): Promise<string> {
@@ -105,6 +146,12 @@ export interface AnswerDeps {
   launch?: (run: CrowdRun) => void;
   /** How long `--start` waits for the supervisor to accept or refuse. */
   waitMs?: number;
+  /** Where the window's proofs are (default `<state root>/crowd-confirm`). */
+  confirmDir?: string;
+  /** Terminal, environment and process facts (default: this process's). */
+  answererFacts?: () => AnswererFacts;
+  /** Asks the person to type the host back (default: readline on the terminal). */
+  typed?: (question: string) => Promise<string>;
 }
 
 const MISSING_RUNNER = "Playwright is not installed in this project";
@@ -123,23 +170,36 @@ function startSupervisor(run: CrowdRun, file: string = CROWD_FILE): void {
   guarded(() => updateRun(run.id, (r) => (r.pid === undefined && r.state === "starting" ? { ...r, pid, ...(pidStart ? { pidStart } : {}) } : r), file));
 }
 
-export async function answerRun(id: string | undefined, flags: Record<string, string | boolean>, deps: AnswerDeps = {}): Promise<void> {
+/**
+ * `confirmToken` is the window's one-time token (AGENT_NEXUS_CROWD_CONFIRM, read
+ * and deleted by cmdCrowd before anything is spawned); it is a parameter, like
+ * every other dependency here, never read from the environment in this function.
+ */
+export async function answerRun(id: string | undefined, flags: Record<string, string | boolean>, deps: AnswerDeps = {}, confirmToken?: string): Promise<void> {
   const file = deps.file ?? CROWD_FILE;
   const run = one(id, file);
   const off = !!readCrowd(file).off;
+  const facts = once(deps.answererFacts ?? answererFactsHere);
   if (flags.decline === true) {
     if (run.state !== "asked") die(`${run.id} is ${run.state}; only an asked run can be declined`);
-    const via = answerer(flags);
+    const via = answerer(flags, facts);
     guarded(() => updateRun(run.id, (r) => (r.state === "asked" ? { ...r, state: "declined", answeredAt: new Date().toISOString(), ...(via ? { answeredVia: via } : {}) } : r), file));
     return void console.log(`${run.id} declined; it cannot be started later (a new ask is a new run).`);
   }
   if (flags.start !== true) die(USAGE);
-  const via = answerer(flags);
+  const via = answerer(flags, facts);
   if (!via) die("crowd answer --start needs the person: run it on a terminal, or answer from the Agent Nexus window");
+  // First, before the proof is consumed: an agent's call must not burn the person's confirmation.
+  refuseBelowAgent(via, `${run.id} not started`, facts, "; it stays asked");
   if (off) die("crowd is off (crowd off): starts are refused until `agent-nexus crowd on` from a terminal or the Agent Nexus window");
   if (run.state !== "asked") die(`${run.id} is ${run.state}; only an asked run can be started, and a new ask is a new run`);
   const unsupported = crowdSupported();
   if (unsupported) die(`${run.id} not started: ${unsupported}; it stays asked`);
+  if (via === "window") {
+    // Before every slower check, so a matching proof is used up even when a later gate refuses: it never lingers to be used again.
+    const proof = consumeProof(run, confirmToken, { dir: deps.confirmDir });
+    if ("refused" in proof) die(`${run.id} not started: ${proof.refused}; it stays asked`);
+  }
   const changed = checkStart(run);
   if (changed) die(`${run.id} not started: ${changed}; it stays asked (ask again for a new card)`);
   const visit = visitRefusal(run);
@@ -148,12 +208,12 @@ export async function answerRun(id: string | undefined, flags: Record<string, st
   if (missing) die(`${run.id} not started: ${missing}; it stays asked`);
   if (via === "terminal") {
     for (const line of cardText(cardOf(run, off))) console.log(line);
-    const typed = await typedBack(`Type the target host (${run.host}) to start this crowd, anything else to leave it asked: `);
+    const typed = await (deps.typed ?? typedBack)(`Type the target host (${run.host}) to start this crowd, anything else to leave it asked: `);
     if (typed !== run.host) return void console.log(`Not started; ${run.id} stays asked.`);
   }
   // Runs whose supervisor is gone are ended first, and their runner groups verified gone; one that is not keeps its host.
   await guardedAsync(() => reapLost({ file }));
-  const claim = guarded(() => claimHost(run.id, { via, file }));
+  const claim = guarded(() => claimHost(run.id, { via, file, expect: run }));
   if ("refused" in claim) die(claim.refused);
   (deps.launch ?? ((r: CrowdRun) => startSupervisor(r, file)))(claim.run);
   // Only what the supervisor recorded is said: running, or the reason it did not start.
@@ -161,6 +221,16 @@ export async function answerRun(id: string | undefined, flags: Record<string, st
   if ("refused" in out) die(`${run.id} not started: ${out.refused}`);
   if ("pending" in out) die(`${run.id} was handed to its supervisor but has not started yet (${out.pending}); stop it with: agent-nexus crowd stop ${run.id}`);
   console.log(`${run.id} started on ${run.host}; stop it with: agent-nexus crowd stop ${run.id}`);
+}
+
+/** `crowd on`: from the window, or from a terminal the person types in (neither below an agent). */
+export function crowdOn(flags: Record<string, string | boolean>, deps: Pick<AnswerDeps, "file" | "answererFacts"> = {}): void {
+  const facts = once(deps.answererFacts ?? answererFactsHere);
+  const via = answerer(flags, facts);
+  if (!via) die("crowd on needs the person: run it on a terminal, or from the Agent Nexus window");
+  refuseBelowAgent(via, "crowd stays off", facts);
+  guarded(() => setOff(false, deps.file ?? CROWD_FILE));
+  console.log("Crowd is on: runs can be asked again; each still needs your answer to start.");
 }
 
 /** The visit check at ask time: the file the ask read, by its own bytes. */
@@ -176,6 +246,8 @@ function askVisitRefusal(run: CrowdRun): string | null {
 }
 
 export async function cmdCrowd(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, argv: readonly string[] = []): Promise<void> {
+  // First, for every subcommand: the token never reaches a process this one starts (the supervisor above all).
+  const confirmToken = takeConfirmToken();
   switch (sub) {
     case "ask": {
       const hosts = allowHosts(argv);
@@ -224,7 +296,7 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
       return;
     }
     case "answer":
-      return answerRun(arg, flags);
+      return answerRun(arg, flags, {}, confirmToken);
     case "stop": {
       one(arg);
       const r = await stopRun(arg!);
@@ -234,6 +306,7 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
     case "remove": {
       const out = guarded(() => removeRun(one(arg).id));
       if (out === "active") die(`${arg} is still running; stop it first (crowd stop ${arg})`);
+      removeProof(arg!);
       return void console.log(`${arg} removed, with its evidence.`);
     }
     case "off": {
@@ -243,11 +316,8 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
         die([`crowd off did not finish${stopped}:`, ...(off.error ? [`  the off flag was not saved: ${off.error}`] : []), ...off.failed.map((m) => `  ${m}`)].join("\n"));
       return void console.log(`Crowd is off: asks and starts are refused${stopped}.`);
     }
-    case "on": {
-      if (!answerer(flags)) die("crowd on needs the person: run it on a terminal, or from the Agent Nexus window");
-      guarded(() => setOff(false));
-      return void console.log("Crowd is on: runs can be asked again; each still needs your answer to start.");
-    }
+    case "on":
+      return crowdOn(flags);
     case "supervise": {
       const run = one(arg);
       // The runner is built once the gate proxy's port and the evidence folder are known.
