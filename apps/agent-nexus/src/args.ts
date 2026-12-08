@@ -164,6 +164,8 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   // `project set-default P --tool T --tree on|off --where terminal|hosted` (projects 2.1).
   project: new Set(["tool", "tree", "where"]),
   projects: new Set(["tool", "tree", "where"]),
+  // `crowd ask --url U --visitors N --seconds S --visit FILE --allow-host H` (crowd 2.1; --allow-host repeats, read from argv).
+  crowd: new Set(["url", "visitors", "seconds", "visit", "allow-host"]),
 };
 
 export function parseArgs(argv: string[]): ParsedArgs {

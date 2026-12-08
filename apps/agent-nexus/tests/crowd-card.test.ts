@@ -1,0 +1,124 @@
+// road-to-a-crowd-that-asks-before-it-arrives 2.3: the question card.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { cardOf, cardText } from "../src/crowd-card.js";
+import type { CrowdRun } from "../src/crowd-runs.js";
+
+const RUN: CrowdRun = {
+  id: "cr-20261207-abcdef",
+  host: "stage.example.test",
+  origin: "https://stage.example.test",
+  path: "/shop",
+  targetClass: "staging",
+  entry: "stage",
+  shares: null,
+  hosts: ["stage.example.test", "cdn.stage.example.test"],
+  visit: { file: "visits/shop.spec.ts", sha: "b".repeat(64) },
+  project: "/tmp/p",
+  commit: "abc1234",
+  runner: { name: "unset", version: null },
+  load: { planned: { visitors: 10, model: "closed", seconds: 120, estimatedRequests: 1200, writes: false } },
+  state: "asked",
+  verdict: { verdict: "ask", reason: "stage does not record what it shares with production (CQ7)" },
+  askedAt: "2026-12-07T10:00:00.000Z",
+};
+
+test("cardOf: the card names target, class, entry, shares, size, stops and the visit", () => {
+  const c = cardOf(RUN, false);
+  assert.equal(c.id, RUN.id);
+  assert.equal(c.target, "https://stage.example.test/shop");
+  assert.equal(c.host, "stage.example.test");
+  assert.equal(c.targetClass, "staging");
+  assert.equal(c.entry, "stage");
+  assert.equal(c.shares, null);
+  assert.equal(c.visitors, 10);
+  assert.equal(c.seconds, 120);
+  assert.equal(c.estimatedRequests, 1200);
+  assert.equal(c.writes, false);
+  assert.deepEqual(c.stops, ["error-share", "slow", "too-many", "planned-end", "stop-button", "crowd-off"]);
+  assert.deepEqual(c.visit, RUN.visit);
+  assert.deepEqual(c.hosts, RUN.hosts);
+  assert.deepEqual(c.verdict, RUN.verdict);
+  assert.equal(c.answerableBy, "person");
+  assert.match(c.honesty, /code|sockets/);
+});
+
+test("cardOf: only an asked run while the crowd is on can be answered", () => {
+  assert.equal(cardOf(RUN, false, "darwin").canAnswer, true);
+  assert.equal(cardOf(RUN, true, "darwin").canAnswer, false);
+  for (const state of ["declined", "starting", "running", "stopping", "ended"] as const) assert.equal(cardOf({ ...RUN, state }, false, "darwin").canAnswer, false, state);
+});
+
+test("cardOf: a production or unknown card is never answerable, and never by a seat", () => {
+  for (const targetClass of ["production", "unknown"] as const) {
+    const c = cardOf({ ...RUN, targetClass }, false);
+    assert.equal(c.canAnswer, false);
+    assert.equal(c.answerableBy, "person");
+  }
+});
+
+test("cardOf: an entry without shares, one with none and one with some stay distinct", () => {
+  assert.equal(cardOf({ ...RUN, shares: null }, false).shares, null);
+  assert.deepEqual(cardOf({ ...RUN, shares: [] }, false).shares, []);
+  assert.deepEqual(cardOf({ ...RUN, shares: ["database"] }, false).shares, ["database"]);
+});
+
+test("cardText: in words, with the host to type back and the honesty line", () => {
+  const text = cardText(cardOf(RUN, false)).join("\n");
+  assert.match(text, /10 visitors/);
+  assert.match(text, /120 s/);
+  assert.match(text, /staging/);
+  assert.match(text, /not recorded/);
+  assert.match(text, /reads only/);
+  assert.match(text, /visits\/shop\.spec\.ts/);
+  assert.match(text, /cdn\.stage\.example\.test/);
+  assert.match(text, /code/);
+  const shared = cardText(cardOf({ ...RUN, shares: ["database", "mail"] }, false)).join("\n");
+  assert.match(shared, /database, mail/);
+  assert.match(cardText(cardOf({ ...RUN, shares: [] }, false)).join("\n"), /shares nothing/);
+});
+
+test("F1-10: the card names the environment file that declared the host and when it was confirmed", () => {
+  const environment = { file: "/tmp/p/.agent-harness/environments.json", confirmedAt: "2026-12-01T10:00:00Z" };
+  const c = cardOf({ ...RUN, environment } as any, false);
+  assert.deepEqual((c as any).environment, environment);
+  assert.ok(cardText(c).some((l) => l.includes(environment.file) && l.includes(environment.confirmedAt)));
+  assert.equal((cardOf(RUN, false) as any).environment, undefined);
+});
+
+test("cardText: the too-many stop names what trips it (HTTP 429 or 503), CD7", () => {
+  assert.match(cardText(cardOf(RUN, false)).join("\n"), /429 or 503/);
+});
+
+test("F2-14: on Windows the card cannot be answered and says why, so no Start is offered", () => {
+  const c = cardOf(RUN, false, "win32");
+  assert.equal(c.canAnswer, false);
+  assert.match(c.answerBlocked ?? "", /not supported on Windows/);
+  assert.ok(cardText(c).some((l) => /Windows/.test(l)));
+  assert.equal(cardOf(RUN, false, "linux").answerBlocked, undefined);
+  assert.equal(cardOf({ ...RUN, state: "ended" }, false, "win32").answerBlocked, undefined);
+});
+
+test("F2: an https card says writes and per-request rate cannot be checked; an http card checks writes", () => {
+  const https = cardOf(RUN, false, "darwin");
+  assert.equal(https.writesChecked, false);
+  assert.match(https.httpsHonesty ?? "", /writes and per-request rate cannot be checked inside https/i);
+  assert.ok(cardText(https).some((l) => /cannot be checked inside https/i.test(l)));
+  const http = cardOf({ ...RUN, origin: "http://127.0.0.1:4173", host: "127.0.0.1:4173" }, false, "darwin");
+  assert.equal(http.writesChecked, true);
+  assert.equal(http.httpsHonesty, undefined);
+  assert.match(cardText(http).join("\n"), /refuses any other method/);
+});
+
+test("F3: extra hosts are said to be reached over plain http only; on an https target one on :443 is blocked", () => {
+  const c = cardOf(RUN, false);
+  assert.match(c.extraHostsHonesty ?? "", /plain http only/);
+  const text = cardText(c).join("\n");
+  assert.match(text, /plain http only/);
+  assert.match(text, /443 is blocked/);
+  // No extra host, no line.
+  const alone = cardOf({ ...RUN, hosts: [RUN.host] }, false);
+  assert.equal(alone.extraHostsHonesty, undefined);
+  assert.doesNotMatch(cardText(alone).join("\n"), /plain http only/);
+});
