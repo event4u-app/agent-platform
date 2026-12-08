@@ -19,9 +19,15 @@ export type TermOp =
   | { kind: "compact"; target: string; clear?: true }
   | { kind: "tooling"; action: "install" | "upgrade"; tool: string }
   | { kind: "hostAttach"; key: string }
-  | { kind: "sessionsResume"; key: string }
+  | { kind: "sessionsResume"; key: string; how?: ResumeHow; to?: string; expectTarget?: ResumeTarget }
   | { kind: "agentsInstall"; id: string }
   | { kind: "openApp"; app: string; profile: string };
+
+export type ResumeHow = "continue" | "fork" | "account" | "brief";
+const RESUME_HOWS: readonly string[] = ["continue", "fork", "account", "brief"];
+/** Where the preflight said the session would run; the plan the person confirmed. */
+export type ResumeTarget = "same_cwd" | "worktree" | "new_worktree";
+const RESUME_TARGETS: readonly string[] = ["same_cwd", "worktree", "new_worktree"];
 
 const PROVIDERS: readonly string[] = ["claude", "codex", "antigravity"];
 
@@ -125,7 +131,27 @@ function parse(a: readonly string[]): TermOp {
       if (n === 3 && a[1] === "attach") return { kind: "hostAttach", key: a[2]! };
       break;
     case "sessions":
-      if (n === 4 && a[1] === "resume" && a[3] === "--yes") return { kind: "sessionsResume", key: a[2]! };
+      if (a[1] === "resume" && a[n - 1] === "--yes") {
+        let i = 3;
+        let how: ResumeHow | undefined;
+        let to: string | undefined;
+        let expectTarget: ResumeTarget | undefined;
+        if (a[i] === "--how" && RESUME_HOWS.includes(a[i + 1]!)) {
+          how = a[i + 1] as ResumeHow;
+          i += 2;
+          // `--to` goes with "another account" and with nothing else; that way needs it.
+          if (how === "account") {
+            if (a[i] !== "--to" || a[i + 1] === undefined) break;
+            to = a[i + 1];
+            i += 2;
+          }
+        }
+        if (a[i] === "--expect-target" && RESUME_TARGETS.includes(a[i + 1]!)) {
+          expectTarget = a[i + 1] as ResumeTarget;
+          i += 2;
+        }
+        if (i === n - 1) return { kind: "sessionsResume", key: a[2]!, ...(how !== undefined ? { how } : {}), ...(to !== undefined ? { to } : {}), ...(expectTarget !== undefined ? { expectTarget } : {}) };
+      }
       break;
     case "agents":
       if (n === 3 && a[1] === "install") return { kind: "agentsInstall", id: a[2]! };

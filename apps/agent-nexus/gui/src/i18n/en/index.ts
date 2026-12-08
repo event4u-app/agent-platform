@@ -28,6 +28,9 @@ import { conversation } from "./conversation.js";
 import { voice } from "./voice.js";
 import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
+import { review } from "./review.js";
+import { resume } from "./resume.js";
+import { palette } from "./palette.js";
 
 export const en = {
   ...common,
@@ -59,4 +62,7 @@ export const en = {
   ...voice,
   ...agentSeat,
   ...crowd,
+  ...review,
+  ...resume,
+  ...palette,
 } as const;
