@@ -199,7 +199,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
   return {
     ...s,
     command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),
-    send: (text, attachments) => (set((p) => (p.suggestion || p.notice || p.clearWaiting ? { ...p, suggestion: null, notice: null, clearWaiting: false } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
+    send: (text, attachments) => (set((p) => (p.suggestion || p.notice ? { ...p, suggestion: null, notice: null } : p)), send({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}) })),
     steer: (text) => send({ cmd: "steer", text }),
     approve: (id, always) => send({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),
