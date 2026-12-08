@@ -93,10 +93,24 @@ function mtime(p: string): number {
 /** One spelling per folder: git prints long, forward-slash paths while the caller may hold
  *  a symlink or a Windows 8.3 short name for the same place. */
 export function canonical(p: string): string {
+  const abs = path.resolve(p);
   try {
-    return fs.realpathSync.native(p);
+    return fs.realpathSync.native(abs);
   } catch {
-    return path.resolve(p);
+    // Not on disk (deleted, or not written yet): its nearest folder that is, canonical, then the rest as written —
+    // so a path spelled through a link (on Windows a short name like RUNNER~1) still meets its checkout's spelling.
+    const rest: string[] = [];
+    for (let dir = abs; ; ) {
+      const up = path.dirname(dir);
+      if (up === dir) return abs;
+      rest.unshift(path.basename(dir));
+      dir = up;
+      try {
+        return path.join(fs.realpathSync.native(dir), ...rest);
+      } catch {
+        // keep climbing
+      }
+    }
   }
 }
 
@@ -193,4 +207,9 @@ export async function gitFactsAsync(cwd: string, opts: GitFactsOptions & { timeo
     r = it.next(out);
   }
   return r.value;
+}
+/** One spelling of a path for comparing: on Windows without case and with `\\` for either separator (git prints
+ *  `C:/…`, the system `C:\\…`); elsewhere as written. Pass canonical paths. Pure. */
+export function pathKey(p: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? p.replace(/\//g, "\\").toLowerCase() : p;
 }

@@ -26,7 +26,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { checkoutKey, gitToplevel, NOT_REACHED, notReached, reachedCheckout, repositoriesOf, sessionCheckouts, type Checkout } from "../checkouts.js";
-import { gitFacts } from "../git-facts.js";
+import { gitFacts, pathKey } from "../git-facts.js";
 import { die } from "../profiles.js";
 import { sessionReach } from "../repo-scope.js";
 import { printable } from "../vendor/harness/index.js";
@@ -138,7 +138,7 @@ const notAttempted = (c: { toplevel: string; name: string }): SetItemResult => (
 const FAILED = /^(git commit failed|git push failed|gh pr create failed|could not stage|could not rename)/;
 
 /** Compared as stored: the approved toplevel is already canonical, so the path is resolved and never the approved one. */
-const sameSpelling = (a: string, b: string) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+const sameSpelling = (a: string, b: string) => pathKey(a) === pathKey(b);
 
 /**
  * Why the checkout at `top` is no longer the one confirmed, or null: the path resolves (links and junctions

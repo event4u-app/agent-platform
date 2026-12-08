@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { gitFacts, gitFactsAsync, gitFactsWith, parseStatusV2, stripCredentials, type GitCmd, type GitRun } from "../src/git-facts.js";
+import { canonical, gitFacts, gitFactsAsync, gitFactsWith, parseStatusV2, pathKey, stripCredentials, type GitCmd, type GitRun } from "../src/git-facts.js";
 
 test("parseStatusV2 reads branch, head, ahead/behind and counts every kind of change", () => {
   const out = [
@@ -227,4 +227,18 @@ test("a rev-parse or status that does not answer gives null, never a guess", () 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("canonical: a path not on disk resolves through its nearest folder that is, so another spelling of that folder (a link; on Windows a short name) gives one answer", () => {
+  const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-canon-")));
+  const alias = `${real}-alias`;
+  fs.symlinkSync(real, alias, "junction");
+  assert.equal(canonical(path.join(alias, "no", "such", "file.txt")), path.join(real, "no", "such", "file.txt"));
+  assert.equal(canonical(alias), real);
+});
+
+test("pathKey: on Windows without case and with either separator (git prints C:/…, the system C:\\…); elsewhere as written", () => {
+  assert.equal(pathKey("C:/Users/Runner/app", "win32"), pathKey("c:\\users\\runner\\app", "win32"));
+  assert.notEqual(pathKey("/Users/Runner/app", "linux"), pathKey("/users/runner/app", "linux"));
+  assert.equal(pathKey("/a\\b", "linux"), "/a\\b");
 });

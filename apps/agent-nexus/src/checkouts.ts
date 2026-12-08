@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { canonical, GIT_TIMEOUT_MS } from "./git-facts.js";
+import { canonical, GIT_TIMEOUT_MS, pathKey } from "./git-facts.js";
 
 export interface Checkout {
   /** The checkout's root, canonical (`realpathSync.native`). */
@@ -82,10 +82,9 @@ const hasGit = (dir: string): boolean => {
 
 const listDir = (dir: string): DirEntryLike[] => fs.readdirSync(dir, { withFileTypes: true });
 
-/** One spelling per checkout for comparing: canonical, and without case on Windows. */
+/** One spelling per checkout for comparing: canonical, and on Windows without case or separator differences. */
 export function checkoutKey(p: string, platform: NodeJS.Platform = process.platform): string {
-  const c = canonical(path.resolve(p));
-  return platform === "win32" ? c.toLowerCase() : c;
+  return pathKey(canonical(p), platform);
 }
 
 /**

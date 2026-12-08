@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { inventoryVerdicts, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
+import { inventoryVerdicts, nativeTreeRows, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
 import { newWorktree } from "../src/start-choice.js";
 
 const MAIN = "/code/app";
@@ -279,4 +279,12 @@ test("listTrees: a repository the session reaches through its launch (a second c
   assert.deepEqual(second.worktrees.flatMap((w) => w.sessions), []);
   // Without a launch reach only the session's own repository is listed.
   assert.deepEqual(listTrees([row], null, () => []).map((r) => r.repository), [facts.repoRoot]);
+});
+
+test("nativeTreeRows: a tree path as git prints it (forward slashes on Windows; here a link) becomes the native, canonical one", () => {
+  const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-native-")));
+  const alias = `${real}-alias`;
+  fs.symlinkSync(real, alias, "junction");
+  const rows = nativeTreeRows(parseWorktreeList(`worktree ${alias}\nHEAD abc\nbranch refs/heads/main\n`));
+  assert.deepEqual(rows.map((r) => [r.path, r.branch, r.main]), [[real, "main", true]]);
 });

@@ -15,7 +15,7 @@ import { launchFile } from "./launches.js";
 import { die, ROOT } from "../profiles.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache, type PullRequest } from "../pr-facts.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
-import { acVerdicts, agentConfig, parseWorktreeList, removeTree, treeRows, type AcRunner, type RemoveDeps, type TreeJson } from "../worktrees.js";
+import { acVerdicts, agentConfig, nativeTreeRows, parseWorktreeList, removeTree, treeRows, type AcRunner, type RemoveDeps, type TreeJson } from "../worktrees.js";
 
 const USAGE = "usage: agent-nexus worktrees [--json] | worktrees remove <path> [--yes] [--json]";
 
@@ -64,7 +64,7 @@ export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac
     return {
       repository: main,
       verdicts: verdicts ? "agent-config" : "unknown",
-      worktrees: treeRows(parseWorktreeList(out), main, verdicts, (p) => sessions.filter((s) => s.git!.toplevel === p).map((s) => s.key)).map((t) => {
+      worktrees: treeRows(nativeTreeRows(parseWorktreeList(out)), main, verdicts, (p) => sessions.filter((s) => s.git!.toplevel === p).map((s) => s.key)).map((t) => {
         const p = pr(t.head);
         return { ...t, pr: p ? { number: p.number, url: p.url, lifecycle: p.lifecycle, ci: p.ci } : null };
       }),

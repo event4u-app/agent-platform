@@ -72,6 +72,16 @@ test("this turn in one checkout: edits in another checkout of the same session a
   assert.equal(d.insideCheckout(top, top, "linux"), null, "the checkout itself is no file in it");
 });
 
+test("this turn: an edit recorded under another spelling of the checkout (a link; on Windows a short name) to a file not on disk yet is inside it", () => {
+  const b = repo().r;
+  const alias = `${b}-alias`;
+  fs.symlinkSync(b, alias, "junction");
+  assert.equal(d.insideCheckout(b, path.join(alias, "sub", "deep", "b.txt")), "sub/deep/b.txt");
+  assert.equal(d.insideCheckout(alias, path.join(b, "sub", "b.txt")), "sub/b.txt");
+  // Windows: the checkout as git prints it (forward slashes, another drive case) against the native path of the edit.
+  assert.equal(d.insideCheckout(b, path.join(b, "sub", "b.txt"), "win32"), "sub/b.txt");
+});
+
 test("worktree vs main: committed, staged, unstaged and new files, each hunk with its layer", () => {
   const { r } = repo();
   const t = target(r);

@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { canonical, pathKey } from "./git-facts.js";
 import type { ProviderId } from "./providers.js";
 import { checkTreeName, mainCheckout, madeLine, newWorktree, removeWorktree, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type TreeBase } from "./start-choice.js";
 
@@ -37,14 +38,6 @@ export interface TreeSet {
 
 export interface TreeSetDeps {
   make?: typeof newWorktree;
-}
-
-function realOrResolved(p: string): string {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return path.resolve(p);
-  }
 }
 
 /** Why `name` cannot be this repository's tree, or null when its folder and branch are free. */
@@ -75,7 +68,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
   const made: MadeWorktree[] = [];
   const missing: TreeSet["missing"] = [];
   for (const repo of checkouts) {
-    const key = realOrResolved(repo);
+    const key = pathKey(canonical(repo));
     if (seen.has(key)) continue;
     seen.add(key);
     const busy = taken(repo, name);

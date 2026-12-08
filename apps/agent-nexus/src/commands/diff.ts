@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readPending } from "../bridge/pending.js";
-import { canonical } from "../git-facts.js";
+import { canonical, pathKey } from "../git-facts.js";
 import { die, ROOT } from "../profiles.js";
 import { turnInFlight } from "../telemetry.js";
 import { readClaudeTranscript } from "../timeline/claude.js";
@@ -287,13 +287,11 @@ function baseFor(cwd: string, t: Target, scope: Scope): { base: string | null; b
  */
 export function insideCheckout(top: string, p: string, platform: NodeJS.Platform = process.platform): string | null {
   const root = canonical(top);
-  const abs = path.resolve(root, p);
-  const real = fs.existsSync(abs) ? canonical(abs) : path.join(canonical(path.dirname(abs)), path.basename(abs));
-  const key = (s: string) => (platform === "win32" ? s.toLowerCase() : s);
+  const real = canonical(path.resolve(root, p));
   const base = root.endsWith(path.sep) ? root : root + path.sep;
-  if (!key(real).startsWith(key(base))) return null;
+  if (!pathKey(real, platform).startsWith(pathKey(base, platform))) return null;
   const rel = real.slice(base.length);
-  return rel ? rel.split(path.sep).join("/") : null;
+  return rel ? rel.split(platform === "win32" ? /[\\/]/ : path.sep).join("/") : null;
 }
 
 /** The review of one session in one scope. `maxLines` bounds the hunks sent (files past it keep their counts); `maxFiles` the files listed, in `changes` order; `only` reads just that file, for an action. */
