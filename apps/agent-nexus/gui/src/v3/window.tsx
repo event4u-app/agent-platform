@@ -47,7 +47,7 @@ import { allNeeds } from "./tools.js";
 import { useHeldUpdates } from "./update-later.js";
 import { conversationKey } from "./adapter/data.js";
 import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } from "./clear-context.js";
-import { AFTER_TURN_DOWN_WHY, BlockerStrip, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
+import { AFTER_TURN_DOWN_WHY, BlockerStrip, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
 import { startTabs, type LayoutStore } from "./layout.js";
@@ -65,7 +65,8 @@ import { DEFAULT_GROUP, GROUP_LABEL, SORT_LABEL, liveOrder, type GroupBy, type S
 const CURRENT_MS = 3_600_000;
 export interface V3Data {
   nowMs: number;
-  health: { state: "ready" } | { state: "down"; sinceMs: number; hostedRunning: number; elsewhere?: true };
+  /** `older`: the running engine is older than this version and cannot do all it expects (1.6). */
+  health: { state: "ready"; older?: { missing: string[] | null } } | { state: "down"; sinceMs: number; hostedRunning: number; elsewhere?: true };
   needs: NeedItem[];
   away: AwayDigest | null;
   history: DoneItem[];
@@ -1094,7 +1095,7 @@ export function V3Window({
   const openAt = overlay && typeof overlay === "object" && "openin" in overlay ? overlay.at : undefined;
 
   // Under the session bar: it belongs to the body (gap §4e); its one action restarts the engine.
-  const engineBanner = data.health.state === "down" && (
+  const engineBanner = data.health.state === "down" ? (
     <SystemBanner
       action={
         <Act kind="accent" onClick={() => act({ type: "restart-engine" })}>
@@ -1104,7 +1105,18 @@ export function V3Window({
     >
       {engineDownText(data.health.sinceMs, data.nowMs, data.health.hostedRunning, data.health.elsewhere)}
     </SystemBanner>
-  );
+  ) : data.health.state === "ready" && data.health.older ? (
+    // An older engine still answers; the same restart runs the one of this version.
+    <SystemBanner
+      action={
+        <Act kind="accent" onClick={() => act({ type: "restart-engine" })}>
+          {t("engines.older.restart")}
+        </Act>
+      }
+    >
+      {olderEngineText(data.health.older.missing)}
+    </SystemBanner>
+  ) : null;
 
   /** The session body, or the subagent of it that is open. */
   const bodyOf = (key: string): ReactNode => {

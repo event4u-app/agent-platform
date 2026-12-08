@@ -28,7 +28,7 @@ import { shortAge } from "../../ui/format.js";
 import { choiceFlags, type ProjectJson, type StartChoice, type TreeDefaultJson } from "../../ipc.js";
 import { type RememberedStart } from "../../settings-store.js";
 import { answeredElsewhere, cliAccount, requestKind } from "../../vm/switch-requests.js";
-import { parsePr, type HistoryRow, type PrFacts } from "./feeds.js";
+import { engineShortfall, parsePr, type EngineHealth, type HistoryRow, type PrFacts } from "./feeds.js";
 import type { V3Feeds } from "./useFeeds.js";
 import { capabilitiesOf, capsFromStatus, type ProviderCapabilities } from "../../provider-capabilities.js";
 
@@ -541,6 +541,12 @@ export function pausedFacts(r: SessionRow): NonNullable<RowSession["paused"]> {
   return { status, note, launchId, ...(error ? { error } : {}) };
 }
 
+/** Ready, and what an older running engine cannot do when it cannot do all (1.6). Pure. */
+function readyHealth(engine: EngineHealth | null): V3Data["health"] {
+  const older = engine ? engineShortfall(engine) : null;
+  return older ? { state: "ready", older } : { state: "ready" };
+}
+
 export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Data & { trayAccounts: LimitAccount[] } {
   const now = env.now;
   // One row per account, whatever the reads returned (a reload racing a poll can repeat one).
@@ -791,7 +797,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   };
 
   const health: V3Data["health"] =
-    feeds.engine && !feeds.engine.running ? { state: "down", sinceMs: env.engineDownSince ?? now, hostedRunning: feeds.engine.hostedRunning, ...(feeds.engine.elsewhere ? { elsewhere: true as const } : {}) } : { state: "ready" };
+    feeds.engine && !feeds.engine.running ? { state: "down", sinceMs: env.engineDownSince ?? now, hostedRunning: feeds.engine.hostedRunning, ...(feeds.engine.elsewhere ? { elsewhere: true as const } : {}) } : readyHealth(feeds.engine);
 
   return {
     nowMs: now,

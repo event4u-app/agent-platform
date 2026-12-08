@@ -9,6 +9,7 @@
 
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
+import { t } from "../i18n/index.js";
 import { cn } from "../lib/utils.js";
 import { AppLogo } from "../ui/AppLogo.js";
 import { Button } from "../ui/Button.js";
@@ -141,7 +142,7 @@ export function V3Tray({
                 ready ? "bg-ac-ok" : "bg-ac-warn",
               )}
             />
-            {ready ? "Ready" : "Check health"}
+            {ready ? t("tray.ready") : t("tray.checkHealth")}
           </span>
         )}
       </button>

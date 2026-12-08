@@ -311,6 +311,7 @@
     { "id": "tray-launchers", "windows": ["tray"], "args": ["launcher", "list", "--json"] },
     { "id": "tray-needs", "windows": ["tray"], "args": ["needs", "--json"] },
     { "id": "tray-host", "windows": ["tray"], "args": ["host", "list", "--json"] },
+    { "id": "tray-engine-status", "windows": ["tray"], "args": ["engine", "status", "--json"] },
     { "id": "tray-switch-requests", "windows": ["tray"], "args": ["switch", "list", "--all", "--json"] },
     { "id": "tray-limits", "windows": ["tray"], "args": ["limits", "--json"] },
     { "id": "tray-plain-start", "windows": ["tray"], "args": ["dir", "--provider", { "one": ["claude", "codex"] }, "--plain", "--json"] }
