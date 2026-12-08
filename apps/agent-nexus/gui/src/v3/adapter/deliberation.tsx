@@ -11,12 +11,14 @@ import { DeliberationChip, DeliberationSettings, type DeliberationMode, type Del
 export function useDeliberation(key?: string, read = ipc.deliberationGet, write = ipc.deliberationSet) {
   const [state, setState] = useState<DeliberationState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The CLI has no `deliberation` (older-cli.ts). */
+  const [lacking, setLacking] = useState(false);
   useEffect(() => {
     let alive = true;
     setState(null);
     read(key).then(
-      (s) => alive && (setState(s), setError(null)),
-      (e: unknown) => alive && setError(e instanceof Error ? e.message.split("\n")[0]! : String(e)),
+      (s) => alive && (setState(s), setError(null), setLacking(false)),
+      (e: unknown) => alive && (setLacking(e instanceof ipc.CliLacksCommand), setError(e instanceof Error ? e.message.split("\n")[0]! : String(e))),
     );
     return () => {
       alive = false;
@@ -30,12 +32,12 @@ export function useDeliberation(key?: string, read = ipc.deliberationGet, write 
       ),
     [key, write],
   );
-  return { state, error, set };
+  return { state, error, lacking, set };
 }
 
 export function DeliberationGlobalSlot({ read, write }: { read?: typeof ipc.deliberationGet; write?: typeof ipc.deliberationSet }) {
   const d = useDeliberation(undefined, read, write);
-  return <DeliberationSettings state={d.state} error={d.error} onChange={(m) => void d.set(m)} />;
+  return <DeliberationSettings state={d.state} error={d.error} lacking={d.lacking} onChange={(m) => void d.set(m)} />;
 }
 
 /** Nothing while it loads or when agent-config cannot answer: the status bar stays as it was. */
