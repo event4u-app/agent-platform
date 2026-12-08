@@ -126,7 +126,11 @@ server's life:
 - **`--scope <folder>`** — the read group sees only sessions whose folder lies
   inside it; a session with no known folder is outside. Both sides are compared
   by their real paths (links and junctions resolved; without case on Windows),
-  so a folder inside by name that links out is outside.
+  so a folder inside by name that links out is outside. `ship_plan` follows the
+  same line: a session (the named one, or this one) whose checkout (the git
+  toplevel holding its folder; the folder itself when it is no checkout) is outside
+  the scope, or unknown, is refused before any plan is made, and the plan's reached
+  checkouts outside the scope are left out of `repositories`.
 
 **The cap** is the person's setting in `<state folder>/mcp.json`
 (`{ "v": 1, "cap": N }`), written only by `agent-nexus mcp cap 0|1|2|3|off`.
@@ -275,7 +279,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `switch_status` | 0 | `link` | nexus, switch | link contract 1 |
 | `accounts_list` | 0 | `link` | switch | read-only (tokens roadmap 0.3 verdict): per account id, provider, name, disabled, active, usable, fullest window, stale, data age; no field can hold a token, env, path or command line |
 | `accounts_pick` | 0 | `link` | switch | read-only: the `dir --json` choice for the server's working folder as a profile name, never a config dir; writes nothing (no pick log); paths in `why`/`blocked`/`note` scrubbed |
-| `ship_plan` | 0 | `link` | nexus | ADR-012 decision 10: a plan only |
+| `ship_plan` | 0 | `link` | nexus | ADR-012 decision 10: a plan only; under `--scope` a session outside it is refused and reached checkouts outside it are left out |
 | `switch_request` | 1 | `link` | nexus, switch | link contract 1; opens a request, moves nothing |
 | `switch_decide` | 2 | `link` | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below); both decide only the caller's own requests |
 | `sessions_list` | 0 | `sessions` | nexus | read group (7.3); titles are foreign |

@@ -175,7 +175,7 @@ one control at the context chip.
       `compact <key> [--clear]`; the dialog's answer replaces `--force`; a session
       in the user's own terminal stays read-only.
       done (2026-12-08): `compact <key> --clear --confirmed` (the dialog's answer), found through any part of the conversation; a session in the user's own terminal stays read-only. Tests: `tests/cli-e2e.test.ts` ("`compact --clear` clears the context only when confirmed"), `tests/hosted-conversation.test.ts`.
-- [ ] **3.6** A clear with nothing typed after it shows that it is under way. Today
+- [x] **3.6** A clear with nothing typed after it shows that it is under way. Today
       the window shows nothing: the contract says such a clear "stays under way until
       the first message" (`NX:docs/contracts/session.md:232-233`); the bridge reaches
       `confirm` and waits for the next typed message without an event
@@ -188,6 +188,7 @@ one control at the context chip.
       verify: a fixture clear with nothing typed shows the marker until the successor's
       `session`; a failed successor removes it with the `clear-failed` notice.
       (Found 2026-12-08, small-items lane round 3.)
+      done (2026-12-08, lane sweep2): the bridge writes one `{bridge:"clear-waiting"}` status line when the successor stands and nothing was typed (contract row in `NX:docs/contracts/session.md`, `packages/agent-sdk` and its vendored copy); the window shows "Clear waits for your next message" / "Das Leeren wartet auf deine nächste Nachricht" in the chat notice strip until the successor's `session`, a `clear-failed`, an `exit` or the next sent message. Tray and pet show no chat state, so they need nothing. Tests: `tests/bridge-clear-confirm.test.ts`, `gui/src/v3/clear-waiting.test.tsx`, `gui/src/v3/adapter/useBridge.test.tsx`, `packages/agent-sdk/test/contract-clear.test.mjs`.
 
 ## Phase 4 — What is carried
 

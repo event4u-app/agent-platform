@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 const seed = (await import(/* @vite-ignore */ "../../scripts/screenshots/" + "seed.mjs")) as {
   SESSIONS: { live: boolean; lastAgo: number; startAgo: number; summary: string }[];
   sessionTranscript: (s: unknown, cwd: string, now: number) => string;
+  setTimes: (file: string, startMs: number, lastMs: number) => void;
 };
+type Fs = { mkdtempSync(p: string): string; writeFileSync(f: string, d: string): void; statSync(f: string): { mtimeMs: number }; rmSync(p: string, o: object): void };
+const fs = (await import(/* @vite-ignore */ "node:" + "fs")) as unknown as Fs;
+const os = (await import(/* @vite-ignore */ "node:" + "os")) as unknown as { tmpdir(): string };
 const CURRENT_MS = 3_600_000;
 
 const lastEventMs = (text: string) =>
@@ -25,6 +29,20 @@ describe("the seeded home's transcripts", () => {
       const ts = seed.sessionTranscript(s, "/x/dev/p", now).trim().split("\n").map((l) => Date.parse((JSON.parse(l) as { timestamp?: string }).timestamp ?? "")).filter((n) => !Number.isNaN(n));
       expect([...ts].sort((a, b) => a - b), s.summary).toEqual(ts);
       expect(ts[0]).toBeGreaterThanOrEqual(now - s.startAgo);
+    }
+  });
+  it("set each transcript file's mtime to its last-active time, not its start", () => {
+    // The CLI caps activity by the file time: a file stamped with the start would file a live session under 24h.
+    const dir = fs.mkdtempSync(os.tmpdir() + "/seed-mtime-");
+    try {
+      seed.SESSIONS.forEach((s, i) => {
+        const file = `${dir}/${i}.jsonl`;
+        fs.writeFileSync(file, "{}\n");
+        seed.setTimes(file, now - s.startAgo, now - s.lastAgo);
+        expect(Math.round(fs.statSync(file).mtimeMs), s.summary).toBe(now - s.lastAgo);
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

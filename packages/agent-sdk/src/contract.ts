@@ -83,6 +83,7 @@ export type SessionLine = { v?: 1 } & (
   | { bridge: "session"; key: string; model: string | null; mode: string | null; commands: string[]; clearedFrom?: string; carry?: SessionCarryMark }
   | { bridge: "clear-refused"; reason: (typeof CLEAR_REFUSALS_V1)[number] }
   | { bridge: "clear-failed"; message: string }
+  | { bridge: "clear-waiting" }
   | { bridge: "compact-refused"; reason: (typeof COMPACT_REFUSALS_V1)[number] }
   | { bridge: "exit"; code: number | null }
   | { bridge: "error"; message: string }
@@ -185,6 +186,7 @@ const BRIDGE: Record<string, Record<string, Check>> = {
   session: { key: str, model: nullable(str), mode: nullable(str), commands: strings, "clearedFrom?": str, "carry?": carryMark },
   "clear-refused": { reason: oneOf(...CLEAR_REFUSALS_V1) },
   "clear-failed": { message: str },
+  "clear-waiting": {},
   "compact-refused": { reason: oneOf(...COMPACT_REFUSALS_V1) },
   exit: { code: nullable(int) },
   error: { message: str },
