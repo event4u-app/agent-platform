@@ -27,6 +27,7 @@ import { readDaemonState } from "./daemon.js";
 import { type AccountRow, checkAccounts, loginCommand } from "./accounts.js";
 import { seatOf, seatProblems, sharedNativeProfiles, type SeatRefusal, type SeatRow } from "./browser-seat.js";
 import { defaultBrowserDeps, type BrowserDeps } from "./browsers.js";
+import { agentSeatProblems, agentSeatRefusalMessage, defaultAgentSeatDeps, inspectAgentSeatAt, type AgentSeatDeps, type AgentSeatInspection, type AgentSeatRefusal } from "./agent-seat.js";
 
 export type CheckStatus = "ok" | "warn" | "error" | "info";
 
@@ -266,6 +267,46 @@ export function browserSeatChecks(rows: SeatRow[], dirOf: (p: ProviderId, name: 
   return checks;
 }
 
+export interface AgentSeatRow {
+  provider: ProviderId;
+  name: string;
+  /** The account's user seat, so the agent folder is checked against it. */
+  seat: SeatRow["seat"];
+  agent: AgentSeatInspection;
+}
+
+/**
+ * Agent seats (road-to-a-browser-the-agent-enters-by-its-own-door 2.1): one warn
+ * row per problem — a refused record field, then each guard — with the command
+ * that fixes it. Accounts without an agent seat and healthy ones add nothing.
+ */
+export function agentSeatChecks(rows: AgentSeatRow[], dirOf: (p: ProviderId, name: string) => string, deps: AgentSeatDeps): DoctorCheck[] {
+  const checks: DoctorCheck[] = [];
+  // Every account's user seat, so an agent folder is never another account's either.
+  const others = rows.map((r) => ({ account: `${r.provider}/${r.name}`, dir: dirOf(r.provider, r.name), seat: r.seat, unreadable: false }));
+  for (const r of rows) {
+    const problems: AgentSeatRefusal[] = [];
+    if (r.agent.refused) problems.push(r.agent.refused);
+    if (r.agent.seat) problems.push(...agentSeatProblems(r.agent.seat, dirOf(r.provider, r.name), r.seat, deps, others));
+    const target = `${r.name}${r.provider === "claude" ? "" : ` --provider ${r.provider}`}`;
+    for (const x of problems) {
+      checks.push({
+        id: `agent-seat-${r.provider}-${r.name}-${x.code}`,
+        status: "warn",
+        title: `${r.provider}/${r.name}: agent seat ${x.code === "act-refused" || x.code === "origin-refused" ? "origin refused" : "cannot be used"}`,
+        detail: agentSeatRefusalMessage(x, `${r.provider}/${r.name}`, target),
+        fix:
+          x.code === "agent-folder-missing"
+            ? `agent-nexus browser agent-seat open ${target}`
+            : x.code === "act-refused" || x.code === "origin-refused"
+              ? `agent-nexus browser agent-seat origins rm ${r.name} '${x.origin.replace(/'/g, "")}'${r.provider === "claude" ? "" : ` --provider ${r.provider}`}`
+              : `agent-nexus browser agent-seat remove ${target}`,
+      });
+    }
+  }
+  return checks;
+}
+
 function readOrNull(p: string): string | null {
   try {
     return fs.readFileSync(p, "utf8");
@@ -428,6 +469,7 @@ export async function collectDoctorReport(): Promise<DoctorReport> {
   checks.push(...accountChecks(checkAccounts()));
   const seatRows = allProviders().flatMap((p) => listProfiles(p.id).map((n) => ({ provider: p.id, name: n, seat: seatOf(p.id, n) })));
   checks.push(...browserSeatChecks(seatRows, profileDir, defaultBrowserDeps(os.homedir())));
+  checks.push(...agentSeatChecks(seatRows.map((r) => ({ ...r, agent: inspectAgentSeatAt(profileDir(r.provider, r.name)) })), profileDir, defaultAgentSeatDeps(os.homedir())));
 
   // Share-link health (Claude-config sharing).
   for (const n of listProfiles("claude")) {

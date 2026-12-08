@@ -1,0 +1,3 @@
+--- stderr ---
+error: usage: agent-nexus browser open <account> [url] [--usage] [--new-window] [--browser B] [--provider P] | list [--json] | link <account> <browser> <profile-directory> | unlink <account> | new-folder <account> [--browser B] [--yes] | agent-seat new|show|remove|unlock|open|origins … | tool-entry <account> [--leg public|signed-in] [--json] | tool-entry --public-leg off|<tool>|status
+--- exit 1 ---

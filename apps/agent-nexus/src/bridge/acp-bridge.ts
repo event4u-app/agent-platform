@@ -214,7 +214,7 @@ export class AcpBridge {
     this.messages = new Messages((e) => this.emit(e), () => this.loaded);
     o.server.onNotification = (m, p) => this.notify(m, p);
     o.server.onRequest = (id, m, p) => this.request(id, m, p);
-    o.server.onExit = (code) => o.out({ bridge: "exit", code });
+    o.server.onExit = (code) => (this.ix?.end(), o.out({ bridge: "exit", code }));
   }
 
   private emit(e: AsEvent): void {

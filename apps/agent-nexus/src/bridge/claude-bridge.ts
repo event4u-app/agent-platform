@@ -118,6 +118,12 @@ export interface ClaudeBridgeOptions {
   model?: string;
   /** Ask for a predicted next prompt after each turn (`--prompt-suggestions`, Settings › Chat). */
   suggestions?: boolean;
+  /**
+   * A hosted session's own MCP file (src/agent-seat-session.ts, browser roadmap 3.2): passed on
+   * every start, a clear's successor too, so the tool the terminal had stays in the chat, where
+   * its calls pass the interposer. Absent: no flag (a session without one gets none).
+   */
+  mcpConfig?: string;
   /** Where dropped files outside the session's folder are copied. */
   staging?: string;
   /** Told the session id once the agent names it (a new session has none before). */
@@ -170,7 +176,7 @@ export interface OpenApproval {
 /** A turn's input field, only when the owner did not type it: a typed turn stays byte-identical (8.4). */
 export const inputField = (input: TurnInput | undefined): { input?: TurnInput } => (input && input.mode !== "typed" ? { input } : {});
 
-export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model" | "suggestions">): string[] {
+export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model" | "suggestions" | "mcpConfig">): string[] {
   if (!PERMISSION_MODES.includes(o.mode)) throw new Error(`permission mode ${String(o.mode)} is not offered in the client`);
   return [
     "-p",
@@ -183,6 +189,8 @@ export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | 
     ...(o.sessionId ? [o.fresh ? "--session-id" : "--resume", o.sessionId] : []),
     ...(o.model ? ["--model", o.model] : []),
     ...(o.suggestions ? ["--prompt-suggestions"] : []),
+    // The `=` form: `--mcp-config` takes several values.
+    ...(o.mcpConfig ? [`--mcp-config=${o.mcpConfig}`] : []),
   ];
 }
 
@@ -289,6 +297,12 @@ export class ClaudeBridge {
     this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "claude", key: () => this.o.key, cwd: o.cwd, ...(o.roots?.length ? { roots: o.roots } : {}) }) : o.approvals;
   }
 
+  /** The chat's agent ended: a browser call it left unanswered is uncertain now (4.4), then the exit is said. */
+  private exited(code: number | null): void {
+    this.ix?.end();
+    this.o.out({ bridge: "exit", code });
+  }
+
   /** Every event goes out through here, so the interposer sees the timeline. */
   private emit(ev: AsEvent): void {
     this.ix?.observe(ev);
@@ -298,7 +312,7 @@ export class ClaudeBridge {
   /** One agent process; its output is read by `onData`, its end decided by the caller. */
   private spawnAgent(sessionId: string | null, fresh: boolean | undefined, cwd: string): ChildProcess {
     const spawn = this.o.spawn ?? nodeSpawn;
-    const child = spawn(this.o.bin, claudeArgs({ sessionId, fresh, mode: this.mode, model: this.o.model, suggestions: this.o.suggestions }), {
+    const child = spawn(this.o.bin, claudeArgs({ sessionId, fresh, mode: this.mode, model: this.o.model, suggestions: this.o.suggestions, mcpConfig: this.o.mcpConfig }), {
       cwd,
       env: { ...process.env, ...this.o.env, CLAUDE_CONFIG_DIR: this.o.configDir },
       stdio: ["pipe", "pipe", "pipe"],
@@ -329,7 +343,7 @@ export class ClaudeBridge {
     child.on("error", (err) => {
       if (this.retired.has(child)) return;
       this.o.out({ bridge: "error", message: err.message });
-      this.o.out({ bridge: "exit", code: null });
+      this.exited(null);
     });
     child.on("exit", (code) => {
       // An agent left behind by a clear ends quietly; the successor is the chat now.
@@ -337,7 +351,7 @@ export class ClaudeBridge {
       const rejected = this.o.fresh && this.o.onMintRejected && code !== 0 && code !== null && this.sessionId === null && Date.now() - startedAt < 3000;
       if (!rejected) {
         this.abandonClear();
-        return this.o.out({ bridge: "exit", code });
+        return this.exited(code);
       }
       const key = this.o.onMintRejected!();
       this.o = { ...this.o, key, sessionId: null, fresh: false, onMintRejected: undefined };
@@ -559,7 +573,7 @@ export class ClaudeBridge {
       if (this.clearing === c) this.failClear(`the new session did not start (exit code ${code ?? "signal"})${this.errs.get(succ)?.trim() ? `: ${this.errs.get(succ)!.trim()}` : ""}`);
       else if (!this.retired.has(succ) && succ === this.child) {
         this.abandonClear();
-        this.o.out({ bridge: "exit", code });
+        this.exited(code);
       }
     });
     c.timer = setTimeout(() => this.clearing === c && c.stage === "spawn" && this.awaitConfirm(c), this.o.clearGraceMs ?? CLEAR_GRACE_MS);

@@ -25,6 +25,7 @@ import { clips } from "./clips.js";
 import { changes } from "./changes.js";
 import { clearctx } from "./clearctx.js";
 import { conversation } from "./conversation.js";
+import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
 
 export const en = {
@@ -54,5 +55,6 @@ export const en = {
   ...changes,
   ...clearctx,
   ...conversation,
+  ...agentSeat,
   ...crowd,
 } as const;

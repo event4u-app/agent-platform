@@ -16,6 +16,11 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus browsers [--json]               browsers --browser can open (macOS / Linux)
   agent-nexus browser open [--provider P] <name> [url] [--usage] [--new-window] [--browser B]   open the web home as that account, in its own browser seat
   agent-nexus browser list [--json] | link <name> <browser> <profile-dir> | unlink <name> | new-folder <name> [--browser B] [--yes]   browser seats; data separation is a convenience, not a security boundary
+  agent-nexus browser agent-seat new|show|remove <name> [--browser B] [--yes] [--json]   the agent's own browser folder for an account, never your profile; remove asks first
+  agent-nexus browser agent-seat unlock <name> [--yes] [--json]   clear the seat's lock when its session ended or it cannot be read (never a live one); asks first
+  agent-nexus browser agent-seat open <name> [url] | origins add|rm <name> <origin> [--json]   open it for you to sign in (no automation); origins an agent may read on (--act refused: owner decision BQ2 is open)
+  agent-nexus browser tool-entry <name> [--leg public|signed-in] [--json]   the browser tool's start entry a session gets for that account
+  agent-nexus browser tool-entry --public-leg off|<tool>|status [--json]   the setting that gives sessions Nexus starts the public leg's browser tool (default off)
   agent-nexus import [--provider P] <name>    migrate the default install (no re-login)
   agent-nexus mark-shared [--provider P] <name> [--off]   mark a profile as sharing the default install's login (never refreshed or balanced)
   agent-nexus agent-config-root <name> [own|global|status] [--json]   a Claude profile's own agent-config settings, or the shared ones (default); applies to new sessions and the GUI

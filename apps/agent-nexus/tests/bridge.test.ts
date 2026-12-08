@@ -374,3 +374,13 @@ test("claude bridge: asks for prompt suggestions only when told, and passes each
   assert.deepEqual(out.filter((o) => "bridge" in o && o.bridge === "suggestion"), [{ bridge: "suggestion", text: "run the tests" }]);
   assert.ok(!events(out).some((e) => e.t === "unknown"), "a suggestion is no timeline event");
 });
+
+test("claude bridge: a hosted session's own browser tool file comes along to the chat; none without one", () => {
+  assert.ok(claudeArgs({ sessionId: "s1", mode: "default", mcpConfig: "/root/host/browser/s1/mcp.json" }).includes("--mcp-config=/root/host/browser/s1/mcp.json"), "the `=` form, like the hosted start");
+  assert.ok(!claudeArgs({ sessionId: "s1", mode: "default" }).some((a) => a.startsWith("--mcp-config")), "no file: no flag");
+  const f = fakeChild();
+  let args: string[] = [];
+  const b = new ClaudeBridge({ key: "claude/work/s1", bin: "/bin/claude", configDir: "/cfg/work", cwd: "/work", sessionId: "s1", mode: "default", mcpConfig: "/root/host/browser/s1/mcp.json", out: () => {}, approvals: null, spawn: (_c, a) => ((args = a), f.child) });
+  b.start();
+  assert.ok(args.includes("--mcp-config=/root/host/browser/s1/mcp.json"), args.join(" "));
+});

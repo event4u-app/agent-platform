@@ -1,0 +1,13 @@
+{
+  "provider": "claude",
+  "account": "work",
+  "seat": null,
+  "recordExists": false,
+  "folder": "<HOME>/claude/work/agent-browser",
+  "folderExists": false,
+  "problems": [],
+  "lock": null,
+  "actAllowed": false
+}
+--- stderr ---
+--- exit 0 ---
