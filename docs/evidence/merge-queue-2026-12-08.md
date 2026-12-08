@@ -1,6 +1,6 @@
 # Merge queue for `main`: evaluation (roadmap step 3.3)
 
-Roadmap: `agents/roadmaps/road-to-ci-that-runs-what-changed.md`, step 3.3.
+Roadmap: `agents/roadmaps/archive/road-to-ci-that-runs-what-changed.md` (archived; the archive folder is local), step 3.3.
 Question: should `main` use GitHub's merge queue, so the full platform run
 happens once per merge group instead of once per push to `main`?
 
