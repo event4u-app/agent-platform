@@ -217,3 +217,26 @@ describe("the sign-in escape (Agent Nexus's own sign-in window)", () => {
     expect(writes.join("")).toContain("could not open this page (not a sign-in page)");
   });
 });
+
+describe("OSC 52 clipboard escape (spike 0.5, road-to-one-bar 0.5)", () => {
+  it("today the terminal registers OSC 7771 only: a program's clipboard-set reaches nothing", async () => {
+    const clipboard = { writeText: vi.fn(async () => {}), readText: vi.fn(async () => "") };
+    vi.stubGlobal("navigator", { clipboard });
+    try {
+      const { term, writes } = fakeTerm();
+      const idents: number[] = [];
+      const withParser: TerminalLike = { ...term, parser: { registerOscHandler: (ident) => (idents.push(ident), { dispose: () => {} }) } };
+      const { backend, emit } = fakeBackend();
+      attachTerminal(withParser, backend, ["chat"], () => {});
+      await flush();
+      const osc52 = `\x1b]52;c;${btoa("secret")}\x07`;
+      emit({ kind: "data", data: osc52 });
+      expect(idents, "no handler for 52; a handler would let a program write the clipboard").toEqual([7771]);
+      expect(writes).toEqual([osc52]);
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+      expect(clipboard.readText).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
