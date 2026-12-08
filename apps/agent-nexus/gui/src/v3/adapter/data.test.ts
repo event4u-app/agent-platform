@@ -1014,6 +1014,17 @@ describe("Focus terminal, model and thinking are offered only where they work (7
     expect(toV3Data(vmWith([], [claude]), { ...emptyFeeds(), host: host("claude/work/a1") }, env()).bar("claude/work/a1")?.respawnWhy).toBeUndefined();
   });
 
+  it("the session's browser (3.4): the public leg with its account and origin count reaches the bar; without one, no field", () => {
+    const bar = (r: SessionRow) => toV3Data(vmWith([], [r]), emptyFeeds(), env()).bar("claude/work/a1");
+    expect(bar(row("a1", { browserLeg: "public", browserOrigins: 3 }))?.browser).toEqual({ leg: "public", account: "work", origins: 3 });
+    expect(bar(row("a1", { browserLeg: "public", browserOrigins: null }))?.browser).toEqual({ leg: "public", account: "work", origins: null });
+    expect(bar(row("a1", { browserLeg: "public", browserOrigins: 3, browserGate: "advisory" }))?.browser).toEqual({ leg: "public", account: "work", origins: 3, gate: "advisory" });
+    expect(bar(row("a1", { browserLeg: "public", browserOrigins: 3, browserGate: "recorded" }))?.browser?.gate).toBe("recorded");
+    expect(bar(row("a1", { browserLeg: "public", browserOrigins: 3, browserGate: "bogus" as never }))?.browser).toEqual({ leg: "public", account: "work", origins: 3 });
+    expect(bar(row("a1"))?.browser).toBeUndefined();
+    expect(bar(row("a1", { browserLeg: "signed-in" as never }))?.browser).toBeUndefined();
+  });
+
   it("a Codex session in the chat locks model and thinking too: nothing in its popover could change", () => {
     const codex = row("c1", { provider: "codex" });
     const chats = new Set(["codex/work/c1"]);

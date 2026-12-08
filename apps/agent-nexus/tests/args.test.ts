@@ -205,6 +205,10 @@ test("every flag a command reads as a string is a value flag (the class behind -
   walk(root);
   const argsSrc = fs.readFileSync(path.join(root, "args.ts"), "utf8");
   const listed = new Set([...argsSrc.split("const VALUE_FLAGS = new Set([")[1].split("]);")[0].matchAll(/"([a-z][a-z-]*)"/g)].map((m) => m[1]));
+  // A command's own value flags (COMMAND_VALUE_FLAGS) are consumed by the parser too.
+  for (const m of argsSrc.split("const COMMAND_VALUE_FLAGS")[1].split("\n};")[0].matchAll(/new Set\(\[([^\]]*)\]\)/g)) {
+    for (const f of m[1].matchAll(/"([a-z][a-z-]*)"/g)) listed.add(f[1]);
+  }
   const missing: string[] = [];
   for (const f of files) {
     const src = fs.readFileSync(f, "utf8");

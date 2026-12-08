@@ -16,6 +16,11 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus browsers [--json]               browsers --browser can open (macOS / Linux)
   agent-nexus browser open [--provider P] <name> [url] [--usage] [--new-window] [--browser B]   open the web home as that account, in its own browser seat
   agent-nexus browser list [--json] | link <name> <browser> <profile-dir> | unlink <name> | new-folder <name> [--browser B] [--yes]   browser seats; data separation is a convenience, not a security boundary
+  agent-nexus browser agent-seat new|show|remove <name> [--browser B] [--yes] [--json]   the agent's own browser folder for an account, never your profile; remove asks first
+  agent-nexus browser agent-seat unlock <name> [--yes] [--json]   clear the seat's lock when its session ended or it cannot be read (never a live one); asks first
+  agent-nexus browser agent-seat open <name> [url] | origins add|rm <name> <origin> [--json]   open it for you to sign in (no automation); origins an agent may read on (--act refused: owner decision BQ2 is open)
+  agent-nexus browser tool-entry <name> [--leg public|signed-in] [--json]   the browser tool's start entry a session gets for that account
+  agent-nexus browser tool-entry --public-leg off|<tool>|status [--json]   the setting that gives sessions Nexus starts the public leg's browser tool (default off)
   agent-nexus import [--provider P] <name>    migrate the default install (no re-login)
   agent-nexus mark-shared [--provider P] <name> [--off]   mark a profile as sharing the default install's login (never refreshed or balanced)
   agent-nexus agent-config-root <name> [own|global|status] [--json]   a Claude profile's own agent-config settings, or the shared ones (default); applies to new sessions and the GUI
@@ -74,7 +79,8 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus voice doctor [--json]   names device, permission, model and owner; device and permission are checked by the app, not here. Exit 1 when no verified model is stored or the CLI muted voice
   agent-nexus voice mute [on|off] [--json]   raise (default) or remove the CLI mute; a running ear reads it every second and closes the microphone, one started later starts muted. Removing it unmutes nothing: the app's main window does
   agent-nexus voice models [list|rm <id>|rm --all] [--json]   the stored speech models, or remove one or all of them. Exit 1 when rm finds no such model, 2 pending, 3 a question
-  agent-nexus clip add|list|get|search|star|rm|prune|purge|on|off|settings|collection|alias|stack|transforms|transform|paste [--json]   the clip store (off until "clip on"): "add" keeps text or a file after the secret guard, "paste <clip> --into <session>" puts a text clip into a hosted session's input line without Enter, "purge --yes" removes the whole folder. Exit 0 ok, 1 not found, 2 refused or usage
+  agent-nexus clip add|list|get|search|star|rm|prune|purge|on|off|settings|collection|alias|stack|marks|transforms|transform|paste [--json]   the clip store (off until "clip on"): "add" keeps text or a file after the secret guard, "paste <clip> --into <session>" puts a text clip into a hosted session's input line without Enter, "purge --yes" removes the whole folder. Exit 0 ok, 1 not found, 2 refused or usage
+  agent-nexus clip marks get|set|clear <ID|ALIAS> [--stdin] [--json]   the image editor's marks kept with an image clip: "set" reads one JSON line from --stdin (guarded like a clip, at most 1 MB), "clear" removes them; they go with the clip on rm, prune and purge
   agent-nexus strategy [balance|fill|default|ask] [--provider P] [--json]   how a start without a folder rule picks: spread (default), fill the preferred account first, always the preferred account, or ask at the terminal
   agent-nexus exec [--provider P] [--exclude a,b] [--plain] -- <args…>   run the provider's CLI on the account \`dir\` picks — for scripts and tools that spawn it as a subprocess
   agent-nexus guard [block|warn|off]          one profile, one live session (default warn on new installs)

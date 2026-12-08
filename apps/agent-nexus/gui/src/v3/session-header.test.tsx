@@ -4,8 +4,12 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { V3Window, type V3Data } from "./window.js";
 import { data, slots } from "./window-fixture.js";
 import { useCopySource } from "./copy-source.js";
+import { setLangForTests } from "../i18n/index.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLangForTests("en");
+});
 
 function Source({ k, copy }: { k: string; copy: () => Promise<void> }) {
   useCopySource(k, copy);
@@ -49,5 +53,60 @@ describe("slimmer session header (proposal C)", () => {
     const { menu } = mount();
     expect(within(menu).queryByRole("menuitem", { name: /^Copy conversation/ })).toBeNull();
     expect(within(menu).getAllByRole("menuitem")[0].textContent).toMatch(/^Rename/);
+  });
+});
+
+describe("the session's browser (road-to-a-browser-the-agent-enters-by-its-own-door 3.4)", () => {
+  const withBrowser = (browser: { leg: "public"; account: string; origins: number | null; gate?: "recorded" | "advisory" } | null, d = data()) => ({ bar: (k: string) => ({ ...d.bar(k)!, browser }) });
+  const show = (over: Partial<V3Data>) => render(<V3Window data={{ ...data(), ...over }} slots={slots} act={vi.fn()} platform="mac" />);
+
+  it("shows leg, account and origin count", () => {
+    show(withBrowser({ leg: "public", account: "work", origins: 2 }));
+    const chip = screen.getByRole("status", { name: "Browser: public leg · account work · 2 sites" });
+    expect(chip.textContent).toBe("Browser · public · work · 2 sites");
+  });
+
+  it("one site, and no agent seat on the account", () => {
+    show(withBrowser({ leg: "public", account: "work", origins: 1 }));
+    expect(screen.getByRole("status", { name: "Browser: public leg · account work · 1 site" })).toBeTruthy();
+    cleanup();
+    show(withBrowser({ leg: "public", account: "work", origins: null }));
+    expect(screen.getByRole("status", { name: "Browser: public leg · account work · no agent browser" })).toBeTruthy();
+  });
+
+  it("in German", () => {
+    setLangForTests("de");
+    show(withBrowser({ leg: "public", account: "work", origins: 2 }));
+    const chip = screen.getByRole("status", { name: "Browser: öffentlicher Zugang · Konto work · 2 Seiten" });
+    expect(chip.textContent).toBe("Browser · öffentlich · work · 2 Seiten");
+  });
+
+  it("advisory gate: the chip says the calls are not checked, with a hint", () => {
+    show(withBrowser({ leg: "public", account: "work", origins: 2, gate: "advisory" }));
+    const chip = screen.getByRole("status", { name: "Browser: public leg · account work · 2 sites · not checked" });
+    expect(chip.textContent).toBe("Browser · public · work · 2 sites · not checked");
+    expect(chip.querySelector("[title]")?.getAttribute("title")).toMatch(/terminal.*not checked by Nexus/);
+  });
+
+  it("recorded gate: the hint says the calls are checked and recorded; the text is unchanged", () => {
+    show(withBrowser({ leg: "public", account: "work", origins: 2, gate: "recorded" }));
+    const chip = screen.getByRole("status", { name: "Browser: public leg · account work · 2 sites" });
+    expect(chip.textContent).toBe("Browser · public · work · 2 sites");
+    expect(chip.querySelector("[title]")?.getAttribute("title")).toMatch(/checked and recorded/);
+  });
+
+  it("advisory gate in German", () => {
+    setLangForTests("de");
+    show(withBrowser({ leg: "public", account: "work", origins: 2, gate: "advisory" }));
+    const chip = screen.getByRole("status", { name: "Browser: öffentlicher Zugang · Konto work · 2 Seiten · nicht geprüft" });
+    expect(chip.textContent).toBe("Browser · öffentlich · work · 2 Seiten · nicht geprüft");
+  });
+
+  it("nothing extra without a browser", () => {
+    show(withBrowser(null));
+    expect(screen.queryByRole("status", { name: /^Browser:/ })).toBeNull();
+    cleanup();
+    show({});
+    expect(screen.queryByRole("status", { name: /^Browser:/ })).toBeNull();
   });
 });

@@ -148,6 +148,14 @@ export interface SessionRow {
   project?: { id: string; name: string; member: string } | { ambiguous: { id: string; name: string }[] };
   /** Harness 8.2: whether untrusted text entered the session, and the worst target a change reached. Absent: not computed. */
   trust?: { taint: "clean" | "tainted" | "suspected"; target: "local" | "development" | "staging" | "production" | "unknown" | null } | null;
+  /** Step 3.4 of the agent's browser: Nexus gave the session the public leg's browser tool (`sessions --json`; the
+   *  signed-in leg never, owner decision BQ2). Absent: no browser tool. */
+  browserLeg?: "public" | null;
+  /** With `browserLeg`: the account's agent-seat origin count; null: the account has no agent seat. */
+  browserOrigins?: number | null;
+  /** With `browserLeg`: "recorded" = the hosted window is parked for a chat and every browser call is classified and
+   *  recorded; "advisory" = the session runs in its terminal, where the gate does not see the calls. Absent: unknown. */
+  browserGate?: "recorded" | "advisory";
   /** v3: PRs on the session's head commit, from the PR cache (newest first). */
   prs?: unknown[];
   /** v3: helper sessions and subagents (`sessions --json` → children). */

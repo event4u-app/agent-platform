@@ -175,6 +175,19 @@ one control at the context chip.
       `compact <key> [--clear]`; the dialog's answer replaces `--force`; a session
       in the user's own terminal stays read-only.
       done (2026-12-08): `compact <key> --clear --confirmed` (the dialog's answer), found through any part of the conversation; a session in the user's own terminal stays read-only. Tests: `tests/cli-e2e.test.ts` ("`compact --clear` clears the context only when confirmed"), `tests/hosted-conversation.test.ts`.
+- [ ] **3.6** A clear with nothing typed after it shows that it is under way. Today
+      the window shows nothing: the contract says such a clear "stays under way until
+      the first message" (`NX:docs/contracts/session.md:232-233`); the bridge reaches
+      `confirm` and waits for the next typed message without an event
+      (`NX:src/bridge/claude-bridge.ts:569-572`; the event list at `:91-103` has none
+      for "started, waiting"); the GUI sends the command
+      (`NX:gui/src/v3/clear-context.ts:207`) and handles only `clear-failed`
+      (`NX:gui/src/v3/adapter/useBridge.ts:154`). Neither the contract nor 3.2/3.3
+      names an indicator, so its shape is open: a bridge event for the pending state
+      (a contract row) and a small marker at the context chip or the divider, en and de.
+      verify: a fixture clear with nothing typed shows the marker until the successor's
+      `session`; a failed successor removes it with the `clear-failed` notice.
+      (Found 2026-12-08, small-items lane round 3.)
 
 ## Phase 4 — What is carried
 
@@ -194,6 +207,20 @@ one control at the context chip.
 - [x] **4.4** Pins (D10): pin and unpin from a message's menu; budget shown; over
       budget the dialog says which pins do not fit, never drops one silently.
       done (2026-12-08): `pin`/`pins` (root + part key, no text), budget with `fits`/`missing`, pin control on messages, the dialog names the pins that do not fit. Tests: `tests/pins.test.ts`, `gui/src/v3/clear-dialog.test.tsx`, `clear-wiring.test.tsx`.
+- [ ] **4.5** Pins of a removed part. `sessions rm` (trash or `--purge`) deletes the
+      transcript (`NX:src/commands/sessions.ts:957` → `deleteSession`,
+      `NX:src/sessions.ts:809`) and touches no pin; `removePinsOf`
+      (`NX:src/pins.ts:60`), named as the way out in `NX:src/pins.ts:7`, has no caller
+      outside its test (`git grep removePinsOf`: `src/pins.ts`, `tests/pins.test.ts`).
+      So a pin whose `key` is the removed part keeps pointing at it: after a purge its
+      text cannot be read and `pins` reports it "not found in its transcript"
+      (`NX:src/commands/pins.ts:51`, `NX:src/carry.ts:108`); a trashed part restored
+      later finds its pins again. Pins are keyed by the conversation's root, so
+      removing one part leaves the pins in the other parts valid.
+      blocked: owner's call — whether a part's pins go with it on `rm`, only on
+      `--purge`, or stay (a restore then keeps them). After it: the call at the chosen
+      point, and a test that the chosen removal leaves no pin with that part's key.
+      (Found 2026-12-08, small-items lane round 3; investigated, nothing changed.)
 
 ## Phase 5 — On return, and on its own (gated by 0.4; owner K2 = offer + global opt-in)
 
