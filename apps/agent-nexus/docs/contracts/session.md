@@ -319,6 +319,13 @@ A turn's `input` says how its text arrived when the owner did not type it
 - Only `voice` with `seen: true` counts as the owner's words for a consequential
   action (`countsAsOwner` in `src/approvals.ts`); `remote`, `mcp` and unseen voice
   never do.
+- **`seen: true` comes only from the window's own bridge.** The chat window
+  writes it on the bridge's stdin when the owner sent a transcript by key or
+  button after it was on screen (the composer's send). No CLI verb takes it, and
+  the inbox never carries it: any local process can run the CLI or write a file
+  into an inbox, so a request's `seen` field is ignored for every mode and a
+  message from the inbox is always `seen: false` (`messageInput` in
+  `packages/agent-core/src/act.ts`, `labelOf` in `src/bridge/inbox.ts`).
 - **Today** the bridges accept `input` on `send` and `steer` and write it on the
   `turn`. `agent-nexus send` into a chat sets `{mode:"remote", seen:false}`: the
   CLI cannot show that a person typed it (any process with a shell can run it),
@@ -346,7 +353,15 @@ A turn's `input` says how its text arrived when the owner did not type it
   that label. A hosted terminal takes keystrokes, which carry no label, so
   `session_send` refuses it (`code:"not_offered"`); an accepted proposal (7.5)
   still types into one, because the person accepted it.
-- **Planned:** Voice and the SSH door set their own mode through the same inbox.
+- **Voice (Nexus Voice 2.6, 2.7):** `agent-nexus voice send` reaches a chat
+  through the same inbox with `{mode:"voice", seen:false}` (the message's
+  `mode: "voice"`; it has no `seen` flag, see above). The verb is also refused
+  when the process table or the environment shows it runs inside an agent
+  session (`startersFrom` in `src/start-mode.ts`). A hosted session gets
+  keystrokes and no label. `voice start` runs `run -p` with
+  `AGENT_NEXUS_TURN_INPUT=voice`, which `run -p` does not honour (only `mcp`),
+  so that first turn is labelled `remote` today.
+- **Planned:** the SSH door sets its own mode through the same inbox.
 
 ## States
 

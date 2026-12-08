@@ -76,11 +76,22 @@ export function submitAnswer(root: string, key: string, r: Omit<InboxAnswer, "at
 }
 
 /** Queue a message for the next turn of the chat that holds `key`. Returns the nonce. */
-export function submitMessage(root: string, key: string, m: { text: string; source: string; mode?: "remote" | "mcp" }, now: Date = new Date()): string {
+export function submitMessage(root: string, key: string, m: { text: string; source: string; mode?: "remote" | "mcp" | "voice" }, now: Date = new Date()): string {
   if (!m.text.trim()) throw new Error("nothing to send");
   if (m.text.length > MESSAGE_MAX) throw new Error(`the message is too long (at most ${MESSAGE_MAX} characters)`);
   refuseSecrets("bridge-inbox", m.text);
-  return write(root, key, { kind: "message", text: m.text, source: m.source, ...(m.mode === "mcp" ? { mode: "mcp" as const } : {}) }, now);
+  return write(root, key, { kind: "message", text: m.text, source: m.source, ...labelOf(m) }, now);
+}
+
+/**
+ * The label a message is written and read with: `mcp`, `voice`, or nothing for
+ * `remote`. Any local process can write this folder, so a request never carries
+ * `seen`, and one read with it is read without it.
+ */
+function labelOf(m: { mode?: unknown }): Pick<InboxMessage, "mode"> {
+  if (m.mode === "mcp") return { mode: "mcp" };
+  if (m.mode === "voice") return { mode: "voice" };
+  return {};
 }
 
 export function readAck(root: string, key: string, nonce: string): InboxAck | null {
@@ -149,7 +160,7 @@ function readRequest(file: string): InboxItem | null {
     const source = typeof o.source === "string" ? o.source.slice(0, 20) : "unknown";
     if (o.kind === "message") {
       if (typeof o.text !== "string" || !o.text.trim() || o.text.length > MESSAGE_MAX) return null;
-      return { kind: "message", text: o.text, source, at: o.at, ...(o.mode === "mcp" ? { mode: "mcp" as const } : {}) };
+      return { kind: "message", text: o.text, source, at: o.at, ...labelOf(o) };
     }
     // No kind: a request written before kinds existed, an answer.
     if ((o.kind !== undefined && o.kind !== "answer") || !ID.test(o.approvalId) || (o.decision !== "allow" && o.decision !== "deny")) return null;

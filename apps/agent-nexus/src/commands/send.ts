@@ -16,14 +16,14 @@
  */
 
 import type { TurnInput } from "../approvals.js";
-import { INBOX_MAX_AGE_MS, OUTSIDE_INPUT, submitMessage, takeBack, waitAck } from "../bridge/inbox.js";
+import { INBOX_MAX_AGE_MS, submitMessage, takeBack, waitAck } from "../bridge/inbox.js";
 import { readPending } from "../bridge/pending.js";
 import { InputLeases } from "../host/lease.js";
 import { HostUnavailable, TmuxHost } from "../host/tmux-host.js";
 import { die, ROOT } from "../profiles.js";
 import { typeIntoHosted } from "./continue.js";
 import { answerApproval } from "./remote.js";
-import { answerRefusal, doorExit, fromAck, holdsChat, routeOf, unreachable, type DoorResult } from "../vendor/agent-core/index.js";
+import { answerRefusal, doorExit, fromAck, holdsChat, messageInput, routeOf, unreachable, type DoorResult } from "../vendor/agent-core/index.js";
 
 /**
  * The route, the door's answer and its exit code are the session core's
@@ -63,12 +63,12 @@ async function readStdin(): Promise<string> {
 }
 
 /**
- * The send path, shared by `send` and an accepted MCP proposal: a chat takes the
- * text through its inbox (labelled `remote`, or `mcp` for a proposal), a hosted
+ * The send path, shared by `send`, an accepted MCP proposal and `voice send`: a chat takes the
+ * text through its inbox (labelled `remote`, `mcp` for a proposal, `voice` for spoken text; never seen: only the window's own bridge input is), a hosted
  * session has it typed through the input lease, anything else is refused.
- * `labelOnly` refuses the hosted route; `facts` replaces the lookup (tests).
+ * `labelOnly` refuses the hosted route; `facts` and `host` replace the lookup and the tmux host (tests).
  */
-export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean } }): Promise<DoorResult> {
+export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp" | "voice"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean }; host?: TmuxHost }): Promise<DoorResult> {
   const route = routeOf(o.facts ?? facts(key));
   if (route === "refuse") return unreachable("send", key);
   // The label-only route (an MCP caller, 8.3): keystrokes carry no label, so a hosted terminal is refused, never typed into.
@@ -76,17 +76,17 @@ export async function deliver(key: string, text: string, o: { source: string; mo
     return { v: 1, op: "send", key, via: "host", status: "refused", code: "not_offered", reason: "a hosted session takes keystrokes, which carry no label; text from an MCP caller goes only to a chat, where its turn is marked as not typed by the person", input: null };
   if (route === "host") {
     try {
-      typeIntoHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
+      typeIntoHosted(o.host ?? new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
     } catch (err) {
       return { v: 1, op: "send", key, via: "host", status: "refused", code: "lease_held", reason: (err as Error).message };
     }
     // A terminal program takes keystrokes, not a turn's label: nothing marks this text as sent from outside.
     return { v: 1, op: "send", key, via: "host", status: "delivered", reason: "typed through the input lease", input: null };
   }
-  const input: TurnInput = o.mode === "mcp" ? { mode: "mcp", seen: false } : OUTSIDE_INPUT;
+  const input: TurnInput = messageInput({ mode: o.mode });
   let nonce: string;
   try {
-    nonce = submitMessage(ROOT, key, { text, source: o.source, ...(o.mode === "mcp" ? { mode: "mcp" as const } : {}) });
+    nonce = submitMessage(ROOT, key, { text, source: o.source, ...(o.mode === "mcp" || o.mode === "voice" ? { mode: o.mode } : {}) });
   } catch (err) {
     return { v: 1, op: "send", key, via: "chat", status: "refused", code: "bad_command", reason: (err as Error).message };
   }
