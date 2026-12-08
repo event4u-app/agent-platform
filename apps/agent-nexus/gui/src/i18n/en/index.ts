@@ -28,6 +28,13 @@ import { conversation } from "./conversation.js";
 import { voice } from "./voice.js";
 import { agentSeat } from "./agentSeat.js";
 import { crowd } from "./crowd.js";
+import { arena } from "./arena.js";
+import { council } from "./council.js";
+import { imageEditor } from "./imageEditor.js";
+import { firstrun } from "./firstrun.js";
+import { loginMail } from "./loginMail.js";
+import { limits } from "./limits.js";
+import { runs } from "./runs.js";
 import { actions } from "./actions.js";
 
 export const en = {
@@ -60,5 +67,12 @@ export const en = {
   ...voice,
   ...agentSeat,
   ...crowd,
+  ...arena,
+  ...council,
+  ...imageEditor,
+  ...firstrun,
+  ...loginMail,
+  ...limits,
+  ...runs,
   ...actions,
 } as const;
