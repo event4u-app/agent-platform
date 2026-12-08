@@ -242,7 +242,7 @@ function main() {
   if (!base || /^0+$/.test(base)) return report(all, "no base to compare with", { full: true, why: "no base to compare with" });
   const graph = declaredGraph();
   const mergeBase = git("merge-base", base, head).trim();
-  const files = git("diff", "--name-only", mergeBase, head).split("\n").filter(Boolean);
+  const files = git("diff", "--name-only", "--no-renames", mergeBase, head).split("\n").filter(Boolean);
   const affectedProjects = nxAffected(base, head);
   const { products, everything } = selectProducts({ files, graph, affectedProjects, available: all });
   const why = everything.length
