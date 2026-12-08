@@ -263,7 +263,8 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     });
   };
   const sendCmd = (text: string, attachments?: Attachment[], input?: { mode: "voice"; seen: boolean }) => ({ cmd: "send", text, ...(attachments?.length ? { attachments } : {}), ...(input ? { input: { mode: input.mode, seen: input.seen } } : {}) });
-  const fresh = () => set((p) => (p.suggestion || p.notice || p.clearWaiting ? { ...p, suggestion: null, notice: null, clearWaiting: false } : p));
+  // A send leaves a pending-clear note alone: a first send the bridge rejects keeps waiting; the successor's session clears it (3.6).
+  const fresh = () => set((p) => (p.suggestion || p.notice ? { ...p, suggestion: null, notice: null } : p));
   return {
     ...s,
     command: (c) => (set((p) => (p.notice ? { ...p, notice: null } : p)), send(c)),

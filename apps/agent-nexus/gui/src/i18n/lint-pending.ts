@@ -15,11 +15,11 @@ export const PENDING: Readonly<Record<string, number>> = {
   "v3/menus.tsx": 16,
   "v3/needs.tsx": 6,
   "v3/overlays.tsx": 30,
-  "v3/pages.tsx": 91,
+  "v3/pages.tsx": 83,
   "v3/review.tsx": 52,
   "v3/sessions.tsx": 39,
   "v3/tray.tsx": 9,
   "v3/web-seat.tsx": 15,
   "v3/window.tsx": 83,
-  "v3/workbench.tsx": 50,
+  "v3/workbench.tsx": 48,
 };

@@ -157,6 +157,26 @@ describe("a clear announces its successor (road-to-a-window-that-keeps-its-conve
     expect(api!.clearWaiting).toBe(false);
   });
 
+  it("the pending-clear note stays through a first send the bridge rejected, and goes when the successor's session arrives (3.6)", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s1", model: "m", commands: [] });
+    f.emit({ bridge: "clear-waiting" });
+    await flush();
+    act(() => void api!.send("first", [{ path: "gone.png" }]));
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    f.emit({ bridge: "error", message: "attachment gone.png vanished" });
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    act(() => void api!.send("again"));
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1" });
+    await flush();
+    expect(api!.clearWaiting).toBe(false);
+  });
+
   it("bridgeLine reads clearedFrom and a well-formed carry; a malformed carry is dropped", () => {
     const b = bridgeLine(JSON.stringify({ bridge: "session", key: "k2", clearedFrom: "k1", carry: { kind: "note", pins: 1 } })).bridge!;
     expect(b.clearedFrom).toBe("k1");

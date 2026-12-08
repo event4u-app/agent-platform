@@ -26,6 +26,7 @@ import { currentVersion } from "../updates.js";
 import { logActivity } from "./shared.js";
 import { shipPlanFor } from "./ship.js";
 import { findTarget } from "./bridge.js";
+import { switchSessionFolder } from "../link/session-folder.js";
 import { spawnSync } from "node:child_process";
 import { canonical } from "../link/door.js";
 import { isProviderId, type ProviderId } from "../providers.js";
@@ -251,6 +252,9 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
         const t = lookUpForScope(session);
         return "error" in t ? null : shipCheckoutOf(t.cwd);
       },
+      // The switch tools judge a request by its session's own folder (not its checkout), and a caller whose session is unknown by the folder this server runs in.
+      sessionFolder: (session) => switchSessionFolder(session),
+      home: process.cwd(),
     }),
   );
 }

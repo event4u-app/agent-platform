@@ -20,6 +20,7 @@
 
 import { CONTINUE_TEXT } from "../commands/continue.js";
 import type { RequestStore, SwitchRequest } from "./requests.js";
+import { inScope } from "./door.js";
 
 export interface RunResult {
   status: number | null;
@@ -76,11 +77,11 @@ export function planMove(r: SwitchRequest, ctx: MoveContext = NO_SESSIONS): Plan
   if (src.provider !== tgt.provider) return { argv: null, error: `"${d.how}" cannot cross from ${src.provider} to ${tgt.provider}; only a handoff can` };
   // Move the conversation itself: in its hosted window when there is one,
   // else with a resume command for the user (the service opens no terminal).
+  // `--from` names the approved source account, so the takeover acts on exactly that copy of the session, never one a scan finds elsewhere.
   const takeover = (key: string, sid: string, extra: string[]): Plan => {
     const win = windowFor(ctx, key);
-    return win
-      ? { argv: ["takeover", sid, "--to", tgt.name, "--provider", src.provider, "--in-place", "--hosted", win, "--prompt", CONTINUE_TEXT], movedTo: `${tgt.provider}/${tgt.name}/${sid}` }
-      : { argv: ["takeover", sid, "--to", tgt.name, "--provider", src.provider, ...extra, "--json"] };
+    const base = ["takeover", sid, "--to", tgt.name, "--provider", src.provider, "--from", src.name];
+    return win ? { argv: [...base, "--in-place", "--hosted", win, "--prompt", CONTINUE_TEXT], movedTo: `${tgt.provider}/${tgt.name}/${sid}` } : { argv: [...base, ...extra, "--json"] };
   };
   if (src.provider === "claude") {
     if (ctx.busy(d.target)) {
@@ -103,7 +104,7 @@ export function planMove(r: SwitchRequest, ctx: MoveContext = NO_SESSIONS): Plan
   // Codex has no live login switch: both switch modes move the session.
   if (src.provider === "codex" && (d.how === "now" || d.how === "after-turn")) {
     if (!sid || !r.session) return needSession();
-    return takeover(r.session, sid, ["--from", src.name]);
+    return takeover(r.session, sid, []);
   }
   return { argv: null, error: `no "${d.how}" move for ${src.provider}` };
 }
@@ -121,12 +122,20 @@ function lastLine(s: string): string {
   return s.trim().split("\n").pop()?.replace(/^(error|agent-nexus):\s*/, "") ?? "";
 }
 
-export function executeApproved(store: RequestStore, run: Runner, ctx: MoveContext = NO_SESSIONS, carryOn?: Continuer): SwitchRequest[] {
+/**
+ * `folderOf`: a session's folder, for an approval given under `mcp serve --scope`
+ * (its `decision.scope`): the session is judged again against that scope right
+ * before it moves, and a session no longer inside it (or whose folder is unknown)
+ * is not moved. Absent: such an approval is not moved either.
+ */
+export function executeApproved(store: RequestStore, run: Runner, ctx: MoveContext = NO_SESSIONS, carryOn?: Continuer, folderOf?: (session: string) => string | null): SwitchRequest[] {
   const finished: SwitchRequest[] = [];
   for (const pending of store.list().filter((r) => r.state === "approved")) {
     const r = store.claim(pending.id);
     if (!r) continue;
-    const plan = planMove(r, ctx);
+    const scope = r.decision?.scope;
+    const left = scope !== undefined && (!r.session || !inScope(scope, folderOf?.(r.session) ?? null));
+    const plan: Plan = left ? { argv: null, error: `${r.session ?? r.account} is no longer inside the folder this approval was given for (mcp serve --scope); nothing was moved` } : planMove(r, ctx);
     let outcome: Parameters<RequestStore["finish"]>[1];
     if (!plan.argv) {
       outcome = { ok: false, detail: plan.error ?? "no plan" };

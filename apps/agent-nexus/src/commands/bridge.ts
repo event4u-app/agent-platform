@@ -40,7 +40,7 @@ import { restoreAfterChat } from "./view.js";
 import { hostedBrowserConfig } from "../agent-seat-session.js";
 import { configDir, die, readBinaryPath, readPromptSuggestions, requireProfile, ROOT } from "../profiles.js";
 import { provider as providerOf, type ProviderId } from "../providers.js";
-import { readSessionHeader } from "../sessions.js";
+import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { findClaudeImage, fromClaudeText, readClaudeTranscript } from "../timeline/claude.js";
 import { readConfined, sessionFolder, subagentTranscript } from "../lineage.js";
 import { workflowAgentTranscript } from "../workflows.js";
@@ -84,7 +84,9 @@ export function findTarget(arg: string): Target | { error: string } {
   if (!s) return { error: `no Claude or Codex session ${arg}` };
   const [provider, account, sessionId] = s.key.split("/") as [ProviderId, string, string];
   const events = provider === "claude" ? readEvents(eventFile(ROOT, provider, account)) : [];
-  const cwd = lastHookCwd(events, sessionId) ?? readSessionHeader(s.files.transcript).cwd;
+  // A Codex rollout carries its folder in `session_meta.payload.cwd`; a Claude transcript on its lines.
+  const start = (provider === "codex" ? (codexSessionMeta(s.files.transcript)?.cwd ?? null) : null) ?? readSessionHeader(s.files.transcript).cwd;
+  const cwd = lastHookCwd(events, sessionId) ?? start;
   if (!cwd) return { error: `${s.key} names no folder` };
   return { key: s.key, provider, account, sessionId, cwd, transcript: s.files.transcript };
 }

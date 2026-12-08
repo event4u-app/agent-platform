@@ -48,7 +48,7 @@ test("the service moves a hosted session now by takeover in its window (3.1); no
     notify: (n) => notes.push(n),
     log: () => {},
   });
-  assert.deepEqual(calls, [["takeover", "sid-1", "--to", "b", "--provider", "claude", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", "Continue where you left off."]]);
+  assert.deepEqual(calls, [["takeover", "sid-1", "--to", "b", "--provider", "claude", "--from", "work", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", "Continue where you left off."]]);
   assert.deepEqual(host.typed, []);
   assert.equal(done[0].state, "done");
   assert.equal(notes[0].kind, "success");

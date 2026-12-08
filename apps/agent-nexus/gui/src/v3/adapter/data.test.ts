@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { SessionRow } from "../../transforms.js";
+import { setLangForTests } from "../../i18n/index.js";
 import { emptyViewModel } from "../../vm/load.js";
 import type { Account, ViewModel } from "../../vm/types.js";
 import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
@@ -1017,6 +1018,17 @@ describe("Focus terminal, model and thinking are offered only where they work (7
     expect(bar?.respawnWhy).toMatch(/Codex/);
     const claude = row("a1");
     expect(toV3Data(vmWith([], [claude]), { ...emptyFeeds(), host: host("claude/work/a1") }, env()).bar("claude/work/a1")?.respawnWhy).toBeUndefined();
+  });
+
+  it("the Codex lock reason is shown in the chosen language", () => {
+    setLangForTests("de");
+    try {
+      const bar = toV3Data(vmWith([], [row("c1", { provider: "codex" })]), { ...emptyFeeds(), host: host("codex/work/c1", "codex") }, env()).bar("codex/work/c1");
+      expect(bar?.respawnWhy).toMatch(/Codex/);
+      expect(bar?.respawnWhy).not.toMatch(/keeps the model|start a new session/);
+    } finally {
+      setLangForTests("en");
+    }
   });
 
   it("the session's browser (3.4): the public leg with its account and origin count reaches the bar; without one, no field", () => {
