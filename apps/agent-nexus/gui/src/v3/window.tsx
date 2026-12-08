@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, Boxes, FolderGit2, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, Boxes, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
@@ -146,6 +146,8 @@ export interface V3Slots {
   board?: (key: string, focus?: string, onSession?: () => void) => ReactNode;
   /** The Swarms page (owner, 2026-12-02): it reads and compares swarms itself. Absent: no Swarms page and no New swarm view. */
   swarms?: (nav: { onNew: () => void; open: (key: string) => void; exists: (key: string) => boolean }) => ReactNode;
+  /** The Crowd runs page (road-to-a-crowd-that-asks-before-it-arrives 2.3): it reads, asks and stops runs itself. Absent: no Crowd runs page. */
+  crowds?: () => ReactNode;
   /** False: the CLI has no `swarm` (older-cli.ts), so New session offers no New swarm. */
   newSwarm?: boolean;
   /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
@@ -260,6 +262,12 @@ const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNo
       return t("swarm.stripe");
     },
     icon: <Network className="size-3.5" />,
+  },
+  crowds: {
+    get label() {
+      return t("crowd.stripe");
+    },
+    icon: <Gauge className="size-3.5" />,
   },
 };
 const RUN_KIND = { arenas: "arena", councils: "council", panels: "panel" } as const;
@@ -905,6 +913,7 @@ export function V3Window({
         }) ?? null
       );
     if (p === "swarms") return slots.swarms?.({ onNew: () => (setNewMode("swarm"), setOverlay("new")), open: openSession, exists: (key) => data.sessions.some((r) => r.key === key) }) ?? null;
+    if (p === "crowds") return slots.crowds?.() ?? null;
     if (p === "live") return <LivePage sessions={scoped ? data.sessions.filter((x) => inScope(x.key)) : data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
     if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={scoped ? runs.filter((r) => inScope(r.sessionKey)) : runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
@@ -1543,6 +1552,7 @@ export function V3Window({
       historyOpen={overlay === "history"}
       running={runningCounts(runs)}
       swarms={!!slots.swarms}
+      crowds={!!slots.crowds}
       worktrees={!!slots.worktrees}
       projects={!!slots.projects}
       scope={data.projects && data.projects.length > 0 ? { projects: data.projects.map((x) => ({ id: x.id, name: x.name })), value: scoped, onChange: setScopeProject, elsewhere } : undefined}

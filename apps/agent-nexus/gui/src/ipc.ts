@@ -2692,6 +2692,109 @@ export async function removeSwarm(id: string): Promise<void> {
   await runCli(["swarm", "remove", id]);
 }
 
+/** A crowd run's target class, as the CLI records it (the harness `TargetClass`). */
+export type CrowdTargetClass = "local" | "development" | "staging" | "production" | "unknown";
+
+/** What a run's card says the visit stops on. */
+export type CrowdStop = "error-share" | "slow" | "too-many" | "planned-end" | "stop-button" | "crowd-off";
+
+/** Where a target was declared: the project's environment file and when the person confirmed it (null: never). */
+export interface CrowdEnvironmentJson {
+  file: string;
+  confirmedAt: string | null;
+}
+
+/** The question card of `crowd list --json` / `crowd show --json` (docs: the crowd contract, § Card). */
+export interface CrowdCardJson {
+  id: string;
+  target: string;
+  host: string;
+  targetClass: CrowdTargetClass;
+  entry?: string;
+  /** null: not recorded (asked every run); []: recorded as sharing nothing. */
+  shares: string[] | null;
+  visitors: number;
+  seconds: number;
+  estimatedRequests: number;
+  writes: false;
+  /** false: writes and the per-request rate cannot be checked inside https. */
+  writesChecked?: boolean;
+  /** Why this system cannot start the run (Windows today); the window shows its own words for it. */
+  answerBlocked?: string;
+  /** Set when the run has extra hosts: they are reached over plain http only; the window shows its own words. */
+  extraHostsHonesty?: string;
+  stops: CrowdStop[];
+  visit: { file: string; sha: string };
+  hosts: string[];
+  /** Always the person: no seat answers a crowd card. */
+  answerableBy: "person";
+  canAnswer: boolean;
+  verdict: { verdict: "run" | "ask" | "refuse"; reason: string };
+  /** Present only for a target declared in the project's environment file; absent for loopback. */
+  environment?: CrowdEnvironmentJson;
+}
+
+export type CrowdState = "asked" | "declined" | "starting" | "running" | "stopping" | "ended";
+
+/** One crowd run as `crowd list --json` gives it (the crowd contract, § Record); only what the page reads is typed. */
+export interface CrowdRunJson {
+  id: string;
+  host: string;
+  origin: string;
+  path: string;
+  targetClass: CrowdTargetClass;
+  entry?: string;
+  shares: string[] | null;
+  hosts: string[];
+  visit: { file: string; sha: string };
+  project: string;
+  commit: string | null;
+  runner: { name: string; version: string | null };
+  load: { planned: { visitors: number; seconds: number }; asRun?: { visitors: number; seconds: number } };
+  state: CrowdState;
+  verdict: { verdict: "run" | "ask" | "refuse"; reason: string };
+  askedAt: string;
+  answeredAt?: string;
+  answeredVia?: "terminal" | "window";
+  startedAt?: string;
+  endedAt?: string;
+  environment?: CrowdEnvironmentJson;
+  /** Start time of the run's process group leader, kept so a stop never signals a reused pgid. */
+  pgidStart?: string;
+  stopReason?: "planned-end" | "stopped" | "error-share" | "slow" | "too-many" | "ceiling" | "runner-failed" | "supervisor-lost" | "crowd-off";
+}
+
+/** `crowd list --json`: every remembered run, its card, and whether crowd runs are off. */
+export async function listCrowds(): Promise<{ off: boolean; runs: CrowdRunJson[]; cards: CrowdCardJson[] }> {
+  const o = JSON.parse(await runCli(["crowd", "list", "--json"])) as Partial<{ off: boolean; runs: CrowdRunJson[]; cards: CrowdCardJson[] }>;
+  return { off: o.off === true, runs: Array.isArray(o.runs) ? o.runs : [], cards: Array.isArray(o.cards) ? o.cards : [] };
+}
+
+/** `crowd show <id> --json`: one run with its card. */
+export async function showCrowd(id: string): Promise<{ run: CrowdRunJson; card: CrowdCardJson }> {
+  return JSON.parse(await runCli(["crowd", "show", id, "--json"]));
+}
+
+/** `crowd answer <id> --start|--decline --from-window`: the person's answer, given in the window (the only way in from here). */
+export async function answerCrowd(id: string, answer: "start" | "decline"): Promise<void> {
+  await runCli(["crowd", "answer", id, answer === "start" ? "--start" : "--decline", "--from-window"]);
+}
+
+/** `crowd stop <id>`: signals the run's process group. */
+export async function stopCrowd(id: string): Promise<void> {
+  await runCli(["crowd", "stop", id]);
+}
+
+/** `crowd off`: stops every running crowd run and refuses new ones (the way out). */
+export async function crowdOff(): Promise<void> {
+  await runCli(["crowd", "off"]);
+}
+
+/** `crowd on --from-window`: crowd runs may be asked again. */
+export async function crowdOn(): Promise<void> {
+  await runCli(["crowd", "on", "--from-window"]);
+}
+
 export async function listPools(): Promise<PoolListRow[]> {
   return JSON.parse(await runCli(["pool", "list", "--json"]));
 }
