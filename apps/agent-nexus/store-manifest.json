@@ -474,6 +474,32 @@
       "note": "Created by the supervisor when a run starts (mode 0700) and handed to the runner as AGENT_NEXUS_CROWD_EVIDENCE. Empty until the runner slice lands."
     },
     {
+      "name": "crowd-confirm",
+      "path": ".agent-switch/crowd-confirm/<run id>.json",
+      "root": "home",
+      "format": "folder (0700) of json files (0600), one per confirmed run",
+      "writer": [
+        "gui/src-tauri/src/crowd_confirm.rs",
+        "src/crowd-confirm.ts"
+      ],
+      "readers": [
+        "src/crowd-confirm.ts",
+        "src/commands/crowd.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "consumed on use (claimed by rename, deleted after one read); swept on each check once expired (at most 2 minutes) or, when unreadable, 10 minutes old; crowd remove <id> deletes its file; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds no secret and no session text: the sha-256 of a one-time token (never the token), the run id, two timestamps and the run's own origin, path, visitors, seconds and visit sha-256, copied from crowd-runs.json, which passes cleanJson; the CLI side only renames, reads and deletes these files"
+      },
+      "markers": [
+        "crowd-confirm"
+      ],
+      "note": "road-to-a-crowd-that-asks-before-it-arrives 2.4: the window's proof that the person confirmed a start in the app's native dialog. Written by the app's Rust side (gui/src-tauri/src/crowd_confirm.rs) to a temp name and renamed; the folder is refused when it is a symlink. Read by crowd answer --start --from-window with the token from AGENT_NEXUS_CROWD_CONFIRM. Residual: a process of the same OS user can write one (roadmap 3.5)."
+    },
+    {
       "name": "notifications",
       "path": ".agent-switch/notifications.json",
       "root": "home",

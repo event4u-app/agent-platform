@@ -2,7 +2,7 @@
  *  calls (src-tauri/cli-allowlist.json, window "tray"), so it reads the queue, the hosted
  *  sessions and the engine status and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { LangKeyed } from "../../i18n/LangKeyed.js";
@@ -82,6 +82,31 @@ export async function readPicks(resolve: (p: TrayTool) => Promise<ipc.DirResolut
 /** The tray may not read seats or open a browser: every web action goes to the main window, which checks it. */
 export const TRAY_WEB: WebSeats = { seatOf: () => undefined, act: (accountId, action) => void webFromTray(accountId, action) };
 
+/** The tray's web seats: the globe is drawn only once `browser list` answered — never on a CLI
+ *  without `browser` (older-cli.ts), and not before the answer, so it does not flash. Any other
+ *  failure keeps it: the main window, which takes the action, shows that error. The popover
+ *  webview is reused, so a CLI upgraded meanwhile is noticed: every `refresh` tick asks again
+ *  while the answer was "lacking" (once it is there it is not asked again). */
+export function useTrayWeb(read: () => Promise<unknown> = ipc.browserList, refresh = 0): WebSeats {
+  const [state, setState] = useState<"unknown" | "there" | "absent">("unknown");
+  const there = useRef(false);
+  useEffect(() => {
+    if (there.current) return;
+    let gone = false;
+    const settle = (next: "there" | "absent") => {
+      if (gone) return;
+      there.current = next === "there";
+      setState(next);
+    };
+    read().then(
+      () => settle("there"),
+      (e: unknown) => settle(e instanceof ipc.CliLacksCommand ? "absent" : "there"),
+    );
+    return () => void (gone = true);
+  }, [read, refresh]);
+  return useMemo<WebSeats>(() => (state === "there" ? TRAY_WEB : { ...TRAY_WEB, absent: true }), [state]);
+}
+
 /** The tray head's Ready (undefined before the first load): the health check's readiness, and
  *  not while an older engine runs (1.6) — the window says what it cannot do. Pure. */
 export function trayReady(loaded: boolean, readiness: Readiness, health: V3Data["health"]): boolean | undefined {
@@ -91,12 +116,15 @@ export function trayReady(loaded: boolean, readiness: Readiness, health: V3Data[
 
 function V3TrayFrame() {
   const s = useAS();
+  const [probe, setProbe] = useState(0);
+  const web = useTrayWeb(undefined, probe);
   // agent-config's latest comes from its releases, not the load: looked up here too, so the tray counts its update.
   useAgentConfigLatest(s);
   const ref = useFitWindow();
   const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS, "feeds.tray");
   const [picks, setPicks] = useState<Picks>({});
   const refresh = () => {
+    setProbe((n) => n + 1);
     refreshFeeds();
     void readPicks().then(setPicks);
   };
@@ -140,7 +168,7 @@ function V3TrayFrame() {
   };
   return (
     <div ref={ref} className="w-[360px]">
-      <WebSeatsContext.Provider value={TRAY_WEB}>
+      <WebSeatsContext.Provider value={web}>
       <TrayBridge />
       <TrayLifecycle />
       <V3Tray

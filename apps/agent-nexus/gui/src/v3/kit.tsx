@@ -10,6 +10,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Archive, Check, ChevronDown, ChevronRight, Clock, FolderMinus, Pin, X } from "lucide-react";
+import { t } from "../i18n/index.js";
 import { cn } from "../lib/utils.js";
 import { identityColor } from "../ui/AccountDot.js";
 import { Button, IconButton } from "../ui/Button.js";
@@ -308,7 +309,7 @@ export function duration(ms: number): string {
 }
 
 /** How long ago: "now" under a minute, else "21m ago", "1h 18m ago" — the one relative time of rows, peek and table. */
-export const ago = (ms: number) => (ms < 60_000 ? "now" : `${duration(ms)} ago`);
+export const ago = (ms: number) => (ms < 60_000 ? t("ui.ago.now") : t("ui.ago.ago", { age: duration(ms) }));
 
 /** "↻ 1h 18m" until a window resets. */
 export const resetIn = (ms: number) => `↻ ${duration(ms)}`;

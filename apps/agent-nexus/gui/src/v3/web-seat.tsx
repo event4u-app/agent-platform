@@ -12,6 +12,7 @@ import { createContext, useContext, useState, type MouseEvent, type ReactNode } 
 import { createPortal } from "react-dom";
 import { AppWindow, Gauge, Globe, LogIn, Settings2 } from "lucide-react";
 import { cn } from "../lib/utils.js";
+import { t } from "../i18n/index.js";
 import type { BrowserListJson, BrowserSeatJson } from "../ipc.js";
 import { Sheet } from "../ui/Overlay.js";
 import { Button } from "../ui/Button.js";
@@ -56,15 +57,15 @@ export function seatProblem(
   if (!p) return null;
   switch (p.code) {
     case "browser-missing":
-      return `${names(p.browser ?? "Its browser")} is not installed`;
+      return t("sessions.web.problem.browserMissing", { browser: names(p.browser ?? t("sessions.web.problem.itsBrowser")) });
     case "own-folder-missing":
-      return "Its own browser folder is gone";
+      return t("sessions.web.problem.ownFolderMissing");
     case "linked-profile-missing":
-      return "Its linked browser profile is gone";
+      return t("sessions.web.problem.linkedProfileMissing");
     case "brand-mismatch":
-      return "Its folder belongs to another browser";
+      return t("sessions.web.problem.brandMismatch");
     default:
-      return "Its browser cannot open it";
+      return t("sessions.web.problem.other");
   }
 }
 
@@ -86,7 +87,7 @@ const WEB_HOST: Record<string, string> = {
   claude: "claude.ai",
   codex: "chatgpt.com",
 };
-export const webHost = (tool: string) => WEB_HOST[tool] ?? "the web";
+export const webHost = (tool: string) => WEB_HOST[tool] ?? t("sessions.web.hostFallback");
 
 /** The button's tooltip: what a click does, then the seat's note. Pure. */
 export function webTitle(
@@ -94,13 +95,13 @@ export function webTitle(
   who: string,
   state: SeatState | undefined,
 ): string {
-  const base = `Open ${webHost(tool)} as ${who}`;
+  const base = t("sessions.web.openAs", { host: webHost(tool), who });
   if (!state) return base;
   if (state.kind === "none")
-    return `${base}\nNo browser chosen yet — opens Browser for this account`;
+    return `${base}\n${t("sessions.web.noSeat")}`;
   if (state.kind === "missing")
-    return `${base}\n${state.why} — opens Browser for this account`;
-  return state.witnessed ? base : `${base}\nNot signed in here yet`;
+    return `${base}\n${t("sessions.web.problemOpens", { why: state.why })}`;
+  return state.witnessed ? base : `${base}\n${t("sessions.web.notSignedIn")}`;
 }
 
 /** What a click does: open, or the sheet when there is nothing to open. Pure. */
@@ -116,30 +117,30 @@ export function webMenuItems(
   return [
     {
       id: "usage",
-      label: "Open usage page",
+      label: t("sessions.web.menu.usage"),
       icon: <Gauge />,
       onClick: () => act(opens ? "usage" : "seat"),
     },
     {
       id: "new-window",
-      label: "Open in new window",
+      label: t("sessions.web.menu.newWindow"),
       icon: <AppWindow />,
       onClick: () => act(opens ? "new-window" : "seat"),
     },
     {
       id: "sign-in",
-      label: "Sign in again",
+      label: t("sessions.web.menu.signIn"),
       icon: <LogIn />,
       onClick: () => act("sign-in"),
     },
     { divider: true, label: "" },
     {
       id: "seat",
-      label: "Browser for this account…",
+      label: t("sessions.web.menu.seat"),
       icon: <Settings2 />,
       hint:
         state?.kind === "missing" ? (
-          <span className="text-ac-warn-text">fix</span>
+          <span className="text-ac-warn-text">{t("sessions.web.menu.fix")}</span>
         ) : undefined,
       onClick: () => act("seat"),
     },
@@ -197,7 +198,7 @@ export function WebButton({
       <button
         type="button"
         data-web-button=""
-        aria-label={`Open ${webHost(a.tool)} as ${a.identity || a.name}`}
+        aria-label={t("sessions.web.openAs", { host: webHost(a.tool), who: a.identity || a.name })}
         title={title}
         onClick={(e) => (
           e.stopPropagation(),
@@ -225,7 +226,7 @@ export function WebButton({
             onClose={() => setMenu(null)}
           >
             <Menu
-              label={`${a.name} in the browser`}
+              label={t("sessions.web.menuAria", { name: a.name })}
               width={240}
               autoFocus
               items={webMenuItems(state, act)}

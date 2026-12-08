@@ -230,7 +230,8 @@ meanwhile waits in memory (the prefix in front of the first message to the
 successor). A successor that exits or refuses its first turn before its `init`, or a
 hand-over that fails, answers `clear-failed`; the chat goes on in the old session and
 gets that text, as it was typed. A clear with nothing typed after it stays under way
-until the first message. An earlier part's inbox is still read for the chat, until
+until the first message, and says so with `clear-waiting`; the window shows a line
+("Clear waits for your next message") from then until `session` or `clear-failed`. An earlier part's inbox is still read for the chat, until
 another bridge takes that part's lease.
 **Compact** sends the agent's own `/compact` as a command: it runs as a turn, with no
 user message in the timeline, and keeps the session id. Refused the same way, as
@@ -263,6 +264,7 @@ Every line may carry `v`, the contract's major version.
 | `{bridge:"session", key, model, mode, commands, clearedFrom?, carry?}` | The agent named the session: Claude at its first `init`; the same id again (a resume, a compaction) writes nothing. Claude again when the session is followed by another — a clear the bridge started, or a new id the agent named itself. Codex and ACP for a new session only. A resumed Codex or ACP session gets none. | `model`, `mode`: string or null; `commands`: the agent's slash commands (Claude), else `[]`; `clearedFrom`: the key of the session before (a successor only); `carry`: `{kind: handoff\|note\|none, pins?, automatic?}`, what a clear carried (a clear the bridge started only) |
 | `{bridge:"clear-refused", reason}` | A `clear` cannot run now; nothing was queued | `reason`: `turn`, `approval`, `question`, `queued`, `subagents` or `lease` |
 | `{bridge:"clear-failed", message}` | The successor of a `clear` did not start, was not confirmed, or could not be handed over; the chat stays on the session it had | `message`: a sentence for a person |
+| `{bridge:"clear-waiting"}` | The successor of a `clear` stood up and nothing was typed after it: the clear waits for the first message. Once per clear; ends with `session` or `clear-failed` | |
 | `{bridge:"compact-refused", reason}` | A `compact` cannot run now; nothing was queued | `reason`: a `clear-refused` reason, or `unsupported` (an agent whose chat has no compaction yet) |
 | `{bridge:"queued", count}` | A message waits for the turn to end, or the queue changed after a turn | `count`: whole number ≥ 0 |
 | `{bridge:"suggestion", text}` | Claude predicted the next prompt (`--prompt-suggestions`); shown greyed, never stored | |
