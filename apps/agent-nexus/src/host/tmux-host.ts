@@ -29,6 +29,22 @@ import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.j
 
 export const HOST_SESSION = "host";
 
+const executable = (file: string): boolean => {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return path.isAbsolute(file);
+  } catch {
+    return false;
+  }
+};
+
+/** A program tmux accepts as default-shell that exits at once: `true`, at its usual
+ *  places (macOS, most Linux systems), else on the search path (NixOS). */
+function quietShell(): string | undefined {
+  const onPath = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "true"));
+  return ["/usr/bin/true", "/bin/true", ...onPath].find(executable);
+}
+
 export interface HostedSession {
   /** ADR-007 session key: provider/account/sessionId. */
   key: string;
@@ -350,7 +366,13 @@ export class TmuxHost {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(viewerId)) throw new Error("bad viewer id");
     const name = `view-${viewerId}`;
     if (!this.tmux(["has-session", "-t", `=${name}`]).ok) {
-      const r = this.tmux(["new-session", "-d", "-s", name, "-t", `=${HOST_SESSION}`]);
+      // tmux spawns a first window even for a grouped session (and refuses a command with -t), then drops it.
+      // That window runs default-shell as a login shell, which on macOS hangs opening its closed pty and keeps
+      // a tty for good. For this one call the default "shell" is a program that exits. It is taken back at
+      // once: tmux hands default-shell to every later pane as SHELL, and an agent's `$SHELL -c` must work.
+      const quiet = quietShell();
+      const r = this.tmux([...(quiet ? ["set-option", "-g", "default-shell", quiet, ";"] : []), "new-session", "-d", "-s", name, "-t", `=${HOST_SESSION}`]);
+      if (quiet) this.tmux(["set-option", "-gu", "default-shell"]);
       if (!r.ok) throw new Error(`tmux could not open a view: ${r.err}`);
     }
     // A view shows one session. tmux's status line would list every hosted window (other accounts'
