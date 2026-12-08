@@ -21,6 +21,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { crowdSeamInstalled, SEAM_MARKER, withCrowdSeamHook } from "./crowd-seam.js";
 import { guardHooksInstalled, withGuardHooks } from "./guard.js";
 import { cleanJson, onRearm } from "./store-guard.js";
 import type { ResumeFacts } from "./telemetry.js";
@@ -127,11 +128,11 @@ function isCurrent(entry: any, command?: string): boolean {
   );
 }
 
-/** Are our hooks present, in the current shape (and with `command`, when given), for every event? Pure. */
-export function hooksInstalled(settings: Settings, command?: string): boolean {
+/** Are our hooks present, in the current shape (and with `command`, when given), for every event, with the crowd seam on `seamBin` when given? Pure. */
+export function hooksInstalled(settings: Settings, command?: string, seamBin?: string): boolean {
   const hooks = settings.hooks;
   if (!hooks || typeof hooks !== "object") return false;
-  return HOOK_EVENTS.every((ev) => Array.isArray(hooks[ev]) && hooks[ev].some((e: any) => isCurrent(e, command)) && hooks[ev].filter(isOurs).length === 1) && guardHooksInstalled(settings);
+  return HOOK_EVENTS.every((ev) => Array.isArray(hooks[ev]) && hooks[ev].some((e: any) => isCurrent(e, command)) && hooks[ev].filter(isOurs).length === 1) && guardHooksInstalled(settings) && crowdSeamInstalled(settings, seamBin);
 }
 
 /** Does this install record subagents? `sessions --json` leaves `children`
@@ -173,7 +174,9 @@ export function withHooksInstalled(settings: Settings, bin = "agent-nexus", rela
   }
   // The protection brake (guard.ts): synchronous, on prompts and tool calls; the
   // agent-nexus binary, not the relay — it has to answer, not just record.
-  return withGuardHooks(next, bin);
+  // The crowd seam (crowd-seam.ts): synchronous on Bash and the write tools, the
+  // same binary; `withHooksRemoved` takes it out with the rest of ours.
+  return withCrowdSeamHook(withGuardHooks(next, bin), bin);
 }
 
 /** Return a NEW settings object with ONLY our entries removed. Pure. Empty
@@ -183,7 +186,9 @@ export function withHooksRemoved(settings: Settings): Settings {
   const hooks: Settings = {};
   for (const [ev, arr] of Object.entries(settings.hooks)) {
     if (!Array.isArray(arr)) { hooks[ev] = arr; continue; }
-    const kept = arr.filter((e) => !isOurs(e));
+    // A crowd seam entry is ours by its own marker too, so removal agrees with
+    // `crowdSeamInstalled` (which reads that marker) when asw_managed was stripped.
+    const kept = arr.filter((e) => !isOurs(e) && !(e && typeof e === "object" && e[SEAM_MARKER] === true));
     if (kept.length > 0) hooks[ev] = kept;
   }
   const next: Settings = { ...settings };
@@ -194,7 +199,7 @@ export function withHooksRemoved(settings: Settings): Settings {
 
 export function installHooks(configDir: string, bin = "agent-nexus", relay?: string | null): { changed: boolean } {
   const before = readSettingsStrict(configDir);
-  if (hooksInstalled(before, hookCommand(bin, relay))) return { changed: false };
+  if (hooksInstalled(before, hookCommand(bin, relay), bin)) return { changed: false };
   writeSettings(configDir, withHooksInstalled(before, bin, relay));
   return { changed: true };
 }

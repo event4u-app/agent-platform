@@ -33,6 +33,7 @@ const mod = {
   chat: () => import("./commands/chat.js"),
   claudeSettings: () => import("./commands/claude-settings.js"),
   continue: () => import("./commands/continue.js"),
+  crowdSeam: () => import("./crowd-seam.js"),
   cswapList: () => import("./cswap-list.js"),
   debugLog: () => import("./commands/debug-log.js"),
   deliberation: () => import("./commands/deliberation.js"),
@@ -116,6 +117,16 @@ async function main(): Promise<void> {
   if (cmd === "__hook-event") return (await mod.sessions()).cmdHookEvent(); // internal, silent, no migration
   if (cmd === "__chat-hint") return (await mod.sessions()).cmdChatHint(); // internal: Claude's prompt hook, never blocks
   if (cmd === "__guard") return (await mod.sessions()).cmdBrakeHook(); // internal: the protection brake's hook, answers only while it is on
+  if (cmd === "__crowd-seam") {
+    // internal: the crowd's PreToolUse seam, refuses a forged start or a remote load.
+    // The hook lets a call through when this exits non-zero, so even a failed load answers with a refusal.
+    try {
+      return (await mod.crowdSeam()).cmdCrowdSeam(ROOT);
+    } catch {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Refused by Agent Nexus: the crowd seam could not load to check this tool call." } }) + "\n");
+      return;
+    }
+  }
   if (cmd === "__statusline") return (await mod.statusline()).cmdStatusline(); // internal: Claude's statusLine, prints nothing
   // While the other product owns the folder or a replace runs, only reading
   // commands run here; `uninstall --force` alone would delete every account.

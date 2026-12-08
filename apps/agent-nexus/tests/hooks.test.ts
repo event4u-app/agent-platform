@@ -454,3 +454,101 @@ test("installHooks/uninstallHooks refuse a settings.json that does not parse and
   assert.throws(() => uninstallHooks(dir), /does not parse.*nothing was written/);
   assert.equal(fs.readFileSync(path.join(dir, "settings.json"), "utf8"), text);
 });
+
+// ---------- the crowd seam (road-to-a-crowd-that-asks-before-it-arrives 3.5) ----------
+
+const seams = (s: any) => (Array.isArray(s.hooks?.PreToolUse) ? s.hooks.PreToolUse.filter((e: any) => e?.asw_crowd_seam === true) : []);
+
+test("install adds exactly one crowd seam entry on PreToolUse: synchronous, ours, on Bash and the write tools", () => {
+  const next = withHooksInstalled({}, "agent-nexus");
+  const [seam, ...more] = seams(next);
+  assert.equal(more.length, 0);
+  assert.equal(seam[HOOK_MARKER], true);
+  assert.equal(seam.matcher, "Bash|Write|Edit|MultiEdit|NotebookEdit");
+  assert.equal(seam.hooks.length, 1);
+  assert.equal(seam.hooks[0].type, "command");
+  assert.equal(seam.hooks[0].async, undefined, "the seam holds the tool call");
+  assert.equal(seam.hooks[0].timeout, 10);
+  assert.equal(seam.hooks[0][HOOK_MARKER], true);
+  assert.match(seam.hooks[0].command, /^b=agent-nexus; .*"\$b" __crowd-seam\); then/);
+  assert.doesNotMatch(seam.hooks[0].command, /exit 2/, "only the seam's own deny answer blocks");
+});
+
+test("the seam install is idempotent and keeps the user's PreToolUse entries in place", () => {
+  const user = { matcher: "Bash", hooks: [{ type: "command", command: "my-own-check" }] };
+  const once = withHooksInstalled({ hooks: { PreToolUse: [user] } });
+  assert.deepEqual(once.hooks.PreToolUse[0], user);
+  assert.equal(seams(once).length, 1);
+  const twice = withHooksInstalled(once);
+  assert.deepEqual(twice, once);
+});
+
+test("an install without the seam is not current; hooks status migrates it, and an old or doubled seam is replaced", () => {
+  const withoutSeam = withHooksInstalled({});
+  withoutSeam.hooks.PreToolUse = withoutSeam.hooks.PreToolUse.filter((e: any) => e.asw_crowd_seam !== true);
+  assert.equal(hooksInstalled(withoutSeam), false);
+  assert.equal(hooksNeedMigration(withoutSeam), true);
+  assert.equal(seams(withHooksInstalled(withoutSeam)).length, 1);
+  const stale = { [HOOK_MARKER]: true, asw_crowd_seam: true, matcher: "Bash", hooks: [{ type: "command", command: "old __crowd-seam", [HOOK_MARKER]: true }] };
+  const doubled = withHooksInstalled({});
+  doubled.hooks.PreToolUse.push(stale, stale);
+  assert.equal(hooksInstalled(doubled), false);
+  const fixed = withHooksInstalled(doubled);
+  assert.equal(seams(fixed).length, 1);
+  assert.notEqual(seams(fixed)[0].hooks[0].command, "old __crowd-seam");
+});
+
+test("removal leaves no seam entry, in memory and on disk", () => {
+  const user = { matcher: "Bash", hooks: [{ type: "command", command: "my-own-check" }] };
+  const removed = withHooksRemoved(withHooksInstalled({ hooks: { PreToolUse: [user] } }));
+  assert.equal(seams(removed).length, 0);
+  assert.deepEqual(removed.hooks.PreToolUse, [user]);
+  const cfg = tmp();
+  installHooks(cfg, "agent-nexus");
+  assert.equal(seams(readSettings(cfg)).length, 1);
+  uninstallHooks(cfg);
+  assert.equal(seams(readSettings(cfg)).length, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(cfg, "settings.json"), "utf8"), /crowd-seam|asw_crowd_seam/);
+});
+
+test("a seam entry that lost asw_managed but keeps its asw_crowd_seam marker is still removed by uninstall", () => {
+  const user = { matcher: "Bash", hooks: [{ type: "command", command: "my-own-check" }] };
+  const installed = withHooksInstalled({ hooks: { PreToolUse: [user] } });
+  const seam = installed.hooks.PreToolUse.find((e: any) => e.asw_crowd_seam === true);
+  delete seam[HOOK_MARKER];
+  delete seam.hooks[0][HOOK_MARKER];
+  const removed = withHooksRemoved(installed);
+  assert.equal(seams(removed).length, 0);
+  assert.deepEqual(removed.hooks.PreToolUse, [user]);
+  const cfg = tmp();
+  fs.writeFileSync(path.join(cfg, "settings.json"), JSON.stringify(installed));
+  uninstallHooks(cfg);
+  assert.equal(seams(readSettings(cfg)).length, 0);
+});
+
+test("FIX 7: a seam entry with the right marker and matcher but an empty or altered handler list is not installed, and install repairs it", () => {
+  for (const handlers of [[], [{ type: "command", command: "true", timeout: 10, [HOOK_MARKER]: true }], null]) {
+    const s = withHooksInstalled({});
+    const seam = s.hooks.PreToolUse.find((e: any) => e.asw_crowd_seam === true);
+    const good = seam.hooks[0];
+    seam.hooks = handlers === null ? [good, good] : handlers;
+    assert.equal(hooksInstalled(s), false, JSON.stringify(handlers));
+    assert.equal(hooksNeedMigration(s), true);
+    const fixed = withHooksInstalled(s);
+    assert.equal(hooksInstalled(fixed), true);
+    assert.deepEqual(seams(fixed)[0].hooks, [good]);
+  }
+});
+
+test("installHooks repairs a crowd seam that names another binary even when every other hook is current", () => {
+  const cfg = tmp();
+  const current = withHooksInstalled({}, "agent-nexus");
+  const seam = current.hooks.PreToolUse.find((e: any) => e.asw_crowd_seam === true);
+  seam.hooks[0].command = seam.hooks[0].command.replace(/^b=agent-nexus;/, "b=/opt/retired/agent-nexus;");
+  fs.writeFileSync(path.join(cfg, "settings.json"), JSON.stringify(current));
+  assert.equal(installHooks(cfg, "agent-nexus").changed, true);
+  const after = readSettings(cfg).hooks.PreToolUse.filter((e: any) => e.asw_crowd_seam === true);
+  assert.equal(after.length, 1);
+  assert.match(after[0].hooks[0].command, /^b=agent-nexus;/);
+  assert.equal(installHooks(cfg, "agent-nexus").changed, false);
+});
