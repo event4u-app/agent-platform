@@ -5,13 +5,14 @@
  * alone decides whether and when it applies and writes an acknowledgement:
  *
  *   `applied`  — an answer: the approval was still open in this bridge and is
- *                now answered. A message: it was sent as the next turn.
+ *                now answered. A message: it was sent as the next turn. A
+ *                draft: it was handed to the window for its composer, not sent.
  *   `rejected` — already answered (chat card, terminal, another device), not
  *                open in this bridge, or not a valid request.
  *   `expired`  — older than 120 s before the bridge could take it; it is never
  *                applied or delivered late.
  *
- * Two kinds (road-to-one-session-behind-every-door 3.2):
+ * Three kinds (road-to-one-session-behind-every-door 3.2; clips C7 for the third):
  *
  *   `answer`  — allow-once or deny an open approval by its id. "Always allow"
  *               widens a rule and stays in the chat view: no field here asks
@@ -21,6 +22,13 @@
  *               only: while a turn runs it waits here, and it expires like an
  *               answer. It is labelled as outside input (`remote`), never as
  *               typed in the window, so it never counts as the owner's words.
+ *   `draft`   — text (and clip images, by their blob digest) for the composer
+ *               (`clip paste --into`). Never a turn: the bridge writes one
+ *               `{bridge: "draft"}` line and the window appends it to what is
+ *               typed; the person sends. Not held back by a running turn.
+ *               An attachment is a sha256 and a name, never a path: the bridge
+ *               builds `<root>/clips/blobs/<sha256>` itself and takes it only
+ *               as a regular file reached without a link (`clipBlobPath`).
  *
  * A written request means queued, never done.
  */
@@ -29,7 +37,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { inboxVerdict, type InboxAck, type InboxAnswer, type InboxItem, type InboxMessage } from "../vendor/agent-core/index.js";
+import { inboxVerdict, type DraftAttachment, type InboxAck, type InboxAnswer, type InboxDraft, type InboxItem, type InboxMessage } from "../vendor/agent-core/index.js";
 import { refuseSecrets } from "../store-guard.js";
 
 // The request and acknowledgement shapes, the 120 s rule, the outside label and
@@ -40,22 +48,67 @@ export {
   INBOX_MAX_AGE_MS,
   OUTSIDE_INPUT,
   type BridgeSend,
+  type DraftAttachment,
+  type DraftImage,
+  type DraftOut,
   type InboxAck,
   type InboxAnswer,
   type InboxDecision,
+  type InboxDraft,
   type InboxItem,
   type InboxMessage,
 } from "../vendor/agent-core/index.js";
 export const MESSAGE_MAX = 64 * 1024;
 export const REASON_MAX = 2_000;
+/**
+ * The largest request file the bridge reads: a MESSAGE_MAX text in which every
+ * character takes six bytes of JSON (`\u0001`), plus room for the other fields.
+ * A bigger file is refused unread, whatever its kind.
+ */
+export const REQUEST_MAX_BYTES = MESSAGE_MAX * 6 + 64 * 1024;
 const EXPIRED: InboxAck = { status: "expired", reason: "older than 120 s; not delivered" };
 const ACK_KEEP_MS = 10 * 60_000;
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const NONCE = /^[0-9a-f]{32}$/;
+/** At most this many images go with one draft, and a name this long. */
+export const DRAFT_ATTACHMENTS_MAX = 10;
+const NAME_MAX = 255;
 
 export const inboxDir = (root: string, key: string) => path.join(root, "bridge", "inbox", crypto.createHash("sha256").update(key).digest("hex").slice(0, 32));
 
-function write(root: string, key: string, item: Omit<InboxAnswer, "at"> | Omit<InboxMessage, "at">, now: Date): string {
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * The stored clip blob of digest `sha256` in this root, or null. The path is
+ * built here from the digest, never taken from a request, and taken only when
+ * it is a regular file whose real path is exactly `<real root>/clips/blobs/<sha256>`:
+ * a link (or a Windows junction) as the blob, as `blobs` or as `clips` points
+ * somewhere else and is refused.
+ */
+export function clipBlobPath(root: string, sha256: string): string | null {
+  if (!SHA256.test(sha256)) return null;
+  try {
+    const want = path.join(fs.realpathSync.native(root), "clips", "blobs", sha256);
+    if (!fs.lstatSync(want).isFile()) return null;
+    return fs.realpathSync.native(want) === want ? want : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `[{sha256, name}]` of a draft request, or null when any entry is not one. Pure. */
+function draftAttachments(v: unknown): DraftAttachment[] | null {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > DRAFT_ATTACHMENTS_MAX) return null;
+  const out: DraftAttachment[] = [];
+  for (const a of v) {
+    if (!a || typeof a.sha256 !== "string" || !SHA256.test(a.sha256) || typeof a.name !== "string" || !a.name || a.name.length > NAME_MAX) return null;
+    out.push({ sha256: a.sha256, name: a.name });
+  }
+  return out;
+}
+
+function write(root: string, key: string, item: Omit<InboxAnswer, "at"> | Omit<InboxMessage, "at"> | Omit<InboxDraft, "at">, now: Date): string {
   const dir = inboxDir(root, key);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const nonce = crypto.randomBytes(16).toString("hex");
@@ -81,6 +134,29 @@ export function submitMessage(root: string, key: string, m: { text: string; sour
   if (m.text.length > MESSAGE_MAX) throw new Error(`the message is too long (at most ${MESSAGE_MAX} characters)`);
   refuseSecrets("bridge-inbox", m.text);
   return write(root, key, { kind: "message", text: m.text, source: m.source, ...(m.mode === "mcp" ? { mode: "mcp" as const } : {}) }, now);
+}
+
+/**
+ * Queue text and clip images for the composer of the chat that holds `key`
+ * (clips C7). Refused before anything is written: nothing in it, text over
+ * MESSAGE_MAX, a credential in the text or a name, an attachment whose digest
+ * names no blob of `root`. Returns the nonce.
+ */
+export function submitDraft(root: string, key: string, d: { text: string; attachments?: DraftAttachment[]; source: string }, now: Date = new Date()): string {
+  const attachments = draftAttachments(d.attachments ?? []);
+  if (attachments === null || attachments.some((a) => !clipBlobPath(root, a.sha256))) throw new Error("an attachment is not a clip image of this store");
+  if (!d.text.trim() && !attachments.length) throw new Error("nothing to put in the message");
+  if (d.text.length > MESSAGE_MAX) throw new Error(`the text is too long (at most ${MESSAGE_MAX} characters)`);
+  // The text sits in a file until the bridge takes it: a credential refuses it, as a message's does.
+  if (d.text) refuseSecrets("bridge-inbox", d.text);
+  for (const a of attachments) refuseSecrets("bridge-inbox", a.name);
+  return write(root, key, { kind: "draft", text: d.text, ...(attachments.length ? { attachments } : {}), source: d.source }, now);
+}
+
+/** Remove an acknowledgement once its sender has read it (the way out of the inbox; old ones are swept anyway). */
+export function dropAck(root: string, key: string, nonce: string): void {
+  if (!NONCE.test(nonce)) return;
+  fs.rmSync(path.join(inboxDir(root, key), `${nonce}.ack`), { force: true });
 }
 
 export function readAck(root: string, key: string, nonce: string): InboxAck | null {
@@ -140,13 +216,24 @@ function readRequest(file: string): InboxItem | null {
     // Windows has no O_NOFOLLOW: refuse a link by lstat, then make sure the
     // file opened is the one that was checked.
     const before = fs.lstatSync(file);
-    if (!before.isFile()) return null;
+    // Size before reading: a planted huge file is refused unread (the caller removes it).
+    if (!before.isFile() || before.size > REQUEST_MAX_BYTES) return null;
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
     const opened = fs.fstatSync(fd);
-    if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev) return null;
-    const o = JSON.parse(fs.readFileSync(fd, "utf8"));
+    if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev || opened.size > REQUEST_MAX_BYTES) return null;
+    // Exactly the size checked, never more: a file that grows meanwhile is refused.
+    const buf = Buffer.alloc(opened.size + 1);
+    let len = 0;
+    for (let k; len < buf.length && (k = fs.readSync(fd, buf, len, buf.length - len, null)) > 0; ) len += k;
+    if (len !== opened.size) return null;
+    const o = JSON.parse(buf.toString("utf8", 0, len));
     if (!o || typeof o.at !== "string") return null;
     const source = typeof o.source === "string" ? o.source.slice(0, 20) : "unknown";
+    if (o.kind === "draft") {
+      const attachments = draftAttachments(o.attachments);
+      if (typeof o.text !== "string" || o.text.length > MESSAGE_MAX || attachments === null || (!o.text.trim() && !attachments.length)) return null;
+      return { kind: "draft", text: o.text, ...(attachments.length ? { attachments } : {}), source, at: o.at };
+    }
     if (o.kind === "message") {
       if (typeof o.text !== "string" || !o.text.trim() || o.text.length > MESSAGE_MAX) return null;
       return { kind: "message", text: o.text, source, at: o.at, ...(o.mode === "mcp" ? { mode: "mcp" as const } : {}) };

@@ -84,6 +84,7 @@ export type SessionLine = { v?: 1 } & (
   | { bridge: "exit"; code: number | null }
   | { bridge: "error"; message: string }
   | { bridge: "suggestion"; text: string }
+  | { bridge: "draft"; text: string; attachments: { path: string; name: string }[] }
   | { event: SessionEvent }
 );
 
@@ -186,6 +187,7 @@ const BRIDGE: Record<string, Record<string, Check>> = {
   exit: { code: nullable(int) },
   error: { message: str },
   suggestion: { text: str },
+  draft: { text: str, attachments: listOf(shape({ path: str, name: str })) },
 };
 
 /** What is wrong with one timeline event; empty: it is a contract event. Pure. */

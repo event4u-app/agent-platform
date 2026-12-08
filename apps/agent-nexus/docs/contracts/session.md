@@ -266,6 +266,7 @@ Every line may carry `v`, the contract's major version.
 | `{bridge:"compact-refused", reason}` | A `compact` cannot run now; nothing was queued | `reason`: a `clear-refused` reason, or `unsupported` (an agent whose chat has no compaction yet) |
 | `{bridge:"queued", count}` | A message waits for the turn to end, or the queue changed after a turn | `count`: whole number ≥ 0 |
 | `{bridge:"suggestion", text}` | Claude predicted the next prompt (`--prompt-suggestions`); shown greyed, never stored | |
+| `{bridge:"draft", text, attachments}` | The bridge took a `draft` from its inbox (`clip paste --into`, clips C7): the window appends `text` to what is typed and adds each attachment as an image chip; nothing is sent | `text`: string (may be empty); `attachments`: `[{path, name}]`, each the real path of a stored clip blob `<real root>/clips/blobs/<sha256>`, built and checked by the bridge from the request's digest (the request itself carries `{sha256, name}`, never a path) |
 | `{bridge:"error", message}` | A command was refused, the agent failed to start, or the session could not be opened | `message`: a sentence for a person (see Errors) |
 | `{bridge:"exit", code}` | The agent ended; the last line | `code`: its exit code, or null for a signal or a start that failed |
 
@@ -394,16 +395,20 @@ there is no machine code. The situations:
 
 A request from outside the chat gets an acknowledgement in the inbox:
 `applied` (an answer: it was still open, now answered; a message: sent as the
-next turn), `rejected` with a reason (answered elsewhere, not open, or not a
+next turn; a draft: handed to the window for its composer, not sent), `rejected` with a reason (answered elsewhere, not open, or not a
 valid request) or `expired` (older than 120 s before the bridge could take it;
 never applied or delivered late). `needs allow|deny` exits 2 when it was not
 applied.
 
 ### From outside the window: `send` and `answer` (3.2, 3.3)
 
-The bridge inbox (`src/bridge/inbox.ts`) holds two kinds: `answer` (allow-once or
-deny an open approval by its id, with an optional deny reason the agent gets) and
-`message` (text for the next turn). The bridge decides alone: an answer applies
+The bridge inbox (`src/bridge/inbox.ts`) holds three kinds: `answer` (allow-once or
+deny an open approval by its id, with an optional deny reason the agent gets),
+`message` (text for the next turn) and `draft` (text and clip images for the
+composer, from `clip paste --into`; never a turn, not held back by a running
+turn, written out as `{bridge:"draft"}`; its images by sha256, never a path;
+docs/contracts/clips.md § Into a chat). A request file over `REQUEST_MAX_BYTES`
+or not a regular file is invalid unread and removed, whatever its kind. The bridge decides alone: an answer applies
 only while its approval is open; a message is sent only between turns, so while a
 turn runs it waits in the inbox, and at 120 s it expires. No field asks for
 "always allow"; a planted one is ignored.

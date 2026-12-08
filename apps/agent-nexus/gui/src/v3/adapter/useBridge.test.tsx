@@ -240,3 +240,35 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(api!.notice?.text).toBe("Compact did not run: the chat is busy.");
   });
 });
+
+describe("a clip put into the composer from outside (clips C7)", () => {
+  it("each draft line is queued for the composer with its own number and a one-line notice; nothing is sent", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ bridge: "draft", text: "from a clip", attachments: [] });
+    await flush();
+    expect(api!.drafts).toEqual([{ seq: 1, text: "from a clip", attachments: [] }]);
+    expect(api!.notice).toEqual({ text: "A clip was put into your message from outside this window; review it and press Send.", error: false });
+    f.emit({ bridge: "draft", text: "again", attachments: [] });
+    await flush();
+    expect(api!.drafts!.map((d) => d.seq)).toEqual([1, 2]);
+    expect(f.sent).toEqual([]);
+  });
+
+  it("two drafts in the same batch are both kept, in order, until the composer says it took them", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    await act(async () => {
+      f.emit({ bridge: "draft", text: "first", attachments: [] });
+      f.emit({ bridge: "draft", text: "second", attachments: [] });
+    });
+    expect(api!.drafts!.map((d) => d.text)).toEqual(["first", "second"]);
+    act(() => api!.takeDrafts!(api!.drafts![0]!.seq));
+    expect(api!.drafts!.map((d) => d.text)).toEqual(["second"]);
+    act(() => api!.takeDrafts!(api!.drafts![0]!.seq));
+    expect(api!.drafts).toEqual([]);
+  });
+});

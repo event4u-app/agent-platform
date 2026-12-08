@@ -35,6 +35,21 @@ export interface BridgeState {
   cleared?: { from: string; key: string; carry?: CarryMark } | null;
   /** One line about a clear or compact the bridge did not do (refused, or the successor failed to start); the chat stays as it was. */
   notice?: { text: string; error: boolean } | null;
+  /** Clips put in from outside (`clip paste --into`, clips C7) the composer has not taken yet, oldest first: it appends each and says so (`takeDrafts`); none is ever sent from here. */
+  drafts?: Draft[];
+}
+
+/** Text and clip images for the composer, numbered in arrival order. */
+export interface Draft {
+  seq: number;
+  text: string;
+  attachments: { path: string; name: string }[];
+}
+
+/** The `[{path, name}]` of a draft line; a malformed entry is dropped. Pure. */
+function draftAttachments(v: unknown): { path: string; name: string }[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((a) => (a && typeof a === "object" && typeof (a as { path?: unknown }).path === "string" && typeof (a as { name?: unknown }).name === "string" ? [{ path: (a as { path: string }).path, name: (a as { name: string }).name }] : []));
 }
 
 export interface BridgeActions {
@@ -57,6 +72,8 @@ export interface BridgeActions {
   loadEarlier: () => Promise<void>;
   /** Every event of the conversation, reading what is not loaded. */
   allEvents: () => Promise<AsEvent[]>;
+  /** The composer put every draft up to `seq` into its text: they leave the queue, so a composer mounted later never puts them in again. */
+  takeDrafts?: (seq: number) => void;
 }
 
 /** An attachment the bridge turns into a content block or a staged `@file`. */
@@ -97,13 +114,13 @@ function carryMark(v: unknown): CarryMark | undefined {
   return { kind: c.kind, ...(typeof c.pins === "number" ? { pins: c.pins } : {}), ...(c.automatic === true ? { automatic: true } : {}) };
 }
 
-export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string; clearedFrom?: string; carry?: CarryMark; reason?: string } } {
+export function bridgeLine(line: string): { event?: AsEvent; bridge?: { kind: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: string[]; text?: string; clearedFrom?: string; carry?: CarryMark; reason?: string; attachments?: { path: string; name: string }[] } } {
   try {
-    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown; clearedFrom?: unknown; carry?: unknown; reason?: unknown };
+    const o = JSON.parse(line) as { event?: AsEvent; bridge?: string; message?: string; count?: number; mode?: string; key?: string; model?: string | null; commands?: unknown; text?: unknown; clearedFrom?: unknown; carry?: unknown; reason?: unknown; attachments?: unknown };
     if (o.event) return { event: o.event };
     if (typeof o.bridge === "string") {
       const commands = Array.isArray(o.commands) ? o.commands.filter((c): c is string => typeof c === "string") : undefined;
-      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}), ...(typeof o.reason === "string" ? { reason: o.reason } : {}), ...(typeof o.clearedFrom === "string" ? { clearedFrom: o.clearedFrom } : {}), ...(carryMark(o.carry) ? { carry: carryMark(o.carry)! } : {}) } };
+      return { bridge: { kind: o.bridge, message: o.message, count: o.count, mode: o.mode, key: o.key, model: o.model, commands, ...(typeof o.text === "string" ? { text: o.text } : {}), ...(typeof o.reason === "string" ? { reason: o.reason } : {}), ...(typeof o.clearedFrom === "string" ? { clearedFrom: o.clearedFrom } : {}), ...(carryMark(o.carry) ? { carry: carryMark(o.carry)! } : {}), ...(o.bridge === "draft" ? { attachments: draftAttachments(o.attachments) } : {}) } };
     }
   } catch {
     /* the bridge only writes JSON; anything else is not ours */
@@ -128,14 +145,15 @@ export function withClearedNotice(events: readonly AsEvent[], key: string, carry
 }
 
 export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDeps): BridgeState & BridgeActions {
-  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
+  const [s, set] = useState<BridgeState>({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec?.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null, drafts: [] });
+  const draftSeq = useRef(0);
   const proc = useRef<ipc.BridgeProcess | null>(null);
   const specKey = spec ? JSON.stringify(spec) : null;
 
   useEffect(() => {
     if (!spec) return;
     let alive = true;
-    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null });
+    set({ events: [], status: "starting", error: null, queued: 0, mode: shownMode(spec.mode), session: null, earlier: null, stale: new Set(), turnOpen: false, suggestion: null, cleared: null, notice: null, drafts: [] });
     const onLine = (line: string) => {
       if (!alive) return;
       const r = bridgeLine(line);
@@ -144,6 +162,12 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
         set((p) => ({ ...p, events: [...p.events, r.event!], turnOpen: t === "turn" ? true : t === "turn.end" ? false : p.turnOpen, suggestion: t === "turn" ? null : p.suggestion }));
       }
       else if (r.bridge?.kind === "ready") set((p) => ({ ...p, status: "ready", mode: asChatMode(r.bridge!.mode) ?? p.mode }));
+      // A clip from outside the window: into the composer, never sent from here; the notice says where it came from.
+      // Queued, never one slot: two drafts in the same batch both reach the composer.
+      else if (r.bridge?.kind === "draft") {
+        const draft: Draft = { seq: ++draftSeq.current, text: r.bridge.text ?? "", attachments: r.bridge.attachments ?? [] };
+        set((p) => ({ ...p, drafts: [...(p.drafts ?? []), draft], notice: { text: t("clips.draft.in"), error: false } }));
+      }
       else if (r.bridge?.kind === "suggestion") set((p) => ({ ...p, suggestion: r.bridge!.text?.trim() ? r.bridge!.text! : null }));
       else if (r.bridge?.kind === "queued") set((p) => ({ ...p, queued: r.bridge!.count ?? 0 }));
       // The agent says which mode it really runs in (`manual` is the chat's `default`).
@@ -214,6 +238,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       // Live events only ever append, so the history page goes in front of everything loaded.
       set((p) => (p.earlier?.from === at.from ? { ...p, events: [...h.events, ...p.events], earlier: h.from > 0 ? { from: h.from, prompts: h.earlierPrompts } : null, stale: new Set([...p.stale, ...cardIds(h.events)]) } : p));
     },
+    takeDrafts: (seq) => set((p) => (p.drafts?.some((d) => d.seq <= seq) ? { ...p, drafts: p.drafts.filter((d) => d.seq > seq) } : p)),
     allEvents: async () => {
       if (!spec || !("key" in spec) || !s.earlier) return s.events;
       const h = await deps.history(spec.key, s.earlier.from, true);

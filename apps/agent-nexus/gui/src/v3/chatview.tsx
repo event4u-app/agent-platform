@@ -222,6 +222,8 @@ export function ChatView({ b, sessionKey, findFiles, worktreeOf, stopKbd, title,
         attachRef={attach}
         onOpenImage={openChip}
         onSlash={agent === "Claude" && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
+        drafts={b.drafts}
+        onDraftsTaken={b.takeDrafts}
       />
       </div>
     </div>
