@@ -1,0 +1,212 @@
+/**
+ * Crowd runs (road-to-a-crowd-that-asks-before-it-arrives 2.3, 2.4): replayed
+ * visits aimed at a site the person named. The page lists the runs, shows a
+ * running one live with a Stop button, and asks the question for a run that is
+ * `asked`. The card is answered by the person only: Start and Decline appear
+ * when the CLI says `canAnswer`, and nothing here lets an agent or a seat answer
+ * it. Data and actions come in as props; nothing here starts anything itself.
+ */
+
+import type { ReactNode } from "react";
+import { Power, Users } from "lucide-react";
+
+import { cn } from "../lib/utils.js";
+import { Button } from "../ui/Button.js";
+import { t, tp, type TKey } from "../i18n/index.js";
+import type { CrowdCardJson, CrowdRunJson, CrowdState } from "../ipc.js";
+import { PageBody } from "./pages.js";
+
+/** Runs whose state changes by itself: the page reads them again every few seconds. */
+export const crowdActive = (s: CrowdState): boolean => s === "starting" || s === "running" || s === "stopping";
+
+/** A key built from a value the CLI sends; an unknown value falls back to `fallback`. */
+const known = (key: string, fallback: TKey): TKey => (t(key as TKey) === key ? fallback : (key as TKey));
+
+const classText = (cls: CrowdCardJson["targetClass"], entry?: string): string => {
+  const name = t(known(`crowd.class.${cls}`, "crowd.class.unknown"));
+  return entry ? t("crowd.class.entry", { class: name, entry }) : name;
+};
+
+/** "20 visitors at once for 5 minutes, about 6,000 requests": whole minutes in minutes, the rest in seconds. Pure. */
+export function crowdSize(c: { visitors: number; seconds: number; estimatedRequests: number }): string {
+  const span = c.seconds % 60 === 0 ? tp("crowd.span.minutes", c.seconds / 60) : tp("crowd.span.seconds", c.seconds);
+  return t("crowd.size", { visitors: tp("crowd.visitors", c.visitors), span, requests: tp("crowd.requests", c.estimatedRequests) });
+}
+
+/** "5 minutes" / "90 seconds" for a planned run, from the run record. */
+const planned = (r: CrowdRunJson): { visitors: number; seconds: number } => r.load.asRun ?? r.load.planned;
+
+const clock = (sec: number): string => `${Math.floor(sec / 60)}m ${Math.floor(sec % 60)}s`;
+
+/** Seconds a run has been going, from its start to `nowMs` (or its end). Pure. */
+export function elapsedSeconds(r: CrowdRunJson, nowMs: number): number {
+  const from = r.startedAt ? Date.parse(r.startedAt) : NaN;
+  if (!Number.isFinite(from)) return 0;
+  const to = r.endedAt ? Date.parse(r.endedAt) : nowMs;
+  return Math.max(0, Math.floor(((Number.isFinite(to) ? to : nowMs) - from) / 1000));
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-ac-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-ac-text">{children}</dd>
+    </>
+  );
+}
+
+/** The question a run asks before it starts: every fact the person decides on. Buttons only when the CLI says it can be answered. */
+export function CrowdCardView({ card, onAnswer }: { card: CrowdCardJson; onAnswer: (id: string, answer: "start" | "decline") => void }) {
+  const refused = card.verdict.verdict === "refuse";
+  const shares = card.shares === null ? t("crowd.shares.unknown") : card.shares.length === 0 ? t("crowd.shares.none") : card.shares.join(", ");
+  return (
+    <div role="group" aria-label={t("crowd.card.label")} className="mt-3 rounded-md border border-ac-line bg-ac-bg px-3 py-2.5 text-xs">
+      <p className="mb-2 text-[13px] font-medium text-ac-text">{t("crowd.card.title")}</p>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+        <Row label={t("crowd.card.target")}>
+          <span className="font-ac-mono">{card.target}</span>
+        </Row>
+        <Row label={t("crowd.card.class")}>
+          <span className={cn(card.targetClass === "production" || card.targetClass === "unknown" ? "text-ac-warn-text" : undefined)}>{classText(card.targetClass, card.entry)}</span>
+        </Row>
+        <Row label={t("crowd.card.shares")}>{shares}</Row>
+        {card.environment && (
+          <Row label={t("crowd.card.environment")}>
+            {card.environment.confirmedAt === null
+              ? t("crowd.environment.unconfirmed", { file: card.environment.file })
+              : t("crowd.environment.confirmed", { file: card.environment.file, date: card.environment.confirmedAt.slice(0, 10) })}
+          </Row>
+        )}
+        <Row label={t("crowd.card.size")}>{crowdSize(card)}</Row>
+        <Row label={t("crowd.card.writes")}>
+          {t("crowd.writes.none")}
+          {card.writesChecked === false && <span className="mt-0.5 block text-ac-warn-text">{t("crowd.writes.unchecked")}</span>}
+        </Row>
+        <Row label={t("crowd.card.stops")}>
+          <ul>
+            {card.stops.map((s) => (
+              <li key={s}>{t(known(`crowd.stop.${s}`, "crowd.stop.planned-end"))}</li>
+            ))}
+          </ul>
+        </Row>
+        <Row label={t("crowd.card.visit")}>
+          <span className="font-ac-mono">{t("crowd.visit.value", { file: card.visit.file, sha: card.visit.sha.slice(0, 8) })}</span>
+        </Row>
+        <Row label={t("crowd.card.hosts")}>
+          <ul className="font-ac-mono">
+            {card.hosts.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+          {card.extraHostsHonesty && <span className="mt-0.5 block text-ac-warn-text">{t("crowd.hosts.extraHttpOnly")}</span>}
+        </Row>
+      </dl>
+      <p className="mt-2 text-[11.5px] text-ac-muted">{t("crowd.honesty")}</p>
+      {refused && <p className="mt-2 text-[12px] text-ac-warn-text">{t("crowd.refused", { reason: card.verdict.reason })}</p>}
+      {!card.canAnswer && !refused && <p className="mt-2 text-[12px] text-ac-warn-text">{card.answerBlocked ? t("crowd.answerBlocked") : card.verdict.reason}</p>}
+      {card.canAnswer && !refused && (
+        <div className="mt-3 flex items-center gap-2">
+          <Button variant="primary" size="sm" onClick={() => onAnswer(card.id, "start")}>
+            {t("crowd.action.start")}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => onAnswer(card.id, "decline")}>
+            {t("crowd.action.decline")}
+          </Button>
+          <span className="ml-auto text-[11px] text-ac-muted">{t("crowd.answeredByYou")}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface CrowdPageProps {
+  runs: readonly CrowdRunJson[] | null;
+  cards: readonly CrowdCardJson[];
+  /** Crowd runs are turned off: nothing is asked or started. */
+  off: boolean;
+  error?: string | null;
+  /** The CLI has no `crowd` (older-cli.ts). */
+  lacking?: boolean;
+  nowMs: number;
+  onAnswer: (id: string, answer: "start" | "decline") => void;
+  onStop: (id: string) => void;
+  onOff: () => void;
+  onOn: () => void;
+}
+
+function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: CrowdCardJson; nowMs: number; onAnswer: CrowdPageProps["onAnswer"]; onStop: CrowdPageProps["onStop"] }) {
+  const size = planned(r);
+  const span = size.seconds % 60 === 0 ? tp("crowd.span.minutes", size.seconds / 60) : tp("crowd.span.seconds", size.seconds);
+  const active = crowdActive(r.state);
+  return (
+    <section data-crowd={r.id} data-state={r.state} aria-label={`${r.origin}${r.path}`} className="rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3">
+      <header className="flex items-start gap-3">
+        <Users aria-hidden className="mt-0.5 size-4 shrink-0 text-ac-brand-text" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-ac-mono text-[13px] text-ac-text">{`${r.origin}${r.path}`}</p>
+          <p className="mt-1 truncate text-[11px] text-ac-muted">
+            {classText(r.targetClass, r.entry)}
+            {" · "}
+            {t("crowd.run.summary", { visitors: tp("crowd.visitors", size.visitors), span })}
+          </p>
+          <p className="mt-1 text-[11.5px] text-ac-soft">
+            {t(known(`crowd.state.${r.state}`, "crowd.state.asked"))}
+            {r.state === "ended" && r.stopReason ? ` · ${t(known(`crowd.stopReason.${r.stopReason}`, "crowd.stopReason.stopped"))}` : ""}
+            {active ? ` · ${t("crowd.run.elapsed", { elapsed: clock(elapsedSeconds(r, nowMs)), planned: clock(size.seconds) })}` : ""}
+          </p>
+        </div>
+        {active && (
+          <Button variant="danger" size="sm" onClick={() => onStop(r.id)}>
+            {t(r.state === "stopping" ? "crowd.action.stopAgain" : "crowd.action.stop")}
+          </Button>
+        )}
+      </header>
+      {r.state === "asked" && card && <CrowdCardView card={card} onAnswer={onAnswer} />}
+    </section>
+  );
+}
+
+export function CrowdPage({ runs, cards, off, error, lacking = false, nowMs, onAnswer, onStop, onOff, onOn }: CrowdPageProps) {
+  const unfinished = (runs ?? []).filter((r) => crowdActive(r.state));
+  const cardOf = (id: string) => cards.find((c) => c.id === id);
+  return (
+    <PageBody
+      title={t("crowd.page.title")}
+      sub={t("crowd.page.sub")}
+      actions={
+        lacking || off ? undefined : (
+          <Button variant="secondary" size="sm" title={t("crowd.on.turnOffTip")} onClick={onOff}>
+            <Power /> {t("crowd.on.turnOff")}
+          </Button>
+        )
+      }
+    >
+      {lacking && <p className="py-8 text-center text-xs text-ac-muted">{t("crowd.page.lacking")}</p>}
+      {error && (
+        <p role="alert" className="mb-3 rounded-[10px] border border-ac-alert bg-ac-alert-tint px-3 py-2 text-[12px] text-ac-alert-text">
+          {t("crowd.page.loadError", { error })}
+        </p>
+      )}
+      {off && !lacking && (
+        <div className="mb-3 flex items-center gap-3 rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3 text-[12px] text-ac-text">
+          <span className="min-w-0 flex-1">{t("crowd.off.banner")}</span>
+          {unfinished.map((r) => (
+            <Button key={r.id} variant="danger" size="sm" title={`${r.origin}${r.path}`} onClick={() => onStop(r.id)}>
+              {t("crowd.action.stopAgain")}
+            </Button>
+          ))}
+          <Button variant="primary" size="sm" onClick={onOn}>
+            {t("crowd.off.turnOn")}
+          </Button>
+        </div>
+      )}
+      {runs === null && !error && <p className="py-8 text-center text-xs text-ac-muted">{t("crowd.page.loading")}</p>}
+      {runs?.length === 0 && !lacking && <p className="py-8 text-center text-xs text-ac-muted">{t("crowd.page.empty")}</p>}
+      <div className="flex flex-col gap-3">
+        {runs?.map((r) => (
+          <RunRow key={r.id} r={r} card={cardOf(r.id)} nowMs={nowMs} onAnswer={onAnswer} onStop={onStop} />
+        ))}
+      </div>
+    </PageBody>
+  );
+}

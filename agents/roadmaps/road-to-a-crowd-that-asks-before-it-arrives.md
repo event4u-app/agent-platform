@@ -94,16 +94,40 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
 ## Phase 0 — Answers and spikes
 
 - [ ] **0.1 Owner answers CQ1–CQ9.** verify: a dated line per answer.
-- [ ] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
+      blocked: owner. Council (2026-12-07, both seats, subscription; the api pass got no answer) settled
+      only what is not owner-reserved: CQ1 "crowd run" for replayed visits, "swarm" stays the hosted-agent
+      feature (the explorers' name stays open for Phase 4); CQ3 20 visitors / 300 s off production as a
+      provisional hard ceiling (production row and explorer ceiling not decided); CQ7 option 1, a missing
+      `shares` asks, and missing, `[]` and listed stay three states. Open for the owner: CQ2, CQ4, CQ6,
+      CQ8, RQ9, CQ3's production row and the per-system `shares` facts of CQ7. CQ5 (council, second pass,
+      both seats, after 0.2): R1, `playwright test` replaying the visit spec, because CD3 fixes "replays existing
+      Playwright specs" and R2 would be a generator of our own; its memory cost at 20 visitors is a reason to
+      re-spike a shared-browser R1, not to switch. The overlay config pins retries, web server and global setup.
+- [x] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
       fixture site: generator memory and CPU, per-step reporting, host
       blocking, stop on condition. verify: table in `agents/evidence/`; picks CQ5.
-- [ ] **0.3 Generator and site on one machine:** how far the site's timings
+      done: 2026-12-07, `agents/evidence/crowd-spikes/RESULTS.md` (local only), single runs under load
+      average 70-200. At 20 visitors: R1 `playwright test` 9134 MB / 1.25 CPU-s per visit, R2 one browser
+      with N contexts 2352 MB / 0.50, R3 a browser per visitor 8448 MB / 1.30. Host blocking held in all three
+      (route allow-list; dead proxy with loopback bypass); the name-only resolver rule misses IP literals.
+      Stop on condition worked in all three; SIGTERM cleared R2's tree in 108 ms, R1's in 3.4 s, R3 left 40 of
+      132 processes without a forwarding handler. k6, locust, artillery: not installable without the network.
+- [x] **0.3 Generator and site on one machine:** how far the site's timings
       move from the generator alone. verify: numbers; they set CD9's `local` wording.
-- [ ] **0.4 Run-to-run spread:** five runs on `local`, and on one staging
+      done: 2026-12-07, same file. At 20 visitors R1 and R3 moved the site's own p50 about 2x and p95 3-8x
+      (probe p95 9-13 ms → 34-44 ms); R2 left them near baseline. CD9 wording for `local`: generator and site
+      shared one machine; same-machine comparison only, never against staging or production.
+- [x] **0.4 Run-to-run spread:** five runs on `local`, and on one staging
       system if allowed. verify: spread per measure; sets CD10's floor.
+      done: 2026-12-07, same file, R2 at 10 visitors, five runs on `local`: spread (max-min)/mean visit p50
+      0.86, p95 0.78, steps 0.46-1.22, throughput 0.64, errors 0. Floor for CD10 on this loaded machine: 1.0 for
+      timings, 0.65 for throughput; repeat on a quiet machine before tightening. Staging not run: no staging
+      system is allowed for this lane.
 - [ ] **0.5 An explorer's pace** in requests per minute. verify: recorded.
+      blocked: needs real agent sessions with a browser (paid).
 - [ ] **0.6 What host hooks see** of a runner command line (harness 0.2).
       verify: recorded envelopes.
+      blocked: needs real host sessions to record their hook envelopes (paid/real).
 
 ## Phase 1 — Gate (in the harness roadmap)
 
@@ -114,19 +138,37 @@ recognition, O10 amended. This file checks only that they landed.
 
 ## Phase 2 — Run record and question (Nexus)
 
-- [ ] **2.1 `crowd-runs.json`** beside `swarms.json`: target host and class,
+- [x] **2.1 `crowd-runs.json`** beside `swarms.json`: target host and class,
       `Load` planned and as run, visit name and hash, commit, runner and
       version, start, stop reason, evidence location. No bodies, no secrets.
       verify: shape test; a run that dies half-way shows as started.
-- [ ] **2.2 One run per target host at a time.** verify: two starts.
-- [ ] **2.3 Question card:** target, class, what the entry shares, size in
+      done: 2026-12-08, `NX:src/crowd-runs.ts` (origin and path without query, `Load` planned and as run with
+      requests counted at the gate proxy, visit sha, runner and version, stop reason, routes hit, evidence
+      folder); store-manifest rows `crowd-runs` and `crowd-evidence` with their way out (`crowd remove`, trim to
+      50, `uninstall --force`). tests/crowd-runs.test.ts "a run that dies half-way shows as started", the
+      damaged-file and kill-switch fail-closed tests, `cli-snapshot` pin of `crowd list --json`.
+- [x] **2.2 One run per target host at a time.** verify: two starts.
+      done: 2026-12-08, `claimHost` under the store lock; loopback names fold to one destination and extra
+      hosts occupy too; a lost run keeps its host until its processes are confirmed gone. tests/crowd-runs.test.ts
+      "two runs on one host", F2-9, F1-1.
+- [x] **2.3 Question card:** target, class, what the entry shares, size in
       plain words, writes, stop conditions; the harness question component;
       every language. verify: render test; a production card cannot be
       answered by a seat.
+      done: 2026-12-08, `NX:src/crowd-card.ts` and `NX:gui/src/v3/crowd.tsx` (namespace `crowd`, en and de):
+      target, class, environment file, shares (not recorded / nothing / listed), size in words, writes, stop
+      conditions, visit and sha, hosts, honesty lines. Start only from a terminal (host typed back) or the window
+      (`--from-window`); no seat path. gui/src/v3/crowd.test.tsx "a production card and an unknown card ... no
+      answer button"; tests/crowd-card.test.ts.
 - [ ] **2.4 Live view and stop** on the swarm page pattern, own entry under
       "What to start". verify: stop ends the fixture run within its grace time.
+      partial: the Crowd runs page, live view, Stop / Stop again and the kill switch are in (tests/crowd-supervise.test.ts
+      stop tests, tests/crowd-runner.test.ts real-Chromium fixture run, gui/src/v3/crowd.test.tsx). Open: the entry
+      under "What to start" lives in `overlays.tsx`, which another lane owns this round.
 
 ## Phase 3 — Handover to AC (arrival on AC's roadmaps)
+
+blocked (3.1–3.7): edits in `AC:` (agent-config's own repository until cutover 6.2); handed over.
 
 - [ ] **3.1 Visit contract:** a browser spec plus header: area (routes), `writes`,
   hosts needed, stubs, test users by reference.
@@ -148,6 +190,8 @@ recognition, O10 amended. This file checks only that they landed.
 
 ## Phase 4 — Explorers (owned with the swarm roadmap of the same round)
 
+blocked (4.1–4.5): owned with the swarm roadmap; the explorer ceiling (CQ3) and name (CQ1) are open.
+
 - [ ] **4.1 Member ceiling per host** in the swarm start. verify: above it → refused with the number.
 - [ ] **4.2 Target on the swarm;** class resolved before the first member;
       production and unknown ask. verify: tests per class.
@@ -159,6 +203,8 @@ recognition, O10 amended. This file checks only that they landed.
 - [ ] **4.5 Findings → visit** only through 3.2. verify: no path writes a visit without showing it.
 
 ## Phase 5 — Production, last and only by answer
+
+blocked (5.1–5.4): owner (CQ8, CQ3's production row); until then the crowd command refuses production and unknown targets.
 
 - [ ] **5.1 Read-only visits, own lower ceiling, a time window** on the card.
       verify: writing visit refused; run outside the window refused.
