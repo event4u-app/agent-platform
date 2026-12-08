@@ -80,3 +80,39 @@ test("the search path keeps its own name and its entries, so `node` stays found 
   assert.ok(parts.length > 1, "the stand-ins come first, then the original entries");
   assert.equal(parts.slice(1).join(path.delimiter), original);
 });
+
+const tmuxPresent = process.platform !== "win32" && spawnSync("tmux", ["-V"]).status === 0;
+
+test("every tmux server a test starts is gone afterwards, its socket too, whatever its name", { skip: tmuxPresent ? false : "tmux is not installed here" }, () => {
+  // A server with no session needs no pty, so this runs even where the pty table is full.
+  const name = `leak-probe-${process.pid}`;
+  const r = run(
+    `const {spawnSync}=require('node:child_process');const s=spawnSync('tmux',['-L','${name}','-f','/dev/null','start-server',';','set-option','-g','exit-empty','off'],{encoding:'utf8'});const p=spawnSync('tmux',['-L','${name}','display-message','-p','#{pid} #{socket_path}'],{encoding:'utf8'});console.log(JSON.stringify({status:s.status,err:s.stderr,out:p.stdout.trim()}))`,
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const seen = JSON.parse(r.stdout.trim().split("\n")[0]);
+  assert.equal(seen.status, 0, seen.err);
+  const [pid, socket] = seen.out.split(" ");
+  const isAlive = () => {
+    try {
+      process.kill(Number(pid), 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // A server told to stop may still be finishing its shutdown when the client returns.
+  const until = Date.now() + 3000;
+  while (isAlive() && Date.now() < until) spawnSync(process.execPath, ["-e", "setTimeout(()=>{},50)"]);
+  const alive = isAlive();
+  if (alive) process.kill(Number(pid), "SIGTERM");
+  assert.equal(alive, false, `the server ${pid} on ${socket} outlived the run`);
+  assert.ok(!socket.startsWith(`/tmp/tmux-${process.getuid()}/`) && !socket.startsWith(path.join(os.tmpdir(), `tmux-${process.getuid()}`) + path.sep), `the socket lives in the run's own folder, not the shared one: ${socket}`);
+  assert.equal(spawnSync("test", ["-e", socket]).status, 1, `the socket ${socket} is removed`);
+});
+
+test("a run started inside tmux cannot reach that tmux server: TMUX and TMUX_PANE are removed", () => {
+  const r = run("console.log(JSON.stringify({tmux:process.env.TMUX??null,pane:process.env.TMUX_PANE??null}))", { TMUX: "/tmp/tmux-1/as-1,123,0", TMUX_PANE: "%3" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim().split("\n")[0]), { tmux: null, pane: null });
+});
