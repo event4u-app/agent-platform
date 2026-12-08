@@ -68,6 +68,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.setClipSetting("on", "true"),
   () => ipc.setClipSetting("ignoreApps", ""),
   () => ipc.setClipSetting("limits.textBytes", "524288"),
+  () => ipc.clipMarks(7),
+  () => ipc.saveClipMarks(7, { marks: [], crop: null }),
   () => ipc.setAgentEnabled("gemini", false),
   () => ipc.openTargetsGlobal(),
   () => ipc.setOpenDefault("vscode"),
@@ -576,14 +578,16 @@ describe("the CLI allowlist", () => {
     expect(list.commands.filter((s) => s.windows.includes("pet"))).toEqual([]);
   });
 
-  it("only the bridge, the login-mail add, the account's web page and the engine watch start a long-running process; the tray starts none", () => {
+  it("only the bridge, the login-mail add, the clip-marks save, the account's web page and the engine watch start a process with stdin; the tray starts none", () => {
     const spawned = list.commands.filter((s) => s.spawn);
-    expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "engine-watch", "mail-add", "web"]);
+    expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "clip-marks-set", "engine-watch", "mail-add", "web"]);
     // The engine watch is held as it is: every topic, no value from the window.
     expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch"]);
     expect(spawned.every((s) => s.windows.join() === "main")).toBe(true);
     // The login-mail add takes everything on stdin: one fixed command line.
     expect(spawned.find((s) => s.id === "mail-add")!.args).toEqual(["mail", "add", "--spec-stdin", "--json"]);
+    // The clip-marks save takes the marks on stdin (they can be larger than one argument may be): a clip id only.
+    expect(spawned.find((s) => s.id === "clip-marks-set")!.args).toEqual(["clip", "marks", "set", { v: "NUM" }, "--stdin", "--json"]);
   });
 
   it("the tray reads only: every tray shape ends in --json and none names agent-config", () => {

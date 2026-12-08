@@ -96,6 +96,29 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
       verify: probe recorded; `grep '"agent-switch", version' NX:src` = 0 or
       each hit carries its reason; a bridged session starts on each host.
       done: probe in `NX:agents/evidence/parts-phase1-probe.md`: no host branches on the name; Codex 0.172.0 builds its user agent from it (`agent-nexus/0.172.0 … (agent-nexus; 2.12.0)`) and keeps it as a thread's originator, Auggie puts it in its ACP user agent, Gemini CLI 0.50.0 ignores it. `NX:src/client-info.ts` (`agent-nexus` + package version) in both bridges' `initialize` and the Codex login refresh; the one grep hit left is the link MCP server's `serverInfo` (`NX:src/link/mcp.ts`), reason beside it. `initialize` accepted for real by `codex app-server` and `gemini --experimental-acp`; a full turn needs a signed-in host and was not run. `NX:tests/client-info.test.ts` (4).
+- [ ] **1.6 The window says when the engine is older**: `parseEngine`
+      (`NX:gui/src/v3/adapter/feeds.ts:92-95`) keeps `capabilities` and
+      `protocol`; an engine with `capabilities: null` or a missing contract
+      shows a translated line (en, de) naming what it cannot do and the restart,
+      as `capabilityNote` does in the CLI (`NX:src/commands/engine.ts:95-96`).
+      verify: an adapter test with `engine status --json` from an engine without
+      `capabilities` and one without `watch` shows that line; today's answer shows none.
+      defect V1 (bare price 4.2, `NX:agents/evidence/version-handshake-probe-2026-12-08.md`, local): newer CLI × engine of `87c966c1a` — the CLI printed "Engine running (pid 56066, protocol 1, node:sqlite). An older engine that does not say what it can do; restart it to run this one: agent-nexus engine restart."; the window read `{"running":true,"reason":null,"hostedRunning":0}` and showed health `ready`, no message.
+- [ ] **1.7 `clip settings` and `carry` from an older CLI read as absent**: a row
+      each in `NX:gui/src/older-cli.ts`; Settings → Clips and the clear dialog show a
+      translated absent line instead of the read error; and a check that fails on a
+      `runCli` command in `NX:gui/src/ipc.ts` that is neither in the 2.12.0 CLI nor listed.
+      verify: `older-cli.test.ts` feeds both places the older CLI's usage-text exit 1
+      and finds no "not in this CLI" text in en or de; adding an unlisted command to
+      `ipc.ts` turns the new check red.
+      defect V2 (4.2, same evidence): newer GUI × CLI of `87c966c1a` — Clips showed "Couldn't read the clip settings: agent-nexus clip settings: not in this CLI" (de: "Die Clip-Einstellungen konnten nicht gelesen werden: agent-nexus clip settings: not in this CLI"); the clear dialog showed "What can be carried could not be read: agent-nexus carry claude/work/…: not in this CLI. You can still clear without carry-over." with the same English fragment inside the German sentence. `carry`, `chat`, `clip`, `pin`, `pins`, `project`, `projects` are absent from that CLI and have no row.
+- [ ] **1.8 A pin the CLI cannot store is not drawn**: `usePins`
+      (`NX:gui/src/v3/clear-context.ts:261-286`) drops the optimistic pin when
+      `pin` or the read-back fails with `CliLacksCommand`, and offers no pin
+      without `pin`/`pins` (a row in `older-cli.ts`).
+      verify: a hook test against the older CLI's answers ends with no pin drawn;
+      against today's CLI a stored pin stays and a refused one goes.
+      defect V3 (4.2, same evidence): newer GUI × CLI of `87c966c1a` — `toggle("a1")` left `pinned = ["a1"]` while `pin … a1 --json` and `pins … --json` both exited 1 with the usage text; against today's CLI the refused pin was not drawn (`[]`).
 
 ## Phase 2 — What the host reports is read
 

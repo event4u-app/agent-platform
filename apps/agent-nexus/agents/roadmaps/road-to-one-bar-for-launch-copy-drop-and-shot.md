@@ -305,12 +305,28 @@ rule 1 strikes the phase if it misses; nothing here is built before it.
 
 ## Phase 7 — Shot, step A (no new permission)
 
-- [ ] **7.1 Editor seam:** the four imports of T9 behind an interface; existing
+- [x] **7.1 Editor seam:** the four imports of T9 behind an interface; existing
       editor tests pass.
-      not in this lane: left at a clean boundary (Phases 1, 3, 4.2, 8.1,
-      9.1); no blocker.
-- [ ] **7.2 Marks on disk** beside the clip.
-      not in this lane: follows 7.1.
+      done (2026-12-08): `gui/src/v3/image-editor/host.tsx` is the folder's
+      only import from the rest of Nexus — `EditorHost` (Button, IconButton,
+      Kbd, SubviewBar), Nexus's pieces by default, another host's through
+      `EditorHostProvider`; `cn` is the folder's own (`cn.ts`). Existing
+      editor tests unchanged and green; `image-editor/seam.test.tsx` fails on
+      any other import that leaves the folder and renders the editor with a
+      second host.
+- [x] **7.2 Marks on disk** beside the clip.
+      done (2026-12-08): a `marks` table in `clips.db` (one row per image
+      clip, the editor's JSON); every string in it, keys and escapes
+      included, through the clip guard before the lock, a hit writes nothing;
+      refused while off; gone with the clip on rm, prune and purge;
+      `clip marks get|set|clear` (`set` on stdin), allowlist
+      `clip-marks-get`/`clip-marks-set` with cases; the editor's `onMarks`
+      and `seed`, `v3/clip-marks.ts` (load, save when drawing pauses,
+      refusals in English and German); contract § Marks
+      (`tests/clips-marks.test.ts`, `image-editor/on-marks.test.tsx`,
+      `v3/clip-marks.test.ts`, `cli-allowlist.test.ts`, `cargo test`).
+      Not wired to a window: the GUI opens the editor only on session
+      attachments; the clip window that opens a clip in it is 2.3 (blocked).
 - [ ] **7.3 Overlay** after a new screenshot, never takes focus.
 - [ ] **7.4 Pin** above windows, click-through.
 - [ ] **7.5 Text in pictures** per 0.11 feeding C4: a picture showing a
