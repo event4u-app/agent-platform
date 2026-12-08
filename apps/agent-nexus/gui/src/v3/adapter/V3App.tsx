@@ -584,7 +584,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} tab={tab} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });

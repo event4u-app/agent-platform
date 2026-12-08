@@ -447,6 +447,11 @@ describe("pieces", () => {
     expect(doneToday([], NOW)).toEqual([]);
   });
 
+  it("doneToday keeps a screenshot ask's kind, so the window can word it in its own language (review L10)", () => {
+    const at = new Date(new Date(NOW).setHours(9, 0, 0, 0)).toISOString();
+    expect(doneToday([{ id: "s", kind: "shot", who: "a", what: "asks you for a screenshot", doneAt: at }], NOW)[0].kind).toBe("shot");
+  });
+
   it("windowLabel", () => {
     expect([windowLabel("five_hour", "5h"), windowLabel("seven_day", "All"), windowLabel("weekly_opus", "Opus"), windowLabel("monthly", "30d"), windowLabel("x", "y")]).toEqual(["5h", "week", "week · Opus", "30d", "y"]);
   });

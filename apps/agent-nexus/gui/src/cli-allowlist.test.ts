@@ -217,6 +217,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.needsAnswer(KEY, "appr-1", "deny"),
   () => ipc.needsDecide("0123456789abcdef", "accept"),
   () => ipc.needsDecide("0123456789abcdef", "decline"),
+  () => ipc.needsShot("0123456789abcdef", "answered"),
+  () => ipc.needsShot("0123456789abcdef", "dismiss"),
   () => ipc.needsSeen(),
   () => ipc.reportVisibility(true),
   () => ipc.reportVisibility(false),

@@ -136,7 +136,8 @@ export function doneToday(history: readonly HistoryRow[], now: number): DoneItem
     })
     .sort((a, b) => b.doneAt.localeCompare(a.doneAt))
     .filter((h) => !seen.has(h.id) && !!seen.add(h.id))
-    .map(({ id, who, what, doneAt, session }) => ({ id, who, what, doneAt, ...(session ? { session } : {}) }));
+    // A screenshot ask keeps its kind: the window words it in its own language, not the CLI's English (review L10).
+    .map(({ id, kind, who, what, doneAt, session }) => ({ id, who, what, doneAt, ...(kind === "shot" ? { kind } : {}), ...(session ? { session } : {}) }));
 }
 
 /** The window label the limits strip uses for a usage window key. */
