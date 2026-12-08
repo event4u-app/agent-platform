@@ -100,7 +100,7 @@ yet: see Known deviations.
 
 ### Switches and cap (Agent Nexus)
 
-`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act,clips] [--read-only] [--scope <folder>]`
+`agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act,clips,shot] [--read-only] [--scope <folder>]`
 (steps 7.1, 7.2). The switches are chosen at registration and fixed for the
 server's life:
 
@@ -117,10 +117,11 @@ server's life:
 - **`--groups`** — `link` (the link contract's tools and `ship_plan`; the
   default), `sessions` (the read group, step 7.3), `catalog` (§ Catalog and
   proposals, steps 7.4 and 7.5) and `act` (§ Acting tiers, Phase 8; never a
-  default) and `clips` (`clip_add` only, step 9.1; never a default). `act` is
-  served beside at most one other group and `clips` beside at most two, so
-  `tools/list` stays inside its byte budget (§ Budgets); a second server
-  serves the rest.
+  default), `clips` (`clip_add` only, step 9.1; never a default) and `shot`
+  (`shot_request` only, step 9.2; never a default; § Asking for a
+  screenshot). `act` is served beside at most one other group, `clips` and
+  `shot` each beside at most two, so `tools/list` stays inside its byte budget
+  (§ Budgets); a second server serves the rest.
 - **`--read-only`** — only tools with `readOnlyHint: true`, and tier 0 at the
   call: a read-only tool above tier 0 (`session_wait`) is refused too.
 - **`--scope <folder>`** — the read group sees only sessions whose folder lies
@@ -211,6 +212,107 @@ nobody answered in 24 hours expires and is never carried out. Store: Agent
 Nexus `<state folder>/mcp/proposals/<id>.json` (store `mcp-proposals`), pruned
 seven days after it was answered or expired.
 
+### Asking for a screenshot (Agent Nexus, step 9.2)
+
+`shot_request` (tier 1, group `shot`; `readOnlyHint: false`,
+`destructiveHint: false`, `idempotentHint: false`, `openWorldHint: false`)
+asks the person for a screenshot and does nothing else. Its one argument is
+`reason`: what the picture should show.
+
+- **Bound to the caller's own session.** The session is the one
+  `session_whoami` resolves (the environment — for a chat, the variable its
+  bridge sets — and the parent process, never an argument). No session resolves → refused. The session must have a chat
+  composer that attaches images, which today is a Claude session open in an
+  Agent Nexus chat: its input lease is held, fresh, by the chat bridge. Any
+  other session → refused (`no-composer`). The environment only names a
+  session, and any process can set it, so the caller is also bound to that
+  chat by its process tree: the lease's bridge must be this server's own
+  grandparent (bridge → `claude` → `mcp serve`). Another chat's bridge, or an
+  ancestry that cannot be read → refused (`not-bound`). The caller's `clientInfo.name` is kept as `client`,
+  secondary information only; the item is labelled by the session.
+- **The answer path is the person's own Send.** The ask shows under "Needs
+  you" (`needs --json`: kind `shot`, `session` the bound session, `origin:
+  "mcp"`, `client`, `shot: { id, reason }`) only in that session's tile, with
+  a title and warning the app writes and the reason quoted. The person picks
+  the file in that session's composer, sees it and presses Send; the picture
+  then goes to that session's provider like any message they send. The app
+  closes the ask with `needs shot <id> answered`, or the person dismisses it
+  (`needs shot <id> dismiss`); the first decision counts.
+- **Nothing returns over MCP.** The tool answers one sentence (`Asked. If the
+  person sends a picture it arrives as their next message in this session. Do
+  not poll; …`): no id, no path, nothing image-shaped. There is no `shot_get`
+  (never class) and no clip is read (O8 untouched). `needs_list` never lists a
+  `shot` item (the read path leaves them out before the queue is built), so
+  neither the reason, the session, the id nor the ask's leaving can be read
+  over MCP; the ask is shown only by the app and the CLI's `needs`.
+- **Limits.** `reason`: trimmed, 1 to 300 characters, one line, no control
+  character, no `://` and no `](`, and a credential refuses the ask (the store
+  guard). One ask waits per session; after a dismiss the same session waits
+  ten minutes; at most 20 wait at once. An ask ends 24 hours after it was made
+  (computed on read, never written), and leaves the queue as soon as its
+  session's chat is no longer open.
+- **The ancestry binding has a platform limit.** The parent of a process is
+  read with `ps -o ppid=` on macOS and Linux (two-second timeout). On Windows,
+  and whenever the lookup fails, no ask is bound, so every ask there is
+  refused `not-bound`. An agent that starts its MCP servers through a wrapper
+  process (a shell between `claude` and `mcp serve`) is refused the same way.
+- **A context clear carries the answer to its successor.** When a clear is
+  running as the person presses Send, the message (picture included) goes to
+  the clear's successor in the same chat tile: same account, same
+  conversation, a new session id. The ask itself leaves with the session it
+  was made in (review finding H1; deliberately unchanged).
+- **Re-checked on read.** The store is a file any local process can write, so
+  every read applies every rule again: a file whose name and id differ, whose
+  reason breaks a rule, whose state is not `pending`, which expired, which is
+  dated more than five minutes ahead, or whose session is unknown, ended or
+  not the account's is not shown. A session shows at most one ask, its oldest.
+  A decision re-reads the file right before it is written and is not applied
+  when another decision landed in between (the directory lock can be taken
+  over once it looks stale), so the first decision counts.
+- **Refusals are counted from the audit log.** A refusal answers `isError:
+  true` with `screenshot ask refused (<category>): …` and writes the audit
+  line `outcome: "refused"`, `refusedBy: "rule"`, `refusal: "<category>"`.
+  Categories: `no-session`, `no-composer`, `not-bound`, `pending`, `cooldown`, `too-many`,
+  `reason-empty`, `reason-long`, `reason-lines`, `reason-control`,
+  `reason-link`, `reason-secret`, `store` (the guard does not work). Many
+  `no-composer` refusals are the signal for a channel to sessions without a
+  composer (option B of the council verdict).
+
+Coverage today:
+
+| Session kind | `session_whoami` resolves the session | Composer attaches images | `shot_request` |
+|---|---|---|---|
+| Claude, open in an Agent Nexus chat (bridge) | yes: the bridge sets `AGENT_NEXUS_CHAT_SESSION` (`claude/<profile>/<id>`) on its agent | yes | asks |
+| Claude, hosted terminal (tmux) | yes (`AGENT_SWITCH_HOST_PANE`) | no | `no-composer` |
+| Claude, the person's own terminal | yes (Claude's registry) | no | `no-composer` |
+| Claude, headless (`session_start`) | not reliably | no | `no-session` or `no-composer` |
+| Codex, hosted terminal (tmux) | yes (`AGENT_SWITCH_HOST_PANE`) | no | `no-composer` |
+| Codex, chat or own terminal | no (account only) | the Codex chat sends text only | `no-session` |
+| ACP agent chat | no | text only | `no-session` |
+
+How a chat names its session: the Claude chat bridge passes
+`AGENT_NEXUS_CHAT_SESSION=claude/<profile>/<sessionId>` to the agent it
+spawns, and only to it (a value inherited by the bridge is dropped; `launch`
+never carries it into a terminal start). `session_whoami` reports it as source
+`chat`, ahead of a hosted pane and the registry, after the same shape check
+(three plain parts) — and refuses it (session `null`) when its account is not
+the one `CLAUDE_CONFIG_DIR` names. A new chat starts under an id Agent Nexus
+mints (`--session-id`), so the variable is set from its first turn, and a
+clear's successor gets its own. Only when the agent refuses a minted id does
+the chat go on unnamed: that process runs without the variable, so its asks
+answer `no-session` (unless Claude's registry lists it) until the chat is
+opened again. Processes the agent starts inherit the variable like any
+environment, so a `claude` started by hand inside the chat claims the chat's
+session — but its MCP server's grandparent is not the chat's bridge, so its
+asks are refused `not-bound` (and on another account the account check
+refuses it first). The same holds for any other process that sets the
+variable itself.
+
+Store: Agent Nexus `<state folder>/mcp/shots/<id>.json` (store `mcp-shots`),
+folder 0700 (tightened back on every read and ask if it was loosened; no
+modes on Windows), files 0600, pruned seven days after the ask was decided or
+expired; a temp file a dead write left is pruned after an hour.
+
 ### Acting tiers (Agent Nexus, Phase 8)
 
 `--groups act` serves the acting tools: `session_start`, `session_send`,
@@ -292,6 +394,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `session_stop` | 2 | `act` | nexus | acting (8.1, 8.2): ends a child or a hosted session |
 | `nexus_act` | 3 | `act` | nexus | acting catalog (8.4): one verb of a fixed table by exact name; tier 2 for the caller's own session |
 | `clip_add` | 1 | `clips` | nexus | clips (9.1): adds a text clip only when the person turned clips on; text passes the clip guard, a refusal names the reason only; answers `{ id, bytes }`, never the text; never deduplicated, so two identical adds keep two clips; no tool reads clips (O8) |
+| `shot_request` | 1 | `shot` | nexus | screenshot ask (9.2): bound to the caller's resolved session, refused without one, without a chat composer that attaches images, or from a server that chat's bridge did not start; answers one sentence, no id, no path, nothing image-shaped; a refusal names its category |
 | `projects_list` | 0 | `sessions` | nexus | projects 3.5: behind the catalog only (`nexus_read`), not a main tool; members' paths, nothing outside them |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
@@ -302,6 +405,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `tier_set` | never | — | — | tier settings |
 | `ship_act` | never | — | — | repository handover |
 | `proposal_decide` | never | — | — | deciding a proposal is the person's (7.5) |
+| `shot_get` | never | — | — | a screenshot comes back only as the person's own message in the session (9.2) |
 
 agent-config's tools are not in this register; see Known deviations.
 
@@ -343,7 +447,8 @@ instructions. In an MCP answer it travels only inside a marked field:
   `<state folder>/mcp/audit.jsonl` (store `mcp-audit`): the time, the server's
   pid, `clientInfo.name`, the tool (or `other`), its tier, `allowed` or
   `refused` and by what (`unknown`, `link-off`, `group`, `read-only`, `tier`,
-  `cap`), whether the answer was an error, the duration, the cap and the
+  `cap`, or `rule` with the rule's `refusal` category — § Asking for a
+  screenshot), whether the answer was an error, the duration, the cap and the
   server's switches (a folder scope only as `scoped: true`). Never the
   arguments, never the answer. Each line passes the store guard; while the
   guard fails the line is skipped, never held. Rotated at 1 MB, one older file
@@ -358,14 +463,15 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1; Switch 7 (one group) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`); Switch 4,419 bytes |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`); Switch 508 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes |
 
 The test asks Nexus with no switches and with every group set `mcp serve`
 accepts (with every group the list would be over 14,000 bytes, which is why
-`act` takes at most one neighbour and `clips` at most two; `clip_add` alone is
-629 bytes, more than the 288 left beside `link,sessions,catalog`): each group
+`act` takes at most one neighbour and `clips` and `shot` at most two;
+`clip_add` alone is 629 bytes and `shot_request` 602, each more than the 288
+left beside `link,sessions,catalog`): each group
 counts against the 12 (by the register's Group column) and each door's whole
 `tools/list` against the bytes.
 
@@ -386,6 +492,8 @@ measured against the table above before it ships.
 | Nexus, `link,act` | 13 | 3,265 ≈ 816 | 8,840 ≈ 2,208 | 650 bytes |
 | Nexus, group `clips` | 1 | 203 ≈ 51 | 629 ≈ 157 | 595 bytes |
 | Nexus, `link,sessions,clips` | 13 | 3,118 ≈ 780 | 8,425 ≈ 2,104 | 725 bytes |
+| Nexus, group `shot` | 1 | 192 ≈ 48 | 602 ≈ 151 | 616 bytes |
+| Nexus, `link,sessions,shot` | 13 | 3,107 ≈ 777 | 8,398 ≈ 2,098 | 746 bytes |
 | Switch (one group) | 7 | 1,638 ≈ 410 | 4,419 ≈ 1,103 | 508 bytes |
 
 The Switch row is read from its built CLI and held to the byte budget by the

@@ -291,7 +291,7 @@ async function main(): Promise<void> {
     case "engine": return (await mod.engine()).cmdEngine(positional[0], flags);
     case "needs":
       if (positional[0] === "allow" || positional[0] === "deny") return (await mod.remote()).cmdNeedsAnswer(positional[0], positional[1], positional[2], flags);
-      return (await mod.needs()).cmdNeeds(positional[0], positional[1], flags);
+      return (await mod.needs()).cmdNeeds(positional[0], positional[1], flags, positional[2]);
     case "remote": return (await mod.remote()).cmdRemote(positional[0], positional[1], positional[2], flags);
     case "host": {
       // attach, end and respawn name a hosted session; adopt one from the user's own terminal.
