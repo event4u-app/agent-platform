@@ -60,6 +60,11 @@
       "file": "src/files/ops.ts",
       "root": "undo",
       "reason": "the word undo is in kill-point names (step<i>:undo) and messages next to its renames; ops.ts never writes .agent-switch/undo (row undo, writer src/commands/diff.ts): its undo state lives in the file journal (row file-journal)"
+    },
+    {
+      "file": "src/commands/clip.ts",
+      "root": "blobs",
+      "reason": "names the blobs folder only to show a file clip's stored path (stack next); its one write is `clip get --out`, which writes the file the person named, never the store (the store writes through ClipStore in src/clips/store.ts)"
     }
   ],
   "stores": [
@@ -3579,6 +3584,102 @@
         "act-starts.json"
       ],
       "note": "MCP 8.1 (S-D8): a repeated session_start with the same key inside the window answers its first start (accepted, started, failed, or unknown when no live server holds it) and starts nothing. Writes run under withFileLockSync and an atomic rename."
+    },
+    {
+      "name": "clips",
+      "path": ".agent-switch/clips/",
+      "format": "directory (0700)",
+      "writer": [
+        "src/clips/store.ts"
+      ],
+      "readers": [
+        "src/clips/store.ts",
+        "src/clips-host.ts"
+      ],
+      "privacy": "personal",
+      "root": "home",
+      "owner": "user",
+      "hosts": "all",
+      "status": "active",
+      "delete_path": "agent-nexus clip purge (src/clips/store.ts ClipStore.purge empties the store in place: every row, the full-text index, settings.json and its leftover temp files, and every blob; the folder keeps an empty clips.db; a WAL checkpoint another process keeps from finishing fails it busy, to be run again) or uninstall --force (removes the folder)",
+      "guard": {
+        "reason": "a container directory; every file beneath has its own row"
+      },
+      "session_text": false,
+      "markers": [],
+      "note": "Clips (docs/contracts/clips.md, roadmap road-to-one-bar-for-launch-copy-drop-and-shot C2): off until turned on; created by the first open of the store (src/clips-host.ts openClips), never by an add (an add re-reads settings under the write lock and refuses \"off\" when the folder or settings file is gone). Pruned on every write past settings.retentionDays (starred, collected and aliased clips stay)."
+    },
+    {
+      "name": "clips-db",
+      "path": ".agent-switch/clips/clips.db",
+      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, clips_fts (FTS5 over clip text and file name)",
+      "writer": [
+        "src/clips/store.ts"
+      ],
+      "readers": [
+        "src/clips/store.ts"
+      ],
+      "privacy": "personal",
+      "root": "home",
+      "owner": "user",
+      "hosts": "all",
+      "status": "active",
+      "delete_path": "agent-nexus clip purge (src/clips/store.ts ClipStore.purge deletes every row of every table and drops the full-text index under one write transaction, with secure_delete on (an index it cannot drop fails the purge), then truncates the WAL (a checkpoint another connection keeps from finishing fails the purge busy); the empty file and its AUTOINCREMENT counters stay, so no id is reused) or uninstall --force (removes the file with the folder)",
+      "guard": "secret-guard",
+      "session_text": true,
+      "markers": [
+        "clips.db"
+      ],
+      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
+    },
+    {
+      "name": "clips-blobs",
+      "path": ".agent-switch/clips/blobs/",
+      "format": "folder (0700) of files (0600) named by the sha256 hex of their bytes",
+      "writer": [
+        "src/clips/store.ts"
+      ],
+      "readers": [
+        "src/clips/store.ts"
+      ],
+      "privacy": "personal",
+      "root": "home",
+      "owner": "user",
+      "hosts": "all",
+      "status": "active",
+      "delete_path": "agent-nexus clip purge (src/clips/store.ts ClipStore.purge unlinks every blob in a sweep after its COMMIT; a sweep that cannot finish fails the purge) or uninstall --force",
+      "guard": "secret-guard",
+      "session_text": true,
+      "markers": [
+        "blobs"
+      ],
+      "note": "File and image clip bytes, content-addressed. Every file's lossy UTF-8 decode, and its UTF-16 decode when it carries a UTF-16 BOM or looks like UTF-16, passes guardWrite(\"nexus.clips\") before it is written; a binary file may now and then be refused (stated limit). Blobs are written inside the database's write transaction, before COMMIT; a blob is unlinked only by a sweep after COMMIT (or after a rollback, for the blobs that write made), in its own write transaction, when no row names it. On every add (also a dedupe hit) a blob path holding anything but a regular file whose sha256 matches its name (missing, a symlink, a folder, a short or same-size corrupted file) is rewritten from the incoming bytes. Names are checked as 64 hex characters on read, and a blob that is a symlink, not a regular file, or whose bytes do not hash to its name is refused. Atomic-write temps .<sha>.<random>.tmp (O_CREAT|O_EXCL|O_NOFOLLOW, 0600; purge removes leftovers) carry this row."
+    },
+    {
+      "name": "clips-settings",
+      "path": ".agent-switch/clips/settings.json",
+      "format": "json (0600): on, retentionDays, ignoreApps, limits {textBytes, fileBytes}",
+      "writer": [
+        "src/clips/settings.ts"
+      ],
+      "readers": [
+        "src/clips/settings.ts",
+        "src/clips/store.ts"
+      ],
+      "privacy": "personal",
+      "root": "home",
+      "owner": "user",
+      "hosts": "all",
+      "status": "active",
+      "delete_path": "agent-nexus clip purge (src/clips/store.ts ClipStore.purge deletes it inside its write transaction; only a fresh open, clip on, writes it again) or uninstall --force",
+      "guard": {
+        "reason": "on/off, a day count, app bundle ids and byte limits the person sets, each validated; no clip text"
+      },
+      "session_text": false,
+      "markers": [
+        "settings.json"
+      ],
+      "note": "Written only by a settings change (clip on) or an open with create: true, never by any other open; a missing file reads as the defaults (off), with password-manager bundle ids in ignoreApps. Written through an atomic rename (temp settings.json.<random>.tmp, O_CREAT|O_EXCL|O_NOFOLLOW, 0600, carries this row; purge removes leftovers) inside the settings change's write transaction, before its COMMIT, so an add waiting for the lock reads the new settings; once renamed into place it is the setting, also when the COMMIT then fails (the next write prunes by it). Re-read by every add under its write transaction; a missing file (after purge) refuses every add, and every settings change on a handle opened before the purge (a purge counter in clips.db) or with create: false."
     }
   ]
 }
