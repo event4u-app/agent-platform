@@ -3663,7 +3663,7 @@
     {
       "name": "clips-db",
       "path": ".agent-switch/clips/clips.db",
-      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, clips_fts (FTS5 over clip text and file name)",
+      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, marks (the image editor's marks of an image clip, JSON), clips_fts (FTS5 over clip text and file name)",
       "writer": [
         "src/clips/store.ts"
       ],
@@ -3681,7 +3681,7 @@
       "markers": [
         "clips.db"
       ],
-      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
+      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. The image editor's marks of an image clip (`clip marks set`) pass guardWrite on every string in them, keys included, before their row is written; a marks row goes with its clip (rm, prune, purge). SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
     },
     {
       "name": "clips-blobs",

@@ -3,7 +3,7 @@
 The contract between the clip code (`src/clips/`, CLI `src/commands/clip.ts`,
 MCP `clip_add`) and its callers. Roadmap:
 `agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md` (decisions
-C1, C2, C4, C7, C8, C10; steps 1.1–1.4, 3.1, 3.2, 3.4, 4.2, 8.1, 9.1). No model
+C1, C2, C4, C7, C8, C10, C14; steps 1.1–1.4, 3.1, 3.2, 3.4, 4.2, 7.2, 8.1, 9.1). No model
 is called anywhere in it; nothing listens on a port.
 
 ## Where it lives (O1 (a), C1)
@@ -19,7 +19,7 @@ second host exists.
 
 ```
 <root>/clips/            0700   root = $AGENT_SWITCH_HOME or os.homedir()/.agent-switch (as src/profiles.ts)
-  clips.db               0600   SQLite (WAL, secure_delete; -wal and -shm beside it): clips, collections, aliases, stack, full-text index
+  clips.db               0600   SQLite (WAL, secure_delete; -wal and -shm beside it): clips, collections, aliases, stack, marks, full-text index
   blobs/<sha256>         0600   file and image bytes, content-addressed
   settings.json          0600   on, retentionDays, ignoreApps, limits
 ```
@@ -74,7 +74,7 @@ second host exists.
   by the published policy.
 - `purge` empties the store in place; it never renames or removes the folder
   or `clips.db`. Inside one `BEGIN IMMEDIATE` it deletes every row of every
-  table (clips, collections, collection members, aliases, stack), raises the
+  table (marks, clips, collections, collection members, aliases, stack), raises the
   purge counter, drops and recreates the full-text index, deletes
   `settings.json` and leftover settings temp files, and commits. The
   AUTOINCREMENT counters stay, so an id is never handed out twice: a
@@ -127,6 +127,60 @@ second host exists.
 - Way out: `agent-nexus clip purge` empties the store and leaves an empty
   database file in the folder; `uninstall --force` removes the folder (with
   the root).
+
+## Marks (C14, step 7.2)
+
+The image editor's marks — its objects (arrows, boxes, text, numbered steps,
+crop), not the rendered PNG — are kept with an image clip, so opening that clip
+in the editor again brings them back as objects.
+
+- **Where:** a table in `clips.db`, `marks (clip_id PRIMARY KEY REFERENCES
+  clips(id) ON DELETE CASCADE, doc TEXT, updated_at)`: one row per clip, the
+  editor's JSON as parsed and written again (`JSON.stringify` of the guarded
+  value), never the raw text: a repeated key keeps only its last value in the
+  parse while every earlier one is still in the text, so storing the text could
+  write a value the guard never saw. No new file, so the folder's 0700, the file's 0600,
+  WAL, `secure_delete` and the one-writer lock cover it as they cover the clip.
+  A store made before this table is given it on open (`CREATE TABLE IF NOT
+  EXISTS`).
+- **Which clips:** an `image` clip, or a `file` clip whose type is `image/*`
+  or whose name ends in an image extension (`clip add --file` sets no type).
+  Anything else is refused `not-image`.
+- **Write (`ClipStore.setMarks`):** refused before the lock when the doc is over
+  1 MB (`too-large`, `MAX_MARKS_BYTES`) or not a JSON object (`bad-input`). Then
+  every string in the parsed doc — object keys included, so a credential in a
+  key, behind `\u` escapes or nested in an array is decoded first — passes the
+  same guard as a clip (`guardWrite("nexus.clips", …)`, fail-closed), each
+  string alone and all of them joined; a hit is refused `secret` with the
+  category only and writes nothing. The folder and `blobs/` are set to 0700
+  and `clips.db` (with `-wal`/`-shm`) to 0600 again, as the creating open does,
+  since `clip marks set` opens the store without creating it (on Windows, which
+  has no POSIX modes, nothing changes). Under the write lock, as an add, the
+  settings are read again: clips off (or the folder purged) is refused `off`;
+  retention runs next, in the same transaction, so a clip past it is removed
+  and then not there; a clip that is not there is `ClipsError` `not-found`
+  (the CLI: exit 1), never a success for marks that are already gone. Then one
+  upsert replaces the clip's earlier marks; `bytes` in the reply is the size
+  of the kept doc. A refusal leaves the earlier marks as they were.
+- **CLI line:** `clip marks set --stdin` reads one line; its line ending (`\n`
+  or `\r\n`) is not counted toward the 1 MB.
+- **Read (`getMarks`):** the doc as saved, or null.
+- **The app's side** (`gui/src/v3/clip-marks.ts`): a read doc is checked mark
+  by mark against what the editor draws (each kind's fields, numbers finite,
+  points `{x, y}`); a mark that does not fit is dropped, the rest come back, and
+  a doc that is not `{marks: [...], crop}` is none. Saves run one at a time: a
+  doc reported while a save is in flight is saved after it (only the newest), so
+  an earlier save never lands over a later one, and leaving the editor waits
+  for every save.
+- **Way out:** `clip marks clear <ID>` deletes the row (also while clips are
+  off); removing the clip (`clip rm`), retention (`prune` on every write) and
+  `clip purge` delete it with the clip: `deleteRow` deletes the marks row
+  explicitly and the foreign key cascades. Marks do not exempt a clip from
+  retention. Purge deletes the table's rows in its one transaction, so no byte
+  of a mark is left in `clips.db`, `-wal` or `-shm` afterwards; `uninstall
+  --force` removes the folder.
+- **Stated limit:** the guard sees text; a credential drawn by hand with the
+  pen is a picture, not text (text in pictures is step 7.5).
 
 ## Guard (C4)
 
@@ -292,6 +346,13 @@ this product; a missing format is fixed there.
 | The store grows without bound | disk | retention, size caps, prune | `clips-store.test.ts` |
 | `stack next` hands out a clip its own write pruned | stack | stacked clips are exempt from retention; `stack next` prunes before it pops | `clips-store.test.ts` |
 | Path tricks through a blob name | blobs | names are sha256 hex only, checked on read | `clips-store.test.ts` |
+| A credential typed into a text mark lands on disk | marks set | every string of the doc (keys too, escapes decoded) guarded before the lock; a hit writes nothing and keeps the earlier marks | `clips-marks.test.ts` |
+| Marks outlive their clip | rm, prune, purge | marks row deleted with the clip (explicit delete and `ON DELETE CASCADE`); purge empties the table in its transaction, secure delete, WAL truncated | `clips-marks.test.ts` |
+| Marks written while clips are off | marks set | settings re-read under the write lock, refused `off` | `clips-marks.test.ts` |
+| A credential in an earlier copy of a repeated key | marks set | the parsed, guarded value is what is stored, never the raw text | `clips-marks.test.ts` |
+| Marks saved onto a clip that retention removes in the same write | marks set | retention runs before the clip is looked up: `not-found`, not ok | `clips-marks.test.ts` |
+| A restored store with loose modes | marks set | folder and `blobs/` 0700, `clips.db`/`-wal`/`-shm` 0600 again (POSIX) | `clips-marks.test.ts` |
+| Malformed marks crash the editor | app read | each mark checked against what the editor draws; bad ones dropped | `gui/src/v3/clip-marks.test.ts` |
 | A search pattern runs away | search | FTS5 query is passed as a quoted phrase string, never as SQL | `clips-store.test.ts` |
 
 ## What the store does not defend against
@@ -389,6 +450,15 @@ there exits 1, a usage error exits 2.
 - `collection list|create|rename|delete|add|remove`, `alias list|set|rm`,
   `stack list|push|next|clear`. `stack next` takes the oldest clip off the stack
   and prints its text, or the stored path of a file clip.
+- `marks get <ID|ALIAS>` → `{v:1, ok:true, id, marks: <object>|null}`;
+  `marks set <ID|ALIAS> --stdin` reads the marks as one JSON line from stdin
+  (the app writes one line and cannot close the pipe; without a line break it
+  reads to the end; never on argv) → `{v:1, ok:true, id, bytes}`, a refusal
+  `{v:1, ok:false, reason: "secret"|"too-large"|"bad-input"|"off"|"busy"|"not-image",
+  message, categories?}` exit 2; `marks clear <ID|ALIAS>` → `{v:1, ok:true, id,
+  cleared}`. All three open the store with `create: false`: a missing store is
+  `not-found` (exit 1) and nothing is created. The app runs `marks get` and
+  `marks set` (allowlist `clip-marks-get`, `clip-marks-set`).
 - `transforms`, `transform <ID|ALIAS> <TRANSFORM> [--sep S]` print a preview and
   write nothing; a non-text clip is refused with `not-text`.
 - `paste <ID|ALIAS> --into <SESSION>` is the C7 path: resolve the session ref, take
