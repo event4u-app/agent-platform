@@ -47,6 +47,8 @@
     { "id": "terminal-sync-set", "windows": ["main"], "args": ["terminal-sync", { "one": ["on", "off"] }] },
     { "id": "clip-settings", "windows": ["main"], "args": ["clip", "settings", "--json"] },
     { "id": "clip-settings-set", "windows": ["main"], "args": ["clip", "settings", "set", { "one": ["on", "retentionDays", "ignoreApps", "limits.textBytes", "limits.fileBytes"] }, { "v": "CLIP_VALUE" }, "--json"] },
+    { "id": "clip-marks-get", "windows": ["main"], "args": ["clip", "marks", "get", { "v": "NUM" }, "--json"] },
+    { "id": "clip-marks-set", "spawn": true, "windows": ["main"], "args": ["clip", "marks", "set", { "v": "NUM" }, "--stdin", "--json"] },
     { "id": "remote-ssh", "windows": ["main"], "args": ["remote", "ssh", { "one": ["on", "off"] }] },
     { "id": "agents-set", "windows": ["main"], "args": ["agents", { "one": ["on", "off"] }, { "v": "ID" }] },
     { "id": "open-targets", "windows": ["main"], "args": ["open-targets", "--json"] },

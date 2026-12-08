@@ -204,6 +204,43 @@ export async function setClipSetting(key: ClipSettingKey, value: string): Promis
   return { ok: false, error };
 }
 
+/** A clip id as the CLI and the allowlist take it (`NUM`). */
+function clipId(id: number): string {
+  if (!Number.isInteger(id) || id < 1 || id > 999_999_999) throw new Error(`not a clip id: ${id}`);
+  return String(id);
+}
+
+/** `clip marks get <id> --json`: the image editor's marks kept with an image clip, as saved; null when it has none. */
+export async function clipMarks(id: number): Promise<unknown> {
+  const body = JSON.parse(await runCli(["clip", "marks", "get", clipId(id), "--json"])) as { marks?: unknown } | null;
+  return body?.marks ?? null;
+}
+
+export type ClipMarksSaved = { ok: true; bytes: number } | { ok: false; reason: string; message: string };
+
+/** `clip marks set <id> --stdin --json`: the marks as one JSON line on stdin, never on argv (they can be larger than
+ *  one argument may be). A refusal (`secret`, `off`, `not-image`, `too-large`, …) comes back as `{ok:false}`. */
+export async function saveClipMarks(id: number, doc: unknown): Promise<ClipMarksSaved> {
+  const cmd = Command.create("agent-nexus", ["clip", "marks", "set", clipId(id), "--stdin", "--json"]);
+  let out = "";
+  cmd.stdout.on("data", (d: string) => {
+    out += d;
+  });
+  const closed = new Promise<void>((res) => cmd.on("close", () => res()));
+  const child = await cmd.spawn();
+  // One line: the CLI reads up to the first line break (the pipe cannot be closed from here).
+  await child.write(`${JSON.stringify(doc)}\n`);
+  await closed;
+  try {
+    const body = JSON.parse(out.trim().split("\n").pop() ?? "") as { ok?: boolean; bytes?: number; reason?: string; message?: string };
+    if (body.ok === true) return { ok: true, bytes: Number(body.bytes) || 0 };
+    if (body.ok === false) return { ok: false, reason: String(body.reason ?? "failed"), message: String(body.message ?? "") };
+  } catch {
+    /* no answer line */
+  }
+  return { ok: false, reason: "failed", message: "" };
+}
+
 /** `remote ssh on|off`. */
 export async function setRemoteSsh(on: boolean): Promise<void> {
   await runCli(["remote", "ssh", on ? "on" : "off"]);

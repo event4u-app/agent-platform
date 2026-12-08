@@ -3,7 +3,8 @@
  *  dropped; its options row hangs on it and turns with it, or is dragged off on its own. Where they are is
  *  remembered on this device for the next image. */
 import { useLayoutEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { cn } from "../../lib/utils.js";
+import { cn } from "./cn.js";
+import { t } from "./host.js";
 
 export type Dock = "top" | "left" | "right";
 export type ToolsPlace = { dock: Dock } | { dock: "free"; x: number; y: number; vertical: boolean };
@@ -96,7 +97,7 @@ export function Grip({ label, area, bar, vertical, onDrag, onDrop, onReset }: { 
     window.addEventListener("pointercancel", cancel);
   };
   return (
-    <button type="button" aria-label={label} title={`${label} — double-click puts it back`} onPointerDown={down} onDoubleClick={onReset} className={cn("inline-flex shrink-0 cursor-grab items-center justify-center rounded text-ac-faint hover:text-ac-soft active:cursor-grabbing", vertical ? "h-3.5 w-8" : "h-8 w-3.5")}>
+    <button type="button" aria-label={label} title={t("clips.editor.barResetHint", { label })} onPointerDown={down} onDoubleClick={onReset} className={cn("inline-flex shrink-0 cursor-grab items-center justify-center rounded text-ac-faint hover:text-ac-soft active:cursor-grabbing", vertical ? "h-3.5 w-8" : "h-8 w-3.5")}>
       <svg viewBox="0 0 8 14" width="8" height="14" fill="currentColor" aria-hidden className={vertical ? "rotate-90" : undefined}>
         <circle cx="2" cy="2" r="1.2" />
         <circle cx="6" cy="2" r="1.2" />
