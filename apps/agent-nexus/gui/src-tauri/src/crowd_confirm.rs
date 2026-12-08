@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn crowd_start_refuses_windows_before_anything_else() {
-        let src = include_str!("crowd_confirm.rs");
+        let src_crlf_safe = include_str!("crowd_confirm.rs").replace("\r\n", "\n"); let src = src_crlf_safe.as_str();
         let at = src.find("pub async fn crowd_start(").expect("crowd_start");
         let body = &src[at + src[at..].find('{').unwrap() + 1..];
         let first = body.trim_start();
