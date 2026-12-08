@@ -277,3 +277,72 @@ test("the store check runs in the platform job and in the release resolve job be
   const step = release.indexOf("      - run: node scripts/check-stores.mjs ${{ steps.v.outputs.module }}\n");
   assert.ok(step >= 0 && step < release.indexOf("\n  installers:"), "release.yml resolve job runs check-stores for the tagged module");
 });
+
+// road-to-ci-that-runs-what-changed Phase 2 / 3.1: tests by file.
+test("the changes job selects tests by file on a pull request and everything otherwise", () => {
+  const changes = load("ci.yml").jobs.changes;
+  assert.equal(changes.outputs.tests, "${{ steps.tests.outputs.tests }}");
+  const step = changes.steps.find((s) => s.id === "tests");
+  assert.match(step.run, /pull_request\) node scripts\/select-tests\.mjs --base "\$PR_BASE" --head HEAD ;;/);
+  assert.match(step.run, /\*\) node scripts\/select-tests\.mjs --all ;;/);
+});
+
+test("the shared packages' tests run by the package selection", () => {
+  const steps = load("ci.yml").jobs.platform.steps;
+  assert.ok(!steps.some((s) => /pnpm --filter "\.\/packages\/\*"/.test(s.run ?? "")), "no unconditional run of every package");
+  const run = steps.find((s) => /select-tests\.mjs --run packages/.test(s.run ?? ""));
+  assert.equal(run?.env?.SELECTION, "${{ toJSON(fromJSON(needs.changes.outputs.tests).packages) }}");
+});
+
+test("each product's suites run their selection, and default to all when none is passed", () => {
+  const ci = load("ci.yml").jobs;
+  for (const [job, product] of [["switch", "agent-switch"], ["nexus", "agent-nexus"]]) {
+    assert.equal(ci[job].with.tests, `\${{ toJSON(fromJSON(needs.changes.outputs.tests)['${product}'].node) }}`);
+    assert.equal(ci[job].with["gui-tests"], `\${{ toJSON(fromJSON(needs.changes.outputs.tests)['${product}'].gui) }}`);
+  }
+  const m = load("module-ci.yml");
+  const inputs = m.on.workflow_call.inputs;
+  assert.equal(inputs.tests.default, '"all"');
+  assert.equal(inputs["gui-tests"].default, '"all"');
+  const node = m.jobs.test.steps.find((s) => /select-tests\.mjs --run node/.test(s.run ?? ""));
+  assert.equal(node?.env?.SELECTION, "${{ inputs.tests }}");
+  assert.ok(!m.jobs.test.steps.some((s) => s.run === "pnpm test"), "the unit suite runs only through the selection");
+  const gui = m.jobs.gui.steps.find((s) => /select-tests\.mjs --run gui/.test(s.run ?? ""));
+  assert.equal(gui?.env?.SELECTION, "${{ inputs.gui-tests }}");
+  assert.ok(!m.jobs.gui.steps.some((s) => s.run === "pnpm test"), "the gui suite runs only through the selection");
+});
+
+test("a coverage floor is measured only on a full suite", () => {
+  const steps = load("module-ci.yml").jobs.coverage.steps;
+  const cov = steps.filter((s) => s.run === "pnpm run coverage");
+  assert.equal(cov.length, 2);
+  assert.equal(cov[0].if, "${{ fromJSON(inputs.tests) == 'all' }}");
+  assert.equal(cov[1].if, "${{ fromJSON(inputs.gui-tests) == 'all' }}");
+});
+
+test("the nightly run records failed tests and reports selection misses", () => {
+  const m = load("module-ci.yml").jobs;
+  const nodeRun = m.test.steps.find((s) => /select-tests\.mjs --run node/.test(s.run ?? ""));
+  assert.match(nodeRun.env.JUNIT_OUT, /github\.event_name == 'schedule'/);
+  assert.match(nodeRun.env.JUNIT_OUT, /matrix\.os == 'ubuntu-latest'/);
+  const guiRun = m.gui.steps.find((s) => /select-tests\.mjs --run gui/.test(s.run ?? ""));
+  assert.match(guiRun.env.JUNIT_OUT, /github\.event_name == 'schedule'/);
+  for (const job of [m.test, m.gui]) {
+    const up = job.steps.find((s) => /^actions\/upload-artifact@/.test(s.uses ?? ""));
+    assert.ok(up, "an upload of the JUnit file");
+    assert.match(up.if, /always\(\)/);
+    assert.match(up.if, /github\.event_name == 'schedule'/);
+  }
+  // Both Linux legs: a test a PR skipped can fail on node 22.17 only.
+  assert.match(nodeRun.env.JUNIT_OUT, /\{1\}-node-\{2\}\.xml', github\.workspace, inputs\.module, matrix\.node\)/);
+  assert.doesNotMatch(nodeRun.env.JUNIT_OUT, /matrix\.node ==/);
+  const result = load("ci.yml").jobs.result;
+  assert.equal(result.permissions.actions, "read");
+  // A number 0 is falsy in an expression (`x && 0 || 1` is 1): the depth is a string.
+  assert.equal(result.steps[0].with["fetch-depth"], "${{ github.event_name == 'schedule' && '0' || '1' }}");
+  assert.match(result.steps.find((s) => /selection-misses\.mjs/.test(s.run ?? "")).run, /junit\/\$p-node-\*\.xml/);
+  const verdict = result.steps.findIndex((s) => /--verdict/.test(s.run ?? ""));
+  const report = result.steps.findIndex((s) => /selection-misses\.mjs/.test(s.run ?? ""));
+  assert.ok(report > verdict, "the report comes after the verdict");
+  assert.match(result.steps[report].if, /always\(\) && github\.event_name == 'schedule'/);
+});
