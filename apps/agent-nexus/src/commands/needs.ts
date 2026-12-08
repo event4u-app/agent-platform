@@ -29,7 +29,7 @@ import { liveSessions } from "../api.js";
 import { codexSessionCounts } from "../login-keepalive.js";
 import type { UsageSnapshot } from "../usage.js";
 import type { ProviderId } from "../providers.js";
-import { activeSessionsHere, listSessions, openQuestion } from "../sessions.js";
+import { activeSessionsHere, listSessions, openQuestion, readSessionHeader } from "../sessions.js";
 import { proseQuestion } from "../prose-question.js";
 import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
@@ -49,6 +49,9 @@ import { requestStore } from "../link/store.js";
 import { hoursText } from "../link/summary.js";
 import { decideProposal, ProposalStore, receipt, type Proposal, type ProposalExec } from "../link/proposals.js";
 import { selfRunner } from "../link/store.js";
+import { ShotStore, waiting, type Shot } from "../link/shots.js";
+import { chatComposerOpen } from "../link/shot-request.js";
+import { resolveSession } from "./library.js";
 import { deliver } from "./send.js";
 
 /**
@@ -194,6 +197,8 @@ export function gatherCandidates(opts: { readOnly?: boolean } = {}): Candidate[]
   out.push(...bridgeCandidates(readPending(ROOT, undefined, !opts.readOnly)));
   out.push(...paceCandidates(safeRequests(opts.readOnly)));
   out.push(...proposalCandidates());
+  // Screenshot asks are the person's: never read back over MCP (the read path gathers readOnly).
+  if (!opts.readOnly) out.push(...shotCandidates(safeShots(true)));
   return out;
 }
 
@@ -251,6 +256,92 @@ export function proposalCandidates(rows: readonly Proposal[] = safeProposals(), 
           ? { id: p.id, kind: "start", cwd: p.what.cwd, account: p.what.account, text: p.what.prompt }
           : { id: p.id, kind: "message", session: p.what.session, text: p.what.text },
     }));
+}
+
+/**
+ * Screenshot asks waiting in a session the person can answer from: one item
+ * each, in that session's tile. The store is a file any local process can
+ * write, so every rule is applied again here (ShotStore's read) and the session
+ * must still be live with its chat open; the label is the session's own title,
+ * the caller's self-chosen name only `client`. One ask per session, the
+ * oldest: a forger's extra files for the same session never stack up in its tile.
+ */
+export function shotCandidates(rows: readonly Shot[] = safeShots(), now: number = Date.now(), live: (session: string) => { title: string } | null = shotSessionLive): Candidate[] {
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  const oldestFirst = [...rows].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  for (const s of oldestFirst) {
+    if (!waiting(s, now) || seen.has(s.session)) continue;
+    seen.add(s.session);
+    const session = live(s.session);
+    if (!session) continue;
+    out.push({
+      kind: "shot",
+      subject: s.id,
+      who: session.title,
+      what: "asks you for a screenshot",
+      detail: s.reason,
+      since: s.createdAt,
+      version: s.id,
+      session: s.session,
+      origin: "mcp",
+      client: s.client,
+      shot: { id: s.id, reason: s.reason },
+    });
+  }
+  return out;
+}
+
+/** A session whose chat is open in Agent Nexus now, with its title; null once it ended or the chat closed. */
+function shotSessionLive(session: string): { title: string } | null {
+  if (!chatComposerOpen(session)) return null;
+  const id = session.split("/")[2] ?? session;
+  try {
+    const found = resolveSession(session);
+    const h = found?.files.transcript ? readSessionHeader(found.files.transcript) : null;
+    return { title: h?.summary ?? (h?.cwd ? path.basename(h.cwd) : id.slice(0, 8)) };
+  } catch {
+    return { title: id.slice(0, 8) };
+  }
+}
+
+/** The valid asks; `prune`: also delete those decided or expired seven days ago (never on an MCP read). */
+function safeShots(prune = false): Shot[] {
+  try {
+    const store = new ShotStore();
+    if (prune) store.prune();
+    return store.list();
+  } catch {
+    return [];
+  }
+}
+
+export type ShotVerdict = "answered" | "dismiss";
+
+/** `needs shot <id> answered|dismiss`: the first decision closes the ask; a later one changes nothing and says why. */
+export function decideShot(store: ShotStore, id: string, verdict: ShotVerdict): { id: string; state: Shot["state"]; applied: boolean; reason?: "already-decided" | "expired" } {
+  const { shot, applied } = store.decide(id, verdict === "answered" ? "answered" : "dismissed");
+  if (applied) return { id: shot.id, state: shot.state, applied: true };
+  return { id: shot.id, state: shot.state, applied: false, reason: shot.state === "pending" ? "expired" : "already-decided" };
+}
+
+function decideShotFromCli(id: string | undefined, verdict: string | undefined, json: boolean): void {
+  if (!id || !/^[0-9a-f]{16}$/.test(id) || (verdict !== "answered" && verdict !== "dismiss")) die("usage: agent-nexus needs shot <id> answered|dismiss [--json]");
+  const store = new ShotStore();
+  let r: ReturnType<typeof decideShot>;
+  try {
+    r = decideShot(store, id, verdict);
+  } catch (e) {
+    die((e as Error).message);
+  }
+  try {
+    store.prune();
+  } catch {
+    // pruning is housekeeping; the decision is already written
+  }
+  if (json) return void console.log(JSON.stringify(r));
+  if (r.applied) return void console.log(r.state === "answered" ? "The screenshot ask is answered." : "The screenshot ask is dismissed. Nothing was sent.");
+  console.log(r.reason === "expired" ? "The screenshot ask had already expired; nothing changed." : `The screenshot ask was already ${r.state}; nothing changed.`);
 }
 
 function safeProposals(): Proposal[] {
@@ -423,8 +514,9 @@ function hostedKeys(): Set<string> {
 
 const ATTENTION_NOT_SAVED = "attention: the credential check is not working, so nothing was saved";
 
-export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): void | Promise<void> {
+export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, verdict?: string): void | Promise<void> {
   if (sub === "accept" || sub === "decline") return decideFromCli(sub, arg, flags.json === true);
+  if (sub === "shot") return decideShotFromCli(arg, verdict, flags.json === true);
   const file = attentionFile(ROOT);
   const state = readAttention(file);
   const candidates = gatherCandidates();
@@ -442,7 +534,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
     else console.log("The away summary is cleared.");
     return;
   }
-  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs accept|decline <proposal> | needs allow|deny <session> <approval>");
+  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs accept|decline <proposal> | needs shot <id> answered|dismiss | needs allow|deny <session> <approval>");
   const now = new Date().toISOString();
   const items = buildQueue(candidates, state);
   const away = digest(state, now, listProfiles("claude").flatMap((p) => readEvents(eventFile(ROOT, "claude", p))), Object.values(readPrCache(prCacheFile(ROOT))).flatMap((r) => r.prs));

@@ -6,7 +6,7 @@
  */
 
 import type { ReactNode } from "react";
-import { CircleX, ClipboardX, Download, FolderGit2, Gauge, Hand, LogIn, MessageCircleQuestion, Plug, TriangleAlert } from "lucide-react";
+import { Camera, CircleX, ClipboardX, Download, FolderGit2, Gauge, Hand, LogIn, MessageCircleQuestion, Plug, TriangleAlert } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { t } from "../i18n/index.js";
 import { Act, Marker } from "./kit.js";
@@ -15,7 +15,7 @@ import { OwnerCardView, type OwnerCard } from "./owner-card.js";
 /** One item as `needs --json` gives it (src/attention.ts). */
 export interface NeedItem {
   id: string;
-  kind: "approval" | "question" | "order" | "limit" | "ci" | "signin" | "proposal" | "pace" | "update";
+  kind: "approval" | "question" | "order" | "limit" | "ci" | "signin" | "proposal" | "pace" | "update" | "shot";
   subject: string;
   who: string;
   what: string;
@@ -36,6 +36,8 @@ export interface NeedItem {
   /** The MCP caller's name as it named itself: never proof of who it is. */
   client?: string;
   /** What a proposal proposes (`needs accept|decline <id>`): the caller's whole text, never the owner's words. */
+  /** A screenshot request (road-to-one-bar 9.2): the agent's reason is its own words, never the app's. */
+  shot?: { id: string; reason: string };
   proposal?: { id: string; kind: "start"; cwd: string; account: string | null; text: string } | { id: string; kind: "message"; session: string; text: string };
 }
 
@@ -57,6 +59,7 @@ const ICON: Record<NeedItem["kind"], ReactNode> = {
   proposal: <Plug />,
   pace: <Gauge />,
   update: <Download />,
+  shot: <Camera />,
 };
 
 /** Whether an approval's "always" has a typed reach (its owner card's): without one, "always" is never offered (3.2). Pure. */
@@ -66,6 +69,7 @@ export const hasReach = (n: NeedItem): boolean => !!n.card?.reach;
  *  approval can only be answered from outside its chat, where "always" is never
  *  offered; an approval without a reach offers none either. Pure. */
 export function keysFor(n: NeedItem, always = true): string | null {
+  if (n.kind === "shot") return t("needs.shot.keys");
   if (n.verb === "Focus terminal") return "↵ focus terminal · L later";
   if (n.verb === "Open session") return "↵ open session · L later";
   if (n.kind === "approval") return [n.verb === "Allow" ? "↵ once" : `↵ ${n.verb.toLowerCase()} · Y once`, always && hasReach(n) ? "⇧↵ always" : null, "⌫ deny", "L later"].filter(Boolean).join(" · ");
@@ -80,7 +84,32 @@ export const PROJECT_RELINK = "project-relink:";
 export const PROJECT_DRIFT = "project-drift:";
 export const answeredThere = (n: NeedItem) => n.verb === "Focus terminal" || n.verb === "Open session";
 
-const warn = (n: NeedItem) => n.kind === "approval" || n.kind === "question" || n.kind === "proposal" || n.kind === "limit" || n.kind === "ci";
+const warn = (n: NeedItem) => n.kind === "approval" || n.kind === "question" || n.kind === "proposal" || n.kind === "limit" || n.kind === "ci" || n.kind === "shot";
+
+/** Characters that turn or hide text: an agent's reason never reorders or masks what the app writes around it. */
+const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+export const SHOT_REASON_MAX = 300;
+/** A screenshot request's reason as the row shows it: one line of plain text, at most 300 characters. Pure. */
+export const shotReason = (s: string): string => s.replace(HIDDEN, "").replace(/\s+/g, " ").trim().slice(0, SHOT_REASON_MAX);
+
+/** A screenshot request's body: the app's warning naming where the picture goes, then the agent's reason quoted
+ *  as its words (plain text, never markdown or a link); the client's self-chosen name only after, as a footnote. */
+function ShotBody({ reason, label, client }: { reason: string; label: string; client?: string }) {
+  return (
+    <div className="pl-[22px] text-[11px]">
+      <p className="text-ac-warn-text">{t("needs.shot.warning", { session: label })}</p>
+      <div role="group" aria-label={t("needs.shot.foreign", { session: label })} className="mt-1 rounded-md border border-dashed border-ac-line2 bg-ac-bg px-2 py-1">
+        <div className="text-[10.5px] text-ac-muted">{t("needs.shot.foreign", { session: label })}</div>
+        <q className="block break-words text-ac-soft">{shotReason(reason)}</q>
+        {client && (
+          <div className="truncate text-[10.5px] text-ac-faint" title={t("needs.proposal.clientHint")}>
+            {t("needs.shot.client", { client })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** A proposal's body: what it would do, and the caller's text, marked as not the owner's words. */
 function ProposalBody({ n }: { n: NeedItem & { proposal: NonNullable<NeedItem["proposal"]> } }) {
@@ -118,6 +147,9 @@ export function NeedRow({
   always = true,
   onVerb,
   onDecide,
+  onShot,
+  canAttach,
+  sessionLabel,
   bare,
 }: {
   n: NeedItem;
@@ -128,12 +160,19 @@ export function NeedRow({
   /** Accept or decline a proposal here; absent (the tray): its one button takes it to where it is answered. */
   onDecide?: (n: NeedItem, decision: "accept" | "decline") => void;
   /** Inside its session's tile: the tile names the session, so the row says only what it asks. */ bare?: boolean;
+  /** Attach or dismiss a screenshot request here; absent (the tray): its one button takes it to the window. */
+  onShot?: (n: NeedItem, op: "attach" | "dismiss") => void;
+  /** Whether that session's composer can be opened from here (a hosted chat); without it only Dismiss is offered. */
+  canAttach?: boolean;
+  /** The app's own label of the item's session, for a screenshot request's warning; its key when absent. */
+  sessionLabel?: string;
 }) {
   const open = top || focused;
   const proposal = n.kind === "proposal" && n.proposal ? { ...n, proposal: n.proposal } : null;
+  const shot = n.kind === "shot" && n.shot ? n.shot : null;
   return (
     // A focused item holds DOM focus (tabIndex -1), so its keys never reach a focused terminal.
-    <div data-need={n.id} tabIndex={focused ? -1 : undefined} className={cn("relative rounded-md px-2 outline-none", open ? "py-1.5" : "py-1", focused ? "bg-ac-raise" : "hover:bg-ac-raise")} title={open ? undefined : n.detail}>
+    <div data-need={n.id} tabIndex={focused ? -1 : undefined} className={cn("relative rounded-md px-2 outline-none", open ? "py-1.5" : "py-1", focused ? "bg-ac-raise" : "hover:bg-ac-raise")} title={open || shot ? undefined : n.detail}>
       {focused && <Marker tone="warn" />}
       <div className="flex h-6 items-center gap-2">
         <span className={cn("shrink-0 [&_svg]:size-3.5", warn(n) ? "text-ac-warn-text" : "text-ac-muted")}>{n.kind === "update" && n.subject === "worktrees" ? <FolderGit2 /> : ICON[n.kind]}</span>
@@ -144,6 +183,8 @@ export function NeedRow({
               <span className="rounded border border-ac-line2 px-1 text-[10.5px] text-ac-muted">{t("needs.proposal.badge")}</span>{" "}
               <span className="text-ac-muted">{t(proposal.proposal.kind === "start" ? "needs.proposal.start" : "needs.proposal.message")}</span>
             </>
+          ) : shot ? (
+            <span className="text-ac-text">{t("needs.shot.title")}</span>
           ) : bare && n.kind !== "ci" ? (
             <span className="text-ac-soft">{n.what}</span>
           ) : (
@@ -155,7 +196,18 @@ export function NeedRow({
         {/* One frame, the row's own height (owner, 2026-11-25): no focus ring around the outlined button, which
             read as a double frame and, at 28 px in a 24 px line, sat too high. The focused row says itself
             (marker, fill, key hints); its button takes the accent tint. */}
-        {proposal && onDecide ? (
+        {shot && onShot ? (
+          <>
+            {canAttach && (
+              <Act kind="accent" className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onShot(n, "attach")}>
+                {t("needs.shot.attach")}
+              </Act>
+            )}
+            <Act kind="ghost" className="h-6" onClick={() => onShot(n, "dismiss")}>
+              {t("needs.shot.dismiss")}
+            </Act>
+          </>
+        ) : proposal && onDecide ? (
           <>
             <Act kind="accent" className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onDecide(n, "accept")}>
               {t("needs.proposal.accept")}
@@ -166,12 +218,13 @@ export function NeedRow({
           </>
         ) : (
           <Act kind={open ? "accent" : "ghost"} className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onVerb(n)}>
-            {proposal ? t("needs.proposal.decide") : n.verb}
+            {proposal ? t("needs.proposal.decide") : shot ? t("needs.shot.open") : n.verb}
           </Act>
         )}
       </div>
       {proposal && onDecide && <ProposalBody n={proposal} />}
-      {!proposal && open && n.detail && <div className="truncate pl-[22px] font-ac-mono text-[11px] text-ac-muted">{n.detail}</div>}
+      {shot && onShot && <ShotBody reason={shot.reason} label={sessionLabel ?? needSession(n) ?? ""} client={n.client} />}
+      {!proposal && !shot && open && n.detail && <div className="truncate pl-[22px] font-ac-mono text-[11px] text-ac-muted">{n.detail}</div>}
       {open && n.kind === "approval" && n.card && (
         <div className="pl-[22px]">
           <OwnerCardView card={n.card} compact />
@@ -190,12 +243,21 @@ export function NeedsZone({
   focusedId,
   onVerb,
   onDecide,
+  onShot,
+  canAttach,
+  labelOf,
   onMore,
   onAway,
   tray,
   always,
   full,
 }: {
+  /** Attach or dismiss a screenshot request in its row; absent: the row's one button takes it to the window. */
+  onShot?: (n: NeedItem, op: "attach" | "dismiss") => void;
+  /** Whether an item's session composer can be opened from here. */
+  canAttach?: (n: NeedItem) => boolean;
+  /** The app's label of a session, by key. */
+  labelOf?: (key: string) => string;
   /** Accept or decline an MCP proposal in its row; absent: the row's one button takes it to the window. */
   onDecide?: (n: NeedItem, decision: "accept" | "decline") => void;
   /** The window's "Needs you" tab (owner, 2026-11-25): every item, no head (the tab names it), no "N more". */
@@ -229,7 +291,7 @@ export function NeedsZone({
           </button>
         )}
         {shown.map((n, i) => (
-          <NeedRow key={n.id} n={n} top={i === 0 && !focusedId} focused={n.id === focusedId} always={always?.(n) ?? true} onVerb={onVerb} onDecide={onDecide} />
+          <NeedRow key={n.id} n={n} top={i === 0 && !focusedId} focused={n.id === focusedId} always={always?.(n) ?? true} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={canAttach?.(n)} sessionLabel={shotLabel(n, labelOf)} />
         ))}
         {!full && items.length > MAX_ROWS && (
           <button type="button" onClick={onMore} className="h-6 px-2 text-[11px] text-ac-muted hover:text-ac-text">
@@ -251,6 +313,12 @@ export function shownNeeds(items: readonly NeedItem[], focusedId?: string | null
 
 /** The session an item is about: a PR item names it; an approval, question or CI item's subject is its key. Pure. */
 export const needSession = (n: NeedItem): string | null => n.session ?? (n.kind === "approval" || n.kind === "question" || n.kind === "ci" ? n.subject : null);
+
+/** The app's own label of a screenshot request's session: the tile's title, else its key. Never the client's name. Pure. */
+export function shotLabel(n: NeedItem, labelOf?: (key: string) => string): string | undefined {
+  const k = needSession(n);
+  return k ? (labelOf?.(k) || k) : undefined;
+}
 
 /** ⌘J: the next item after the focused one, wrapping; the first when none is focused. Pure. */
 export function nextFocus(items: readonly NeedItem[], current: string | null | undefined): string | null {

@@ -18,10 +18,11 @@ import type { AuthEnding } from "./auth-status.js";
 import { cleanJson } from "./store-guard.js";
 
 /** `order`: a run's result departs from what the owner ordered (road-to-one-harness-under-every-product 5.8). */
-export const KINDS = ["approval", "question", "order", "limit", "ci", "signin", "proposal", "pace", "update"] as const;
+/** `shot`: an MCP caller asks the person for a screenshot in its own chat (docs/contracts/mcp.md § Asking for a screenshot). */
+export const KINDS = ["approval", "question", "order", "limit", "ci", "signin", "proposal", "shot", "pace", "update"] as const;
 export type Kind = (typeof KINDS)[number];
 
-const VERB: Record<Kind, string> = { approval: "Allow", question: "Reply", order: "Review", limit: "Decide", ci: "Fix", signin: "Sign in", proposal: "Decide", pace: "Decide", update: "Update" };
+const VERB: Record<Kind, string> = { approval: "Allow", question: "Reply", order: "Review", limit: "Decide", ci: "Fix", signin: "Sign in", proposal: "Decide", shot: "Open chat", pace: "Decide", update: "Update" };
 
 export interface Candidate {
   kind: Kind;
@@ -52,6 +53,8 @@ export interface Candidate {
   /** The proposal a "proposal" item answers (`needs accept|decline <id>`) and what it proposes: a start's
    *  folder and account (null: the default), a message's session, and the caller's whole text. */
   proposal?: { id: string; kind: "start"; cwd: string; account: string | null; text: string } | { id: string; kind: "message"; session: string; text: string };
+  /** The screenshot ask a "shot" item answers (`needs shot <id> answered|dismiss`) and the caller's reason, one plain line. */
+  shot?: { id: string; reason: string };
 }
 
 export interface Item extends Candidate {

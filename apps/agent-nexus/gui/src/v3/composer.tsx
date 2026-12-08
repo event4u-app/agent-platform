@@ -13,7 +13,8 @@ import type { Attachment } from "./adapter/useBridge.js";
 import { useFileDrop, type Dropped } from "./file-drop.js";
 import { dataUrl, readImagePath } from "./image-editor/image-source.js";
 import { slashAction } from "./clear-context.js";
-import { getLang } from "../i18n/index.js";
+import { getLang, t as tr } from "../i18n/index.js";
+import { registerPicker, takePendingPick, useShotLink } from "./shot-link.js";
 import { Mic, voiceReason } from "../voice/mic.js";
 import { useVoice } from "../voice/use-voice.js";
 import { display } from "../voice/merge.js";
@@ -138,6 +139,14 @@ export function Composer({
   const [modeOpen, setModeOpen] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // A screenshot request linked to this session's composer (road-to-one-bar 9.2): its Attach opens this picker.
+  const shot = useShotLink(sessionKey);
+  useEffect(() => {
+    if (!sessionKey) return;
+    const off = registerPicker(sessionKey, () => picker.current?.click());
+    if (takePendingPick(sessionKey)) picker.current?.click();
+    return off;
+  }, [sessionKey]);
   const tok = tokenAt(text, caret);
   /** Shown only while the input is empty and nothing else completes; typing hides it. */
   const ghost = !text && !chips.length && !disabled && nextPrompt?.trim() ? nextPrompt.trim() : null;
@@ -324,6 +333,11 @@ export function Composer({
               </button>
             ))}
           </div>
+        )}
+        {shot && (
+          <p role="status" data-shot-link="" className="px-3 pt-2 text-[12px] text-ac-warn-text">
+            {tr("needs.shot.composer", { session: shot.label })}
+          </p>
         )}
         {refused && (
           <p role="status" data-composer-refused="" className="px-3 pt-2 text-[12px] text-ac-warn-text">
