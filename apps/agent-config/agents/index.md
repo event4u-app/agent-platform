@@ -1,6 +1,6 @@
 # Agent-Config Internal Index
 
-Maintainer-facing index of all **765 artefacts** in this package.
+Maintainer-facing index of all **766 artefacts** in this package.
 Auto-generated from `.agent-src.uncondensed/` and `docs/guidelines/`.
 
 > **Regenerate:** `./scripts-run src/scripts/generate_index`
@@ -442,7 +442,7 @@ Auto-generated from `.agent-src.uncondensed/` and `docs/guidelines/`.
 | rule | [`user-interrupt-priority`](../src/rules/user-interrupt-priority.md) | auto | New user instruction mid-flight — STOP the current task, run the new one in full, ASK before resuming |
 | rule | [`verify-before-complete`](../src/rules/verify-before-complete.md) | always | Verify before completion — run tests and quality tools before claiming done |
 
-## Commands (219)
+## Commands (220)
 
 | kind | name | cluster/shim | description |
 |---|---|---|---|
@@ -529,7 +529,7 @@ Auto-generated from `.agent-src.uncondensed/` and `docs/guidelines/`.
 | command | [`fix-comments`](../src/domains/engineering-base/fix/comments/command.md) | cluster: fix | Review the code comments touched by the current branch and simplify, shorten, or remove each one |
 | command | [`fix-commit-messages`](../src/domains/engineering-base/fix/commit-messages/command.md) | cluster: fix | Measure the repo's commit convention, ask which style to standardise on, then rewrite past commit subjects to it — own commits and full history by default |
 | command | [`fix-portability`](../src/domains/engineering-base/fix/portability/command.md) | cluster: fix | Find and fix project-specific references in shared .augment/ package files |
-| command | [`fix-pr-comments-loop`](../src/domains/engineering-base/fix/pr-comments-loop/command.md) | cluster: fix | Loop /fix pr-comments on a PR — fix, commit+push, re-request Copilot review, repeat until Copilot has no new comments |
+| command | [`fix-pr-comments-loop`](../src/domains/engineering-base/fix/pr-comments-loop/command.md) | cluster: fix | Loop /fix pr-comments on a PR — fix, commit+push, re-request review from the human reviewers (Copilot only as fallback, on a budget), repeat until no new comments |
 | command | [`fix-pr-comments`](../src/domains/engineering-base/fix/pr-comments/command.md) | cluster: fix | Fix, commit+push, reply to, then resolve all open review comments (bots + human reviewers) on a GitHub PR, incl. minimizing resolved bot review summaries |
 | command | [`fix-quality`](../src/domains/engineering-base/fix/quality/command.md) | cluster: fix | Run quality pipeline (PHP and/or JS/TS) and fix all errors — auto-detects language from changed files |
 | command | [`fix-refs`](../src/domains/engineering-base/fix/refs/command.md) | cluster: fix | Find and fix broken cross-references in .augment/ and agents/ files |
@@ -542,6 +542,7 @@ Auto-generated from `.agent-src.uncondensed/` and `docs/guidelines/`.
 | command | [`ghostwriter-show`](../src/domains/gtm-marketing/ghostwriter/show/command.md) | cluster: ghostwriter | Render a single ghostwriter profile in full — identity, style fingerprint, voice samples, taboos, source URLs. Read-only. |
 | command | [`ghostwriter-write`](../src/domains/gtm-marketing/ghostwriter/write/command.md) | cluster: ghostwriter | Draft a markdown post in the voice of a captured public-figure ghostwriter profile; appends the mandatory non-removable disclosure footer. |
 | command | [`grill-me`](../src/domains/meta/grill-me/command.md) | cluster: challenge-me | Alias for /challenge-me — interactive grill-style interview that sharpens a fuzzy plan/idea into a copyable Markdown pitch |
+| command | [`guide-me`](../src/domains/engineering-base/guide-me/command.md) | cluster: guide-me | Guide a developer through a tracker ticket or goal in small steps they implement themselves; explains concepts, reviews their diff on done/stuck. |
 | command | [`humanize`](../src/domains/gtm-marketing/humanize/command.md) | cluster: humanize | Remove AI-writing tells from pasted text or a file — runs the humanizer skill's draft→audit→final loop and prints the rewrite plus a detector summary; --audit locates the tells without rewriting. |
 | command | [`image`](../src/domains/ai-video/image/command.md) | cluster: image | Character-image fidelity orchestrator — analyse, create, and verify a character image against its canon. Routes to analyse, create, verify. |
 | command | [`image-analyse`](../src/domains/ai-video/image/analyse/command.md) | cluster: image | Analyse a character image down to the smallest mole and diff it against a canon — per-feature spec, OCR tattoo text, severity-ranked drift report. |
