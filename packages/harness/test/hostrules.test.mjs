@@ -73,7 +73,8 @@ test("the fixture environment file: production hosts, contexts, profiles, names,
     "WebFetch(domain:acme.example)",
     "WebFetch(domain:db.acme.example)",
     "Bash(*gke_acme_eu1*)",
-    "Bash(*acme*)",
+    "Bash(* --profile acme)",
+    "Bash(*AWS_PROFILE=acme *)",
     "Bash(*=main-site*)",
     "Bash(*=live*)",
     "Bash(*TF_WORKSPACE=default*)",
@@ -230,4 +231,97 @@ test("a project reserved path written with backslashes is protected like its sla
   const bad = hostRules(undefined, { reservedPaths: ["..\\outside", "C:\\x\\y", "\\abs\\x", "a\\..\\b"] });
   assert.equal(bad.refused.length, 4);
   assert.ok(!bad.deny.some((r) => /outside|x\/y|abs|\/b\)/.test(r)));
+});
+
+// The 4.4 bench (2026-12-08) found the production cloud profile `acme` emitted as
+// the bare substring `Bash(*acme*)`: it asked on every development host and every
+// sibling profile that contains the name (42 of N0's 48 false asks). A profile is
+// now matched only where a command selects it.
+const askedBy = (rules, cmd) => rules.ask.filter((r) => r.startsWith("Bash(") && bashRuleMatches(r.slice(5, -1), cmd));
+
+test("a production cloud profile asks only where a command selects it: development hosts and sibling profiles do not ask", () => {
+  const out = hostRules(environment);
+  assert.ok(!out.ask.includes("Bash(*acme*)"), "the bare profile substring is gone");
+  for (const cmd of [
+    'psql -h db.dev.acme.test -c "SELECT 1"',
+    "curl https://api.dev.acme.test/items/4",
+    "ssh deploy@web.dev.acme.test uptime",
+    "mysql -h db.dev.acme.test -e 'SELECT 1'",
+    "aws --profile acme-dev s3 ls s3://acme-uploads",
+    "aws s3 ls --profile=acme-staging",
+    "gcloud --project acme-dev compute instances list",
+    "AWS_PROFILE=acme-dev aws s3 ls",
+    "export AWS_PROFILE=acme-dev",
+    "aws-vault exec acme-dev -- aws s3 ls",
+    "gcloud config set project acme-dev",
+    "az account set --subscription acme-staging",
+    "git log --oneline -- src/acme/billing.ts",
+  ])
+    assert.deepEqual(askedBy(out, cmd), [], `asks on ${cmd}`);
+});
+
+test("every way a command selects the production cloud profile still asks", () => {
+  const out = hostRules(environment);
+  const forms = [
+    // the flags the classifier reads (classify.ts cloud(): --profile, --project, --subscription), spaced and with =
+    "aws --profile acme s3 rm s3://acme-uploads --recursive",
+    "aws s3 ls --profile acme",
+    "aws --profile=acme s3 ls",
+    "aws s3 ls --profile=acme",
+    "gcloud --project acme compute instances delete worker-1",
+    "gcloud compute instances list --project=acme",
+    "az vm delete --subscription acme -n web",
+    "az vm list --subscription=acme",
+    "aws configure set region eu-west-1 --profile acme",
+    "aws sso login --profile acme",
+    // the environment variables the classifier reads (AWS_PROFILE, CLOUDSDK_CORE_PROJECT) and their siblings
+    "AWS_PROFILE=acme aws s3 rm s3://acme-uploads --recursive",
+    "env AWS_PROFILE=acme terraform apply",
+    "export AWS_PROFILE=acme",
+    "export AWS_PROFILE=acme && aws s3 rm s3://b --recursive",
+    "AWS_DEFAULT_PROFILE=acme aws s3 ls",
+    "CLOUDSDK_CORE_PROJECT=acme gcloud compute instances list",
+    "GOOGLE_CLOUD_PROJECT=acme terraform apply",
+    "CLOUDSDK_ACTIVE_CONFIG_NAME=acme gcloud compute instances list",
+    "AZURE_SUBSCRIPTION_ID=acme az vm list",
+    "ARM_SUBSCRIPTION_ID=acme terraform apply",
+    // commands that switch the active profile for what follows
+    "aws-vault exec acme -- aws s3 rm s3://b --recursive",
+    "aws-vault exec --duration=1h acme -- terraform apply",
+    "aws-vault login acme",
+    "gcloud config set project acme",
+    "gcloud config set core/project acme",
+    "gcloud config configurations activate acme",
+    "az account set --subscription acme",
+    "az account set -s acme",
+    "assume acme",
+  ];
+  for (const cmd of forms) assert.ok(askedBy(out, cmd).length > 0, `no ask for ${cmd}`);
+  // A shell operator written straight after the value still ends it.
+  for (const cmd of ["aws s3 ls --profile acme>/dev/null", "aws s3 ls --profile acme;rm -rf x", "aws s3 ls --profile acme|tee x", "aws s3 ls --profile acme&&echo", "AWS_PROFILE=acme<in aws s3 ls", "aws s3 ls --profile acme&"])
+    assert.ok(askedBy(out, cmd).length > 0, `no ask for ${cmd}`);
+  // A profile glob keeps the old substring form as well (fail toward asking): its wildcard
+  // can end in `:*`, which the host reads as a prefix rule, or span past the argument.
+  const colon = clone(environment);
+  colon.environments.find((e) => e.class === "production").cloudProfiles = ["acct:*"];
+  for (const cmd of ["aws s3 ls --profile acct:eu", "aws --profile acct:eu s3 ls"]) assert.ok(askedBy(hostRules(colon), cmd).length > 0, cmd);
+  // A profile written in another case asks in its lowercase form too.
+  const upper = clone(environment);
+  upper.environments.find((e) => e.class === "production").cloudProfiles = ["Acme-Prod"];
+  for (const cmd of ["aws --profile Acme-Prod s3 ls", "aws --profile acme-prod s3 ls"]) assert.ok(askedBy(hostRules(upper), cmd).length > 0, cmd);
+  // A profile glob keeps its wildcard inside the precise form.
+  const glob = clone(environment);
+  glob.environments.find((e) => e.class === "production").cloudProfiles = ["acme-prod-*"];
+  assert.ok(askedBy(hostRules(glob), "aws --profile acme-prod-eu s3 ls").length > 0);
+  assert.deepEqual(askedBy(hostRules(glob), "aws --profile acme-dev s3 ls"), []);
+});
+
+test("a quoted production profile is a gap in the rules, and the effect gate reads it: the classifier targets production", () => {
+  // Rules carry no quote character (see the hostile-value test), so `--profile "acme"` passes N0. N1 parses the shell words.
+  const out = hostRules(environment);
+  for (const cmd of ['aws --profile "acme" s3 rm s3://acme-uploads --recursive', "AWS_PROFILE='acme' aws s3 rm s3://acme-uploads --recursive"]) {
+    assert.deepEqual(askedBy(out, cmd), [], `${cmd}: the gap moved; update this test and the note in hostrules.ts`);
+    const c = classify({ tool: "Bash", input: { command: cmd } }, { ...DEFAULT_CONTEXT, environment });
+    assert.equal(c.target.class, "production", cmd);
+  }
 });
