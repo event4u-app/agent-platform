@@ -453,3 +453,67 @@ describe("voice models: nothing ships in npm or Agent Switch", () => {
     assert.deepEqual(hits, []);
   });
 });
+
+describe("voice models: writing and the folder's identity", () => {
+  it("writes every byte when the file system takes fewer bytes per write than it was given", async () => {
+    const root = tmpRoot();
+    const bytes = randomBytes(5000);
+    const probe = await fs.promises.open(path.join(root, "probe"), "w");
+    const proto = Object.getPrototypeOf(probe) as { write: (...a: unknown[]) => Promise<{ bytesWritten: number; buffer: unknown }> };
+    await probe.close();
+    const real = proto.write;
+    // A file system that takes at most 3 bytes per call, as a short write may.
+    proto.write = function (this: unknown, buf: unknown, ...rest: unknown[]) {
+      if (buf instanceof Uint8Array) {
+        const off = typeof rest[0] === "number" ? rest[0] : 0;
+        const len = typeof rest[1] === "number" ? rest[1] : buf.byteLength - off;
+        const pos = typeof rest[2] === "number" ? rest[2] : null;
+        return real.call(this, buf, off, Math.min(3, len), pos);
+      }
+      return real.call(this, buf, ...rest);
+    };
+    try {
+      const file = await fetchModel(entryFor(bytes), { root, fetch: fakeFetch([() => new Response(body(bytes, 1000), { status: 200 })]).fetch });
+      assert.deepEqual(fs.readFileSync(file), bytes);
+    } finally {
+      proto.write = real;
+    }
+  });
+
+  it("refuses to publish when the models folder was swapped during the download", { skip: process.platform === "win32" ? "renaming an open folder is refused on Windows" : false }, async () => {
+    const root = tmpRoot();
+    const bytes = randomBytes(64);
+    const g = gated(bytes, 16);
+    const running = fetchModel(entryFor(bytes), { root, fetch: fakeFetch([() => new Response(g.stream, { status: 200 })]).fetch });
+    await until(() => leftovers(root).some((n) => n.endsWith(".partial")));
+    const moved = path.join(root, "voice", "moved-away");
+    fs.renameSync(modelsDir(root), moved);
+    fs.mkdirSync(modelsDir(root));
+    const partial = fs.readdirSync(moved).find((n) => n.endsWith(".partial"))!;
+    // The new folder holds a file at the partial's name: a pathname rename would publish it.
+    fs.writeFileSync(path.join(modelsDir(root), partial), "planted");
+    g.give(100);
+    await assert.rejects(running, (e: unknown) => e instanceof ModelError && e.code === "path");
+    assert.deepEqual(fs.readdirSync(modelsDir(root)), [partial], "nothing published into the swapped-in folder");
+    assert.equal(fs.readFileSync(path.join(modelsDir(root), partial), "utf8"), "planted", "and nothing removed from it");
+  });
+});
+
+describe("voice models: ids that alias another file on Windows", () => {
+  for (const id of ["tiny.", "tiny..", "a..b", "tiny.onnx."]) {
+    it(`refuses ${JSON.stringify(id)}`, async () => {
+      const root = tmpRoot();
+      const { fetch, calls } = fakeFetch([]);
+      await assert.rejects(fetchModel(entryFor(randomBytes(4), { id }), { root, fetch }), (e: unknown) => e instanceof ModelError && e.code === "bad_entry");
+      await assert.rejects(deleteModel(root, id), (e: unknown) => e instanceof ModelError && e.code === "bad_entry");
+      assert.equal(calls.length, 0);
+    });
+  }
+  it("lists no stored file whose name ends in a dot or holds two dots", async () => {
+    const root = tmpRoot();
+    fs.mkdirSync(modelsDir(root), { recursive: true });
+    fs.writeFileSync(path.join(modelsDir(root), "a..b"), "x");
+    fs.writeFileSync(path.join(modelsDir(root), "fine.bin"), "x");
+    assert.deepEqual((await listModels(root)).map((m) => m.id), ["fine.bin"]);
+  });
+});

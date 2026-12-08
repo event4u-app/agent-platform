@@ -14,8 +14,6 @@ import { isMuted, MUTE_FILE, readOwner, setMute, voiceDoctor, voiceStatus } from
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
 const gate = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
-const person = () => [];
-const agent = () => [{ kind: "session" as const, key: "claude/work/abcd-1234" }];
 
 const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), "asw-voice-ctl-"));
 const voiceDir = (root: string) => path.join(root, "voice");
@@ -40,41 +38,60 @@ test("readOwner: absent is null; a lease is fresh until its beat is older than 5
 test("setMute on writes the flag file with 'on'; off removes it; nothing else lands in voice/", () => {
   const root = tmpRoot();
   assert.equal(isMuted(root), false);
-  setMute(root, true, person);
+  setMute(root, true);
   assert.equal(fs.readFileSync(path.join(voiceDir(root), MUTE_FILE), "utf8"), "on");
   assert.equal(isMuted(root), true);
   assert.deepEqual(fs.readdirSync(voiceDir(root)), [MUTE_FILE]);
-  setMute(root, true, person);
+  setMute(root, true);
   assert.deepEqual(fs.readdirSync(voiceDir(root)), [MUTE_FILE], "muting twice leaves one file");
-  setMute(root, false, person);
+  setMute(root, false);
   assert.equal(isMuted(root), false);
   assert.deepEqual(fs.readdirSync(voiceDir(root)), []);
-  setMute(root, false, person);
+  setMute(root, false);
 });
 
-test("an agent session may mute but never lift the mute", () => {
+test("mute off only removes the flag and asks no caller: it unmutes nothing by itself, the app's main window does", () => {
   const root = tmpRoot();
-  setMute(root, true, agent);
-  assert.equal(isMuted(root), true);
-  assert.throws(() => setMute(root, false, agent), /agent session/);
-  assert.equal(isMuted(root), true, "still muted");
+  // Marks this process as running inside an agent session, the caller the old check refused.
+  const before = process.env.CLAUDECODE;
+  process.env.CLAUDECODE = "1";
+  try {
+    setMute(root, true);
+    assert.equal(isMuted(root), true);
+    setMute(root, false);
+    assert.equal(isMuted(root), false, "the flag is gone, whoever asked");
+  } finally {
+    if (before === undefined) delete process.env.CLAUDECODE;
+    else process.env.CLAUDECODE = before;
+  }
 });
 
-test("where the host cannot tell an agent from a person, mute on works and mute off is refused", () => {
-  const root = tmpRoot();
-  setMute(root, true, () => null);
-  assert.equal(isMuted(root), true);
-  assert.throws(() => setMute(root, false, () => null), /cannot yet tell an agent from a person/);
-  assert.equal(isMuted(root), true, "still muted");
-  setMute(root, false, person);
-  assert.equal(isMuted(root), false, "the person, with host facts, lifts it");
+test("anything at voice/mute means muted, read by lstat only: a folder, a dangling link and a FIFO; voice status never opens it", { skip: process.platform === "win32" ? "no FIFOs or unprivileged symlinks on Windows" : false }, async () => {
+  const dir = (root: string) => (fs.mkdirSync(voiceDir(root), { recursive: true }), path.join(voiceDir(root), MUTE_FILE));
+  const a = tmpRoot();
+  fs.mkdirSync(dir(a));
+  assert.equal(isMuted(a), true, "a folder");
+  const b = tmpRoot();
+  fs.symlinkSync(path.join(b, "nowhere"), dir(b));
+  assert.equal(isMuted(b), true, "a dangling link");
+  const c = tmpRoot();
+  const fifo = spawnSync("mkfifo", [dir(c)]);
+  assert.equal(fifo.status, 0, "mkfifo");
+  const t0 = Date.now();
+  assert.equal(isMuted(c), true, "a FIFO");
+  assert.equal((await voiceStatus(c)).muted, true);
+  assert.ok(Date.now() - t0 < 2_000, "a FIFO nobody writes never stalls status");
+  const e = tmpRoot();
+  fs.mkdirSync(voiceDir(e));
+  fs.writeFileSync(dir(e), "");
+  assert.equal(isMuted(e), true, "an empty file");
 });
 
 test("setMute refuses a symlinked voice/ folder or mute file instead of writing through it", { skip: process.platform === "win32" ? "symlinks need privileges on Windows" : false }, () => {
   const root = tmpRoot();
   const elsewhere = tmpRoot();
   fs.symlinkSync(elsewhere, voiceDir(root));
-  assert.throws(() => setMute(root, true, person), /symlink/);
+  assert.throws(() => setMute(root, true), /symlink/);
   assert.deepEqual(fs.readdirSync(elsewhere), []);
 
   const root2 = tmpRoot();
@@ -82,7 +99,7 @@ test("setMute refuses a symlinked voice/ folder or mute file instead of writing 
   const target = path.join(elsewhere, "target");
   fs.writeFileSync(target, "keep");
   fs.symlinkSync(target, path.join(voiceDir(root2), MUTE_FILE));
-  setMute(root2, true, person);
+  setMute(root2, true);
   assert.equal(fs.readFileSync(target, "utf8"), "keep", "the link is replaced, its target untouched");
   assert.equal(fs.lstatSync(path.join(voiceDir(root2), MUTE_FILE)).isFile(), true);
 });
@@ -91,7 +108,7 @@ test("voiceStatus names the owner, the mute and the models", async () => {
   const root = tmpRoot();
   assert.deepEqual(await voiceStatus(root, 5_000), { v: 1, owner: null, muted: false, models: [] });
   writeOwner(root, { pid: 7, kind: "cli", since: 1_000, beat: 4_000 });
-  setMute(root, true, person);
+  setMute(root, true);
   fs.mkdirSync(path.join(voiceDir(root), "models"));
   fs.writeFileSync(path.join(voiceDir(root), "models", "tiny-en"), "abc");
   assert.deepEqual(await voiceStatus(root, 5_000), {
@@ -118,7 +135,7 @@ test("voiceDoctor names device, permission, model and owner; device and permissi
   assert.equal(d.ok, false);
 
   writeOwner(root, { pid: 9, kind: "app", since: 1, beat: 1 });
-  setMute(root, true, person);
+  setMute(root, true);
   const d2 = await voiceDoctor(root, 10_000);
   const by2 = Object.fromEntries(d2.checks.map((c) => [c.name, c]));
   assert.match(by2.owner!.detail, /pid 9/);

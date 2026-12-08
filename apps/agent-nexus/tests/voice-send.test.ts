@@ -10,13 +10,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { bridgeApplier, drainInbox, inboxDir, type BridgeSend } from "../src/bridge/inbox.js";
+import { countsAsOwner, type TurnInput } from "../src/approvals.js";
+import { bridgeApplier, drainInbox, inboxDir, submitMessage, type BridgeSend } from "../src/bridge/inbox.js";
 import { InputLeases } from "../src/host/lease.js";
 import type { TmuxHost } from "../src/host/tmux-host.js";
 import { ROOT } from "../src/profiles.js";
 import { typeIntoHosted } from "../src/commands/continue.js";
 import { deliver } from "../src/commands/send.js";
-import { parseVoiceArgs } from "../src/commands/voice.js";
+import { parseVoiceArgs, readCapped, voiceSendCli } from "../src/commands/voice.js";
 import { callerRefusal, startersHere, voiceSend } from "../src/voice/deliver.js";
 import { NO_FACTS } from "../src/start-mode.js";
 
@@ -47,7 +48,9 @@ function fakeHost(screen: string) {
     windowOf: () => "@1",
     run: (args: string[]) => {
       calls.push(args);
-      return args[0] === "capture-pane" ? { ok: true, out: screen, err: "" } : { ok: true, out: "", err: "" };
+      if (args[0] === "capture-pane") return { ok: true, out: screen, err: "" };
+      if (args[0] === "display-message") return { ok: true, out: "%3 3.5", err: "" };
+      return { ok: true, out: "", err: "" };
     },
   } as unknown as TmuxHost;
   return { host, calls };
@@ -92,12 +95,84 @@ test("voice send never answers an approval: 'erlauben' and 'allow' reach the tur
   }
 });
 
-test("voice send to a hosted session: typed through the input lease like continue; the keystrokes carry no label", async () => {
+const submits = (calls: string[][]) => calls.filter((c) => c.some((a) => /^(Enter|C-m|C-j|KPEnter)$/.test(a)) || (c[0] === "send-keys" && c.some((a) => /[\r\n]/.test(a))));
+
+test("voice send to a hosted session puts the text into the input line and presses no Enter; the owner submits", async () => {
   const key = nextKey();
   const { host, calls } = fakeHost("> ");
   const r = await voiceSend(key, "go on with the tests", { facts: HOSTED, host, startedBy: person });
   assert.deepEqual({ via: r.via, status: r.status, input: r.input }, { via: "host", status: "delivered", input: null });
+  assert.match(r.reason, /waits for the owner's Enter/);
+  assert.deepEqual(submits(calls), [], "no Enter, C-m or line feed reaches the window");
+  assert.deepEqual(calls.filter((c) => c[0] === "send-keys"), [], "no keystrokes at all: the text arrives as one paste");
+  const load = calls.find((c) => c[0] === "load-buffer");
+  assert.ok(load, "the text goes through a tmux buffer, never argv");
+  assert.ok(calls.some((c) => c[0] === "paste-buffer" && c.includes("-p")), "pasted, bracketed");
+});
+
+test("plain send to a hosted session is unchanged: the text is typed and Enter is pressed", async () => {
+  const key = nextKey();
+  const { host, calls } = fakeHost("> ");
+  const r = await deliver(key, "go on with the tests", { source: "cli", wait: true, facts: HOSTED, host });
+  assert.deepEqual(r, { v: 1, op: "send", key, via: "host", status: "delivered", reason: "typed through the input lease", input: null });
   assert.deepEqual(calls.filter((c) => c[0] === "send-keys"), [["send-keys", "-t", "@1", "-l", "go on with the tests"], ["send-keys", "-t", "@1", "Enter"]]);
+  assert.equal(calls.some((c) => c[0] === "paste-buffer"), false);
+});
+
+test("every turn a CLI voice verb produces counts for nothing an owner grants, exactly as plain send and run -p", async () => {
+  const { turnInputFrom } = await import("../src/commands/headless.js");
+  const key = nextKey();
+  const { result } = await asBridge(key, [], () => voiceSend(key, "deploy it", { facts: CHAT, startedBy: person, waitMs: 5_000 }));
+  const { host } = fakeHost("> ");
+  const hosted = await voiceSend(nextKey(), "deploy it", { facts: HOSTED, host, startedBy: person });
+  const produced: (TurnInput | null | undefined)[] = [result.input, turnInputFrom("voice")];
+  for (const cls of ["C", "R"] as const) {
+    for (const input of produced) assert.equal(countsAsOwner(input ?? undefined, cls), false, `${JSON.stringify(input)} in class ${cls}`);
+    assert.equal(countsAsOwner((await deliver(nextKey(), "x", { source: "cli", wait: false, facts: CHAT })).input ?? undefined, cls), false, "plain send");
+    assert.equal(countsAsOwner(turnInputFrom(undefined), cls), false, "run -p");
+  }
+  // A hosted voice delivery produces no turn at all: nothing is submitted, so there is no input to count.
+  assert.equal(hosted.input, null);
+  assert.match(hosted.reason, /waits for the owner's Enter/);
+});
+
+test("a voice message is never written through a symlinked inbox folder or chat folder", { skip: process.platform === "win32" ? "symlinks need privileges on Windows" : false }, () => {
+  const key = nextKey();
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "asw-voice-elsewhere-"));
+  const rootA = fs.mkdtempSync(path.join(os.tmpdir(), "asw-voice-inbox-"));
+  fs.mkdirSync(path.join(rootA, "bridge"));
+  fs.symlinkSync(elsewhere, path.join(rootA, "bridge", "inbox"));
+  assert.throws(() => submitMessage(rootA, key, { text: "spoken", source: "voice", mode: "voice" }), /symlink/);
+  const rootB = fs.mkdtempSync(path.join(os.tmpdir(), "asw-voice-inbox-"));
+  fs.mkdirSync(path.dirname(inboxDir(rootB, key)), { recursive: true });
+  fs.symlinkSync(elsewhere, inboxDir(rootB, key));
+  assert.throws(() => submitMessage(rootB, key, { text: "spoken", source: "voice", mode: "voice" }), /symlink/);
+  const rootC = fs.mkdtempSync(path.join(os.tmpdir(), "asw-voice-inbox-"));
+  fs.symlinkSync(elsewhere, path.join(rootC, "bridge"));
+  assert.throws(() => submitMessage(rootC, key, { text: "spoken", source: "voice", mode: "voice" }), /symlink/);
+  assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing landed behind a link");
+});
+
+test("the CLI's voice send checks the caller before it reads stdin, and refuses stdin above 64 KiB", async () => {
+  let read = false;
+  const stdin = (async function* () {
+    read = true;
+    yield Buffer.from("never");
+  })();
+  const agentRun = await voiceSendCli({ sub: "send", key: "claude/w/s", text: "-", json: true }, { startedBy: () => [{ kind: "session", key: null }], stdin, resolveKey: async (k) => k });
+  assert.equal(agentRun.status, "refused");
+  assert.match(agentRun.reason, /agent/);
+  assert.equal(read, false, "stdin untouched for a refused caller");
+
+  const big = (async function* () {
+    for (let i = 0; i < 9; i++) yield Buffer.alloc(8 * 1024, 0x61);
+  })();
+  const tooBig = await voiceSendCli({ sub: "send", key: "claude/w/s", text: "-", json: true }, { startedBy: person, stdin: big, resolveKey: async (k) => k });
+  assert.equal(tooBig.status, "refused");
+  assert.match(tooBig.reason, /64 KiB/);
+
+  assert.equal(await readCapped((async function* () { yield Buffer.from("héllo"); })(), 64 * 1024), "héllo");
+  await assert.rejects(readCapped((async function* () { yield Buffer.alloc(65 * 1024); })(), 64 * 1024), /64 KiB/);
 });
 
 test("voice send to a hosted session with a draft or an open menu refuses with continue's own sentence; nothing is typed", async () => {
@@ -125,7 +200,7 @@ test("who called is read from the host's process table: a person passes, and whe
   assert.equal(callerRefusal(startersHere(() => NO_FACTS, {})), null);
   assert.deepEqual(startersHere(() => ({ ...NO_FACTS, underAgent: true }), {}), [{ kind: "session", key: null }]);
   assert.equal(startersHere(() => null, {}), null, "no process table: unknown, never the person");
-  assert.match(callerRefusal(null) ?? "", /cannot yet tell an agent from a person/);
+  assert.match(callerRefusal(null) ?? "", /cannot read this machine.s process table/);
 });
 
 test("voice send where the host cannot tell an agent from a person is refused, and nothing reaches the inbox", async () => {
@@ -133,7 +208,7 @@ test("voice send where the host cannot tell an agent from a person is refused, a
   const r = await voiceSend(key, "go on", { facts: CHAT, startedBy: () => null, waitMs: 200 });
   assert.equal(r.status, "refused");
   assert.equal(r.code, "not_offered");
-  assert.match(r.reason, /cannot yet tell an agent from a person/);
+  assert.match(r.reason, /cannot read this machine.s process table/);
   assert.equal(fs.existsSync(inboxDir(ROOT, key)), false);
 });
 

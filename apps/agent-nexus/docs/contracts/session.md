@@ -334,7 +334,12 @@ A turn's `input` says how its text arrived when the owner did not type it
   way unless its caller declares another outside label; it never sends one
   unlabelled. A Codex `steer` into a running turn does not carry it (the
   agent's `turn/steer` has no field for it). Text typed into a **hosted**
-  session reaches a terminal program as keystrokes and carries no `input`.
+  session reaches a terminal program as keystrokes and carries no `input`. So
+  `agent-nexus voice send` into a hosted session presses no Enter: it puts the
+  text into the input line and the owner submits it there, and no CLI verb
+  submits spoken text where its label cannot follow. `voice send` into a chat and
+  `voice start` produce `{mode:"voice", seen:false}`, which grants nothing beyond
+  plain `send` and `run -p` (docs/contracts/voice.md, Who may call).
 - **Live only.** The label exists on the bridge's stream and nowhere else: the
   agent's transcript records every message the bridge sent as an ordinary user
   prompt, and Nexus keeps no record of its own (the approvals record holds no

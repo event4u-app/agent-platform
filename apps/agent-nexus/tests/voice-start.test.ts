@@ -255,7 +255,7 @@ test("voice start where the host cannot tell an agent from a person is refused a
   const d = deps({ startedBy: () => null });
   const r = await voiceStart({ project: "website", agent: "claude", prompt: "go" }, d);
   assert.equal(r.status, "refused");
-  if (r.status === "refused") assert.match(r.reason, /cannot yet tell an agent from a person/);
+  if (r.status === "refused") assert.match(r.reason, /cannot read this machine.s process table/);
   assert.equal(fs.existsSync(d.tokensFile!), false, "nothing announced");
   const person = await voiceStart({ project: "website", agent: "claude", prompt: "go" }, deps());
   assert.equal(person.status, "announced", "with host facts, the person is announced");
@@ -307,4 +307,38 @@ test("a voice start's first turn is labelled voice and never seen; nothing else 
   assert.deepEqual(turnInputFrom("voice"), { mode: "voice", seen: false });
   assert.deepEqual(turnInputFrom("mcp"), { mode: "mcp", seen: false });
   for (const v of [undefined, "", "typed", "remote", "voice-seen", "VOICE"]) assert.deepEqual(turnInputFrom(v), { mode: "remote", seen: false }, String(v));
+});
+
+test("a token that expires between the check and the consume starts nothing: expiry is read again inside the locked consume", async () => {
+  const d = deps();
+  const ann = await voiceStart({ project: "website", agent: "claude", prompt: "go" }, d);
+  if (ann.status !== "announced") return assert.fail(ann.status);
+  // The first reading is the last valid millisecond; resolving the account takes long enough to cross it.
+  const times = [T0 + VOICE_START_TTL_MS];
+  const clock = () => times.shift() ?? T0 + VOICE_START_TTL_MS + 1;
+  const r = await voiceStart({ project: "website", agent: "claude", prompt: "go", confirm: ann.token }, { ...d, now: clock });
+  assert.equal(r.status, "refused");
+  if (r.status === "refused") assert.match(r.reason, /expired/);
+  assert.equal(d.runner.calls.length, 0, "nothing started");
+
+  const d2 = deps();
+  const ann2 = await voiceStart({ project: "website", agent: "claude", prompt: "go" }, d2);
+  if (ann2.status !== "announced") return assert.fail(ann2.status);
+  const atEdge = await voiceStart({ project: "website", agent: "claude", prompt: "go", confirm: ann2.token }, { ...d2, now: () => T0 + VOICE_START_TTL_MS });
+  assert.equal(atEdge.status, "started", "the last valid millisecond still starts");
+});
+
+test("the CLI's voice start checks the caller before it reads stdin", async () => {
+  const { voiceStartCli } = await import("../src/commands/voice.js");
+  let read = false;
+  const stdin = (async function* () {
+    read = true;
+    yield Buffer.from("never");
+  })();
+  const r = await voiceStartCli({ sub: "start", project: "website", prompt: "-", json: true }, { startedBy: () => [{ kind: "session", key: null }], stdin });
+  assert.equal(r.status, "refused");
+  assert.equal(read, false, "stdin untouched for a refused caller");
+  const none = await voiceStartCli({ sub: "start", project: "website", prompt: "-", json: true }, { startedBy: () => null, stdin });
+  assert.equal(none.status, "refused", "no process table (Windows): refused, fail-closed");
+  assert.equal(read, false);
 });

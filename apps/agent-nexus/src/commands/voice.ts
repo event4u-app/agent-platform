@@ -5,7 +5,7 @@
  * a subcommand does not name is refused, so no spoken call can carry a mode,
  * a model, an account or an approval.
  *
- *   send <session> <text|-> [--json]   spoken text into a running session, never marked as seen
+ *   send <session> <text|-> [--json]   spoken text into a running session, never marked as seen; a hosted one gets no Enter
  *   start --project P [--agent A] --prompt <text|-> [--confirm TOKEN] [--json]
  *   status [--json]                 the ear's owner, the CLI mute, the stored models
  *   doctor [--json]                 device, permission, model and owner; exit 1 when voice is blocked
@@ -15,6 +15,7 @@
 
 import { die } from "../profiles.js";
 import { doorExit, type DoorResult } from "./send.js";
+import type { Starter } from "../start-mode.js";
 import type { VoiceStartResult } from "../voice/start.js";
 
 export type VoiceArgs =
@@ -146,32 +147,77 @@ export function parseVoiceArgs(args: readonly string[]): VoiceArgs {
   return spec.build(pos, sw, val);
 }
 
-async function readStdin(): Promise<string> {
+/** The most `-` reads from stdin; a spoken text is far shorter. */
+export const STDIN_MAX = 64 * 1024;
+
+/** The stream as UTF-8, refused as soon as it passes `max` bytes, before the rest is read. */
+export async function readCapped(stream: AsyncIterable<Buffer | string>, max: number = STDIN_MAX): Promise<string> {
   const parts: Buffer[] = [];
-  for await (const chunk of process.stdin) parts.push(chunk as Buffer);
+  let n = 0;
+  for await (const chunk of stream) {
+    const b = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    n += b.length;
+    if (n > max) throw new Error(`the text on stdin is longer than ${max / 1024} KiB; nothing was sent`);
+    parts.push(b);
+  }
   return Buffer.concat(parts).toString("utf8");
 }
 
+export interface VoiceCliDeps {
+  startedBy?: () => Starter[] | null;
+  stdin?: AsyncIterable<Buffer | string>;
+  resolveKey?: (ref: string) => Promise<string | null>;
+}
+
+/** `voice send` as the CLI runs it: the caller is checked before anything, stdin included, is read. */
+export async function voiceSendCli(a: Extract<VoiceArgs, { sub: "send" }>, d: VoiceCliDeps = {}): Promise<DoorResult> {
+  const { callerRefusal, startersHere, voiceSend } = await import("../voice/deliver.js");
+  const starters = (d.startedBy ?? startersHere)();
+  const no = (reason: string, code: DoorResult["code"] = "not_offered"): DoorResult => ({ v: 1, op: "send", key: a.key, via: null, status: "refused", code, reason });
+  const refused = callerRefusal(starters);
+  if (refused) return no(refused);
+  const resolveKey = d.resolveKey ?? (async (ref: string) => (await import("./session-ref.js")).refToDoorKey(ref));
+  const key = await resolveKey(a.key);
+  if (!key) return no(`no session matches "${a.key}"`);
+  let text: string;
+  try {
+    text = a.text === "-" ? await readCapped(d.stdin ?? process.stdin) : a.text;
+  } catch (err) {
+    return no((err as Error).message, "bad_command");
+  }
+  return voiceSend(key, text, { startedBy: () => starters });
+}
+
 async function runSend(a: Extract<VoiceArgs, { sub: "send" }>): Promise<void> {
-  const [{ refToDoorKey }, { voiceSend }] = await Promise.all([import("./session-ref.js"), import("../voice/deliver.js")]);
-  const key = (await refToDoorKey(a.key)) ?? die(`no session matches "${a.key}"`);
-  const text = a.text === "-" ? await readStdin() : a.text;
-  const r: DoorResult = await voiceSend(key, text, {});
+  const r = await voiceSendCli(a);
   if (a.json) console.log(JSON.stringify(r));
   else if (r.status === "refused") console.error(`Refused: ${r.reason}`);
   else if (r.status === "expired") console.error(`Expired: ${r.reason}`);
   else if (r.status === "queued") console.log(`Queued for ${r.key}.`);
-  else console.log(r.via === "host" ? `Typed into ${r.key}; a terminal shows no sign that it was spoken.` : `Delivered to ${r.key} as its next turn, marked as spoken.`);
+  else console.log(r.via === "host" ? `Put into the input line of ${r.key}; nothing is sent until you press Enter there.` : `Delivered to ${r.key} as its next turn, marked as spoken.`);
   process.exitCode = doorExit(r.status);
+}
+
+/** `voice start` as the CLI runs it: the caller is checked before stdin is read. */
+export async function voiceStartCli(a: Extract<VoiceArgs, { sub: "start" }>, d: Omit<VoiceCliDeps, "resolveKey"> = {}): Promise<VoiceStartResult> {
+  const [{ callerRefusal, startersHere }, { voiceStart }] = await Promise.all([import("../voice/deliver.js"), import("../voice/start.js")]);
+  const starters = (d.startedBy ?? startersHere)();
+  const refused = callerRefusal(starters);
+  if (refused) return { v: 1, op: "voice.start", status: "refused", reason: refused };
+  let prompt: string;
+  try {
+    prompt = a.prompt === "-" ? await readCapped(d.stdin ?? process.stdin) : a.prompt;
+  } catch (err) {
+    return { v: 1, op: "voice.start", status: "refused", reason: (err as Error).message };
+  }
+  return voiceStart({ project: a.project, ...(a.agent !== undefined ? { agent: a.agent } : {}), prompt, ...(a.confirm !== undefined ? { confirm: a.confirm } : {}) }, { startedBy: () => starters });
 }
 
 /** 0 announced or started, 1 refused or failed, 2 pending, 3 a question. */
 export const startExit = (s: VoiceStartResult["status"]): 0 | 1 | 2 | 3 => (s === "announced" || s === "started" ? 0 : s === "question" ? 3 : s === "pending" ? 2 : 1);
 
 async function runStart(a: Extract<VoiceArgs, { sub: "start" }>): Promise<void> {
-  const { voiceStart } = await import("../voice/start.js");
-  const prompt = a.prompt === "-" ? await readStdin() : a.prompt;
-  const r = await voiceStart({ project: a.project, ...(a.agent !== undefined ? { agent: a.agent } : {}), prompt, ...(a.confirm !== undefined ? { confirm: a.confirm } : {}) });
+  const r = await voiceStartCli(a);
   if (a.json) console.log(JSON.stringify(r));
   else if (r.status === "announced") console.log(`Start ${r.agent} on ${r.account} in ${r.folder} (${r.project.name})? Confirm within 2 minutes: agent-nexus voice start --project ${JSON.stringify(a.project)}${a.agent !== undefined ? ` --agent ${JSON.stringify(a.agent)}` : ""} --prompt … --confirm ${r.token}`);
   else if (r.status === "started") console.log(`${r.replay ? "Already started" : "Started"}: ${r.key ?? "a session whose key is not known yet"}.`);
@@ -209,7 +255,7 @@ async function runMute(a: Extract<VoiceArgs, { sub: "mute" }>): Promise<void> {
     die((err as Error).message);
   }
   if (a.json) console.log(JSON.stringify({ v: 1, muted: a.on }));
-  else console.log(a.on ? "Muted: a running ear closes the microphone within a second; one started later starts muted." : "Mute lifted: the ear may open the microphone again.");
+  else console.log(a.on ? "Muted: a running ear closes the microphone within a second; one started later starts muted." : "Mute flag removed. A running ear stays muted until you unmute it in the app's main window.");
 }
 
 async function runModels(a: Extract<VoiceArgs, { sub: "models" }>): Promise<void> {

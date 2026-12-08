@@ -3847,7 +3847,7 @@
       ],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "deleteModel(root, id) removes one model and its partial, deleteAll(root) removes the folder (src/voice/models.ts); an aborted or failed download removes its partial; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "deleteModel(root, id) removes one model and its partial, deleteAll(root) removes the folder (src/voice/models.ts); an aborted or failed download removes its partial, except after the folder was swapped during the download, when the partial stays in the moved-away folder and is no longer under voice/models; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -3872,7 +3872,7 @@
       ],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "agent-nexus voice mute off removes it (setMute(root, false) in src/voice/control.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "agent-nexus voice mute off removes it for any caller (setMute(root, false) in src/voice/control.ts; removing it unmutes nothing, the app's main window does); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
       "guard": {

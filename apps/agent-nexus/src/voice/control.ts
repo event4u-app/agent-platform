@@ -8,9 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { callerRefusal, startersHere } from "./deliver.js";
 import { listModels, type StoredModel } from "./models.js";
-import type { Starter } from "../start-mode.js";
 
 export const MUTE_FILE = "mute";
 const MUTE_REL = "voice/mute";
@@ -40,7 +38,11 @@ export function readOwner(root: string, now: number = Date.now()): VoiceOwner | 
   return { pid: o.pid, kind: o.kind.slice(0, 16), since: o.since, beat: o.beat, fresh: now - o.beat <= STALE_MS };
 }
 
-/** Present means muted, whatever it holds: the ear reads it the same way. */
+/**
+ * Anything at the path means muted, whatever it is or holds: found by lstat,
+ * never opened, so a FIFO or a link cannot stall or redirect the read. The ear
+ * reads it the same way.
+ */
 export function isMuted(root: string): boolean {
   try {
     fs.lstatSync(path.join(root, ...MUTE_REL.split("/")));
@@ -67,13 +69,12 @@ function voiceDir(root: string): string {
 }
 
 /**
- * Raises or lifts the mute flag. Raised by any caller; lifted only by the
- * person, never from inside an agent session, which would reopen their microphone.
+ * Raises or removes the mute flag, for any caller. Removing it unmutes nothing:
+ * an ear muted by the flag stays muted until the app's main window unmutes it,
+ * so taking the flag away needs no person and claims none.
  */
-export function setMute(root: string, on: boolean, startedBy: () => Starter[] | null = startersHere): void {
+export function setMute(root: string, on: boolean): void {
   if (!on) {
-    const refused = callerRefusal(startedBy());
-    if (refused) throw new Error(refused.replace("nothing was sent or started", "the mute stays on"));
     if (fs.existsSync(path.join(root, "voice"))) fs.rmSync(path.join(voiceDir(root), MUTE_FILE), { force: true });
     return;
   }
@@ -134,7 +135,7 @@ export async function voiceDoctor(root: string, now: number = Date.now()): Promi
       status: "ok",
       detail: o ? `${o.kind} ear, pid ${o.pid}, since ${new Date(o.since).toISOString()}, ${o.fresh ? "beating" : "stale (a new ear takes it over)"}` : "no ear running",
     },
-    s.muted ? { name: "mute", status: "blocks", detail: "muted from the CLI; agent-nexus voice mute off lifts it" } : { name: "mute", status: "ok", detail: "not muted from the CLI" },
+    s.muted ? { name: "mute", status: "blocks", detail: "muted from the CLI; agent-nexus voice mute off removes the flag, then unmute in the app's main window" } : { name: "mute", status: "ok", detail: "not muted from the CLI" },
   ];
   return { v: 1, ok: checks.every((c) => c.status !== "blocks"), checks };
 }

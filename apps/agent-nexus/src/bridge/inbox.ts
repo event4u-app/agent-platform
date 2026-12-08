@@ -55,9 +55,37 @@ const NONCE = /^[0-9a-f]{32}$/;
 
 export const inboxDir = (root: string, key: string) => path.join(root, "bridge", "inbox", crypto.createHash("sha256").update(key).digest("hex").slice(0, 32));
 
+/**
+ * The chat's inbox folder with no link anywhere below the root: bridge/,
+ * bridge/inbox/ and the chat's folder are each a real folder or created as one.
+ */
+function confinedInboxDir(root: string, key: string): string {
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const real = fs.realpathSync.native(root);
+  const target = inboxDir(real, key);
+  let dir = real;
+  for (const part of path.relative(real, target).split(path.sep)) {
+    dir = path.join(dir, part);
+    let st: fs.Stats | undefined;
+    try {
+      st = fs.lstatSync(dir);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+    if (st?.isSymbolicLink()) throw new Error(`${dir} is a symlink; a spoken message is written only inside ${real}`);
+    if (st && !st.isDirectory()) throw new Error(`${dir} is not a folder`);
+    if (!st) fs.mkdirSync(dir, { mode: 0o700 });
+  }
+  return dir;
+}
+
 function write(root: string, key: string, item: Omit<InboxAnswer, "at"> | Omit<InboxMessage, "at">, now: Date): string {
-  const dir = inboxDir(root, key);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let dir: string;
+  if (item.kind === "message" && item.mode === "voice") dir = confinedInboxDir(root, key);
+  else {
+    dir = inboxDir(root, key);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
   const nonce = crypto.randomBytes(16).toString("hex");
   const tmp = path.join(dir, `.${nonce}.tmp`);
   fs.writeFileSync(tmp, JSON.stringify({ ...item, at: now.toISOString() }), { mode: 0o600, flag: "wx" });

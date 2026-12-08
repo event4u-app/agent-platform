@@ -189,12 +189,17 @@ function readTokens(file: string, now: number): IssuedToken[] {
   return (o.tokens as IssuedToken[]).filter((t) => t && typeof t.hash === "string" && typeof t.bound === "string" && typeof t.until === "number" && t.until >= now);
 }
 
-/** Reads, prunes the expired, applies `change`, and writes back atomically, under the store's lock. */
-function updateTokens<T>(file: string, now: number, change: (tokens: IssuedToken[]) => T): T {
+/**
+ * Reads, prunes the expired, applies `change`, and writes back atomically, under
+ * the store's lock. The clock is read inside the lock, so `change` sees the time
+ * at which it decides.
+ */
+function updateTokens<T>(file: string, clock: () => number, change: (tokens: IssuedToken[], now: number) => T): T {
   tokensDir(file);
   return withFileLockSync(file, () => {
+    const now = clock();
     const tokens = readTokens(file, now);
-    const out = change(tokens);
+    const out = change(tokens, now);
     const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, tokens })}\n`, { mode: 0o600, flag: "wx" });
     try {
@@ -247,7 +252,8 @@ export async function voiceStart(req: VoiceStartRequest, d: VoiceStartDeps = {})
   if (caller) return refused(caller);
   if (!req.prompt.trim()) return refused("a voice start needs a first prompt: say what the session should do");
   if (req.prompt.length > MESSAGE_MAX) return refused(`the first prompt is too long (at most ${MESSAGE_MAX} characters)`);
-  const now = (d.now ?? Date.now)();
+  const clock = d.now ?? Date.now;
+  const now = clock();
 
   if (req.confirm === undefined) {
     const r = await resolve(req, d);
@@ -256,7 +262,7 @@ export async function voiceStart(req: VoiceStartRequest, d: VoiceStartDeps = {})
     const nonce = crypto.randomBytes(8).toString("hex");
     const token = `vs1.${issued}.${nonce}.${mac(issued, nonce, r, req.prompt)}`;
     const until = now + VOICE_START_TTL_MS;
-    updateTokens(d.tokensFile ?? tokensFile(), now, (tokens) => tokens.push({ hash: sha(token), bound: boundOf(issued, nonce, r, req.prompt), until }));
+    updateTokens(d.tokensFile ?? tokensFile(), () => now, (tokens) => tokens.push({ hash: sha(token), bound: boundOf(issued, nonce, r, req.prompt), until }));
     return { ...base, status: "announced", project: { id: r.project.id, name: r.project.name }, folder: r.folder, agent: r.agent, account: r.account, token, expiresAt: new Date(until).toISOString() };
   }
 
@@ -277,13 +283,15 @@ export async function voiceStart(req: VoiceStartRequest, d: VoiceStartDeps = {})
   const bound = boundOf(issued, nonce, r, req.prompt);
   if (bound.slice(0, 32) !== sum) return refused("what would start changed since it was announced (project, folder, agent, account or prompt); announce the start again");
   // Used up before the start runs: two confirms of one token never both start.
-  const taken = updateTokens(store, now, (tokens) => {
-    const i = tokens.findIndex((t) => t.hash === hash && t.bound === bound);
-    if (i < 0) return false;
+  const taken = updateTokens(store, clock, (tokens, t): "taken" | "expired" | "gone" => {
+    if (t - at > VOICE_START_TTL_MS) return "expired";
+    const i = tokens.findIndex((x) => x.hash === hash && x.bound === bound);
+    if (i < 0) return "gone";
     tokens.splice(i, 1);
-    return true;
+    return "taken";
   });
-  if (!taken) return replayOf(file, req.confirm, now) ?? refused("that token was not announced here, or it was already used; announce the start again");
+  if (taken === "expired") return refused("the announcement expired (it holds for 2 minutes); announce the start again");
+  if (taken === "gone") return replayOf(file, req.confirm, now) ?? refused("that token was not announced here, or it was already used; announce the start again");
 
   const runner = d.runner ?? (await import("../link/act-runner.js")).selfActRunner;
   const argv = ["run", "-p", "-", r.account, "--provider", r.agent, "--cwd", r.folder, "--idempotency-key", req.confirm, "--output-format", "json"];

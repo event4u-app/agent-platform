@@ -48,8 +48,11 @@ const MODELS_REL = "voice/models";
 const STALE_PARTIAL_MS = 60 * 60_000;
 
 
+// Windows drops a trailing dot from a file name, so "tiny." would name the file "tiny".
+const validId = (id: string): boolean => ID.test(id) && !id.endsWith(".") && !id.includes("..");
+
 function checkId(id: unknown): string {
-  if (typeof id !== "string" || !ID.test(id) || id.endsWith(PARTIAL)) throw new ModelError("bad_entry", `not a model id: ${JSON.stringify(id)}`);
+  if (typeof id !== "string" || !validId(id) || id.endsWith(PARTIAL)) throw new ModelError("bad_entry", `not a model id: ${JSON.stringify(id)}`);
   return id;
 }
 
@@ -176,11 +179,14 @@ async function open(entry: ModelEntry, fetch: ModelFetch, signal?: AbortSignal):
  * there. The bytes go to a partial of this call's own (<id>.<pid>.<random>.partial,
  * created exclusively) and only that file is renamed, after size and sha256
  * match; any failure removes it. Another download of the same id keeps its
- * own partial, so neither can publish the other's unverified bytes.
+ * own partial, so neither can publish the other's unverified bytes. Before the
+ * rename the folder and the partial are checked again (same device and inode as
+ * when the download began): a folder swapped meanwhile publishes nothing.
  */
 export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?: ModelFetch; signal?: AbortSignal }): Promise<string> {
   checkEntry(entry);
   const dir = confinedDir(opts.root, true) as string;
+  const dirId = fs.lstatSync(dir);
   const final = fileIn(dir, entry.id);
   if (await matches(final, entry)) return final;
   // A partial is never resumed: it may be a crashed download or planted bytes.
@@ -189,11 +195,20 @@ export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?
   const fetch = opts.fetch ?? ((url, init) => globalThis.fetch(url, init));
   let fh: fs.promises.FileHandle | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  let created = false;
+  let mine: fs.Stats | undefined;
+  // The pathnames below are used across awaits: they must still name this folder and this partial.
+  const same = (a: fs.Stats, b: fs.Stats) => a.dev === b.dev && a.ino === b.ino;
+  const stillOurs = (): boolean => {
+    try {
+      return confinedDir(opts.root, false) === dir && same(fs.lstatSync(dir), dirId) && mine !== undefined && same(fs.lstatSync(partial), mine);
+    } catch {
+      return false;
+    }
+  };
   try {
     const res = await open(entry, fetch, opts.signal);
     fh = await fs.promises.open(partial, "wx", 0o600);
-    created = true;
+    mine = await fh.stat();
     const hash = createHash("sha256");
     let got = 0;
     reader = (res.body as ReadableStream<Uint8Array>).getReader();
@@ -203,7 +218,11 @@ export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?
       got += value.byteLength;
       if (got > entry.bytes) throw new ModelError("oversize", `${entry.id}: more than the catalogue's ${entry.bytes} bytes`);
       hash.update(value);
-      await fh.write(value);
+      for (let off = 0; off < value.byteLength; ) {
+        const { bytesWritten } = await fh.write(value, off, value.byteLength - off);
+        if (bytesWritten <= 0) throw new ModelError("path", `${entry.id}: the file system took no bytes`);
+        off += bytesWritten;
+      }
     }
     reader = undefined;
     if (got !== entry.bytes) throw new ModelError("short", `${entry.id}: ${got} of ${entry.bytes} bytes`);
@@ -211,12 +230,14 @@ export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?
     await fh.sync();
     await fh.close();
     fh = undefined;
+    if (!stillOurs()) throw new ModelError("path", `${dir} or its partial changed during the download; nothing was stored`);
     await fs.promises.rename(partial, final);
     return final;
   } catch (e) {
     await reader?.cancel().catch(() => undefined);
     await fh?.close().catch(() => undefined);
-    if (created) fs.rmSync(partial, { force: true });
+    // Only the partial this call created: after a swap the pathname may name someone else's file.
+    if (mine && stillOurs()) fs.rmSync(partial, { force: true });
     throw e;
   }
 }
@@ -228,7 +249,7 @@ export async function listModels(root: string, catalogue: readonly ModelEntry[] 
   const byId = new Map(catalogue.map((e) => [e.id, e]));
   const out: StoredModel[] = [];
   for (const name of fs.readdirSync(dir).sort()) {
-    if (!ID.test(name) || name.endsWith(PARTIAL)) continue;
+    if (!validId(name) || name.endsWith(PARTIAL)) continue;
     const file = fileIn(dir, name);
     const st = fs.lstatSync(file);
     if (!st.isFile()) continue;
