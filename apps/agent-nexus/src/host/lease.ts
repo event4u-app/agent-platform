@@ -12,8 +12,9 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { cleanForTerminal } from "../clips/terminal-text.js";
 import { promptDraft } from "./prompt.js";
-import type { TmuxHost } from "./tmux-host.js";
+import { parseTmuxVersion, type TmuxHost } from "./tmux-host.js";
 
 /** Typing into a hosted window did not happen; the message says why. */
 export class TypeFailed extends Error {}
@@ -22,6 +23,20 @@ export class TypeFailed extends Error {}
 export const DRAFT_QUIET_MS = 3_000;
 /** How long an automated send waits for that person before it gives up. */
 export const DRAFT_WAIT_MS = 60_000;
+
+/** What the server prints when it refused a multi-line paste; the paste branch prints nothing. */
+const REFUSED = "nexus-clip-refused";
+
+/**
+ * Whether the tmux SERVER has `#{bracket_paste_flag}` (3.7 and later). An older server does
+ * not expand it empty: it falls back to an environment variable of that name, which could
+ * read as on while the program has bracketed paste off. The client binary's `tmux -V` does
+ * not count: a 3.6 server left running after an upgrade to 3.7 still answers as 3.6.
+ */
+function bracketFlagKnown(serverVersion: string): boolean {
+  const v = parseTmuxVersion(serverVersion);
+  return v !== null && (v.major > 3 || (v.major === 3 && v.minor >= 7));
+}
 
 const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -72,8 +87,13 @@ export class InputLeases {
   }
 
   read(key: string): Lease | null {
+    return this.readRaw(key)?.lease ?? null;
+  }
+
+  private readRaw(key: string): { raw: string; lease: Lease } | null {
     try {
-      return JSON.parse(fs.readFileSync(this.file(key), "utf8"));
+      const raw = fs.readFileSync(this.file(key), "utf8");
+      return { raw, lease: JSON.parse(raw) };
     } catch {
       return null;
     }
@@ -152,23 +172,43 @@ export class InputLeases {
   }
 
   /**
-   * Type `text` into a hosted session — only as the lease holder, only literally.
-   * With Enter, only into an empty input line: Enter submits whatever is there,
-   * so a draft the user left is never sent along. Every tmux call that fails is
-   * reported (TypeFailed), and nothing follows it.
+   * Renews the lease if `holder` still has it and it is not stale; otherwise NotHolder.
+   * The renewal replaces the file only while it still holds what was read, so a handover
+   * that landed in between is not overwritten. The compare and the rename are two steps:
+   * a handover renamed into place exactly between them is still lost (no compare-and-swap
+   * rename exists); the re-read after the rename catches one that lands after it.
    */
-  type(host: TmuxHost, key: string, holder: Holder, text: string, opts: { enter?: boolean } = {}): void {
-    const cur = this.read(key);
-    if (!cur || cur.holder.id !== holder.id || this.stale(cur)) throw new NotHolder(`${holder.id} does not hold the input lease for ${key}`);
+  private stillHolder(key: string, holder: Holder): void {
+    const notHolder = () => new NotHolder(`${holder.id} does not hold the input lease for ${key}`);
+    const cur = this.readRaw(key);
+    if (!cur || cur.lease.holder.id !== holder.id || this.stale(cur.lease)) throw notHolder();
+    const body = JSON.stringify({ ...cur.lease, renewedAt: new Date(this.now()).toISOString() }) + "\n";
+    const file = this.file(key);
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+    fs.writeFileSync(tmp, body, { mode: 0o600 });
+    if (this.readRaw(key)?.raw !== cur.raw) {
+      fs.rmSync(tmp, { force: true });
+      throw notHolder();
+    }
+    fs.renameSync(tmp, file);
+    if (this.read(key)?.holder.id !== holder.id) throw notHolder();
+  }
+
+  /**
+   * The checks every write into a hosted window shares: the caller holds the lease, the
+   * window exists, and (G3) a person typing in a view attached to it (a terminal start,
+   * `host attach`) has had the floor and has been quiet for a moment. Gives up rather than
+   * mix keys. `lastKey` lets the caller look again later; `seen` is when it looked last.
+   */
+  private takeFloor(host: TmuxHost, key: string, holder: Holder) {
+    this.stillHolder(key, holder);
     const window = host.windowOf(key);
     if (!window) throw new Error(`no hosted session ${key}`);
-    const tmux = (args: string[]) => {
-      const r = host.run(args);
+    const tmux = (args: string[], input?: string) => {
+      const r = host.run(args, input);
       if (!r.ok) throw new TypeFailed(`typing into ${key} failed: ${r.err.trim() || "tmux refused"}`);
       return r.out;
     };
-    // G3: a person typing in a view attached to this window (a terminal start, `host attach`) has
-    // the floor. Wait until they have been quiet for a moment; give up rather than mix keys.
     const lastKey = () => {
       const times = tmux(["list-clients", "-F", "#{client_activity} #{window_id}"])
         .split("\n")
@@ -183,8 +223,21 @@ export class InputLeases {
     while (this.now() - seen < DRAFT_QUIET_MS) {
       if (this.now() >= giveUp) throw new TypeFailed(`nothing was sent: someone is typing in it (${key}); it is left for you`);
       this.sleep(250);
+      // The wait can outlast LEASE_TTL_MS: renew while waiting, and stop at once if the lease moved.
+      this.stillHolder(key, holder);
       seen = lastKey();
     }
+    return { window, tmux, lastKey, seen };
+  }
+
+  /**
+   * Type `text` into a hosted session — only as the lease holder, only literally.
+   * With Enter, only into an empty input line: Enter submits whatever is there,
+   * so a draft the user left is never sent along. Every tmux call that fails is
+   * reported (TypeFailed), and nothing follows it.
+   */
+  type(host: TmuxHost, key: string, holder: Holder, text: string, opts: { enter?: boolean } = {}): void {
+    const { window, tmux, lastKey, seen } = this.takeFloor(host, key, holder);
     if (opts.enter) {
       // -e keeps the styling, which tells a dimmed placeholder from typed text.
       const input = promptDraft(tmux(["capture-pane", "-p", "-e", "-J", "-t", window]));
@@ -201,6 +254,49 @@ export class InputLeases {
         throw new TypeFailed(`nothing was sent: someone typed in it while it was being sent (${key}); it is left for you`);
       }
       tmux(["send-keys", "-t", window, "Enter"]);
+    }
+  }
+
+  /**
+   * Put a clip into a hosted session's input line (clips contract C7): only as the lease
+   * holder, after the same G3 wait as `type`, with control characters and final line feeds
+   * stripped, as one bracketed paste. Enter is never sent: the person submits.
+   */
+  paste(host: TmuxHost, key: string, holder: Holder, text: string): void {
+    const clean = cleanForTerminal(text).replace(/\n+$/, "");
+    if (!clean) throw new TypeFailed(`nothing to paste into ${key}`);
+    const { window, tmux } = this.takeFloor(host, key, holder);
+    // A window's active pane can change between calls: every later call aims at this one pane.
+    const [pane = "", serverVersion = ""] = tmux(["display-message", "-p", "-t", window, "#{pane_id} #{version}"]).trim().split(/\s+/);
+    if (!/^%\d+$/.test(pane)) throw new TypeFailed(`nothing was sent: the pane of ${key} could not be found; copy the clip instead`);
+    if (clean.includes("\n") && !bracketFlagKnown(serverVersion)) {
+      throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead (needs tmux 3.7 or later)`);
+    }
+    const buffer = `nexus-clip-${crypto.randomBytes(8).toString("hex")}`;
+    // On stdin, never in argv: tmux would read `;` and key names in an argument.
+    tmux(["load-buffer", "-b", buffer, "-"], clean);
+    try {
+      this.stillHolder(key, holder);
+      if (!clean.includes("\n")) {
+        // One line with its final line feeds stripped cannot submit, bracketed or not.
+        tmux(["paste-buffer", "-p", "-r", "-d", "-b", buffer, "-t", pane]);
+        return;
+      }
+      // tmux brackets a paste only when the program asked for it; without that, each line feed is a submitted line.
+      // Flag check and paste are one command, evaluated by the server: the program cannot switch the mode in between.
+      // -F reads the condition as a format (no shell); empty or 0 counts as off.
+      // -p bracketed (one paste, however many lines), -r keeps \n (tmux would turn it into \r), -d deletes the buffer.
+      const out = tmux([
+        "if-shell", "-F", "-t", pane, "#{bracket_paste_flag}",
+        `paste-buffer -p -r -d -b ${buffer} -t ${pane}`,
+        `display-message -p ${REFUSED} ; delete-buffer -b ${buffer}`,
+      ]);
+      if (out.split("\n").some((l) => l.trim() === REFUSED)) {
+        throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead`);
+      }
+    } catch (err) {
+      host.run(["delete-buffer", "-b", buffer]);
+      throw err;
     }
   }
 }

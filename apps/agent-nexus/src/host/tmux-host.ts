@@ -106,6 +106,16 @@ export function hostingMode(platform: NodeJS.Platform, tmuxPresent: boolean): "p
   return platform !== "win32" && tmuxPresent ? "persistent" : "ephemeral";
 }
 
+/**
+ * A tmux version as major/minor: the server's `#{version}` (`3.7b`) or `tmux -V` (`tmux 3.7b`).
+ * Only a release or a `next-` build reads; anything else (`master`, `openbsd-7.5`, whose
+ * number is the OS release) is unknown. Pure.
+ */
+export function parseTmuxVersion(out: string): { major: number; minor: number } | null {
+  const m = /^(?:tmux )?(?:next-)?(\d+)\.(\d+)[a-z]?$/.exec(out.trim());
+  return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+
 export class TmuxHost {
   readonly socket: string;
   private readonly registryFile: string;
@@ -121,8 +131,8 @@ export class TmuxHost {
 
   private readonly tmuxBin: string;
 
-  private tmux(args: string[]): { ok: boolean; out: string; err: string } {
-    const r = spawnSync(this.tmuxBin, ["-L", this.socket, "-f", "/dev/null", ...args], { encoding: "utf8" });
+  private tmux(args: string[], input?: string): { ok: boolean; out: string; err: string } {
+    const r = spawnSync(this.tmuxBin, ["-L", this.socket, "-f", "/dev/null", ...args], { encoding: "utf8", input });
     if (r.error) throw new HostUnavailable(`tmux is not available (${(r.error as NodeJS.ErrnoException).code ?? r.error.message})`);
     return { ok: r.status === 0, out: r.stdout ?? "", err: (r.stderr ?? "").trim() };
   }
@@ -409,8 +419,8 @@ export class TmuxHost {
     return this.readRegistry()[key]?.window ?? null;
   }
 
-  /** Exposed for the lease: run one tmux command on the private server. */
-  run(args: string[]): { ok: boolean; out: string; err: string } {
-    return this.tmux(args);
+  /** Exposed for the lease: run one tmux command on the private server; `input` goes to its stdin. */
+  run(args: string[], input?: string): { ok: boolean; out: string; err: string } {
+    return this.tmux(args, input);
   }
 }
