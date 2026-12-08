@@ -288,18 +288,22 @@ the agent never writes.
 
 ## Acceptance criteria
 
-- [ ] **AC1** Tree, search, viewer, file operations, find usages, safe delete, move and undo
+- [x] **AC1** Tree, search, viewer, file operations, find usages, safe delete, move and undo
       work with no account signed in and no session running.
+      done: 2026-12-07, at the level Phase 4 has not changed (move and rename without references; reference-aware move is Phase 4's, gated on R9): `NX:tests/files-acceptance.test.ts` "AC1: tree, stat, read, search, usages, new-file, rename, move, delete and undo all work with an empty home" runs the built CLI with an empty `HOME`/`AGENT_SWITCH_HOME` over a temp git repository — every command exits 0, each write is undone, no accounts or sessions folder appears; the GUI tree tests drive a fake `FilesApi` (`NX:gui/src/v3/files-tree.test.tsx`) and need no account either.
 - [ ] **AC2** Replayed rename commits: the plan holds every exact edit the commit made, or the
       miss is listed by kind.
-- [ ] **AC3** Undo after a later edit to one touched file restores the others and shows that
+- [x] **AC3** Undo after a later edit to one touched file restores the others and shows that
       file as a conflict; nothing is overwritten; the index is untouched.
+      done: 2026-12-07, without references: `NX:tests/files-ops.test.ts` "AC3: undo after a later edit…" asserts all four parts (others back and in `restored`, the edited file a conflict "it changed since", nothing recreated or overwritten, `.git/index` bytes equal) and "AC3 inside a folder"; GUI `files-tree.test.tsx` "2.3 undo and the conflict view (AC3)". With references it is 4.2's verify.
 - [ ] **AC4** A stale plan (a file or HEAD changed since the preview) is refused.
 - [ ] **AC5** The agent step never writes; with the model offline the native flow is unchanged
       and says the check did not run.
-- [ ] **AC6** A link pointing outside a member, a target inside `.git` and a checkout root are
+- [x] **AC6** A link pointing outside a member, a target inside `.git` and a checkout root are
       refused as targets.
-- [ ] **AC7** No new daemon or database; no test starts a real agent.
+      done: 2026-12-07 — existing `NX:tests/files-abuse.test.ts` A1, A3–A5 and `files-review.test.ts` R6, plus `NX:tests/files-acceptance.test.ts` "AC6 (CLI)" (14 refusals over new-file, new-folder, move, duplicate, delete, rename into a link out, `.git`, another checkout and the checkout root; exit 2 with the code, both trees byte-identical) and "AC6 (ops API)"; seen red with the `outside`, `.git` and all three `holdsCheckout` refusals in `src/files/paths.ts` neutralised one at a time, then restored.
+- [x] **AC7** No new daemon or database; no test starts a real agent.
+      done: 2026-12-07 — sweep `grep -rniE "sqlite|database|\.listen\(|createServer|daemon|spawn|fork\(" src/files src/commands/files.ts`: 22 lines, none a database, listener or daemon (`spawnSync` of `git` and Windows `powershell` for the trash; `files.ts` `spawn(…).unref()` for Open in/Reveal; the rest regex `.exec(` and one comment); no database package in `package.json`; in `tests/files-*` no session or agent start (`files-cli.test.ts` asserts `src/files` imports only node, itself and the secret guard).
 
 ## Stop rules
 

@@ -42,6 +42,26 @@ describe("HintStrip (6.2)", () => {
     expect(screen.getByText(/660k/)).toBeTruthy();
   });
 
+  it("the context hint names /clear and /compact and offers both, Clear first (F4); the click says which", () => {
+    const onAction = vi.fn();
+    render(<HintStrip s={bar()} dismissed={new Set()} onDismiss={() => {}} onAction={onAction} />);
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.slice(0, 2)).toEqual(["Clear context…", "Compact"]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear context…" }));
+    expect(onAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: "context" }), "clear");
+    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    expect(onAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: "context" }), "compact");
+  });
+
+  it("where Clear cannot run (a session in the user's terminal, another tool) only Compact is offered, or nothing", () => {
+    render(<HintStrip s={bar({ tool: "codex" })} dismissed={new Set()} onDismiss={() => {}} onAction={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Clear context…" })).toBeNull();
+    cleanup();
+    render(<HintStrip s={bar()} dismissed={new Set()} onDismiss={() => {}} onAction={() => {}} canClear={false} canCompact={false} />);
+    expect(screen.queryByRole("button", { name: "Clear context…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compact" })).toBeNull();
+  });
+
   it("nothing to say → no strip", () => {
     const { container } = render(<HintStrip s={bar({ contextPct: 10, contextTokens: 20_000 })} dismissed={new Set()} onDismiss={() => {}} onAction={() => {}} />);
     expect(container.firstChild).toBeNull();

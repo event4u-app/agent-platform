@@ -654,3 +654,18 @@ describe("selfUpdate", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+describe("parseCarryPlan: machine codes, missing pins and labels (R1)", () => {
+  it("keeps a ladder step's code, a pin's missing flag and label; drops what is not the right type", async () => {
+    const { parseCarryPlan } = await import("./ipc.js");
+    const plan = parseCarryPlan({
+      ladder: [{ kind: "handoff", available: false, reason: "r", code: "handoff.no-agent-config" }, { kind: "note", available: true, reason: "n", code: 7 }],
+      pins: [{ id: "a", key: "k", tokens: 0, fits: false, missing: true, label: "keep the API stable" }, { id: "b", key: "k", tokens: 5, missing: "yes", label: 3 }],
+      budget: { tokens: 10, used: 0 },
+    });
+    expect(plan.ladder.map((r) => r.code)).toEqual(["handoff.no-agent-config", undefined]);
+    expect(plan.pins[0]).toMatchObject({ missing: true, label: "keep the API stable", fits: false });
+    expect(plan.pins[1]!.missing).toBeUndefined();
+    expect(plan.pins[1]!.label).toBeUndefined();
+  });
+});

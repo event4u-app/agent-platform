@@ -211,3 +211,32 @@ export function nextActive(before: readonly string[], after: readonly string[], 
   const at = before.indexOf(id);
   return after[Math.min(at, after.length - 1)] ?? null;
 }
+
+/** The same id on another session: a copy (`<key>#2`) keeps its suffix. */
+const swapKey = (id: string, to: string): string => (isPageTab(id) ? id : `${to}${id.slice(sessionOf(id).length)}`);
+
+/**
+ * A tab belongs to the conversation, not to one part of it (D5): every session tab id is stored by the
+ * conversation's root. `rootOf` maps any part's key to its root (a key it does not know stays). Tabs that now
+ * name the same conversation and copy number collapse into one; pins and the closed list follow. Pure.
+ */
+export function migrateTabs(s: TabState, rootOf: (key: string) => string): TabState {
+  const go = (id: string) => (isPageTab(id) ? id : swapKey(id, rootOf(sessionOf(id))));
+  const order = [...new Set(s.order.map(go))];
+  const pinned = [...new Set(s.pinned.map(go))].filter((id) => order.includes(id));
+  const closed = s.closed.map((c) => ({ ...c, id: go(c.id) })).filter((c) => !order.includes(c.id));
+  const same = order.length === s.order.length && order.every((id, i) => id === s.order[i]) && pinned.length === s.pinned.length && pinned.every((id, i) => id === s.pinned[i]) && closed.every((c, i) => c.id === s.closed[i]?.id) && closed.length === s.closed.length;
+  return same ? s : { order, pinned, closed };
+}
+
+/**
+ * The window moved to a successor session (a clear): every tab of `from` — copies included — now runs `to`, in
+ * the same place, pinned or not; the closed list follows. Pure; the state itself when nothing names `from`.
+ */
+export function repointTab(s: TabState, from: string, to: string): TabState {
+  if (from === to) return s;
+  const hits = (id: string) => !isPageTab(id) && sessionOf(id) === from;
+  if (![...s.order, ...s.pinned, ...s.closed.map((c) => c.id)].some(hits)) return s;
+  const go = (id: string) => (hits(id) ? swapKey(id, to) : id);
+  return { order: s.order.map(go), pinned: s.pinned.map(go), closed: s.closed.map((c) => ({ ...c, id: go(c.id) })) };
+}

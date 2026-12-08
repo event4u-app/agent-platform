@@ -1,0 +1,12 @@
+{"bridge":"clear-refused","reason":"turn"}
+{"bridge":"clear-refused","reason":"lease"}
+{"bridge":"clear-failed","message":"The new session did not start; the chat stays on the one it had."}
+{"bridge":"session","key":"claude/work/1c7d4e2f-3b5a-4f90-8b62-8d3e2f1a5b22","model":"claude-opus-4-5","mode":"default","commands":["compact","review"],"clearedFrom":"claude/work/0b6f3c1e-2d4a-4e8f-9a51-7c2d1e0f4a11","carry":{"kind":"note","pins":2,"automatic":true}}
+{"bridge":"session","key":"claude/work/2d8e5f3a-4c6b-4a01-9c73-9e4f3a2b6c33","model":null,"mode":null,"commands":[],"clearedFrom":"claude/work/1c7d4e2f-3b5a-4f90-8b62-8d3e2f1a5b22"}
+{"event":{"t":"notice","id":"cleared:claude/work/1c7d4e2f-3b5a-4f90-8b62-8d3e2f1a5b22","kind":"cleared","text":"Context cleared here: the agent does not have what is above. Carried: a note the agent wrote, 2 pins.","carry":{"kind":"note","pins":2}}}
+{"event":{"t":"notice","id":"cleared:claude/work/2d8e5f3a-4c6b-4a01-9c73-9e4f3a2b6c33","kind":"cleared","text":"Context cleared here: the agent does not have what is above."}}
+{"event":{"t":"notice","id":"part-missing:claude/work/0b6f3c1e-2d4a-4e8f-9a51-7c2d1e0f4a11","kind":"part-missing","text":"An earlier part of this conversation is no longer on disk."}}
+{"event":{"t":"message","id":"msg-1","role":"user","text":"Where were we?","images":0,"part":"claude/work/0b6f3c1e-2d4a-4e8f-9a51-7c2d1e0f4a11"}}
+{"event":{"t":"turn","id":"turn-2","at":"2026-12-05T10:00:00.000Z","part":"claude/work/1c7d4e2f-3b5a-4f90-8b62-8d3e2f1a5b22"}}
+{"bridge":"compact-refused","reason":"approval"}
+{"bridge":"compact-refused","reason":"unsupported"}

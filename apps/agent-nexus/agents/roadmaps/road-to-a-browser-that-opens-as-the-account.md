@@ -179,3 +179,5 @@ as an account. Not re-run here; carried as the source's reading.
       binary called `agent-browser` from PATH until then.
       verify: no `agent-browser --json` line in `docs/`, or the new name in
       every line; the refusal at `src/browser-seat.ts:257` unchanged.
+      note for the owner 2026-12-07 (lane swarm): checked. Nothing runs `agent-browser`: no spawn or exec of that name in `NX:src/` (the kind is parsed in `browser-seat.ts:99-101`, refused in `planOpen` at `:257` with `agent-browser-unbuilt`, skipped at `:300`, named in `commands/browser.ts:133`). The four `agent-browser` lines in `NX:docs/contracts/browser-seat.md:97-109` describe a contract, and the section says "not built" (`:90-95`), so they are not a false description of something that exists; withdrawing them is BQ7 option 1 (`road-to-a-browser-the-agent-enters-by-its-own-door.md` § Owner decisions, proposal 1), an owner decision, so the docs were not edited. Closes once BQ7 is answered.
+      blocked: BQ7 (owner) in road-to-a-browser-the-agent-enters-by-its-own-door.

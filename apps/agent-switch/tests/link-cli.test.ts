@@ -78,3 +78,73 @@ test("pace on|off|status --json: default on, persists off", gate, () => {
   assert.deepEqual(run(h, ["pace", "on"]), { enabled: true });
   assert.notEqual(fail(h, ["pace", "sideways"]).status, 0);
 });
+
+test("switch decide … --claim takes the move for the caller; switch finish closes it", gate, () => {
+  const h = home();
+  const id = run(h, ["switch", "request", "--session", "claude/work/sid-1", "--by", "ac"]).request.id;
+
+  const claimed = run(h, ["switch", "decide", id, "approve", "--to", "claude/home", "--how", "now", "--claim", "--by", "as-gui"]);
+  assert.equal(claimed.applied, true);
+  assert.equal(claimed.request.state, "executing");
+  assert.equal(claimed.request.decision.by, "as-gui");
+
+  // A second deciding tool now reads the claim back, with a zero exit.
+  const again = spawnSync("node", [CLI, "switch", "decide", id, "approve", "--claim", "--json"], { env: { ...process.env, AGENT_SWITCH_HOME: h }, encoding: "utf8" });
+  assert.equal(again.status, 0);
+  assert.equal(JSON.parse(again.stdout).applied, false);
+  assert.equal(JSON.parse(again.stdout).request.state, "executing");
+
+  const done = run(h, ["switch", "finish", id, "--ok", "--by", "as-gui", "--detail", "rebound in the app"]);
+  assert.equal(done.request.state, "done");
+  assert.equal(done.request.outcome.ok, true);
+  assert.equal(done.request.outcome.detail, "rebound in the app");
+  assert.equal(run(h, ["switch", "show", id]).state, "done");
+});
+
+test("switch finish --failed records the failure; finish is refused unless the request is executing", gate, () => {
+  const h = home();
+  const id = run(h, ["switch", "request", "--session", "claude/work/sid-2", "--by", "ac"]).request.id;
+  const early = fail(h, ["switch", "finish", id, "--ok"]);
+  assert.notEqual(early.status, 0);
+  assert.match(early.stderr, /not executing|is open/);
+
+  run(h, ["switch", "decide", id, "approve", "--claim", "--by", "as-gui"]);
+  const failed = run(h, ["switch", "finish", id, "--failed", "--by", "as-gui", "--detail", "rebind refused: busy"]);
+  assert.equal(failed.request.state, "failed");
+  assert.equal(failed.request.outcome.ok, false);
+  assert.match(failed.request.outcome.detail, /busy/);
+
+  assert.notEqual(fail(h, ["switch", "finish", id, "--ok", "--by", "as-gui"]).status, 0, "a finished request is not finished twice");
+  assert.match(fail(h, ["switch", "finish", id]).stderr, /--ok or --failed/);
+  assert.match(fail(h, ["switch", "decide", id, "decline", "--claim"]).stderr, /--claim/);
+  assert.match(fail(h, ["switch", "decide", id, "approve", "--claim", "--executed", "x"]).stderr, /--claim/);
+});
+
+test("switch finish closes only a move its caller claimed: a daemon-claimed request or another --by is refused", gate, () => {
+  const h = home();
+  const id = run(h, ["switch", "request", "--session", "claude/work/sid-3", "--by", "ac"]).request.id;
+  run(h, ["switch", "decide", id, "approve", "--claim", "--by", "as-gui"]);
+  const other = fail(h, ["switch", "finish", id, "--ok", "--by", "as-cli"]);
+  assert.notEqual(other.status, 0);
+  assert.match(other.stderr, /claimed by as-gui/);
+  assert.equal(run(h, ["switch", "show", id]).state, "executing");
+  assert.equal(run(h, ["switch", "finish", id, "--ok", "--by", "as-gui"]).request.state, "done");
+
+  // Approved in agent-config, then taken by the service: the CLI cannot report its outcome.
+  const id2 = run(h, ["switch", "request", "--session", "claude/work/sid-4", "--by", "ac"]).request.id;
+  run(h, ["switch", "decide", id2, "approve", "--by", "ac:claude"]);
+  const file = path.join(h, "switch-requests", `${id2}.json`);
+  const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...raw, state: "executing", claimedAt: new Date().toISOString(), rev: raw.rev + 1 }));
+  const daemon = fail(h, ["switch", "finish", id2, "--ok"]);
+  assert.notEqual(daemon.status, 0);
+  assert.match(daemon.stderr, /the service/);
+  assert.equal(run(h, ["switch", "show", id2]).state, "executing");
+});
+
+test("switch finish defaults --by to the same caller as switch decide --claim, so the documented pair works as written", gate, () => {
+  const h = home();
+  const id = run(h, ["switch", "request", "--session", "claude/work/sid-5", "--by", "ac"]).request.id;
+  assert.equal(run(h, ["switch", "decide", id, "approve", "--to", "claude/home", "--claim"]).request.claimedBy, "as-cli");
+  assert.equal(run(h, ["switch", "finish", id, "--ok", "--detail", "moved"]).request.state, "done");
+});

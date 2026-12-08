@@ -68,6 +68,7 @@ import { WebButton, WebSeatsContext } from "./v3/web-seat.js";
 import { useResumeRequests } from "./v3/adapter/resume-requests.js";
 import { useSignInRequests } from "./redesign/engines/sign-in-requests.js";
 import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
+import { SwarmFields } from "./v3/swarm.js";
 import { CrowdsSlot, useCrowdKnown } from "./v3/adapter/crowds.js";
 import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
 import { PROVIDER_CAPABILITIES } from "./provider-capabilities.js";
@@ -131,6 +132,7 @@ const CURRENT: Record<string, unknown> = {
   "prompt-suggestions status": { enabled: true },
   "protection default": { enabled: true, thresholdPct: 90 },
   "swarm list": { hostable: true, swarms: [] },
+  "swarm lineup list": { lineups: [] },
   "crowd list": { off: false, runs: [], cards: [] },
   "project list": { schema: 1, state: "ok", projects: [] },
   "project git": { ok: true, schema: 1, project: { id: "p-1a2b3c4d", name: "Shop", revision: 1 }, readAt: "2026-12-07T10:00:00.000Z", members: [] },
@@ -342,6 +344,8 @@ const switchNamed = (name: string) => view.getByRole("switch", { name }) as HTML
 const SHOP: ipc.ProjectJson = { id: "p-1a2b3c4d", name: "Shop", revision: 1, pinned: false, archived: false, order: 0, members: [{ kind: "repo", path: "/code/api", remote: null, main: true, present: true }] };
 const PROJECTS_NAV = { sessions: [], waiting: new Set<string>(), nowMs: 0, accounts: { claude: [], codex: [], antigravity: [] }, open: () => {}, start: () => {}, files: () => {}, selected: null };
 
+const LINEUPS = { read: ipc.listLineups, save: ipc.saveLineup, remove: ipc.removeLineup };
+
 /** What the GUI shows for each command the 2.12.0 CLI lacks: its row's `absent`, and no error. */
 const LACKS: Record<string, () => Promise<void>> = {
   "terminal-sync status": async () => {
@@ -477,6 +481,24 @@ const LACKS: Record<string, () => Promise<void>> = {
     // `swarm start` came with it: New swarm is not offered.
     expect(view.queryByText(t("swarm.page.new"))).toBeNull();
     expect(toast).not.toHaveBeenCalled();
+  },
+  "swarm take": async () => {
+    const m = { tool: "claude" as const, model: "opus", effort: "high", account: "work", state: "started" as const, key: "claude/work/1" };
+    const swarm = { id: "sw-20261207-abc123", createdAt: "2026-12-07T10:00:00.000Z", folder: "/repo", worktree: true, members: [m], evaluations: [] } as ipc.SwarmJson;
+    const status = { ...swarm, taskSha: "f".repeat(64), textOnly: false, endedAt: null, members: [{ n: 1, ...m, cwd: null, state: "done", why: "", change: "patch", label: null }], gate: { ready: true, waiting: [] }, modes: { council: "advisory", arena: "advisory", panel: "advisory" }, taken: null, bundle: null } as unknown as ipc.SwarmStatusJson;
+    const toast = vi.fn();
+    inWindow(h(SwarmsSlot, { onNew: () => {}, open: () => {}, exists: () => true, toast, read: async () => ({ hostable: true, swarms: [swarm] }), status: async () => status, timeline: async () => ({ events: [] }) }));
+    fireEvent.click(await view.findByRole("button", { name: t("swarm.take.button") }));
+    await waitFor(() => expect(shell.calls.some((c) => c[0] === "swarm" && c[1] === "take")).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    // Nothing is marked, nothing is said.
+    expect(document.querySelector("[data-taken]")).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+  },
+  "swarm lineup list": async () => {
+    inWindow(h(SwarmFields, { draft: { picks: {}, thinking: { claude: "", codex: "" }, prompt: "" }, set: () => {}, options: [], thinkingLevels: { claude: [], codex: [] }, hostable: true, lineups: LINEUPS }));
+    await asked("swarm lineup list");
+    expect(view.queryByRole("textbox", { name: t("swarm.lineup.name") })).toBeNull();
   },
 };
 

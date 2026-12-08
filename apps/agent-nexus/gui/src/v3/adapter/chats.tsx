@@ -27,7 +27,7 @@ function Runner({ tab, spec, title, report, deps, notify }: { tab: string; spec:
   useEffect(() => {
     report(tab, chat);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, report, chat.events, chat.status, chat.error, chat.queued, chat.mode, chat.session]);
+  }, [tab, report, chat.events, chat.status, chat.error, chat.queued, chat.mode, chat.session, chat.cleared, chat.notice]);
   useEffect(() => {
     // Only events that arrive live: the history read at the start is not news.
     const fresh = chat.events.slice(seen.current);

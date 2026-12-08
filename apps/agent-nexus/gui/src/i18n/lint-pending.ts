@@ -51,5 +51,5 @@ export const PENDING: Readonly<Record<string, number>> = {
   "v3/web-seat.tsx": 23,
   "v3/window-fixture.tsx": 8,
   "v3/window.tsx": 83,
-  "v3/workbench.tsx": 52,
+  "v3/workbench.tsx": 50,
 };

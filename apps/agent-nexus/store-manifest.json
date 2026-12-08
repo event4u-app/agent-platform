@@ -348,7 +348,30 @@
       "markers": [
         "swarms.json"
       ],
-      "note": "Schema 2 (road-to-a-swarm-judged-by-its-work 1.1, D8): ids, shas, labels and choices only. The task is kept as taskSha and read back from a member's transcript; a comparison's note goes into the comparing session's prompt and is never stored. A schema-1 file (prompt and notes, PR #26) is rewritten without them by migrateSwarms on the next swarm command. A damaged file is moved aside as swarms.json.broken-<time>; one that cannot be read is never written over (1.4). Privacy 2.2: every write passes cleanJson."
+      "note": "Schema 2 (road-to-a-swarm-judged-by-its-work 1.1, D8): ids, shas, labels and choices only. The task is kept as taskSha and read back from a member's transcript; a comparison's note goes into the comparing session's prompt and is never stored. A schema-1 file (prompt and notes, PR #26) is rewritten without them by migrateSwarms on the next swarm command. A damaged file is moved aside as swarms.json.broken-<time>; one that cannot be read is never written over (1.4). Privacy 2.2: every write passes cleanJson. A member's model and effort are kept only as one word (src/choice-token.ts, as a plain start takes them), on write and on read; other text reads as the tool's default. compare is one of council, arena, panel. Residual limit: a single word cannot be told from a model id, so a word like CustomerAcquisition typed as a model would still be kept."
+    },
+    {
+      "name": "swarm-lineups",
+      "path": ".agent-switch/swarm-lineups.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/swarm-lineups.ts"
+      ],
+      "readers": [
+        "src/swarm-lineups.ts",
+        "src/commands/swarm.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "swarm lineup remove <name>; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "swarm-lineups.json"
+      ],
+      "note": "road-to-a-swarm-judged-by-its-work 6.3: per line-up a name, the shape (compete), the members (tool, model, effort) and the comparison mode. No prompt, role, account or folder: unknown keys are dropped on read and write. The name is the one free text, typed by the owner: one line, at most 40 characters, no leading dash, no control character, refused otherwise, and a credential in it refuses the write (privacy 2.2). A member's model and effort are one word (src/choice-token.ts); a member that is not drops its line-up on read. Residual limit: a single word cannot be told from a model id. A file that cannot be read is never written over."
     },
     {
       "name": "swarm-bundles",
@@ -729,22 +752,24 @@
       "format": "sqlite (+ -wal, -shm)",
       "writer": [
         "src/store/store.ts",
-        "src/launches.ts"
+        "src/launches.ts",
+        "src/pins.ts"
       ],
       "readers": [
         "src/store/store.ts",
-        "src/launches.ts"
+        "src/launches.ts",
+        "src/pins.ts"
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "launch rows pruned, each with its launch_reach row (src/launches.ts); rebuild (src/store/store.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "launch rows pruned, each with its launch_reach row (src/launches.ts); pins: `pin --off` and removePinsOf with the conversation (src/pins.ts); rebuild (src/store/store.ts); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
       "markers": [
         "agent-switch.db"
       ],
-      "note": "T8: an allowlist with strings capped at 512; 2.2 names store events first. Privacy 2.2: Store.ingest runs cleanJson over the allowlisted fields and throws while the guard fails (the ring import retries); launches.ts writeLaunch and recordResumeError pass cwd, model, reasons and the resume error through the guard. launch_reach (projects 2.3): project id, revision and the reached folders per launch, written in the launch row's transaction (cleanJson covers the reach with the base)."
+      "note": "T8: an allowlist with strings capped at 512; 2.2 names store events first. Privacy 2.2: Store.ingest runs cleanJson over the allowlisted fields and throws while the guard fails (the ring import retries); launches.ts writeLaunch and recordResumeError pass cwd, model, reasons and the resume error through the guard. launch_reach (projects 2.3): project id, revision and the reached folders per launch, written in the launch row's transaction (cleanJson covers the reach with the base). pins (a-window-that-keeps-its-conversation 4.4): conversation root, message id and part key only, never the message text (src/pins.ts; the table has no text column, tests/pins.test.ts)."
     },
     {
       "name": "store-backup",
@@ -2653,6 +2678,32 @@
         "handoff"
       ],
       "note": "Finding 4: session text at rest. Privacy 2.2: writeBrief runs cleanForStore on the brief; while the guard fails it throws, so no seed points at a brief that was never written."
+    },
+    {
+      "name": "carry-notes",
+      "path": ".agent-switch/<provider>/<name>/config/.agent-switch/handoff/note-<root id>.md",
+      "root": "home",
+      "format": "markdown",
+      "writer": [
+        "src/carry.ts"
+      ],
+      "readers": [
+        "src/carry.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "src/handoff.ts sweepBriefs after 24 h at the next extract; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "claude",
+      "status": "active",
+      "guard": {
+        "reason": "Agent Nexus creates the file empty (mode 0600, in the 0700 handoff folder); the agent writes the note's content itself and Agent Nexus reads none of it back"
+      },
+      "session_text": true,
+      "markers": [
+        "note-",
+        "handoff"
+      ],
+      "note": "road-to-a-window-that-keeps-its-conversation 4.3: one file per conversation (named by its root), updated by the agent at a later clear."
     },
     {
       "name": "session-trash",

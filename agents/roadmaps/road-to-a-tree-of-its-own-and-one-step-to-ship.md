@@ -166,7 +166,7 @@ the platform already has.
       resume and a context clear (`NX:…/road-to-a-window-that-keeps-its-conversation.md`)
       start in the parent's tree; a start where a live session writes
       offers attach. verify: lineage fixture tests; no second tree is made.
-      Done 2026-12-05 for handoff seed (the brief's working directory), takeover and rebind of a hosted session (their respawn used the app's folder and lost the tree — fixed), resume (no second `-resume` tree) and continue; an attach is offered for a hosted session. Open: a context clear from the chat window waits for `NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7; attaching to a session in a foreign terminal waits for doors 2.4.
+      Done 2026-12-05 for handoff seed (the brief's working directory), takeover and rebind of a hosted session (their respawn used the app's folder and lost the tree — fixed), resume (no second `-resume` tree) and continue; an attach is offered for a hosted session. A context clear from the chat window keeps the tree since 2026-12-08 (`NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7: the successor starts in the old session's folder; `tests/bridge-clear.test.ts`). Open: attaching to a session in a foreign terminal waits for doors 2.4.
 - [x] **2.4 Said at the start (G7):** starting in a checkout where another live
       session works names it and offers a tree; it never refuses.
       verify: a dialog test with two fixture sessions in one checkout; strings in
@@ -266,10 +266,10 @@ the platform already has.
       repository works in the W1 folder (or the old shape when the default is
       off); the files `.worktreeinclude` lists are there and no value of them
       appears in a log or conversation.
-      open (2026-12-07): the app, `run`, `host start`, `bridge --new` and swarms place through one `placeStart` (`NX:tests/worktree-default.test.ts`, `NX:tests/start-choice.test.ts`, 1.3's include test), but the terminal front door (`road-to-one-session-behind-every-door.md` 1.2) is not built, and 0.1's provider isolation (G4) waits for the owner's probe.
+      open (2026-12-07): the app, `run`, `host start`, `bridge --new` and swarms place through one `placeStart` (`NX:tests/worktree-default.test.ts`, `NX:tests/start-choice.test.ts`, 1.3's include test), but the terminal front door (`road-to-one-session-behind-every-door.md` 1.2) is not built, and 0.1's provider isolation (G4) waits for the owner's probe. Re-checked 2026-12-07: doors 1.2 still `[ ]`; `NX:tests/worktree-default.test.ts`, `start-choice`, `worktrees`, `archive-tree` 66/66 green.
 - [ ] **AC2** A handoff, continue, rebind or resume keeps the tree; no
       provider or account switch makes a second one.
-      open (2026-12-07): 2.3's two open cases — a context clear from the chat window (`NX:…/road-to-a-window-that-keeps-its-conversation.md` 1.7) and attaching to a session in a foreign terminal (doors 2.4's real-terminal check).
+      open (2026-12-07): 2.3's open case — attaching to a session in a foreign terminal (the real-terminal check doors 2.4, itself `[x]`, still owes). Re-checked 2026-12-07: unchanged. A context clear from the chat window keeps the tree since 2026-12-08 (window roadmap 1.7).
 - [x] **AC3** From "turn ended" to "PR open" is one preview and one
       confirmation in a session-owned tree; a change after the preview refuses; a
       lost answer is reported as `unknown` and nothing runs twice.
@@ -282,7 +282,7 @@ the platform already has.
       done: one System item versioned by the set of trees (4.2, `NX:tests/attention.test.ts`), the archive offer through the same item (4.5, `NX:tests/archive-tree.test.ts`), removal only through `removeTree` (4.3, `NX:tests/worktrees.test.ts`: a dirty tree refused by git, an unproven one kept, the branch stays, no `--force`).
 - [ ] **AC6** agent-config works without Nexus installed and Nexus without AC
       (the owner's "Platform und das neue AC" both use the same shape). <!-- md-language-check: ignore -->
-      open (2026-12-07): the Nexus half holds (without AC `removable` is `unknown` and removal runs W9's own rule, tested in 4.1 and 4.3); the AC half is 5.2, external.
+      open (2026-12-07): the Nexus half holds (without AC `removable` is `unknown` and removal runs W9's own rule, tested in 4.1 and 4.3); the AC half is this roadmap's 5.2 (agent-config's own repository), not `road-to-agent-config-in-the-platform.md` 5.2. Re-checked 2026-12-07: unchanged.
 - [x] **AC7** No new package, daemon or runtime dependency; no test starts a
       real agent, a push or a PR.
       done: PR #29 (`df10f709c`) changes no dependency, lockfile or package — its only manifest line adds the inventory contract test to `test:contract`; `NX:tests/ship.test.ts` answers every push, `ls-remote` and `gh` call from an in-memory remote, and the tree tests run on fixture repositories under the isolated state.

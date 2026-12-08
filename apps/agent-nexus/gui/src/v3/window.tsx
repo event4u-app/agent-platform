@@ -12,7 +12,7 @@ import { Activity, Boxes, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftT
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
-import type { PlaceSwarm, SwarmStart } from "./swarm.js";
+import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
 import { t } from "../i18n/index.js";
 import type { ProjectJson } from "../ipc.js";
 import type { ProjectsPageNav } from "./projects.js";
@@ -43,12 +43,14 @@ import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, Set
 import type { Appearance } from "./themes/resolve.js";
 import { allNeeds } from "./tools.js";
 import { useHeldUpdates } from "./update-later.js";
+import { conversationKey } from "./adapter/data.js";
+import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } from "./clear-context.js";
 import { AFTER_TURN_DOWN_WHY, BlockerStrip, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, HOSTED_HINT, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
 import { startTabs, type LayoutStore } from "./layout.js";
 import { actionFor, DEFAULT_KEYS, label as keyLabel, type Action, type Binding } from "./keys.js";
-import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
+import { EMPTY_TABS, canReopen, canShift, closable, closeOthers, closeTab, closeToLeft, closeToRight, closeUnpinned, shiftTab, isPageTab, mainTab, moveTab, nextActive, openAnother, openInDefault, openTab, pinTab, reopenTab, repointTab, seedTabs, sessionOf, unpinTab, type TabState } from "./tabs.js";
 import { hasReach, NeedRow, needSession, nextFocus } from "./needs.js";
 import { canCopy, copyConversation } from "./copy-source.js";
 import { stopTurn } from "./turn-stop.js";
@@ -152,6 +154,8 @@ export interface V3Slots {
   newSwarm?: boolean;
   /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
   swarmPlace?: PlaceSwarm;
+  /** New swarm's saved line-ups (road-to-a-swarm-judged-by-its-work 6.3). Absent: no section. */
+  swarmLineups?: SwarmLineups;
   /** The Worktrees page (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4): it reads and removes trees itself. Absent: no Worktrees page. */
   worktrees?: (nav: { open: (key: string) => void; /** The repositories of the project in scope (J13); absent: every one. */ only?: string[] }) => ReactNode;
   /** The project tree (road-to-a-project-tree-that-keeps-its-references 1.2): a left tool window like Sessions (R15). Absent: no Files button. */
@@ -187,6 +191,8 @@ export type V3Action =
   | { type: "move"; how: MoveHow; moves: SheetMove[] }
   | { type: "keep-account"; account: string; tool?: string }
   | { type: "session-menu"; key: string; item: SessionMenuItem }
+  /** A hosted terminal session's Compact, or its Clear context after the dialog confirmed it. */
+  | { type: "context"; key: string; kind: "clear" | "compact" }
   /** Confirmed in the End dialog: the program stops, the transcript stays. */
   | { type: "end"; key: string }
   | { type: "batch"; op: keyof BatchActions; keys: string[] }
@@ -337,6 +343,7 @@ export function V3Window({
   keys = DEFAULT_KEYS,
   platform = PLATFORM,
   autoOpenLimits = false,
+  cleared,
 }: {
   data: V3Data;
   slots: V3Slots;
@@ -354,6 +361,8 @@ export function V3Window({
   /** Open a limit's decision sheet by itself (the app passes the user's setting;
    *  spec §11's "never automatic" stays the component default). */
   autoOpenLimits?: boolean;
+  /** Clears the chats went through (session left, successor now): a tab on the old key keeps its place, title and pin and runs the successor. */
+  cleared?: readonly { from: string; key: string }[];
 }) {
   const saved = useMemo(() => layout?.load() ?? null, [layout]);
   // Tab order, pins and the recently closed tabs (tabs.ts); page tabs are `page:<id>`.
@@ -401,7 +410,11 @@ export function V3Window({
   // Opens on Sessions while a session waits on you, else on System; a pick stays.
   const [needsKindPick, setNeedsKind] = useState<"sessions" | "system" | null>(null);
 
-  const lastActiveOf = (k: string) => data.table.find((t) => t.key === k)?.lastActiveMs ?? null;
+  /** Any part of a conversation names its row: a clear leaves the chat on a successor the list files under its root. */
+  const sessionFor = (k: string) => data.sessions.find((x) => x.key === conversationKey(data.sessions, k));
+  const tableFor = (k: string) => data.table.find((x) => x.key === conversationKey(data.sessions, k));
+  const barOf = (k: string) => data.bar(conversationKey(data.sessions, k));
+  const lastActiveOf = (k: string) => tableFor(k)?.lastActiveMs ?? null;
   const [focusChild, setFocusChild] = useState<string | null>(null);
   // Hover peek (spec §5.2): after 400 ms on a row, one card at a time, never while a layer is open.
   const [peek, setPeek] = useState<{ key: string; y: number } | null>(null);
@@ -513,7 +526,7 @@ export function V3Window({
     const s = startTabs(saved, data.sessions);
     // Pinned tabs come back too, pages included; a pinned session that ended does not.
     const known = new Set(data.sessions.map((x) => x.key));
-    const pins = (saved?.pinned ?? []).filter((id) => (isPageTab(id) ? isKnownPage(id.slice(5), known) : s.tabs.includes(id)));
+    const pins = (s.pinned ?? saved?.pinned ?? []).filter((id) => (isPageTab(id) ? isKnownPage(id.slice(5), known) : s.tabs.includes(id)));
     setStrip((cur) => seedTabs(cur, [...pins.filter(isPageTab), ...s.tabs], pins));
     // A pick made before this effect ran (its commit and a click can interleave) wins.
     setActive((cur) => cur ?? s.active);
@@ -524,6 +537,25 @@ export function V3Window({
     // sessionTabs is derived from strip.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, strip, active, comfortable, pinnedOnly, sortBy, groupBy, groupSet, tableGroup]);
+
+  // A clear moved a chat to its successor (AC1): the tab stays where it is, only the key it names changes.
+  const clearedSig = (cleared ?? []).map((c) => `${c.from}>${c.key}`).join("|");
+  useEffect(() => {
+    let next = strip;
+    let at = active;
+    for (const c of cleared ?? []) {
+      const moved = repointTab(next, c.from, c.key);
+      if (moved === next) continue;
+      const i = at ? next.order.indexOf(at) : -1;
+      if (i >= 0) at = moved.order[i] ?? at;
+      next = moved;
+    }
+    if (next === strip) return;
+    setStrip(next);
+    setActive(at);
+    // The clears are the trigger; the strip is read as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clearedSig]);
 
   /** Apply a change to the strip; when the active tab leaves, its neighbour takes over. */
   const changeStrip = (f: (s: TabState) => TabState) => {
@@ -594,7 +626,7 @@ export function V3Window({
             onClick: run(() => sessionItem(key, item)),
           };
     // Proposal C: what used to be a strip over the session — Focus terminal, Take over, Copy conversation — leads the menu.
-    const b = data.bar(key);
+    const b = barOf(key);
     const elsewhere = !!b && !b.hosted;
     const where = b?.where ?? "your terminal";
     const lead: MenuItem[] = [
@@ -613,7 +645,7 @@ export function V3Window({
 
   /** 8.6: the bar's chips that did not fit, at the top of ⋯ — the same actions, locked ones disabled with the chip's reason. */
   const movedChipItems = (key: string, moved: readonly BarChipId[], at?: Anchor): MenuItem[] => {
-    const b = data.bar(key);
+    const b = barOf(key);
     if (!b || !moved.length) return [];
     const run = (f: () => void) => () => (setOverlay(null), f());
     // The model popover opens where the menu was, under ⋯.
@@ -762,22 +794,23 @@ export function V3Window({
     // A stored project's offer to re-link a moved member or import IDE-linked folders (CLI `needs`, projects 1.4/1.5): acts.
     else if (n.kind === "update" && (n.subject.startsWith(PROJECT_RELINK) || n.subject.startsWith(PROJECT_DRIFT))) act({ type: "need", item: n });
     else if (n.kind === "update") openPage("tools");
-    else if ((n.kind === "approval" || n.kind === "question") && data.bar(n.subject)?.hosted) openSession(n.subject);
+    else if ((n.kind === "approval" || n.kind === "question") && barOf(n.subject)?.hosted) openSession(n.subject);
     // A result that departs from the order (harness 5.8): its session holds the closing card.
-    else if (n.kind === "order" && data.bar(n.subject)) openSession(n.subject);
+    else if (n.kind === "order" && barOf(n.subject)) openSession(n.subject);
     else act({ type: "need", item: n });
   };
   // An MCP proposal is answered in its row: Accept or Decline, never "always" (7.5).
   const onDecide = (n: NeedItem, decision: "accept" | "decline") => act({ type: "need-decide", item: n, decision });
 
   const activeSession = active && !active.startsWith("page:") ? sessionOf(active) : null;
+  const activeHandle = useChatHandle(activeSession ?? "");
   // The ⌃Tab switcher's order: the sessions shown most recently first (spec §7.2).
   const [mru, setMru] = useState<string[]>([]);
   useEffect(() => {
     if (activeSession) setMru((m) => (m[0] === activeSession ? m : [activeSession, ...m.filter((k) => k !== activeSession)]));
   }, [activeSession]);
   /** A session's title and state: the sidebar's row, else any row the window knows. */
-  const rowOf = (key: string): { title: string; state: RowSession["state"] } | undefined => data.sessions.find((x) => x.key === key) ?? data.table.find((x) => x.key === key);
+  const rowOf = (key: string): { title: string; state: RowSession["state"] } | undefined => sessionFor(key) ?? tableFor(key);
   // The tree's scope (R2): a session tab puts it on that session's checkout, another page on the project; a file
   // opened from the tree leaves it where it is, and so does the chip's own switch until the next tab change.
   const [treeScope, setTreeScope] = useState<{ kind: "session"; key: string } | { kind: "project" }>({ kind: "project" });
@@ -788,11 +821,11 @@ export function V3Window({
   }, [active, activeSession]);
   // The chip switches back to the last session shown while it still exists.
   const scopeSession = treeScope.kind === "session" ? treeScope.key : (activeSession ?? (lastSession && data.sessions.some((x) => x.key === lastSession) ? lastSession : null));
-  const scopeCwd = scopeSession ? (data.bar(scopeSession)?.place?.cwd ?? null) : null;
+  const scopeCwd = scopeSession ? (barOf(scopeSession)?.place?.cwd ?? null) : null;
   const filesWindow = slots.files?.({
     scope: treeScope.kind === "session" && scopeCwd ? { kind: "session", key: treeScope.key, title: rowOf(treeScope.key)?.title ?? treeScope.key, cwd: scopeCwd } : { kind: "project" },
     onScope: scopeSession && scopeCwd ? (kind) => setTreeScope(kind === "session" ? { kind: "session", key: scopeSession } : { kind: "project" }) : undefined,
-    folders: [...new Set(data.sessions.map((x) => { const pl = data.bar(x.key)?.place; return pl?.projectRoot ?? pl?.cwd ?? null; }).filter((x): x is string => !!x))],
+    folders: [...new Set(data.sessions.map((x) => { const pl = barOf(x.key)?.place; return pl?.projectRoot ?? pl?.cwd ?? null; }).filter((x): x is string => !!x))],
     // The stored project in scope (road-to-projects-that-know-their-repositories J1/J2): in a session's checkout its own
     // (`sessions --json` `project.id`); else the header's pick, else the last session's; none keeps the derived roots.
     project: (() => {
@@ -821,7 +854,7 @@ export function V3Window({
     },
   });
   const runs = data.runs;
-  const bar = activeSession ? data.bar(activeSession) : null;
+  const bar = activeSession ? barOf(activeSession) : null;
   const next = activeSession && !dismissed.has(activeSession) ? data.next(activeSession) : null;
   const withoutPr = activeSession ? (data.withoutPr?.(activeSession) ?? null) : null;
   const tabs: TabItem[] = strip.order.map((id): TabItem => {
@@ -831,9 +864,9 @@ export function V3Window({
         kind: "page" as const,
         id,
         ...(p.startsWith("review:")
-          ? { label: `Review · ${data.sessions.find((x) => x.key === p.slice(7))?.title ?? p.slice(7)}`, icon: <FileCode className="size-3.5" />, bar: true }
+          ? { label: `Review · ${sessionFor(p.slice(7))?.title ?? p.slice(7)}`, icon: <FileCode className="size-3.5" />, bar: true }
           : p.startsWith("board:")
-            ? { label: `Board · ${data.sessions.find((x) => x.key === p.slice(6))?.title ?? p.slice(6)}`, icon: <Swords className="size-3.5" /> }
+            ? { label: `Board · ${sessionFor(p.slice(6))?.title ?? p.slice(6)}`, icon: <Swords className="size-3.5" /> }
             : p.startsWith("file:")
               ? { label: (fileOf(p)?.path ?? "").split("/").pop() ?? "", icon: <FileText className="size-3.5" /> }
               : PAGE_TAB[p as PageId | "sessions-table"]),
@@ -859,7 +892,7 @@ export function V3Window({
       // A sub-view of the session (owner, 2026-11-27): a bar says so and leads back, as the subagent view and the board do.
       return (
         <section aria-label="Review" className="flex min-h-0 flex-1 flex-col">
-          <SubviewBar parentTitle={data.sessions.find((x) => x.key === key)?.title ?? key} onBack={() => openSession(key)} icon={<FileCode className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label="Review changes" />
+          <SubviewBar parentTitle={sessionFor(key)?.title ?? key} onBack={() => openSession(key)} icon={<FileCode className="size-3.5 shrink-0 text-ac-muted" aria-hidden />} label="Review changes" />
           <div className="flex min-h-0 flex-1 flex-col">{slots.review(key, reviewFocus.get(key))}</div>
         </section>
       );
@@ -939,7 +972,7 @@ export function V3Window({
   // What `open <key>` opens: the repository's own default where it is installed, else the global one (src/open-in.ts defaultTarget).
   const installedTarget = (id: string | null | undefined) => (id ? (data.openIn.targets.find((t) => t.installed && t.target === id) ?? null) : null);
   const defaultFor = (key: string): string | null => {
-    const repo = data.bar(key)?.repo;
+    const repo = barOf(key)?.repo;
     return (repo && installedTarget(data.openIn.perRepo[repo])?.target) || data.openIn.defaultTarget;
   };
   const openFacts = (key: string): OpenFacts => {
@@ -953,8 +986,8 @@ export function V3Window({
       agentApp: app ? { id: app.id, label: app.label, account: key.split("/")[1] ?? "" } : null,
       pr: pr ? { number: pr.number, url: pr.url } : null,
       // Where the adapter knows the terminal, only where Focus reaches it; a design board without that fact keeps "Claude, not hosted". The Focus terminal switch turns it off.
-      focusable: data.openIn.focusTerminal && (data.bar(key)?.focusable ?? (tool === "claude" && !data.bar(key)?.hosted)),
-      attachable: !!data.bar(key)?.attachable,
+      focusable: data.openIn.focusTerminal && (barOf(key)?.focusable ?? (tool === "claude" && !barOf(key)?.hosted)),
+      attachable: !!barOf(key)?.attachable,
     };
   };
   const openDefault = (key: string) => act({ type: "open-in", key, pick: { kind: "default" } });
@@ -1073,7 +1106,7 @@ export function V3Window({
   const bodyOf = (key: string): ReactNode => {
     const hit = subView && subView.parent === key && slots.subagent ? findChild(data.sessions, subView.agentId) : null;
     if (!hit || !subView) return slots.body(key);
-    const parentTitle = data.sessions.find((x) => x.key === key)?.title ?? key;
+    const parentTitle = sessionFor(key)?.title ?? key;
     return (
       <SubagentView c={hit.child} parentTitle={parentTitle} nowMs={data.nowMs} onBack={() => setSubView(null)}>
         {slots.subagent!(key, subView.agentId)}
@@ -1114,7 +1147,7 @@ export function V3Window({
               ) : null
             }
             accountWhy={moveWhy(activeSession)}
-            on={{ view: (view) => act({ type: "view", key: activeSession, view }), account: () => openMove(activeSession), model: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "model" ? null : { model: activeSession, x, chip: "model" })), thinking: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "thinking" ? null : { model: activeSession, x, chip: "thinking" })), menu: (el, moved) => setOverlay((o) => (o && typeof o === "object" && "menu" in o ? null : { menu: activeSession, at: anchorUnder(el), moved })), ship: bar.repo ? () => act({ type: "ship", key: activeSession }) : undefined }}
+            on={{ view: (view) => act({ type: "view", key: activeSession, view }), account: () => openMove(activeSession), model: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "model" ? null : { model: activeSession, x, chip: "model" })), thinking: (x) => setOverlay((o) => (o && typeof o === "object" && "chip" in o && o.chip === "thinking" ? null : { model: activeSession, x, chip: "thinking" })), menu: (el, moved) => setOverlay((o) => (o && typeof o === "object" && "menu" in o ? null : { menu: activeSession, at: anchorUnder(el), moved })), ship: bar.repo ? () => act({ type: "ship", key: activeSession }) : undefined, context: bar.hosted ? (kind) => act({ type: "context", key: activeSession, kind }) : undefined }}
           />
           {engineBanner}
           <HintStrip
@@ -1122,8 +1155,15 @@ export function V3Window({
             dismissed={hintsDismissed}
             onDismiss={(k) => setHintsDismissed((d) => new Set([...d, k]))}
             canCompact={(data.menu ? data.menu(activeSession) : SESSION_MENU).includes("Compact")}
-            actionWhy={(h) => (h.action?.kind === "switch" ? moveWhy(activeSession) : null)}
-            onAction={(h) => (h.action?.kind === "switch" ? openMove(activeSession) : act({ type: "session-menu", key: activeSession, item: "Compact" }))}
+            canClear={!!activeHandle || bar.hosted}
+            actionWhy={(h) => (h.action?.kind === "switch" ? moveWhy(activeSession) : activeHandle && refusalOf(activeHandle.work) ? refusalText(refusalOf(activeHandle.work)!) : null)}
+            onAction={(h, kind) =>
+              h.action?.kind === "switch"
+                ? openMove(activeSession)
+                : kind === "clear" || (kind === "compact" && chatHandleOf(activeSession))
+                  ? void contextAction(activeSession, kind, chatHandleOf(activeSession), (k) => act({ type: "context", key: activeSession, kind: k }))
+                  : act({ type: "session-menu", key: activeSession, item: "Compact" })
+            }
           />
           {next && <BlockerStrip text={next.text} action={next.action} summaryOpen={frame.right === "summary"} onAction={() => act({ type: "blocker", key: activeSession })} onDismiss={() => setDismissed((d) => new Set([...d, activeSession]))} />}
           {down ? (
@@ -1171,7 +1211,7 @@ export function V3Window({
       return f && <SummaryWindow f={f} onNext={() => act({ type: "blocker", key: activeSession })} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onOpenPr={() => act({ type: "open-pr", key: activeSession })} onHide={() => frame.setRight(null)} moreOpen={moreOpen} onToggleMore={() => setMoreOpen((v) => !v)} onReview={slots.review ? () => openReview(activeSession) : undefined} />;
     }
     if (frame.right === "changes") return <ChangesWindow files={data.changes(activeSession)} more={data.changesMore?.(activeSession) ?? 0} reviewAvailable={!!slots.review} commitAvailable={data.commitAvailable ?? true} onReview={(file) => (slots.review ? openReview(activeSession, file) : act({ type: "review", key: activeSession }))} onCommit={() => (slots.review ? openReview(activeSession) : act({ type: "commit", key: activeSession }))} onHide={() => frame.setRight(null)} source={data.changesSource?.(activeSession)} stashes={data.stashes?.(activeSession) ?? []} shelves={data.shelves?.(activeSession) ?? []} withoutPr={withoutPr} onCreatePr={() => act({ type: "create-pr", key: activeSession })} onRun={data.changesOps === false ? undefined : (op) => act({ type: "changes", key: activeSession, ...op })} />;
-    const s = data.sessions.find((x) => x.key === activeSession);
+    const s = sessionFor(activeSession);
     return s && <ChildrenWindow noun={childNoun(s)} children={s.children} onHide={() => frame.setRight(null)} subagents={!!openSubagent} onOpen={(c) => (childOpens(c) ? openSession(c.id) : openSubagent?.(activeSession, c.id))} />;
   })();
 
@@ -1182,8 +1222,8 @@ export function V3Window({
   /** The peek's word for a PR: CI failing, else its lifecycle ("open", "draft"). */
   const prWord = (pr: { ci: string; lifecycle?: string }) => (pr.ci === "FAILURE" ? "CI failing" : (pr.lifecycle ?? "open").toLowerCase());
   const peekFacts = (key: string) => {
-    const s = data.sessions.find((x) => x.key === key);
-    const t = data.table.find((x) => x.key === key);
+    const s = sessionFor(key);
+    const t = tableFor(key);
     if (!s) return childPeek(key, t);
     if (!t) return null;
     return { title: s.title, state: s.state, lastActiveMs: t.lastActiveMs, tool: t.tool[0].toUpperCase() + t.tool.slice(1), account: t.account.name, color: t.account.color, model: t.model, thinking: t.thinking, branch: t.branch ?? (s.noBranch === "detached" ? "detached HEAD" : null), pr: s.pr ? { number: s.pr.number, state: prWord(s.pr) } : null, children: s.children.reduce((n, c) => n + (c.count ?? 1), 0), lastLine: null };
@@ -1291,11 +1331,11 @@ export function V3Window({
           onSubagent={openSubagent}
           onBoard={openBoard}
           groupOf={(k) => {
-            const t = data.table.find((x) => x.key === k);
+            const t = tableFor(k);
             if (!t) return null;
             return groupBy === "project" ? (t.project ?? null) : groupBy === "account" ? t.account.name : groupBy === "tool" ? t.tool[0].toUpperCase() + t.tool.slice(1) : null;
           }}
-          worktreeOf={(k) => data.table.find((x) => x.key === k)?.worktree ?? null}
+          worktreeOf={(k) => tableFor(k)?.worktree ?? null}
           
           
           onStart={() => openNew()}
@@ -1333,7 +1373,7 @@ export function V3Window({
   const closeInbox = () => (close(), setFocusedNeed(null));
   /** The End dialog's facts: what stops with the session (its running children) and whether the vault keeps it. */
   const endFacts = (key: string) => {
-    const s = data.sessions.find((x) => x.key === key);
+    const s = sessionFor(key);
     const running = (s?.children ?? []).filter((c) => c.state === "working");
     return {
       title: s?.title ?? key,
@@ -1390,7 +1430,7 @@ export function V3Window({
           if (rev !== undefined) act({ type: "project-default", plan, revision: rev });
         }}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
-        {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
+        {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, ...(slots.swarmLineups ? { lineups: slots.swarmLineups } : {}), onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
       <DecisionSheet {...decision} afterTurnWhy={down ? AFTER_TURN_DOWN_WHY : null} room={<RoomLeft accounts={data.limits.filter((a) => a.tool === (decision.tool ?? data.limits.find((l) => l.name === decision.account)?.tool))} nowMs={data.nowMs} />} onClose={close} onKeep={() => (close(), act({ type: "keep-account", account: decision.account, ...(decision.tool ? { tool: decision.tool } : {}) }))} onDecide={(how, moves) => (close(), act({ type: "move", how, moves }))} />
@@ -1399,9 +1439,9 @@ export function V3Window({
         pick={overlay.switcher}
         onClose={close}
         recent={recentKeys.map((k) => {
-          const s = data.sessions.find((x) => x.key === k);
-          const t = data.table.find((x) => x.key === k);
-          const b = data.bar(k);
+          const s = sessionFor(k);
+          const t = tableFor(k);
+          const b = barOf(k);
           // Its ⌘N is its tab's place in the strip, as ⌘1–9 pick them.
           const n = sessionTabs.findIndex((id) => sessionOf(id) === k) + 1;
           const hint = n >= 1 && n <= 9 ? keyLabel(keys[`tab${n}` as Action], platform) : undefined;
@@ -1430,7 +1470,7 @@ export function V3Window({
             <RunningOn
               name={limitsAccount.name}
               sessions={runningOn(limitsAccount, data.sessions).map((row) => {
-                const b = data.bar(row.key);
+                const b = barOf(row.key);
                 return { row, model: b?.model ?? null, thinking: b?.thinking ?? null, hosted: !!b?.hosted };
               })}
               onOpen={(key) => (close(), openSession(key))}

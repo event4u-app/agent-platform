@@ -113,6 +113,33 @@ describe("useBridge", () => {
   });
 });
 
+describe("a clear announces its successor (road-to-a-window-that-keeps-its-conversation 1.2)", () => {
+  it("the session line with clearedFrom moves the chat to the new key and says what was carried; the bridge does not restart", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s1", model: "m", mode: "default", commands: [] });
+    await flush();
+    expect(api!.cleared).toBeNull();
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1", carry: { kind: "handoff", pins: 2, automatic: true } });
+    await flush();
+    expect(api!.session?.key).toBe("claude/w/s2");
+    expect(api!.cleared).toEqual({ from: "claude/w/s1", key: "claude/w/s2", carry: { kind: "handoff", pins: 2, automatic: true } });
+    expect(f.deps.open).toHaveBeenCalledTimes(1);
+    // A refused or failed clear leaves the window where it was.
+    f.emit({ bridge: "clear-failed", message: "nope" });
+    await flush();
+    expect(api!.session?.key).toBe("claude/w/s2");
+  });
+
+  it("bridgeLine reads clearedFrom and a well-formed carry; a malformed carry is dropped", () => {
+    const b = bridgeLine(JSON.stringify({ bridge: "session", key: "k2", clearedFrom: "k1", carry: { kind: "note", pins: 1 } })).bridge!;
+    expect(b.clearedFrom).toBe("k1");
+    expect(b.carry).toEqual({ kind: "note", pins: 1 });
+    expect(bridgeLine(JSON.stringify({ bridge: "session", key: "k2", clearedFrom: "k1", carry: { kind: "x" } })).bridge!.carry).toBeUndefined();
+  });
+});
+
 describe("closing a chat on purpose (road-to-sessions-that-come-back)", () => {
   it("close() tells the bridge the person closed it, so the session is not shown as paused; an unmount does not", async () => {
     const f = fake();
@@ -145,5 +172,71 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     act(() => api!.send("something else"));
     await flush();
     expect(api!.suggestion).toBeNull();
+  });
+
+  it("command sends the raw line over the bridge; a refused clear shows its one sentence and the chat stays", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    act(() => api!.command!({ cmd: "clear", carry: { kind: "none" } }));
+    await flush();
+    expect(f.sent).toContainEqual({ cmd: "clear", carry: { kind: "none" } });
+    f.emit({ bridge: "clear-refused", reason: "turn" });
+    await flush();
+    expect(api!.notice).toEqual({ text: "A turn is running. Wait for it to end or stop it, then try again.", error: false });
+    expect(api!.status).toBe("ready");
+  });
+
+  it("a clear that failed says why and the window stays on the old session", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s1", model: "m", commands: [] });
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ bridge: "clear-failed", message: "no space" });
+    await flush();
+    expect(api!.notice).toEqual({ text: "The chat could not be cleared: no space", error: true });
+    expect(api!.session?.key).toBe("claude/w/s1");
+    expect(api!.cleared).toBeNull();
+    // The next message the person sends takes the line away.
+    act(() => api!.send("hi"));
+    expect(api!.notice).toBeNull();
+  });
+
+  it("a session line with clearedFrom adds one cleared notice (with its carry) to the live events; a re-read timeline's copy does not double it (review 10)", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1", carry: { kind: "note", pins: 1 } });
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [] });
+    await flush();
+    const notices = api!.events.filter((e) => e.t === "notice" && e.kind === "cleared");
+    expect(notices).toEqual([{ t: "notice", id: "cleared:claude/w/s2", kind: "cleared", text: "", carry: { kind: "note", pins: 1 } }]);
+  });
+
+  it("allEvents drops the live cleared notice when the re-read history already has it (review 10)", async () => {
+    const f = fake();
+    const notice = { t: "notice", id: "cleared:claude/w/s2", kind: "cleared", text: "", carry: { kind: "none" } };
+    const history = vi.fn(async (_k: string, from?: number, all?: boolean) => ({ events: (all ? [{ t: "turn", id: "h", at: null }, notice] : [{ t: "turn", id: "h", at: null }]) as never, from: all ? 0 : 3, earlierPrompts: 1 }));
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={{ ...f.deps, history }} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1", carry: { kind: "none" } });
+    await flush();
+    const all = await api!.allEvents();
+    expect(all.filter((e) => e.t === "notice" && e.kind === "cleared")).toHaveLength(1);
+  });
+
+  it("a compact the bridge refused says why, in one sentence, and sends nothing more (R2)", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "compact-refused", reason: "turn" });
+    await flush();
+    expect(api!.notice).toEqual({ text: "Compact did not run: a turn is running. Wait for it to end first.", error: false });
+    f.emit({ bridge: "compact-refused", reason: "from-the-future" });
+    await flush();
+    expect(api!.notice?.text).toBe("Compact did not run: the chat is busy.");
   });
 });

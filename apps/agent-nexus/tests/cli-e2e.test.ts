@@ -320,19 +320,24 @@ test("`sessions --json` lists a session's subagents from its hooks, and leaves `
     assert.equal(parentRow.childSource, "hook+host+lineage");
     assert.equal(rows.find((r: any) => r.sessionId === "1111-seat").parent, "claude/work/0000-parent");
 
-    // /clear in the same Claude process: the new session hangs under the cleared one.
+    // /clear in the same Claude process: the new session continues the cleared one's conversation
+    // (road-to-a-window-that-keeps-its-conversation 1.4): one row, the root's, never a row of its own.
     seedTranscript(home, "work", "-tmp-clr", "3333-before");
     seedTranscript(home, "work", "-tmp-clr", "4444-after");
     seat({ hook_event_name: "SessionStart", session_id: "3333-before", source: "startup" }, { CLAUDE_PID: "4242" });
     seat({ hook_event_name: "SessionStart", session_id: "4444-after", source: "clear" }, { CLAUDE_PID: "4242" });
-    const after = JSON.parse(run(home, ["sessions", "--json"])).find((r: any) => r.sessionId === "4444-after");
-    assert.equal(after.parent, "claude/work/3333-before");
+    const listedNow = JSON.parse(run(home, ["sessions", "--json"]));
+    assert.equal(listedNow.find((r: any) => r.sessionId === "4444-after"), undefined, "a cleared successor is no row of its own");
+    const conv = listedNow.find((r: any) => r.sessionId === "3333-before");
+    assert.deepEqual(conv.conversation, { root: "claude/work/3333-before", parts: ["claude/work/3333-before", "claude/work/4444-after"], tip: "claude/work/4444-after", clears: 1 });
+    assert.ok(!conv.conversation.parts.includes(conv.parent), "its parent is never a part of its own conversation");
+    assert.deepEqual(listedNow.find((r: any) => r.sessionId === "0000-parent").conversation.parts, ["claude/work/0000-parent"], "every row carries its conversation");
 
     const tree = JSON.parse(run(home, ["sessions", "--tree", "--json"]));
     assert.deepEqual(tree.map((r: any) => r.sessionId).sort(), ["0000-parent", "3333-before"], "roots only");
     const node = (id: string) => tree.find((r: any) => r.sessionId === id);
     assert.deepEqual(node("0000-parent").sessions.map((r: any) => r.sessionId).sort(), ["1111-seat", "2222-kid"]);
-    assert.deepEqual(node("3333-before").sessions.map((r: any) => r.sessionId), ["4444-after"]);
+    assert.deepEqual(node("3333-before").sessions, [], "the parts of one conversation are no tree of their own");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -785,6 +790,23 @@ test("`compact --dry-run` says a cold /compact re-reads the history uncached; wa
 
     fs.appendFileSync(file, cachedAnswer(new Date(Date.now() - 60_000).toISOString()) + "\n");
     assert.doesNotMatch(run(home, ["compact", "work", "--dry-run"]), /Cache/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("`compact --clear` clears the context only when confirmed: the app's --confirmed or a CLI user's --force (3.5)", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    fs.writeFileSync(path.join(home, "tmux-sessions.json"), JSON.stringify({ "asw-claude-work": { provider: "claude", profile: "work" } }));
+    seedTranscript(home, "work", "-tmp-proj", "0000-clear");
+    const asked = spawnSync("node", [CLI, "compact", "work", "--clear", "--dry-run"], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
+    assert.notEqual(asked.status, 0, "an unconfirmed clear is refused");
+    assert.match(asked.stderr, /Clear context/);
+    assert.match(asked.stderr, /--confirmed/);
+    assert.doesNotMatch(asked.stderr, /discards the whole conversation|New session/);
+    for (const yes of ["--confirmed", "--force"]) assert.match(run(home, ["compact", "work", "--clear", yes, "--dry-run"]), /\[dry-run\] tmux send-keys .*\/clear/, yes);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

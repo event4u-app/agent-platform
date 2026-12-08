@@ -357,6 +357,14 @@ describe("dispatchV3", () => {
     expect(d.open).toHaveBeenLastCalledWith({ kind: "terminal", run: { args: ["compact", "claude/work/h"], title: "Compact" } });
   });
 
+  it("a hosted session's Compact and its confirmed Clear context run in the terminal sheet (3.5)", () => {
+    const d = deps();
+    dispatchV3({ type: "context", key: "claude/work/h", kind: "compact" }, d);
+    expect(d.open).toHaveBeenLastCalledWith({ kind: "terminal", run: { args: ["compact", "claude/work/h"], title: "Compact" } });
+    dispatchV3({ type: "context", key: "claude/work/h", kind: "clear" }, d);
+    expect(d.open).toHaveBeenLastCalledWith({ kind: "terminal", run: { args: ["compact", "claude/work/h", "--clear", "--confirmed"], title: "Clear context…" } });
+  });
+
   it("batch End ends only hosted sessions, after asking", async () => {
     const d = deps();
     dispatchV3({ type: "batch", op: "onEnd", keys: ["claude/work/a", "claude/work/h"] }, d);

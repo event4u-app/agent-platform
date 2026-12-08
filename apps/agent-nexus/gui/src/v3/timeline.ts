@@ -2,6 +2,7 @@
  *  view draws (spec §10.8). Pure, so a whole session can be folded in a test. */
 
 import type { OwnerCard, Reach } from "./owner-card.js";
+import type { CarryMark } from "../transforms.js";
 
 export interface DiffHunk {
   oldStart: number;
@@ -18,7 +19,8 @@ export interface Question {
 /** Mirrors `src/timeline/events.ts` (the CLI owns the model; the GUI reads it). */
 export type AsEvent =
   | { t: "turn"; id: string; at: string | null; input?: { mode: "typed" | "voice" | "remote" | "mcp"; seen: boolean } }
-  | { t: "message"; id: string; role: "user" | "assistant"; text: string; images: number }
+  /** `part`: the conversation part (session key) the message came from, on a multi-part chain read. */
+  | { t: "message"; id: string; role: "user" | "assistant"; text: string; images: number; part?: string }
   | { t: "message.delta"; id: string; text: string }
   | { t: "thinking"; id: string }
   | { t: "tool.started"; id: string; name: string; summary: string; input: Record<string, unknown>; parentToolId: string | null }
@@ -39,6 +41,10 @@ export type AsEvent =
   | { t: "usage"; id: string; input: number; output: number; cacheRead: number; cacheWrite: number }
   | { t: "error"; message: string }
   | { t: "notice"; id: string; kind: "task" | "compacted"; text: string }
+  /** A /clear: the agent has nothing above this line. `carry`: what went over (absent: nothing recorded). The text is worded by the GUI. */
+  | { t: "notice"; id: string; kind: "cleared"; text: string; carry?: CarryMark }
+  /** An earlier part of the conversation is gone from disk. */
+  | { t: "notice"; id: string; kind: "part-missing"; text: string }
   | { t: "unknown"; kind: string };
 
 export interface FileDiff {
@@ -50,8 +56,8 @@ export interface FileDiff {
 
 export type ChatRow =
   /** `via`: the text did not come from this window's keyboard (the turn's `input`; session contract, input provenance). */
-  | { k: "user"; id: string; text: string; images: number; via?: "voice" | "remote" | "mcp" }
-  | { k: "assistant"; id: string; text: string; live: boolean }
+  | { k: "user"; id: string; text: string; images: number; via?: "voice" | "remote" | "mcp"; part?: string }
+  | { k: "assistant"; id: string; text: string; live: boolean; part?: string }
   | { k: "tool"; id: string; name: string; summary: string; state: "running" | "ok" | "failed"; result: string | null; diffs: FileDiff[] }
   | { k: "subagent"; id: string; type: string; description: string; state: "running" | "ok" | "failed"; agentId: string | null }
   /** `card`: the harness's owner card (4.6); absent where the request came without one. */
@@ -61,7 +67,9 @@ export type ChatRow =
   | { k: "plan"; id: string; text: string }
   | { k: "error"; id: string; message: string }
   /** A line the agent's program adds itself (a background task finished, the conversation was compacted). */
-  | { k: "notice"; id: string; kind: "task" | "compacted"; text: string };
+  | { k: "notice"; id: string; kind: "task" | "compacted"; text: string }
+  | { k: "notice"; id: string; kind: "cleared"; text: string; carry?: CarryMark }
+  | { k: "notice"; id: string; kind: "part-missing"; text: string };
 
 export interface Folded {
   rows: ChatRow[];
@@ -107,15 +115,15 @@ export function fold(events: readonly AsEvent[]): Folded {
         break;
       case "message":
         if (e.role === "user") {
-          push({ k: "user", id: e.id, text: e.text, images: e.images, ...(via ? { via } : {}) });
+          push({ k: "user", id: e.id, text: e.text, images: e.images, ...(via ? { via } : {}), ...(e.part ? { part: e.part } : {}) });
           via = null;
         }
         else if (live !== null) {
           // The complete message replaces what streamed in for it.
           const r = rows[live] as Extract<ChatRow, { k: "assistant" }>;
-          rows[live] = { ...r, text: e.text, live: false };
+          rows[live] = { ...r, text: e.text, live: false, ...(e.part ? { part: e.part } : {}) };
           live = null;
-        } else push({ k: "assistant", id: e.id, text: e.text, live: false });
+        } else push({ k: "assistant", id: e.id, text: e.text, live: false, ...(e.part ? { part: e.part } : {}) });
         break;
       case "message.delta":
         if (live !== null && rows[live].id === e.id) {
@@ -186,7 +194,7 @@ export function fold(events: readonly AsEvent[]): Folded {
         break;
       case "notice":
         live = null;
-        push({ k: "notice", id: e.id, kind: e.kind, text: e.text });
+        push(e.kind === "cleared" ? { k: "notice", id: e.id, kind: "cleared", text: e.text, ...(e.carry ? { carry: e.carry } : {}) } : { k: "notice", id: e.id, kind: e.kind, text: e.text });
         break;
       case "turn.end":
         running = false;

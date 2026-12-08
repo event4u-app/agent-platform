@@ -118,3 +118,47 @@ describe("the next-prompt suggestion, as in the terminal", () => {
     expect(box.placeholder).toMatch(/^Message/);
   });
 });
+
+describe("Composer: /clear and /compact typed alone (3.2)", () => {
+  it("run the action and are never sent as text, the box is emptied", () => {
+    const onSlash = vi.fn(() => null);
+    const c = setup({ onSlash });
+    type(c.box, "/clear");
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(onSlash).toHaveBeenLastCalledWith("clear");
+    type(c.box, "/compact ");
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(onSlash).toHaveBeenLastCalledWith("compact");
+    expect(c.onSend).not.toHaveBeenCalled();
+    expect(c.box.value).toBe("");
+  });
+
+  it("a refusal says its one sentence, keeps the text, sends nothing; typing again takes the sentence away", () => {
+    const onSlash = vi.fn(() => "A turn is running. Wait for it to end or stop it, then try again.");
+    const c = setup({ onSlash, running: true });
+    type(c.box, "/clear");
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(screen.getByRole("status").textContent).toMatch(/A turn is running/);
+    expect(c.box.value).toBe("/clear");
+    expect(c.onSend).not.toHaveBeenCalled();
+    type(c.box, "/clea");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("with text around them, or without the hook, they go as ordinary text", () => {
+    const onSlash = vi.fn(() => null);
+    const c = setup({ onSlash });
+    type(c.box, "/clear the table cache");
+    fireEvent.keyDown(c.box, { key: "Enter" });
+    expect(c.onSend).toHaveBeenCalledWith("/clear the table cache", [], []);
+    expect(onSlash).not.toHaveBeenCalled();
+    cleanup();
+    const d = setup();
+    type(d.box, "/clear");
+    // Enter on a bare `/clear` completes the suggestion, as it always did; with its space it sends.
+    type(d.box, "/clear ");
+    fireEvent.keyDown(d.box, { key: "Enter" });
+    expect(d.onSend).toHaveBeenCalledWith("/clear", [], []);
+  });
+});
+

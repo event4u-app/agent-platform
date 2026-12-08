@@ -21,6 +21,8 @@ import { order } from "./order.js";
 import { needs } from "./needs.js";
 import { files } from "./files.js";
 import { projects } from "./projects.js";
+import { clearctx } from "./clearctx.js";
+import { conversation } from "./conversation.js";
 import { crowd } from "./crowd.js";
 
 export const en = {
@@ -46,5 +48,7 @@ export const en = {
   ...needs,
   ...files,
   ...projects,
+  ...clearctx,
+  ...conversation,
   ...crowd,
 } as const;
