@@ -941,9 +941,15 @@ export function setOff(off: boolean, file: string = CROWD_FILE, now: Date = new 
  * The start's claim (2.2): under the lock, ends lost runs, then moves `id`
  * from asked to starting when the crowd is on and no other run holds its host.
  */
+/** Whether two asked rows carry the same ask: target, hosts, load, visit, project, class and entry. */
+function sameAsked(a: CrowdRun, b: CrowdRun): boolean {
+  const pick = (r: CrowdRun) => JSON.stringify([r.host, r.origin, r.path, r.hosts, r.load.planned, r.visit, r.project, r.targetClass, r.entry ?? null, r.shares, r.environment ?? null]);
+  return pick(a) === pick(b);
+}
+
 export function claimHost(
   id: string,
-  o: { file?: string; alive?: (pid: number) => boolean; group?: (r: CrowdRun) => GroupCheck; via: "terminal" | "window"; now?: Date },
+  o: { file?: string; alive?: (pid: number) => boolean; group?: (r: CrowdRun) => GroupCheck; via: "terminal" | "window"; now?: Date; expect?: CrowdRun },
 ): { run: CrowdRun; lost: CrowdRun[] } | { refused: string; lost: CrowdRun[] } {
   const now = o.now ?? new Date();
   const file = o.file ?? CROWD_FILE;
@@ -955,6 +961,8 @@ export function claimHost(
     const r = doc.runs.find((x) => x.id === id);
     if (!r) return { refused: `no crowd run ${id}`, lost };
     if (r.state !== "asked") return { refused: `${id} is ${r.state}; only an asked run can be started, and a new ask is a new run`, lost };
+    // The row the caller checked (and the person confirmed) is the row started: nothing it was asked with may differ now.
+    if (o.expect && !sameAsked(o.expect, r)) return { refused: `${id} changed since it was confirmed; it stays asked (ask again for a new card)`, lost };
     const mine = runKeys(r);
     const busy = doc.runs.find((x) => x.id !== id && isActive(x) && [...runKeys(x)].some((k) => mine.has(k)));
     if (busy) {
