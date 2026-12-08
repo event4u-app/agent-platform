@@ -70,7 +70,8 @@ export interface SwitchRequest {
   expiresAt: string;
   candidates: Candidate[];
   state: RequestState;
-  decision?: { kind: "approve" | "decline" | "snooze"; target?: string; how?: MoveHow; by: string; at: string };
+  /** `scope`: the `mcp serve --scope` folder an approval was given under; the executor judges the session against it again before moving it. */
+  decision?: { kind: "approve" | "decline" | "snooze"; target?: string; how?: MoveHow; by: string; at: string; scope?: string };
   /** `resume`: the command that opens the moved work when it could not open by itself. */
   outcome?: { at: string; ok: boolean; detail: string; newSession?: string; resume?: string };
 }
@@ -78,7 +79,7 @@ export interface SwitchRequest {
 export type RaiseInput = Pick<SwitchRequest, "account" | "session" | "reason" | "raisedBy" | "candidates">;
 
 export type Decision =
-  | { kind: "approve"; target: string; how: MoveHow; by: string }
+  | { kind: "approve"; target: string; how: MoveHow; by: string; scope?: string }
   | { kind: "decline" | "snooze"; by: string };
 
 export const NOT_SAVED = "switch-requests: the credential check is not working, so nothing was saved";
@@ -252,7 +253,7 @@ export class RequestStore {
       }
       const at = new Date(this.now()).toISOString();
       const decision: SwitchRequest["decision"] =
-        d.kind === "approve" ? { kind: "approve", target: d.target, how: d.how, by: d.by, at } : { kind: d.kind, by: d.by, at };
+        d.kind === "approve" ? { kind: "approve", target: d.target, how: d.how, by: d.by, at, ...(d.scope ? { scope: d.scope } : {}) } : { kind: d.kind, by: d.by, at };
       if (d.kind === "approve" && executed !== undefined) {
         const done: SwitchRequest = { ...r, state: "done", decision, outcome: { at, ok: true, detail: executed || `moved to ${d.target}` }, rev: r.rev + 1 };
         if (!this.write(done)) throw new Error(NOT_SAVED);

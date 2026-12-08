@@ -124,13 +124,39 @@ server's life:
 - **`--read-only`** — only tools with `readOnlyHint: true`, and tier 0 at the
   call: a read-only tool above tier 0 (`session_wait`) is refused too.
 - **`--scope <folder>`** — the read group sees only sessions whose folder lies
-  inside it; a session with no known folder is outside. Both sides are compared
+  inside it (a Codex session's folder is its rollout's `session_meta` folder);
+  a session with no known folder is outside. Both sides are compared
   by their real paths (links and junctions resolved; without case on Windows),
   so a folder inside by name that links out is outside. `ship_plan` follows the
   same line: a session (the named one, or this one) whose checkout (the git
   toplevel holding its folder; the folder itself when it is no checkout) is outside
   the scope, or unknown, is refused before any plan is made, and the plan's reached
-  checkouts outside the scope are left out of `repositories`.
+  checkouts outside the scope are left out of `repositories`. The switch tools
+  follow it too, judged before any request is read or opened: a request about a
+  session counts when every folder a move of exactly that session uses is inside
+  the scope: where its transcript started (a Codex rollout's `session_meta`
+  folder) and where its host last recorded it, and the same two of its
+  conversation's newest part when a `/clear` followed it (a lookup by its id lands
+  there). Any of them unknown, or outside: the request is outside. An account-level request (no session) counts only when it is on the
+  caller's own account and the caller is inside the scope — its session's folder,
+  or, when its session is unknown (Codex), the folder the host started the server
+  in. `switch_list` (with or without `session`, `all`) leaves out every other
+  request; `switch_status` and `switch_decide` answer any other id exactly like an
+  unknown one (`no switch request <id>`), so an id outside the scope reveals
+  nothing; `switch_request` refuses to open one (`… is outside this server's scope
+  (--scope)`) and writes nothing. Under `--scope`, `switch_decide` approves only
+  a handoff, which writes a brief and moves nothing else. A Claude switch may
+  rebind the account's login, which every session on it shares; a Codex takeover
+  carries trust settings for the nearest trusted folder above the session and for
+  the executor's own folder, either of which may lie outside the scope; an
+  account-level request has no session to confine it to. Their approval is
+  refused and stays for the person in the app; declining and snoozing stay open.
+  An approval given under `--scope` records the scope (`decision.scope`), and the
+  executor judges the session against it again right before it moves: a session
+  no longer inside it, or whose folder is unknown, is not moved and the request
+  ends `failed` with the reason. Without `--scope` they behave as before. The
+  scope is resolved exactly once, when it is registered, and never by a check: a
+  scope folder later swapped for a link does not move it.
 
 **The cap** is the person's setting in `<state folder>/mcp.json`
 (`{ "v": 1, "cap": N }`), written only by `agent-nexus mcp cap 0|1|2|3|off`.
@@ -275,13 +301,13 @@ counted in for the 12-tool budget (§ Budgets).
 | `link_status` | 0 | `link` | nexus, switch | link contract 1 |
 | `limits_get` | 0 | `link` | nexus, switch | link contract 1; no network |
 | `session_whoami` | 0 | `link` | nexus, switch | link contract 1 |
-| `switch_list` | 0 | `link` | nexus, switch | link contract 1 |
-| `switch_status` | 0 | `link` | nexus, switch | link contract 1 |
+| `switch_list` | 0 | `link` | nexus, switch | link contract 1; under `--scope` only requests inside it |
+| `switch_status` | 0 | `link` | nexus, switch | link contract 1; under `--scope` an id outside it answers as unknown |
 | `accounts_list` | 0 | `link` | switch | read-only (tokens roadmap 0.3 verdict): per account id, provider, name, disabled, active, usable, fullest window, stale, data age; no field can hold a token, env, path or command line |
 | `accounts_pick` | 0 | `link` | switch | read-only: the `dir --json` choice for the server's working folder as a profile name, never a config dir; writes nothing (no pick log); paths in `why`/`blocked`/`note` scrubbed |
 | `ship_plan` | 0 | `link` | nexus | ADR-012 decision 10: a plan only; under `--scope` a session outside it is refused and reached checkouts outside it are left out |
-| `switch_request` | 1 | `link` | nexus, switch | link contract 1; opens a request, moves nothing |
-| `switch_decide` | 2 | `link` | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below); both decide only the caller's own requests |
+| `switch_request` | 1 | `link` | nexus, switch | link contract 1; opens a request, moves nothing; under `--scope` a session or account outside it is refused before anything is opened |
+| `switch_decide` | 2 | `link` | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below); both decide only the caller's own requests; under `--scope` (nexus) only requests inside it, and an approval only of a handoff, judged again by the executor |
 | `sessions_list` | 0 | `sessions` | nexus | read group (7.3); titles are foreign |
 | `session_get` | 0 | `sessions` | nexus | read group (7.3); title is foreign |
 | `needs_list` | 0 | `sessions` | nexus | read group (7.3); who, what, detail are foreign; reading marks nothing read |

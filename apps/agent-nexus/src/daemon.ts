@@ -78,6 +78,7 @@ import { rebind } from "./rebind.js";
 import { defaultLeaseDeps, endLeasesOnce, type RefusedLeases } from "./lease.js";
 import { armsFile, watchArmsOnce, type ArmWatchDeps } from "./rebind-arm.js";
 import { executeApproved, type Continuer, type MoveContext, type Runner } from "./link/execute.js";
+import { switchSessionFolder } from "./link/session-folder.js";
 import type { RequestStore, SwitchRequest } from "./link/requests.js";
 import { REQUESTS_DIR, requestStore, selfRunner } from "./link/store.js";
 import { buildLimits } from "./link/limits.js";
@@ -651,13 +652,15 @@ export interface RequestRunDeps {
   run: Runner;
   ctx: MoveContext;
   carryOn: Continuer;
+  /** A session's folder, for approvals given under `mcp serve --scope` (src/link/session-folder.ts). */
+  folderOf?: (session: string) => string | null;
   notify: (n: { kind: "success" | "error"; title: string; message: string; key: string }) => void;
   log: (l: string) => void;
 }
 
 /** One executor pass: carry out every approved request and tell the user. */
 export function runRequestsOnce(d: RequestRunDeps): SwitchRequest[] {
-  const finished = executeApproved(d.store, d.run, d.ctx, d.carryOn);
+  const finished = executeApproved(d.store, d.run, d.ctx, d.carryOn, d.folderOf);
   for (const r of finished) {
     const ok = r.state === "done";
     d.log(`switch request ${r.id}: ${r.state} — ${r.outcome?.detail ?? ""}`);
@@ -715,7 +718,7 @@ export function startRequestExecutor(log: (l: string) => void, everyMs = REQUEST
     busy = true;
     try {
       const store = requestStore();
-      runRequestsOnce({ store, run: selfRunner, ctx: liveMoveContext(), carryOn: continueHosted, notify, log });
+      runRequestsOnce({ store, run: selfRunner, ctx: liveMoveContext(), carryOn: continueHosted, folderOf: switchSessionFolder, notify, log });
       if (++ticks % 1800 === 0) store.prune();
     } catch (err: any) {
       log(`switch request error: ${String(err?.message ?? err)}`);

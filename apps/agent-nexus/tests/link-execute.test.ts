@@ -104,7 +104,7 @@ test("2.1: a Claude move onto an account that runs a session of its own is a tak
   for (const how of ["now", "after-turn"] as const) {
     const a = setup("claude/work", "claude/work/sid-1", claudeB);
     const p = planMove(approve(a.s, a.id, "claude/b", how), busyB);
-    assert.deepEqual(p.argv, ["takeover", "sid-1", "--to", "b", "--provider", "claude", "--stop-source", "--prompt", CONT, "--json"]);
+    assert.deepEqual(p.argv, ["takeover", "sid-1", "--to", "b", "--provider", "claude", "--from", "work", "--stop-source", "--prompt", CONT, "--json"]);
   }
   // Not busy → still the plain rebind.
   const c = setup("claude/work", "claude/work/sid-1", claudeB);
@@ -132,7 +132,7 @@ test("3.1: a hosted Claude session switched now moves by takeover in its window 
   const calls: string[][] = [];
   const hosted = ctx({ hosted: (k) => k === "claude/work/sid-1" });
   const [r] = executeApproved(a.s, (argv) => (calls.push(argv), { status: 0, stdout: "handed over\n", stderr: "" }), hosted, (k) => (typed.push(k), true));
-  assert.deepEqual(calls, [["takeover", "sid-1", "--to", "b", "--provider", "claude", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", CONT]]);
+  assert.deepEqual(calls, [["takeover", "sid-1", "--to", "b", "--provider", "claude", "--from", "work", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", CONT]]);
   assert.equal(calls.some((c) => c[0] === "rebind"), false);
   assert.equal(typed.length, 0); // the takeover carries the continuation as its prompt
   assert.equal(r.state, "done");
@@ -156,10 +156,10 @@ test("2.3: a hosted session moves in its own window — Codex, and Claude onto a
   for (const how of ["now", "after-turn"] as const) {
     const a = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two", how: ["now", "after-turn", "handoff"] });
     const p = planMove(approve(a.s, a.id, "codex/two", how), hosted("codex/one/sid-2"));
-    assert.deepEqual(p.argv, ["takeover", "sid-2", "--to", "two", "--provider", "codex", "--in-place", "--hosted", "codex/one/sid-2", "--prompt", CONT]);
+    assert.deepEqual(p.argv, ["takeover", "sid-2", "--to", "two", "--provider", "codex", "--from", "one", "--in-place", "--hosted", "codex/one/sid-2", "--prompt", CONT]);
   }
   const b = setup("claude/work", "claude/work/sid-1", claudeB);
-  assert.deepEqual(planMove(approve(b.s, b.id, "claude/b", "now"), hosted("claude/work/sid-1")).argv, ["takeover", "sid-1", "--to", "b", "--provider", "claude", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", CONT]);
+  assert.deepEqual(planMove(approve(b.s, b.id, "claude/b", "now"), hosted("claude/work/sid-1")).argv, ["takeover", "sid-1", "--to", "b", "--provider", "claude", "--from", "work", "--in-place", "--hosted", "claude/work/sid-1", "--prompt", CONT]);
 
   const c = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two" });
   approve(c.s, c.id, "codex/two", "now");
@@ -185,5 +185,59 @@ test("a session id that reads as a flag is refused, never passed to takeover", (
 test("a hosted Codex named by its rollout key moves in the window that runs it, never a second process", () => {
   const win = ctx({ hosted: () => false, window: (k) => (k === "codex/one/sid-2" ? "codex/one/host-9" : null) });
   const a = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two", how: ["now", "after-turn", "handoff"] });
-  assert.deepEqual(planMove(approve(a.s, a.id, "codex/two", "now"), win).argv, ["takeover", "sid-2", "--to", "two", "--provider", "codex", "--in-place", "--hosted", "codex/one/host-9", "--prompt", CONT]);
+  assert.deepEqual(planMove(approve(a.s, a.id, "codex/two", "now"), win).argv, ["takeover", "sid-2", "--to", "two", "--provider", "codex", "--from", "one", "--in-place", "--hosted", "codex/one/host-9", "--prompt", CONT]);
+});
+
+test("every takeover the executor plans names its approved source account (--from): never a scan of other accounts", () => {
+  const contexts: MoveContext[] = [
+    ctx(),
+    ctx({ busy: () => true }),
+    ctx({ hosted: () => true }),
+    ctx({ busy: () => true, hosted: () => true }),
+    ctx({ window: () => "codex/one/host-9" }),
+  ];
+  const cases = [
+    { source: "claude/work", session: "claude/work/sid-1", cand: claudeB, target: "claude/b", hows: ["now", "after-turn"] as MoveHow[] },
+    { source: "codex/one", session: "codex/one/sid-2", cand: { ...codexX, target: "codex/two", how: ["now", "after-turn"] as MoveHow[] }, target: "codex/two", hows: ["now", "after-turn"] as MoveHow[] },
+  ];
+  let seen = 0;
+  for (const c of cases) {
+    for (const how of c.hows) {
+      for (const x of contexts) {
+        const a = setup(c.source, c.session, c.cand);
+        const argv = planMove(approve(a.s, a.id, c.target, how), x).argv;
+        if (argv?.[0] !== "takeover") continue;
+        seen++;
+        const at = argv.indexOf("--from");
+        assert.ok(at > 0 && argv[at + 1] === c.source.split("/")[1], `${c.source} ${how}: ${JSON.stringify(argv)}`);
+      }
+    }
+  }
+  assert.ok(seen >= 8, `takeovers planned: ${seen}`);
+});
+
+test("an approval recorded under --scope is judged again when it runs: a session that left the scope is not moved", () => {
+  const scope = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-exec-scope-")));
+  const inside = path.join(scope, "app");
+  const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-exec-out-")));
+  fs.mkdirSync(inside);
+  const runOne = (folder: string | null, scoped: boolean) => {
+    const a = setup("codex/one", "codex/one/sid-2", { ...codexX, target: "codex/two" });
+    a.s.decide(a.id, { kind: "approve", target: "codex/two", how: "handoff", by: "ac:test", ...(scoped ? { scope } : {}) });
+    const ran: string[][] = [];
+    const run: Runner = (argv) => (ran.push(argv), { status: 0, stdout: '{"briefPath":"/b.md"}', stderr: "" });
+    const [r] = executeApproved(a.s, run, undefined, undefined, () => folder);
+    return { r, ran };
+  };
+  const moved = runOne(inside, true);
+  assert.equal(moved.r.state, "done");
+  assert.equal(moved.ran.length, 1);
+  for (const folder of [outside, null]) {
+    const left = runOne(folder, true);
+    assert.equal(left.r.state, "failed", String(folder));
+    assert.equal(left.ran.length, 0, "nothing ran");
+    assert.match(left.r.outcome!.detail, /--scope/);
+  }
+  const free = runOne(outside, false);
+  assert.equal(free.r.state, "done", "an approval without a scope runs as before");
 });
