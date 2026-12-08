@@ -17,7 +17,7 @@ type Resolved = NonNullable<ReturnType<typeof resolveSession>>;
 function foldersOf(s: Resolved): string[] | null {
   const [provider, account, id] = s.key.split("/");
   // A Codex rollout carries its folder in `session_meta.payload.cwd`, a Claude transcript on its lines.
-  const start = provider === "codex" ? (codexSessionMeta(s.files.transcript)?.cwd ?? null) : readSessionHeader(s.files.transcript).cwd;
+  const start = (provider === "codex" ? (codexSessionMeta(s.files.transcript)?.cwd ?? null) : null) ?? readSessionHeader(s.files.transcript).cwd;
   if (!start) return null;
   const latest = provider === "claude" ? lastHookCwd(readEvents(eventFile(ROOT, provider, account)), id) : null;
   return latest ? [start, latest] : [start];

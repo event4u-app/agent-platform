@@ -85,7 +85,7 @@ export function findTarget(arg: string): Target | { error: string } {
   const [provider, account, sessionId] = s.key.split("/") as [ProviderId, string, string];
   const events = provider === "claude" ? readEvents(eventFile(ROOT, provider, account)) : [];
   // A Codex rollout carries its folder in `session_meta.payload.cwd`; a Claude transcript on its lines.
-  const start = provider === "codex" ? (codexSessionMeta(s.files.transcript)?.cwd ?? null) : readSessionHeader(s.files.transcript).cwd;
+  const start = (provider === "codex" ? (codexSessionMeta(s.files.transcript)?.cwd ?? null) : null) ?? readSessionHeader(s.files.transcript).cwd;
   const cwd = lastHookCwd(events, sessionId) ?? start;
   if (!cwd) return { error: `${s.key} names no folder` };
   return { key: s.key, provider, account, sessionId, cwd, transcript: s.files.transcript };

@@ -78,7 +78,6 @@ import { rebind } from "./rebind.js";
 import { defaultLeaseDeps, endLeasesOnce, type RefusedLeases } from "./lease.js";
 import { armsFile, watchArmsOnce, type ArmWatchDeps } from "./rebind-arm.js";
 import { executeApproved, type Continuer, type MoveContext, type Runner } from "./link/execute.js";
-import { switchSessionFolder } from "./link/session-folder.js";
 import type { RequestStore, SwitchRequest } from "./link/requests.js";
 import { REQUESTS_DIR, requestStore, selfRunner } from "./link/store.js";
 import { buildLimits } from "./link/limits.js";
@@ -713,12 +712,19 @@ export const REQUEST_WATCH_MS = 2_000;
 export function startRequestExecutor(log: (l: string) => void, everyMs = REQUEST_WATCH_MS): () => void {
   let busy = false;
   let ticks = 0;
+  // Loaded on demand: the folder lookup reaches command modules a light CLI path must not load.
+  let folderOf: ((session: string) => string | null) | null = null;
+  void import("./link/session-folder.js").then(
+    (m) => void (folderOf = m.switchSessionFolder),
+    (err: any) => log(`switch request error: ${String(err?.message ?? err)}`),
+  );
   const timer = setInterval(() => {
-    if (busy || !fs.existsSync(REQUESTS_DIR)) return;
+    // No approval runs before the lookup is there: a --scope approval would otherwise fail its re-check.
+    if (busy || !folderOf || !fs.existsSync(REQUESTS_DIR)) return;
     busy = true;
     try {
       const store = requestStore();
-      runRequestsOnce({ store, run: selfRunner, ctx: liveMoveContext(), carryOn: continueHosted, folderOf: switchSessionFolder, notify, log });
+      runRequestsOnce({ store, run: selfRunner, ctx: liveMoveContext(), carryOn: continueHosted, folderOf, notify, log });
       if (++ticks % 1800 === 0) store.prune();
     } catch (err: any) {
       log(`switch request error: ${String(err?.message ?? err)}`);
