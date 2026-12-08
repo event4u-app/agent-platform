@@ -22,6 +22,7 @@ import { SESSION_MENU, type SessionMenuItem, type V3Data } from "../window.js";
 import { THINKING_LEVELS } from "../workbench.js";
 import type { BarSession, ModelChoices } from "../workbench.js";
 import { modelLabel } from "../model-label.js";
+import { checkoutKey, checkoutsOf } from "../checkouts.js";
 import { t } from "../../i18n/index.js";
 import { shortAge } from "../../ui/format.js";
 import { choiceFlags, type ProjectJson, type StartChoice, type TreeDefaultJson } from "../../ipc.js";
@@ -29,7 +30,7 @@ import { type RememberedStart } from "../../settings-store.js";
 import { answeredElsewhere, cliAccount, requestKind } from "../../vm/switch-requests.js";
 import { parsePr, type HistoryRow, type PrFacts } from "./feeds.js";
 import type { V3Feeds } from "./useFeeds.js";
-import { capabilitiesOf, type ProviderCapabilities } from "../../provider-capabilities.js";
+import { capabilitiesOf, capsFromStatus, type ProviderCapabilities } from "../../provider-capabilities.js";
 
 export interface AdapterEnv {
   now: number;
@@ -550,6 +551,15 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
   const chatOnly = (env.chatRows ?? []).filter((r) => !seen.has(sessionKey(r)) && !hostedOnly.some((h) => sessionKey(h) === sessionKey(r)));
   const rows = [...read, ...hostedOnly, ...chatOnly];
   const byKey = new Map(rows.map((r) => [sessionKey(r), r]));
+  // A session that reaches several checkouts (road-to-projects-that-know-their-repositories 4.2, 4.4): each checkout's
+  // count is its Changes list's once read (keyed by session and checkout), else its git facts'. Nothing for one checkout.
+  const withCheckouts = (r: SessionRow, key: string): { checkouts?: NonNullable<ReturnType<typeof checkoutsOf>> } => {
+    const cs = checkoutsOf(r, (toplevel) => {
+      const files = env.changes.get(checkoutKey(key, toplevel));
+      return files ? files.length + (env.changesMore?.get(checkoutKey(key, toplevel)) ?? 0) : undefined;
+    });
+    return cs ? { checkouts: cs } : {};
+  };
   const accounts = new Map(vm.accounts.map((a) => [a.id, a]));
   const accountOf = (r: SessionRow) => accounts.get(accountId(r.provider, r.profile));
   const colorOf = (r: SessionRow): IdentityColor => accountOf(r)?.color ?? "blue";
@@ -741,6 +751,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     // Until `host list` has answered, hosting is not claimed missing (the plan assumes the same).
     hosting: feeds.host?.mode ?? "persistent",
     thinkingLevels: THINKING_LEVELS,
+    advisorTools: { claude: capsOf("claude").advisor, codex: capsOf("codex").advisor, antigravity: capsOf("antigravity").advisor },
     models: { claude: CLAUDE_MODELS.map((m) => ({ id: m.id, label: m.label })), codex: [], antigravity: [] },
     folders: recentFolders(rows),
     home: env.home ?? null,
@@ -839,7 +850,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         startedMs: r.birthtimeMs ?? null,
         cache: r.cache ?? null,
         repo: r.git?.repoRoot ?? null,
-        place: { cwd: r.cwd ?? null, project: projectOf(r), projectRoot: rootOf(r), branch: r.git?.branch ?? null, worktree: !!r.git?.worktree, changed: env.changes.has(key) ? env.changes.get(key)!.length + (env.changesMore?.get(key) ?? 0) : (r.git?.changed ?? null), ahead: r.git?.ahead ?? undefined, behind: r.git?.behind ?? undefined },
+        place: { cwd: r.cwd ?? null, project: projectOf(r), projectRoot: rootOf(r), branch: r.git?.branch ?? null, worktree: !!r.git?.worktree, changed: env.changes.has(key) ? env.changes.get(key)!.length + (env.changesMore?.get(key) ?? 0) : (r.git?.changed ?? null), ahead: r.git?.ahead ?? undefined, behind: r.git?.behind ?? undefined, ...withCheckouts(r, key) },
       };
     },
     models: (key): ModelChoices | null => {
@@ -873,6 +884,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         next: n && { text: n.text, action: n.prompt ? promptAction(canType(key)) : n.action },
         pr: pr ? { number: pr.number, url: pr.url, ci: pr.ci, lifecycle: pr.lifecycle, mergeable: pr.mergeable, review: pr.review, failingChecks: pr.failingChecks } : null,
         git: r.git ? { branch: r.git.branch, worktree: r.git.worktree, changed: files ? files.length + (env.changesMore?.get(key) ?? 0) : r.git.changed, ahead: r.git.ahead, behind: r.git.behind } : null,
+        ...withCheckouts(r, key),
         limit: nearLimit(a) ? `${a!.name} is at ${fiveH(a) ?? "?"}% of its 5-hour window` : null,
         more: {
           id: r.sessionId,
@@ -888,6 +900,10 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       return env.changes.get(key) ?? [];
     },
     changesMore: (key) => env.changesMore?.get(key) ?? 0,
+    checkouts: (key) => {
+      const r = byKey.get(key);
+      return r ? withCheckouts(r, key).checkouts ?? null : null;
+    },
     withoutPr: (key) => {
       const r = byKey.get(key);
       return r ? commitsWithoutPr(r) : null;
@@ -967,6 +983,8 @@ export function startChoice(p: NewSessionPlan): StartChoice {
   return {
     ...(p.model && p.tool !== "antigravity" ? { model: p.model } : {}),
     ...(THINKING_LEVELS[p.tool].includes(p.thinking) ? { effort: p.thinking } : {}),
+    // Only for a tool whose capability record has an advisor (the built-in table: the same keys the CLI answers).
+    ...(p.advisor && capsFromStatus(p.tool, undefined).advisor ? { advisor: p.advisor } : {}),
     // Only a choice that differs from the repository default it showed is sent; left at the default, nothing is,
     // and the CLI places the start itself (a folder that is a tree already stays the one: ADR-012 6).
     ...(p.treeDefault !== undefined && p.worktree === p.treeDefault ? {} : p.worktree ? { worktree: true } : p.treeDefault ? { noWorktree: true } : {}),

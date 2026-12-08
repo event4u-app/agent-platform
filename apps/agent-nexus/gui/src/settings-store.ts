@@ -1081,6 +1081,8 @@ export interface RememberedStart {
   model: string;
   thinking: string;
   where: "terminal" | "hosted";
+  /** The advisor model (a name) for a tool that has one; absent: none. */
+  advisor?: string;
 }
 
 function readStartChoices(): Record<string, unknown> {
@@ -1097,12 +1099,12 @@ export function getStartChoice(folder: string): RememberedStart | null {
   const c = readStartChoices()[folder] as Partial<RememberedStart> | undefined;
   if (!c || typeof c !== "object") return null;
   const ok = ["claude", "codex", "antigravity"].includes(c.tool as string) && typeof c.model === "string" && typeof c.thinking === "string" && (c.where === "terminal" || c.where === "hosted");
-  return ok ? { tool: c.tool!, model: c.model!, thinking: c.thinking!, where: c.where! } : null;
+  return ok ? { tool: c.tool!, model: c.model!, thinking: c.thinking!, where: c.where!, ...(typeof c.advisor === "string" && c.advisor ? { advisor: c.advisor } : {}) } : null;
 }
 
 export function setStartChoice(folder: string, choice: RememberedStart): void {
   try {
-    localStorage.setItem(START_CHOICE_KEY, JSON.stringify({ ...readStartChoices(), [folder]: { tool: choice.tool, model: choice.model, thinking: choice.thinking, where: choice.where } }));
+    localStorage.setItem(START_CHOICE_KEY, JSON.stringify({ ...readStartChoices(), [folder]: { tool: choice.tool, model: choice.model, thinking: choice.thinking, where: choice.where, ...(choice.advisor ? { advisor: choice.advisor } : {}) } }));
   } catch {
     /* no/blocked localStorage → nothing remembered */
   }

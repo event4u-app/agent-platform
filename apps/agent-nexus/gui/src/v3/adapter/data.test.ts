@@ -5,7 +5,7 @@ import { emptyViewModel } from "../../vm/load.js";
 import type { Account, ViewModel } from "../../vm/types.js";
 import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { statusGroup } from "../sessions.js";
-import { chatStart, chatStartFrom, childrenOf, commitsWithoutPr, decisionFor, doneToday, hasOpenPr, initialPlan, lastStartFolder, nextStep, sessionKey, startCommand, startKey, toV3Data, windowLabel, worktreeOf, type AdapterEnv } from "./data.js";
+import { chatStart, chatStartFrom, childrenOf, commitsWithoutPr, decisionFor, doneToday, hasOpenPr, initialPlan, lastStartFolder, startChoice, nextStep, sessionKey, startCommand, startKey, toV3Data, windowLabel, worktreeOf, type AdapterEnv } from "./data.js";
 import { emptyFeeds, type V3Feeds } from "./useFeeds.js";
 import { inStatus } from "../pages.js";
 
@@ -635,6 +635,20 @@ describe("pieces", () => {
     const p = { folder: "/r", gitState: null, worktree: true, tool: "claude" as const, model: "opus", thinking: "high", where: "hosted" as const };
     expect(startCommand(p, "work")).toBe("agent-nexus host start work --provider claude --cwd /r --model opus --effort high --worktree");
     expect(startCommand({ ...p, where: "terminal", worktree: false }, "work")).toBe("agent-nexus run work --provider claude --cwd /r --model opus --effort high --new-window");
+  });
+
+  it("startCommand and startChoice: an advisor goes out for a tool whose capability map has it, never for another (4.3)", () => {
+    const p = { folder: "/r", gitState: null, worktree: false, tool: "claude" as const, model: "opus", thinking: "high", where: "hosted" as const, advisor: "sonnet" };
+    expect(startCommand(p, "work")).toBe("agent-nexus host start work --provider claude --cwd /r --model opus --effort high --advisor sonnet");
+    expect(startChoice(p).advisor).toBe("sonnet");
+    expect(startChoice({ ...p, advisor: undefined })).not.toHaveProperty("advisor");
+    expect(startChoice({ ...p, tool: "codex" })).not.toHaveProperty("advisor");
+    expect(startChoice({ ...p, tool: "antigravity" })).not.toHaveProperty("advisor");
+  });
+
+  it("initialPlan: a remembered advisor comes back (4.3)", () => {
+    expect(initialPlan("/r", { tool: "claude", model: "opus", thinking: "high", where: "terminal", advisor: "sonnet" }).advisor).toBe("sonnet");
+    expect(initialPlan("/r", { tool: "claude", model: "opus", thinking: "high", where: "terminal" })).not.toHaveProperty("advisor");
   });
 
   it("startCommand: with the repository default on, an unticked box starts in the folder (--no-worktree); with it off nothing changes (2.1)", () => {

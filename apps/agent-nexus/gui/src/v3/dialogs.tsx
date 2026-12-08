@@ -117,6 +117,8 @@ export interface NewSessionPlan {
   model: string;
   thinking: string;
   where: "terminal" | "hosted";
+  /** A second model that advises the main one (4.3); only for a tool whose capability says `advisor`. Absent: none. */
+  advisor?: string;
   /** An account the person chose here; absent, the start routes as usual. */
   account?: string;
   /** The prefill is this project's last start, not a first-start default. */
@@ -153,6 +155,8 @@ export interface NewSessionFacts {
   /** From `host list --json`: persistent with tmux, ephemeral without. */
   hosting: "persistent" | "ephemeral";
   thinkingLevels: Record<NewSessionPlan["tool"], string[]>;
+  /** Which tools take an advisor model (the `advisor` capability); absent: none does, and the choice is not shown. */
+  advisorTools?: Record<NewSessionPlan["tool"], boolean>;
   /** The models each tool offers here; empty: the tool's own default only. */
   models: Record<NewSessionPlan["tool"], { id: string; label: string }[]>;
   /** Folders sessions ran in, newest first. */
@@ -181,6 +185,14 @@ export interface NewSessionFacts {
 const TOOL_NAME: Record<NewSessionPlan["tool"], string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const TYPED = "\u0000typed";
 const NO_PROJECT = "\u0000none";
+const NO_ADVISOR = "\u0000no-advisor";
+
+/** The plan without an advisor the tool does not take (the capability facts say which do). Pure. */
+function withoutAdvisor(p: NewSessionPlan, tools: NewSessionFacts["advisorTools"]): NewSessionPlan {
+  if (p.advisor === undefined || tools?.[p.tool]) return p;
+  const { advisor: _a, ...rest } = p;
+  return rest;
+}
 
 /** A project's main member (the first marked, else the first). Pure. */
 export function mainMember(p: Pick<ProjectChoice, "members">): ProjectChoice["members"][number] | null {
@@ -200,6 +212,8 @@ export function planInProject(plan: NewSessionPlan, p: ProjectChoice, repo?: str
   const tool = d.tool ?? placed.tool;
   const c = d.tools[tool] ?? {};
   const out: NewSessionPlan = { ...placed, tool, model: c.model ?? (tool === placed.tool ? placed.model : ""), thinking: c.effort ?? placed.thinking, where: d.where ?? placed.where, fromDefault: true };
+  if (c.advisor) out.advisor = c.advisor;
+  else delete out.advisor;
   if (c.account) out.account = c.account;
   else if (tool !== placed.tool) delete out.account;
   // A stored tree choice is a choice: it is sent even where the repository default says the same (startChoice).
@@ -270,6 +284,8 @@ export function NewSessionDialog({
       next.model = patch.tool === initial.tool ? initial.model : "";
       next.thinking = thinkingFor(facts.thinkingLevels[patch.tool], p.thinking);
     }
+    // An advisor belongs to a tool that has one: another tool starts without it.
+    if (patch.tool && !facts.advisorTools?.[patch.tool]) delete next.advisor;
     if (patch.account === undefined && "account" in patch) delete next.account;
     setP(next);
     onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
@@ -300,7 +316,7 @@ export function NewSessionDialog({
     if (!ready) return;
     const placed = { worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) };
     if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts) });
-    onStart({ ...p, ...placed, folder });
+    onStart({ ...withoutAdvisor(p, facts.advisorTools), ...placed, folder });
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -315,6 +331,7 @@ export function NewSessionDialog({
     ...o,
     hint: initial.remembered && o.value && o.value === initial.model && p.tool === initial.tool ? t("dialogs.new.lastUsed") : undefined,
   }));
+  const advisorOptions = [{ value: NO_ADVISOR, label: t("dialogs.new.advisorNone") }, ...models.map((m) => ({ value: m.id, label: m.label })), ...(p.advisor && !models.some((m) => m.id === p.advisor) ? [{ value: p.advisor, label: p.advisor }] : [])];
   const typeFolder = () => {
     const tf = typedFolder(typed, facts.home);
     if (!tf.ok) return setTypedError(tf.reason);
@@ -481,6 +498,12 @@ export function NewSessionDialog({
             </>
           )}
         </div>
+        {facts.advisorTools?.[p.tool] && (
+          <div>
+            <Label aside={t("dialogs.new.advisorAside")}>{t("dialogs.new.advisor")}</Label>
+            <Select ariaLabel={t("dialogs.new.advisor")} value={p.advisor ?? NO_ADVISOR} onChange={(advisor) => set({ advisor: advisor === NO_ADVISOR ? undefined : advisor })} options={advisorOptions} />
+          </div>
+        )}
           </>
         )}
       </div>

@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { setLangForTests } from "../i18n/index.js";
-import type { WorktreesJson } from "../ipc.js";
+import type { ProjectJson, WorktreesJson } from "../ipc.js";
 import { shapeFor } from "../cli-allowlist-match.js";
-import { WorktreesPage } from "./worktrees.js";
+import { WorktreesPage, groupByProject } from "./worktrees.js";
 import { WorktreesSlot } from "./adapter/worktrees.js";
 import { V3Window } from "./window.js";
 import { data, slots } from "./window-fixture.js";
@@ -130,5 +130,48 @@ describe("Worktrees view (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4)", 
     expect(screen.getByText("trees page")).toBeTruthy();
     expect(leftItems(false, undefined, 0, false, true).some((i) => i.id === "worktrees")).toBe(true);
     expect(leftItems(false).some((i) => i.id === "worktrees")).toBe(false);
+  });
+});
+
+const project = (id: string, name: string, paths: string[], over: Partial<ProjectJson> = {}): ProjectJson => ({ id, name, revision: 1, members: paths.map((path, i) => ({ kind: "repo", path, remote: null, main: i === 0, present: true })), pinned: false, archived: false, order: 0, ...over });
+const repoOf = (repository: string): WorktreesJson[number] => ({ repository, verdicts: "agent-config", worktrees: [row(repository, { main: true, branch: "main" }), row(`${repository}/.worktrees/set-one`, { maker: "nexus", branch: "worktree-set-one" })] });
+
+describe("Worktrees by project (road-to-projects-that-know-their-repositories 4.5, J8)", () => {
+  it("lists a project's trees under the project and a repository in no project under its own name", () => {
+    const repos = [repoOf("/code/api"), repoOf("/code/web"), repoOf("/code/solo")];
+    render(<WorktreesPage repos={repos} error={null} on={on()} projects={[project("p-1", "Shop", ["/code/api", "/code/web"])]} />);
+    const head = screen.getByRole("heading", { name: /Shop/ });
+    expect(head.textContent).toContain("2 repositories");
+    expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["/code/api", "/code/web", "/code/solo"]);
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+    // The same trees under the same name show in both repositories of the set.
+    expect(screen.getAllByText("worktree-set-one")).toHaveLength(3);
+  });
+
+  it("without projects, or with only archived ones or none matching, the page is as before: no heading", () => {
+    const repos = [repoOf("/code/api")];
+    for (const projects of [undefined, null, [], [project("p-1", "Old", ["/code/api"], { archived: true })], [project("p-2", "Other", ["/elsewhere"])]]) {
+      const { unmount } = render(<WorktreesPage repos={repos} error={null} on={on()} projects={projects} />);
+      expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
+      expect(screen.getAllByRole("region")).toHaveLength(1);
+      unmount();
+    }
+  });
+
+  it("groupByProject: member paths match across slashes and Windows case; a repository sits under the first project that has it", () => {
+    const repos = [repoOf("C:\\Code\\Api"), repoOf("/code/web")];
+    const g = groupByProject(repos, [project("p-1", "A", ["c:/code/api/"]), project("p-2", "B", ["c:/code/api", "/code/web"])]);
+    expect(g.map((x) => [x.project?.name ?? null, x.repos.map((r) => r.repository)])).toEqual([["A", ["C:\\Code\\Api"]], ["B", ["/code/web"]]]);
+  });
+
+  it("speaks German when German is chosen", () => {
+    setLangForTests("de");
+    render(<WorktreesPage repos={[repoOf("/code/api")]} error={null} on={on()} projects={[project("p-1", "Shop", ["/code/api"])]} />);
+    expect(screen.getByRole("heading", { name: /Shop/ }).textContent).toContain("1 Repository");
+  });
+
+  it("the slot reads the stored projects and groups by them", async () => {
+    render(<WorktreesSlot open={vi.fn()} openUrl={vi.fn()} toast={vi.fn()} confirm={vi.fn(async () => true)} read={vi.fn(async () => [repoOf("/code/api")])} readProjects={vi.fn(async () => [project("p-1", "Shop", ["/code/api"])])} />);
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Shop/ })).toBeTruthy());
   });
 });

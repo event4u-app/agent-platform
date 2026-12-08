@@ -26,10 +26,13 @@ export interface ReviewHostProps {
   ship?: () => void;
   /** The latest open of the review (and the file it was opened at); each new one goes back to Uncommitted. */
   focus?: ReviewFocus;
+  /** One checkout of a session that reaches several (road-to-projects-that-know-their-repositories 4.2): every read
+   *  and action names it (`--repo`). Absent: the session's one checkout, the calls exactly as before. */
+  repo?: string;
   io?: Pick<typeof ipc, "sessionReview" | "reviewAct" | "reviewUndo" | "reviewCommit">;
 }
 
-export function ReviewHost({ sessionKey, title, running, comment, agentReview, toast, askMessage, createPr, ship, focus, io = ipc }: ReviewHostProps) {
+export function ReviewHost({ sessionKey, title, running, comment, agentReview, toast, askMessage, createPr, ship, focus, repo, io = ipc }: ReviewHostProps) {
   const [scope, setScope] = useState<ipc.ReviewScope>("uncommitted");
   /** What was read, and for which session and scope: shown, and acted on, only while both still match. */
   const [data, setData] = useState<{ key: string; scope: ipc.ReviewScope; files: ipc.ReviewFileJson[]; shared: string[]; compare: ReviewCompare | undefined } | null>(null);
@@ -61,7 +64,7 @@ export function ReviewHost({ sessionKey, title, running, comment, agentReview, t
     polled.current = false;
     const since = poll && seen.current?.key === sessionKey && seen.current.scope === scope ? seen.current.fingerprint : undefined;
     if (!poll) setLoading(true);
-    (since ? io.sessionReview(sessionKey, scope, since) : io.sessionReview(sessionKey, scope))
+    (repo ? io.sessionReview(sessionKey, scope, since, repo) : since ? io.sessionReview(sessionKey, scope, since) : io.sessionReview(sessionKey, scope))
       .then((r) => {
         if (!alive) return;
         setError(null);
@@ -83,7 +86,7 @@ export function ReviewHost({ sessionKey, title, running, comment, agentReview, t
     return () => {
       alive = false;
     };
-  }, [sessionKey, scope, n, io]);
+  }, [sessionKey, scope, n, io, repo]);
 
   // A session event may have changed files (views-that-are-told 2.3): read at once; with the
   // engine's watch held the running poll waits a minute instead of a few seconds.
@@ -127,6 +130,9 @@ export function ReviewHost({ sessionKey, title, running, comment, agentReview, t
   /** A whole-file action carries the file's hash as shown; a hunk action its hunk. */
   const fileHash = (file: string, hunk?: string) => (hunk ? undefined : shown?.files.find((f) => f.path === file)?.hash);
   const ready = !!shown && !loading;
+  // With a checkout, every action names it; without, the calls stay as they were.
+  const reviewAct = (action: "stage" | "unstage" | "discard", file: string, hunk?: string) =>
+    repo ? io.reviewAct(sessionKey, action, file, hunk, fileHash(file, hunk), repo) : io.reviewAct(sessionKey, action, file, hunk, fileHash(file, hunk));
   const guard =
     <A extends unknown[]>(f: (...a: A) => void) =>
     (...a: A) => {
@@ -148,12 +154,12 @@ export function ReviewHost({ sessionKey, title, running, comment, agentReview, t
       focus={focus}
       on={{
         setScope,
-        stage: guard((file: string, hunk?: string) => void run(io.reviewAct(sessionKey, "stage", file, hunk, fileHash(file, hunk)))),
-        unstage: guard((file: string, hunk?: string) => void run(io.reviewAct(sessionKey, "unstage", file, hunk, fileHash(file, hunk)))),
-        discard: guard((file: string, hunk?: string) => void run(io.reviewAct(sessionKey, "discard", file, hunk, fileHash(file, hunk)), () => setUndoable(true))),
-        undo: guard(() => void run(io.reviewUndo(sessionKey), () => setUndoable(false))),
+        stage: guard((file: string, hunk?: string) => void run(reviewAct("stage", file, hunk))),
+        unstage: guard((file: string, hunk?: string) => void run(reviewAct("unstage", file, hunk))),
+        discard: guard((file: string, hunk?: string) => void run(reviewAct("discard", file, hunk), () => setUndoable(true))),
+        undo: guard(() => void run(repo ? io.reviewUndo(sessionKey, repo) : io.reviewUndo(sessionKey), () => setUndoable(false))),
         comment: comment && guard(comment),
-        commit: guard(() => askMessage((message) => void run(io.reviewCommit(sessionKey, message).then((sha) => `committed ${sha}`)))),
+        commit: guard(() => askMessage((message) => void run((repo ? io.reviewCommit(sessionKey, message, repo) : io.reviewCommit(sessionKey, message)).then((sha) => `committed ${sha}`)))),
         createPr: createPr && guard(createPr),
         ship: ship && guard(ship),
         agentReview: agentReview && guard(agentReview),

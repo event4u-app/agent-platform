@@ -56,6 +56,42 @@ describe("New session — audit fixes", () => {
   });
 });
 
+describe("New session: the advisor model (4.3)", () => {
+  const advisorFacts = (over: Partial<NewSessionFacts> = {}) => facts({ advisorTools: { claude: true, codex: false, antigravity: false }, ...over });
+
+  it("is offered beside thinking for a tool whose capability says so, and what is picked is started", () => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={advisorFacts()} onStart={onStart} onClose={vi.fn()} />);
+    const advisor = screen.getByRole("combobox", { name: "Advisor model" });
+    expect(advisor.textContent).toContain("None");
+    fireEvent.click(advisor);
+    fireEvent.click(screen.getByRole("option", { name: /Sonnet/ }));
+    fireEvent.click(screen.getByText(/Start in Terminal.app/));
+    expect(onStart.mock.calls[0][0].advisor).toBe("sonnet");
+  });
+
+  it("is not shown for a tool without it, and the plan keeps none", () => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={{ ...plan, tool: "codex", model: "", thinking: "high", advisor: "opus" }} facts={advisorFacts()} onStart={onStart} onClose={vi.fn()} />);
+    expect(screen.queryByRole("combobox", { name: "Advisor model" })).toBeNull();
+    fireEvent.click(screen.getByText(/Start in Terminal.app/));
+    expect(onStart.mock.calls[0][0].advisor).toBeUndefined();
+  });
+
+  it("is not shown when the facts name no capability (a start as it is today)", () => {
+    render(<NewSessionDialog initial={plan} facts={facts()} onStart={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByRole("combobox", { name: "Advisor model" })).toBeNull();
+  });
+
+  it("switching to a tool without it drops the advisor", () => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={{ ...plan, advisor: "opus" }} facts={advisorFacts()} onStart={onStart} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+    fireEvent.click(screen.getByText(/Start in Terminal.app/));
+    expect(onStart.mock.calls[0][0].advisor).toBeUndefined();
+  });
+});
+
 describe("New session (spec §8.1)", () => {
   it("prefilled, one primary naming the outcome, your terminal by default", () => {
     const onStart = vi.fn();

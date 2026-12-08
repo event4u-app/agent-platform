@@ -446,9 +446,13 @@ export type ReviewJson =
   | { unchanged: true; fingerprint: string }
   | { unchanged?: false; files: ReviewFileJson[]; shared: string[]; base: string | null; baseRef: string | null; note: string | null; omitted: number; more?: number; fingerprint: string | null };
 
-/** `diff <session> --scope S --json [--since FP]`: the Review page's files, or `unchanged` when `since` still holds. */
-export async function sessionReview(key: string, scope: ReviewScope, since?: string): Promise<ReviewJson> {
-  const out = await cli(["diff", key, "--scope", scope, "--json", ...(since ? ["--since", since] : [])]).execute();
+/** `--repo <toplevel>` right after the session: the one checkout of a session that reaches several
+ *  (road-to-projects-that-know-their-repositories 4.2); nothing for a session with one checkout. */
+const repoArgs = (repo?: string): string[] => (repo ? ["--repo", repo] : []);
+
+/** `diff <session> [--repo R] --scope S --json [--since FP]`: the Review page's files, or `unchanged` when `since` still holds. */
+export async function sessionReview(key: string, scope: ReviewScope, since?: string, repo?: string): Promise<ReviewJson> {
+  const out = await cli(["diff", key, ...repoArgs(repo), "--scope", scope, "--json", ...(since ? ["--since", since] : [])]).execute();
   let o: Record<string, unknown> = {};
   try {
     o = JSON.parse(out.stdout.trim().split("\n").pop() ?? "{}");
@@ -485,9 +489,9 @@ async function cliCall(args: string[]): Promise<string> {
 }
 
 /** One hunk (`hunk`) or the whole file; a whole-file action with `fileHash` is refused when the file changed since it was read. */
-export const reviewAct = (key: string, action: "stage" | "unstage" | "discard", file: string, hunk?: string, fileHash?: string) =>
-  cliCall(["diff", key, action, "--file", file, ...(hunk ? ["--hunk", hunk] : fileHash ? ["--file-hash", fileHash] : []), "--json"]);
-export const reviewUndo = (key: string) => cliCall(["diff", key, "undo", "--json"]);
+export const reviewAct = (key: string, action: "stage" | "unstage" | "discard", file: string, hunk?: string, fileHash?: string, repo?: string) =>
+  cliCall(["diff", key, ...repoArgs(repo), action, "--file", file, ...(hunk ? ["--hunk", hunk] : fileHash ? ["--file-hash", fileHash] : []), "--json"]);
+export const reviewUndo = (key: string, repo?: string) => cliCall(["diff", key, ...repoArgs(repo), "undo", "--json"]);
 export interface McpAccountJson {
   key: string;
   provider: "claude" | "codex";
@@ -526,7 +530,7 @@ export async function mcpOpen(key: string): Promise<void> {
 
 /** `view <session> chat|terminal`: the session bar's switch for a hosted session. */
 export const viewSwitch = (key: string, to: "chat" | "terminal") => cliCall(["view", key, to, "--json"]);
-export const reviewCommit = (key: string, message: string) => cliCall(["diff", key, "commit", "--message", message, "--json"]);
+export const reviewCommit = (key: string, message: string, repo?: string) => cliCall(["diff", key, ...repoArgs(repo), "commit", "--message", message, "--json"]);
 
 /** `sessions name <session> <name>`: the library name. */
 export async function renameSession(key: string, name: string): Promise<void> {
@@ -539,8 +543,8 @@ export async function setAutoKeep(on: boolean): Promise<void> {
 }
 
 /** `changes <session> --json`: the session's changed files against HEAD, and how many more there are past the list's cap. */
-export async function sessionChanges(key: string): Promise<{ files: ChangedFileRow[]; more: number } & ChangesExtra> {
-  const o: unknown = JSON.parse(await runCli(["changes", key, "--json"]));
+export async function sessionChanges(key: string, repo?: string): Promise<{ files: ChangedFileRow[]; more: number } & ChangesExtra> {
+  const o: unknown = JSON.parse(await runCli(["changes", key, ...repoArgs(repo), "--json"]));
   const more = (o as { more?: unknown } | null)?.more;
   return { files: parseChanges(o), more: typeof more === "number" && more > 0 ? more : 0, ...parseChangesExtra(o) };
 }
@@ -553,10 +557,10 @@ export type ChangesOpArgs =
   | { op: "stash-apply" | "stash-pop" | "stash-drop"; ref: string }
   | { op: "unshelve" | "shelf-drop"; id: string };
 
-export async function changesOp(key: string, a: ChangesOpArgs): Promise<void> {
+export async function changesOp(key: string, a: ChangesOpArgs, repo?: string): Promise<void> {
   const text = "message" in a && a.message ? ["--text", a.message] : [];
   const rest = "files" in a ? a.files : "ref" in a ? [a.ref] : "id" in a ? [a.id] : [];
-  await runCli(["changes", key, a.op, ...text, ...rest]);
+  await runCli(["changes", key, ...repoArgs(repo), a.op, ...text, ...rest]);
 }
 
 /** What a new session starts with beyond its account (CLI `--model`, `--effort`, `--worktree`).
@@ -564,13 +568,15 @@ export async function changesOp(key: string, a: ChangesOpArgs): Promise<void> {
 export interface StartChoice {
   model?: string;
   effort?: string;
+  /** `--advisor`: a second model that advises the main one (a tool whose capability record has `advisor`). */
+  advisor?: string;
   worktree?: boolean;
   /** `--no-worktree`: the folder itself, where the repository default would give a tree. */
   noWorktree?: boolean;
 }
 
 export function choiceFlags(c: StartChoice | undefined): string[] {
-  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.worktree ? ["--worktree"] : c?.noWorktree ? ["--no-worktree"] : [])];
+  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.advisor ? ["--advisor", c.advisor] : []), ...(c?.worktree ? ["--worktree"] : c?.noWorktree ? ["--no-worktree"] : [])];
 }
 
 /** A live session already working in a folder's checkout (`worktree-default status --json`, `shared`). */
@@ -626,7 +632,7 @@ export interface ProjectStartDefaults {
   repo?: string;
   tool?: ProviderId;
   where?: "terminal" | "hosted";
-  tools: Partial<Record<ProviderId, { model?: string; effort?: string; account?: string; tree?: boolean }>>;
+  tools: Partial<Record<ProviderId, { model?: string; effort?: string; advisor?: string; account?: string; tree?: boolean }>>;
 }
 
 /** A stored project (`projects.json`, road-to-projects-that-know-their-repositories J1). */
@@ -651,7 +657,7 @@ function startDefaultsOf(v: unknown): ProjectStartDefaults | undefined {
     for (const [k, x] of Object.entries(d.tools as Record<string, unknown>)) {
       if (!TOOL_IDS.includes(k) || !x || typeof x !== "object") continue;
       const c = x as Record<string, unknown>;
-      tools[k as ProviderId] = { ...(typeof c.model === "string" ? { model: c.model } : {}), ...(typeof c.effort === "string" ? { effort: c.effort } : {}), ...(typeof c.account === "string" ? { account: c.account } : {}), ...(typeof c.tree === "boolean" ? { tree: c.tree } : {}) };
+      tools[k as ProviderId] = { ...(typeof c.model === "string" ? { model: c.model } : {}), ...(typeof c.effort === "string" ? { effort: c.effort } : {}), ...(typeof c.advisor === "string" ? { advisor: c.advisor } : {}), ...(typeof c.account === "string" ? { account: c.account } : {}), ...(typeof c.tree === "boolean" ? { tree: c.tree } : {}) };
     }
   return {
     ...(typeof d.repo === "string" ? { repo: d.repo } : {}),
@@ -667,6 +673,7 @@ export interface ProjectDefaultChoice {
   tool?: ProviderId;
   model?: string;
   effort?: string;
+  advisor?: string;
   account?: string;
   tree?: boolean;
   where?: "terminal" | "hosted";
@@ -685,6 +692,7 @@ export async function setProjectDefault(id: string, revision: number, c: Project
     ...(c.tool ? ["--tool", c.tool] : []),
     ...(c.tool && c.model ? ["--model", c.model] : []),
     ...(c.tool && c.effort ? ["--effort", c.effort] : []),
+    ...(c.tool && c.advisor ? ["--advisor", c.advisor] : []),
     ...(c.tool && c.account ? ["--account", c.account] : []),
     ...(c.tool && c.tree !== undefined ? ["--tree", c.tree ? "on" : "off"] : []),
     ...(c.where ? ["--where", c.where] : []),
@@ -981,8 +989,8 @@ const shipPlanOf = (p: ShipPlanJson): ShipPlanJson => ({
   effects: p.effects ?? "",
 });
 
-export async function shipPlan(key: string): Promise<ShipPlanJson> {
-  return shipPlanOf(JSON.parse(await runCli(["ship", key, "--json"])) as ShipPlanJson);
+export async function shipPlan(key: string, repo?: string): Promise<ShipPlanJson> {
+  return shipPlanOf(JSON.parse(await runCli(["ship", key, ...repoArgs(repo), "--json"])) as ShipPlanJson);
 }
 
 /** What a Ship confirmation showed: the CLI refuses when any of it changed since. */
@@ -1015,10 +1023,11 @@ export class ShipRefusedError extends Error {
 }
 
 /** `ship <session> --yes --json` bound to what was confirmed: the stages it ran, and the PR's URL when there is one. */
-export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: string[]; url: string | null }> {
+export async function ship(key: string, c: ShipConfirmJson, repo?: string): Promise<{ ran: string[]; url: string | null }> {
   const args = [
     "ship",
     key,
+    ...repoArgs(repo),
     ...(c.message.trim() ? ["--message", c.message] : []),
     "--title",
     c.title,
@@ -1054,6 +1063,80 @@ export async function ship(key: string, c: ShipConfirmJson): Promise<{ ran: stri
   }
   if (out.code !== 0 || o.ok !== true) throw new ShipRefusedError(o.error || out.stderr || "agent-nexus ship failed", o.plan ? shipPlanOf(o.plan) : undefined);
   return { ran: Array.isArray(o.ran) ? o.ran : [], url: typeof o.url === "string" ? o.url : null };
+}
+
+/** The platform's list separator for `--repos` (the CLI splits on `path.delimiter`). */
+export type ListPlatform = "windows" | "other";
+const listPlatform = (): ListPlatform => (typeof navigator !== "undefined" && /\bWindows\b/.test(navigator.userAgent) ? "windows" : "other");
+/** The character `--repos` splits on here. Pure. */
+export const repoListSeparator = (platform: ListPlatform = listPlatform()): ";" | ":" => (platform === "windows" ? ";" : ":");
+/** Several toplevels as one `--repos` value, in the order given. A toplevel holding the separator would be split
+ *  into other paths, so it is never sent: the sheet leaves such a checkout out, and this refuses it. Pure. */
+export const repoListArg = (list: readonly string[], platform: ListPlatform = listPlatform()): string => {
+  const sep = repoListSeparator(platform);
+  const bad = list.find((x) => x.includes(sep));
+  if (bad !== undefined) throw new Error(`cannot pass ${bad} in a repository list: its path contains "${sep}"`);
+  return list.join(sep);
+};
+
+/** `ship <session> --repos … --json` (road-to-projects-that-know-their-repositories 4.3, J11): one bound plan per
+ *  checkout, in the order given, and the hash `--expect-set` binds. */
+export interface ShipSetPlanJson {
+  set: true;
+  repositories: NonNullable<SessionRow["repositories"]>;
+  items: { toplevel: string; name: string; plan: ShipPlanJson }[];
+  expectSet: string;
+}
+
+export type ShipSetOutcome = "shipped" | "nothing" | "refused" | "failed" | "not attempted";
+
+/** One repository's answer after a set ran; `plan` is its new preview when a commit hook changed files. */
+export interface ShipSetResultJson {
+  toplevel: string;
+  name: string;
+  outcome: ShipSetOutcome;
+  stages?: Partial<Record<"commit" | "push" | "pr", ShipStage>>;
+  ran?: string[];
+  url?: string | null;
+  commit?: string;
+  error?: string;
+  plan?: ShipPlanJson;
+}
+
+/** `ship <session> --repos … --yes --expect-set H --json`: per repository what happened. A set refused as a
+ *  whole (the plans changed since the preview) has no results and carries the CLI's reason. */
+export interface ShipSetAnswerJson {
+  ok: boolean;
+  results: ShipSetResultJson[];
+  error?: string;
+  /** Why the set was refused as a whole ("plan-changed", "problem", "owner", …); every item is then "not attempted". */
+  code?: string;
+}
+
+export interface ShipSetOpts {
+  message?: string;
+  platform?: ListPlatform;
+}
+
+const setArgs = (key: string, toplevels: readonly string[], o: ShipSetOpts) => ["ship", key, "--repos", repoListArg(toplevels, o.platform), ...(o.message?.trim() ? ["--message", o.message] : [])];
+
+export async function shipSetPlan(key: string, toplevels: readonly string[], opts: ShipSetOpts = {}): Promise<ShipSetPlanJson> {
+  const o = JSON.parse(await runCli([...setArgs(key, toplevels, opts), "--json"])) as ShipSetPlanJson;
+  return { ...o, repositories: o.repositories ?? [], items: (o.items ?? []).map((i) => ({ ...i, plan: shipPlanOf(i.plan) })) };
+}
+
+/** Runs the set bound to `expectSet`. A refused or failed repository is an answer, not an error: the results come back. */
+export async function shipSet(key: string, toplevels: readonly string[], expectSet: string, opts: ShipSetOpts = {}): Promise<ShipSetAnswerJson> {
+  const out = await cli([...setArgs(key, toplevels, opts), "--yes", "--expect-set", expectSet, "--json"]).execute();
+  let o: { ok?: boolean; error?: string; code?: string; results?: ShipSetResultJson[] } | null = null;
+  try {
+    o = JSON.parse(out.stdout.trim().split("\n").pop() ?? "");
+  } catch {
+    /* not JSON: the exit code and stderr say what happened */
+  }
+  if (!o || typeof o !== "object") throw new Error(out.stderr || "agent-nexus ship failed");
+  const results = Array.isArray(o.results) ? o.results.map((r) => (r.plan ? { ...r, plan: shipPlanOf(r.plan) } : r)) : [];
+  return { ok: out.code === 0 && o.ok === true, results, ...(o.error ? { error: o.error } : {}), ...(typeof o.code === "string" && o.code ? { code: o.code } : {}) };
 }
 
 /** "Later": hide one item until it changes. */
