@@ -25,6 +25,7 @@ import { clips } from "./clips.js";
 import { changes } from "./changes.js";
 import { clearctx } from "./clearctx.js";
 import { conversation } from "./conversation.js";
+import { voice } from "./voice.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -54,4 +55,5 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...changes,
   ...clearctx,
   ...conversation,
+  ...voice,
 };
