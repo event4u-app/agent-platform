@@ -9,18 +9,23 @@ import { ChevronDown, FileCode, Image, Paperclip, Send, Square, X } from "lucide
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { Act } from "./kit.js";
-import type { Attachment } from "./adapter/useBridge.js";
+import type { Attachment, Draft } from "./adapter/useBridge.js";
 import { useFileDrop, type Dropped } from "./file-drop.js";
 import { dataUrl, readImagePath } from "./image-editor/image-source.js";
 import { slashAction } from "./clear-context.js";
-import { getLang } from "../i18n/index.js";
+import { getLang, t, t as tr, tp, type TKey } from "../i18n/index.js";
+import { registerPicker, takePendingPick, useShotLink } from "./shot-link.js";
 import { Mic, voiceReason } from "../voice/mic.js";
 import { useVoice } from "../voice/use-voice.js";
-import { display } from "../voice/merge.js";
+import { display, insertAtCaret } from "../voice/merge.js";
+import { ConversationToggle, type ConversationControl } from "../voice/conversation-toggle.js";
+import type { SpokenFrom } from "../voice/conversation-store.js";
 import type { AutoSendSettings, VoiceInput } from "../voice/autosend.js";
 
+export type { Draft } from "./adapter/useBridge.js";
+
 export type Mode = "default" | "acceptEdits" | "plan" | "auto";
-export const MODE_LABEL: Record<Mode, string> = { default: "Ask before edits", acceptEdits: "Edit without asking", plan: "Plan only", auto: "Auto mode" };
+export const MODE_LABEL: Record<Mode, TKey> = { default: "sessions.composer.mode.default", acceptEdits: "sessions.composer.mode.acceptEdits", plan: "sessions.composer.mode.plan", auto: "sessions.composer.mode.auto" };
 
 export interface Chip {
   id: string;
@@ -60,7 +65,7 @@ export async function chipOf(f: File): Promise<Chip> {
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   const data = btoa(bin);
   const image = f.type.startsWith("image/");
-  return { id: `${f.name}-${f.size}-${f.lastModified}`, label: f.name || "pasted image", kind: image ? "image" : "file", size: f.size, attachment: image ? { image: { mediaType: f.type, data } } : { file: { name: f.name, data } }, ...(image ? { preview: dataUrl(f.type, data) } : {}) };
+  return { id: `${f.name}-${f.size}-${f.lastModified}`, label: f.name || t("sessions.composer.pastedImage"), kind: image ? "image" : "file", size: f.size, attachment: image ? { image: { mediaType: f.type, data } } : { file: { name: f.name, data } }, ...(image ? { preview: dataUrl(f.type, data) } : {}) };
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
@@ -97,9 +102,21 @@ export function Composer({
   attachRef,
   onOpenImage,
   onSlash,
+  drafts,
+  onDraftsTaken,
   voiceSettings,
   sessionKey,
+  insertRef,
+  conversation,
 }: {
+  /** Set to the function that puts text at the caret (never sends); it returns false only when no composer is mounted. */
+  insertRef?: MutableRefObject<((text: string, from?: SpokenFrom) => boolean) | null>;
+  /** This session's conversation mode (3.2): the switch, its note, and the key that opens the mic inside it. */
+  conversation?: ConversationControl;
+  /** Clips put in from outside the window (`clip paste --into`, clips C7) not yet taken, oldest first: each is appended to what is typed, never sent from here. */
+  drafts?: readonly Draft[];
+  /** Every draft up to `seq` is now in the text: the queue lets go of them, so a composer mounted later does not put them in again. */
+  onDraftsTaken?: (seq: number) => void;
   /** The chat this composer writes to; a spoken final started in another chat is never inserted here. */
   sessionKey?: string | null;
   /** What happens after a spoken final (insert, or auto-send with a countdown); default: insert. */
@@ -138,6 +155,14 @@ export function Composer({
   const [modeOpen, setModeOpen] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // A screenshot request linked to this session's composer (road-to-one-bar 9.2): its Attach opens this picker.
+  const shot = useShotLink(sessionKey);
+  useEffect(() => {
+    if (!sessionKey) return;
+    const off = registerPicker(sessionKey, () => picker.current?.click());
+    if (takePendingPick(sessionKey)) picker.current?.click();
+    return off;
+  }, [sessionKey]);
   const tok = tokenAt(text, caret);
   /** Shown only while the input is empty and nothing else completes; typing hides it. */
   const ghost = !text && !chips.length && !disabled && nextPrompt?.trim() ? nextPrompt.trim() : null;
@@ -203,6 +228,7 @@ export function Composer({
   });
   const pick = (s: string) => {
     if (!tok) return;
+    fromDraft.current = false;
     if (tok.kind === "@") {
       setChips((c) => [...c, { id: `@${s}`, label: `@${s}`, kind: "file", size: null, attachment: { path: s } }]);
       setText(text.slice(0, tok.start) + text.slice(caret));
@@ -212,6 +238,37 @@ export function Composer({
   };
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => setRefused(null), [text]);
+  // Drafts from outside go after what the person typed, never over it, in order, and are never sent from here.
+  // The queue holds only drafts no composer took yet, so every one in it goes in, also on mount;
+  // `took` keeps this composer from putting one in twice before the queue lets go of it.
+  const took = useRef(0);
+  /** The text came from a draft and the person has not typed since: never run as a local slash action. */
+  const fromDraft = useRef(false);
+  useEffect(() => {
+    const fresh = (drafts ?? []).filter((d) => d.seq > took.current);
+    if (!fresh.length) return;
+    took.current = fresh[fresh.length - 1]!.seq;
+    onDraftsTaken?.(took.current);
+    const text = fresh.flatMap((d) => (d.text ? [d.text] : [])).join("\n");
+    if (text) {
+      fromDraft.current = true;
+      setText((prev) => (prev ? `${prev.endsWith("\n") ? prev : `${prev}\n`}${text}` : text));
+    }
+    for (const a of fresh.flatMap((d) => d.attachments)) {
+      // Read here into an inline image: the agent gets the picture, never a path into the clips folder.
+      void readImagePath(a.path).then(
+        (url) => {
+          const m = /^data:([^;,]+);base64,(.*)$/.exec(url);
+          if (!m) return setRefused(t("clips.draft.imageFailed", { name: a.name }));
+          const chip: Chip = { id: `clip:${a.path}`, label: a.name, kind: "image", size: Math.round((m[2].length * 3) / 4), attachment: { image: { mediaType: m[1], data: m[2] } }, preview: url };
+          setChips((c) => (c.some((x) => x.id === chip.id) ? c : [...c, chip]));
+        },
+        () => setRefused(t("clips.draft.imageFailed", { name: a.name })),
+      );
+    }
+    // onDraftsTaken is a fresh function each render; the drafts decide when this runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts]);
   // The ear's lines arrive between renders: they read and write the draft through refs.
   const draftRef = useRef({ text, caret });
   draftRef.current = { text, caret };
@@ -219,6 +276,7 @@ export function Composer({
     draft: () => draftRef.current,
     setDraft: (next, at) => {
       draftRef.current = { text: next, caret: at };
+      fromDraft.current = false;
       setText(next);
       setCaret(at);
       requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
@@ -229,17 +287,34 @@ export function Composer({
     session: sessionKey ?? null,
   });
   useEffect(() => voice.draftChanged(text), [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A spoken dictation from conversation mode (D4): it goes in at the caret like any final, and is never sent.
+  useEffect(() => {
+    if (!insertRef) return;
+    insertRef.current = (spoken, from) => {
+      const put = insertAtCaret(draftRef.current.text, draftRef.current.caret, spoken);
+      draftRef.current = put;
+      // Sent later from here, these words are still a spoken turn (seen once they had time on screen).
+      if (from) voice.inserted(from);
+      setText(put.text);
+      setCaret(put.caret);
+      requestAnimationFrame(() => area.current?.setSelectionRange(put.caret, put.caret));
+      return true;
+    };
+    return () => void (insertRef.current = null);
+  });
   const submit = (body = text, auto?: VoiceInput) => {
     const t = body.trim();
     if ((!t && !chips.length) || disabled) return;
-    const slash = onSlash && !chips.length ? slashAction(t) : null;
+    const slash = onSlash && !chips.length && !fromDraft.current ? slashAction(t) : null;
     if (slash) {
       const why = onSlash!(slash);
       if (why) return setRefused(why);
       return setText("");
     }
     const input = auto ?? voice.takeInput();
-    const args = [t, chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null)] as const;
+    // Blank lines around the message and trailing spaces go; the first line's indent stays (a pasted code block).
+    const args = [body.replace(/\s+$/, "").replace(/^(?:[ \t]*\r?\n)+/, ""), chips.map((c) => c.attachment), chips.filter((c) => c.kind === "image").map((c) => c.preview ?? null)] as const;
+    fromDraft.current = false;
     if (input) onSend(...args, input);
     else onSend(...args);
     setText("");
@@ -250,6 +325,7 @@ export function Composer({
     if (e.key === "Escape" && !suggest.length && voice.key("Escape")) return e.preventDefault();
     if (ghost && (e.key === "Tab" || e.key === "ArrowRight")) {
       e.preventDefault();
+      fromDraft.current = false;
       setText(ghost);
       setCaret(ghost.length);
       return;
@@ -260,7 +336,7 @@ export function Composer({
       return setSel((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
     }
     // A typed `/clear` or `/compact` is already the whole command: Enter runs it rather than completing it.
-    const whole = !!onSlash && e.key === "Enter" && !e.shiftKey && !!slashAction(text);
+    const whole = !!onSlash && !fromDraft.current && e.key === "Enter" && !e.shiftKey && !!slashAction(text);
     if (suggest.length && !whole && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
       e.preventDefault();
       return pick(suggest[Math.min(sel, suggest.length - 1)]);
@@ -272,6 +348,7 @@ export function Composer({
     if (e.key === "Enter" && e.altKey && running && onSteer && text.trim()) {
       e.preventDefault();
       onSteer(text.trim());
+      fromDraft.current = false;
       setText("");
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -293,7 +370,7 @@ export function Composer({
           {chips.map((c) => (
             <span key={c.id} className={cn("inline-flex h-6 items-center gap-1.5 rounded-md border border-ac-line2 bg-ac-raise px-2 text-[11.5px] text-ac-soft", c.label.startsWith("@") && "font-ac-mono")}>
               {c.kind === "image" && c.preview && onOpenImage ? (
-                <button type="button" aria-label={`Open ${c.label} to look at or mark up`} title="Open to look at or mark up" onClick={() => onOpenImage(openOf(c))} className="-ml-1 inline-flex items-center gap-1.5 hover:text-ac-text">
+                <button type="button" aria-label={t("sessions.composer.openImage", { name: c.label })} title={t("sessions.composer.openImageTitle")} onClick={() => onOpenImage(openOf(c))} className="-ml-1 inline-flex items-center gap-1.5 hover:text-ac-text">
                   <img src={c.preview} alt="" className="size-[18px] rounded object-cover" />
                   {c.label}
                 </button>
@@ -308,7 +385,7 @@ export function Composer({
                 </>
               )}
               {c.size !== null && <span className="text-ac-faint">{kb(c.size)}</span>}
-              <button type="button" aria-label={`Remove ${c.label}`} onClick={() => setChips((x) => x.filter((y) => y.id !== c.id))} className="text-ac-faint hover:text-ac-text">
+              <button type="button" aria-label={t("sessions.composer.remove", { name: c.label })} onClick={() => setChips((x) => x.filter((y) => y.id !== c.id))} className="text-ac-faint hover:text-ac-text">
                 <X className="size-3" />
               </button>
             </span>
@@ -317,13 +394,18 @@ export function Composer({
       )}
       <div ref={box} className={cn("relative rounded-[10px] border bg-ac-bg focus-within:border-ac-brand-line", drag ? "border-ac-brand-line" : "border-ac-line2")}>
         {suggest.length > 0 && (
-          <div role="listbox" aria-label={tok?.kind === "/" ? "Commands" : "Files"} className="absolute bottom-full left-2 mb-1 w-[360px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
+          <div role="listbox" aria-label={t(tok?.kind === "/" ? "sessions.composer.commands" : "sessions.composer.files")} className="absolute bottom-full left-2 mb-1 w-[360px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
             {suggest.map((s, i) => (
               <button key={s} type="button" role="option" aria-selected={i === sel} onMouseEnter={() => setSel(i)} onMouseDown={(e) => (e.preventDefault(), pick(s))} className={cn("flex h-7 w-full items-center rounded-md px-2 text-left font-ac-mono text-[12px] text-ac-soft", i === sel ? "bg-ac-raise text-ac-text" : "hover:bg-ac-raise")}>
                 {tok?.kind === "/" ? `/${s}` : s}
               </button>
             ))}
           </div>
+        )}
+        {shot && (
+          <p role="status" data-shot-link="" className="px-3 pt-2 text-[12px] text-ac-warn-text">
+            {tr("needs.shot.composer", { session: shot.label })}
+          </p>
         )}
         {refused && (
           <p role="status" data-composer-refused="" className="px-3 pt-2 text-[12px] text-ac-warn-text">
@@ -341,46 +423,47 @@ export function Composer({
         )}
         <textarea
           ref={area}
-          aria-label="Message"
+          aria-label={t("sessions.composer.message")}
           data-composer
           value={text}
           disabled={disabled}
           rows={2}
-          onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
+          onChange={(e) => ((fromDraft.current = false), setText(e.target.value), setCaret(e.target.selectionStart))}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          placeholder={ghost ? `${ghost}  ·  Tab` : running ? "Queue a message — sent when this turn ends · @ files · / commands · drop images" : "Message — @ files · / commands · drop images"}
+          placeholder={ghost ? `${ghost}  ·  Tab` : t(running ? "sessions.composer.placeholderQueued" : "sessions.composer.placeholder")}
           className="block min-h-[54px] w-full resize-none bg-transparent px-3 py-2 text-[13px] text-ac-text outline-none placeholder:text-ac-faint"
         />
         <div className="flex items-center gap-2 px-2 pb-2">
           <input ref={picker} type="file" multiple hidden onChange={(e) => (e.target.files && void add(e.target.files), (e.target.value = ""))} />
           <Button size="sm" variant="ghost" onClick={() => picker.current?.click()}>
-            <Paperclip /> Attach
+            <Paperclip /> {t("sessions.composer.attach")}
           </Button>
           <span className="relative">
             <button type="button" aria-haspopup="menu" aria-expanded={modeOpen} onClick={() => setModeOpen((v) => !v)} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs text-ac-soft hover:bg-ac-raise">
-              <span className="text-ac-muted">Mode</span> {MODE_LABEL[mode]} <ChevronDown className="size-3 text-ac-faint" />
+              <span className="text-ac-muted">{t("sessions.composer.mode")}</span> {t(MODE_LABEL[mode])} <ChevronDown className="size-3 text-ac-faint" />
             </button>
             {modeOpen && (
               <div role="menu" className="absolute bottom-full left-0 mb-1 w-[200px] rounded-xl border border-ac-line2 bg-ac-panel p-1" style={{ boxShadow: "var(--ac-shadow)" }}>
                 {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
                   <button key={m} type="button" role="menuitemradio" aria-checked={m === mode} onClick={() => (setModeOpen(false), onMode(m))} className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-ac-soft hover:bg-ac-raise">
-                    {MODE_LABEL[m]}
+                    {t(MODE_LABEL[m])}
                   </button>
                 ))}
               </div>
             )}
           </span>
-          {queued > 0 && <span className="text-[11px] text-ac-muted">{queued} queued</span>}
+          {queued > 0 && <span className="text-[11px] text-ac-muted">{tp("sessions.composer.queued", queued)}</span>}
           <span className="ml-auto flex items-center gap-1.5">
             {voice.unavailable && <span className="text-[11px] text-ac-muted">{voiceReason(voice.unavailable)}</span>}
+            {conversation && <ConversationToggle {...conversation} />}
             <Mic state={voice.state} level={voice.level} seconds={voice.seconds} onPress={voice.press} onRelease={voice.release} onKey={(k) => void voice.key(k)} onDone={voice.done} />
             <Act onClick={onStop} disabled={!running}>
-              <Square /> Stop <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
+              <Square /> {t("sessions.composer.stop")} <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
             </Act>
             <Act kind="accent" kbd="↵" onClick={() => submit()} disabled={disabled || (!text.trim() && !chips.length)}>
-              <Send /> {running ? "Queue" : "Send"}
+              <Send /> {t(running ? "sessions.composer.queue" : "sessions.composer.send")}
             </Act>
           </span>
         </div>

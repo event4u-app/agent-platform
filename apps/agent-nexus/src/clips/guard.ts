@@ -66,3 +66,95 @@ export function fileTexts(bytes: Uint8Array): string[] {
   if (be) out.push(utf16le.decode(swapped(bytes)));
   return out;
 }
+
+// ---- text in pictures (step 7.5, spike 0.11) ----
+
+/** At most this many recognized lines, each cut to this many characters, are checked; a helper sends no more. */
+export const MAX_OCR_LINES = 2000;
+export const MAX_OCR_LINE = 4096;
+
+/**
+ * Look-alikes text recognition gives for the characters credentials are made of (spike 0.11 saw 0 as
+ * Ø/@ and W as w): Cyrillic and Greek capitals and small letters that look Latin, the slashed and
+ * barred zeros, dashes. Only mapped in the normalized copies; the raw text is checked too.
+ */
+const LOOKALIKE: Readonly<Record<string, string>> = {
+  "Ø": "0", "ø": "0", "Θ": "0", "θ": "0", "∅": "0", "⌀": "0",
+  "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T", "Х": "X",
+  "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x",
+  "Α": "A", "Β": "B", "Ε": "E", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P", "Τ": "T", "Χ": "X", "ο": "o",
+  "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "−": "-",
+};
+const LOOKALIKE_RE = new RegExp(`[${Object.keys(LOOKALIKE).join("")}]`, "g");
+/** Known prefixes a look-alike breaks (I read as l, 1 or |). */
+const PREFIX_FIX: readonly [RegExp, string][] = [
+  [/AK[l1|]A/g, "AKIA"],
+  [/A[l1|]za/g, "AIza"],
+];
+
+function normalizeOcr(line: string): string {
+  let s = line.normalize("NFKC").replace(LOOKALIKE_RE, (c) => LOOKALIKE[c]!);
+  // An @ inside a run of letters and digits is a misread 0 (an address keeps its @ in the raw text).
+  s = s.replace(/(?<=[A-Za-z0-9])@(?=[A-Za-z0-9])/g, "0");
+  for (const [re, to] of PREFIX_FIX) s = s.replace(re, to);
+  return s;
+}
+
+const TOKEN_END = /[A-Za-z0-9_-]$/;
+const TOKEN_START = /^[A-Za-z0-9_-]/;
+
+/**
+ * The texts to guard for a picture's recognized lines: the lines as read; normalized (look-alikes
+ * mapped, known prefixes repaired); normalized and upper-cased (base32 keys read in the wrong case);
+ * and each two neighbouring lines joined with a space (a keyword on the line above lifts a value)
+ * and without one (a token wrapped over two lines). Every variant is one text of lines, so the
+ * detector keeps its per-line view.
+ */
+export function ocrTexts(lines: readonly string[]): string[] {
+  const raw = lines.slice(0, MAX_OCR_LINES).map((l) => String(l).replace(/[\r\n]+/g, " ").slice(0, MAX_OCR_LINE));
+  const norm = raw.map(normalizeOcr);
+  const pairs = (ls: readonly string[]) => {
+    const spaced: string[] = [];
+    const glued: string[] = [];
+    for (let i = 0; i + 1 < ls.length; i++) {
+      const a = ls[i]!.trimEnd();
+      const b = ls[i + 1]!.trimStart();
+      spaced.push(`${a} ${b}`);
+      if (TOKEN_END.test(a) && TOKEN_START.test(b)) glued.push(a + b);
+    }
+    return [spaced, glued];
+  };
+  const upper = norm.map((l) => l.toUpperCase());
+  const variants = [raw, norm, upper, ...pairs(raw), ...pairs(norm), ...pairs(upper)];
+  return [...new Set(variants.filter((v) => v.length > 0).map((v) => v.join("\n")))];
+}
+
+/** ISO media brands of a still picture (HEIF, HEIC, AVIF and their sequences). */
+const IMAGE_BRANDS: ReadonlySet<string> = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "mif2", "msf1", "avif", "avis", "avci", "jpeg", "jpgs"]);
+
+/** A picture by its first bytes: PNG, JPEG, GIF, WebP, BMP, TIFF, or HEIC/HEIF/AVIF (an ISO box with an image brand). */
+export function isPictureBytes(b: Uint8Array): boolean {
+  const at = (i: number, ...xs: number[]) => xs.every((x, k) => b[i + k] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return true;
+  if (at(0, 0xff, 0xd8, 0xff)) return true;
+  if (at(0, 0x47, 0x49, 0x46, 0x38)) return true;
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return true;
+  // BMP: "BM" and a known info-header size, so a text starting with BM is not a picture.
+  if (at(0, 0x42, 0x4d) && [12, 40, 52, 56, 64, 108, 124].includes(b[14] ?? -1) && at(15, 0, 0, 0)) return true;
+  if (at(0, 0x49, 0x49, 0x2a, 0x00) || at(0, 0x4d, 0x4d, 0x00, 0x2a)) return true;
+  if (at(4, 0x66, 0x74, 0x79, 0x70)) {
+    // The major brand and every compatible brand (a HEIF may carry a generic major brand such as iso8),
+    // read only inside the ftyp box and at most its first 64 brands.
+    const size = ((b[0]! << 24) | (b[1]! << 16) | (b[2]! << 8) | b[3]!) >>> 0;
+    const end = Math.min(b.length, size >= 16 ? size : b.length, 16 + 64 * 4);
+    const brands = [String.fromCharCode(...b.subarray(8, 12))];
+    for (let i = 16; i + 4 <= end; i += 4) brands.push(String.fromCharCode(...b.subarray(i, i + 4)));
+    return brands.some((x) => IMAGE_BRANDS.has(x));
+  }
+  return false;
+}
+
+/** What a picture text recognition did not check says before it leaves: the command with the confirm. */
+export function uncheckedMessage(what: string, confirm: string): string {
+  return `${what} is a picture that text recognition did not check (no recognizer on this machine, or it failed), so it may show a credential; look at it, then run \`${confirm}\` to let it go anyway`;
+}

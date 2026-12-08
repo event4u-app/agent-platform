@@ -32,6 +32,7 @@ const live: AsEvent[] = [
 function chat(over: Partial<Chat> = {}): Chat {
   return {
     events: live,
+    live: 0,
     status: "ready",
     error: null,
     queued: 0,

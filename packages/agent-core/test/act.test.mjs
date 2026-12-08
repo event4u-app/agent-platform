@@ -90,6 +90,34 @@ test("the bridge's half: an answer only while open, allow always once; a message
   assert.deepEqual(OUTSIDE_INPUT, { mode: "remote", seen: false });
 });
 
+test("a draft goes into the composer, never as a turn: not held back by a running turn, refused without a taker or with nothing in it", () => {
+  const sent = [];
+  const drafts = [];
+  const sha = "a".repeat(64);
+  const blobs = { [sha]: "/real/clips/blobs/" + sha };
+  const apply = bridgeApplier(() => ["p1"], (c) => sent.push(c), () => true, (d) => drafts.push(d), (s) => blobs[s] ?? null);
+  assert.deepEqual(apply({ kind: "draft", text: "look at this", source: "cli", at: "" }), { status: "applied", reason: "handed to the chat window, not sent" });
+  assert.deepEqual(apply({ kind: "draft", text: "", attachments: [{ sha256: sha, name: "shot.png" }], source: "cli", at: "" }).status, "applied");
+  assert.deepEqual(apply({ kind: "draft", text: "  ", source: "cli", at: "" }).status, "rejected", "nothing to put in");
+  assert.deepEqual(drafts, [
+    { text: "look at this", attachments: [] },
+    { text: "", attachments: [{ path: blobs[sha], name: "shot.png" }] },
+  ]);
+  assert.deepEqual(sent, [], "a draft never reaches the agent: no send, no approve");
+  const none = bridgeApplier(() => [], (c) => sent.push(c));
+  assert.deepEqual(none({ kind: "draft", text: "x", source: "cli", at: "" }), { status: "rejected", reason: "this chat does not take a draft" });
+  assert.deepEqual(sent, []);
+});
+
+test("a draft's image is looked up by its digest when the bridge decides: one the store does not hold rejects the whole draft", () => {
+  const drafts = [];
+  const apply = bridgeApplier(() => [], () => {}, () => false, (d) => drafts.push(d), () => null);
+  assert.deepEqual(apply({ kind: "draft", text: "with a picture", attachments: [{ sha256: "b".repeat(64), name: "gone.png" }], source: "cli", at: "" }), { status: "rejected", reason: "a clip image is not in the store" });
+  const noLookup = bridgeApplier(() => [], () => {}, () => false, (d) => drafts.push(d));
+  assert.equal(noLookup({ kind: "draft", text: "", attachments: [{ sha256: "b".repeat(64), name: "x.png" }], source: "cli", at: "" }).status, "rejected", "no lookup: no image");
+  assert.deepEqual(drafts, []);
+});
+
 test("a spoken message from the inbox keeps its voice label and is never seen, whatever its seen field says", () => {
   const sent = [];
   const apply = bridgeApplier(() => ["p1"], (c) => sent.push(c));

@@ -6,7 +6,7 @@ import * as path from "node:path";
 
 import { Store, storeFile } from "../src/store/store.js";
 import { openDriver, StoreUnavailable } from "../src/store/driver.js";
-import { addPin, listPins, MAX_PINS, messageTokens, removePin, removePinsOf } from "../src/pins.js";
+import { addPin, listPins, MAX_PINS, messageTokens, removePin, removePinsOf, removePinsOfParts } from "../src/pins.js";
 
 const skip = await openDriver(":memory:").then(
   (d) => (d.close(), false as const),
@@ -89,5 +89,22 @@ test("R3: `pin <partKey> <id>` of an earlier part pins the message there; `pins`
     assert.deepEqual(run("cmdPins", [k(ID.b), { json: true }]), { pins: [want] });
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("removePinsOfParts drops the named parts' pins only; a sibling part under the same root stays", { skip }, async () => {
+  const store = await Store.open(storeFile(tmp()));
+  try {
+    addPin(store, k("a"), "m1", k("a"));
+    addPin(store, k("a"), "m2", k("b"));
+    addPin(store, k("a"), "m3", k("b"));
+    addPin(store, k("z"), "m9", k("z"));
+    assert.equal(removePinsOfParts(store, [k("b")]), 2);
+    assert.deepEqual(listPins(store, k("a")).map((p) => p.id), ["m1"]);
+    assert.equal(removePinsOfParts(store, [k("nope")]), 0);
+    assert.equal(removePinsOfParts(store, []), 0);
+    assert.equal(listPins(store, k("z")).length, 1);
+  } finally {
+    store.close();
   }
 });

@@ -1,7 +1,7 @@
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Mic, MIC_STATES, MIC_TONES } from "./mic.js";
+import { Mic, MIC_STATES, MIC_TONES, voiceReason } from "./mic.js";
 import { setLangForTests, tables } from "../i18n/index.js";
 
 afterEach(() => {
@@ -114,5 +114,15 @@ describe("mic element", () => {
       expect(r.violations.map((v) => `${s} ${v.id}`)).toEqual([]);
       unmount();
     }
+  });
+});
+
+describe("voiceReason", () => {
+  it("names a dictation press refused because a conversation answer holds the mic, in en and de", () => {
+    setLangForTests("en");
+    expect(voiceReason("voice_in_use")).toBe("The mic is taking an answer in conversation mode; press the mic again when it is done");
+    setLangForTests("de");
+    expect(voiceReason("voice_in_use")).toBe("Das Mikrofon nimmt gerade eine Antwort im Gesprächsmodus auf; drück noch mal aufs Mikrofon, wenn sie fertig ist");
+    setLangForTests("en");
   });
 });

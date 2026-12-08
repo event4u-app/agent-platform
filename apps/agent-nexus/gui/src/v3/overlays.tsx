@@ -13,7 +13,7 @@ import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Kbd } from "../ui/Typography.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
 import { AccountMark, Chip, Label, Marker, ago } from "./kit.js";
-import { NeedRow, type NeedItem } from "./needs.js";
+import { NeedRow, shotLabel, type NeedItem } from "./needs.js";
 import { useModalFocus } from "./focus.js";
 import { MenuSection } from "./menus.js";
 import { t } from "../i18n/index.js";
@@ -330,10 +330,12 @@ export interface DoneItem {
   doneAt: string;
   /** The session it was about; absent: not about a session. */
   session?: string;
+  /** Kept only for a screenshot ask, which the window words itself; absent: shown as the CLI wrote it. */
+  kind?: string;
 }
 
 /** `always`: whether ⇧↵ (allow always) answers that item — only a chat this window runs; absent means none. */
-export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onDecide, onAllLater, always = () => false, sheet }: { items: NeedItem[]; history: DoneItem[]; focusedId: string | null; nowMs: number; onVerb: (n: NeedItem) => void; /** Accept or decline an MCP proposal in its row. */ onDecide?: (n: NeedItem, decision: "accept" | "decline") => void; onAllLater: () => void; always?: (n: NeedItem) => boolean; /** The whole height of the window under the title bar, as v2's notifications sheet (owner, 2026-11-24). */ sheet?: boolean; }) {
+export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onDecide, onShot, canAttach, labelOf, onAllLater, always = () => false, sheet }: { items: NeedItem[]; history: DoneItem[]; focusedId: string | null; nowMs: number; onVerb: (n: NeedItem) => void; /** Accept or decline an MCP proposal in its row. */ onDecide?: (n: NeedItem, decision: "accept" | "decline") => void; /** Attach or dismiss a screenshot request in its row (9.2). */ onShot?: (n: NeedItem, op: "attach" | "dismiss") => void; canAttach?: (n: NeedItem) => boolean; labelOf?: (key: string) => string; onAllLater: () => void; always?: (n: NeedItem) => boolean; /** The whole height of the window under the title bar, as v2's notifications sheet (owner, 2026-11-24). */ sheet?: boolean; }) {
   const focus = focusedId ?? items[0]?.id ?? null;
   return (
     <div role="dialog" aria-label="Needs you" className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
@@ -350,7 +352,7 @@ export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onDecid
       </div>
       {items.length === 0 && <p className="px-2 py-2 text-[12px] text-ac-muted">Nothing needs you right now.</p>}
       {items.map((n) => (
-        <NeedRow key={n.id} n={n} focused={n.id === focus} always={always(n)} onVerb={onVerb} onDecide={onDecide} />
+        <NeedRow key={n.id} n={n} focused={n.id === focus} always={always(n)} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={canAttach?.(n)} sessionLabel={shotLabel(n, labelOf)} />
       ))}
       {history.length > 0 && (
         <>
@@ -359,7 +361,7 @@ export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onDecid
             <div key={`${h.id}-${h.doneAt}`} className="flex h-6 items-center gap-2 px-2 text-[12px]">
               <Check className="size-3.5 text-ac-ok" />
               <span className="min-w-0 flex-1 truncate text-ac-soft">
-                {h.who} {h.what}
+                {h.kind === "shot" ? t("needs.shot.done", { who: h.who }) : `${h.who} ${h.what}`}
               </span>
               <span className="shrink-0 text-[11px] text-ac-faint">{ago(nowMs - Date.parse(h.doneAt))}</span>
             </div>

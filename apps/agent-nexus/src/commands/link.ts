@@ -5,8 +5,11 @@
  */
 
 import { ProposalStore } from "../link/proposals.js";
+import { ShotStore } from "../link/shots.js";
+import { chatBridgePid, PROCESS_ANCESTRY } from "../link/shot-request.js";
 import { mcpStatus } from "../link/status.js";
 import { liveSessions } from "../api.js";
+import { chatSessionFromEnv } from "../chat-session-env.js";
 import { profileFromConfigDir } from "../hooks.js";
 import { createMcpHandler, serveStdio } from "../link/mcp.js";
 import { appendAudit } from "../link/audit.js";
@@ -23,6 +26,7 @@ import { currentVersion } from "../updates.js";
 import { logActivity } from "./shared.js";
 import { shipPlanFor } from "./ship.js";
 import { findTarget } from "./bridge.js";
+import { switchSessionFolder } from "../link/session-folder.js";
 import { spawnSync } from "node:child_process";
 import { canonical } from "../link/door.js";
 import { isProviderId, type ProviderId } from "../providers.js";
@@ -156,19 +160,34 @@ export function cmdPace(sub: string | undefined, json = false): void {
   else console.log(`Pace suggestions ${enabled ? "ON — the service asks to move a session when its account runs out well before its reset while another account would let room expire" : "OFF — only the limit ask (at 90 %) remains"}.`);
 }
 
-/** Which account and session started this process: the provider's own config
- *  env (set by the agent-nexus wrapper), and for Claude the host's registry
- *  entry of the parent process — an MCP server is the agent's direct child. */
+const CONFIG_KEYS = [["claude", "CLAUDE_CONFIG_DIR"], ["codex", "CODEX_HOME"]] as const;
+
+/** Which account and session started this process: a chat bridge's own statement
+ *  (AGENT_NEXUS_CHAT_SESSION, refused when it names another account than the
+ *  config env), a hosted pane's, else the provider's own config env (set by the
+ *  agent-nexus wrapper) and for Claude the host's registry entry of the parent
+ *  process — an MCP server is the agent's direct child. */
 export function whoami(env: NodeJS.ProcessEnv = process.env, parentPid: number = process.ppid): { account: string | null; session: string | null; source: string } {
+  const configured = (key: "CLAUDE_CONFIG_DIR" | "CODEX_HOME", provider: string): string | null => {
+    const dir = env[key];
+    const p = dir ? profileFromConfigDir(dir, ROOT) : null;
+    return p && p.provider === provider ? `${p.provider}/${p.profile}` : null;
+  };
+  // A chat in this app: its bridge names the session (`claude -p` may not be in the registry).
+  const chat = chatSessionFromEnv(env);
+  const chatKey = chat ? CONFIG_KEYS.find(([provider]) => chat.account.startsWith(`${provider}/`))?.[1] : undefined;
+  if (chat && chatKey) {
+    const account = configured(chatKey, chat.account.split("/")[0]);
+    // Another account than the one the agent runs under: not this process's session.
+    if (account && account !== chat.account) return { account, session: null, source: chatKey };
+    return { account: chat.account, session: chat.session, source: "chat" };
+  }
   const hosted = env.AGENT_SWITCH_HOST_PANE;
   if (hosted && hosted.split("/").length === 3) return { account: hosted.split("/").slice(0, 2).join("/"), session: hosted, source: "hosted" };
-  for (const [provider, key] of [["claude", "CLAUDE_CONFIG_DIR"], ["codex", "CODEX_HOME"]] as const) {
-    const dir = env[key];
-    if (!dir) continue;
-    const p = profileFromConfigDir(dir, ROOT);
-    if (!p || p.provider !== provider) continue;
-    const account = `${p.provider}/${p.profile}`;
-    const sid = provider === "claude" ? (liveSessions(dir).find((l) => l.pid === parentPid)?.sessionId ?? null) : null;
+  for (const [provider, key] of CONFIG_KEYS) {
+    const account = configured(key, provider);
+    if (!account) continue;
+    const sid = provider === "claude" ? (liveSessions(env[key]!).find((l) => l.pid === parentPid)?.sessionId ?? null) : null;
     return { account, session: sid ? `${account}/${sid}` : null, source: key };
   }
   return { account: null, session: null, source: "none" };
@@ -201,7 +220,7 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
   try {
     door = parseDoor(flags);
   } catch (e) {
-    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act,clips] [--read-only] [--scope <folder>]`);
+    die(`${(e as Error).message}\nusage: agent-nexus mcp serve [--tier 0|1|2|3] [--groups link,sessions,catalog,act,clips,shot] [--read-only] [--scope <folder>]`);
   }
   await serveStdio(
     createMcpHandler({
@@ -210,6 +229,11 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
       audit: (line) => appendAudit(line),
       read: readSources,
       proposals: () => new ProposalStore(),
+      // The shot group: an ask is bound to this server's own session, needs that session's chat open in Agent Nexus,
+      // and that chat's bridge must be this server's grandparent (bridge → claude → mcp serve).
+      shots: () => new ShotStore(),
+      composer: (session) => chatBridgePid(session),
+      ancestry: PROCESS_ANCESTRY,
       // The acting group (Phase 8): served only with --groups act; tier 2 stays in the folder the host started this server in.
       act: { runner: selfActRunner, home: process.cwd(), startsFile: actStartsFile(ROOT), hosted: hostedFolder(ROOT) },
       mcpStatus: () => mcpStatus(),
@@ -228,6 +252,9 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
         const t = lookUpForScope(session);
         return "error" in t ? null : shipCheckoutOf(t.cwd);
       },
+      // The switch tools judge a request by its session's own folder (not its checkout), and a caller whose session is unknown by the folder this server runs in.
+      sessionFolder: (session) => switchSessionFolder(session),
+      home: process.cwd(),
     }),
   );
 }

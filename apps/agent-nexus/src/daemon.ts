@@ -651,13 +651,15 @@ export interface RequestRunDeps {
   run: Runner;
   ctx: MoveContext;
   carryOn: Continuer;
+  /** A session's folder, for approvals given under `mcp serve --scope` (src/link/session-folder.ts). */
+  folderOf?: (session: string) => string | null;
   notify: (n: { kind: "success" | "error"; title: string; message: string; key: string }) => void;
   log: (l: string) => void;
 }
 
 /** One executor pass: carry out every approved request and tell the user. */
 export function runRequestsOnce(d: RequestRunDeps): SwitchRequest[] {
-  const finished = executeApproved(d.store, d.run, d.ctx, d.carryOn);
+  const finished = executeApproved(d.store, d.run, d.ctx, d.carryOn, d.folderOf);
   for (const r of finished) {
     const ok = r.state === "done";
     d.log(`switch request ${r.id}: ${r.state} — ${r.outcome?.detail ?? ""}`);
@@ -710,12 +712,19 @@ export const REQUEST_WATCH_MS = 2_000;
 export function startRequestExecutor(log: (l: string) => void, everyMs = REQUEST_WATCH_MS): () => void {
   let busy = false;
   let ticks = 0;
+  // Loaded on demand: the folder lookup reaches command modules a light CLI path must not load.
+  let folderOf: ((session: string) => string | null) | null = null;
+  void import("./link/session-folder.js").then(
+    (m) => void (folderOf = m.switchSessionFolder),
+    (err: any) => log(`switch request error: ${String(err?.message ?? err)}`),
+  );
   const timer = setInterval(() => {
-    if (busy || !fs.existsSync(REQUESTS_DIR)) return;
+    // No approval runs before the lookup is there: a --scope approval would otherwise fail its re-check.
+    if (busy || !folderOf || !fs.existsSync(REQUESTS_DIR)) return;
     busy = true;
     try {
       const store = requestStore();
-      runRequestsOnce({ store, run: selfRunner, ctx: liveMoveContext(), carryOn: continueHosted, notify, log });
+      runRequestsOnce({ store, run: selfRunner, ctx: liveMoveContext(), carryOn: continueHosted, folderOf, notify, log });
       if (++ticks % 1800 === 0) store.prune();
     } catch (err: any) {
       log(`switch request error: ${String(err?.message ?? err)}`);

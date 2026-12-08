@@ -266,6 +266,95 @@ export async function saveClipMarks(id: number, doc: unknown): Promise<ClipMarks
   return { ok: false, reason: "failed", message: "" };
 }
 
+// ---- clips on paired machines (docs/contracts/clips.md § "Devices and collection merge (C9)") ----
+
+/** A host as `clip send` and the allowlist take it (`HOST`): no leading `-`, no shell or URL character. */
+const CLIP_HOST = /^[A-Za-z0-9][A-Za-z0-9._@:-]{0,253}$/;
+export const validClipHost = (host: string): boolean => CLIP_HOST.test(host);
+function clipHost(host: string): string {
+  if (!validClipHost(host)) throw new Error("not a host");
+  return host;
+}
+
+export type ClipRefusal = { ok: false; reason: string; message: string };
+
+/** A `clip …` call whose refusal comes back as `{ok:false}` on stdout (exit 2); an old CLI is {@link CliLacksCommand}. */
+async function runClipJson(args: string[]): Promise<Record<string, unknown> | ClipRefusal> {
+  const out = await cli(args).execute();
+  let body: Record<string, unknown> | null = null;
+  try {
+    body = JSON.parse((out.stdout ?? "").trim().split("\n").pop() ?? "");
+  } catch {
+    body = null;
+  }
+  if (body && body.ok === true && out.code === 0) return body;
+  if (body && body.ok === false) return { ok: false, reason: String(body.reason ?? "failed"), message: String(body.message ?? "") };
+  if (!out.stderr?.trim() && USAGE_TEXT.test((out.stdout ?? "").trimStart())) throw new CliLacksCommand(args.filter((a) => !a.startsWith("-")).slice(0, 3).join(" "));
+  throw new Error(out.stderr?.trim() || `agent-nexus ${args.slice(0, 3).join(" ")} failed`);
+}
+
+const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+
+/** `clip devices list --json`: the paired hosts. */
+export async function clipDevices(): Promise<string[]> {
+  const r = await runClipJson(["clip", "devices", "list", "--json"]);
+  if (r.ok === false) throw new Error((r as ClipRefusal).message);
+  return strings((r as Record<string, unknown>).devices);
+}
+
+/** `clip devices add|rm <host> --json`: the paired hosts afterwards, or the refusal. */
+export async function setClipDevice(action: "add" | "rm", host: string): Promise<{ ok: true; devices: string[] } | ClipRefusal> {
+  const r = await runClipJson(["clip", "devices", action, clipHost(host), "--json"]);
+  return r.ok === false ? (r as ClipRefusal) : { ok: true, devices: strings((r as Record<string, unknown>).devices) };
+}
+
+export interface RemoteClipRow {
+  id: number;
+  kind: "text" | "file" | "image";
+  name: string | null;
+  bytes: number;
+  starred: boolean;
+  collections: string[];
+  preview?: string;
+}
+
+/** `clip devices show <host> --limit N --json`: the host's newest clips, asked live; nothing is kept. */
+export async function showClipDevice(host: string, limit = 20): Promise<{ ok: true; clips: RemoteClipRow[] } | ClipRefusal> {
+  const n = Math.min(Math.max(1, Math.trunc(limit)), 200);
+  const r = await runClipJson(["clip", "devices", "show", clipHost(host), "--limit", String(n), "--json"]);
+  if (r.ok === false) return r as ClipRefusal;
+  const rows = Array.isArray((r as Record<string, unknown>).clips) ? ((r as Record<string, unknown>).clips as Record<string, unknown>[]) : [];
+  return {
+    ok: true,
+    clips: rows.flatMap((c): RemoteClipRow[] =>
+      c && typeof c.id === "number" && (c.kind === "text" || c.kind === "file" || c.kind === "image")
+        ? [{ id: c.id, kind: c.kind, name: typeof c.name === "string" ? c.name : null, bytes: typeof c.bytes === "number" ? c.bytes : 0, starred: c.starred === true, collections: strings(c.collections), ...(typeof c.preview === "string" ? { preview: c.preview } : {}) }]
+        : [],
+    ),
+  };
+}
+
+export interface ClipDeviceSynced {
+  ok: true;
+  opsIn: number;
+  clipsIn: number;
+  clipsOut: number;
+  refused: number;
+  missing: number;
+  /** This machine's pictures text recognition did not check, kept here (`unchecked-image`); `sync --yes` in a terminal sends them. */
+  unchecked?: number;
+}
+
+/** `clip devices sync <host> --json`: collections merged both ways, member clips moved through the guard. */
+export async function syncClipDevice(host: string): Promise<ClipDeviceSynced | ClipRefusal> {
+  const r = await runClipJson(["clip", "devices", "sync", clipHost(host), "--json"]);
+  if (r.ok === false) return r as ClipRefusal;
+  const o = r as { received?: { ops?: unknown; clips?: unknown }; sent?: { clips?: unknown }; refused?: { here?: unknown; there?: unknown }; missing?: unknown };
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const refused = (Array.isArray(o.refused?.here) ? o.refused.here.length : 0) + (Array.isArray(o.refused?.there) ? o.refused.there.length : 0);
+  const unchecked = Array.isArray(o.refused?.here) ? o.refused.here.filter((r) => (r as { reason?: unknown } | null)?.reason === "unchecked-image").length : 0;
+  return { ok: true, opsIn: num(o.received?.ops), clipsIn: num(o.received?.clips), clipsOut: num(o.sent?.clips), refused, missing: num(o.missing), unchecked };
+}
 /** The answer `clip marks set` printed: its last stdout line, once it is a whole JSON object; null before (or never). */
 function clipMarksAnswer(out: string): { ok?: boolean; bytes?: number; reason?: string; message?: string } | null {
   try {
@@ -1341,6 +1430,14 @@ export async function needsDecide(id: string, decision: "accept" | "decline"): P
   const states: readonly string[] = ["pending", "accepted", "declined", "expired"];
   if (typeof r.state !== "string" || !states.includes(r.state)) throw new Error(lastLine(out.stderr) || `agent-nexus needs ${decision} failed`);
   return { state: r.state, ...(r.outcome && typeof r.outcome.ok === "boolean" ? { outcome: { ok: r.outcome.ok, detail: String(r.outcome.detail ?? ""), ...(typeof r.outcome.session === "string" ? { session: r.outcome.session } : {}) } } : {}) };
+}
+
+/** `needs shot <id> answered|dismiss --json`: a screenshot request (road-to-one-bar 9.2) is closed, either by the
+ *  send that answered it from its session's composer or by the person. A refusal throws with the CLI's error. */
+export async function needsShot(id: string, op: "answered" | "dismiss"): Promise<void> {
+  const out = await cli(["needs", "shot", id, op, "--json"]).execute();
+  const refused = jsonRefusal(out.stdout);
+  if (out.code !== 0 || refused !== null) throw new Error(refused ?? (lastLine(out.stderr) || `agent-nexus needs shot ${op} failed`));
 }
 
 /** `needs seen`: the "while you were away" summary was looked at; it stays until then. */

@@ -12,6 +12,7 @@ import { canTakeOver, decisionFor } from "./data.js";
 import { allNeeds } from "../tools.js";
 import { heldUpdates, resetHeldUpdates } from "../update-later.js";
 import { signInQueue } from "../../sign-in-queue.js";
+import { termOp } from "../../term-op.js";
 
 const plan = (over: Partial<PrPlanJson> = {}): PrPlanJson => ({ branch: "feat/x", head: "aaaaaaa1", base: "main", baseRemote: "origin", bases: ["dev/v3", "main"], remote: "origin", ref: "refs/heads/feat/x", pushUrl: "git@github.com:o/r.git", repo: "o/r", upstream: null, setsUpstream: true, ahead: 2, title: "feat: the change", uncommitted: 1, existing: null, problem: null, ...over });
 const PR = { number: 9, url: "https://github.com/o/r/pull/9", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "NONE", ci: "FAILURE", failingChecks: ["lint"] };
@@ -26,6 +27,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     needsSeen: vi.fn(async () => {}),
     needsAnswer: vi.fn(async () => {}),
     needsDecide: vi.fn(async (_id: string, _decision: "accept" | "decline"): Promise<ProposalReceipt> => ({ state: "declined" })),
+    needsShot: vi.fn(async (_id: string, _op: "answered" | "dismiss") => {}),
     hostStart: vi.fn(async () => {}),
     startInTerminal: vi.fn(async () => {}),
     hostEnd: vi.fn(async () => {}),
@@ -313,7 +315,7 @@ describe("dispatchV3", () => {
     await dispatchV3({ type: "move", how: "after-turn", moves: [{ key: "claude/work/x", target: "home", via: "takeover" }] }, d);
     expect(d.open).toHaveBeenCalledWith({
       kind: "terminal",
-      run: { title: "Continue on home", args: ["takeover", "x", "--to", "home", "--provider", "claude", "--stop-source", "--prompt", "Continue where you left off."] },
+      run: { title: "Continue on home", args: ["takeover", "x", "--to", "home", "--provider", "claude", "--from", "work", "--stop-source", "--prompt", "Continue where you left off."] },
     });
     expect(d.act.rebind).not.toHaveBeenCalled();
     expect(d.act.armRebind).not.toHaveBeenCalled();
@@ -334,7 +336,7 @@ describe("dispatchV3", () => {
       d,
     );
     expect(d.ipc.takeoverHosted).toHaveBeenCalledWith("claude/work/h", "lab");
-    const args = (id: string, to: string) => ["takeover", id, "--to", to, "--provider", "claude", "--stop-source", "--prompt", "Continue where you left off."];
+    const args = (id: string, to: string) => ["takeover", id, "--to", to, "--provider", "claude", "--from", "work", "--stop-source", "--prompt", "Continue where you left off."];
     expect(d.open).toHaveBeenCalledTimes(1);
     expect(d.open).toHaveBeenCalledWith({ kind: "terminal", run: { title: "Continue on home", args: args("x", "home") }, more: [{ title: "Continue on lab", args: args("y", "lab") }] });
   });
@@ -346,10 +348,21 @@ describe("dispatchV3", () => {
     await dispatchV3({ type: "move", how: "after-turn", moves: [{ key: "codex/work/x", target: "home" }] }, d);
     expect(d.open).toHaveBeenCalledWith({
       kind: "terminal",
-      run: { title: "Continue on home", args: ["takeover", "x", "--to", "home", "--provider", "codex", "--prompt", "Continue where you left off."] },
+      run: { title: "Continue on home", args: ["takeover", "x", "--to", "home", "--provider", "codex", "--from", "work", "--prompt", "Continue where you left off."] },
     });
     expect(d.act.rebind).not.toHaveBeenCalled();
     expect(d.act.armRebind).not.toHaveBeenCalled();
+  });
+
+  it("move: a takeover in the app's terminal names the session's own account, and the terminal still runs it", async () => {
+    const d = deps();
+    await dispatchV3({ type: "move", how: "after-turn", moves: [{ key: "claude/work/x", target: "home", via: "takeover" }, { key: "codex/lab/y", target: "home" }] }, d);
+    const call = vi.mocked(d.open).mock.calls[0][0] as { run: { args: string[] }; more?: { args: string[] }[] };
+    const ops = [call.run, ...(call.more ?? [])].map((r) => termOp(r.args));
+    expect(ops).toEqual([
+      expect.objectContaining({ kind: "takeover", session: "x", to: "home", provider: "claude", from: "work", stopSource: true, continuePrompt: true }),
+      expect.objectContaining({ kind: "takeover", session: "y", to: "home", provider: "codex", from: "lab", continuePrompt: true }),
+    ]);
   });
 
   it("session menu: rename asks, pin pins, compact runs", async () => {
@@ -1030,5 +1043,26 @@ describe("an MCP proposal answered from Needs you (road-to-one-session-behind-ev
     expect(d.refresh).toHaveBeenCalledOnce();
     await dispatchV3({ type: "need-decide", item: need({ kind: "approval" }), decision: "accept" }, d);
     expect(d.ipc.needsDecide).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a screenshot request closed from Needs you (road-to-one-bar 9.2)", () => {
+  const SHOT = "0123456789abcdef";
+
+  it("Dismiss and answered run `needs shot <id> …` and refresh the queue", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need-shot", id: SHOT, op: "dismiss" }, d);
+    await dispatchV3({ type: "need-shot", id: SHOT, op: "answered" }, d);
+    expect(d.ipc.needsShot.mock.calls).toEqual([[SHOT, "dismiss"], [SHOT, "answered"]]);
+    expect(d.refresh).toHaveBeenCalledTimes(2);
+    expect(d.toast).not.toHaveBeenCalled();
+  });
+
+  it("a failure says so in a toast and still refreshes", async () => {
+    const d = deps();
+    d.ipc.needsShot.mockRejectedValueOnce(new Error("no request 0123456789abcdef"));
+    await dispatchV3({ type: "need-shot", id: SHOT, op: "dismiss" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Could not close the screenshot request: no request 0123456789abcdef" });
+    expect(d.refresh).toHaveBeenCalledOnce();
   });
 });

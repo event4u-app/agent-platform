@@ -1312,8 +1312,93 @@ test("`sessions rm --from <p> --yes --json` trashes a claude session; `restore` 
     assert.equal(out.mode, "trash");
     assert.equal(fs.existsSync(f), false); // moved to trash
     assert.equal(fs.existsSync(path.join(home, "claude", "work", "config")), true); // profile untouched (session-scoped, not `remove`)
+    assert.equal(fs.existsSync(path.join(home, "store")), false, "no store yet → rm creates none (no store, no pins)");
     run(home, ["sessions", "restore", out.trashId, "--from", "work"]);
     assert.equal(fs.existsSync(f), true); // restored
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+const SQLITE_SKIP = { ...gate, skip: gate.skip || (Number(process.versions.node.split(".")[0]) < 22 ? "needs node:sqlite" : false) };
+
+async function seedPins(home: string, parts: Array<[string, string]>): Promise<void> {
+  const { Store, storeFile } = await import("../src/store/store.js");
+  const { addPin } = await import("../src/pins.js");
+  const store = await Store.open(storeFile(home));
+  try {
+    for (const [id, key] of parts) addPin(store, `claude/work/${SID}`, id, key);
+  } finally {
+    store.close();
+  }
+}
+
+async function pinIds(home: string): Promise<string[]> {
+  const { Store, storeFile } = await import("../src/store/store.js");
+  const { listPins } = await import("../src/pins.js");
+  const store = await Store.open(storeFile(home));
+  try {
+    return listPins(store, `claude/work/${SID}`).map((p) => p.id);
+  } finally {
+    store.close();
+  }
+}
+
+test("`sessions rm` keeps the part's pins on a trash move and restore; --purge removes them, a sibling part keeps its own", SQLITE_SKIP, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    seedClaudeSession(home, "work", "-x", SID);
+    await seedPins(home, [["m1", `claude/work/${SID}`], ["m2", `claude/work/${SID}`], ["m3", "claude/work/33333333-3333-4333-8333-333333333333"]]);
+    const t = JSON.parse(run(home, ["sessions", "rm", SID, "--from", "work", "--yes", "--json"]));
+    assert.equal(t.pinsRemoved, 0);
+    assert.deepEqual(await pinIds(home), ["m1", "m2", "m3"]);
+    run(home, ["sessions", "restore", t.trashId, "--from", "work"]);
+    assert.deepEqual(await pinIds(home), ["m1", "m2", "m3"]);
+    const p = JSON.parse(run(home, ["sessions", "rm", SID, "--from", "work", "--yes", "--purge", "--json"]));
+    assert.equal(p.pinsRemoved, 2);
+    assert.deepEqual(await pinIds(home), ["m3"]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("`sessions rm` drops the pins of a trash entry the retention sweep removes", SQLITE_SKIP, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    const OLD = "44444444-4444-4444-8444-444444444444";
+    seedClaudeSession(home, "work", "-x", SID);
+    const old = path.join(home, "claude", "work", "config", ".agent-switch-trash", `1000-${OLD}`);
+    fs.mkdirSync(old, { recursive: true });
+    fs.writeFileSync(path.join(old, "manifest.json"), JSON.stringify({ id: OLD }));
+    await seedPins(home, [["m1", `claude/work/${OLD}`], ["m2", `claude/work/${SID}`]]);
+    const out = JSON.parse(run(home, ["sessions", "rm", SID, "--from", "work", "--yes", "--json"]));
+    assert.equal(out.pinsRemoved, 0, "none of the removed part's own");
+    assert.equal(out.pinsSwept, 1, "the swept entry's pin, counted apart");
+    assert.equal(fs.existsSync(old), false, "the expired entry itself is gone");
+    assert.deepEqual(await pinIds(home), ["m2"]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the sweep keeps the pins of an expired trash entry whose session lives again (restored or copied back)", SQLITE_SKIP, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  try {
+    seed(home, "claude", "work");
+    seed(home, "claude", "home");
+    const LIVE = "55555555-5555-4555-8555-555555555555";
+    seedClaudeSession(home, "work", "-x", SID);
+    seedClaudeSession(home, "home", "-y", LIVE); // the same id lives in another profile
+    seedClaudeSession(home, "work", "-z", LIVE); // and again in this one
+    const old = path.join(home, "claude", "work", "config", ".agent-switch-trash", `1000-${LIVE}`);
+    fs.mkdirSync(old, { recursive: true });
+    fs.writeFileSync(path.join(old, "manifest.json"), JSON.stringify({ id: LIVE }));
+    await seedPins(home, [["m1", `claude/work/${LIVE}`], ["m2", `claude/home/${LIVE}`]]);
+    const out = JSON.parse(run(home, ["sessions", "rm", SID, "--from", "work", "--yes", "--json"]));
+    assert.equal(out.pinsSwept, 0);
+    assert.deepEqual(await pinIds(home), ["m1", "m2"]);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

@@ -4,6 +4,7 @@
  * board renders this and nothing it would have to work out itself.
  */
 
+import { t, type TKey } from "../../i18n/index.js";
 import { total, type BracketLine, type BracketMatch, type BracketView, type Verdict, type WorkflowAgent } from "./types.js";
 
 export type Standing = "champion" | "alive" | "fighting" | "writing" | "appealing" | "out" | "no-output" | "duplicate" | "pending";
@@ -120,16 +121,29 @@ export function arenaModel(v: BracketView): ArenaModel {
 export function phaseLabel(v: Pick<BracketView, "phase" | "round" | "champion">): string {
   switch (v.phase) {
     case "generating":
-      return "Lines are being written";
+      return t("arena.phase.generating");
     case "judging":
-      return `Round ${v.round} — judges at work`;
+      return t("arena.phase.judging", { round: v.round });
     case "appeals":
-      return `Round ${v.round} — appeals`;
+      return t("arena.phase.appeals", { round: v.round });
     case "advancing":
-      return `Round ${v.round} done — pairing the next`;
+      return t("arena.phase.advancing", { round: v.round });
     case "done":
-      return v.champion ? `${v.champion} wins` : "Finished";
+      return v.champion ? t("arena.phase.wins", { name: v.champion }) : t("arena.phase.finished");
   }
+}
+
+const REASON_KEYS = {
+  "FATAL upheld": "arena.reason.fatal",
+  "on points (pick overruled)": "arena.reason.pointsOverruled",
+  "tie, judge's pick": "arena.reason.tie",
+  "on points": "arena.reason.points",
+} as const;
+
+/** An elimination reason (as reasonOf returns it) in the shown language. Unknown text passes through. Pure. */
+export function reasonLabel(reason: string): string {
+  const key = (REASON_KEYS as Record<string, TKey | undefined>)[reason];
+  return key ? t(key) : reason;
 }
 
 /** Lines whose standing changed between two models: the board animates these. Pure. */

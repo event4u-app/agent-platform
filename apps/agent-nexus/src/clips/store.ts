@@ -12,20 +12,37 @@
 // The folder and clips.db live as long as the store: purge empties them in
 // place instead of replacing them, so a handle opened before a purge still
 // shares the one database (and its lock) with every handle opened after it.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { guardWrite, requireGuard, type WriteGuard } from "../vendor/secret-guard/index.js";
 import type { ClipsDb, OpenClipsDb } from "./db.js";
 import { ClipsBusy, ClipsError } from "./errors.js";
-import { checkTexts, fileTexts, hasMarker, ignoredApp } from "./guard.js";
+import { checkTexts, fileTexts, hasMarker, ignoredApp, isPictureBytes, MAX_OCR_LINE, MAX_OCR_LINES, ocrTexts, type TextCheck } from "./guard.js";
+import { clipKey, MAX_FUTURE_MS, mergeOps, opDigest, ownMembers, parseOp, preferOp, SYNC_SOURCE_APP, uidForName, validCollectionName, type Op } from "./oplog.js";
+import { cleanForTerminal } from "./terminal-text.js";
 import { type ClipSettings, MAX_FILE_BYTES, mergeSettings, readSettings, SETTINGS_TEMP, settingsBody, writeSettings, writeSettingsBody, writeTemp } from "./settings.js";
 
 export { ClipsBusy, ClipsError, type ClipsErrorReason } from "./errors.js";
 export { CLIP_MARKERS, CLIPS_STORE } from "./guard.js";
 export { type ClipSettings, DEFAULT_SETTINGS, MAX_FILE_BYTES, MAX_TEXT_BYTES } from "./settings.js";
 export type { ClipsDb, ClipsSqlValue, OpenClipsDb } from "./db.js";
+export { clipKey, mergeOps, parseOp, SYNC_SOURCE_APP, uidForName, type MergedCollection, type Op } from "./oplog.js";
+
+/** What applying another device's ops did: ops new here, ops refused (by category only), member clips this store lacks. */
+export interface Applied {
+  applied: number;
+  /** bad-input: not exactly one op · own-device: claims this store's device id · future: stamped more than a day ahead · secret: its name. */
+  refused: { reason: "bad-input" | "own-device" | "future" | "secret"; categories?: string[] }[];
+  missing: string[];
+}
+
+/** An op kept out of an export, by category only. */
+export interface Withheld {
+  reason: "secret";
+  categories?: string[];
+}
 
 export type ClipKind = "text" | "file" | "image";
 
@@ -43,6 +60,33 @@ export interface Clip {
   lastUsedAt: number | null;
 }
 
+/**
+ * A bound on text recognition across several reads (one sync message): a read starts only while the time spent
+ * plus one read's worst case (`perCallMs`, the host's timeout) stays within `totalMs`. A picture past it is
+ * treated as one nothing could read: kept or sent as not checked.
+ */
+export class RecognitionBudget {
+  private spent = 0;
+  constructor(
+    readonly totalMs: number,
+    readonly perCallMs: number,
+    private readonly now: () => number = Date.now,
+  ) {}
+  /** Runs `read` when the budget allows another read, else returns null without calling it. */
+  run<T>(read: () => T): T | null {
+    if (this.spent + this.perCallMs > this.totalMs) return null;
+    const t0 = this.now();
+    try {
+      return read();
+    } finally {
+      this.spent += Math.max(0, this.now() - t0);
+    }
+  }
+  get spentMs(): number {
+    return this.spent;
+  }
+}
+
 export interface AddInput {
   kind: ClipKind;
   text?: string;
@@ -55,6 +99,8 @@ export interface AddInput {
   markers?: readonly string[];
   /** false: always a new clip. A caller whose source app is self-reported (an MCP client) passes false. */
   dedupe?: boolean;
+  /** Text recognition for a picture runs within this budget (a sync); past it the picture is kept not checked. */
+  budget?: RecognitionBudget;
 }
 
 export type RefusalReason = "secret" | "marker" | "ignored-app" | "too-large" | "busy" | "off" | "bad-input";
@@ -65,6 +111,19 @@ export type AddResult = { ok: true; clip: Clip } | { ok: false; reason: RefusalR
 export const MAX_MARKS_BYTES = 1_048_576;
 
 export type MarksResult = { ok: true; bytes: number } | { ok: false; reason: "secret" | "too-large" | "bad-input" | "off" | "busy" | "not-image"; message: string; categories?: string[] };
+
+/**
+ * On-device text recognition, given by the host (src/clips/ imports nothing from the rest of Nexus): the lines
+ * read in a picture, or null when nothing could be read (no recognizer here, it failed, it timed out). Null is
+ * "not checked", never "no text". Runs synchronously and before the write lock is taken.
+ */
+export type Recognizer = (bytes: Uint8Array, mime: string | null) => readonly string[] | null;
+
+/** What text recognition says about a clip about to leave the machine (`pictureCheck`). */
+export type PictureCheck =
+  | { picture: false }
+  | { picture: true; state: "checked" | "unchecked" }
+  | { picture: true; state: "secret"; message: string; categories: string[] };
 
 export interface ListOptions {
   limit: number;
@@ -90,6 +149,8 @@ export interface OpenOptions {
    * created, settings.json is not; a settings change may write it unless a purge ran since this open.
    */
   create?: boolean;
+  /** Text recognition for pictures; absent or null: every picture is kept as not checked. */
+  recognizeText?: Recognizer | null;
 }
 
 export interface Collection {
@@ -135,6 +196,9 @@ CREATE TABLE IF NOT EXISTS aliases (name TEXT PRIMARY KEY, clip_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS stack (pos INTEGER PRIMARY KEY AUTOINCREMENT, clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS marks (clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, doc TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS collection_ops (device TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, op TEXT NOT NULL, coll TEXT NOT NULL, name TEXT, ckey TEXT, PRIMARY KEY (device, seq));
+CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS text_checks (clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, checked_at INTEGER NOT NULL, hit INTEGER NOT NULL DEFAULT 0, categories TEXT);
 `;
 
 type Row = {
@@ -248,6 +312,7 @@ export class ClipStore {
   private readonly db: ClipsDb;
   private readonly now: () => number;
   private readonly guard: WriteGuard;
+  private readonly recognize: Recognizer | null;
   private readonly blobs: string;
   private readonly settingsFile: string;
   private readonly mayWriteSettings: boolean;
@@ -261,6 +326,7 @@ export class ClipStore {
     this.dir = opts.dir;
     this.now = opts.now ?? Date.now;
     this.guard = requireGuard("guard" in opts ? opts.guard : guardWrite);
+    this.recognize = opts.recognizeText ?? null;
     this.blobs = path.join(this.dir, "blobs");
     this.settingsFile = path.join(this.dir, "settings.json");
     const dbFile = path.join(this.dir, "clips.db");
@@ -294,6 +360,8 @@ export class ClipStore {
     }
     this.db = db;
     this.db.exec(SCHEMA);
+    this.addCollectionUid();
+    this.addTextCheckHit();
     this.purgesAtOpen = this.purges();
     let mode: "fts" | "like" = "like";
     if (opts.fts !== false) {
@@ -329,6 +397,32 @@ export class ClipStore {
           { prune: false },
         ),
     };
+  }
+
+  /** Collections get a uid shared across devices (the op log names them by it); a store from before it gets the column. */
+  private addCollectionUid(): void {
+    if (!this.db.all<{ name: string }>("PRAGMA table_info(collections)").some((c) => c.name === "uid")) {
+      try {
+        this.db.exec("ALTER TABLE collections ADD COLUMN uid TEXT");
+      } catch (e) {
+        // Another process added it in between.
+        if (!/duplicate column/i.test(String((e as Error)?.message ?? ""))) throw e;
+      }
+    }
+    this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS collections_uid ON collections(uid)");
+  }
+
+  /** A text_checks table from before send-time hits were kept gets the columns. */
+  private addTextCheckHit(): void {
+    const cols = this.db.all<{ name: string }>("PRAGMA table_info(text_checks)").map((c) => c.name);
+    for (const [col, def] of [["hit", "INTEGER NOT NULL DEFAULT 0"], ["categories", "TEXT"]] as const) {
+      if (cols.includes(col)) continue;
+      try {
+        this.db.exec(`ALTER TABLE text_checks ADD COLUMN ${col} ${def}`);
+      } catch (e) {
+        if (!/duplicate column/i.test(String((e as Error)?.message ?? ""))) throw e;
+      }
+    }
   }
 
   private purges(): number {
@@ -377,6 +471,10 @@ export class ClipStore {
       } else bytes = input.file;
     }
     if (hasMarker(input.markers)) return { ok: false, reason: "marker", message: "the copy is marked concealed or transient by the app it came from; nothing was saved" };
+    // A picture's text is read before the write lock: recognition can take seconds, the lock is held by nobody meanwhile.
+    // The cheap refusals come first (they run again under the lock): no read for a picture that would not be kept.
+    const picture = !!bytes && (isImage({ kind: input.kind, mime, name }) || isPictureBytes(bytes));
+    const seen = picture && this.mayKeep(bytes!, input.sourceApp) ? this.readText(bytes!, mime, input.budget) : null;
 
     try {
       return {
@@ -391,14 +489,19 @@ export class ClipStore {
           if (bytes && bytes.length > limits.fileBytes) refuse("too-large", `the file is over the ${limits.fileBytes}-byte limit; nothing was saved`);
           if (ignoredApp(input.sourceApp, settings.ignoreApps)) refuse("ignored-app", "the copy came from an app on the clips ignore list; nothing was saved");
           const texts: string[] = [];
-          if (input.kind === "text") texts.push(input.text!);
+          // Also as a terminal would get it: a control character inside a token hides it from the guard, and paste strips it.
+          if (input.kind === "text") texts.push(input.text!, cleanForTerminal(input.text!));
           if (name) texts.push(name);
           if (input.sourceApp) texts.push(input.sourceApp);
           if (input.mime) texts.push(input.mime);
           if (bytes) texts.push(...fileTexts(bytes));
           const checked = checkTexts(this.guard, texts);
           if (!checked.ok) refuse("secret", checked.message, checked.categories);
-          return this.insert(input, bytes, name, mime);
+          if (seen) {
+            const inPicture = checkTexts(this.guard, ocrTexts(seen));
+            if (!inPicture.ok) refuse("secret", `The text recognized in the picture: ${inPicture.message}`, inPicture.categories);
+          }
+          return this.insert(input, bytes, name, mime, picture && seen !== null);
         }),
       };
     } catch (e) {
@@ -410,7 +513,7 @@ export class ClipStore {
     }
   }
 
-  private insert(input: AddInput, bytes: Uint8Array | undefined, name: string | null, mime: string | null): Clip {
+  private insert(input: AddInput, bytes: Uint8Array | undefined, name: string | null, mime: string | null, textChecked = false): Clip {
     const now = this.now();
     const sha = bytes ? sha256(bytes) : null;
     const digest = sha ?? sha256(input.text!);
@@ -430,6 +533,7 @@ export class ClipStore {
       // The earlier clip's blob may be gone or damaged; these are the right bytes, so the hit repairs it.
       if (bytes && sha) this.putBlob(sha, bytes);
       this.db.run("UPDATE clips SET created_at = ? WHERE id = ?", now, same.id);
+      if (textChecked) this.markTextChecked(Number(same.id), now);
       return this.get(Number(same.id))!;
     }
     if (bytes && sha) this.putBlob(sha, bytes);
@@ -447,7 +551,128 @@ export class ClipStore {
     );
     const id = Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
     if (this.searchMode === "fts") this.db.run("INSERT INTO clips_fts (rowid, text, name) VALUES (?, ?, ?)", id, input.kind === "text" ? input.text! : "", name ?? "");
+    if (textChecked) this.markTextChecked(id, now);
     return this.get(id)!;
+  }
+
+  private markTextChecked(id: number, at: number): void {
+    // A hit recorded for this clip stays: a later clean read never clears it.
+    this.db.run("INSERT INTO text_checks (clip_id, checked_at) VALUES (?, ?) ON CONFLICT(clip_id) DO UPDATE SET checked_at = excluded.checked_at", id, at);
+  }
+
+  /** Clips on, the picture within the file limit and not from an ignored app: the cheap refusals before a read. */
+  private mayKeep(bytes: Uint8Array, sourceApp: string | undefined): boolean {
+    try {
+      if (!fs.existsSync(this.settingsFile)) return false;
+      const settings = readSettings(this.settingsFile);
+      return settings.on && bytes.length <= settings.limits.fileBytes && !ignoredApp(sourceApp, settings.ignoreApps);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The recognizer's lines, or null: none here, it threw, it gave no list of strings, it gave more lines or a
+   * longer line than is checked (never cut to fit: a token past the cut would pass), or `budget` is spent.
+   */
+  private readText(bytes: Uint8Array, mime: string | null, budget?: RecognitionBudget): string[] | null {
+    const recognize = this.recognize;
+    if (!recognize) return null;
+    const read = (): string[] | null => {
+      try {
+        const lines = recognize(bytes, mime);
+        if (!Array.isArray(lines) || lines.length > MAX_OCR_LINES) return null;
+        if (!lines.every((l) => typeof l === "string" && l.length <= MAX_OCR_LINE)) return null;
+        return [...lines];
+      } catch {
+        return null;
+      }
+    };
+    return budget ? budget.run(read) : read();
+  }
+
+  /** A credential hit recorded for this clip or another with the same bytes: its categories, else undefined. */
+  private recordedHit(clip: Clip): string[] | undefined {
+    const r = this.db.get<{ categories: string | null }>(
+      "SELECT t.categories AS categories FROM text_checks t JOIN clips c ON c.id = t.clip_id WHERE t.hit = 1 AND (c.id = ? OR (c.sha IS NOT NULL AND c.sha = ?)) LIMIT 1",
+      clip.id,
+      clip.sha,
+    );
+    if (!r) return undefined;
+    try {
+      const cats = JSON.parse(r.categories ?? "[]");
+      return Array.isArray(cats) ? cats.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Keeps a send-time hit with the clip, so a later send without a recognizer never passes on an older check. */
+  private recordHit(id: number, categories: string[]): void {
+    try {
+      this.write(
+        () => {
+          if (!this.db.get("SELECT 1 AS x FROM clips WHERE id = ?", id)) return;
+          this.db.run(
+            "INSERT INTO text_checks (clip_id, checked_at, hit, categories) VALUES (?, ?, 1, ?) ON CONFLICT(clip_id) DO UPDATE SET checked_at = excluded.checked_at, hit = 1, categories = excluded.categories",
+            id,
+            this.now(),
+            JSON.stringify(categories),
+          );
+        },
+        { prune: false },
+      );
+    } catch {
+      // Busy or closed: this send is refused anyway; the next one reads again or falls back (stated limit).
+    }
+  }
+
+  // ---- text in pictures (step 7.5) ----
+
+  /**
+   * Whether text recognition checked picture clip `id`: "checked" (it read the picture at add and found no
+   * credential), "unchecked" (no recognizer then, or it failed; also every picture kept before text checks),
+   * or null for a clip that is not a picture or not there.
+   */
+  textCheck(id: number): "checked" | "unchecked" | "secret" | null {
+    this.open();
+    const c = this.get(id);
+    if (!c || !this.isPicture(c)) return null;
+    if (this.recordedHit(c)) return "secret";
+    return this.db.get("SELECT 1 AS x FROM text_checks WHERE clip_id = ?", id) ? "checked" : "unchecked";
+  }
+
+  /**
+   * Before `bytes` of clip `clip` leave the machine or enter a session: not a picture; or the recognizer read
+   * it now and found a credential ("secret", never sent, also with a confirm) or none ("checked"); or, with no
+   * recognizer or a failed read now, what the add recorded ("checked" or "unchecked", which asks).
+   */
+  pictureCheck(clip: Clip, bytes: Uint8Array, opts: { budget?: RecognitionBudget } = {}): PictureCheck {
+    this.open();
+    if (clip.kind === "text" || !(isImage(clip) || isPictureBytes(bytes))) return { picture: false };
+    const secret = (categories: string[], message: string): PictureCheck => ({ picture: true, state: "secret", message: `The text recognized in the picture: ${message}`, categories });
+    const known = this.recordedHit(clip);
+    if (known) return secret(known, `a credential (${known.join(", ") || "unknown kind"}) was found in it before. Nothing was saved; it never leaves this machine (remove it with \`agent-nexus clip rm ${clip.id}\`).`);
+    const seen = this.readText(bytes, clip.mime, opts.budget);
+    if (seen) {
+      const r = checkTexts(this.guard, ocrTexts(seen));
+      if (!r.ok) {
+        this.recordHit(clip.id, r.categories);
+        return secret(r.categories, r.message);
+      }
+      return { picture: true, state: "checked" };
+    }
+    return { picture: true, state: this.db.get("SELECT 1 AS x FROM text_checks WHERE clip_id = ?", clip.id) ? "checked" : "unchecked" };
+  }
+
+  private isPicture(c: Clip): boolean {
+    if (c.kind === "text") return false;
+    if (isImage(c)) return true;
+    try {
+      return isPictureBytes(this.readBlob(c.sha ?? ""));
+    } catch {
+      return false;
+    }
   }
 
   private putBlob(sha: string, bytes: Uint8Array): void {
@@ -545,6 +770,8 @@ export class ClipStore {
     return this.write(() => {
       const r = this.db.get<{ sha: string | null }>("SELECT sha FROM clips WHERE id = ?", id);
       if (!r) return false;
+      // Its collections lose it on every device: the removal is an op, so a sync does not bring the clip back.
+      for (const m of this.db.all<{ cid: number }>("SELECT collection_id AS cid FROM collection_clips WHERE clip_id = ?", id)) this.logRemoval(Number(m.cid), id);
       this.deleteRow(id);
       if (r.sha) this.dropCandidates.add(r.sha);
       return true;
@@ -598,7 +825,7 @@ export class ClipStore {
     try {
       this.write(
         () => {
-          this.db.exec("DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips;");
+          this.db.exec("DELETE FROM text_checks; DELETE FROM marks; DELETE FROM stack; DELETE FROM aliases; DELETE FROM collection_clips; DELETE FROM collections; DELETE FROM clips; DELETE FROM collection_ops; DELETE FROM sync_meta;");
           this.db.run("INSERT INTO meta (key, value) VALUES ('purges', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1");
           this.emptyFts();
           // Before COMMIT: if COMMIT fails, rows and blobs stay together and clips are already off.
@@ -697,12 +924,23 @@ export class ClipStore {
   // ---- collections ----
 
   createCollection(name: string): number {
-    const n = collectionName(name);
+    const n = this.guardedName(name);
     return this.write(() => {
       if (this.db.get("SELECT 1 AS x FROM collections WHERE name = ?", n)) throw new ClipsError("exists", `a collection named ${JSON.stringify(n)} exists`);
-      this.db.run("INSERT INTO collections (name) VALUES (?)", n);
-      return Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
+      const uid = this.freeUid(n);
+      this.db.run("INSERT INTO collections (name, uid) VALUES (?, ?)", n, uid);
+      const id = Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
+      this.logOp("create", uid, { n });
+      return id;
     });
+  }
+
+  /**
+   * Text about to leave for a host, a model or an agent passes the guard again on the way out: a clip kept
+   * before a pattern was added is refused now. The result carries categories only, never the value.
+   */
+  checkOutgoing(text: string): TextCheck {
+    return checkTexts(this.guard, [text]);
   }
 
   listCollections(): Collection[] {
@@ -713,28 +951,304 @@ export class ClipStore {
   }
 
   renameCollection(id: number, name: string): void {
-    const n = collectionName(name);
+    const n = this.guardedName(name);
     this.write(() => {
       const other = this.db.get<{ id: number }>("SELECT id FROM collections WHERE name = ?", n);
       if (other && Number(other.id) !== id) throw new ClipsError("exists", `a collection named ${JSON.stringify(n)} exists`);
-      if (this.db.run("UPDATE collections SET name = ? WHERE id = ?", n, id).changes === 0) throw new ClipsError("not-found", `no collection ${id}`);
+      if (!this.db.get("SELECT 1 AS x FROM collections WHERE id = ?", id)) throw new ClipsError("not-found", `no collection ${id}`);
+      const uid = this.ensureUid(id);
+      this.db.run("UPDATE collections SET name = ? WHERE id = ?", n, id);
+      this.logOp("rename", uid, { n });
     });
   }
 
   deleteCollection(id: number): boolean {
-    return this.write(() => this.db.run("DELETE FROM collections WHERE id = ?", id).changes > 0);
+    return this.write(() => {
+      if (!this.db.get("SELECT 1 AS x FROM collections WHERE id = ?", id)) return false;
+      const uid = this.ensureUid(id);
+      this.db.run("DELETE FROM collections WHERE id = ?", id);
+      this.logOp("delete", uid);
+      return true;
+    });
   }
 
   addToCollection(collection: number, clip: number): void {
     this.write(() => {
       if (!this.db.get("SELECT 1 AS x FROM collections WHERE id = ?", collection)) throw new ClipsError("not-found", `no collection ${collection}`);
       this.mustExist(clip);
-      this.db.run("INSERT OR IGNORE INTO collection_clips (collection_id, clip_id) VALUES (?, ?)", collection, clip);
+      const uid = this.ensureUid(collection);
+      if (this.db.run("INSERT OR IGNORE INTO collection_clips (collection_id, clip_id) VALUES (?, ?)", collection, clip).changes > 0) this.logOp("add", uid, { k: this.keyOf(clip) });
     });
   }
 
   removeFromCollection(collection: number, clip: number): boolean {
-    return this.write(() => this.db.run("DELETE FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip).changes > 0);
+    return this.write(() => {
+      if (!this.db.get("SELECT 1 AS x FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip)) return false;
+      this.logRemoval(collection, clip);
+      this.db.run("DELETE FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip);
+      return true;
+    });
+  }
+
+  // ---- the collection op log (docs/contracts/clips.md § "Devices and collection merge (C9)") ----
+
+  /** Every op this store holds, in the order it wrote or received them. */
+  collectionOps(): Op[] {
+    this.open();
+    return this.db
+      .all<{ device: string; seq: number; at: number; op: Op["o"]; coll: string; name: string | null; ckey: string | null }>("SELECT device, seq, at, op, coll, name, ckey FROM collection_ops ORDER BY rowid")
+      .map((r) => ({ d: r.device, s: Number(r.seq), t: Number(r.at), o: r.op, c: r.coll, ...(r.name !== null ? { n: r.name } : {}), ...(r.ckey !== null ? { k: r.ckey } : {}) }));
+  }
+
+  /** The ops to send another device (`exportOpsChecked` without the report). */
+  exportOps(): Op[] {
+    return this.exportOpsChecked().ops;
+  }
+
+  /**
+   * The ops to send another device: every collection given its uid and log first, then only ops that parse as
+   * one and whose name passes the guard now (a rule added since, or a name from before the guard); the rest
+   * are withheld and reported by category, never the value.
+   */
+  exportOpsChecked(): { ops: Op[]; withheld: Withheld[] } {
+    this.write(() => this.ensureAllUids(), { prune: false });
+    const ops: Op[] = [];
+    const withheld: Withheld[] = [];
+    for (const o of this.collectionOps()) {
+      if (parseOp(o) === undefined) continue;
+      if (o.n !== undefined) {
+        const checked = checkTexts(this.guard, [o.n]);
+        if (!checked.ok) {
+          withheld.push({ reason: "secret", categories: checked.categories });
+          continue;
+        }
+      }
+      ops.push(o);
+    }
+    return { ops, withheld };
+  }
+
+  /**
+   * Applies another device's ops in one write. Each is parsed strictly (`bad-input`); one under this store's
+   * own device id is refused (`own-device`: only this store writes its ops), one stamped more than a day past
+   * this store's clock too (`future`), and a name passes the guard (`secret`); a refusal names the category,
+   * never the value. A new op is kept; one under an id this store holds with other content replaces it when it
+   * is the one `preferOp` keeps, so both sides end with the same log. With `maxOps`, a log that would end
+   * longer is refused whole (`ClipsError` too-large) and nothing is written. The collections here are then
+   * rebuilt from the whole log. Clips are matched by content; a member clip this store lacks is reported in
+   * `missing`, never invented. Refused while clips are off (`ClipsError` off), and then nothing is written.
+   */
+  applyOps(raw: readonly unknown[], opts: { maxOps?: number } = {}): Applied {
+    const refused: Applied["refused"] = [];
+    const ops: Op[] = [];
+    this.open();
+    const own = this.knownDeviceId();
+    const latest = this.now() + MAX_FUTURE_MS;
+    for (const x of raw) {
+      const op = parseOp(x);
+      if (!op) {
+        refused.push({ reason: "bad-input" });
+        continue;
+      }
+      if (own !== undefined && op.d === own) {
+        refused.push({ reason: "own-device" });
+        continue;
+      }
+      if (op.t > latest) {
+        refused.push({ reason: "future" });
+        continue;
+      }
+      if (op.n !== undefined) {
+        const checked = checkTexts(this.guard, [op.n]);
+        if (!checked.ok) {
+          refused.push({ reason: "secret", categories: checked.categories });
+          continue;
+        }
+      }
+      ops.push(op);
+    }
+    return this.write(() => {
+      if (!fs.existsSync(this.settingsFile) || !readSettings(this.settingsFile).on) throw off();
+      this.ensureAllUids();
+      // The device id may have been made meanwhile (by the uids above, or another writer): check again inside the write.
+      const mine = this.knownDeviceId();
+      const fresh = ops.filter((o) => o.d !== mine);
+      for (let i = fresh.length; i < ops.length; i++) refused.push({ reason: "own-device" });
+      if (opts.maxOps !== undefined) {
+        const ids = new Set(fresh.filter((o) => !this.db.get("SELECT 1 AS x FROM collection_ops WHERE device = ? AND seq = ?", o.d, o.s)).map((o) => `${o.d}:${o.s}`));
+        const total = Number(this.db.get<{ n: number }>("SELECT count(*) AS n FROM collection_ops")!.n) + ids.size;
+        if (total > opts.maxOps) throw new ClipsError("too-large", `the collection log would hold more than ${opts.maxOps} ops; nothing was saved`);
+      }
+      let applied = 0;
+      for (const o of fresh) {
+        const had = this.db.get<{ at: number; op: Op["o"]; coll: string; name: string | null; ckey: string | null }>("SELECT at, op, coll, name, ckey FROM collection_ops WHERE device = ? AND seq = ?", o.d, o.s);
+        if (!had) {
+          applied += this.db.run("INSERT INTO collection_ops (device, seq, at, op, coll, name, ckey) VALUES (?, ?, ?, ?, ?, ?, ?)", o.d, o.s, o.t, o.o, o.c, o.n ?? null, o.k ?? null).changes;
+          continue;
+        }
+        const old: Op = { d: o.d, s: o.s, t: Number(had.at), o: had.op, c: had.coll, ...(had.name !== null ? { n: had.name } : {}), ...(had.ckey !== null ? { k: had.ckey } : {}) };
+        if (opDigest(old) === opDigest(o) || preferOp(old, o) === old) continue;
+        applied += this.db.run("UPDATE collection_ops SET at = ?, op = ?, coll = ?, name = ?, ckey = ? WHERE device = ? AND seq = ?", o.t, o.o, o.c, o.n ?? null, o.k ?? null, o.d, o.s).changes;
+      }
+      return { applied, refused, missing: this.materialize() };
+    });
+  }
+
+  /**
+   * The member keys this store may send another device: a member clip it holds that its own add put into a
+   * live collection (`ownMembers`), or that arrived through a sync (another paired device sent it, so it is
+   * collection content, not private history). A peer's ops alone never make a clip here sendable.
+   */
+  sendableKeys(): string[] {
+    this.open();
+    const own = ownMembers(this.collectionOps(), this.knownDeviceId());
+    return this.memberKeys().have.filter((k) => {
+      if (own.has(k)) return true;
+      const [kind, digest] = k.split(":");
+      return !!this.db.get("SELECT 1 AS x FROM clips WHERE kind = ? AND digest = ? AND source_app = ?", kind, digest, SYNC_SOURCE_APP);
+    });
+  }
+
+  /** Rebuilds the collections from the log again (after member clips arrived); the member clips still missing. */
+  reconcileCollections(): string[] {
+    return this.write(() => {
+      if (!fs.existsSync(this.settingsFile) || !readSettings(this.settingsFile).on) throw off();
+      this.ensureAllUids();
+      return this.materialize();
+    });
+  }
+
+  /** The keys of the clips the log puts into a collection: those this store holds, and those it lacks. */
+  memberKeys(): { have: string[]; missing: string[] } {
+    this.open();
+    const have: string[] = [];
+    const missing: string[] = [];
+    for (const k of new Set(mergeOps(this.collectionOps()).flatMap((c) => c.members))) (this.clipByKey(k) ? have : missing).push(k);
+    return { have: have.sort(), missing: missing.sort() };
+  }
+
+  /** The clip with this content (`<kind>:<sha256>`), the oldest when several have it. */
+  clipByKey(key: string): Clip | undefined {
+    this.open();
+    const m = /^(text|file|image):([0-9a-f]{64})$/.exec(key);
+    if (!m) return undefined;
+    const r = this.db.get<Row>(`SELECT ${COLS} FROM clips c WHERE c.kind = ? AND c.digest = ? ORDER BY c.id LIMIT 1`, m[1], m[2]);
+    return r ? toClip(r) : undefined;
+  }
+
+  /** A collection name is kept in the store, so it passes the guard like a clip's own name. */
+  private guardedName(name: string): string {
+    const n = collectionName(name);
+    const checked = checkTexts(this.guard, [n]);
+    if (!checked.ok) throw new ClipsError("secret", `a collection name ${checked.message.replace(/^[A-Z]/, (c) => c.toLowerCase())}`);
+    return n;
+  }
+
+  /** This store's device id, or undefined before its first op. */
+  private knownDeviceId(): string | undefined {
+    return this.db.get<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'device'")?.value ?? undefined;
+  }
+
+  /** This store's device id, made on first use (inside a write). */
+  private deviceId(): string {
+    const had = this.db.get<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'device'")?.value;
+    if (had) return had;
+    const id = randomBytes(8).toString("hex");
+    this.db.run("INSERT INTO sync_meta (key, value) VALUES ('device', ?)", id);
+    return id;
+  }
+
+  /**
+   * Appends one op of this device, inside the caller's write. Its counter is the next of this device's own;
+   * its time is this clock, but never at or below the latest op this store holds for that collection: an
+   * owner's later local action sorts after every op it has seen, also one a peer stamped ahead of this clock
+   * (accepted up to a day ahead, see `applyOps`).
+   */
+  private logOp(o: Op["o"], uid: string, extra: { n?: string; k?: string } = {}): void {
+    const d = this.deviceId();
+    const s = Number(this.db.get<{ n: number }>("SELECT coalesce(max(seq), 0) + 1 AS n FROM collection_ops WHERE device = ?", d)!.n);
+    const seen = Number(this.db.get<{ t: number }>("SELECT coalesce(max(at), -1) AS t FROM collection_ops WHERE coll = ?", uid)!.t);
+    this.db.run("INSERT INTO collection_ops (device, seq, at, op, coll, name, ckey) VALUES (?, ?, ?, ?, ?, ?, ?)", d, s, Math.max(this.now(), seen + 1), o, uid, extra.n ?? null, extra.k ?? null);
+  }
+
+  private keyOf(clip: number): string {
+    const r = this.db.get<{ kind: string; digest: string }>("SELECT kind, digest FROM clips WHERE id = ?", clip)!;
+    return clipKey(r.kind, r.digest);
+  }
+
+  /** A remove op for `clip` in `collection`, unless another member there has the same content. */
+  private logRemoval(collection: number, clip: number): void {
+    const uid = this.ensureUid(collection);
+    const r = this.db.get<{ kind: string; digest: string }>("SELECT kind, digest FROM clips WHERE id = ?", clip)!;
+    const twin = this.db.get("SELECT 1 AS x FROM collection_clips cc JOIN clips c ON c.id = cc.clip_id WHERE cc.collection_id = ? AND cc.clip_id <> ? AND c.kind = ? AND c.digest = ?", collection, clip, r.kind, r.digest);
+    if (!twin) this.logOp("remove", uid, { k: clipKey(r.kind, r.digest) });
+  }
+
+  /** The uid for a new collection of this name: the name's own, unless a renamed collection here holds it. */
+  private freeUid(name: string): string {
+    const uid = uidForName(name);
+    return this.db.get("SELECT 1 AS x FROM collections WHERE uid = ?", uid) ? randomBytes(16).toString("hex") : uid;
+  }
+
+  /**
+   * A collection made before the op log gets its uid, a create and an add per member, once. Its name passes
+   * the guard first: a name the guard refuses (kept before the guard covered names) is never written into the
+   * log; the collection gets a random uid and the name `Collection <first 6 of the uid>`, here and in the log.
+   */
+  private ensureUid(id: number): string {
+    const r = this.db.get<{ uid: string | null; name: string }>("SELECT uid, name FROM collections WHERE id = ?", id)!;
+    if (r.uid) return r.uid;
+    const safe = validCollectionName(r.name) && checkTexts(this.guard, [r.name]).ok;
+    const uid = safe ? this.freeUid(r.name) : randomBytes(16).toString("hex");
+    let name = r.name;
+    if (!safe) {
+      name = `Collection ${uid.slice(0, 6)}`;
+      for (let i = 2; this.db.get("SELECT 1 AS x FROM collections WHERE name = ? AND id <> ?", name, id); i++) name = `Collection ${uid.slice(0, 6)} ${i}`;
+    }
+    this.db.run("UPDATE collections SET uid = ?, name = ? WHERE id = ?", uid, name, id);
+    this.logOp("create", uid, { n: name });
+    for (const m of this.db.all<{ kind: string; digest: string }>("SELECT DISTINCT c.kind AS kind, c.digest AS digest FROM collection_clips cc JOIN clips c ON c.id = cc.clip_id WHERE cc.collection_id = ? ORDER BY c.kind, c.digest", id))
+      this.logOp("add", uid, { k: clipKey(m.kind, m.digest) });
+    return uid;
+  }
+
+  private ensureAllUids(): void {
+    for (const r of this.db.all<{ id: number }>("SELECT id FROM collections WHERE uid IS NULL ORDER BY id")) this.ensureUid(Number(r.id));
+  }
+
+  /**
+   * Makes the collections tables what the log says, inside the caller's write; logs nothing. A member is the clip
+   * already in the collection with that content, else the oldest clip with it; the keys no clip here has come back.
+   */
+  private materialize(): string[] {
+    const merged = mergeOps(this.collectionOps());
+    const want = new Map(merged.map((m) => [m.uid, m]));
+    const rows = this.db.all<{ id: number; uid: string }>("SELECT id, uid FROM collections");
+    for (const r of rows) if (!want.has(r.uid)) this.db.run("DELETE FROM collections WHERE id = ?", r.id);
+    // Names are unique: park every kept one on a name no person types before giving out the merged names.
+    for (const r of rows) if (want.has(r.uid)) this.db.run("UPDATE collections SET name = ? WHERE id = ?", `\u0001${r.uid}`, r.id);
+    const missing = new Set<string>();
+    for (const m of merged) {
+      let id = rows.find((r) => r.uid === m.uid)?.id;
+      if (id === undefined) {
+        this.db.run("INSERT INTO collections (name, uid) VALUES (?, ?)", m.name, m.uid);
+        id = Number(this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!.id);
+      } else this.db.run("UPDATE collections SET name = ? WHERE id = ?", m.name, id);
+      const keys = new Set(m.members);
+      const present = new Set<string>();
+      for (const c of this.db.all<{ clip_id: number; kind: string; digest: string }>("SELECT cc.clip_id AS clip_id, c.kind AS kind, c.digest AS digest FROM collection_clips cc JOIN clips c ON c.id = cc.clip_id WHERE cc.collection_id = ?", id)) {
+        const k = clipKey(c.kind, c.digest);
+        if (keys.has(k)) present.add(k);
+        else this.db.run("DELETE FROM collection_clips WHERE collection_id = ? AND clip_id = ?", id, c.clip_id);
+      }
+      for (const k of keys) {
+        if (present.has(k)) continue;
+        const local = this.clipByKey(k);
+        if (local) this.db.run("INSERT OR IGNORE INTO collection_clips (collection_id, clip_id) VALUES (?, ?)", id, local.id);
+        else missing.add(k);
+      }
+    }
+    return [...missing].sort();
   }
 
   // ---- aliases ----
@@ -742,6 +1256,8 @@ export class ClipStore {
   setAlias(name: string, clip: number): void {
     if (typeof name !== "string" || !ALIAS.test(name) || /^\d+$/.test(name))
       throw new ClipsError("bad-name", "an alias is 1-32 letters, digits, '.', '_' or '-', starting with a letter or digit, and not only digits");
+    const checked = checkTexts(this.guard, [name]);
+    if (!checked.ok) throw new ClipsError("secret", checked.message);
     this.write(() => {
       this.mustExist(clip);
       this.db.run("INSERT INTO aliases (name, clip_id) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET clip_id = excluded.clip_id", name, clip);
@@ -897,6 +1413,7 @@ export class ClipStore {
   private deleteRow(id: number): void {
     if (this.searchMode === "fts") this.db.run("DELETE FROM clips_fts WHERE rowid = ?", id);
     this.db.run("DELETE FROM marks WHERE clip_id = ?", id);
+    this.db.run("DELETE FROM text_checks WHERE clip_id = ?", id);
     this.db.run("DELETE FROM clips WHERE id = ?", id);
   }
 
@@ -932,6 +1449,6 @@ function clampLimit(n: number): number {
 
 function collectionName(name: string): string {
   const n = typeof name === "string" ? name.trim() : "";
-  if (!n || n.length > 100) throw new ClipsError("bad-name", "a collection name is 1-100 characters");
+  if (!validCollectionName(n)) throw new ClipsError("bad-name", "a collection name is 1-100 characters without control characters");
   return n;
 }

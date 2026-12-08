@@ -11,6 +11,7 @@ afterEach(cleanup);
 function chat(over: Partial<Chat> = {}): Chat {
   return {
     events: fx.stream as AsEvent[],
+    live: 0,
     status: "ready",
     error: null,
     queued: 0,

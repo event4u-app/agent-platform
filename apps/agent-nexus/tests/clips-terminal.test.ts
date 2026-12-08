@@ -7,6 +7,7 @@ import * as path from "node:path";
 
 import { cleanForTerminal } from "../src/clips/terminal-text.js";
 import { InputLeases, NotHolder, TypeFailed } from "../src/host/lease.js";
+import { promptDraft } from "../src/host/prompt.js";
 import { parseTmuxVersion, TmuxHost } from "../src/host/tmux-host.js";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "asw-clips-term-"));
@@ -14,11 +15,11 @@ const app = { id: "app-1", pid: process.pid, kind: "app" };
 const gate = { skip: TmuxHost.available() ? false : "tmux is not installed here" };
 const nap = (s: string) => spawnSync("sleep", [s]);
 
-/** A program that turns bracketed paste on (unless told "plain"), reads raw stdin and writes what came, in hex, once input stops. */
+/** A program that turns bracketed paste on (unless told "plain"; "menu" also draws an open menu), reads raw stdin and writes what came, in hex, once input stops. */
 const RECEIVER = `import * as fs from "node:fs";
 const [out, ready, mode] = process.argv.slice(2);
 process.stdin.setRawMode(true);
-process.stdout.write(mode === "plain" ? "> " : "\\x1b[?2004h> ");
+process.stdout.write(mode === "plain" ? "> " : mode === "menu" ? "\\x1b[?2004hDo you want to proceed?\\r\\n\\u276f 1. Yes\\r\\n  2. No\\r\\n" : "\\x1b[?2004h> ");
 const chunks = [];
 let quiet;
 const done = () => { fs.writeFileSync(out, Buffer.concat(chunks).toString("hex")); process.exit(0); };
@@ -28,7 +29,7 @@ fs.writeFileSync(ready, "");
 `;
 
 /** Starts the receiver in a hosted window on a private server, delivers, returns the raw bytes it read. */
-function received(deliver: (host: TmuxHost, key: string, leases: InputLeases) => void, mode: "bracketed" | "plain" = "bracketed"): Buffer {
+function received(deliver: (host: TmuxHost, key: string, leases: InputLeases) => void, mode: "bracketed" | "plain" | "menu" = "bracketed"): Buffer {
   const root = tmp();
   const recv = path.join(root, "recv.mjs");
   const out = path.join(root, "out.hex");
@@ -89,26 +90,68 @@ const PANE_AND_VERSION = "#{pane_id} #{version}";
 const display = (args: string[], pane: string, flag: string, server = "3.7b") =>
   args.at(-1) === PANE_AND_VERSION ? `${pane.trim()} ${server}\n` : flag;
 
+/** A tmux command string split as tmux splits it: words, single-quoted parts kept whole, a lone `;` between commands. */
+function commands(s: string): string[][] {
+  const out: string[][] = [[]];
+  let word: string | null = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "'") {
+      const end = s.indexOf("'", i + 1);
+      word = (word ?? "") + s.slice(i + 1, end);
+      i = end;
+    } else if (/\s/.test(c)) {
+      if (word !== null) out.at(-1)!.push(word);
+      word = null;
+    } else word = (word ?? "") + c;
+  }
+  if (word !== null) out.at(-1)!.push(word);
+  return out.flatMap((words) => {
+    const split: string[][] = [[]];
+    for (const w of words) w === ";" ? split.push([]) : split.at(-1)!.push(w);
+    return split.filter((c) => c.length);
+  });
+}
+
+/** What the fake server knows when it evaluates a condition: the pane's bracketed-paste flag, and whether its screen shows a menu. */
+interface ServerFacts { flag: string; menu: boolean }
+
 /**
- * How a fake tmux server runs `if-shell -F <flag> <then> <else>`: the condition is true when the flag is
- * neither empty nor 0 (tmux's -F rule), and each `display-message -p <text>` in the chosen branch prints.
+ * How a fake tmux server runs `if-shell -F <condition> <then> <else>`: `#{bracket_paste_flag}` is true when the flag is
+ * neither empty nor 0 (tmux's -F rule), the screen search (`#{C/r:…}`) is true when the screen shows a menu. The chosen
+ * branch runs: a nested if-shell recursively, each `display-message -p <text>` prints, anything else goes to `effect`.
  */
-function ifShell(args: string[], flag: string): { branch: string; out: string } {
+function ifShell(args: string[], facts: ServerFacts, effect: (cmd: string[]) => void = () => {}): { branch: string; out: string } {
   // if-shell -F -t <pane> <condition> <then> [else]
-  const [then, otherwise = ""] = args.slice(5);
-  const branch = flag.trim() !== "" && flag.trim() !== "0" ? then : otherwise;
-  const out = [...branch.matchAll(/display-message -p (\S+)/g)].map((m) => `${m[1]}\n`).join("");
+  const [cond, then, otherwise = ""] = args.slice(4);
+  let truth: boolean;
+  if (cond === "#{bracket_paste_flag}") truth = facts.flag.trim() !== "" && facts.flag.trim() !== "0";
+  else if (cond.includes("#{C/r:")) truth = facts.menu;
+  else throw new Error(`the fake server does not know the condition ${cond}`);
+  const branch = truth ? then : otherwise;
+  let out = "";
+  for (const cmd of commands(branch)) {
+    if (cmd[0] === "if-shell") out += ifShell(cmd, facts, effect).out;
+    else if (cmd[0] === "display-message" && cmd[1] === "-p") out += `${cmd.at(-1)}\n`;
+    else effect(cmd);
+  }
   return { branch, out };
 }
 
+/** The paste the server runs when its screen search finds no menu: the else branch of the guard, as tmux splits it. */
+const pasteBranch = (guard: string[]) => commands(guard[6] ?? "");
+
 /**
  * A host whose window has no attached views; records every tmux call with its stdin. `bracketed` is what the pane's
- * program asked for, `server` what `#{version}` prints on the server, `client` what `tmux -V` would print.
+ * program asked for, `server` what `#{version}` prints on the server, `client` what `tmux -V` would print, `screen` what
+ * `capture-pane` reads and `serverScreen` what the server sees a moment later, when it runs the paste.
  */
-function fakeHost(fail?: (args: string[]) => boolean, bracketed = true, server = "3.7b", client = "tmux 3.7b") {
+function fakeHost(fail?: (args: string[]) => boolean, bracketed = true, server = "3.7b", client = "tmux 3.7b", screen = "> ", serverScreen = screen) {
   const calls: { args: string[]; input?: string }[] = [];
   const buffers = new Set<string>();
   const pasted: string[] = [];
+  /** Buffers deleted by a command the server ran inside an if-shell branch, never by a client call. */
+  const serverDeleted: string[] = [];
   const name = (args: string[]) => args[args.indexOf("-b") + 1];
   const host = {
     windowOf: (key: string) => (key === "k" ? "@1" : null),
@@ -116,24 +159,23 @@ function fakeHost(fail?: (args: string[]) => boolean, bracketed = true, server =
     run: (args: string[], input?: string) => {
       if (args[0] === "list-clients") return { ok: true, out: "", err: "" };
       if (args[0] === "display-message") return { ok: true, out: display(args, "%7", bracketed ? "1\n" : "0\n", server), err: "" };
+      if (args[0] === "capture-pane") return { ok: true, out: screen, err: "" };
       calls.push({ args, input });
       if (fail?.(args)) return { ok: false, out: "", err: "no buffer" };
       if (args[0] === "load-buffer") buffers.add(name(args));
       if (args[0] === "paste-buffer") pasted.push(name(args)), buffers.delete(name(args));
       if (args[0] === "delete-buffer") return buffers.delete(name(args)) ? { ok: true, out: "", err: "" } : { ok: false, out: "", err: "no buffer" };
       if (args[0] === "if-shell") {
-        const { branch, out } = ifShell(args, bracketed ? "1" : "0");
-        for (const cmd of branch.split(" ; ")) {
-          const words = cmd.trim().split(/\s+/);
+        const { out } = ifShell(args, { flag: bracketed ? "1" : "0", menu: promptDraft(serverScreen).menu }, (words) => {
           if (words[0] === "paste-buffer") pasted.push(name(words)), buffers.delete(name(words));
-          if (words[0] === "delete-buffer") buffers.delete(name(words));
-        }
+          if (words[0] === "delete-buffer") buffers.delete(name(words)) && serverDeleted.push(name(words));
+        });
         return { ok: true, out, err: "" };
       }
       return { ok: true, out: "", err: "" };
     },
   } as unknown as TmuxHost;
-  return { host, calls, buffers, pasted };
+  return { host, calls, buffers, pasted, serverDeleted };
 }
 
 test("paste: only the lease holder", () => {
@@ -157,11 +199,14 @@ test("paste: cleaned text through a named buffer, bracketed, buffer deleted, nev
   assert.match(name, /^[A-Za-z0-9_-]+$/);
   assert.equal(load.args.at(-1), "-", "the text goes on stdin, never into argv");
   assert.equal(load.input, "ls\nrm -rf ~[201~", "a final line feed is dropped: it never submits");
-  // A multi-line clip: the paste is the branch tmux runs once the pane's flag is on.
+  // The server searches the screen for a menu; without one it runs the flag check, whose paste runs once the pane's flag is on.
   assert.equal(paste.args[0], "if-shell");
-  const words = paste.args[5].split(" ");
+  assert.match(paste.args[4], /#\{C\/r:/);
+  const [flagCheck] = pasteBranch(paste.args);
+  assert.equal(flagCheck[0], "if-shell");
+  const [words] = commands(flagCheck[5]);
   assert.equal(words[0], "paste-buffer");
-  for (const flag of ["-p", "-d", "-r"]) assert.ok(words.includes(flag), `${flag} in ${paste.args[5]}`);
+  for (const flag of ["-p", "-d", "-r"]) assert.ok(words.includes(flag), `${flag} in ${flagCheck[5]}`);
   assert.equal(words[words.indexOf("-b") + 1], name);
   assert.equal(words[words.indexOf("-t") + 1], "%7", "aimed at the pane read first, not at the window");
   assert.ok(!calls.some((c) => c.args[0] === "send-keys"), "no send-keys, so no Enter");
@@ -180,7 +225,7 @@ test("paste: each paste uses its own buffer", () => {
 test("paste: a failed paste deletes the buffer and says so; nothing to paste is refused before tmux", () => {
   const leases = new InputLeases(tmp());
   leases.acquire("k", app);
-  const { host, calls } = fakeHost((args) => args[0] === "paste-buffer");
+  const { host, calls } = fakeHost((args) => args[0] === "if-shell");
   assert.throws(() => leases.paste(host, "k", app, "hi"), TypeFailed);
   const name = calls[0].args[calls[0].args.indexOf("-b") + 1];
   assert.deepEqual(calls.at(-1)?.args, ["delete-buffer", "-b", name]);
@@ -263,9 +308,10 @@ test("paste: trailing line feeds are dropped whatever the pane asked for", () =>
 test("paste: a pane without bracketed paste refuses a multi-line clip; nothing is pasted and the buffer is gone (H1)", () => {
   const leases = new InputLeases(tmp());
   leases.acquire("k", app);
-  const { host, calls, buffers, pasted } = fakeHost(undefined, false);
+  const { host, calls, buffers, pasted, serverDeleted } = fakeHost(undefined, false);
   assert.throws(() => leases.paste(host, "k", app, "a\nb"), (err: Error) => err instanceof TypeFailed && /nothing was sent: k does not take a multi-line paste; copy the clip instead/.test(err.message));
   assert.equal(calls[0].args[0], "load-buffer");
+  assert.deepEqual(serverDeleted, [calls[0].args[calls[0].args.indexOf("-b") + 1]], "the server deleted the buffer in its refusal branch");
   assert.equal(calls[1].args[0], "if-shell");
   assert.ok(!calls.some((c) => c.args[0] === "paste-buffer"), "no paste-buffer outside the server-side check");
   assert.deepEqual(pasted, [], "nothing pasted");
@@ -280,7 +326,10 @@ test("paste: a multi-line clip is checked and pasted by ONE tmux command on the 
   assert.deepEqual(calls.map((c) => c.args[0]), ["load-buffer", "if-shell"], JSON.stringify(calls));
   const name = calls[0].args[calls[0].args.indexOf("-b") + 1];
   assert.match(name, /^nexus-clip-[0-9a-f]{16}$/);
-  const check = calls[1].args;
+  const guard = calls[1].args;
+  assert.deepEqual(guard.slice(0, 4), ["if-shell", "-F", "-t", "%7"], "the menu search is a format, never a shell command, on the pane read first");
+  const [check, ...more] = pasteBranch(guard);
+  assert.deepEqual(more, []);
   assert.deepEqual(check.slice(0, 5), ["if-shell", "-F", "-t", "%7", "#{bracket_paste_flag}"], "the flag is a format, never a shell command, on the pane read first");
   assert.equal(check[5], `paste-buffer -p -r -d -b ${name} -t %7`);
   assert.match(check[6], new RegExp(`delete-buffer -b ${name}`), "refused: the server deletes the buffer itself");
@@ -290,7 +339,7 @@ test("paste: a multi-line clip is checked and pasted by ONE tmux command on the 
 });
 
 test("paste: a flag tmux does not report as 1 counts as off", () => {
-  for (const flag of ["", "0"]) assert.equal(ifShell(["if-shell", "-F", "-t", "%1", "#{bracket_paste_flag}", "paste-buffer", "display-message -p no"], flag).out, "no\n", `flag ${JSON.stringify(flag)}`);
+  for (const flag of ["", "0"]) assert.equal(ifShell(["if-shell", "-F", "-t", "%1", "#{bracket_paste_flag}", "paste-buffer", "display-message -p no"], { flag, menu: false }).out, "no\n", `flag ${JSON.stringify(flag)}`);
 });
 
 test("parseTmuxVersion: release and next- builds read; anything else is unknown", () => {
@@ -320,7 +369,8 @@ test("paste: a tmux server older than 3.7 (no bracket_paste_flag; an env var of 
     assert.deepEqual(pasted, []);
     const single = fakeHost(undefined, true, v);
     leases.paste(single.host, "k", app, "one line");
-    assert.deepEqual(single.calls.map((c) => c.args[0]), ["load-buffer", "paste-buffer"], `${v}: a single line is unaffected`);
+    assert.deepEqual(single.calls.map((c) => c.args[0]), ["load-buffer", "if-shell"], `${v}: a single line is unaffected`);
+    assert.equal(single.pasted.length, 1, `${v}: a single line is pasted`);
   }
   const leases = new InputLeases(tmp());
   leases.acquire("k", app);
@@ -346,13 +396,16 @@ test("paste: the SERVER version decides, not the client's — client 3.7b on a 3
   assert.equal(fresh.pasted.length, 1);
 });
 
-test("paste: a single-line clip keeps the plain paste-buffer, whatever the pane asked for", () => {
+test("paste: a single-line clip keeps the plain paste-buffer behind the menu search, whatever the pane asked for", () => {
   for (const bracketed of [true, false]) {
     const leases = new InputLeases(tmp());
     leases.acquire("k", app);
-    const { host, calls, buffers } = fakeHost(undefined, bracketed);
+    const { host, calls, buffers, pasted } = fakeHost(undefined, bracketed);
     leases.paste(host, "k", app, "one line\n");
-    assert.deepEqual(calls.map((c) => c.args[0]), ["load-buffer", "paste-buffer"], `bracketed=${bracketed}`);
+    assert.deepEqual(calls.map((c) => c.args[0]), ["load-buffer", "if-shell"], `bracketed=${bracketed}`);
+    const name = calls[0].args[calls[0].args.indexOf("-b") + 1];
+    assert.deepEqual(pasteBranch(calls[1].args), [["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%7"]], "no flag check for one line: it cannot submit");
+    assert.deepEqual(pasted, [name]);
     assert.deepEqual([...buffers], []);
   }
 });
@@ -430,10 +483,13 @@ test("paste: the pane is resolved once; the server-side flag check and the paste
   const { host, calls } = orderedHost(() => panes.shift() ?? "%9");
   leases.paste(host, "k", app, "a\nb");
   const tmuxCalls = calls.filter((c) => c[0] !== "list-clients");
-  assert.deepEqual(tmuxCalls.map((c) => c[0]), ["display-message", "load-buffer", "if-shell"], JSON.stringify(tmuxCalls));
+  assert.deepEqual(tmuxCalls.map((c) => c[0]), ["display-message", "load-buffer", "capture-pane", "if-shell"], JSON.stringify(tmuxCalls));
   assert.deepEqual(tmuxCalls[0], ["display-message", "-p", "-t", "@1", PANE_AND_VERSION]);
-  assert.deepEqual(tmuxCalls[2].slice(0, 4), ["if-shell", "-F", "-t", "%5"]);
-  assert.match(tmuxCalls[2][5], / -t %5$/);
+  assert.deepEqual(tmuxCalls[2], ["capture-pane", "-p", "-e", "-J", "-t", "%5"], "the screen is read last, on the same pane");
+  assert.deepEqual(tmuxCalls[3].slice(0, 4), ["if-shell", "-F", "-t", "%5"]);
+  const [check] = pasteBranch(tmuxCalls[3]);
+  assert.deepEqual(check.slice(0, 4), ["if-shell", "-F", "-t", "%5"], "the flag check aims at the same pane");
+  assert.match(check[5], / -t %5$/);
 });
 
 test("paste: a pane id that cannot be read refuses before any buffer exists", () => {
@@ -516,6 +572,7 @@ test("real tmux, no terminal needed: the server runs the refusal branch for an e
       run: (args: string[], input?: string) => {
         if (args[0] === "list-clients") return { ok: true, out: "", err: "" };
         if (args[0] === "display-message" && args.at(-1) === PANE_AND_VERSION) return { ok: true, out: "%0 3.7b\n", err: "" };
+        if (args[0] === "capture-pane") return { ok: true, out: "> ", err: "" };
         return real.run(args, input);
       },
     } as unknown as TmuxHost;
@@ -529,4 +586,157 @@ test("real tmux, no terminal needed: the server runs the refusal branch for an e
     fs.rmSync(path.join(process.env.TMUX_TMPDIR ?? "/tmp", `tmux-${process.getuid?.() ?? ""}`, socket), { force: true });
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+const MENU = "Do you want to proceed?\n❯ 1. Yes\n  2. No";
+const MENU_SENTENCE = "nothing was sent: k is waiting for an answer (a permission or a question); answer it in its window first";
+
+test("paste: a pane showing a menu (a permission or a question) refuses every clip; nothing is pasted and the buffer is gone", () => {
+  for (const clip of ["1", "a\nb"]) {
+    const leases = new InputLeases(tmp());
+    leases.acquire("k", app);
+    const { host, calls, buffers, pasted } = fakeHost(undefined, true, "3.7b", "tmux 3.7b", MENU);
+    assert.throws(() => leases.paste(host, "k", app, clip), (err: Error) => err instanceof TypeFailed && err.message === MENU_SENTENCE, clip);
+    assert.ok(!calls.some((c) => c.args[0] === "paste-buffer" || c.args[0] === "if-shell"), JSON.stringify(calls));
+    assert.deepEqual(pasted, []);
+    assert.deepEqual([...buffers], [], "the buffer is gone");
+  }
+});
+
+test("paste: a clip onto a draft the person left still pastes (no menu); only an empty-input caller refuses the draft", () => {
+  const draft = "│ > my own half-written message │";
+  const leases = new InputLeases(tmp());
+  leases.acquire("k", app);
+  const clip = fakeHost(undefined, true, "3.7b", "tmux 3.7b", draft);
+  leases.paste(clip.host, "k", app, "more");
+  assert.equal(clip.pasted.length, 1, "the clip joins the draft");
+  const empty = fakeHost(undefined, true, "3.7b", "tmux 3.7b", draft);
+  assert.throws(() => leases.paste(empty.host, "k", app, "more", { emptyInput: true }), (err: Error) => err instanceof TypeFailed && /^nothing was sent: your draft is in the way in k \("my own half-written message"\); send or clear it there first$/.test(err.message));
+  assert.deepEqual(empty.pasted, []);
+  assert.deepEqual([...empty.buffers], []);
+  const none = fakeHost(undefined, true, "3.7b", "tmux 3.7b", "");
+  assert.throws(() => leases.paste(none.host, "k", app, "more", { emptyInput: true }), (err: Error) => err.message === "nothing was sent: k shows no input line to type into right now; type it in its window");
+  assert.deepEqual(none.pasted, []);
+});
+
+/** A host whose screen turns into `later` once the buffer is loaded; with `typed` a person presses a key at that moment. */
+function lateHost(clock: { t: number }, later: string, typed = false) {
+  const calls: string[][] = [];
+  let loaded = false;
+  const host = {
+    windowOf: () => "@1",
+    run: (args: string[]) => {
+      if (args[0] === "list-clients") return { ok: true, out: `${Math.floor(clock.t / 1000) + (loaded && typed ? 1 : -10)} @1`, err: "" };
+      if (args[0] === "display-message") return { ok: true, out: display(args, "%4", "1"), err: "" };
+      if (args[0] === "capture-pane") return { ok: true, out: loaded ? later : "> ", err: "" };
+      calls.push(args);
+      if (args[0] === "load-buffer") loaded = true;
+      return { ok: true, out: "", err: "" };
+    },
+  } as unknown as TmuxHost;
+  return { host, calls };
+}
+
+test("paste: a menu that opens after the G3 wait, while the clip is being loaded, still refuses it (the check sits right before the paste)", () => {
+  const clock = { t: 1_000_000_000_000 };
+  const leases = new InputLeases(tmp(), () => clock.t, () => true, (ms) => void (clock.t += ms));
+  leases.acquire("k", app);
+  const { host, calls } = lateHost(clock, MENU);
+  assert.throws(() => leases.paste(host, "k", app, "1"), (err: Error) => err instanceof TypeFailed && err.message === MENU_SENTENCE);
+  assert.ok(!calls.some((c) => c[0] === "paste-buffer" || c[0] === "if-shell"), JSON.stringify(calls));
+  const load = calls.find((c) => c[0] === "load-buffer")!;
+  assert.deepEqual(calls.at(-1), ["delete-buffer", "-b", load[load.indexOf("-b") + 1]]);
+});
+
+test("paste: a key pressed after the floor was taken refuses an empty-input paste; a clip pastes as before", () => {
+  const clock = { t: 1_000_000_000_000 };
+  const leases = new InputLeases(tmp(), () => clock.t, () => true, (ms) => void (clock.t += ms));
+  leases.acquire("k", app);
+  const strict = lateHost(clock, "> ", true);
+  assert.throws(() => leases.paste(strict.host, "k", app, "go on", { emptyInput: true }), (err: Error) => err instanceof TypeFailed && err.message === "nothing was sent: someone typed in it while it was being sent (k); it is left for you");
+  assert.ok(!strict.calls.some((c) => c[0] === "paste-buffer"), JSON.stringify(strict.calls));
+  const load = strict.calls.find((c) => c[0] === "load-buffer")!;
+  assert.deepEqual(strict.calls.at(-1), ["delete-buffer", "-b", load[load.indexOf("-b") + 1]]);
+  const clip = lateHost(clock, "> ", true);
+  leases.paste(clip.host, "k", app, "go on");
+  assert.deepEqual(clip.calls.map((c) => c[0]), ["load-buffer", "if-shell"]);
+});
+
+const SERVER_MENU_SENTENCE = MENU_SENTENCE;
+
+for (const clip of ["1", "a\nb"]) for (const emptyInput of [false, true]) {
+  test(`paste (${JSON.stringify(clip)}${emptyInput ? ", empty input" : ""}): a menu that opens after the screen read is still refused by the server, in the same command as the paste (review HIGH)`, () => {
+    const leases = new InputLeases(tmp());
+    leases.acquire("k", app);
+    // capture-pane still shows the empty input; the server, a moment later, shows the menu.
+    const { host, calls, buffers, pasted, serverDeleted } = fakeHost(undefined, true, "3.7b", "tmux 3.7b", "> ", MENU);
+    assert.throws(() => leases.paste(host, "k", app, clip, { emptyInput }), (err: Error) => err instanceof TypeFailed && err.message === SERVER_MENU_SENTENCE);
+    assert.deepEqual(pasted, [], "nothing pasted");
+    assert.deepEqual([...buffers], [], "the buffer is gone");
+    const load = calls.find((c) => c.args[0] === "load-buffer")!.args;
+    assert.deepEqual(serverDeleted, [load[load.indexOf("-b") + 1]], "the server deleted the buffer itself, inside the branch it ran");
+    const guard = calls.find((c) => c.args[0] === "if-shell")!.args;
+    assert.deepEqual(guard.slice(0, 4), ["if-shell", "-F", "-t", "%7"]);
+  });
+}
+
+/** Every tmux call in order, reads included, on a pane showing `screen`. */
+function screenHost(screen: string) {
+  const calls: string[][] = [];
+  const host = {
+    windowOf: () => "@1",
+    run: (args: string[]) => {
+      calls.push(args);
+      if (args[0] === "list-clients") return { ok: true, out: "", err: "" };
+      if (args[0] === "display-message") return { ok: true, out: display(args, "%6", "1"), err: "" };
+      if (args[0] === "capture-pane") return { ok: true, out: screen, err: "" };
+      return { ok: true, out: "", err: "" };
+    },
+  } as unknown as TmuxHost;
+  return { host, calls };
+}
+
+for (const clip of ["go on", "a\nb"]) for (const emptyInput of [false, true]) {
+  test(`paste (${JSON.stringify(clip)}${emptyInput ? ", empty input" : ""}): every other check runs before the screen read; the screen read and the paste are consecutive tmux calls (review HIGH)`, () => {
+    const leases = new InputLeases(tmp());
+    leases.acquire("k", app);
+    const { host, calls } = screenHost("> ");
+    leases.paste(host, "k", app, clip, { emptyInput });
+    const read = calls.findIndex((c) => c[0] === "capture-pane");
+    assert.ok(read >= 0, JSON.stringify(calls));
+    assert.equal(calls[read + 1]?.[0], "if-shell", `the paste follows the read at once: ${JSON.stringify(calls.slice(read))}`);
+    assert.equal(calls.length, read + 2, "nothing after the paste");
+    if (emptyInput) assert.ok(calls.slice(calls.findIndex((c) => c[0] === "load-buffer")).some((c) => c[0] === "list-clients"), "the key check still runs after the text was loaded");
+  });
+}
+
+test("real tmux: a menu on the pane that the screen read did not see is refused by the server; nothing arrives, no buffer is left (review HIGH)", gate, () => {
+  let refused: unknown;
+  let left = "";
+  const bytes = received((host, key, leases) => {
+    // The screen read is answered with the empty input it showed a moment before the menu opened.
+    const stale = Object.create(host) as TmuxHost;
+    stale.run = (args: string[], input?: string) => (args[0] === "capture-pane" ? { ok: true, out: "> ", err: "" } : host.run(args, input));
+    for (const clip of ["1", "a\nb"]) {
+      try {
+        leases.paste(stale, key, app, clip, { emptyInput: true });
+      } catch (err) {
+        refused = err;
+      }
+      // Below tmux 3.7 a multi-line clip is refused before any buffer or screen read, so the server's menu search never runs for it.
+      const expected = clip.includes("\n") && !takesMultiLine
+        ? `nothing was sent: ${key} does not take a multi-line paste; copy the clip instead (needs tmux 3.7 or later)`
+        : `nothing was sent: ${key} is waiting for an answer (a permission or a question); answer it in its window first`;
+      assert.ok(refused instanceof TypeFailed && refused.message === expected, `${JSON.stringify(clip)}: ${String(refused)}`);
+      refused = undefined;
+    }
+    left = host.run(["list-buffers", "-F", "#{buffer_name}"]).out;
+  }, "menu");
+  assert.equal(bytes.length, 0, `nothing was delivered: ${JSON.stringify(bytes.toString("utf8"))}`);
+  assert.doesNotMatch(left, /nexus-clip-/, "no buffer left behind");
+});
+
+test("real tmux: a pane without a menu takes a single line through the server's menu search", gate, () => {
+  const bytes = received((host, key, leases) => leases.paste(host, key, app, "1"));
+  assert.equal(bytes.toString("utf8"), "\x1b[200~1\x1b[201~", "one bracketed paste, nothing else");
 });

@@ -1168,11 +1168,35 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "remote-control flags; no free text from a person or a session"
+        "reason": "remote-control, SSH and clip send/receive flags; no free text from a person or a session"
       },
       "markers": [
         "remote.json"
       ]
+    },
+    {
+      "name": "clip-devices",
+      "path": ".agent-switch/clip-devices.json",
+      "root": "home",
+      "format": "json (0600): {v:1, hosts: string[]}",
+      "writer": [
+        "src/commands/clip-devices.ts"
+      ],
+      "readers": [
+        "src/commands/clip-devices.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-nexus clip devices rm <HOST> removes one host (src/commands/clip-devices.ts removeDevice); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "host names the owner typed, each checked against the ssh host pattern (no leading '-', no shell or URL characters); no free text from a session"
+      },
+      "markers": [
+        "clip-devices.json"
+      ],
+      "note": "Paired devices for clips (docs/contracts/clips.md § Devices and collection merge (C9), roadmap road-to-one-bar-for-launch-copy-drop-and-shot 4.5): a local list only, it grants nothing; clip devices show and sync refuse an unpaired host and run only while remote clips is on here, and the other side needs remote clips on too."
     },
     {
       "name": "gui-settings",
@@ -3835,6 +3859,30 @@
       "note": "MCP 7.5: one file per proposal (origin mcp, clientInfo.name, start cwd/account/prompt or message session/text, state, decision, outcome). Text refused at intake on a credential (refuseSecrets), at most 4,000 characters; written whole through cleanJson under the proposals lock; expiry computed on read, never written by an MCP read."
     },
     {
+      "name": "mcp-shots",
+      "path": ".agent-switch/mcp/shots/<id>.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/link/shots.ts"
+      ],
+      "readers": [
+        "src/link/shots.ts",
+        "src/commands/needs.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "asks decided or expired more than 7 days ago are pruned after each decision (needs shot <id> answered|dismiss) and on every needs read that is not an MCP read (ShotStore.prune); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "session_text": true,
+      "markers": [
+        "shots"
+      ],
+      "note": "MCP 9.2: one file per screenshot ask (account, the caller's resolved session, clientInfo.name, reason, state pending|answered|dismissed, decidedAt). Reason one line of at most 300 characters, no link, refused at intake on a credential (refuseSecrets); written whole through cleanJson under the shots lock; expiry computed on read, never written; every rule re-applied on read. Holds no picture and no path: the answer is the person's own message in that session."
+    },
+    {
       "name": "mcp-starts",
       "path": ".agent-switch/mcp/act-starts.json",
       "root": "home",
@@ -3881,12 +3929,12 @@
       },
       "session_text": false,
       "markers": [],
-      "note": "Clips (docs/contracts/clips.md, roadmap road-to-one-bar-for-launch-copy-drop-and-shot C2): off until turned on; created by the first open of the store (src/clips-host.ts openClips), never by an add (an add re-reads settings under the write lock and refuses \"off\" when the folder or settings file is gone). Pruned on every write past settings.retentionDays (starred, collected and aliased clips stay)."
+      "note": "Clips (docs/contracts/clips.md, roadmap road-to-one-bar-for-launch-copy-drop-and-shot C2): off until turned on; created by the first open of the store (src/clips-host.ts openClips), never by an add (an add re-reads settings under the write lock and refuses \"off\" when the folder or settings file is gone). Pruned on every write past settings.retentionDays (starred, collected and aliased clips stay). clip receive (src/commands/clip-remote.ts, C9) adds through ClipStore.add with source app remote:ssh and puts the clip into the Inbox collection, so it stays until removed. clip devices sync (src/commands/clip-devices.ts, C9 / step 4.5) applies a paired host's collection ops (names guarded) and adds the member clips it lacks through ClipStore.add with source app remote:sync; purge empties the op log and the device id."
     },
     {
       "name": "clips-db",
       "path": ".agent-switch/clips/clips.db",
-      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, marks (the image editor's marks of an image clip, JSON), clips_fts (FTS5 over clip text and file name)",
+      "format": "sqlite (0600): clips, collections, collection_clips, aliases, stack, marks (the image editor's marks of an image clip, JSON), text_checks (picture clip id, time, and a hit flag with the guard categories: on-device text recognition read it at add and found no credential, or found one at send time, which then refuses every later send of those bytes; no recognized text is kept), collection_ops (the collection change log synced with paired devices: device id, counter, time, op, collection uid, name, clip key), sync_meta (this store's device id), clips_fts (FTS5 over clip text and file name)",
       "writer": [
         "src/clips/store.ts"
       ],
@@ -3904,7 +3952,7 @@
       "markers": [
         "clips.db"
       ],
-      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. The image editor's marks of an image clip (`clip marks set`) pass guardWrite on every string in them, keys included, before their row is written; a marks row goes with its clip (rm, prune, purge). SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
+      "note": "Copied text and file names. Every add passes the size caps, the pasteboard markers, the ignore list and guardWrite(\"nexus.clips\") (fail-closed through requireGuard) on the text, name, source app and file contents before the row and its index entry are written; a refusal writes nothing. The image editor's marks of an image clip (`clip marks set`) pass guardWrite on every string in them, keys included, before their row is written; a marks row goes with its clip (rm, prune, purge). A picture's text, read on the device by the host's recognizer (src/clips-ocr.ts, step 7.5), passes guardWrite raw and normalized before the row is written; a hit writes nothing, and only the fact that it was read (text_checks) is kept, never the text; a text_checks row goes with its clip (rm, prune, purge). SQLite (WAL mode) is the one-writer lock: every write runs inside BEGIN IMMEDIATE (busy_timeout, then refused busy); the OS releases it when a process dies. secure_delete is on, so deleted rows are overwritten in the file. The file lives as long as the folder (purge empties it, never replaces it), so a handle opened before a purge shares the one database and lock with any store opened after. SQLite's -wal and -shm beside it carry this row."
     },
     {
       "name": "clips-blobs",

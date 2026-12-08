@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { bridgeLine, useBridge, type BridgeDeps } from "./useBridge.js";
+import { bridgeLine, liveIndices, useBridge, type BridgeDeps } from "./useBridge.js";
 import type * as ipc from "../../ipc.js";
 import type { VoiceInput } from "../../voice/autosend.js";
+import { setLangForTests } from "../../i18n/index.js";
 
 afterEach(cleanup);
 
@@ -107,6 +108,21 @@ describe("useBridge", () => {
     expect(f.sent.at(-1)).toEqual({ cmd: "close" });
   });
 
+  it("a bridge error without its own message is said in the window's language", async () => {
+    setLangForTests("de");
+    try {
+      const f = fake();
+      render(<Probe spec={{ new: { profile: "w", provider: "claude", cwd: "/r" }, mode: "default" }} deps={f.deps} />);
+      await flush();
+      f.emit({ bridge: "error" });
+      await flush();
+      expect(api!.error).toBe("Fehler in der Chat-Verbindung");
+      expect(screen.queryByText(/bridge error/)).toBeNull();
+    } finally {
+      setLangForTests("en");
+    }
+  });
+
   it("bridgeLine ignores what is not the bridge's JSON", () => {
     expect(bridgeLine("not json")).toEqual({});
     expect(bridgeLine(JSON.stringify({ other: 1 }))).toEqual({});
@@ -153,6 +169,26 @@ describe("a clear announces its successor (road-to-a-window-that-keeps-its-conve
     f.emit({ bridge: "clear-waiting" });
     await flush();
     f.emit({ bridge: "exit", code: 0 });
+    await flush();
+    expect(api!.clearWaiting).toBe(false);
+  });
+
+  it("the pending-clear note stays through a first send the bridge rejected, and goes when the successor's session arrives (3.6)", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s1", model: "m", commands: [] });
+    f.emit({ bridge: "clear-waiting" });
+    await flush();
+    act(() => void api!.send("first", [{ path: "gone.png" }]));
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    f.emit({ bridge: "error", message: "attachment gone.png vanished" });
+    await flush();
+    expect(api!.clearWaiting).toBe(true);
+    act(() => void api!.send("again"));
+    await flush();
+    f.emit({ bridge: "session", key: "claude/w/s2", model: "m", mode: "default", commands: [], clearedFrom: "claude/w/s1" });
     await flush();
     expect(api!.clearWaiting).toBe(false);
   });
@@ -300,7 +336,7 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     await flush();
     f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
     await flush();
-    let ok: boolean | undefined;
+    let ok: boolean | void | undefined;
     await act(async () => void (ok = await api!.send("go")));
     expect(ok).toBe(true);
     refuse = true;
@@ -308,5 +344,144 @@ describe("the next-prompt suggestion (prompt-suggestions)", () => {
     expect(ok).toBe(false);
     // The refused write still shows where it happened.
     expect(api!.events.at(-1)).toEqual({ t: "error", message: "pipe closed" });
+  });
+});
+
+describe("the live count (voice reads only what arrives live)", () => {
+  it("counts appended events only: history and an earlier page in front never move it; a new bridge starts at 0", async () => {
+    const f = fake();
+    f.deps.history = vi.fn(async (_k: string, before?: number) =>
+      before === undefined
+        ? { events: [{ t: "question.requested", id: "hq", questions: [{ question: "Old?", options: ["a", "b"] }] }] as never, from: 4, earlierPrompts: 1 }
+        : { events: [{ t: "turn", id: "e", at: null }] as never, from: 0, earlierPrompts: 0 },
+    );
+    const { rerender } = render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    expect(api!.live).toBe(0);
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ event: { t: "turn", id: "l1", at: null } });
+    f.emit({ event: { t: "question.requested", id: "lq", questions: [{ question: "New?", options: ["x", "y"] }] } });
+    await flush();
+    expect(api!.live).toBe(2);
+    await act(() => api!.loadEarlier());
+    expect(api!.events).toHaveLength(4);
+    expect(api!.live).toBe(2);
+    expect(liveIndices(api!.events.length, api!.live, 0).map((i) => (api!.events[i] as { id: string }).id)).toEqual(["l1", "lq"]);
+    expect(liveIndices(api!.events.length, api!.live, 1)).toEqual([3]);
+    rerender(<Probe spec={{ key: "claude/w/s2", mode: "default" }} deps={f.deps} />);
+    await flush();
+    expect(api!.live).toBe(0);
+  });
+
+  it("a replay the bridge sends before it is ready (Codex thread/read, ACP session/load) is shown but never counted live, and its cards are stale", async () => {
+    const f = fake();
+    f.deps.history = vi.fn(async () => ({ events: [] as never, from: 0, earlierPrompts: 0 }));
+    render(<Probe spec={{ key: "codex/w/t1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ event: { t: "turn", id: "r1", at: null } });
+    f.emit({ event: { t: "question.requested", id: "rq", questions: [{ question: "Replayed?", options: ["a", "b"] }] } });
+    f.emit({ event: { t: "turn.end", ok: true, durationMs: null, costUsd: null } });
+    await flush();
+    expect(api!.events).toHaveLength(3);
+    expect(api!.live).toBe(0);
+    expect(api!.stale.has("rq")).toBe(true);
+    expect(api!.turnOpen).toBe(false);
+    f.emit({ bridge: "ready", key: "codex/w/t1", mode: "default" });
+    f.emit({ event: { t: "question.requested", id: "lq", questions: [{ question: "Live?", options: ["x", "y"] }] } });
+    await flush();
+    expect(api!.live).toBe(1);
+    expect(liveIndices(api!.events.length, api!.live, 0).map((i) => (api!.events[i] as { id: string }).id)).toEqual(["lq"]);
+    expect(api!.stale.has("lq")).toBe(false);
+  });
+
+  it("liveIndices never reaches before the start and is empty when nothing new came", () => {
+    expect(liveIndices(3, 2, 2)).toEqual([]);
+    expect(liveIndices(1, 5, 0)).toEqual([0]);
+    expect(liveIndices(0, 0, 0)).toEqual([]);
+  });
+});
+
+describe("deliver: how many images the chat showed for one send (review M4)", () => {
+  it("settles with the image count of the user message the bridge shows for it, 0 when it refused it or Stop dropped it from the queue", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    const png = [{ image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }];
+    let shown: number | null = null;
+    void api!.deliver!("a", png).then((n) => (shown = n));
+    await flush();
+    expect(f.sent).toEqual([{ cmd: "send", text: "a", attachments: png }]);
+    expect(shown).toBeNull();
+    act(() => f.emit({ event: { t: "message", id: "l1", role: "user", text: "a", images: 1 } }));
+    await flush();
+    expect(shown).toBe(1);
+
+    let refused: number | null = null;
+    void api!.deliver!("b", png).then((n) => (refused = n));
+    await flush();
+    act(() => f.emit({ bridge: "error", message: "the image is larger than 5 MB" }));
+    await flush();
+    expect(refused).toBe(0);
+
+    // A text send ahead of it is matched first: its message does not settle the picture's send.
+    api!.send("text first", []);
+    let queued: number | null = null;
+    void api!.deliver!("c", png).then((n) => (queued = n));
+    await flush();
+    act(() => f.emit({ event: { t: "message", id: "l2", role: "user", text: "text first", images: 0 } }));
+    act(() => f.emit({ bridge: "queued", count: 1 }));
+    await flush();
+    expect(queued).toBeNull();
+    act(() => api!.interrupt());
+    await flush();
+    expect(queued).toBe(0);
+  });
+
+  it("a bridge that ends settles every waiting send with 0", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    let shown: number | null = null;
+    void api!.deliver!("a", [{ image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }]).then((n) => (shown = n));
+    await flush();
+    act(() => f.emit({ bridge: "exit", code: 0 }));
+    await flush();
+    expect(shown).toBe(0);
+  });
+});
+
+describe("a clip put into the composer from outside (clips C7)", () => {
+  it("each draft line is queued for the composer with its own number and a one-line notice; nothing is sent", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    f.emit({ bridge: "draft", text: "from a clip", attachments: [] });
+    await flush();
+    expect(api!.drafts).toEqual([{ seq: 1, text: "from a clip", attachments: [] }]);
+    expect(api!.notice).toEqual({ text: "A clip was put into your message from outside this window; review it and press Send.", error: false });
+    f.emit({ bridge: "draft", text: "again", attachments: [] });
+    await flush();
+    expect(api!.drafts!.map((d) => d.seq)).toEqual([1, 2]);
+    expect(f.sent).toEqual([]);
+  });
+
+  it("two drafts in the same batch are both kept, in order, until the composer says it took them", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    await act(async () => {
+      f.emit({ bridge: "draft", text: "first", attachments: [] });
+      f.emit({ bridge: "draft", text: "second", attachments: [] });
+    });
+    expect(api!.drafts!.map((d) => d.text)).toEqual(["first", "second"]);
+    act(() => api!.takeDrafts!(api!.drafts![0]!.seq));
+    expect(api!.drafts!.map((d) => d.text)).toEqual(["second"]);
+    act(() => api!.takeDrafts!(api!.drafts![0]!.seq));
+    expect(api!.drafts).toEqual([]);
   });
 });

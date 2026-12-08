@@ -87,25 +87,32 @@ here makes an action possible that needs a confirmation today.
       of 1–5 s, (c) 20 with negation, (d) ≥72 h without the wake word,
       (e) 100 wake recordings near and far from ≥3 people.
       verify: a manifest with duration, count and licence per part; no audio in the repo.
+      blocked: recordings of the owner and ≥3 people with their consent, made outside the repo; only the owner can collect them.
 - [ ] **0.3 Baseline: OS dictation** on (a) in the composer.
       verify: WER overall and on names recorded at the step.
+      blocked: needs corpus (a) from 0.2 and the owner's machine with OS dictation.
 - [ ] **0.4 Package spike:** sherpa-onnx as a child process in a build shipped
       the way it ships today (unsigned): mic, VAD, one sentence.
       verify: macOS asks once and names "Agent Nexus"; the permission survives
       an app update, or the step names the signing needed; size, RAM, start time.
+      blocked: needs a shipped (unsigned) build on the owner's Mac and a real microphone; the permission dialog cannot be driven from a test.
 - [ ] **0.5 Recognition:** Parakeet v3 and Whisper large-v3-turbo (in sherpa)
       against Apple SpeechAnalyzer on (a) and (c).
       verify: one table (WER, names with and without hints, lost negations,
       p50/p95 time to text); D2 names the default with its reason.
+      blocked: needs corpora (a) and (c) from 0.2 and model downloads run on the owner's machine.
 - [ ] **0.6 Wake word:** sherpa KWS "Hey Nexus"/"Nexus" untrained against a
       livekit-wakeword model, on (d) and (e).
       verify: ≤1 false wake/24 h at ≥90 % near hits, or Phase 5 stays closed.
+      blocked: needs corpora (d) and (e) from 0.2 (≥72 h of audio, recordings of ≥3 people).
 - [ ] **0.7 End of turn:** silence at three lengths against silence plus Smart Turn on (b).
       verify: ≤5 % cut early; if silence suffices, no second model.
+      blocked: needs corpus (b) from 0.2.
 - [ ] **0.8 Licences and external facts** per program, model and training
       data, re-checked on the day (sherpa, Parakeet, livekit-wakeword, Piper,
       Alexa/Google/Siri capabilities).
       verify: a dated list; nothing non-commercial in the shipping path.
+      blocked: the licence list is re-checked on the day the shipping path is chosen; that waits for 0.5 (D2) and 0.6 to name the programs and models.
 
 ## Phase 1 — An ear of its own
 
@@ -168,13 +175,12 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
       session with a draft refuses with the sentence from T4.
       progress: `agent-nexus voice send <session> <text>` (`NX:src/voice/deliver.ts`): a chat through its inbox labelled `{mode:"voice",seen:false}`, a hosted session gets the text pasted through the input lease without Enter (the owner submits), refused with `continue`'s sentence on a draft or menu, refused from inside an agent session; "erlauben"/"allow" arrive as text and never answer an approval (`tests/voice-send.test.ts`).
       blocked: a hosted terminal's keystrokes carry no origin, so half the verify needs a label channel into hosted sessions; the window does not yet call `voice send` for a session other than its open chat.
-- [ ] **2.7 Start a session by voice:** project name against known folders,
+- [x] **2.7 Start a session by voice:** project name against known folders,
       agent/model against the allowed ones; announce folder, account and
       agent; then start with a first prompt through the session core's `start` (idempotency key).
       verify: two similar project names lead to a question; no start without
       the announcement; the receipt comes from the start, a failure is spoken as a failure.
-      progress: `agent-nexus voice start --project … [--agent …] --prompt …` then `--confirm <token>` (`NX:src/voice/start.ts`): known projects only, similar names give a question, the announcement names folder, account and agent, the token binds those values and the prompt hash for 2 min and is the headless idempotency key, a replay starts nothing, a failure returns `failed`; no mode, model or account flag (`tests/voice-start.test.ts`). The first turn is labelled `voice`, unseen.
-      blocked: speaking the announcement and the receipt needs the conversation controller wired into the app (Phase 3).
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); a spoken start runs `voice start`, the announcement (agent, project, folder, account) is spoken and shown, "yes" counts only after it was heard and only for its own request (`rid`), the receipt and a failure are spoken from the CLI's result (`conversation-store.test.ts` 2.7, `tests/voice-conversation-confirm.test.ts`, `voice-conversation-review2.test.ts`, `tests/voice-start.test.ts`).
 - [ ] **2.8 Project vocabulary** as recognition hints; post-correction only on these names.
       verify: name WER falls against 0.5; sentences without names are unchanged.
       progress: vocabulary post-correction onto the listed names only, other sentences byte-unchanged (`voice/src/text.rs`); `vocab` reaches the ear.
@@ -190,27 +196,26 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
 
 ## Phase 3 — Conversation: questions that are heard
 
-- [ ] **3.1 Speech side:** `voice say` with the OS voice; quiet hours as for
+- [x] **3.1 Speech side:** `voice say` with the OS voice; quiet hours as for
       notifications (`NX:src/quiet-hours.ts`); output rule D11.
       verify: silent in quiet hours; no code block and no secret hit spoken on a loudspeaker.
-      progress: the ear speaks through the OS voice (`say -f -`, no shell, sentence by sentence, `hush`); `NX:src/voice/speech-filter.ts` keeps quiet hours and drops code, paths, URLs and secret hits on a speaker (`tests/voice-speech-filter.test.ts`).
-      blocked: the filter is not yet between a session and the ear in the app.
-- [ ] **3.2 Conversation mode** (D8) as a visible state per session.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); every spoken text passes `speech-filter.ts` on a speaker; the mode turns on only once the quiet-hours window is known, a failed query stays silent (`conversation-store.test.ts` 3.1 and quiet-hours cases, `tests/voice-speech-filter.test.ts` incl. Windows and spaced paths).
+- [x] **3.2 Conversation mode** (D8) as a visible state per session.
       verify: outside the mode no announcement opens the mic (all event kinds).
-      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
-- [ ] **3.3 Announce questions** (`question.requested`, prose questions) with numbered options.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); outside the mode no line opens the mic or speaks; leaving or closing the chat, a bridge restart or a hidden document ends it (`conversation-store.test.ts` 3.2, `v3/chatview-conversation.test.tsx`).
+- [x] **3.3 Announce questions** (`question.requested`, prose questions) with numbered options.
       verify: exactly one announcement; none once answered on screen.
-      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
-- [ ] **3.4 Follow-up window** with self-echo comparison.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); a live `question.requested` is read out once with numbered options, none once settled on screen; a prose question is read out but its choice only goes into the composer (`conversation-store.test.ts` 3.3, `chatview-conversation.test.tsx`, `tests/voice-conversation*.test.ts`).
+- [x] **3.4 Follow-up window** with self-echo comparison.
       verify: its own replayed announcement yields no answer.
-      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app. Delayed self-opening ships off (OQ-V6).
-- [ ] **3.5 Answer bound to its question id**; a number, ordinal or wording selects an option in code.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); its own replayed announcement heard back yields no answer (`conversation-store.test.ts` 3.4). The window opens the mic only on Talk: the self-opening window ships off until OQ-V6.
+- [x] **3.5 Answer bound to its question id**; a number, ordinal or wording selects an option in code.
       verify: "die zweite", "zwei" and the wording hit the same option; an answer
       to a settled question returns refused.
-      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
-- [ ] **3.6 Two stops** (D6).
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); "die zweite", "zwei" and the wording answer the same option through the open chat's bridge bound to the question id; a settled question is refused; a negated answer selects nothing (`conversation-store.test.ts` 3.5, `tests/voice-options.test.ts`).
+- [x] **3.6 Two stops** (D6).
       verify: "stopp" ends output and the agent keeps running; "brich … ab" names the target and waits.
-      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); "stopp" only hushes; "brich ab" names the target, "ja" interrupts only after the confirmation was heard and only the turn it named (`conversation-store.test.ts` 3.6, `tests/voice-conversation-confirm.test.ts`, `voice-conversation-review2.test.ts`).
 - [ ] **3.7 Approvals by voice** per OQ-V3.
       verify: "erlauben" without the held key changes nothing and says why.
       blocked: OQ-V3 is the owner's; until then every approval by voice is refused in code (grammar `refused`, the conversation reducer never emits an answer for an approval, `voice send` has no answer path).
@@ -218,9 +223,9 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
       verify: corpus (c): no lost negation reaches class C without read-back.
       progress: no voice turn reaches class C as the owner's words unless sent from the window's own bridge after it was on screen; the CLI and the inbox can only write `seen:false` (`tests/voice-send.test.ts`, `packages/agent-core` `act.test.mjs`).
       blocked: the corpus (c) check needs 0.2.
-- [ ] **3.9 Progress:** a short announcement at the end of a turn; never "done" without its event.
+- [x] **3.9 Progress:** a short announcement at the end of a turn; never "done" without its event.
       verify: a failed turn is announced as failed.
-      progress: rule built in the pure reducer `NX:src/voice/conversation.ts` (`tests/voice-conversation.test.ts`, `voice-conversation-real.test.ts` with the real grammar); not yet driven by session lines and the ear in the app.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); a failed turn is announced as failed, a good one as done, only from its `turn.end` (`conversation-store.test.ts` 3.9).
 - [ ] **3.10 Voice hint to the agent** per OQ-V5.
       verify: the owner's text is unchanged; the hint is in the start log; no hint without "yes".
       blocked: OQ-V5 came back split from the council (see 0.1); the owner decides.

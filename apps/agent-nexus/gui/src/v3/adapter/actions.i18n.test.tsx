@@ -51,7 +51,7 @@ async function play(lang: "en" | "de", a: V3Action, opts: { confirm?: boolean; s
     open, toast, prompt,
     openUrl: vi.fn(), refresh: vi.fn(), rows: () => rows,
     needs: () => [{ id: "n1", kind: "limit", subject: "claude/work", who: "w", what: "x", verb: "v", since: "", version: "" } as NeedItem],
-    hosted: (k) => k === "claude/work/h",
+    hosted: (k) => k === "claude/work/h" || k === "codex/work/c",
     setAppearance: vi.fn(), setFocusTerminal: vi.fn(),
     ...(opts.clipboard ? { copyText: boom() } : {}),
   };
@@ -90,6 +90,8 @@ const SCENARIOS: [string, V3Action, { confirm?: boolean; submit?: boolean; clipb
   ["open-in pr as account", { type: "open-in", key: sess, pick: { kind: "target", target: "t" } }],
   ["set-model", { type: "set-model", key: hosted, model: "opus" }],
   ["set-thinking", { type: "set-thinking", key: hosted, level: "high" }],
+  ["set-model codex", { type: "set-model", key: "codex/work/c", model: "gpt" }],
+  ["set-thinking codex", { type: "set-thinking", key: "codex/work/c", level: "high" }],
   ...(["rollback", "shelve", "stash", "snapshot", "stash-apply", "stash-pop", "stash-drop", "unshelve", "shelf-drop"] as const).map((op) => [`changes ${op}`, { type: "changes", key: sess, op, files: [], message: "", ref: "r", id: "i" } as unknown as V3Action] as [string, V3Action]),
   ["account refresh", { type: "account", op: "refresh" }],
   ["end-lease", { type: "end-lease", borrower: "work" }],
@@ -147,5 +149,18 @@ describe("actions.ts text is translated", () => {
       expect(de).not.toBe(en);
       expect(de).not.toMatch(/\bRemoved\b|\bSkipped\b|worktree to remove/);
     }
+  });
+
+  it("the reasons the CLI gives for a kept worktree are translated; an unknown one stays as given", () => {
+    const reasons = ["it has changes", "a live session works in it (a1, b2)", "git kept it: fatal: locked"];
+    for (const reason of reasons) {
+      setLangForTests("de");
+      const de = cleanupToast({ removed: [], skipped: [{ path: "/p", reason }] }).text;
+      expect(de, reason).not.toMatch(/it has changes|live session|git kept|\bfatal\b.*\bkept\b/);
+    }
+    setLangForTests("de");
+    expect(cleanupToast({ removed: [], skipped: [{ path: "/p", reason: "a live session works in it (a1, b2)" }] }).text).toContain("a1, b2");
+    expect(cleanupToast({ removed: [], skipped: [{ path: "/p", reason: "git kept it: fatal: locked" }] }).text).toContain("fatal: locked");
+    expect(cleanupToast({ removed: [], skipped: [{ path: "/p", reason: "something new" }] }).text).toContain("something new");
   });
 });

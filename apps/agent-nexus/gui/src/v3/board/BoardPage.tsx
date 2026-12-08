@@ -215,17 +215,17 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
               </button>
             </div>
             <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              {split.finished.map((t) => {
-                const Icon = ICON[t.icon];
-                const { detail, at } = tabDetail(data, t.id);
+              {split.finished.map((tb) => {
+                const Icon = ICON[tb.icon];
+                const { detail, at } = tabDetail(data, tb.id);
                 return (
-                  <li key={t.id}>
-                    <button type="button" data-finished-run="" onClick={() => (setTab(t.id), setMoreOpen(false))} className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-md px-2 py-1.5 text-left hover:bg-ac-raise">
+                  <li key={tb.id}>
+                    <button type="button" data-finished-run="" onClick={() => (setTab(tb.id), setMoreOpen(false))} className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-md px-2 py-1.5 text-left hover:bg-ac-raise">
                       <span className="flex h-[18px] items-center text-ac-muted">
                         <Icon className="size-3.5" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] leading-[18px] text-ac-text">{t.label}</span>
+                        <span className="block truncate text-[12.5px] leading-[18px] text-ac-text">{tb.label}</span>
                         {detail && <span className="block truncate text-[11px] text-ac-muted">{detail}</span>}
                       </span>
                       {at != null && <span className="whitespace-nowrap text-[11px] leading-[18px] text-ac-faint">{ago(Date.now() - at)}</span>}

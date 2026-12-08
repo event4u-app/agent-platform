@@ -23,7 +23,8 @@ export const MCP_AUDIT_MAX_BYTES = 1024 * 1024;
 
 export const auditFile = (root: string = ROOT): string => path.join(root, "mcp", "audit.jsonl");
 
-export type RefusedBy = "unknown" | "link-off" | "group" | "read-only" | "tier" | "cap";
+/** `rule`: the tool's own rule refused the call (shot_request); `refusal` names which. */
+export type RefusedBy = "unknown" | "link-off" | "group" | "read-only" | "tier" | "cap" | "rule";
 
 export interface McpAuditLine {
   v: 1;
@@ -37,6 +38,8 @@ export interface McpAuditLine {
   tier: Tier | null;
   outcome: "allowed" | "refused";
   refusedBy?: RefusedBy;
+  /** With `refusedBy: "rule"`: the rule's category (`no-session`, `cooldown`, …), never the arguments. */
+  refusal?: string;
   /** The answer was `isError: true` (a refusal, or an allowed call that failed). */
   error: boolean;
   ms: number;

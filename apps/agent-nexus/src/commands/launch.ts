@@ -16,6 +16,7 @@ import { HostUnavailable, TmuxHost, type HostedSession, type StartOptions } from
 import { configDir, listProfiles, readBinaryPath, readTerminalSync, ROOT } from "../profiles.js";
 import { provider as providerOf } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
+import { CHAT_SESSION_ENV } from "../chat-session-env.js";
 import { encodeProjectDir, listSessions, locateSession } from "../sessions.js";
 import { LAUNCH_PLAIN_EXIT, terminalStartPlan, type StartContext, type SyncProvider } from "../terminal-sync.js";
 
@@ -24,7 +25,7 @@ import { selfCommand, syncClaudeProfile } from "./shared.js";
 
 
 /** Never carried from the outer shell: the outer terminal's own, and what the host sets per window. */
-const NOT_CARRIED = ["TMUX", "TMUX_PANE", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "ITERM_SESSION_ID", "ITERM_PROFILE", "WINDOWID", "SHLVL", "PWD", "OLDPWD", "COLUMNS", "LINES", "AGENT_SWITCH_HOST_PANE", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+const NOT_CARRIED = ["TMUX", "TMUX_PANE", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "ITERM_SESSION_ID", "ITERM_PROFILE", "WINDOWID", "SHLVL", "PWD", "OLDPWD", "COLUMNS", "LINES", "AGENT_SWITCH_HOST_PANE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", CHAT_SESSION_ENV];
 
 export interface LaunchHost {
   start(o: StartOptions): HostedSession;

@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   initialConversation,
+  proseQuestion,
   step,
+  type StartResult,
   type ConversationDeps,
   type ConversationEvent,
   type ConversationState,
@@ -17,6 +19,8 @@ const deps: ConversationDeps = {
     if (t.startsWith("brich ") && t.endsWith(" ab")) return { kind: "interrupt", session: t.slice(6, -3), needsConfirm: true };
     if (t === "gespräch beenden") return { kind: "conversation", on: false };
     if (t === "status") return { kind: "status", scope: "running", session: null, callsModel: false };
+    const st = /^start (\w+)(?: with (\w+))?(?::\s*(.*))?$/.exec(text.trim());
+    if (st) return { kind: "start", project: st[1]!, agent: st[2] ?? null, prompt: st[3] ?? null };
     return { kind: "dictation", text };
   },
   select: (spoken, _lang, options) => {
@@ -147,10 +151,9 @@ test("prose questions are announced once and keep their numbered options", () =>
   assert.match(spokenText, /1: Fast/);
   assert.equal(r.out.filter((e) => e.kind === "ear" && e.cmd.cmd === "say").length, says(run(s0, { t: "prose", session: "s1", at: T0 + 1, id: "p1", text }).out).length);
   r = run(r.s, said(lastSayId(r.out), T0 + 3000), { t: "key.open", at: T0 + 3100 }, final("two", T0 + 3500));
-  const a = r.out.find((e) => e.kind === "answer");
-  assert.ok(a && a.kind === "answer");
-  assert.equal(a.questionId, "p1");
-  assert.equal(a.option, "Safe");
+  // No question id waits on the agent side for prose: the pick is dictated into the composer, never answered.
+  assert.deepEqual(r.out.filter((e) => e.kind === "answer"), []);
+  assert.deepEqual(r.out.filter((e) => e.kind === "dictation"), [{ kind: "dictation", session: "s1", text: "Safe" }]);
 });
 
 test("3.4: autoOpen defaults to false, so a said announcement opens nothing", () => {
@@ -361,4 +364,235 @@ test("a window that closes on time still binds the final its stop produces, and 
   r = run(on(conv({ autoOpen: true })).s, question("q2"));
   r = run(r.s, said(lastSayId(r.out), T0 + 3000), { t: "tick", at: T0 + 4000 }, { t: "tick", at: T0 + 12_000 }, final("hmm", T0 + 12_100), final("two", T0 + 13_000));
   assert.deepEqual(r.out.filter((e) => e.kind === "answer"), [], "a later final is outside every window");
+});
+
+// --- 2.7 Start a session by voice -------------------------------------------------------------
+
+/** A start result; `rid` is the request it answers (none asked: any id, which matches nothing). */
+const startResult = (result: StartResult, at: number, session = "s1", rid = "unasked"): ConversationEvent => ({ t: "start.result", session, at, rid, result });
+/** A start effect without its request id, which is unique per request and checked on its own. */
+const withoutRid = (e: Effect) => {
+  if (e.kind !== "start") return e;
+  const { rid, ...rest } = e;
+  assert.equal(typeof rid, "string");
+  return rest;
+};
+const ANNOUNCED: StartResult = { status: "announced", project: { id: "p-web", name: "Web" }, folder: "/work/web", agent: "claude", account: "work", token: "vs1.tok.aaaa" };
+const starts = (out: Effect[]) => out.flatMap((e) => (e.kind === "start" ? [e] : []));
+const noteCodes = (out: Effect[]) => out.flatMap((e) => (e.kind === "note" ? [e.code] : []));
+const spokenText = (out: Effect[]) => says(out).map((c) => c.text).join(" ");
+
+function announced(lang: "en" | "de" = "en") {
+  let r = run(on(conv({ lang })).s, { t: "key.open", at: T0 + 10 }, final("start web with claude: fix the login", T0 + 20));
+  const asked = starts(r.out)[0]!;
+  r = run(r.s, startResult(ANNOUNCED, T0 + 100, "s1", asked.rid));
+  return r;
+}
+
+test("2.7: a spoken start asks the CLI to announce and never starts by itself", () => {
+  const r = run(on(conv()).s, { t: "key.open", at: T0 + 10 }, final("start web with claude: fix the login", T0 + 20));
+  assert.deepEqual(starts(r.out).map(withoutRid), [{ kind: "start", session: "s1", project: "web", agent: "claude", prompt: "fix the login", confirm: null }]);
+  assert.deepEqual(r.out.filter((e) => e.kind === "command"), []);
+});
+
+test("2.7: a start without a prompt produces no effect and says what is missing", () => {
+  for (const text of ["start web", "start web:   "]) {
+    const r = run(on(conv()).s, { t: "key.open", at: T0 + 10 }, final(text, T0 + 20));
+    assert.deepEqual(starts(r.out), [], text);
+    assert.deepEqual(r.out.filter((e) => e.kind === "command"), [], text);
+    assert.ok(notes(r.out).some((n) => n.kind === "note" && n.level === "refused" && n.code === "start.no_prompt"), text);
+    assert.match(spokenText(r.out), /what/i, text);
+  }
+});
+
+test("2.7: announced is spoken with project, folder, account and agent, and a pending start waits", () => {
+  const r = announced();
+  const text = spokenText(r.out);
+  for (const part of ["Web", "/work/web", "work", "claude", "yes"]) assert.ok(text.includes(part), part);
+  assert.deepEqual(r.s.sessions.s1!.pendingStart, { project: "web", agent: "claude", prompt: "fix the login", token: "vs1.tok.aaaa", until: T0 + 100 + 15_000, heard: false, sayId: lastSayId(r.out) });
+  assert.deepEqual(starts(r.out), []);
+  // Spoken as a confirmation: once said, the follow-up window opens even with autoOpen off.
+  const w = run(r.s, said(lastSayId(r.out), T0 + 2000), { t: "tick", at: T0 + 3000 });
+  assert.equal(ear("listen", w.out).length, 1);
+});
+
+test("2.7: a yes after the announcement starts with the announced token", () => {
+  for (const yes of ["yes", "ja", "yes please"]) {
+    const a = announced();
+    const r = run(a.s, said(lastSayId(a.out), T0 + 2000), { t: "tick", at: T0 + 3000 }, final(yes, T0 + 4000));
+    assert.deepEqual(starts(r.out).map(withoutRid), [{ kind: "start", session: "s1", project: "web", agent: "claude", prompt: "fix the login", confirm: "vs1.tok.aaaa" }], yes);
+    assert.equal(r.s.sessions.s1!.pendingStart, null);
+    const again = run(r.s, { t: "key.open", at: T0 + 5000 }, final(yes, T0 + 5100));
+    assert.deepEqual(starts(again.out).filter((e) => e.confirm), [], "one announcement, one start");
+  }
+});
+
+test("2.7: no, a non-yes, a negated yes or expiry cancel the start", () => {
+  for (const words of ["nein", "no", "yes not now", "ja nicht", "start something else entirely now"]) {
+    const a = announced();
+    const r = run(a.s, { t: "key.open", at: T0 + 200 }, final(words, T0 + 300));
+    assert.deepEqual(starts(r.out).filter((e) => e.confirm), [], words);
+    assert.ok(noteCodes(r.out).includes("start.cancelled"), words);
+    assert.match(spokenText(r.out), /cancel/i, words);
+    assert.equal(r.s.sessions.s1!.pendingStart, null);
+  }
+  const a = announced();
+  const late = run(a.s, { t: "key.open", at: T0 + 100 + 15_001 }, final("yes", T0 + 100 + 15_002));
+  assert.deepEqual(starts(late.out).filter((e) => e.confirm), [], "a late yes");
+  const expired = run(a.s, { t: "tick", at: T0 + 100 + 15_001 });
+  assert.ok(noteCodes(expired.out).includes("start.cancelled"));
+  assert.equal(expired.s.sessions.s1!.pendingStart, null);
+  const after = run(expired.s, { t: "key.open", at: T0 + 20_000 }, final("yes", T0 + 20_100));
+  assert.deepEqual(starts(after.out).filter((e) => e.confirm), []);
+});
+
+test("2.7: no confirm-carrying start without a preceding announcement for that session, in any event order", () => {
+  let seed = 7;
+  const rnd = (n: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  const results: StartResult[] = [
+    ANNOUNCED,
+    { status: "question", ask: "project", candidates: [{ id: "a", name: "Web" }, { id: "b", name: "Webshop" }], reason: "which" },
+    { status: "started", key: "k", replay: false, project: { id: "p-web", name: "Web" } },
+    { status: "failed", key: null, reason: "boom" },
+    { status: "refused", reason: "no" },
+    { status: "pending", key: "k", reason: "busy" },
+  ];
+  let confirmed = 0;
+  let lastSaid = "c1";
+  const lastRid: Record<string, string> = {};
+  for (let round = 0; round < 6000; round++) {
+    let s = initialConversation({ lang: "en", output: "headphones", autoOpen: rnd(2) === 0 });
+    s = step(s, { t: "mode", session: "s1", name: "s1", on: true, at: T0 }, deps).state;
+    const seen: Record<string, Set<string>> = {};
+    let at = T0;
+    for (let i = 0; i < 30; i++) {
+      at += 1 + rnd(4000);
+      const sess = rnd(3) === 0 ? "s2" : "s1";
+      const pool: ConversationEvent[] = [
+        { t: "mode", session: sess, name: sess, on: rnd(6) !== 0, at },
+        { t: "key.open", at, session: sess },
+        { t: "key.open", at, session: sess },
+        final(["yes", "ja", "yes", "no", "start web: go", "start web: go", "start web", "status"][rnd(8)]!, at),
+        final(["yes", "ja", "start web: go"][rnd(3)]!, at),
+        startResult({ ...results[rnd(results.length)]!, token: `vs1.t${round}.${i}` }, at, sess, lastRid[sess] ?? "unasked"),
+        startResult({ ...results[rnd(results.length)]!, token: `vs1.t${round}.${i}` }, at, sess, rnd(3) === 0 ? "stale" : (lastRid[sess] ?? "unasked")),
+        { t: "tick", at },
+        { t: "lock", at },
+        said(lastSaid, at),
+        said(lastSaid, at),
+        said(lastSaid, at),
+        final("yes", at),
+      ];
+      const ev = pool[rnd(pool.length)]!;
+      const r = step(s, ev, deps);
+      s = r.state;
+      for (const e of r.effects) {
+        if (e.kind === "ear" && e.cmd.cmd === "say") lastSaid = e.cmd.id;
+        if (e.kind === "start") lastRid[e.session] = e.rid;
+        if (e.kind === "start" && e.confirm !== null) {
+          assert.ok(seen[e.session]?.has(e.confirm), `round ${round}: ${e.confirm} was never announced to ${e.session}`);
+          seen[e.session]!.delete(e.confirm);
+          confirmed++;
+        }
+      }
+      if (ev.t === "start.result" && ev.result.status === "announced" && s.sessions[ev.session]?.pendingStart?.token === ev.result.token) {
+        (seen[ev.session] ??= new Set()).add(ev.result.token!);
+      }
+    }
+  }
+  assert.ok(confirmed > 20, `the loop reaches confirmed starts (${confirmed})`);
+});
+
+test("2.7: question, started, failed, refused and pending are each spoken and noted", () => {
+  const base = on(conv()).s;
+  const q = run(base, startResult({ status: "question", ask: "project", candidates: [{ id: "a", name: "Web" }, { id: "b", name: "Webshop" }], reason: "two fit" }, T0 + 10));
+  assert.match(spokenText(q.out), /Which project: Web or Webshop\?/);
+  assert.ok(noteCodes(q.out).includes("start.question"));
+  assert.equal(q.s.sessions.s1!.pendingStart, null);
+
+  const st = run(base, startResult({ status: "started", key: "k1", replay: false, project: { id: "p", name: "Web" } }, T0 + 10));
+  assert.match(spokenText(st.out), /Started Web/);
+  assert.ok(noteCodes(st.out).includes("start.started"));
+  const rep = run(base, startResult({ status: "started", key: "k1", replay: true }, T0 + 10));
+  assert.match(spokenText(rep.out), /Already started/);
+
+  const f = run(base, startResult({ status: "failed", key: null, reason: "the start could not be run: ENOENT" }, T0 + 10));
+  assert.match(spokenText(f.out), /could not start|failed/i);
+  assert.doesNotMatch(spokenText(f.out), /ENOENT|Started/);
+  assert.ok(notes(f.out).some((n) => n.kind === "note" && n.code === "start.failed" && n.text.includes("ENOENT")));
+
+  const rf = run(base, startResult({ status: "refused", reason: "no known project" }, T0 + 10));
+  assert.match(spokenText(rf.out), /could not start/i);
+  assert.ok(notes(rf.out).some((n) => n.kind === "note" && n.code === "start.refused" && n.text === "no known project"));
+
+  const p = run(base, startResult({ status: "pending", key: "k", reason: "busy" }, T0 + 10));
+  assert.match(spokenText(p.out), /Still starting/);
+  assert.ok(noteCodes(p.out).includes("start.pending"));
+});
+
+test("2.7: the receipt comes only from a started result, never from the yes", () => {
+  const a = announced();
+  const r = run(a.s, { t: "key.open", at: T0 + 200 }, final("yes", T0 + 300));
+  assert.doesNotMatch(spokenText(r.out), /Started/);
+});
+
+test("2.7: with the mode off, only started and failed receipts are noted, nothing is spoken or pending", () => {
+  for (const s0 of [conv(), run(on(conv()).s, { t: "mode", session: "s1", on: false, at: T0 + 1 }).s]) {
+    for (const res of [ANNOUNCED, { status: "question", ask: "agent", candidates: [{ id: "a", name: "A" }, { id: "b", name: "B" }], reason: "x" }, { status: "refused", reason: "x" }, { status: "pending", key: null, reason: "x" }] as StartResult[]) {
+      const r = run(s0, startResult(res, T0 + 10));
+      assert.deepEqual(r.out, [], res.status);
+      assert.equal(r.s.sessions.s1?.pendingStart ?? null, null);
+    }
+    const st = run(s0, startResult({ status: "started", key: "k", replay: false, project: { id: "p", name: "Web" } }, T0 + 10));
+    assert.deepEqual(says(st.out), []);
+    assert.deepEqual(noteCodes(st.out), ["start.started"]);
+    const f = run(s0, startResult({ status: "failed", key: null, reason: "boom" }, T0 + 10));
+    assert.deepEqual(says(f.out), []);
+    assert.deepEqual(noteCodes(f.out), ["start.failed"]);
+  }
+});
+
+test("2.7: leaving the mode drops a pending start", () => {
+  const a = announced();
+  const r = run(a.s, { t: "mode", session: "s1", on: false, at: T0 + 200 }, { t: "mode", session: "s1", name: "Alpha", on: true, at: T0 + 300 }, { t: "key.open", at: T0 + 400 }, final("yes", T0 + 500));
+  assert.deepEqual(starts(r.out).filter((e) => e.confirm), []);
+});
+
+test("2.7: an announcement that could not be spoken (quiet hours) leaves nothing to confirm", () => {
+  const night = new Date(2026, 11, 8, 23, 30).getTime();
+  const s0 = initialConversation({ lang: "en", output: "headphones", quiet: { start: 22 * 60, end: 7 * 60 } });
+  let r = run(s0, { t: "mode", session: "s1", name: "Alpha", on: true, at: night }, startResult(ANNOUNCED, night + 10));
+  assert.deepEqual(says(r.out), []);
+  assert.equal(r.s.sessions.s1!.pendingStart, null);
+  assert.ok(noteCodes(r.out).includes("start.announced"));
+  r = run(r.s, { t: "key.open", at: night + 20 }, final("yes", night + 30));
+  assert.deepEqual(starts(r.out).filter((e) => e.confirm), []);
+});
+
+test("2.7: the start texts exist in German, informal", () => {
+  const a = announced("de");
+  const text = spokenText(a.out);
+  assert.match(text, /starten/);
+  assert.match(text, /Ordner \/work\/web/);
+  assert.match(text, /Konto work/);
+  assert.match(text, /Sag ja/);
+  const s0 = on(conv({ lang: "de" })).s;
+  assert.match(spokenText(run(s0, startResult({ status: "question", ask: "project", candidates: [{ id: "a", name: "Web" }, { id: "b", name: "Webshop" }], reason: "x" }, T0 + 10)).out), /Welches Projekt: Web oder Webshop\?/);
+  assert.match(spokenText(run(s0, startResult({ status: "started", key: "k", replay: false, project: { id: "p", name: "Web" } }, T0 + 10)).out), /Web gestartet/);
+  assert.match(spokenText(run(s0, startResult({ status: "pending", key: "k", reason: "x" }, T0 + 10)).out), /startet noch/i);
+  const np = run(s0, { t: "key.open", at: T0 + 10 }, final("start web", T0 + 20));
+  assert.match(spokenText(np.out), /Sitzung/);
+  const c = run(a.s, { t: "key.open", at: T0 + 200 }, final("nein", T0 + 300));
+  assert.match(spokenText(c.out), /abgebrochen/);
+});
+
+test("proseQuestion: a question only with at least two numbered options", () => {
+  assert.deepEqual(proseQuestion("Which way?\n\n1. Fast\n2. Safe\n\nRecommendation: 2"), { question: "Which way?", options: ["Fast", "Safe"] });
+  assert.deepEqual(proseQuestion("Which way?\r\n\r\n1) Fast\r\n2) Safe"), { question: "Which way?", options: ["Fast", "Safe"] });
+  assert.equal(proseQuestion("Done.\n\n1. Changed the file"), null);
+  assert.equal(proseQuestion("All done, nothing to ask."), null);
+  assert.equal(proseQuestion(""), null);
 });

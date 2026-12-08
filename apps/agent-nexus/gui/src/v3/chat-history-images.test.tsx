@@ -43,6 +43,7 @@ const history: AsEvent[] = [
 function chat(events: AsEvent[], key: string | null = "claude/w/s"): Chat {
   return {
     events,
+    live: 0,
     status: "ready",
     error: null,
     queued: 0,

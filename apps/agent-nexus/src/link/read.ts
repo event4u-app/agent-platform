@@ -187,6 +187,8 @@ export function readTools(d: ReadDeps, door: Door, whoami: () => { session: stri
         const from = num(a, "cursor", 0, Number.MAX_SAFE_INTEGER, 0)!;
         const sessionOf = (n: ReadNeed) => n.session ?? (SESSION_KEY.test(n.subject) ? n.subject : null);
         const items = d.needs().filter((n) => {
+          // A screenshot ask is the person's: nothing about it (not even that it went) is read over MCP.
+          if (n.kind === "shot") return false;
           if (door.scope === null) return true;
           const key = sessionOf(n);
           return key !== null && inScope(door.scope, d.session(key)?.cwd ?? null);

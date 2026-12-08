@@ -231,8 +231,8 @@ for (const module of MODULES) {
   const serve = (args) => (input) => spawnSync(process.execPath, [bin, "mcp", "serve", ...args], { env, input, encoding: "utf8", timeout: 30_000 });
   // Nexus's widest door (every group) over one seeded session whose title and answer exceed a field (§ Switches and cap).
   // The acting group (Phase 8) is asked beside link: tools/list only, no act is called, no agent starts.
-  // The clips group is asked beside two others: tools/list only, clip_add is not called.
-  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"], ["--groups", "link,act"], ["--groups", "link,sessions,clips"]] : [[]];
+  // The clips and shot groups are asked beside two others: tools/list only, clip_add and shot_request are not called.
+  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"], ["--groups", "link,act"], ["--groups", "link,sessions,clips"], ["--groups", "link,sessions,shot"]] : [[]];
   if (module === "agent-nexus") seedSession(env.AGENT_SWITCH_HOME);
   const seededProjects = module === "agent-nexus" ? seedProjects(env.AGENT_SWITCH_HOME) : null;
 

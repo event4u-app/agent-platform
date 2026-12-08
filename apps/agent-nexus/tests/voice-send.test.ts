@@ -41,14 +41,20 @@ async function asBridge<T>(key: string, open: string[], run: () => Promise<T>): 
   }
 }
 
-/** A hosted window stand-in: what tmux shows, and every call made to it. */
-function fakeHost(screen: string) {
+/**
+ * A hosted window stand-in: what tmux shows, and every call made to it. From the moment the text is
+ * loaded into a tmux buffer, `late.screen` is shown instead, and with `late.typed` a person has just pressed a key.
+ */
+function fakeHost(screen: string, late: { screen?: string; typed?: boolean } = {}) {
   const calls: string[][] = [];
+  let loaded = false;
   const host = {
     windowOf: () => "@1",
     run: (args: string[]) => {
       calls.push(args);
-      if (args[0] === "capture-pane") return { ok: true, out: screen, err: "" };
+      if (args[0] === "load-buffer") loaded = true;
+      if (args[0] === "capture-pane") return { ok: true, out: loaded && late.screen !== undefined ? late.screen : screen, err: "" };
+      if (args[0] === "list-clients" && late.typed) return { ok: true, out: `${Math.floor(Date.now() / 1000) + (loaded ? 1 : -10)} @1`, err: "" };
       if (args[0] === "display-message") return { ok: true, out: "%3 3.5", err: "" };
       return { ok: true, out: "", err: "" };
     },
@@ -107,7 +113,7 @@ test("voice send to a hosted session puts the text into the input line and press
   assert.deepEqual(calls.filter((c) => c[0] === "send-keys"), [], "no keystrokes at all: the text arrives as one paste");
   const load = calls.find((c) => c[0] === "load-buffer");
   assert.ok(load, "the text goes through a tmux buffer, never argv");
-  assert.ok(calls.some((c) => c[0] === "paste-buffer" && c.includes("-p")), "pasted, bracketed");
+  assert.ok(calls.some((c) => c[0] === "if-shell" && /^paste-buffer -p /.test(c[6] ?? "")), "pasted, bracketed, behind the server's menu search");
 });
 
 test("plain send to a hosted session is unchanged: the text is typed and Enter is pressed", async () => {
@@ -269,5 +275,63 @@ test("voice send through the CLI: an unknown flag or an answer verb is refused b
     assert.match(r.stderr, /voice/);
     if (args.includes("--seen")) assert.match(r.stderr, /does not take --seen/);
     assert.equal(fs.existsSync(path.join(h, "bridge", "inbox")), false);
+  }
+});
+
+const MENU = "Do you want to proceed?\n❯ 1. Yes\n  2. No";
+const loadedBuffer = (calls: string[][]) => {
+  const load = calls.find((c) => c[0] === "load-buffer");
+  return load ? load[load.indexOf("-b") + 1] : undefined;
+};
+
+for (const [what, screen] of [["a menu", MENU], ["a draft", "│ > my own half-written message │"]] as const) {
+  test(`voice send to a hosted session: ${what} that opens while the text is on its way refuses it; nothing is pasted and the buffer is gone`, async () => {
+    const key = nextKey();
+    const { host, calls } = fakeHost("> ", { screen });
+    const r = await voiceSend(key, "go on", { facts: HOSTED, host, startedBy: person });
+    assert.equal(r.status, "refused");
+    assert.equal(r.reason, continueSentence(key, screen));
+    assert.deepEqual(calls.filter((c) => c[0] === "paste-buffer" || c[0] === "if-shell" || c[0] === "send-keys"), [], JSON.stringify(calls));
+    const name = loadedBuffer(calls);
+    assert.ok(name, "the late check ran after the text was loaded");
+    assert.ok(calls.some((c) => c[0] === "delete-buffer" && c.includes(name!)), "the loaded buffer is deleted");
+  });
+}
+
+test("voice send to a hosted session: a key pressed there while the text is on its way refuses it; nothing is pasted", async () => {
+  const key = nextKey();
+  const { host, calls } = fakeHost("> ", { typed: true });
+  const r = await voiceSend(key, "go on", { facts: HOSTED, host, startedBy: person });
+  assert.equal(r.status, "refused");
+  assert.equal(r.reason, `nothing was sent: someone typed in it while it was being sent (${key}); it is left for you`);
+  assert.deepEqual(calls.filter((c) => c[0] === "paste-buffer" || c[0] === "if-shell"), []);
+  assert.ok(calls.some((c) => c[0] === "delete-buffer" && c.includes(loadedBuffer(calls)!)));
+});
+
+test("voice send to a hosted session refuses text that is nothing but a menu choice; a sentence goes in", async () => {
+  for (const spoken of ["1", " 2. ", "12", "y", "N", "yes", "No!", "ja", "Ja.", "nein", "a"]) {
+    const key = nextKey();
+    const { host, calls } = fakeHost("> ");
+    const r = await voiceSend(key, spoken, { facts: HOSTED, host, startedBy: person });
+    assert.equal(r.status, "refused", JSON.stringify(spoken));
+    assert.equal(r.reason, `nothing was sent: "${spoken.trim()}" alone could pick an option if a menu opens in ${key}; say it as a sentence, or type it in its window`);
+    assert.deepEqual(calls, [], `${JSON.stringify(spoken)}: not one tmux call`);
+  }
+  for (const spoken of ["ja, mach weiter", "run the 12 tests", "no tests yet, write them first", "1234"]) {
+    const { host, calls } = fakeHost("> ");
+    const r = await voiceSend(nextKey(), spoken, { facts: HOSTED, host, startedBy: person });
+    assert.equal(r.status, "delivered", JSON.stringify(spoken));
+    assert.ok(calls.some((c) => c[0] === "if-shell"), "pasted");
+  }
+});
+
+test("voice send to a hosted session checks the menu choice on the text as it would be pasted, control characters removed", async () => {
+  for (const [spoken, shown] of [["1\u0001", "1"], ["\u001b2", "2"], ["y\u0007", "y"], ["ja\u007f", "ja"], ["\u00013\u0085\r\n", "3"], ["n\u0000o", "no"]] as const) {
+    const key = nextKey();
+    const { host, calls } = fakeHost("> ");
+    const r = await voiceSend(key, spoken, { facts: HOSTED, host, startedBy: person });
+    assert.equal(r.status, "refused", JSON.stringify(spoken));
+    assert.equal(r.reason, `nothing was sent: "${shown}" alone could pick an option if a menu opens in ${key}; say it as a sentence, or type it in its window`, JSON.stringify(spoken));
+    assert.deepEqual(calls, [], `${JSON.stringify(spoken)}: not one tmux call`);
   }
 });

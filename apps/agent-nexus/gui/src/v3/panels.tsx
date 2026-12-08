@@ -22,7 +22,7 @@ export function Window({ title, aside, onHide, children }: { title: string; asid
         <span className="text-[12px] font-semibold text-ac-text">{title}</span>
         <span className="ml-auto flex items-center gap-1">
           {aside && <span className="text-[11px] text-ac-muted">{aside}</span>}
-          <IconButton label="Hide  ⌘I" className="size-7" onClick={onHide}>
+          <IconButton label={t("panels.hide")} className="size-7" onClick={onHide}>
             <Minus />
           </IconButton>
         </span>
@@ -58,17 +58,20 @@ export interface SummaryFacts {
   more: { id: string; host: string; library: string; children: string };
 }
 
-const REVIEW: Record<string, string> = { REVIEW_REQUIRED: "review required", APPROVED: "approved", CHANGES_REQUESTED: "changes requested" };
+const REVIEW_KEYS = { REVIEW_REQUIRED: "panels.pr.review.REVIEW_REQUIRED", APPROVED: "panels.pr.review.APPROVED", CHANGES_REQUESTED: "panels.pr.review.CHANGES_REQUESTED" } as const;
+const LIFECYCLE_KEYS = { open: "panels.pr.lifecycle.open", merged: "panels.pr.lifecycle.merged", closed: "panels.pr.lifecycle.closed", draft: "panels.pr.lifecycle.draft" } as const;
 
 /** "open · conflict · changes requested": lifecycle, mergeability, review — no review word when none is asked for. Pure. */
 export function prLine(pr: { lifecycle: string; mergeable: string; review: string }): string {
-  const merge = pr.mergeable === "CONFLICTING" ? "conflict" : pr.mergeable === "MERGEABLE" ? "mergeable" : pr.mergeable === "UNKNOWN" || !pr.mergeable ? "" : pr.mergeable.toLowerCase();
-  return [pr.lifecycle.toLowerCase(), merge, REVIEW[pr.review] ?? ""].filter(Boolean).join(" · ");
+  const merge = pr.mergeable === "CONFLICTING" ? t("panels.pr.conflict") : pr.mergeable === "MERGEABLE" ? t("panels.pr.mergeable") : pr.mergeable === "UNKNOWN" || !pr.mergeable ? "" : pr.mergeable.toLowerCase();
+  const life = pr.lifecycle.toLowerCase();
+  const reviewKey = REVIEW_KEYS[pr.review as keyof typeof REVIEW_KEYS];
+  return [life in LIFECYCLE_KEYS ? t(LIFECYCLE_KEYS[life as keyof typeof LIFECYCLE_KEYS]) : life, merge, reviewKey ? t(reviewKey) : ""].filter(Boolean).join(" · ");
 }
 
 export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, onHide, moreOpen, onToggleMore, onReview, onReviewCheckout }: { f: SummaryFacts; /** Why the next step cannot run now (the engine is stopped); absent: it can. */ nextBlocked?: string | null; onNext: () => void; onCreatePr: () => void; onOpenPr: () => void; onHide: () => void; moreOpen: boolean; onToggleMore: () => void; /** Opens the review; absent: the count stays plain text. */ onReview?: () => void; /** Opens one checkout's review (`f.checkouts`). */ onReviewCheckout?: (toplevel: string) => void }) {
   return (
-    <Window title="Summary" onHide={onHide}>
+    <Window title={t("panels.summary")} onHide={onHide}>
       {f.next && (
         <div className="m-3 rounded-[10px] border border-ac-line bg-ac-bg p-3">
           <p className="text-[12.5px] leading-snug text-ac-text">{f.next.text}</p>
@@ -79,51 +82,51 @@ export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, on
           </div>
         </div>
       )}
-      <Sect title="Pull request" source="GitHub · refreshed every 60 s while the session runs">
+      <Sect title={t("panels.pr.title")} source={t("panels.pr.source")}>
         {f.pr ? (
           <>
             <div className="flex min-w-0 items-center gap-1.5 text-xs">
               {f.pr.ci === "FAILURE" && <CircleX className="size-3.5 shrink-0 text-ac-alert" />}
               <span className="text-ac-text">#{f.pr.number}</span>
-              <span className={f.pr.ci === "FAILURE" ? "text-ac-alert-text" : "text-ac-soft"}>{f.pr.ci === "FAILURE" ? "CI failing" : `CI ${f.pr.ci.toLowerCase()}`}</span>
-              <button type="button" aria-label="Open on GitHub" title="Open on GitHub" onClick={onOpenPr} className="ml-auto inline-flex shrink-0 text-ac-muted hover:text-ac-text">
+              <span className={f.pr.ci === "FAILURE" ? "text-ac-alert-text" : "text-ac-soft"}>{f.pr.ci === "FAILURE" ? t("panels.pr.ciFailing") : t("panels.pr.ci", { status: f.pr.ci.toLowerCase() })}</span>
+              <button type="button" aria-label={t("panels.pr.openOnGithub")} title={t("panels.pr.openOnGithub")} onClick={onOpenPr} className="ml-auto inline-flex shrink-0 text-ac-muted hover:text-ac-text">
                 <ExternalLink className="size-3.5" />
               </button>
             </div>
             <div className="pl-5 text-xs text-ac-muted">{prLine(f.pr)}</div>
             {f.pr.failingChecks.map((c) => (
               <div key={c} className="mt-1 truncate pl-5 text-xs text-ac-alert-text">
-                {c} failed
+                {t("panels.pr.checkFailed", { name: c })}
               </div>
             ))}
           </>
         ) : (
           <div className="flex items-center gap-2 text-xs text-ac-muted">
-            No PR yet
+            {t("panels.pr.none")}
             <Act kind="ghost" onClick={onCreatePr}>
-              Create PR…
+              {t("panels.pr.create")}
             </Act>
           </div>
         )}
       </Sect>
       {(f.git || f.checkouts) && (
-        <Sect title="Git" source={f.checkouts ? t("projects.checkout.source") : "git in the session's folder · the changed count is the Changes list's"}>
+        <Sect title={t("panels.git.title")} source={f.checkouts ? t("projects.checkout.source") : t("panels.git.source")}>
           {f.checkouts ? (
             <CheckoutList checkouts={f.checkouts} onOpen={onReviewCheckout} />
           ) : f.git && (
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-ac-soft">
             <GitBranch className="size-3.5 shrink-0 text-ac-muted" aria-hidden />
-            <span className="truncate">{f.git.branch ?? "(detached)"}</span>
-            {f.git.worktree && <FolderGit2 className="size-3.5 shrink-0 text-ac-muted" aria-label="worktree" />}
+            <span className="truncate">{f.git.branch ?? t("panels.git.detached")}</span>
+            {f.git.worktree && <FolderGit2 className="size-3.5 shrink-0 text-ac-muted" aria-label={t("panels.git.worktree")} />}
             <span className="ml-auto shrink-0 text-ac-muted">
               {!f.git.changed ? (
-                "clean"
+                t("panels.git.clean")
               ) : onReview ? (
-                <button type="button" aria-label={`${f.git.changed} changed — open the review`} onClick={onReview} className="rounded-md text-ac-warn-text underline-offset-2 hover:underline">
-                  {f.git.changed} changed
+                <button type="button" aria-label={t("panels.git.changedOpen", { n: String(f.git.changed) })} onClick={onReview} className="rounded-md text-ac-warn-text underline-offset-2 hover:underline">
+                  {t("panels.git.changed", { n: String(f.git.changed) })}
                 </button>
               ) : (
-                <span className="text-ac-warn-text">{f.git.changed} changed</span>
+                <span className="text-ac-warn-text">{t("panels.git.changed", { n: String(f.git.changed) })}</span>
               )}
               {f.git.ahead || f.git.behind ? ` · ↑${f.git.ahead ?? 0} ↓${f.git.behind ?? 0}` : ""}
             </span>
@@ -131,19 +134,19 @@ export function SummaryWindow({ f, nextBlocked, onNext, onCreatePr, onOpenPr, on
           )}
         </Sect>
       )}
-      {f.limit && <Sect title="Limit">{f.limit}</Sect>}
-      <Sect title="More">
+      {f.limit && <Sect title={t("panels.limit")}>{f.limit}</Sect>}
+      <Sect title={t("panels.more.title")}>
         <button type="button" aria-expanded={moreOpen} onClick={onToggleMore} className="text-xs text-ac-muted hover:text-ac-text">
-          ID, host, library, children ›
+          {t("panels.more.toggle")}
         </button>
         {moreOpen && (
           <dl className="mt-1.5 space-y-0.5 text-xs">
             {(
               [
-                ["ID", f.more.id],
-                ["Host", f.more.host],
-                ["Library", f.more.library],
-                ["Children", f.more.children],
+                [t("panels.more.id"), f.more.id],
+                [t("panels.more.host"), f.more.host],
+                [t("panels.more.library"), f.more.library],
+                [t("panels.more.children"), f.more.children],
               ] as const
             ).map(([k, v]) => (
               <div key={k} className="grid grid-cols-[72px_1fr] gap-2">
@@ -194,12 +197,12 @@ export function changedFiles(numstat: string, porcelain: string): ChangedFile[] 
 /** `onOpen`: a row opens what its tree row opens — a child session, or a subagent's transcript. */
 export function ChildrenWindow({ noun, children, onHide, onOpen, subagents = true }: { noun: string; children: ChildModel[]; onHide: () => void; onOpen?: (c: ChildModel) => void; subagents?: boolean }) {
   return (
-    <Window title="Children" aside={noun} onHide={onHide}>
+    <Window title={t("panels.children")} aside={noun} onHide={onHide}>
       <div className="px-3.5 py-2">
         <ChildGroups kids={children} render={(c) => <ChildLine c={c} onOpen={onOpen} subagents={subagents} />} />
       </div>
       <p className="px-3.5 pb-3 text-[11px] leading-relaxed text-ac-muted">
-        Each child says where it came from: its hooks, the lineage it named, Agent Nexus starting it, or a count of files. A relation Agent Nexus cannot prove is shown as relation unknown — it is never guessed.
+        {t("panels.children.note")}
       </p>
     </Window>
   );

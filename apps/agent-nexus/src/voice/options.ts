@@ -31,6 +31,13 @@ const FILLERS: Record<VoiceLang, Set<string>> = {
   en: new Set(["the", "option", "number", "choice", "answer", "i", "take", "choose", "pick", "select", "will", "ll", "go", "with", "please", "then", "so", "let's", "lets", "ill", "i'll", "i'd", "id"]),
 };
 
+// After fold(): diacritics are gone. "do not" arrives as "do" + "not", "don't" as one token.
+const NEGATIONS = new Set([
+  "no", "not", "never", "nope", "nah", "none", "neither", "nor", "dont", "cannot",
+  "nein", "nicht", "nichts", "kein", "keine", "keinen", "keinem", "keiner", "keines", "nie", "niemals", "nee",
+]);
+const isNegation = (t: string): boolean => NEGATIONS.has(t) || t.endsWith("n't");
+
 const WORDING_MIN = 0.7;
 const WORDING_BAND = 0.15;
 
@@ -88,14 +95,19 @@ export function selectOption(spoken: string, lang: VoiceLang, options: string[])
   const tokens = words(spoken);
   if (!tokens.length || !options.length) return null;
 
+  // A negated answer never picks what it negates ("don't deploy", "nicht die zweite"): only an option that
+  // carries the same negation in its own words ("No", "Don't deploy") can still be meant.
+  const negations = tokens.filter(isNegation);
   const byNumber = indexOf(tokens, lang, options.length);
-  if (byNumber !== undefined) return byNumber;
+  if (byNumber !== undefined) return negations.length ? null : byNumber;
 
   const fillers = FILLERS[lang];
   const content = tokens.filter((t) => !fillers.has(t));
   const spokenWords = content.length ? content : tokens;
   const scored = options
-    .map((o, i) => ({ i, score: wordingScore(spokenWords, o) }))
+    .map((o, i) => ({ i, own: words(o) }))
+    .filter((x) => negations.every((n) => x.own.includes(n)))
+    .map(({ i }) => ({ i, score: wordingScore(spokenWords, options[i]!) }))
     .filter((x) => x.score >= WORDING_MIN)
     .sort((a, b) => b.score - a.score);
   if (!scored.length) return null;

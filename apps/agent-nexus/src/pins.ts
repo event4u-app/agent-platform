@@ -4,7 +4,8 @@
  * A pin is a reference — the conversation's root key, a message id and the key of the part the
  * message sits in — never the text: the text stays in the provider's transcript and is read from
  * there when a carry-over needs it (src/carry.ts). A person pins; nothing here pins on its own.
- * Way out: `pin <key> <id> --off`, and `removePinsOf` when the conversation's entry goes.
+ * Way out: `pin <key> <id> --off`; `removePinsOf` when the conversation's entry goes; `removePinsOfParts` when
+ * `sessions rm --purge` or the trash sweep deletes a part's transcript for good.
  */
 
 import { cleanJson } from "./store-guard.js";
@@ -59,4 +60,16 @@ export function listPins(store: Store, root: string): PinRef[] {
 /** Drop every pin of a conversation, for when its store entry is deleted. Returns how many went. */
 export function removePinsOf(store: Store, root: string): number {
   return store.db.run("DELETE FROM pins WHERE root = ?", root).changes;
+}
+
+/** Drop the pins whose part key is one of `keys` (exact keys, never a whole conversation). Returns how many went. */
+export function removePinsOfParts(store: Store, keys: string[]): number {
+  let n = 0;
+  for (const key of new Set(keys)) n += Number(store.db.run("DELETE FROM pins WHERE key = ?", key).changes);
+  return n;
+}
+
+/** How many pins sit in the part with this key. */
+export function countPinsOfPart(store: Store, key: string): number {
+  return Number(store.db.get<{ n: number }>("SELECT count(*) AS n FROM pins WHERE key = ?", key)!.n);
 }

@@ -29,13 +29,34 @@ export type ConversationLine =
   | { t: "approval.requested"; id: string; tool: string; summary?: string }
   | { t: "approval.resolved"; id: string }
   | { t: "turn.end"; ok: boolean; durationMs?: number | null; costUsd?: number | null }
+  /** A new turn started in that session (the timeline's `turn` event). */
+  | { t: "turn"; id?: string }
   | { t: "error"; message: string };
+
+/** What `agent-nexus voice start … --json` answers (`start.ts`), as far as the conversation reads it. */
+export interface StartResult {
+  status: "announced" | "question" | "refused" | "started" | "failed" | "pending";
+  reason?: string;
+  project?: { id: string; name: string };
+  folder?: string;
+  agent?: string;
+  account?: string;
+  token?: string;
+  ask?: "project" | "agent" | "account";
+  candidates?: { id: string; name: string }[];
+  key?: string | null;
+  replay?: boolean;
+}
 
 export type ConversationEvent =
   | { t: "mode"; session: string; name?: string; on: boolean; at: number }
   | { t: "line"; session: string; at: number; line: ConversationLine }
   | { t: "prose"; session: string; at: number; id: string; text: string }
   | { t: "screen.answered"; session: string; at: number; id: string }
+  /** The app's answer to a `start` effect: the CLI's result, fed back with the effect's `rid`. */
+  | { t: "start.result"; session: string; at: number; rid: string; result: StartResult }
+  /** The session's chat closed or its bridge restarted: everything the reducer keeps for it goes. */
+  | { t: "session.gone"; session: string; at: number }
   /** The owner opens the mic by key; it only does anything inside conversation mode. */
   | { t: "key.open"; at: number; session?: string }
   | { t: "ear"; at: number; ev: VoiceEvent }
@@ -49,6 +70,11 @@ export type Effect =
   | { kind: "answer"; session: string; questionId: string; question: string; index: number; option: string }
   | { kind: "interrupt"; session: string }
   | { kind: "dictation"; session: string; text: string }
+  /**
+   * Runs `voice start`; `confirm: null` only asks for an announcement, a token starts what that announcement named.
+   * `rid` is unique per request; the app hands it back on the `start.result` it produces.
+   */
+  | { kind: "start"; session: string; rid: string; project: string; agent: string | null; prompt: string; confirm: string | null }
   | { kind: "command"; session: string; command: GrammarResult };
 
 export interface ConversationConfig {
@@ -69,6 +95,8 @@ export interface OpenQuestion {
   id: string;
   question: string;
   options: string[];
+  /** Parsed from assistant text: no question id waits on the agent side, so a pick is only dictated (D4). */
+  prose: boolean;
 }
 
 export interface SessionVoice {
@@ -79,7 +107,12 @@ export interface SessionVoice {
   settled: string[];
   open: OpenQuestion[];
   approvals: string[];
-  pendingInterrupt: { key: string; name: string; until: number } | null;
+  /** `heard` turns true only on the `voice.said` of `sayId` without an OS-voice error; before that a yes confirms nothing. */
+  pendingInterrupt: { key: string; name: string; until: number; heard: boolean; sayId: string } | null;
+  /** The start this session asked the CLI to announce, by its request id; a result for any other id is not confirmable. */
+  askedStart: { rid: string; project: string; agent: string | null; prompt: string } | null;
+  /** Set only by a spoken `announced` result; the only source of a start effect that carries a token. */
+  pendingStart: { project: string; agent: string | null; prompt: string; token: string; until: number; heard: boolean; sayId: string } | null;
 }
 
 type SpeechKind = "question" | "confirm" | "info";
@@ -88,7 +121,9 @@ export interface ConversationState {
   config: ConversationConfig;
   sessions: Record<string, SessionVoice>;
   /** The last sentence id of each announcement still being spoken. */
-  speaking: Record<string, { session: string; kind: SpeechKind; questionId: string | null }>;
+  speaking: Record<string, { session: string; kind: SpeechKind; questionId: string | null; lines: string[]; failed: boolean }>;
+  /** The ear reported an OS-voice failure; it belongs to the next `voice.said` (the ear sends them in that order). */
+  voiceError: boolean;
   openAt: { session: string; at: number; questionId: string | null } | null;
   window: { session: string; closesAt: number; questionId: string | null } | null;
   /** A window that closed on time: the final its `stop` produces still belongs to it, and only that one. */
@@ -115,6 +150,7 @@ export function initialConversation(config: Partial<ConversationConfig> = {}): C
     },
     sessions: {},
     speaking: {},
+    voiceError: false,
     openAt: null,
     window: null,
     closing: null,
@@ -141,6 +177,17 @@ const TEXT = {
     modeOff: "Conversation mode is off.",
     idle: "Conversation mode ended after a quiet while.",
     locked: "Conversation mode ended because the screen locked or the computer slept.",
+    startNoPrompt: "To start a session, also say what it should do.",
+    startAnnounce: (agent: string, project: string, folder: string, account: string) =>
+      `Start ${agent} in ${project}, folder ${folder}, account ${account}? Say yes to start.`,
+    startCancelled: "Start cancelled.",
+    startAsk: { project: "Which project", agent: "Which agent", account: "Which account" },
+    or: "or",
+    startStarted: (project: string | null) => (project ? `Started ${project}.` : "Started."),
+    startReplay: "Already started.",
+    startFailed: "Could not start the session. The start failed.",
+    startRefused: "Could not start that session. The reason is on the screen.",
+    startPending: "Still starting.",
   },
   de: {
     question: (name: string, q: string) => `Frage in ${name}: ${q}`,
@@ -158,6 +205,17 @@ const TEXT = {
     modeOff: "Gesprächsmodus ist aus.",
     idle: "Gesprächsmodus nach einer ruhigen Weile beendet.",
     locked: "Gesprächsmodus beendet, weil der Bildschirm gesperrt wurde oder der Rechner schlief.",
+    startNoPrompt: "Für den Start einer Sitzung sag auch, was sie tun soll.",
+    startAnnounce: (agent: string, project: string, folder: string, account: string) =>
+      `${agent} in ${project} starten, Ordner ${folder}, Konto ${account}? Sag ja zum Starten.`,
+    startCancelled: "Start abgebrochen.",
+    startAsk: { project: "Welches Projekt", agent: "Welcher Agent", account: "Welches Konto" },
+    or: "oder",
+    startStarted: (project: string | null) => (project ? `${project} gestartet.` : "Gestartet."),
+    startReplay: "Schon gestartet.",
+    startFailed: "Die Sitzung konnte nicht starten. Der Start ist fehlgeschlagen.",
+    startRefused: "Diese Sitzung konnte ich nicht starten. Den Grund siehst du am Bildschirm.",
+    startPending: "Startet noch.",
   },
 } as const;
 
@@ -166,6 +224,11 @@ const APPROVAL_WORDS = new Set([
   "allow", "approve", "always", "yes", "no", "deny", "reject", "yep", "nope", "go", "ahead",
 ]);
 const YES_WORDS = new Set(["ja", "yes", "yep", "bestatige", "confirm", "genau", "jawohl"]);
+// After norm(): diacritics are gone, so "nö" arrives as "no".
+const NO_WORDS = new Set([
+  "no", "nope", "nah", "not", "don't", "dont", "never", "stop", "cancel", "abort", "wait",
+  "nein", "nicht", "kein", "keine", "keinen", "keiner", "nee", "ne", "noe", "nie", "niemals", "stopp", "abbrechen", "abbruch", "halt", "warte",
+]);
 
 function norm(s: string): string[] {
   return s
@@ -215,22 +278,62 @@ function patch(c: Ctx, key: string, p: Partial<SessionVoice>): void {
   if (cur) c.s = { ...c.s, sessions: { ...c.s.sessions, [key]: { ...cur, ...p } } };
 }
 
-function say(c: Ctx, key: string, kind: SpeechKind, text: string, at: number, questionId: string | null = null): void {
+/** Queues an announcement; returns the id of its last line, or null when nothing may be said. */
+function say(c: Ctx, key: string, kind: SpeechKind, text: string, at: number, questionId: string | null = null): string | null {
   const lines = spoken(text, { quiet: c.s.config.quiet, now: new Date(at), output: c.s.config.output, lang: c.s.config.lang });
-  if (!lines.length) return;
+  if (!lines.length) return null;
   let seq = c.s.seq;
-  let last = "";
+  const ids: string[] = [];
   for (const line of lines) {
-    last = `c${++seq}`;
-    c.out.push({ kind: "ear", cmd: { cmd: "say", id: last, text: line } });
+    const id = `c${++seq}`;
+    ids.push(id);
+    c.out.push({ kind: "ear", cmd: { cmd: "say", id, text: line } });
   }
+  const last = ids.at(-1)!;
   c.s = {
     ...c.s,
     seq,
-    speaking: { ...c.s.speaking, [last]: { session: key, kind, questionId } },
+    speaking: { ...c.s.speaking, [last]: { session: key, kind, questionId, lines: ids, failed: false } },
     lastSpoken: { text: lines.join(" "), until: Number.MAX_SAFE_INTEGER },
   };
   patch(c, key, { lastExchange: at });
+  return last;
+}
+
+/** How many announced and settled ids a session keeps: enough to dedup every recent one, bounded for a long session. */
+export const REMEMBERED_IDS = 256;
+
+function remember(list: string[], id: string): string[] {
+  if (list.includes(id)) return list;
+  const next = [...list, id];
+  return next.length > REMEMBERED_IDS ? next.slice(next.length - REMEMBERED_IDS) : next;
+}
+
+/**
+ * Stops all speech. The ear cancels every queued sentence and still reports each as `voice.said`, so none of
+ * them counts as heard: they leave `speaking`, and a confirmation whose announcement was among them is dropped,
+ * so that late `said` arms nothing and opens nothing. A confirmation already heard stays.
+ */
+function hush(c: Ctx, at: number): void {
+  c.out.push({ kind: "ear", cmd: { cmd: "hush" } });
+  const cut = new Set(Object.keys(c.s.speaking));
+  c.s = { ...c.s, speaking: {}, lastSpoken: c.s.lastSpoken ? { ...c.s.lastSpoken, until: Math.min(c.s.lastSpoken.until, at + c.s.config.echoMs) } : null };
+  const t = TEXT[c.s.config.lang];
+  for (const [key, v] of Object.entries(c.s.sessions)) {
+    if (v.pendingInterrupt && cut.has(v.pendingInterrupt.sayId)) {
+      patch(c, key, { pendingInterrupt: null });
+      c.out.push(note(key, "info", "interrupt.cancelled", t.cancelled));
+    }
+    if (v.pendingStart && cut.has(v.pendingStart.sayId)) {
+      patch(c, key, { pendingStart: null });
+      c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
+    }
+  }
+}
+
+/** Stops an announcement whose confirmation was dropped, so its `said` arms and opens nothing. */
+function dropSpeech(c: Ctx, sayId: string, at: number): void {
+  if (c.s.speaking[sayId]) hush(c, at);
 }
 
 function closeListening(c: Ctx, why: "window" | "all"): void {
@@ -238,19 +341,14 @@ function closeListening(c: Ctx, why: "window" | "all"): void {
   c.s = { ...c.s, window: null, openAt: why === "all" ? null : c.s.openAt };
 }
 
-function endMode(c: Ctx, key: string, code: string, text: string): void {
+function endMode(c: Ctx, key: string, code: string, text: string, at: number): void {
   const v = c.s.sessions[key];
   if (!v?.on) return;
-  patch(c, key, { on: false, open: [], approvals: [], pendingInterrupt: null });
+  // An open agent question stays open while the mode is off; it is announced again when the mode returns.
+  patch(c, key, { on: false, open: v.open.filter((q) => !q.prose), approvals: [], pendingInterrupt: null, askedStart: null, pendingStart: null });
   if (c.s.window?.session === key) closeListening(c, "all");
   if (c.s.openAt?.session === key) c.s = { ...c.s, openAt: null };
-  const mine = Object.entries(c.s.speaking).filter(([, m]) => m.session === key);
-  if (mine.length) {
-    c.out.push({ kind: "ear", cmd: { cmd: "hush" } });
-    const speaking = { ...c.s.speaking };
-    for (const [id] of mine) delete speaking[id];
-    c.s = { ...c.s, speaking };
-  }
+  if (Object.values(c.s.speaking).some((m) => m.session === key)) hush(c, at);
   if (c.s.focus === key) c.s = { ...c.s, focus: null };
   c.out.push(note(key, "info", code, text));
 }
@@ -258,7 +356,15 @@ function endMode(c: Ctx, key: string, code: string, text: string): void {
 function parseProse(text: string): { question: string; options: string[] } {
   const options: string[] = [];
   const rest: string[] = [];
+  let fence: string | null = null;
   for (const line of text.split(/\r\n|\r|\n/)) {
+    const f = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (fence === null) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
     const m = /^\s*\d{1,2}[.)]\s+(.+?)\s*$/.exec(line);
     if (m) options.push(m[1]!);
     else if (!/^\s*(?:\*\*)?(?:Empfehlung|Recommendation)(?:\*\*)?\s*:/i.test(line)) rest.push(line);
@@ -267,42 +373,64 @@ function parseProse(text: string): { question: string; options: string[] } {
   return { question: paragraphs.join(" ").slice(0, 600), options };
 }
 
-function announceQuestion(c: Ctx, key: string, id: string, at: number, question: string, options: string[], answerable: boolean): void {
-  const v = session(c, key);
-  if (!v || v.announced.includes(id)) return;
-  patch(c, key, { announced: [...v.announced, id] });
-  if (v.settled.includes(id)) return;
-  const t = TEXT[c.s.config.lang];
-  const parts = [t.question(v.name, question)];
-  if (answerable) {
-    patch(c, key, { open: [...v.open, { id, question, options }] });
-    options.forEach((o, i) => parts.push(t.option(i + 1, o)));
-  } else {
-    parts.push(t.screenOnly);
-  }
-  c.s = { ...c.s, focus: key };
-  say(c, key, answerable ? "question" : "info", parts.join(". ").replace(/\.\./g, "."), at, answerable ? id : null);
+/** A prose question worth announcing: only text with at least two numbered option lines. */
+export function proseQuestion(text: string): { question: string; options: string[] } | null {
+  const parsed = parseProse(text);
+  return parsed.options.length >= 2 && parsed.question ? parsed : null;
 }
 
-function settle(c: Ctx, key: string, id: string): void {
+function announceQuestion(c: Ctx, key: string, id: string, at: number, question: string, options: string[], answerable: boolean, prose: boolean): void {
+  const v = session(c, key);
+  if (!v || v.announced.includes(id)) return;
+  patch(c, key, { announced: remember(v.announced, id) });
+  if (v.settled.includes(id)) return;
+  if (answerable) {
+    patch(c, key, { open: [...v.open, { id, question, options, prose }] });
+    speakQuestion(c, key, at, { id, question, options, prose });
+  } else {
+    const t = TEXT[c.s.config.lang];
+    c.s = { ...c.s, focus: key };
+    say(c, key, "info", [t.question(v.name, question), t.screenOnly].join(". ").replace(/\.\./g, "."), at);
+  }
+}
+
+function speakQuestion(c: Ctx, key: string, at: number, q: OpenQuestion): void {
+  const v = c.s.sessions[key];
+  if (!v) return;
+  const t = TEXT[c.s.config.lang];
+  const parts = [t.question(v.name, q.question)];
+  q.options.forEach((o, i) => parts.push(t.option(i + 1, o)));
+  c.s = { ...c.s, focus: key };
+  say(c, key, "question", parts.join(". ").replace(/\.\./g, "."), at, q.id);
+}
+
+/** A confirmation names a turn; once that session's turn ends or another starts, a yes must not stop anything. */
+function dropInterruptsFor(c: Ctx, target: string, at: number): void {
+  const t = TEXT[c.s.config.lang];
+  for (const [key, v] of Object.entries(c.s.sessions)) {
+    const p = v.pendingInterrupt;
+    if (!p || p.key !== target) continue;
+    patch(c, key, { pendingInterrupt: null });
+    dropSpeech(c, p.sayId, at);
+    c.out.push(note(key, "info", "interrupt.cancelled", t.cancelled));
+  }
+}
+
+function settle(c: Ctx, key: string, id: string, at: number): void {
   const v = c.s.sessions[key];
   if (!v) return;
   const spokenNow = Object.entries(c.s.speaking).find(([, m]) => m.session === key && m.questionId === id);
-  patch(c, key, { settled: v.settled.includes(id) ? v.settled : [...v.settled, id], open: v.open.filter((q) => q.id !== id), approvals: v.approvals.filter((a) => a !== id) });
+  patch(c, key, { settled: remember(v.settled, id), open: v.open.filter((q) => q.id !== id), approvals: v.approvals.filter((a) => a !== id) });
   if (c.s.openAt?.session === key && c.s.openAt.questionId === id) c.s = { ...c.s, openAt: null };
-  if (spokenNow) {
-    const speaking = { ...c.s.speaking };
-    delete speaking[spokenNow[0]];
-    c.s = { ...c.s, speaking };
-    c.out.push({ kind: "ear", cmd: { cmd: "hush" } });
-  }
+  if (spokenNow) hush(c, at);
 }
 
 function onLine(c: Ctx, key: string, at: number, line: ConversationLine): void {
+  if (line.t === "turn.end" || line.t === "turn") dropInterruptsFor(c, key, at);
   const v = c.s.sessions[key];
   if (!v) return;
   if (line.t === "question.resolved") {
-    settle(c, key, line.id);
+    settle(c, key, line.id, at);
     return;
   }
   if (line.t === "approval.resolved") {
@@ -315,10 +443,10 @@ function onLine(c: Ctx, key: string, at: number, line: ConversationLine): void {
     const q = line.questions[0];
     if (!q) return;
     const answerable = line.questions.length === 1 && !q.multiSelect && q.options.length > 0;
-    announceQuestion(c, key, line.id, at, q.question, q.options, answerable);
+    announceQuestion(c, key, line.id, at, q.question, q.options, answerable, false);
   } else if (line.t === "approval.requested") {
     if (v.approvals.includes(line.id) || v.announced.includes(line.id)) return;
-    patch(c, key, { approvals: [...v.approvals, line.id], announced: [...v.announced, line.id] });
+    patch(c, key, { approvals: [...v.approvals, line.id], announced: remember(v.announced, line.id) });
     say(c, key, "info", t.approval(v.name, line.tool), at);
   } else if (line.t === "turn.end") {
     say(c, key, "info", line.ok ? t.done(v.name) : t.failed(v.name), at);
@@ -329,6 +457,13 @@ function openWindow(c: Ctx, key: string, at: number, questionId: string | null):
   if (c.s.window) return;
   c.out.push({ kind: "ear", cmd: { cmd: "listen", lang: c.s.config.lang } });
   c.s = { ...c.s, window: { session: key, closesAt: at + c.s.config.windowMs, questionId }, openAt: null };
+}
+
+/** A request id for a `start` effect, unique within this state (the same counter as the sentence ids). */
+function nextRid(c: Ctx): string {
+  const seq = c.s.seq + 1;
+  c.s = { ...c.s, seq };
+  return `r${seq}`;
 }
 
 function onFinal(c: Ctx, at: number, text: string): void {
@@ -350,11 +485,25 @@ function onFinal(c: Ctx, at: number, text: string): void {
   if (v.pendingInterrupt) {
     const pending = v.pendingInterrupt;
     patch(c, key, { pendingInterrupt: null });
-    const words = norm(text);
-    if (at <= pending.until && words.length <= 3 && words.some((w) => YES_WORDS.has(w)) && !words.includes("nicht") && !words.includes("not")) {
+    // Words said before the confirmation was heard are not an answer to it.
+    if (pending.heard && isYes(text, at, pending.until)) {
       c.out.push({ kind: "interrupt", session: pending.key });
     } else {
+      dropSpeech(c, pending.sayId, at);
       c.out.push(note(key, "info", "interrupt.cancelled", t.cancelled));
+    }
+    return;
+  }
+
+  if (v.pendingStart) {
+    const pending = v.pendingStart;
+    patch(c, key, { pendingStart: null });
+    if (pending.heard && isYes(text, at, pending.until)) {
+      c.out.push({ kind: "start", session: key, rid: nextRid(c), project: pending.project, agent: pending.agent, prompt: pending.prompt, confirm: pending.token });
+    } else {
+      dropSpeech(c, pending.sayId, at);
+      c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
+      say(c, key, "info", t.startCancelled, at);
     }
     return;
   }
@@ -362,8 +511,8 @@ function onFinal(c: Ctx, at: number, text: string): void {
   const cmd = c.deps.parse(text, lang);
   switch (cmd.kind) {
     case "hush":
-      c.out.push({ kind: "ear", cmd: { cmd: "hush" } });
-      c.s = { ...c.s, speaking: {}, openAt: null };
+      hush(c, at);
+      c.s = { ...c.s, openAt: null };
       return;
     case "interrupt": {
       const target = c.deps.resolveTarget(cmd.session, key);
@@ -372,17 +521,34 @@ function onFinal(c: Ctx, at: number, text: string): void {
         say(c, key, "info", t.noTarget, at);
         return;
       }
-      patch(c, key, { pendingInterrupt: { key: target.key, name: target.name, until: at + c.s.config.confirmMs } });
-      say(c, key, "confirm", t.confirm(target.name), at);
+      const sayId = say(c, key, "confirm", t.confirm(target.name), at);
+      // A confirmation nobody can hear (quiet hours) is no confirmation.
+      if (!sayId) {
+        c.out.push(note(key, "info", "interrupt.cancelled", t.cancelled));
+        return;
+      }
+      patch(c, key, { pendingInterrupt: { key: target.key, name: target.name, until: at + c.s.config.confirmMs, heard: false, sayId } });
       return;
     }
     case "conversation":
-      if (!cmd.on) endMode(c, key, "mode.off", t.modeOff);
+      if (!cmd.on) endMode(c, key, "mode.off", t.modeOff, at);
       return;
     case "refused":
       c.out.push(note(key, "refused", `refused.${cmd.category}`, cmd.reason));
       say(c, key, "info", cmd.reason, at);
       return;
+    case "start": {
+      const prompt = cmd.prompt?.trim() ?? "";
+      if (!prompt) {
+        c.out.push(note(key, "refused", "start.no_prompt", t.startNoPrompt));
+        say(c, key, "info", t.startNoPrompt, at);
+        return;
+      }
+      const rid = nextRid(c);
+      patch(c, key, { askedStart: { rid, project: cmd.project, agent: cmd.agent, prompt } });
+      c.out.push({ kind: "start", session: key, rid, project: cmd.project, agent: cmd.agent, prompt, confirm: null });
+      return;
+    }
     case "dictation":
       break;
     default:
@@ -399,8 +565,10 @@ function onFinal(c: Ctx, at: number, text: string): void {
     }
     const index = c.deps.select(text, lang, q.options);
     if (index !== null && index >= 0 && index < q.options.length) {
-      c.out.push({ kind: "answer", session: key, questionId: id, question: q.question, index, option: q.options[index]! });
-      settle(c, key, id);
+      // A prose question has no question id on the agent side: the pick goes into the composer, never sent (D4).
+      if (q.prose) c.out.push({ kind: "dictation", session: key, text: q.options[index]! });
+      else c.out.push({ kind: "answer", session: key, questionId: id, question: q.question, index, option: q.options[index]! });
+      settle(c, key, id, at);
       return;
     }
   }
@@ -413,16 +581,110 @@ function onFinal(c: Ctx, at: number, text: string): void {
   c.out.push({ kind: "dictation", session: key, text: cmd.text });
 }
 
+function isYes(text: string, at: number, until: number): boolean {
+  const words = norm(text);
+  return at <= until && words.length <= 3 && words.some((w) => YES_WORDS.has(w)) && !words.some((w) => NO_WORDS.has(w));
+}
+
+function onStartResult(c: Ctx, key: string, at: number, rid: string, r: StartResult): void {
+  const t = TEXT[c.s.config.lang];
+  const v = session(c, key);
+  if (!v) {
+    // Outside the mode nothing is spoken and nothing waits; only the outcome of a start is kept.
+    if (r.status === "started") c.out.push(note(key, "info", "start.started", r.project?.name ?? r.key ?? ""));
+    else if (r.status === "failed") c.out.push(note(key, "refused", "start.failed", r.reason ?? ""));
+    return;
+  }
+  // Only the result of the request this session is waiting for touches its start slots; another request's
+  // result (an earlier start, a confirmed one) is told, never paired with what is waiting now.
+  const asked = v.askedStart?.rid === rid ? v.askedStart : null;
+  if (asked) patch(c, key, { askedStart: null, pendingStart: null });
+  switch (r.status) {
+    case "announced": {
+      const text = t.startAnnounce(r.agent ?? "", r.project?.name ?? "", r.folder ?? "", r.account ?? "");
+      c.out.push(note(key, "info", "start.announced", text));
+      // Confirmable only when this session asked for it, a token came back, and the person heard it.
+      if (!asked || !r.token) return;
+      const sayId = say(c, key, "confirm", text, at);
+      if (!sayId) return;
+      // Armed only by the `voice.said` of its last line (onSaid); until then a yes confirms nothing.
+      patch(c, key, { pendingStart: { project: asked.project, agent: asked.agent, prompt: asked.prompt, token: r.token, until: at + c.s.config.confirmMs, heard: false, sayId } });
+      return;
+    }
+    case "question": {
+      const names = (r.candidates ?? []).map((x) => x.name);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} ${t.or} ${names.at(-1)}` : (names[0] ?? "");
+      const text = `${t.startAsk[r.ask ?? "project"]}: ${list}?`;
+      c.out.push(note(key, "info", "start.question", text));
+      say(c, key, "info", text, at);
+      return;
+    }
+    case "started": {
+      const text = r.replay ? t.startReplay : t.startStarted(r.project?.name ?? null);
+      c.out.push(note(key, "info", "start.started", text));
+      say(c, key, "info", text, at);
+      return;
+    }
+    case "failed":
+      c.out.push(note(key, "refused", "start.failed", r.reason ?? ""));
+      say(c, key, "info", t.startFailed, at);
+      return;
+    case "refused":
+      c.out.push(note(key, "refused", "start.refused", r.reason ?? ""));
+      say(c, key, "info", t.startRefused, at);
+      return;
+    case "pending":
+      c.out.push(note(key, "info", "start.pending", r.reason ?? t.startPending));
+      say(c, key, "info", t.startPending, at);
+      return;
+  }
+}
+
+function onVoiceError(c: Ctx, code: string, message: string): void {
+  if (code === "no_device" && message.startsWith("OS voice")) c.s = { ...c.s, voiceError: true };
+}
+
 function onSaid(c: Ctx, at: number, id: string): void {
-  const m = c.s.speaking[id];
-  if (!m) return;
+  const failedNow = c.s.voiceError;
+  c.s = { ...c.s, voiceError: false };
+  const found = Object.entries(c.s.speaking).find(([, x]) => x.lines.includes(id));
+  if (!found) return;
+  const [last, entry] = found;
+  const m = failedNow && !entry.failed ? { ...entry, failed: true } : entry;
   const speaking = { ...c.s.speaking };
+  if (id !== last) {
+    speaking[last] = m;
+    c.s = { ...c.s, speaking };
+    return;
+  }
   delete speaking[id];
   c.s = { ...c.s, speaking };
   if (c.s.lastSpoken && Object.keys(speaking).length === 0) c.s = { ...c.s, lastSpoken: { ...c.s.lastSpoken, until: at + c.s.config.echoMs } };
   const v = session(c, m.session);
   if (!v) return;
-  const opens = m.kind === "confirm" || (m.kind === "question" && c.s.config.autoOpen);
+  const t = TEXT[c.s.config.lang];
+  let armed = false;
+  if (v.pendingStart?.sayId === id) {
+    if (m.failed) {
+      patch(c, m.session, { pendingStart: null });
+      c.out.push(note(m.session, "info", "start.cancelled", t.startCancelled));
+    } else {
+      patch(c, m.session, { pendingStart: { ...v.pendingStart, heard: true, until: at + c.s.config.confirmMs } });
+      armed = true;
+    }
+  }
+  if (v.pendingInterrupt?.sayId === id) {
+    if (m.failed) {
+      patch(c, m.session, { pendingInterrupt: null });
+      c.out.push(note(m.session, "info", "interrupt.cancelled", t.cancelled));
+    } else {
+      patch(c, m.session, { pendingInterrupt: { ...v.pendingInterrupt, heard: true, until: at + c.s.config.confirmMs } });
+      armed = true;
+    }
+  }
+  // Speech that failed was not heard: it opens no follow-up window.
+  if (m.failed) return;
+  const opens = (m.kind === "confirm" && armed) || (m.kind === "question" && c.s.config.autoOpen);
   if (opens && !c.s.window) c.s = { ...c.s, openAt: { session: m.session, at: at + c.s.config.openDelayMs, questionId: m.questionId } };
 }
 
@@ -444,8 +706,36 @@ function onTick(c: Ctx, at: number): void {
       patch(c, key, { pendingInterrupt: null });
       c.out.push(note(key, "info", "interrupt.cancelled", t.cancelled));
     }
-    if (at - v.lastExchange >= c.s.config.idleMs) endMode(c, key, "mode.idle", t.idle);
+    if (v.pendingStart && at > v.pendingStart.until) {
+      patch(c, key, { pendingStart: null });
+      c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
+    }
+    if (at - v.lastExchange >= c.s.config.idleMs) endMode(c, key, "mode.idle", t.idle, at);
   }
+}
+
+/**
+ * A session whose chat closed or whose bridge restarted: everything kept for it goes, so a question cached from a
+ * dead bridge is never announced again. Its speech is hushed, a window listening for it is cancelled (no final),
+ * and a confirmation elsewhere that names it is dropped.
+ */
+function forget(c: Ctx, key: string, at: number): void {
+  dropInterruptsFor(c, key, at);
+  if (!c.s.sessions[key]) return;
+  const speaks = Object.values(c.s.speaking).some((m) => m.session === key);
+  if (c.s.window?.session === key) c.out.push({ kind: "ear", cmd: { cmd: "cancel" } });
+  const sessions = { ...c.s.sessions };
+  delete sessions[key];
+  c.s = { ...c.s, sessions };
+  // After the session is gone, so its own dropped confirmations leave no note for a chat that no longer exists.
+  if (speaks) hush(c, at);
+  c.s = {
+    ...c.s,
+    window: c.s.window?.session === key ? null : c.s.window,
+    openAt: c.s.openAt?.session === key ? null : c.s.openAt,
+    closing: c.s.closing?.session === key ? null : c.s.closing,
+    focus: c.s.focus === key ? null : c.s.focus,
+  };
 }
 
 /** One step of the conversation controller. Pure: the same state and event give the same result. */
@@ -461,14 +751,20 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
           lastExchange: event.at,
           announced: cur?.announced ?? [],
           settled: cur?.settled ?? [],
-          open: [],
+          open: cur?.open ?? [],
           approvals: [],
           pendingInterrupt: null,
+          askedStart: null,
+          pendingStart: null,
         };
         c.s = { ...c.s, sessions: { ...c.s.sessions, [event.session]: next }, focus: c.s.focus ?? event.session };
-        if (!cur?.on) c.out.push(note(event.session, "info", "mode.on", TEXT[state.config.lang].modeOn));
+        if (!cur?.on) {
+          c.out.push(note(event.session, "info", "mode.on", TEXT[state.config.lang].modeOn));
+          // Questions still open from before the mode went off are announced again, once.
+          for (const q of next.open) if (!next.settled.includes(q.id)) speakQuestion(c, event.session, event.at, q);
+        }
       } else {
-        if (cur?.on) endMode(c, event.session, "mode.off", TEXT[state.config.lang].modeOff);
+        if (cur?.on) endMode(c, event.session, "mode.off", TEXT[state.config.lang].modeOff, event.at);
         else if (cur) patch(c, event.session, { on: false });
       }
       break;
@@ -479,11 +775,17 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
     case "prose": {
       const { question, options } = parseProse(event.text);
       const v = session(c, event.session);
-      if (v && question) announceQuestion(c, event.session, event.id, event.at, question, options, options.length > 0);
+      if (v && question) announceQuestion(c, event.session, event.id, event.at, question, options, options.length > 0, true);
       break;
     }
     case "screen.answered":
-      settle(c, event.session, event.id);
+      settle(c, event.session, event.id, event.at);
+      break;
+    case "start.result":
+      onStartResult(c, event.session, event.at, event.rid, event.result);
+      break;
+    case "session.gone":
+      forget(c, event.session, event.at);
       break;
     case "key.open": {
       const key = event.session ?? c.s.focus;
@@ -497,10 +799,11 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
     case "ear":
       if (event.ev.t === "voice.final") onFinal(c, event.at, event.ev.text);
       else if (event.ev.t === "voice.said") onSaid(c, event.at, event.ev.id);
+      else if (event.ev.t === "voice.error") onVoiceError(c, event.ev.code, event.ev.message);
       break;
     case "lock":
     case "sleep":
-      for (const key of Object.keys(c.s.sessions)) endMode(c, key, "mode.locked", TEXT[state.config.lang].locked);
+      for (const key of Object.keys(c.s.sessions)) endMode(c, key, "mode.locked", TEXT[state.config.lang].locked, event.at);
       break;
     case "tick":
       onTick(c, event.at);

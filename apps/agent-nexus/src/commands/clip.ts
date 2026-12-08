@@ -11,11 +11,12 @@ import { clipsDir, openClips } from "../clips-host.js";
 import { ClipsBusy, ClipsError, MAX_MARKS_BYTES, type Clip, type ClipSettings, type ClipStore } from "../clips/store.js";
 import { readSettings } from "../clips/settings.js";
 import { applyTransform, TRANSFORMS } from "../clips/transforms.js";
+import { pasteText } from "../clips/terminal-text.js";
 import { InputLeases, LeaseHeld, NotHolder, TypeFailed, type Holder } from "../host/lease.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { ROOT } from "../profiles.js";
 
-const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--json]`;
+const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--yes] | send <ID|ALIAS> <HOST> [--yes] | receive [--json] | devices [list] | devices add|rm <HOST> | devices sync <HOST> [--yes] | devices show <HOST> [--limit N] | remote-list [--limit N] | sync [--json]`;
 
 const VALUE_FLAGS = new Set(["file", "name", "from-app", "marker", "out", "limit", "collection", "into", "sep"]);
 
@@ -490,13 +491,30 @@ async function marks(a: Args): Promise<void> {
 
 async function paste(a: Args, store: ClipStore | null): Promise<void> {
   const into = flag(a, "into");
-  if (!a.pos[1] || !into) throw new UsageError("clip paste <ID|ALIAS> --into <SESSION>");
+  if (!a.pos[1] || !into) throw new UsageError("clip paste <ID|ALIAS> --into <SESSION> [--yes]");
   const c = store ? ref(store, a.pos[1]) : undefined;
   if (!store || !c) return notFound(a, a.pos[1]);
-  if (c.kind !== "text") return fail(a, "not-text", `clip ${c.id} is a ${c.kind}; only text clips paste into a terminal`);
+  // A text clip the guard refuses now answers `secret` on every route, before the destination is looked up.
+  // Checked as the terminal would get it: a control character inside a token is stripped on the way.
+  if (c.kind === "text") {
+    const out = store.checkOutgoing(pasteText(c.text ?? ""));
+    if (!out.ok) {
+      const why = out.categories.length ? `looks like it holds a credential (${out.categories.join(", ")})` : "could not be checked for credentials";
+      return fail(a, "secret", `clip ${c.id} ${why}; nothing was sent`, 2, { categories: out.categories });
+    }
+  }
   const { refToKey } = await import("./session-ref.js");
   const key = (await refToKey(into, () => true, {}, { window: true })) ?? into;
-  const notHosted = () => fail(a, "not-hosted", `${key} is not hosted by Agent Nexus; pasting into chat sessions is not supported yet`);
+  // A chat open in the window owns the session's input (its bridge holds the lease): the clip goes into its composer.
+  const { holdsChat } = await import("../vendor/agent-core/index.js");
+  const lease = new InputLeases(ROOT).read(key);
+  if (lease && holdsChat(lease, new InputLeases(ROOT).stale(lease))) return intoChat(a, store, c, key);
+  // The route first: only once the session is a hosted terminal does the clip's kind matter.
+  const notHosted = async () => {
+    // A bridge's lease left behind, or a chat session the window does not have open: open it there first.
+    if (lease?.holder.id.startsWith("bridge:") || (await knownChat(key))) return fail(a, "no-bridge", `${key} is not open in a chat in the window; open the chat in the window first`);
+    return fail(a, "not-hosted", `${key} is neither hosted by Agent Nexus nor open in its chat window; open the chat in the window first`);
+  };
   if (!TmuxHost.available()) return notHosted();
   const host = new TmuxHost(ROOT);
   let hosted = false;
@@ -506,6 +524,7 @@ async function paste(a: Args, store: ClipStore | null): Promise<void> {
     hosted = false;
   }
   if (!hosted) return notHosted();
+  if (c.kind !== "text") return fail(a, "not-text", `clip ${c.id} is a ${c.kind}; only text clips paste into a terminal`);
   const leases = new InputLeases(ROOT);
   const holder: Holder = { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" };
   try {
@@ -525,6 +544,78 @@ async function paste(a: Args, store: ClipStore | null): Promise<void> {
   }
   store.markUsed(c.id);
   emit(a, { v: 1, ok: true, clip: c.id, into: key }, `Pasted clip ${c.id} into ${key}; press Enter there to send it.`);
+}
+
+/** A Claude or Codex session the library knows: a chat the window could open. Never throws. */
+async function knownChat(key: string): Promise<boolean> {
+  try {
+    const { resolveSession } = await import("./library.js");
+    return !!resolveSession(key);
+  } catch {
+    return false;
+  }
+}
+
+/** How long `paste` waits for the chat's bridge (it reads its inbox every 300 ms). */
+const DRAFT_WAIT_MS = 5_000;
+
+/**
+ * Into a chat (clips C7, step 4.1): the clip goes into the composer of the chat open in the window,
+ * through its bridge inbox, and is never sent; the person reviews it and presses Send. Text has its
+ * control characters stripped; an image clip goes as its stored blob path, which the window reads
+ * into an inline image (the agent never gets a path into the clips folder). Any other file clip is
+ * refused: putting it in would mean copying its bytes out of the store.
+ */
+async function intoChat(a: Args, store: ClipStore, c: Clip, key: string): Promise<void> {
+  const inbox = await import("../bridge/inbox.js");
+  let text = "";
+  const attachments: { sha256: string; name: string }[] = [];
+  if (c.kind === "text") {
+    const { cleanForTerminal } = await import("../clips/terminal-text.js");
+    text = cleanForTerminal(c.text ?? "");
+    if (!text.trim()) return fail(a, "empty", `clip ${c.id} has nothing to put in the message`);
+    if (text.length > inbox.MESSAGE_MAX) return fail(a, "too-large", `clip ${c.id} is longer than a chat message takes (${inbox.MESSAGE_MAX} characters); copy it instead`);
+    const out = store.checkOutgoing(text);
+    if (!out.ok) {
+      const why = out.categories.length ? `looks like it holds a credential (${out.categories.join(", ")})` : "could not be checked for credentials";
+      return fail(a, "secret", `clip ${c.id} ${why}; nothing was put in`, 2, { categories: out.categories });
+    }
+  } else {
+    const { sniffImage } = await import("../bridge/attachments.js");
+    let bytes: Uint8Array;
+    try {
+      bytes = store.readBlob(c.sha ?? "");
+    } catch (err) {
+      if (err instanceof ClipsError) return fail(a, err.reason, err.message);
+      throw err;
+    }
+    if (!sniffImage(bytes)) return fail(a, "not-image", `clip ${c.id} is a file that is not an image; only text and image clips go into a chat (copy it instead)`);
+    // Text in pictures (C4, step 7.5): a credential read in it never goes in; a picture nothing could read asks.
+    const pic = store.pictureCheck(c, bytes);
+    if (pic.picture && pic.state === "secret") return fail(a, "secret", pic.message.replace("Nothing was saved", "Nothing was put in"), 2, { categories: pic.categories });
+    if (pic.picture && pic.state === "unchecked" && !has(a, "yes")) {
+      const { uncheckedMessage } = await import("../clips/guard.js");
+      return fail(a, "unchecked-image", uncheckedMessage(`clip ${c.id}`, `agent-nexus clip paste ${c.id} --into ${key} --yes`));
+    }
+    // The digest, never a path: the bridge builds and checks the blob's path itself.
+    attachments.push({ sha256: c.sha!, name: c.name || `clip ${c.id}` });
+  }
+  let nonce: string;
+  try {
+    nonce = inbox.submitDraft(ROOT, key, { text, attachments, source: "cli" });
+  } catch (err) {
+    const { StoreRefused } = await import("../store-guard.js");
+    if (err instanceof StoreRefused) return fail(a, "secret", (err as Error).message);
+    return fail(a, "bad-input", (err as Error).message);
+  }
+  const ack = (await inbox.waitAck(ROOT, key, nonce, DRAFT_WAIT_MS)) ?? (await inbox.takeBack(ROOT, key, nonce));
+  inbox.dropAck(ROOT, key, nonce);
+  if (ack === "withdrawn") return fail(a, "not-applied", `the chat of ${key} did not take the clip in time; nothing was put in`);
+  if (ack === null) return fail(a, "not-applied", `the chat of ${key} took the clip but did not acknowledge it; look at its message box`);
+  if (ack.status !== "applied") return fail(a, "not-applied", `the chat of ${key} did not take the clip: ${ack.reason}`);
+  store.markUsed(c.id);
+  // `applied` means the bridge handed it to the window, not that the window showed it.
+  emit(a, { v: 1, ok: true, clip: c.id, into: key, via: "chat" }, `Handed clip ${c.id} to the chat of ${key} in the window, not sent; review it in its message box and press Send.`);
 }
 
 async function run(a: Args): Promise<void> {
@@ -567,6 +658,19 @@ async function run(a: Args): Promise<void> {
     }
     case "marks":
       return marks(a);
+    case "send":
+    case "receive": {
+      const remote = await import("./clip-remote.js");
+      const r = sub === "send" ? await remote.clipSend(a.pos.slice(1), reader, ref, { confirmUnchecked: has(a, "yes") }) : await remote.clipReceive(reader);
+      return emit(a, r.body, r.human, r.code);
+    }
+    case "devices":
+    case "remote-list":
+    case "sync": {
+      const devices = await import("./clip-devices.js");
+      const r = sub === "devices" ? await devices.clipDevices(a.pos.slice(1), flag(a, "limit"), reader, { confirmUnchecked: has(a, "yes") }) : sub === "remote-list" ? devices.clipRemoteList(flag(a, "limit"), reader) : await devices.clipSync(reader);
+      return emit(a, r.body, r.human, r.code);
+    }
     case "transforms":
       return emit(a, { v: 1, ok: true, transforms: TRANSFORMS }, TRANSFORMS.map((t) => `${t.id.padEnd(14)} ${t.label}`).join("\n"));
     case "purge": {

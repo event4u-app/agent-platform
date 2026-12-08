@@ -87,6 +87,8 @@ export interface DecideArgs {
   by: string;
   /** The deciding tool already carried the move out; record it as done. */
   executed?: string;
+  /** Given under `mcp serve --scope`: recorded with the approval, judged again by the executor. */
+  scope?: string;
 }
 
 export function decideSwitch(store: RequestStore, a: DecideArgs): { request: SwitchRequest; applied: boolean } {
@@ -101,7 +103,7 @@ export function decideSwitch(store: RequestStore, a: DecideArgs): { request: Swi
       return store.decide(a.id, d, a.executed);
     }
     if (!c) throw new Error(`${a.target} is not a candidate for request ${a.id} (candidates: ${r.candidates.map((x) => x.target).join(", ")})`);
-    d = { kind: "approve", target: c.target, how: a.how ?? c.how[0], by: a.by };
+    d = { kind: "approve", target: c.target, how: a.how ?? c.how[0], by: a.by, ...(a.scope ? { scope: a.scope } : {}) };
   } else {
     d = { kind: a.decision, by: a.by };
   }

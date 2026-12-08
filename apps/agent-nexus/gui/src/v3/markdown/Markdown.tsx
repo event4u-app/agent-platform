@@ -175,7 +175,7 @@ function block(b: Block, inert: boolean): ReactNode {
     case "list": {
       const items = b.items.map((it, i) => (
         <li key={i} className={cn("pl-0.5", it.task !== null && "list-none -ml-4")}>
-          {it.task !== null && <input type="checkbox" checked={it.task} disabled readOnly aria-label={it.task ? "done" : "open"} className="mr-1.5 align-[-1px] accent-[var(--ac-brand)]" />}
+          {it.task !== null && <input type="checkbox" checked={it.task} disabled readOnly aria-label={it.task ? t("markdown.taskDone") : t("markdown.taskOpen")} className="mr-1.5 align-[-1px] accent-[var(--ac-brand)]" />}
           {blocks(it.blocks, inert)}
         </li>
       ));
@@ -238,7 +238,7 @@ function block(b: Block, inert: boolean): ReactNode {
         <details className="group my-2 rounded-[10px] border border-ac-line bg-ac-panel">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-ac-text [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-3.5 shrink-0 text-ac-faint transition-transform group-open:rotate-90" />
-            <span className="min-w-0">{b.summary ? inlines(b.summary, inert) : "Details"}</span>
+            <span className="min-w-0">{b.summary ? inlines(b.summary, inert) : t("markdown.details")}</span>
             {b.unclosed && inert && <span className="ml-1 font-normal text-ac-faint">…</span>}
           </summary>
           <div className="border-t border-ac-line px-3 py-2">{blocks(b.blocks, inert)}</div>
@@ -249,12 +249,15 @@ function block(b: Block, inert: boolean): ReactNode {
   }
 }
 
+/** The language tag of a fence that names none. */
+const PLAIN_LANG = "text";
+
 function CodeFrame({ lang, text, command = null, children }: { lang: string; text: string; /** A one-line `! <command>`: it gets a play button. */ command?: string | null; children: ReactNode }) {
   const play = useRunCommand() && command ? command : null;
   return (
     <div className="my-2 overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel first:mt-0 last:mb-0">
       <div className="flex h-7 items-center gap-2 border-b border-ac-line px-3 text-[11px] text-ac-faint">
-        <span className="font-ac-mono">{lang || "text"}</span>
+        <span className="font-ac-mono">{lang || PLAIN_LANG}</span>
         {play && <PlayCommand command={play} className="ml-auto" />}
         <CopyCode text={text} className={play ? undefined : "ml-auto"} />
       </div>
@@ -273,8 +276,8 @@ function CopyCode({ text, className }: { text: string; className?: string }) {
   return (
     <button
       type="button"
-      aria-label={done ? "Copied" : "Copy code"}
-      title={done ? "Copied" : "Copy code"}
+      aria-label={done ? t("markdown.copied") : t("markdown.copy")}
+      title={done ? t("markdown.copied") : t("markdown.copy")}
       onClick={() => void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {})}
       className={cn("inline-flex size-5 items-center justify-center rounded text-ac-faint hover:bg-ac-raise hover:text-ac-text [&_svg]:size-3", className)}
     >
