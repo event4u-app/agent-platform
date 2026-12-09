@@ -77,8 +77,9 @@ export interface ListedSession {
 
 /** The row as a status answer reads it: waiting for the person, working, or neither. Pure. */
 export function statusSession(r: ListedSession): StatusSession {
-  const state = r.needsYou || r.state === "needs-you" || r.state === "waiting" ? "waiting" : r.state === "working" ? "working" : "idle";
-  return { key: r.key, name: r.title, state };
+  const working = r.state === "working";
+  const state = working ? "working" : r.needsYou || r.state === "needs-you" || r.state === "waiting" ? "waiting" : "idle";
+  return working && r.needsYou ? { key: r.key, name: r.title, state, needsYou: true } : { key: r.key, name: r.title, state };
 }
 
 const NONE: readonly StatusSession[] = [];

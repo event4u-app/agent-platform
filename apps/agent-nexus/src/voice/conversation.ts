@@ -31,6 +31,8 @@ export interface StatusSession {
   name: string;
   /** `waiting`: waits for the person (a question, an approval). */
   state: "working" | "waiting" | "idle";
+  /** The session also waits for the person while it works (a question or approval beside a running turn). */
+  needsYou?: boolean;
 }
 
 /** The session-line events this reducer reads; the rest of a session's lines are ignored. */
@@ -209,14 +211,14 @@ const TEXT = {
       waiting === 0 ? "No session is waiting for you." : waiting === 1 ? "One session is waiting for you." : `${waiting} sessions are waiting for you.`,
     statusNames: (running: string, waiting: string) => `Running: ${running}. Waiting for you: ${waiting}.`,
     none: "none",
-    statusState: { working: "is working", waiting: "is waiting for you", idle: "is idle" },
+    statusState: { working: "is working", waiting: "is waiting for you", idle: "is idle", both: "is working and is waiting for you" },
     statusOne: (state: string) => `That session ${state}.`,
     statusNamed: (name: string, state: string) => `${name} ${state}.`,
     statusUnknown: "I don't know a session by that name.",
-    statusWhich: (n: number) => `${n} sessions match that name. Which one? The names are on the screen.`,
-    statusWhichNamed: (list: string) => `Which session: ${list}?`,
+    statusWhich: (n: number) => `${n} sessions match that name. Ask again with the whole question and its full name. The names are on the screen.`,
+    statusWhichNamed: (list: string) => `Which one: ${list}? Ask again with the whole question and its full name.`,
     laterKept: "Okay, later. The question stays on the screen.",
-    laterNone: "Nothing is waiting for an answer.",
+    laterNone: "No question here waits for a spoken answer.",
   },
   de: {
     question: (name: string, q: string) => `Frage in ${name}: ${q}`,
@@ -253,14 +255,14 @@ const TEXT = {
       waiting === 0 ? "Keine Sitzung wartet auf dich." : waiting === 1 ? "Eine Sitzung wartet auf dich." : `${waiting} Sitzungen warten auf dich.`,
     statusNames: (running: string, waiting: string) => `Läuft: ${running}. Wartet auf dich: ${waiting}.`,
     none: "keine",
-    statusState: { working: "arbeitet", waiting: "wartet auf dich", idle: "ist ruhig" },
+    statusState: { working: "arbeitet", waiting: "wartet auf dich", idle: "ist ruhig", both: "arbeitet und wartet auf dich" },
     statusOne: (state: string) => `Diese Sitzung ${state}.`,
     statusNamed: (name: string, state: string) => `${name} ${state}.`,
     statusUnknown: "Eine Sitzung mit diesem Namen kenne ich nicht.",
-    statusWhich: (n: number) => `${n} Sitzungen passen zu dem Namen. Welche meinst du? Die Namen stehen am Bildschirm.`,
-    statusWhichNamed: (list: string) => `Welche Sitzung: ${list}?`,
+    statusWhich: (n: number) => `${n} Sitzungen passen zu dem Namen. Frag noch einmal mit der ganzen Frage und dem vollen Namen. Die Namen stehen am Bildschirm.`,
+    statusWhichNamed: (list: string) => `Welche: ${list}? Frag noch einmal mit der ganzen Frage und dem vollen Namen.`,
     laterKept: "Gut, später. Die Frage bleibt am Bildschirm.",
-    laterNone: "Es wartet nichts auf eine Antwort.",
+    laterNone: "Hier wartet keine Frage auf eine gesprochene Antwort.",
   },
 } as const;
 
@@ -644,11 +646,12 @@ function answerStatus(c: Ctx, key: string, at: number, scope: "running" | "waiti
   const list = c.deps.sessions?.() ?? [];
   const names = (xs: readonly StatusSession[]) => xs.map((x) => x.name).join(", ");
   if (scope === "session" && name !== null) {
-    const pick = pickTarget(name, { sessions: list.map((x) => ({ key: x.key, name: x.name, project: "", waiting: x.state === "waiting" })) });
+    const pick = pickTarget(name, { sessions: list.map((x) => ({ key: x.key, name: x.name, project: "", waiting: x.state === "waiting" || x.needsYou === true })) });
     if ("target" in pick) {
       const hit = list.find((x) => x.key === pick.target)!;
-      const state = t.statusState[hit.state];
-      c.out.push(note(key, "info", "status.session", t.statusNamed(hit.name, state), { name: hit.name, state: hit.state }));
+      const both = hit.state === "working" && hit.needsYou === true;
+      const state = t.statusState[both ? "both" : hit.state];
+      c.out.push(note(key, "info", "status.session", t.statusNamed(hit.name, state), { name: hit.name, state: both ? "both" : hit.state }));
       say(c, key, "info", ears ? t.statusNamed(hit.name, state) : t.statusOne(state), at);
       return;
     }
@@ -664,7 +667,7 @@ function answerStatus(c: Ctx, key: string, at: number, scope: "running" | "waiti
     return;
   }
   const running = list.filter((x) => x.state === "working");
-  const waiting = list.filter((x) => x.state === "waiting");
+  const waiting = list.filter((x) => x.state === "waiting" || x.needsYou === true);
   const detail = t.statusNames(names(running) || t.none, names(waiting) || t.none);
   c.out.push(note(key, "info", "status.summary", detail, { running: names(running), waiting: names(waiting) }));
   const counts = scope === "waiting" ? t.statusWaiting(waiting.length) : t.statusCounts(running.length, waiting.length);
@@ -678,8 +681,13 @@ function answerStatus(c: Ctx, key: string, at: number, scope: "running" | "waiti
 function later(c: Ctx, key: string, at: number, bound: string | null): void {
   const t = TEXT[c.s.config.lang];
   const v = c.s.sessions[key]!;
-  const q = v.open.find((x) => x.id === bound) ?? v.open.at(-1);
+  // A transcript bound to a question that is gone is not "the last open one": it is settled, and nothing else is touched.
+  const q = bound === null ? v.open.at(-1) : v.open.find((x) => x.id === bound);
   c.s = { ...c.s, openAt: null };
+  if (!q && bound !== null) {
+    c.out.push(note(key, "refused", "answer.settled", t.settled));
+    return;
+  }
   if (!q) {
     c.out.push(note(key, "info", "later.none", t.laterNone));
     say(c, key, "info", t.laterNone, at);

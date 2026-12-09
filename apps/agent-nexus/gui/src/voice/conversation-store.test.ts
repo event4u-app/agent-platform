@@ -548,7 +548,7 @@ describe("status and later (D5, AC9): answered in the window, never by a model o
     s.c.speak("claude/w/s1");
     const before = s.says().length;
     s.final("status von web");
-    expect(s.says().slice(before).join(" ")).toMatch(/Welche meinst du/);
+    expect(s.says().slice(before).join(" ")).toMatch(/Frag noch einmal/);
     expect(s.says().slice(before).join(" ")).not.toContain("Web login");
     expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "status.ambiguous", params: { names: "Web login, Web logout" } });
     untouched(s);
@@ -590,7 +590,7 @@ describe("status and later (D5, AC9): answered in the window, never by a model o
     s.c.speak("claude/w/s1");
     const before = s.says().length;
     s.final("later");
-    expect(s.says().slice(before).join(" ")).toMatch(/Nothing is waiting/);
+    expect(s.says().slice(before).join(" ")).toMatch(/No question here waits for a spoken answer/);
     expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "later.none" });
     untouched(s);
   });
@@ -600,6 +600,8 @@ describe("status and later (D5, AC9): answered in the window, never by a model o
     expect(statusSession({ key: "b", title: "B", state: "idle", needsYou: true })).toEqual({ key: "b", name: "B", state: "waiting" });
     expect(statusSession({ key: "c", title: "C", state: "working", needsYou: false })).toEqual({ key: "c", name: "C", state: "working" });
     expect(statusSession({ key: "d", title: "D", state: "done", needsYou: false })).toEqual({ key: "d", name: "D", state: "idle" });
+    // Working and needing the person at once: it is running and it is waiting.
+    expect(statusSession({ key: "e", title: "E", state: "working", needsYou: true })).toEqual({ key: "e", name: "E", state: "working", needsYou: true });
     const off = provideWindowSessions(() => LIST);
     expect(windowSessions()).toBe(LIST);
     off();

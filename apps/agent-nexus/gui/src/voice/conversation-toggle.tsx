@@ -44,6 +44,7 @@ const STATES: Record<string, TKey> = {
   working: "voice.note.status.state.working",
   waiting: "voice.note.status.state.waiting",
   idle: "voice.note.status.state.idle",
+  both: "voice.note.status.state.both",
 };
 
 /** The note's names and states as the sentence shows them: an empty list reads as "none", a state in words. */

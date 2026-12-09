@@ -144,12 +144,12 @@ test("two similar names lead to a question, never a guess", () => {
   const n = notesOf(r.out).find((x) => x.code === "status.ambiguous");
   assert.ok(n, "a question");
   assert.deepEqual(n.params, { names: "Web login, Web logout" });
-  assert.match(spoken(r.out), /which/i);
+  assert.match(spoken(r.out), /ask again/i);
   assert.equal(spoken(r.out).includes("Web login"), false, "no title on a speaker");
   assert.equal(notesOf(r.out).some((x) => x.code === "status.session"), false);
   noAction(r.out);
   const de = talk(d, on("de", "headphones", d), "status von web", "de");
-  assert.match(spoken(de.out), /Welche/);
+  assert.match(spoken(de.out), /Welche:/);
   assert.match(spoken(de.out), /Web login/);
 });
 
@@ -216,4 +216,59 @@ test("D8: outside conversation mode later says nothing", () => {
   const d = depsWith();
   const r = run(d, initialConversation({ lang: "en", output: "headphones" }), question(), key(T0 + 10), final("later", T0 + 20));
   assert.deepEqual(r.out, []);
+});
+
+// --- review round: ambiguity, settled binding, working and waiting at once ----------------------
+
+test("an ambiguous named status never invites a bare name and leaves nothing a next word could act on", () => {
+  const sessions: StatusSession[] = [
+    { key: "a", name: "One", state: "working" },
+    { key: "b", name: "One More", state: "idle" },
+  ];
+  const d = depsWith(sessions);
+  const q: ConversationEvent = {
+    t: "line",
+    session: "s1",
+    at: T0 + 5,
+    line: { t: "question.requested", id: "q1", questions: [{ question: "Which one?", options: ["One", "Two"] }] },
+  };
+  for (const lang of ["en", "de"] as const) {
+    const ask = lang === "en" ? "status of one" : "status von one";
+    const r = talk(d, run(d, on(lang, "headphones", d).s, q), ask, lang);
+    const text = spoken(r.out) + " " + notesOf(r.out).map((n) => n.text ?? "").join(" ");
+    assert.ok(notesOf(r.out).some((n) => n.code === "status.ambiguous"));
+    assert.doesNotMatch(text, /say (its|the|their) .*name|its name again|sag.*namen|namen noch einmal|Which session:|Welche Sitzung:/i, lang);
+    assert.match(text, /full|ganzen|vollst/i, "asks to ask again with the whole question");
+    noAction(r.out);
+    assert.equal(r.s.window, null);
+    assert.deepEqual(r.s.sessions.s1!.open.map((x) => x.id), ["q1"], "the open question is untouched by the status step");
+  }
+});
+
+test("later with a bound question that is already settled touches nothing else", () => {
+  const d = depsWith();
+  const base = run(d, on("en", "headphones", d).s, question("qa", T0 + 5));
+  const opened = run(d, base.s, key(T0 + 10));
+  const settled = run(d, opened.s, { t: "line", session: "s1", at: T0 + 12, line: { t: "question.resolved", id: "qa" } });
+  const withB = run(d, settled.s, question("qb", T0 + 14));
+  const r = run(d, withB.s, final("later", T0 + 20));
+  assert.deepEqual(r.s.sessions.s1!.open.map((x) => x.id), ["qb"], "the other open question is not deferred");
+  assert.equal(notesOf(r.out).some((n) => n.code === "later.kept"), false);
+});
+
+test("a session working and needing the person counts as running and as waiting", () => {
+  const sessions: StatusSession[] = [
+    { key: "a", name: "Alpha", state: "working", needsYou: true },
+    { key: "b", name: "Beta", state: "working" },
+  ];
+  const d = depsWith(sessions);
+  const r = talk(d, on("en", "speaker", d), "what's running");
+  assert.match(spoken(r.out), /2 sessions are running, one is waiting for you/);
+  assert.deepEqual(notesOf(r.out).find((n) => n.code === "status.summary")?.params, { running: "Alpha, Beta", waiting: "Alpha" });
+  const named = talk(d, on("en", "headphones", d), "status of alpha");
+  assert.match(spoken(named.out), /working/);
+  assert.match(spoken(named.out), /waiting for you/);
+  const de = talk(d, on("de", "headphones", d), "status von alpha", "de");
+  assert.match(spoken(de.out), /arbeitet/);
+  assert.match(spoken(de.out), /wartet auf dich/);
 });
