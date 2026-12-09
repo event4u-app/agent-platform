@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>A session's tree: birth, work, ship, end</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="420" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">A session's tree: birth, work, ship, end</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-e · verified at main@f88c7479c · plan, not implemented</text>
+
+  <!-- lane labels -->
+  <text x="40" y="96" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">OWNER</text>
+  <text x="40" y="196" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">STAGE</text>
+  <text x="40" y="316" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">GUARD</text>
+
+  <!-- owners -->
+  <g font-size="11" text-anchor="middle">
+    <rect x="110" y="80" width="170" height="28" rx="6" fill="#e0ecff" stroke="#3b6fd8"/><text x="195" y="98" fill="#1e3a8a">Nexus + provider flag (W1/W2)</text>
+    <rect x="300" y="80" width="150" height="28" rx="6" fill="#e8f5e9" stroke="#2e7d32"/><text x="375" y="98" fill="#1b5e20">AC boots-ready recipe</text>
+    <rect x="470" y="80" width="140" height="28" rx="6" fill="#e0ecff" stroke="#3b6fd8"/><text x="540" y="98" fill="#1e3a8a">the agent (any provider)</text>
+    <rect x="630" y="80" width="140" height="28" rx="6" fill="#e0ecff" stroke="#3b6fd8"/><text x="700" y="98" fill="#1e3a8a">Nexus ship (W7/W8)</text>
+    <rect x="790" y="80" width="140" height="28" rx="6" fill="#e8f5e9" stroke="#2e7d32"/><text x="860" y="98" fill="#1b5e20">AC proven set (ADR-295)</text>
+  </g>
+
+  <!-- stages -->
+  <g text-anchor="middle">
+    <rect x="110" y="160" width="170" height="74" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="195" y="184" font-weight="600" fill="#1f2937">Birth</text>
+    <text x="195" y="202" font-size="11" fill="#374151">&lt;repo&gt;/.worktrees/&lt;task&gt;</text>
+    <text x="195" y="218" font-size="11" fill="#374151">fresh base · name from title</text>
+
+    <rect x="300" y="160" width="150" height="74" rx="10" fill="#ffffff" stroke="#2e7d32" stroke-width="1.5"/>
+    <text x="375" y="184" font-weight="600" fill="#1f2937">Ready</text>
+    <text x="375" y="202" font-size="11" fill="#374151">.worktreeinclude copied</text>
+    <text x="375" y="218" font-size="11" fill="#374151">deps · env · locale</text>
+
+    <rect x="470" y="160" width="140" height="74" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="540" y="184" font-weight="600" fill="#1f2937">Work</text>
+    <text x="540" y="202" font-size="11" fill="#374151">handoff / rebind</text>
+    <text x="540" y="218" font-size="11" fill="#374151">keeps the same tree</text>
+
+    <rect x="630" y="160" width="140" height="74" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="700" y="184" font-weight="600" fill="#1f2937">Ship</text>
+    <text x="700" y="202" font-size="11" fill="#374151">one preview · one confirm</text>
+    <text x="700" y="218" font-size="11" fill="#374151">commit → push → PR</text>
+
+    <rect x="790" y="160" width="140" height="74" rx="10" fill="#ffffff" stroke="#2e7d32" stroke-width="1.5"/>
+    <text x="860" y="184" font-weight="600" fill="#1f2937">End</text>
+    <text x="860" y="202" font-size="11" fill="#374151">merged → told once</text>
+    <text x="860" y="218" font-size="11" fill="#374151">removed on proof</text>
+  </g>
+  <g stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)">
+    <line x1="280" y1="197" x2="298" y2="197"/>
+    <line x1="450" y1="197" x2="468" y2="197"/>
+    <line x1="610" y1="197" x2="628" y2="197"/>
+    <line x1="770" y1="197" x2="788" y2="197"/>
+  </g>
+
+  <!-- guards -->
+  <g font-size="11" text-anchor="middle">
+    <rect x="110" y="296" width="170" height="44" rx="8" fill="#fff7e6" stroke="#b7791f"/><text x="195" y="314" fill="#7c4a03">no tree unasked by an agent</text><text x="195" y="330" fill="#7c4a03">(ADR-229 · OT1)</text>
+    <rect x="300" y="296" width="150" height="44" rx="8" fill="#fff7e6" stroke="#b7791f"/><text x="375" y="314" fill="#7c4a03">values never in a log</text><text x="375" y="330" fill="#7c4a03">or a conversation (W10)</text>
+    <rect x="470" y="296" width="140" height="44" rx="8" fill="#fff7e6" stroke="#b7791f"/><text x="540" y="314" fill="#7c4a03">one writer per tree</text><text x="540" y="330" fill="#7c4a03">attach, not a second</text>
+    <rect x="630" y="296" width="140" height="44" rx="8" fill="#fff7e6" stroke="#b7791f"/><text x="700" y="314" fill="#7c4a03">harness push check</text><text x="700" y="330" fill="#7c4a03">lost answer → looked up</text>
+    <rect x="790" y="296" width="140" height="44" rx="8" fill="#fff7e6" stroke="#b7791f"/><text x="860" y="314" fill="#7c4a03">no force · no branch</text><text x="860" y="330" fill="#7c4a03">listed .env restorable</text>
+  </g>
+  <g stroke="#d1d5db" stroke-width="1" stroke-dasharray="4 3">
+    <line x1="195" y1="234" x2="195" y2="296"/><line x1="375" y1="234" x2="375" y2="296"/><line x1="540" y1="234" x2="540" y2="296"/><line x1="700" y1="234" x2="700" y2="296"/><line x1="860" y1="234" x2="860" y2="296"/>
+  </g>
+  <text x="480" y="390" text-anchor="middle" font-size="11" fill="#6b7280">One shape for every maker (app, terminal door, swarm, agent-config) · git and gh stay the source of truth · no new daemon or package</text>
+</svg>

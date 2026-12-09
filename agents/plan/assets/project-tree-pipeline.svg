@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>Project tree and the move pipeline: native first, agent on request, never writing</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="440" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">A move is a plan before it is a change</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-g · verified at main@aa5e95ffc · plan, not implemented</text>
+
+  <!-- tree mock -->
+  <rect x="40" y="80" width="200" height="300" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="54" y="104" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">PROJECT  [session]</text>
+  <g font-size="12" fill="#374151">
+    <text x="54" y="130">▾ ★ galawork-api</text>
+    <text x="70" y="150" fill="#1e3a8a">worktree-gw-4821 ✎</text>
+    <text x="70" y="170">▸ app</text>
+    <text x="70" y="190">▸ config</text>
+    <text x="54" y="216">▾ galawork-web</text>
+    <text x="70" y="236" fill="#1e3a8a">worktree-gw-4821 ✎</text>
+    <text x="54" y="262">▸ javascript</text>
+    <text x="70" y="280" font-size="11" fill="#6b7280">main · not reached</text>
+    <text x="54" y="306">▸ infrastructure</text>
+  </g>
+  <text x="54" y="350" font-size="11" fill="#6b7280">★ main · ✎ reached (writable)</text>
+  <text x="54" y="366" font-size="11" fill="#6b7280">no model, no account needed</text>
+
+  <!-- pipeline lane labels -->
+  <g font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">
+    <text x="270" y="96">NATIVE (always)</text>
+    <text x="270" y="256">AGENT (on request, read-only)</text>
+  </g>
+
+  <!-- native boxes -->
+  <g font-size="12" text-anchor="middle">
+    <rect x="270" y="110" width="120" height="56" rx="8" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="330" y="134" fill="#1e3a8a">Find usages</text>
+    <text x="330" y="152" font-size="11" fill="#1e3a8a">all members</text>
+
+    <rect x="410" y="110" width="120" height="56" rx="8" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="470" y="134" fill="#1e3a8a">Plan in classes</text>
+    <text x="470" y="152" font-size="11" fill="#1e3a8a">exact · loose · persisted</text>
+
+    <rect x="550" y="110" width="120" height="56" rx="8" fill="#fff7e0" stroke="#d4a017"/>
+    <text x="610" y="134" fill="#7a5a00">Preview + bind</text>
+    <text x="610" y="152" font-size="11" fill="#7a5a00">hashes + HEADs</text>
+
+    <rect x="690" y="110" width="110" height="56" rx="8" fill="#e8f5e9" stroke="#2e7d32"/>
+    <text x="745" y="134" fill="#1b5e20">Journal</text>
+    <text x="745" y="152" font-size="11" fill="#1b5e20">pre-images first</text>
+
+    <rect x="820" y="110" width="110" height="56" rx="8" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="875" y="134" fill="#1e3a8a">Apply</text>
+    <text x="875" y="152" font-size="11" fill="#1e3a8a">index untouched</text>
+
+    <rect x="690" y="186" width="240" height="40" rx="8" fill="#ffffff" stroke="#9ca3af"/>
+    <text x="810" y="211" fill="#374151">approved checks · Undo (hash-checked)</text>
+  </g>
+  <g stroke="#6b7280" fill="none">
+    <line x1="390" y1="138" x2="408" y2="138" marker-end="url(#arr)"/>
+    <line x1="530" y1="138" x2="548" y2="138" marker-end="url(#arr)"/>
+    <line x1="670" y1="138" x2="688" y2="138" marker-end="url(#arr)"/>
+    <line x1="800" y1="138" x2="818" y2="138" marker-end="url(#arr)"/>
+    <line x1="875" y1="166" x2="875" y2="184" marker-end="url(#arr)"/>
+  </g>
+
+  <!-- agent lane -->
+  <g font-size="12" text-anchor="middle">
+    <rect x="410" y="270" width="200" height="60" rx="8" fill="#f3e8ff" stroke="#7e57c2"/>
+    <text x="510" y="294" fill="#4a2a8a">Pre-check</text>
+    <text x="510" y="312" font-size="11" fill="#4a2a8a">apply / leave / unsure · what was missed</text>
+
+    <rect x="690" y="270" width="240" height="60" rx="8" fill="#f3e8ff" stroke="#7e57c2"/>
+    <text x="810" y="294" fill="#4a2a8a">Post-review of the diff</text>
+    <text x="810" y="312" font-size="11" fill="#4a2a8a">corrections → a new preview</text>
+  </g>
+  <g stroke="#7e57c2" fill="none" stroke-dasharray="4 3">
+    <line x1="470" y1="168" x2="490" y2="268" marker-end="url(#arr)"/>
+    <line x1="560" y1="268" x2="600" y2="168" marker-end="url(#arr)"/>
+    <line x1="810" y1="228" x2="810" y2="268" marker-end="url(#arr)"/>
+    <path d="M690,300 C640,360 600,360 610,170" marker-end="url(#arr)"/>
+  </g>
+  <text x="680" y="372" font-size="11" fill="#4a2a8a" text-anchor="middle">the agent never writes; every correction is confirmed like the first plan</text>
+
+  <text x="480" y="412" text-anchor="middle" font-size="11" fill="#6b7280">apply is enabled per language only where the gate held: 0 wrong preselected and 0 missed mandatory edits on the golden fixtures</text>
+</svg>

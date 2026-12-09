@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>Agent Platform: seven capabilities on one core</title>
+  <rect width="960" height="560" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">Seven capabilities on one core</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-d · verified at main@3039c6608 · plan, not implemented</text>
+
+  <!-- Doors -->
+  <text x="150" y="92" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">DOORS</text>
+  <g font-size="12" text-anchor="middle">
+    <rect x="150" y="100" width="100" height="44" rx="8" fill="#e0ecff" stroke="#3b6fd8"/><text x="200" y="120" fill="#1e3a8a">Nexus app</text><text x="200" y="136" fill="#1e3a8a" font-size="10">GUI</text>
+    <rect x="260" y="100" width="100" height="44" rx="8" fill="#e0ecff" stroke="#3b6fd8"/><text x="310" y="120" fill="#1e3a8a">CLI</text><text x="310" y="136" fill="#1e3a8a" font-size="10">-c -r -p send</text>
+    <rect x="370" y="100" width="100" height="44" rx="8" fill="#e0ecff" stroke="#3b6fd8"/><text x="420" y="120" fill="#1e3a8a">SSH rpc</text><text x="420" y="136" fill="#1e3a8a" font-size="10">Siri · Home Asst.</text>
+    <rect x="480" y="100" width="100" height="44" rx="8" fill="#e0ecff" stroke="#3b6fd8"/><text x="530" y="120" fill="#1e3a8a">MCP</text><text x="530" y="136" fill="#1e3a8a" font-size="10">tiers 0–3, never</text>
+    <rect x="590" y="100" width="100" height="44" rx="8" fill="#dcfce7" stroke="#16a34a"/><text x="640" y="120" fill="#14532d">Voice</text><text x="640" y="136" fill="#14532d" font-size="10">stops when you do</text>
+    <rect x="700" y="100" width="100" height="44" rx="8" fill="#dcfce7" stroke="#16a34a"/><text x="750" y="120" fill="#14532d">The bar</text><text x="750" y="136" fill="#14532d" font-size="10">launch copy drop shot</text>
+  </g>
+
+  <!-- Orchestrators -->
+  <text x="150" y="182" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">RUNS MANY</text>
+  <g font-size="12" text-anchor="middle">
+    <rect x="150" y="190" width="200" height="40" rx="8" fill="#fef3c7" stroke="#d97706"/><text x="250" y="214" fill="#78350f">Swarm — judged by its work</text>
+    <rect x="370" y="190" width="200" height="40" rx="8" fill="#fef3c7" stroke="#d97706"/><text x="470" y="214" fill="#78350f">Council — a table the question sets</text>
+    <rect x="590" y="190" width="210" height="40" rx="8" fill="#fef3c7" stroke="#d97706"/><text x="695" y="214" fill="#78350f">Crowd run — asks before it arrives</text>
+  </g>
+
+  <!-- Session core -->
+  <rect x="150" y="262" width="650" height="44" rx="10" fill="#1f2937"/>
+  <text x="475" y="282" text-anchor="middle" fill="#f9fafb" font-weight="600">Session core</text>
+  <text x="475" y="298" text-anchor="middle" fill="#d1d5db" font-size="11">start · resume · send · answer · interrupt · end · list · stream — every input carries its origin</text>
+
+  <!-- Harness gate -->
+  <rect x="150" y="322" width="650" height="44" rx="10" fill="#fee2e2" stroke="#dc2626"/>
+  <text x="475" y="342" text-anchor="middle" fill="#7f1d1d" font-weight="600">Harness gate</text>
+  <text x="475" y="358" text-anchor="middle" fill="#7f1d1d" font-size="11">taint on every untrusted read · voice / remote / MCP turns are not owner quotes · sized effects (load)</text>
+
+  <!-- Bridges -->
+  <g font-size="12" text-anchor="middle">
+    <rect x="150" y="390" width="200" height="40" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="250" y="414" fill="#4c1d95">Chat bridges (ACP, Codex, Claude)</text>
+    <rect x="370" y="390" width="200" height="40" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="470" y="414" fill="#4c1d95">tmux host sessions</text>
+    <rect x="590" y="390" width="210" height="40" rx="8" fill="#ede9fe" stroke="#7c3aed"/><text x="695" y="414" fill="#4c1d95">Agent browser seat (own folder)</text>
+  </g>
+
+  <!-- Providers -->
+  <rect x="150" y="452" width="650" height="36" rx="10" fill="#f3f4f6" stroke="#9ca3af"/>
+  <text x="475" y="475" text-anchor="middle" fill="#374151">Provider CLIs on the owner's accounts — Claude Code · Codex · Antigravity · ACP hosts</text>
+
+  <!-- Side: capability map -->
+  <rect x="24" y="100" width="108" height="388" rx="10" fill="#ecfeff" stroke="#0891b2"/>
+  <text x="78" y="126" text-anchor="middle" font-weight="600" fill="#164e63">Capability</text>
+  <text x="78" y="142" text-anchor="middle" font-weight="600" fill="#164e63">map</text>
+  <text x="78" y="172" text-anchor="middle" font-size="11" fill="#155e75">engine hello</text>
+  <text x="78" y="190" text-anchor="middle" font-size="11" fill="#155e75">op catalogue test</text>
+  <text x="78" y="208" text-anchor="middle" font-size="11" fill="#155e75">typed "always" reach</text>
+  <text x="78" y="226" text-anchor="middle" font-size="11" fill="#155e75">ACP usage readout</text>
+  <text x="78" y="268" text-anchor="middle" font-size="11" fill="#155e75">every door and</text>
+  <text x="78" y="284" text-anchor="middle" font-size="11" fill="#155e75">orchestrator asks</text>
+  <text x="78" y="300" text-anchor="middle" font-size="11" fill="#155e75">here, not guesses</text>
+
+  <!-- Side: cost + privacy -->
+  <rect x="818" y="100" width="118" height="180" rx="10" fill="#f0fdf4" stroke="#15803d"/>
+  <text x="877" y="126" text-anchor="middle" font-weight="600" fill="#14532d">Cost</text>
+  <text x="877" y="150" text-anchor="middle" font-size="11" fill="#166534">$ per solved task</text>
+  <text x="877" y="168" text-anchor="middle" font-size="11" fill="#166534">one unit for swarm,</text>
+  <text x="877" y="184" text-anchor="middle" font-size="11" fill="#166534">council, crowd, rtk</text>
+  <text x="877" y="210" text-anchor="middle" font-size="11" fill="#166534">measure before</text>
+  <text x="877" y="226" text-anchor="middle" font-size="11" fill="#166534">any expansion</text>
+
+  <rect x="818" y="296" width="118" height="192" rx="10" fill="#fff7ed" stroke="#c2410c"/>
+  <text x="877" y="322" text-anchor="middle" font-weight="600" fill="#7c2d12">Privacy</text>
+  <text x="877" y="346" text-anchor="middle" font-size="11" fill="#9a3412">store registry</text>
+  <text x="877" y="364" text-anchor="middle" font-size="11" fill="#9a3412">clip store · swarms</text>
+  <text x="877" y="380" text-anchor="middle" font-size="11" fill="#9a3412">voice · MCP audit</text>
+  <text x="877" y="406" text-anchor="middle" font-size="11" fill="#9a3412">no audio on disk</text>
+  <text x="877" y="422" text-anchor="middle" font-size="11" fill="#9a3412">no prompt text</text>
+  <text x="877" y="438" text-anchor="middle" font-size="11" fill="#9a3412">credentials refused</text>
+
+  <!-- arrows -->
+  <g stroke="#6b7280" stroke-width="1.5" fill="none" marker-end="url(#a)">
+    <line x1="475" y1="146" x2="475" y2="186"/>
+    <line x1="475" y1="232" x2="475" y2="258"/>
+    <line x1="475" y1="308" x2="475" y2="318"/>
+    <line x1="475" y1="368" x2="475" y2="386"/>
+    <line x1="475" y1="432" x2="475" y2="448"/>
+  </g>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>
+
+  <text x="480" y="530" text-anchor="middle" font-size="11" fill="#6b7280">Blue: doors that exist or extend existing code · Green: new doors · Amber: orchestrators that run many sessions · Red: the one gate · Violet: where sessions run</text>
+</svg>
