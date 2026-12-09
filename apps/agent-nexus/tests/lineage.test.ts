@@ -92,6 +92,17 @@ test("relationUnknown: an unclaimed session in a temp folder is marked, never at
   assert.equal(relationUnknown(null, false, roots), false);
 });
 
+test("relationUnknown: a Windows temp folder is matched with either separator and any drive or name case", () => {
+  const roots = ["C:\\Users\\runner\\AppData\\Local\\Temp"];
+  assert.equal(relationUnknown("C:\\Users\\runner\\AppData\\Local\\Temp\\seat-1\\repo", false, roots), true);
+  assert.equal(relationUnknown("c:\\users\\RUNNER\\AppData\\Local\\Temp\\seat-1", false, roots), true, "NTFS ignores case");
+  assert.equal(relationUnknown("C:/Users/runner/AppData/Local/Temp/seat-1", false, roots), true, "forward slashes as git prints them");
+  assert.equal(relationUnknown("C:\\Users\\runner\\AppData\\Local\\Temp", false, roots), true);
+  assert.equal(relationUnknown("C:\\Users\\runner\\AppData\\Local\\Tempfoo\\repo", false, roots), false, "a prefix of a name is not the folder");
+  assert.equal(relationUnknown("D:\\Users\\runner\\AppData\\Local\\Temp\\x", false, roots), false, "another drive is another folder");
+  assert.equal(relationUnknown("/TMP/x", false, ["/tmp"]), false, "POSIX paths keep their case");
+});
+
 test("clearedFrom: a /clear links to the last session of the same Claude process, and nothing else does", () => {
   const at = "2026-11-02T10:00:00Z";
   const ring = [
