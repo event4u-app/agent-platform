@@ -28,6 +28,7 @@ import { HistorySample, LATEST_FILE, readHistory, recordHistorySample, writeLate
 import { checkAuth, fetchProfile, fetchUsage } from "../api.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
 import { formatSnapshot, parseUsage } from "../usage.js";
+import { queryThenPoll } from "../usage-query.js";
 import { readCodexUsage } from "../codex-usage.js";
 import { redeemResetCredit, resetReflected, usageAfterRedeem } from "../codex-reset.js";
 import {
@@ -97,6 +98,9 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
     }
     const token = usageToken(configDir("claude", n), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(n));
     if (!token) {
+      // Claude Code's own query needs no login in this app's hands.
+      const snap = await queryThenPoll(profileDir("claude", n), configDir("claude", n), true, async () => null);
+      if (snap) formatSnapshot(snap).forEach((l) => console.log(l));
       const auth = authStatusFor("claude", n);
       console.log(
         auth.state === "sign-in-needed"
@@ -105,10 +109,16 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
       );
       continue;
     }
-    const [profileInfo, raw] = await Promise.all([fetchProfile(token), fetchUsage(token)]);
+    const [profileInfo, snap] = await Promise.all([
+      fetchProfile(token),
+      queryThenPoll(profileDir("claude", n), configDir("claude", n), true, async () => {
+        const raw = await fetchUsage(token);
+        return raw ? parseUsage(raw) : null;
+      }),
+    ]);
     const org = profileInfo?.organization?.name ?? profileInfo?.account?.email ?? null;
     if (org) console.log(`  org: ${org}`);
-    const lines = raw ? formatSnapshot(parseUsage(raw)) : [];
+    const lines = snap ? formatSnapshot(snap) : [];
     if (lines.length > 0) lines.forEach((l) => console.log(l));
     else if (profileInfo) console.log("  (usage unavailable — API shape changed?)");
     else {
