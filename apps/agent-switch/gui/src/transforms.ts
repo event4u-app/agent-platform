@@ -230,11 +230,21 @@ export interface UsageSnapshot {
   resetCredits?: number | null;
 }
 
+/** Why a profile's last usage read ended as it did (the CLI's `usageRead`). */
+export interface UsageReadInfo {
+  outcome: "ok" | "sign-in-needed" | "refused" | "throttled" | "provider-error" | "offline" | "unreadable";
+  at: string;
+  /** No reader asks again before this (ISO); null = free to read. */
+  notBefore: string | null;
+}
+
 export interface StatusJson {
   provider: ProviderId;
   name: string;
   identity: string | null;
   usage: UsageSnapshot | null;
+  /** Absent from an older CLI; null when the profile was never read. */
+  usageRead?: UsageReadInfo | null;
 }
 
 /** Whether a provider exposes a usage readout (Claude + Codex). Auto-switch UI

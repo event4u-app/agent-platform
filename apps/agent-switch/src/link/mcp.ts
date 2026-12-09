@@ -116,7 +116,7 @@ function tools(d: McpDeps): Tool[] {
       name: "limits_get",
       title: "Account limits",
       description:
-        "Every account's 5-hour and weekly limits from agent-switch's cache: fill per window, reset time, burn per hour and hours until full (etaFull), whether the account can take work now (usable) and why not, and whether the numbers are stale. Observations, not reservations. No network.",
+        "Every account's 5-hour and weekly limits from agent-switch's cache: fill per window, reset time, burn per hour and hours until full (etaFull), whether the account can take work now (usable) and why not, whether the numbers are stale, and why the last usage read failed (readFailure: sign in again, throttled with next try, offline). Observations, not reservations. No network.",
       inputSchema: obj({ provider: str("Only this provider: claude, codex or antigravity.", { enum: ["claude", "codex", "antigravity"] }) }),
       annotations: READ,
       call: (a) => d.limits(opt(a, "provider")),

@@ -16,6 +16,9 @@ if (!product) {
 const dry = process.env.DRY_RUN !== "false";
 if (dry) {
   console.log(`${name}: dry run, no job runs`);
+} else if (product.notReleased) {
+  console.error(`${name} is not released yet: ${product.notReleased}`);
+  process.exit(1);
 } else if (product.releasedFrom) {
   console.error(`${name} is released from ${product.releasedFrom}, not from here, until the cutover: dispatch with dry_run only`);
   process.exit(1);

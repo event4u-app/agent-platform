@@ -95,3 +95,15 @@ test("the release gate of agent-config's dispatch workflows lets a dry run throu
   assert.match(real.stderr, /released from event4u-app\/agent-config/);
   assert.equal(spawnSync(process.execPath, [path.join(ROOT, "scripts", "release-gate.mjs"), "nope"], { encoding: "utf8" }).status, 1);
 });
+
+// Agent Space has no public version before its name is checked (roadmap
+// road-to-a-memory-that-travels-with-its-owner, E6): its tag releases nothing.
+test("a product the registry holds back is refused by the tag and by the release gate", () => {
+  const r = script("release-target.mjs", "space-v0.1.0");
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /agent-space is not released yet: .*E6/);
+  const real = spawnSync(process.execPath, [path.join(ROOT, "scripts", "release-gate.mjs"), "agent-space"], { encoding: "utf8", env: { ...process.env, DRY_RUN: "false" } });
+  assert.equal(real.status, 1);
+  assert.match(real.stderr, /agent-space is not released yet/);
+});

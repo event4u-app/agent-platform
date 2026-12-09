@@ -29,6 +29,17 @@ export const engines: { readonly [K in keyof typeof en]: string } = {
   "engines.notice.usageFetchFailedBody": "Die Nutzungslimits für {profile} ließen sich nicht abrufen.",
   "engines.notice.usageFetchFailedOutage":
     "Die Nutzungslimits für {profile} ließen sich seit {minutes} Min. nicht abrufen. Die letzten bekannten Werte bleiben stehen.",
+  "engines.notice.usageFetchFailedOutageReason":
+    "Die Nutzungslimits für {profile} ließen sich seit {minutes} Min. nicht abrufen ({reason}). Die letzten bekannten Werte bleiben stehen.",
+  "engines.notice.usageReadSignIn": "Melde dich erneut an, damit die Nutzung für {profile} gelesen werden kann.",
+  "engines.notice.usageReadThrottled": "Der Anbieter bremst Nutzungsabfragen für {profile}. Nächster Versuch {time}.",
+  "engines.notice.usageReadOffline": "Offline – die Nutzung für {profile} ließ sich nicht lesen.",
+  "engines.notice.reasonSignIn": "erneut anmelden",
+  "engines.notice.reasonRefused": "der Anbieter hat die Nutzungsabfrage abgelehnt",
+  "engines.notice.reasonThrottled": "der Anbieter bremst Nutzungsabfragen",
+  "engines.notice.reasonProviderError": "der Anbieter hat mit einem Fehler geantwortet",
+  "engines.notice.reasonOffline": "offline",
+  "engines.notice.reasonUnreadable": "die Nutzungsantwort hatte eine unbekannte Form",
   "engines.bridge.body": "Agent Nexus ist auch installiert und übernimmt das Wechseln; diese App arbeitet darüber. Eines der beiden reicht: Du kannst Agent Switch entfernen (npm uninstall -g @event4u/agent-switch) oder beide behalten.",
   "engines.bridge.open": "Agent Nexus öffnen",
   "engines.bridge.openFailed": "Agent Nexus hat sich nicht geöffnet: {error}",

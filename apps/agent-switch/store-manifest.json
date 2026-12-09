@@ -427,7 +427,7 @@
       ],
       "privacy": "personal",
       "owner": "machine",
-      "delete_path": "ring of 500; outlives profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
+      "delete_path": "ring of about 500 records, appended and rotated to <file>.1 (and <file>.rotate.lock while rotating), all inside events/; outlives profile remove; uninstall --force removes the whole root (src/commands/system.ts)",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -879,6 +879,32 @@
       },
       "markers": [
         "usage-latest.json"
+      ]
+    },
+    {
+      "name": "usage-attempt",
+      "path": ".agent-switch/<provider>/<name>/usage-attempt.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/usage-attempt.ts"
+      ],
+      "readers": [
+        "src/usage-attempt.ts",
+        "src/daemon.ts",
+        "src/doctor.ts",
+        "src/commands/usage.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "profile remove",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the last usage-read outcome, a wait time, a login fingerprint and hourly request counts; no free text from a person or a session"
+      },
+      "markers": [
+        "usage-attempt.json"
       ]
     },
     {

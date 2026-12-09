@@ -6,12 +6,13 @@
  * forces a fetch past the cooldown. Ported from the classic window's refresh().
  */
 
-import { profileUsage } from "../ipc.js";
+import { profileUsageRead } from "../ipc.js";
 import { getRefreshMinutes, setNextUsageRefreshAt } from "../settings-store.js";
 import { fetchOnCooldown, getUsageAttempts, loadUsageCache, markUsageAttempt, saveUsageSnapshot, withStickyResets } from "../usage-cache.js";
-import { hasUsageReadout, type ProviderId, type UsageSnapshot } from "../transforms.js";
+import { hasUsageReadout, type ProviderId, type UsageReadInfo, type UsageSnapshot } from "../transforms.js";
 import { notify } from "../redesign/engines/bus.js";
 import { noticeEn } from "../redesign/engines/notice-text.js";
+import type { TKey } from "../i18n/index.js";
 
 /** The /api/oauth/usage endpoint 429s on a few near-simultaneous reads, so
  *  consecutive Claude fetches are spaced; the other readouts are local. */
@@ -50,17 +51,51 @@ export function restartUsageCountdown(now: number = Date.now()): number {
   return next;
 }
 
+type NoticeKey = Extract<TKey, `engines.notice.${string}`>;
+
+/** The wall-clock HH:MM (24 h) of an instant, the way the CLI names a next try. */
+function clock(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** The notice body for a failed usage read: names a sign-in, a throttle with its
+ *  next try, or being offline; any other outcome keeps the generic text. */
+export function usageFailureNotice(read: UsageReadInfo | null, profile: string, now: number): { key: NoticeKey; params: Record<string, string> } {
+  const generic = { key: "engines.notice.usageFetchFailedBody" as const, params: { profile } };
+  if (!read) return generic;
+  if (read.outcome === "sign-in-needed") return { key: "engines.notice.usageReadSignIn", params: { profile } };
+  if (read.outcome === "offline") return { key: "engines.notice.usageReadOffline", params: { profile } };
+  if (read.outcome === "throttled") {
+    const at = read.notBefore ? Date.parse(read.notBefore) : NaN;
+    return isNaN(at) || at <= now ? generic : { key: "engines.notice.usageReadThrottled", params: { profile, time: clock(at) } };
+  }
+  return generic;
+}
+
 export interface UsageDeps {
   fetch(provider: ProviderId, name: string): Promise<UsageSnapshot | null>;
-  onFailure(provider: ProviderId, name: string): Promise<void>;
+  /** The attempt record the last `fetch` of this account saw, if it kept one. */
+  failureRead?(provider: ProviderId, name: string): UsageReadInfo | null;
+  onFailure(provider: ProviderId, name: string, read?: UsageReadInfo | null): Promise<void>;
   sleep(ms: number): Promise<void>;
   now(): number;
 }
 
+/** What the default fetch last learned about why an account's read failed. */
+const lastRead = new Map<string, UsageReadInfo | null>();
+
 const defaultDeps: UsageDeps = {
-  fetch: (p, n) => profileUsage(p, n).catch(() => null),
-  onFailure: (p, n) =>
-    notify("warning", noticeEn("engines.notice.usageFetchFailedTitle"), noticeEn("engines.notice.usageFetchFailedBody", { profile: `${p}/${n}` })),
+  fetch: async (p, n) => {
+    const r = await profileUsageRead(p, n).catch(() => null);
+    lastRead.set(`${p}/${n}`, r?.usageRead ?? null);
+    return r?.usage ?? null;
+  },
+  failureRead: (p, n) => lastRead.get(`${p}/${n}`) ?? null,
+  onFailure: (p, n, read) => {
+    const f = usageFailureNotice(read ?? null, `${p}/${n}`, Date.now());
+    return notify("warning", noticeEn("engines.notice.usageFetchFailedTitle"), noticeEn(f.key, f.params));
+  },
   sleep: (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve()),
   now: () => Date.now(),
 };
@@ -91,7 +126,7 @@ export async function loadUsage(
       saveUsageSnapshot(key, merged);
       out[i] = merged;
     } else {
-      await deps.onFailure(provider, name);
+      await deps.onFailure(provider, name, deps.failureRead?.(provider, name) ?? null);
     }
   };
 

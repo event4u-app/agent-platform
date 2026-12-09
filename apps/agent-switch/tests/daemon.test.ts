@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 process.env.AGENT_SWITCH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "asw-daemon-"));
 const D = await import("../src/daemon.js");
+const A = await import("../src/usage-attempt.js");
 
 function tmp(name: string): string {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "asw-d-")), name);
@@ -65,30 +66,6 @@ test("nextIntervalMs floors at the minimum and backs off exponentially, capped",
   assert.equal(D.nextIntervalMs(60_000, 100), D.MAX_BACKOFF_MS); // capped
 });
 
-test("a failing profile backs off on its own; a good read clears it", () => {
-  const now = 1_000_000;
-  const one = D.nextProfileBackoff(undefined, false, 60_000, now)!;
-  assert.deepEqual(one, { failures: 1, nextAt: now + 120_000 });
-  const two = D.nextProfileBackoff(one, false, 60_000, now)!;
-  assert.deepEqual(two, { failures: 2, nextAt: now + 240_000 });
-  assert.equal(D.nextProfileBackoff(two, true, 60_000, now), undefined);
-
-  assert.equal(D.backoffBlocks(two, now + 239_999), true);
-  assert.equal(D.backoffBlocks(two, now + 240_000), false);
-  assert.equal(D.backoffBlocks(undefined, now), false);
-});
-
-test("a changed login lifts a profile's backoff at once", () => {
-  const now = 1_000_000;
-  const b = D.nextProfileBackoff(undefined, false, 60_000, now, "login-1")!;
-  assert.equal(D.backoffBlocks(b, now + 1, "login-1"), true);
-  assert.equal(D.backoffBlocks(b, now + 1, "login-2"), false); // signed in again
-  assert.equal(D.backoffBlocks(b, now + 1, null), false); // signed out: let the read report it
-  // No stamp recorded (a provider without one): time alone decides.
-  const plain = D.nextProfileBackoff(undefined, false, 60_000, now)!;
-  assert.equal(D.backoffBlocks(plain, now + 1, "anything"), true);
-});
-
 test("loginStamp fingerprints a stored login without keeping it", () => {
   assert.equal(D.loginStamp(null), null);
   assert.equal(D.loginStamp("{a}"), D.loginStamp("{a}"));
@@ -97,18 +74,16 @@ test("loginStamp fingerprints a stored login without keeping it", () => {
 });
 
 test("dueTargets over several cycles: a dead login waits, a healthy one never does, a re-login retries", () => {
-  const backoff = new Map<string, any>();
+  const records = new Map<string, any>();
   const stamps: Record<string, string> = { dead: "s1", ok: "t1" };
   const stampOf = (n: string) => stamps[n];
   const read = (n: string, now: number) => {
-    const ok = n === "ok";
-    const b = D.nextProfileBackoff(backoff.get(`claude/${n}`), ok, 60_000, now, stampOf(n));
-    if (b) backoff.set(`claude/${n}`, b);
-    else backoff.delete(`claude/${n}`);
+    const outcome = n === "ok" ? "ok" : "sign-in-needed";
+    records.set(n, A.nextAttemptRecord(records.get(n) ?? null, outcome, { now, baseMs: 60_000, stamp: stampOf(n) }));
   };
   let now = 0;
   const cycle = () => {
-    const due = D.dueTargets("claude", ["dead", "ok"], backoff, now, stampOf);
+    const due = D.dueTargets("claude", ["dead", "ok"], (n) => records.get(n) ?? null, now, stampOf);
     for (const n of due) read(n, now);
     return due;
   };
@@ -124,12 +99,11 @@ test("dueTargets over several cycles: a dead login waits, a healthy one never do
   assert.deepEqual(cycle(), ["dead", "ok"]);
 });
 
-test("pollProvider is wired through dueTargets and stamps each failure with the login", () => {
+test("pollProvider is wired through dueTargets over the attempt records on disk", () => {
   const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src/daemon.ts"), "utf8");
   const body = src.slice(src.indexOf("async function pollProvider("), src.indexOf("async function pollOnce("));
   assert.match(body, /const selected = selectPollTargets\(/);
-  assert.match(body, /dueTargets\(provider, \[\.\.\.selected, \.\.\.afterReset\]/, "scheduled and after-reset reads both go through the backoff");
-  assert.match(body, /nextProfileBackoff\(.*loginStampFor\(provider, name\)\)/);
+  assert.match(body, /dueTargets\(provider, \[\.\.\.selected, \.\.\.afterReset\], \(n\) => readAttempt\(profileDir\(provider, n\)\)/, "scheduled and after-reset reads both go through the record");
 });
 
 test("the poll loop backs off only when every read of the cycle failed", () => {
@@ -208,6 +182,9 @@ test("fetch failure: a blip is never reported; an outage of 15 minutes is, once,
   assert.equal(n!.os, false, "fetch failures stay in the app's log, off the desktop");
   assert.match(n!.message, /claude\/a/);
   assert.match(n!.message, /15 min/);
+  const why = D.fetchFailureNotice("claude/a", t0, t0 + 15 * min, "throttled");
+  assert.match(why!.message, /the provider is throttling usage reads/);
+  assert.match(D.fetchFailureNotice("claude/a", t0, t0 + 15 * min, "sign-in-needed")!.message, /sign in again/);
 });
 
 test("thresholdNotice groups an account's crossings into one notice naming the highest per window", () => {
@@ -226,4 +203,19 @@ test("thresholdNotice groups an account's crossings into one notice naming the h
 test("thresholdNotice is inhibited when session protection already warned for the account", () => {
   assert.equal(D.thresholdNotice("claude/Matze", [{ window: "seven_day", threshold: 90, utilization: 99 }], true), null);
   assert.equal(D.thresholdNotice("claude/Matze", [], false), null);
+});
+
+test("a state write that fails (a held file on Windows) does not end the daemon: logged, and the loop goes on", async () => {
+  const lines: string[] = [];
+  let writes = 0;
+  await D.runDaemon({
+    log: (l) => lines.push(l),
+    maxCycles: 1,
+    writeState: () => {
+      writes++;
+      throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+    },
+  });
+  assert.equal(writes, 1);
+  assert.match(lines.join("\n"), /state write failed: EPERM/);
 });
