@@ -4,6 +4,7 @@
 // no seat clears either. An entry that shares anything with production turns
 // run into ask (1.11).
 
+import { DEFAULT_HARNESS_SETTINGS } from './settings.ts';
 import type { EnvironmentEntry } from './target.ts';
 import type { Load, TargetClass, Verdict, VerdictKind } from './types.ts';
 
@@ -28,8 +29,8 @@ export const LOAD_TABLE: readonly LoadRow[] = [
     { target: ['production', 'unknown'], loadYes: '*', size: '*', writes: true, verdict: 'refuse' },
 ];
 
-/** The ceiling on `local`. Not in the roadmap's proposals: a harness threshold, owner-reserved (D17). */
-export const LOCAL_LOAD_CEILING = { maxVisitors: 50, maxSeconds: 300 } as const;
+/** The default ceiling on `local`: the owner's default (2026-12-09); the setting's `localLoadCeiling` changes it. */
+export const LOCAL_LOAD_CEILING = DEFAULT_HARNESS_SETTINGS.localLoadCeiling;
 
 export interface LoadCell {
     target: TargetClass;

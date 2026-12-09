@@ -53,7 +53,7 @@ export function isMuted(root: string): boolean {
 }
 
 /** <root>/voice, created when missing; refused when it is a symlink, so the flag stays under the root. */
-function voiceDir(root: string): string {
+export function voiceDir(root: string): string {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const dir = path.join(fs.realpathSync.native(root), "voice");
   let st: fs.Stats | undefined;
@@ -62,7 +62,7 @@ function voiceDir(root: string): string {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
-  if (st?.isSymbolicLink()) throw new Error(`${dir} is a symlink; the mute flag stays inside the root`);
+  if (st?.isSymbolicLink()) throw new Error(`${dir} is a symlink; voice files stay inside the root`);
   if (st && !st.isDirectory()) throw new Error(`${dir} is not a folder`);
   if (!st) fs.mkdirSync(dir, { mode: 0o700 });
   return dir;

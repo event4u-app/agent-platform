@@ -55,6 +55,8 @@ export interface Candidate {
   proposal?: { id: string; kind: "start"; cwd: string; account: string | null; text: string } | { id: string; kind: "message"; session: string; text: string };
   /** The screenshot ask a "shot" item answers (`needs shot <id> answered|dismiss`) and the caller's reason, one plain line. */
   shot?: { id: string; reason: string };
+  /** The "remote-refused" item's facts (voice roadmap 6.2): how many, the last refusal's code and door, for the window to word. */
+  refused?: { count: number; code: string; door: string };
 }
 
 export interface Item extends Candidate {

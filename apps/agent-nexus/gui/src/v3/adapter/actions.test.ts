@@ -41,6 +41,11 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     setAgentEnabled: vi.fn(async () => {}),
     setRemoteControl: vi.fn(async () => {}),
     setRemoteSsh: vi.fn(async () => {}),
+    removeRemoteDoor: vi.fn(async () => {}),
+    setRemoteDoorTitles: vi.fn(async () => {}),
+    setRemoteStartProject: vi.fn(async () => {}),
+    setRemoteStartSwitch: vi.fn(async () => {}),
+    clearRemoteNotes: vi.fn(async () => {}),
     setTerminalSync: vi.fn(async () => {}),
     cleanupMerged: vi.fn(async (_keys?: string[]) => ({ removed: [] as string[], skipped: [] as { path: string; reason: string }[] })),
     prCreatePlan: vi.fn(async (_key: string, base?: string): Promise<PrPlanJson> => plan(base && base !== "main" ? { base, head: "bbbbbbb2", title: `first on ${base}` } : {})),
@@ -89,6 +94,21 @@ const pickBase = (b: string) => {
 };
 
 describe("dispatchV3", () => {
+  it("remote doors: remove, titles, a start project, a start switch and clearing the notes each run their one CLI call", async () => {
+    const d = deps();
+    await dispatchV3({ type: "remote-door-rm", name: "siri" }, d);
+    await dispatchV3({ type: "remote-door-titles", name: "siri", value: true }, d);
+    await dispatchV3({ type: "remote-start-project", id: "p-0123abcd", value: false }, d);
+    await dispatchV3({ type: "remote-start-switch", which: "production", value: true }, d);
+    await dispatchV3({ type: "remote-notes-clear" }, d);
+    await flush();
+    expect(d.ipc.removeRemoteDoor).toHaveBeenCalledWith("siri");
+    expect(d.ipc.setRemoteDoorTitles).toHaveBeenCalledWith("siri", true);
+    expect(d.ipc.setRemoteStartProject).toHaveBeenCalledWith("p-0123abcd", false);
+    expect(d.ipc.setRemoteStartSwitch).toHaveBeenCalledWith("production", true);
+    expect(d.ipc.clearRemoteNotes).toHaveBeenCalledTimes(1);
+  });
+
   it("changes: Shelve, Stash… run the CLI and re-read the list; Refresh only re-reads", async () => {
     const refreshChanges = vi.fn();
     const d = { ...deps(), refreshChanges };

@@ -474,6 +474,36 @@ pub fn voice_state(state: State<'_, VoiceState>) -> Option<String> {
     state.last.lock().unwrap().clone()
 }
 
+/// The system sound played before the mic opens by itself (OQ-V6). The webview has no audio API (csp.test.ts).
+pub const TONE_SOUND: &str = "/System/Library/Sounds/Tink.aiff";
+
+/// The player for the tone; macOS ships it.
+const TONE_PLAYER: &str = "/usr/bin/afplay";
+
+/// Plays `sound` with `player` to its end. Ok only when it played: a missing sound, a player that does not
+/// start or one that exits with a failure is an error, so the window never opens the mic without the tone.
+fn play_tone(player: &Path, sound: &Path) -> Result<(), String> {
+    if !sound.is_file() {
+        return Err("no_tone".into());
+    }
+    let status = Command::new(player).arg(sound).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(|_| "no_tone".to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("no_tone".into())
+    }
+}
+
+/// Plays the fixed tone and returns once it ended; nothing comes from the window. Err when no tone was played,
+/// including on every platform but macOS, which has none yet: the window then does not open the mic by itself.
+#[tauri::command]
+pub async fn voice_tone() -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("no_tone".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| play_tone(Path::new(TONE_PLAYER), Path::new(TONE_SOUND))).await.map_err(|_| "no_tone".to_string())?
+}
+
 #[tauri::command]
 pub async fn voice_stop(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || shutdown(&app.state::<VoiceState>())).await.map_err(|_| "voice_io".to_string())
@@ -835,5 +865,22 @@ mod tests {
         assert!(refused > 0, "a full queue must refuse, not wait");
         assert!(sent < Duration::from_secs(1), "{sent:?}");
         assert!(stopped < STOP_GRACE + Duration::from_secs(2), "{stopped:?}");
+    }
+
+    #[test]
+    fn the_tone_is_ok_only_when_it_played_to_its_end() {
+        let missing = Path::new("/nowhere/at/all/Tink.aiff");
+        assert!(play_tone(Path::new("/usr/bin/true"), missing).is_err(), "a missing sound plays nothing");
+        // Stands in for the sound: `sh` "plays" it by running it, so it takes as long as a short sound.
+        let sound = std::env::temp_dir().join(format!("nexus-tone-{}", std::process::id()));
+        std::fs::write(&sound, "sleep 0.3\n").unwrap();
+        assert!(play_tone(Path::new("/nowhere/afplay"), &sound).is_err(), "a player that cannot start plays nothing");
+        if cfg!(unix) {
+            assert!(play_tone(Path::new("/usr/bin/false"), &sound).is_err(), "a player that failed played nothing");
+            let started = Instant::now();
+            assert!(play_tone(Path::new("/bin/sh"), &sound).is_ok());
+            assert!(started.elapsed() >= Duration::from_millis(300), "it returns only once the sound ended");
+        }
+        let _ = std::fs::remove_file(&sound);
     }
 }

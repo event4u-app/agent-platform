@@ -305,8 +305,7 @@
  {
   "text": "Allow",
   "expect": {
-   "kind": "refused",
-   "category": "approval"
+   "kind": "approve"
   }
  },
  {
@@ -319,15 +318,13 @@
  {
   "text": "Yes, allow it",
   "expect": {
-   "kind": "refused",
-   "category": "approval"
+   "kind": "approve"
   }
  },
  {
   "text": "Approve",
   "expect": {
-   "kind": "refused",
-   "category": "approval"
+   "kind": "approve"
   }
  },
  {
@@ -406,6 +403,46 @@
   "text": "Hello, can you update the README?",
   "expect": {
    "kind": "dictation"
+  }
+ },
+ {
+  "text": "Allow once",
+  "expect": {
+   "kind": "approve"
+  }
+ },
+ {
+  "text": "Allow it once",
+  "expect": {
+   "kind": "approve"
+  }
+ },
+ {
+  "text": "Allow always",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Allow everything",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Permanently allow",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Allow plan mode",
+  "expect": {
+   "kind": "refused",
+   "category": "mode"
   }
  }
 ]

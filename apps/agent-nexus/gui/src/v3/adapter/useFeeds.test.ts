@@ -16,7 +16,7 @@ function deps(over: Partial<FeedDeps> = {}): FeedDeps {
     openTargets: ok({ default: null, perRepo: {}, lastUsed: null, targets: [], terminal: null, terminals: [] }),
     agents: ok({ agents: [], suggestions: [] }),
     terminalSync: ok({ enabled: true }),
-    remote: ok({ remoteControlAccounts: [], ssh: false }),
+    remote: ok({ remoteControlAccounts: [], ssh: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false }, refused: 0 }),
     codexRows: ok([]),
     ...over,
   };

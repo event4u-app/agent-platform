@@ -39,6 +39,18 @@ export interface NeedItem {
   /** A screenshot request (road-to-one-bar 9.2): the agent's reason is its own words, never the app's. */
   shot?: { id: string; reason: string };
   proposal?: { id: string; kind: "start"; cwd: string; account: string | null; text: string } | { id: string; kind: "message"; session: string; text: string };
+  /** The "remote-refused" item (voice roadmap 6.2): how many, the last code and door; worded here, never the CLI's English. */
+  refused?: { count: number; code: string; door: string };
+}
+
+const REFUSED_CODES = ["no-scope", "agent-caller", "no-project", "not-registered", "production", "elevated", "mode", "ambiguous", "not-startable"] as const;
+
+/** An item whose words the window makes from its codes, in the window's language; any other item as it came. Pure. */
+export function wordedNeed(n: NeedItem): NeedItem {
+  if (n.subject !== "remote-refused" || !n.refused) return n;
+  const r = n.refused;
+  const why = (REFUSED_CODES as readonly string[]).includes(r.code) ? t(`needs.remoteRefused.code.${r.code}` as TKey) : t("needs.remoteRefused.code.other");
+  return { ...n, who: t("needs.remoteRefused.who"), what: tp("needs.remoteRefused.what", r.count, { count: r.count }), detail: t("needs.remoteRefused.detail", { why, door: r.door }) };
 }
 
 export interface AwayDigest {
@@ -79,6 +91,7 @@ const VERB_KEY: Readonly<Record<string, string>> = {
   "Turn on": "turnOn",
   "Show trees": "showTrees",
   "Re-link": "relink",
+  "Show": "show",
   "Open checks": "openChecks",
   "Import": "import",
   "End lease": "endLease",
@@ -174,7 +187,7 @@ function ProposalBody({ n }: { n: NeedItem & { proposal: NonNullable<NeedItem["p
 }
 
 export function NeedRow({
-  n,
+  n: item,
   top,
   focused,
   always = true,
@@ -200,6 +213,7 @@ export function NeedRow({
   /** The app's own label of the item's session, for a screenshot request's warning; its key when absent. */
   sessionLabel?: string;
 }) {
+  const n = wordedNeed(item);
   const open = top || focused;
   const proposal = n.kind === "proposal" && n.proposal ? { ...n, proposal: n.proposal } : null;
   const shot = n.kind === "shot" && n.shot ? n.shot : null;
@@ -232,25 +246,25 @@ export function NeedRow({
         {shot && onShot ? (
           <>
             {canAttach && (
-              <Act kind="accent" className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onShot(n, "attach")}>
+              <Act kind="accent" className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onShot(item, "attach")}>
                 {t("needs.shot.attach")}
               </Act>
             )}
-            <Act kind="ghost" className="h-6" onClick={() => onShot(n, "dismiss")}>
+            <Act kind="ghost" className="h-6" onClick={() => onShot(item, "dismiss")}>
               {t("needs.shot.dismiss")}
             </Act>
           </>
         ) : proposal && onDecide ? (
           <>
-            <Act kind="accent" className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onDecide(n, "accept")}>
+            <Act kind="accent" className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onDecide(item, "accept")}>
               {t("needs.proposal.accept")}
             </Act>
-            <Act kind="ghost" className="h-6" onClick={() => onDecide(n, "decline")}>
+            <Act kind="ghost" className="h-6" onClick={() => onDecide(item, "decline")}>
               {t("needs.proposal.decline")}
             </Act>
           </>
         ) : (
-          <Act kind={open ? "accent" : "ghost"} className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onVerb(n)}>
+          <Act kind={open ? "accent" : "ghost"} className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onVerb(item)}>
             {proposal ? t("needs.proposal.decide") : shot ? t("needs.shot.open") : verbLabel(n.verb)}
           </Act>
         )}

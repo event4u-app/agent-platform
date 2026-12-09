@@ -342,3 +342,83 @@ test("the CLI's voice start checks the caller before it reads stdin", async () =
   assert.equal(none.status, "refused", "no process table (Windows): refused, fail-closed");
   assert.equal(read, false);
 });
+
+// --- 3.10 the voice hint (OQ-V5, owner 2026-12-09: a setting, default off) -------------------
+
+const HINT_OFF = { v: 1 as const, approvals: "off" as const, hint: false, selfOpen: false };
+const HINT_ON = { ...HINT_OFF, hint: true };
+
+async function confirmed(d: ReturnType<typeof deps>, agent = "claude") {
+  const ann = await voiceStart({ project: "website", agent, prompt: "fix the failing test" }, d);
+  assert.equal(ann.status, "announced");
+  if (ann.status !== "announced") throw new Error("not announced");
+  return voiceStart({ project: "website", agent, prompt: "fix the failing test", confirm: ann.token }, d);
+}
+
+test("3.10 default: no hint without the setting; argv, prompt and environment are today's", async () => {
+  for (const settings of [undefined, () => HINT_OFF]) {
+    const d = deps(settings ? { settings } : {});
+    const r = await confirmed(d);
+    assert.equal(r.status, "started");
+    const c = d.runner.calls[0]!;
+    assert.deepEqual(c.env, { AGENT_NEXUS_TURN_INPUT: "voice" });
+    assert.equal(c.stdin, "fix the failing test");
+    assert.equal(c.argv.includes("--append-system-prompt"), false);
+    if (r.status === "started") assert.equal(r.hint, undefined);
+  }
+});
+
+test("3.10 verify: with the setting on, the owner's text is unchanged and the hint is in the start's record", async () => {
+  const { VOICE_HINT, VOICE_HINT_ENV } = await import("../src/voice/hint.js");
+  const d = deps({ settings: () => HINT_ON });
+  const r = await confirmed(d);
+  assert.equal(r.status, "started");
+  const c = d.runner.calls[0]!;
+  assert.equal(c.stdin, "fix the failing test", "the prompt goes in byte for byte");
+  assert.deepEqual(c.argv, ["run", "-p", "-", "work", "--provider", "claude", "--cwd", path.join(base, "website"), "--idempotency-key", c.argv[c.argv.indexOf("--idempotency-key") + 1]!, "--output-format", "json"], "argv unchanged: the hint is no flag a caller could vary");
+  assert.deepEqual(c.env, { AGENT_NEXUS_TURN_INPUT: "voice", [VOICE_HINT_ENV]: "1" });
+  if (r.status === "started") assert.equal(r.hint, VOICE_HINT);
+  assert.match(VOICE_HINT, /short questions/i);
+  assert.match(VOICE_HINT, /numbered options/i);
+});
+
+test("3.10: the announcement says the hint will be added, and only when the setting is on", async () => {
+  const { VOICE_HINT } = await import("../src/voice/hint.js");
+  const on = await voiceStart({ project: "website", agent: "claude", prompt: "x" }, deps({ settings: () => HINT_ON }));
+  assert.equal(on.status === "announced" && on.hint, VOICE_HINT);
+  const off = await voiceStart({ project: "website", agent: "claude", prompt: "x" }, deps({ settings: () => HINT_OFF }));
+  assert.equal(off.status === "announced" && off.hint, undefined);
+});
+
+test("3.10: Codex gets no hint, and the start says why", async () => {
+  const d = deps({ settings: () => HINT_ON });
+  const r = await confirmed(d, "codex");
+  assert.equal(r.status, "started");
+  assert.deepEqual(d.runner.calls[0]!.env, { AGENT_NEXUS_TURN_INPUT: "voice" });
+  if (r.status === "started") {
+    assert.equal(r.hint, undefined);
+    assert.match(r.hintSkipped ?? "", /codex/i);
+  }
+});
+
+test("3.10: run -p adds the hint only to a new Claude session started by voice, and never as part of the prompt", async () => {
+  const { voiceHintArgs, VOICE_HINT } = await import("../src/voice/hint.js");
+  assert.deepEqual(voiceHintArgs("claude", "1", { mode: "voice", seen: false }, false), ["--append-system-prompt", VOICE_HINT]);
+  assert.deepEqual(voiceHintArgs("claude", undefined, { mode: "voice", seen: false }, false), [], "no flag: no hint");
+  assert.deepEqual(voiceHintArgs("claude", "1", { mode: "remote", seen: false }, false), [], "not started by voice: no hint");
+  assert.deepEqual(voiceHintArgs("claude", "1", { mode: "mcp", seen: false }, false), [], "an MCP start (the remote door included) is not a voice start");
+  assert.deepEqual(voiceHintArgs("claude", "1", { mode: "voice", seen: false }, true), [], "a resumed session got it, or not, when it started");
+  assert.deepEqual(voiceHintArgs("codex", "1", { mode: "voice", seen: false }, false), [], "Codex: none");
+  for (const v of ["0", "true", "yes", "", "1 "]) assert.deepEqual(voiceHintArgs("claude", v, { mode: "voice", seen: false }, false), [], JSON.stringify(v));
+});
+
+test("3.10: a start over the SSH door is not a voice start and never gets the hint, whatever the setting", async () => {
+  const { runResolvedStart, resolveStart } = await import("../src/voice/start.js");
+  const d = deps({ settings: () => HINT_ON });
+  const r = await resolveStart({ project: "website", agent: "claude" }, d);
+  assert.ok(!("op" in r));
+  if ("op" in r) return;
+  const out = await runResolvedStart(r, "fix it", "door-1", "remote", d, d.startsFile!);
+  assert.deepEqual(d.runner.calls[0]!.env, { AGENT_NEXUS_TURN_INPUT: "remote" });
+  assert.equal(out.status === "started" && out.hint, undefined);
+});

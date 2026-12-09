@@ -7,11 +7,19 @@
  *
  * Spoken words never send anything (D4): dictation goes into the composer at the
  * caret and stays there; an answer reaches only the open chat's question it is
- * bound to; an interrupt only follows the reducer's spoken confirmation (D6);
- * approvals are never answered by voice (the reducer refuses them).
+ * bound to; an interrupt only follows the reducer's spoken confirmation (D6).
+ * An approval is allowed once by voice only as the voice settings allow it
+ * (3.7, OQ-V3, off by default), only through the open chat's own bridge and
+ * bound to the approval that was read out; never "always".
+ *
+ * The voice settings are read when a mode turns on, when an approval arrives and
+ * when Talk is pressed, and Settings › Voice hands a change over at once; a
+ * window that cannot read them treats every setting as off.
  *
  * A hidden or unloading window counts as locked (the webview sees no OS lock or
- * sleep): the reducer ends every mode and drops every confirmation still waiting.
+ * sleep), and so does a gap in the ticks longer than SLEEP_GAP_MS (a suspend the
+ * document never reported): the reducer ends every mode and drops every
+ * confirmation and self-open still waiting.
  *
  * Way out: with no session in conversation mode the tick stops, the lock watch is
  * removed and the ear subscription is given back.
@@ -35,6 +43,7 @@ import { parseQuietHours, type QuietHours } from "../quiet-hours.js";
 import * as ipc from "../ipc.js";
 import { getLang } from "../i18n/index.js";
 import type { AsEvent } from "../v3/timeline.js";
+import { voiceTone } from "./bridge.js";
 import { VOICE_IN_USE, voiceHub, type Hub } from "./hub.js";
 import type { VoiceCommand, VoiceEvent, VoiceLang } from "./protocol.js";
 
@@ -46,6 +55,11 @@ export interface OpenChat {
   interrupt: () => void;
   /** Puts text at the composer's caret; false when no composer took it. Never sends. `from` is the utterance it was heard in. */
   insert: (text: string, from?: SpokenFrom) => boolean;
+  /**
+   * Allows the approval `id` once through this chat's bridge (3.7); never "always". Absent: nothing is approved here.
+   * Settles false when the command did not reach the bridge; "allowed once" is said only on the bridge's resolution.
+   */
+  approve?: (id: string) => void | Promise<boolean>;
 }
 
 /** The utterance spoken words came from: a send of them from the composer is labelled as voice. */
@@ -65,6 +79,21 @@ export interface ConversationIO {
   lockSignals?: (onLock: () => void) => () => void;
   /** The sessions the window lists, read when a status question is asked (D5: no model, no new process). Absent: none. */
   sessions?: () => readonly StatusSession[];
+  /** The voice settings (`voice settings --json`). Absent or failing: every setting is off. */
+  voiceSettings?: () => Promise<Pick<ipc.VoiceSettings, "approvals" | "selfOpen">>;
+  /** The short tone before the mic opens by itself (OQ-V6); settles once it played to its end, fails when none played. Absent: none plays, so the mic never opens by itself. */
+  tone?: () => Promise<void>;
+}
+
+/** A tick that comes this much later than the one before means the computer slept (or the window was frozen). */
+export const SLEEP_GAP_MS = 30_000;
+
+/** What the controller reads from the voice settings; anything unknown is off. */
+const SETTINGS_OFF = { approvals: "off", selfOpen: false } as const satisfies Pick<ipc.VoiceSettings, "approvals" | "selfOpen">;
+
+/** The tone before the mic opens by itself, played by the app (voice_tone) to its end; it fails when no tone played, and then the mic stays closed. */
+export function playTone(): Promise<void> {
+  return voiceTone();
 }
 
 /** A session row as the window lists it, as far as a status answer reads it. */
@@ -143,7 +172,7 @@ export function lineOf(e: AsEvent): ConversationLine | null {
     case "approval.requested":
       return { t: e.t, id: e.id, tool: e.tool, summary: e.summary };
     case "approval.resolved":
-      return { t: e.t, id: e.id };
+      return { t: e.t, id: e.id, decision: e.decision };
     case "turn":
       return { t: e.t, id: e.id };
     case "turn.end":
@@ -187,7 +216,24 @@ export function createConversation(io: ConversationIO) {
   let unwatch: (() => void) | null = null;
   /** The final being fed to the reducer right now: a dictation it yields carries where it was heard. */
   let hearing: SpokenFrom | null = null;
+  /** Which settings read is the current one: an older answer arriving late is dropped. */
+  let settingsAsk = 0;
   const listeners = new Set<() => void>();
+
+  // Through the reducer: turning selfOpen off also cancels a self-open still to come and a self-opened recording.
+  const applySettings = (v: Pick<ipc.VoiceSettings, "approvals" | "selfOpen">) => {
+    const approvals = v.approvals === "key-held" || v.approvals === "allowed" ? v.approvals : "off";
+    api.dispatch({ t: "settings", at: io.now(), approvals, autoOpen: v.selfOpen === true });
+  };
+  /** Reads the voice settings again; until the answer the last known ones stand, and a failure means all off. */
+  const refreshSettings = () => {
+    const ask = ++settingsAsk;
+    if (!io.voiceSettings) return applySettings(SETTINGS_OFF);
+    void io.voiceSettings().then(
+      (v) => ask === settingsAsk && applySettings(v),
+      () => ask === settingsAsk && applySettings(SETTINGS_OFF),
+    );
+  };
 
   const deps: ConversationDeps = {
     parse: parseCommand,
@@ -199,6 +245,7 @@ export function createConversation(io: ConversationIO) {
       return "target" in pick && pick.target === open.key ? { key: open.key, name: open.name } : null;
     },
     sessions: () => io.sessions?.() ?? NONE,
+    canApprove: (session) => open?.key === session && !!open.approve,
   };
 
   const publish = () => {
@@ -221,6 +268,17 @@ export function createConversation(io: ConversationIO) {
     } else if (e.t === "voice.said" || e.t === "voice.error") api.dispatch({ t: "ear", at: io.now(), ev: e });
   };
 
+  /** When the last tick ran; a tick much later than that is a sleep the document never reported. */
+  let lastTick: number | null = null;
+  const tick = () => {
+    const at = io.now();
+    const slept = lastTick !== null && at - lastTick > SLEEP_GAP_MS;
+    lastTick = at;
+    // Before anything else on this tick: a self-open scheduled before the sleep must never fire after it.
+    if (slept) api.dispatch({ t: "sleep", at });
+    if (timer) api.dispatch({ t: "tick", at });
+  };
+
   /** Tick and ear subscription exist exactly while some session is in conversation mode. */
   const reconcile = () => {
     if (anyOn()) {
@@ -231,11 +289,15 @@ export function createConversation(io: ConversationIO) {
           publish();
         });
       }
-      if (!timer && (io.tickMs ?? 250) > 0) timer = setInterval(() => api.dispatch({ t: "tick", at: io.now() }), io.tickMs ?? 250);
+      if (!timer && (io.tickMs ?? 250) > 0) {
+        lastTick = io.now();
+        timer = setInterval(tick, io.tickMs ?? 250);
+      }
       if (!unwatch && io.lockSignals) unwatch = io.lockSignals(() => api.dispatch({ t: "lock", at: io.now() }));
     } else {
       if (timer) clearInterval(timer);
       timer = null;
+      lastTick = null;
       unwatch?.();
       unwatch = null;
       off?.();
@@ -288,6 +350,42 @@ export function createConversation(io: ConversationIO) {
           if (open?.key === e.session) open.interrupt();
           else notOpen(e.session);
           break;
+        case "approve": {
+          // Only the open chat's own bridge carries an allow-once, bound to the approval id the reducer read out.
+          // A command that did not reach the bridge is reported back, so the person never hears it was allowed.
+          const { session, approvalId } = e;
+          const failed = () => api.dispatch({ t: "approve.failed", session, at: io.now(), approvalId });
+          let sent: void | Promise<boolean> | false = false;
+          if (open?.key === session && open.approve) {
+            try {
+              sent = open.approve(approvalId);
+            } catch {
+              sent = false;
+            }
+          } else notOpen(session);
+          void Promise.resolve(sent).then((ok) => ok === false && failed(), failed);
+          break;
+        }
+        case "tone": {
+          // The mic opens only once the tone played to its end; no tone, no self-opened mic.
+          const { rid } = e;
+          const done = (ok: boolean) => api.dispatch({ t: "tone.done", at: io.now(), rid, ok });
+          if (!io.tone) {
+            void Promise.resolve().then(() => done(false));
+            break;
+          }
+          let played: Promise<void>;
+          try {
+            played = io.tone();
+          } catch (err) {
+            played = Promise.reject(err);
+          }
+          void Promise.resolve(played).then(
+            () => done(true),
+            () => done(false),
+          );
+          break;
+        }
         case "dictation":
           if (open?.key !== e.session || !open.insert(e.text, ...(hearing ? [hearing] : []))) notOpen(e.session);
           break;
@@ -333,6 +431,7 @@ export function createConversation(io: ConversationIO) {
       // (a still-open question read out again) is spoken against an unknown window. A query that fails
       // turns it on silent and says so. A later setMode for any key supersedes a pending one.
       state = { ...state, config: { ...state.config, lang: io.lang(), quiet: SILENT } };
+      refreshSettings();
       void io
         .quietHours()
         .then(
@@ -351,10 +450,23 @@ export function createConversation(io: ConversationIO) {
     },
     /** The owner opens the mic by key; nothing happens outside conversation mode. */
     speak(key: string): void {
+      if (api.isOn(key)) refreshSettings();
       api.dispatch({ t: "key.open", at: io.now(), session: key });
+    },
+    /** Talk is held down (true) or let go: with approvals `key-held`, allow once applies only while it is down. */
+    hold(held: boolean): void {
+      api.dispatch({ t: "key.hold", at: io.now(), held });
+    },
+    /** Settings › Voice changed them: they count from now on. */
+    voiceSettings(v: Pick<ipc.VoiceSettings, "approvals" | "selfOpen">): void {
+      settingsAsk++;
+      applySettings(v);
+      publish();
     },
     line(key: string, line: ConversationLine): void {
       api.dispatch({ t: "line", session: key, at: io.now(), line });
+      // A change made elsewhere (the CLI) counts from the next approval on.
+      if (line.t === "approval.requested" && api.isOn(key)) refreshSettings();
     },
     prose(key: string, id: string, text: string): void {
       api.dispatch({ t: "prose", session: key, at: io.now(), id, text });
@@ -387,6 +499,7 @@ export function createConversation(io: ConversationIO) {
     /** Everything off and forgotten (tests, and a window that goes away). */
     reset(): void {
       quietAsk.clear();
+      settingsAsk++;
       state = fresh();
       note = null;
       open = null;
@@ -407,6 +520,8 @@ export const conversation: Conversation = createConversation({
   now: () => Date.now(),
   lang: getLang,
   sessions: windowSessions,
+  voiceSettings: () => ipc.voiceSettings(),
+  tone: playTone,
   lockSignals: typeof document === "undefined" ? undefined : pageHidden(document, window),
 });
 

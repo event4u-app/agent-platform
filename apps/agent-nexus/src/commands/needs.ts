@@ -56,6 +56,7 @@ import { ShotStore, waiting, type Shot } from "../link/shots.js";
 import { chatComposerOpen } from "../link/shot-request.js";
 import { resolveSession } from "./library.js";
 import { deliver } from "./send.js";
+import { readNotes, remoteNotesCandidate } from "../remote-door.js";
 
 /**
  * An account over its protection threshold, as a limit item — only while a session runs on it.
@@ -200,6 +201,9 @@ export function gatherCandidates(opts: { readOnly?: boolean } = {}): Candidate[]
   out.push(...bridgeCandidates(readPending(ROOT, undefined, !opts.readOnly)));
   out.push(...paceCandidates(safeRequests(opts.readOnly)));
   out.push(...proposalCandidates());
+  // Remote requests a door was refused (voice roadmap 6.2): one item until `remote notes clear`.
+  const refusedRemote = remoteNotesCandidate(readNotes());
+  if (refusedRemote) out.push(refusedRemote);
   // Screenshot asks are the person's: never read back over MCP (the read path gathers readOnly).
   if (!opts.readOnly) out.push(...shotCandidates(safeShots(true)));
   return out;

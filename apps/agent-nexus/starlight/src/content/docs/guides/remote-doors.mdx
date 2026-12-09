@@ -1,0 +1,188 @@
+---
+title: Doors for your devices
+description: Give Siri, an Apple Watch or Home Assistant their own SSH key that can only do what its door allows — see what needs you, hide it for later, deny, send text, or start a session in a project you allowed.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **door** is one SSH key for one device. Its line in `~/.ssh/authorized_keys`
+forces `agent-nexus remote rpc --door <name>.<id>`, with no shell, no terminal and no
+forwarding, so the key can do nothing but ask Agent Nexus — and Agent Nexus
+answers only what that door's scopes allow. Nothing listens on a port: the
+device reaches this machine over SSH, as you do.
+
+Doors answer only while `agent-nexus remote ssh on` is set.
+
+## Open a door
+
+```sh
+agent-nexus remote ssh on
+agent-nexus remote door add siri --scope view,later,answer
+```
+
+`door add` prints the line to add to `~/.ssh/authorized_keys` on this machine,
+with the device's public key at its end:
+
+```
+command="agent-nexus remote rpc --door siri.3f9c0a1b2c3d4e5f",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-user-rc ssh-ed25519 AAAA… iphone
+```
+
+`agent-nexus` has to be on the PATH an SSH command gets, or write its full path
+into the line. Agent Nexus never edits `~/.ssh` itself. The part after the dot is
+the door's own id: a door you remove and add again under the same name gets a new
+one, so the old line no longer opens anything.
+
+| Scope | What the door may do |
+|---|---|
+| `view` | How many things need you, by kind (`needs.summary`); the list (`needs.list`) |
+| `later` | Hide one item until it changes (`needs.later`) |
+| `answer` | Deny an approval (`approval.deny`); a question's options stay in its chat |
+| `approve` | Allow an approval once (`approval.allow_once`) |
+| `send` | Text into a running session, marked as sent from outside and never as seen by you; a terminal session gets it without Enter |
+| `start` | Start a session in a project you allowed (below) |
+
+A new door has `view` only. Session titles never leave through a door unless you
+turn them on for it (`agent-nexus remote door set siri --titles`): a door to a
+voice assistant in a vendor's cloud answers with numbers.
+
+To close a door: `agent-nexus remote door rm siri` — its key is refused from the
+next request — and remove its line from `authorized_keys`. All of this is also
+under **Settings › Remote › Doors**.
+
+Opening anything — `remote ssh on`, `door add`, a scope or titles, `start allow`,
+a start switch — is refused when the command runs inside an agent session, so an
+agent cannot widen a door for itself. Closing works from anywhere. Where Agent
+Nexus cannot read the process table (Windows today) nothing can be opened, and a
+door only shows what needs you: it cannot answer, send or start.
+
+## Starting sessions from outside
+
+A door with the `start` scope may start a session only in a project you allowed:
+
+```sh
+agent-nexus remote start allow Website
+agent-nexus remote start allow Shop --production    # allowed, as a production target
+```
+
+Everything beyond that has its own switch, off until you turn it on:
+
+| Switch | Off means |
+|---|---|
+| `agent-nexus remote start production on` | A production target is refused: one allowed with `--production`, or with `prod`, `production`, `prd` or `live` in its name or in any folder of its start path (a link is followed to where it points). |
+| `agent-nexus remote start unknown on` | A known project you did not allow is refused. A name no project has is always refused. |
+| `agent-nexus remote start elevated on` | A permission mode above the default is refused. A remote start runs in the tool's default mode today, so such a wish is refused even with this on. |
+
+`remote start deny` takes a project off the list but keeps its production mark;
+`agent-nexus remote start unmark Shop` takes the mark off.
+
+A start runs like `agent-nexus run -p`: the first prompt is marked as sent from
+outside and never as seen. The door and the request `id` make it happen once —
+the same request twice starts one session and the second answer is the first
+start. A `send` with the same `id` is delivered once the same way. Every refused request is counted under Needs you and **Settings › Remote**
+(`agent-nexus remote notes`, `remote notes clear`).
+
+## Requests
+
+One JSON object per line on stdin, one answer per line on stdout. A device that
+cannot write to stdin sends one request as its SSH command:
+
+```sh
+ssh -i ~/.ssh/nexus_siri me@devbox '{"id":"s1","method":"needs.summary"}'
+# {"id":"s1","ok":true,"result":{"total":2,"kinds":{"approval":1,"question":1}}}
+
+ssh -i ~/.ssh/nexus_siri me@devbox '{"id":"start-1702","method":"session.start","params":{"project":"Website","prompt":"run the tests and fix what fails"}}'
+```
+
+The whole table, the order of the checks and the threat model are in the
+repository's `docs/contracts/remote.md`.
+
+## Apple Shortcuts: iPhone, Apple Watch, Mac
+
+Shortcuts has a **Run Script over SSH** action. One shortcut per phrase:
+
+1. Add **Run Script over SSH**. Host: this machine (its Tailscale or local name).
+   User: your login. Authentication: **SSH Key** — Shortcuts makes the key; share
+   its public key and put it at the end of the line `door add` printed.
+2. Script: one request, for example
+   `{"id":"siri-status","method":"needs.summary"}`.
+3. Add **Get Dictionary from Input**, then **Get Dictionary Value** `result` and
+   speak or show `total`.
+
+For a start, put the date into the request id (for example
+`siri-start-` followed by **Current Date** formatted as ISO 8601), so each run is
+a new start and a repeat within one second is the same one.
+
+<Aside type="caution" title="Not verified here">
+These steps follow the Shortcuts action as it is named on iPhone and Mac. Whether
+the action runs on the Apple Watch itself or on the paired iPhone, what it does on
+a locked phone, and whether Siri on a **HomePod** can run it at all have not been
+checked on real devices for this guide. Treat HomePod as not supported. A door
+without titles answers with numbers either way.
+</Aside>
+
+## Home Assistant as the hub
+
+Home Assistant runs the SSH command, so Alexa and Google only ever hear a fixed
+phrase and get numbers back. Keep the door's key in Home Assistant's config folder
+and give the door only what the phrases need:
+
+```sh
+agent-nexus remote door add home-assistant --scope view,later,answer
+```
+
+```yaml
+# configuration.yaml
+shell_command:
+  nexus_status: >-
+    ssh -i /config/.ssh/nexus_ha -o BatchMode=yes -o StrictHostKeyChecking=yes
+    me@devbox '{"id":"ha-status","method":"needs.summary"}'
+  nexus_list: >-
+    ssh -i /config/.ssh/nexus_ha -o BatchMode=yes -o StrictHostKeyChecking=yes
+    me@devbox '{"id":"ha-list","method":"needs.list"}'
+  nexus_later: >-
+    ssh -i /config/.ssh/nexus_ha -o BatchMode=yes -o StrictHostKeyChecking=yes
+    me@devbox '{"id":"ha-later","method":"needs.later","params":{"id":"{{ item }}"}}'
+  nexus_deny: >-
+    ssh -i /config/.ssh/nexus_ha -o BatchMode=yes -o StrictHostKeyChecking=yes
+    me@devbox '{"id":"ha-deny","method":"approval.deny","params":{"session":"{{ session }}","approval":"{{ approval }}"}}'
+  nexus_start_website_tests: >-
+    ssh -i /config/.ssh/nexus_ha -o BatchMode=yes -o StrictHostKeyChecking=yes
+    me@devbox '{"id":"ha-tests-{{ now().timestamp() | int }}","method":"session.start","params":{"project":"Website","prompt":"run the tests and fix what fails"}}'
+
+script:
+  nexus_status:
+    sequence:
+      - action: shell_command.nexus_status
+        response_variable: out
+      - variables:
+          total: "{{ (out.stdout | from_json).result.total }}"
+      - action: notify.notify
+        data:
+          message: "{{ total }} things need you."
+  nexus_deny_first:
+    sequence:
+      - action: shell_command.nexus_list
+        response_variable: out
+      - variables:
+          first: "{{ (out.stdout | from_json).result['items'] | selectattr('kind', 'eq', 'approval') | first }}"
+      - action: shell_command.nexus_deny
+        data:
+          session: "{{ first.session }}"
+          approval: "{{ first.ref }}"
+```
+
+`nexus_later` takes the `id` of an item from `nexus_list` the same way. The fixed
+phrases (status, later, deny, a named start such as "website tests") are routines
+in the Alexa or Google Home app that run these scripts; the phrase carries a
+name, never a session title, and the reply is a number. A start through Home
+Assistant needs the door's `start` scope and the project allowed with
+`remote start allow`.
+
+<Aside type="caution" title="Check against your version">
+`response_variable` on a shell command and the `from_json` filter depend on your
+Home Assistant version; these scripts have not been run against a test machine
+for this guide yet. A shell command with a template is split into arguments by
+Home Assistant itself rather than by a shell; run `nexus_list` and one templated
+command by hand first and check that the request arrives whole (a broken one
+answers `bad_request`, never something else).
+</Aside>

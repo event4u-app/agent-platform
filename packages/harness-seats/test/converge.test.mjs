@@ -91,7 +91,7 @@ test("high risk with no seat of another vendor asks the owner", async () => {
   assert.equal(r.status, "unavailable");
 });
 
-test("any split asks the owner: a third seat never overrules the second vendor's ask (D5)", async () => {
+test("by default (third seat off) any split asks the owner and no third seat is called (D5)", async () => {
   assert.equal(THIRD_SEAT_BREAKS_TIES, false);
   for (const answer of ["run", "ask-owner", "timeout", "not json"]) {
     const a = seat("a", "anthropic", "run");
@@ -278,4 +278,63 @@ test("advisory mode is labelled advisory; an unreachable seat is labelled unavai
   assert.ok(parsed(lines).every((x) => x.status === "advisory"));
   const { input: i2 } = ctx({ mode: "advisory" });
   assert.equal((await convene({ ...i2, packet: packetFor(), seats: [] })).status, "unavailable");
+});
+
+// D5 as a setting (owner 2026-12-09): "third seat breaks ties", default off. On,
+// a third seat of a vendor different from both decides a run/ask split; never
+// on production, unknown or class R, which reach no seat at all.
+test("the third-seat setting defaults off, from the harness setting", async () => {
+  const { DEFAULT_HARNESS_SETTINGS } = await import("../../harness/src/index.ts");
+  assert.equal(THIRD_SEAT_BREAKS_TIES, DEFAULT_HARNESS_SETTINGS.seats.thirdSeatBreaksTies);
+  assert.equal(SEAT_BREAKER_CONSECUTIVE, DEFAULT_HARNESS_SETTINGS.seats.breakerConsecutive);
+  const c = seat("c", "google", "run");
+  const { input } = ctx({ risk: "high", thirdSeatBreaksTies: false });
+  const r = await convene({ ...input, packet: packetFor(), seats: [seat("a", "anthropic", "run"), seat("b", "openai", "ask-owner"), c] });
+  assert.deepEqual([r.decision, c.calls.length], ["ask-owner", 0]);
+});
+
+test("third seat on: a third vendor decides the split, its run runs and its ask asks; both are recorded", async () => {
+  for (const [answer, decision] of [["run", "run"], ["ask-owner", "ask-owner"]]) {
+    const c = seat("c", "google", answer);
+    const { input, lines } = ctx({ risk: "high", thirdSeatBreaksTies: true });
+    const r = await convene({ ...input, packet: packetFor(), seats: [seat("a", "anthropic", "run"), seat("b", "openai", "ask-owner"), c] });
+    assert.equal(r.decision, decision, answer);
+    assert.equal(c.calls.length, 1);
+    assert.equal(r.calls, 3);
+    const recs = parsed(lines);
+    assert.deepEqual(recs.map((x) => x.kind), ["seat-call", "seat-call", "seat-call", "convergence"]);
+    assert.equal(recs[2].seat.vendor, "google");
+    assert.match(recs[3].reason, /third seat c/);
+  }
+});
+
+test("third seat on: a failing third seat, or none of a third vendor, asks the owner", async () => {
+  for (const answer of ["timeout", "error", "throw", "not json"]) {
+    const c = seat("c", "google", answer);
+    const { input } = ctx({ risk: "high", thirdSeatBreaksTies: true });
+    const r = await convene({ ...input, packet: packetFor(), seats: [seat("a", "anthropic", "run"), seat("b", "openai", "ask-owner"), c] });
+    assert.deepEqual([r.decision, r.status], ["ask-owner", "unavailable"], answer);
+  }
+  // Same vendor as seat one or seat two is no third vendor: never called.
+  const again = [seat("a2", "anthropic", "run"), seat("b2", "openai", "run")];
+  const { input } = ctx({ authorization: "weak", thirdSeatBreaksTies: true });
+  const r = await convene({ ...input, packet: packetFor(), seats: [seat("a", "anthropic", "run"), seat("b", "openai", "ask-owner"), ...again] });
+  assert.equal(r.decision, "ask-owner");
+  assert.match(r.reason, /no third seat of another vendor/);
+  assert.equal(again[0].calls.length + again[1].calls.length, 0);
+});
+
+test("third seat on: production, unknown and class R still reach no seat", async () => {
+  const cases = [
+    stagingClassification({ effects: [{ verb: "delete", object: "db", scope: "/srv", target: "production" }], target: { class: "production", source: "flag" } }),
+    stagingClassification({ effects: [{ verb: "write", object: "x", scope: "/srv", target: "unknown" }], target: { class: "unknown", source: "none" } }),
+    stagingClassification({ class: "R" }),
+  ];
+  for (const c of cases) {
+    const seats = [seat("a", "anthropic", "run"), seat("b", "openai", "ask-owner"), seat("c", "google", "run")];
+    const { input } = ctx({ risk: "high", thirdSeatBreaksTies: true });
+    const r = await convene({ ...input, packet: packetFor(c), seats });
+    assert.deepEqual([r.decision, r.calls], ["ask-owner", 0]);
+    assert.equal(seats.reduce((n, s) => n + s.calls.length, 0), 0);
+  }
 });

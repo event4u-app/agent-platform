@@ -172,6 +172,8 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   crowd: new Set(["url", "visitors", "seconds", "visit", "allow-host"]),
   // `needs question-open --tree PATH --id OQ-N --nth N` (owner questions, step 3.4).
   needs: new Set(["tree", "id", "nth"]),
+  // `remote rpc --door <name>.<id>`: the forced command of a door's SSH key (voice roadmap 6.3).
+  remote: new Set(["door"]),
 };
 
 export function parseArgs(argv: string[]): ParsedArgs {

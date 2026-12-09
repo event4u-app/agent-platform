@@ -74,6 +74,11 @@ export interface DispatchIpc {
   setAgentEnabled(id: string, on: boolean): Promise<void>;
   setRemoteControl(account: string, on: boolean): Promise<void>;
   setRemoteSsh(on: boolean): Promise<void>;
+  removeRemoteDoor(name: string): Promise<void>;
+  setRemoteDoorTitles(name: string, on: boolean): Promise<void>;
+  setRemoteStartProject(id: string, on: boolean): Promise<void>;
+  setRemoteStartSwitch(which: "production" | "unknown" | "elevated", on: boolean): Promise<void>;
+  clearRemoteNotes(): Promise<void>;
   setTerminalSync(on: boolean): Promise<void>;
   /** Removes merged worktrees: only those of `keys` when given; says what it removed and skipped. */
   cleanupMerged(keys?: string[]): Promise<CleanupJson>;
@@ -847,6 +852,16 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return run(deps, t("actions.what.remoteControl"), deps.ipc.setRemoteControl(a.account, a.value));
     case "remote-ssh":
       return run(deps, t("actions.what.remoteSsh"), deps.ipc.setRemoteSsh(a.value));
+    case "remote-door-rm":
+      return run(deps, t("actions.what.remoteDoor"), deps.ipc.removeRemoteDoor(a.name));
+    case "remote-door-titles":
+      return run(deps, t("actions.what.remoteDoor"), deps.ipc.setRemoteDoorTitles(a.name, a.value));
+    case "remote-start-project":
+      return run(deps, t("actions.what.remoteStart"), deps.ipc.setRemoteStartProject(a.id, a.value));
+    case "remote-start-switch":
+      return run(deps, t("actions.what.remoteStart"), deps.ipc.setRemoteStartSwitch(a.which, a.value));
+    case "remote-notes-clear":
+      return run(deps, t("actions.what.remoteNotes"), deps.ipc.clearRemoteNotes());
     case "terminal-sync":
       return run(deps, t(a.value ? "actions.what.terminalSyncOn" : "actions.what.terminalSyncOff"), deps.ipc.setTerminalSync(a.value));
     case "agent-install":

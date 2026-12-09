@@ -123,6 +123,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["keep-signed-in-status--json", ["keep-signed-in", "status", "--json"]],
   // The shape the app reads for an account's agent seat (road-to-a-browser-the-agent-enters-by-its-own-door 2.2).
   ["browser-agent-seat-show--json", ["browser", "agent-seat", "show", "work", "--json"]],
+  // The shape Settings › Voice reads (road-to-a-voice-that-stops-when-you-do 3.7, 3.10, OQ-V6): every setting off.
+  ["voice-settings--json", ["voice", "settings", "--json"]],
   ["version", ["version"]],
   ["usage-error-add", ["add"]],
   ["usage-error-tooling", ["tooling", "bogus"]],

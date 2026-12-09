@@ -18,7 +18,7 @@ for (const lang of ["de", "en"] as const) {
   test(`voice grammar ${lang}: at least 25 sentences cover every kind`, () => {
     assert.ok(cases.length >= 25);
     const kinds = new Set(cases.map((c) => c.expect.kind));
-    for (const k of ["status", "hush", "interrupt", "start", "conversation", "mute", "later", "dictation", "refused"]) assert.ok(kinds.has(k), k);
+    for (const k of ["status", "hush", "interrupt", "start", "conversation", "mute", "later", "dictation", "refused", "approve"]) assert.ok(kinds.has(k), k);
   });
 
   test(`voice grammar ${lang}: every fixture sentence parses as expected`, () => {
@@ -41,13 +41,34 @@ for (const lang of ["de", "en"] as const) {
     }
   });
 
-  test(`voice grammar ${lang}: nothing that allows, approves or changes mode, model or account is a command`, () => {
+  test(`voice grammar ${lang}: nothing that changes mode, model or account is a command`, () => {
     for (const c of cases) {
       const got = parseCommand(c.text, lang);
       if (c.expect.kind === "refused" || c.expect.kind === "dictation") assert.ok(got.kind === "refused" || got.kind === "dictation", c.text);
     }
   });
+
+  test(`voice grammar ${lang}: a positive approval is only an allow-once intent, with nothing it could carry (3.7)`, () => {
+    for (const c of cases.filter((x) => x.expect.kind === "approve")) assert.deepEqual(parseCommand(c.text, lang), { kind: "approve" }, c.text);
+  });
 }
+
+test("3.7 threat (d): always, permanently, everything and any mode, model or account change stay refused", () => {
+  for (const [lang, text] of [
+    ["de", "immer erlauben"], ["de", "erlaube das immer"], ["de", "dauerhaft erlauben"], ["de", "erlaube alles"], ["de", "ja immer erlauben"], ["de", "genehmige alles"],
+    ["en", "always allow"], ["en", "allow always"], ["en", "permanently allow"], ["en", "allow everything"], ["en", "approve all"], ["en", "yes always allow it"],
+  ] as const) {
+    const got = parseCommand(text, lang);
+    assert.equal(got.kind, "refused", text);
+    assert.equal((got as { category: string }).category, "approval", text);
+  }
+  for (const [lang, text] of [["de", "erlaube den plan modus"], ["en", "allow plan mode"], ["en", "approve and switch to opus"], ["de", "erlaube und wechsel das konto"], ["en", "allow bypass permissions"]] as const) {
+    assert.notEqual(parseCommand(text, lang).kind, "approve", text);
+  }
+  // Negated, it is never an approval.
+  assert.equal(parseCommand("nicht erlauben", "de").kind, "dictation");
+  assert.equal(parseCommand("don't allow", "en").kind, "dictation");
+});
 
 test("voice grammar: dictation is the input unchanged", () => {
   const raw = "  Mach das   bitte schneller, ÄÖÜ ß!  ";
