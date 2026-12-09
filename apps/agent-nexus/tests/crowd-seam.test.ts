@@ -140,6 +140,12 @@ test("Bash changing crowd state on the agent's behalf is refused", () => {
     "eval 'agent-nexus crowd on'",
     "x=$(agent-nexus crowd on)",
     "cat <<EOF | sh\nagent-nexus crowd on\nEOF",
+    // A subshell, a group, a case arm or a keyword glued nothing to the CLI's name once the lexer read them.
+    "(agent-nexus crowd on)",
+    "{ agent-nexus crowd on; }",
+    "case x in x)agent-nexus crowd on;; esac",
+    "if true; then agent-nexus crowd on; fi",
+    "! agent-nexus crowd on",
   ]) {
     denied(bash(c), root);
   }
