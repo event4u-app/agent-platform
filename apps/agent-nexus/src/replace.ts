@@ -236,17 +236,24 @@ function loginItem(m: Machine): { files: string[]; reg: string | null } {
   return { files: [], reg: null };
 }
 
-/** Claude profile settings with a managed hook that does not run this product's command yet. */
-function hookFiles(m: Machine): string[] {
+/**
+ * Claude profile settings with a managed hook that does not run this product's command yet,
+ * and those that exist but cannot be read or parsed: whether they hold such a hook is unknown,
+ * so the plan refuses rather than leave a hook running the product it uninstalls.
+ */
+function hookFiles(m: Machine): { files: string[]; unreadable: string[] } {
   const p = P(m);
   const target = ownHookCommand(m);
-  return profiles(m)
-    .filter((pr) => pr.provider === "claude")
-    .map((pr) => p.join(pr.dir, "config", "settings.json"))
-    .filter((f) => {
-      const d = readJson(m, f);
-      return d && managedCommands(d).some((c) => c !== target);
-    });
+  const files: string[] = [];
+  const unreadable: string[] = [];
+  for (const pr of profiles(m)) {
+    if (pr.provider !== "claude") continue;
+    const f = p.join(pr.dir, "config", "settings.json");
+    const d = readJson(m, f);
+    if (d === undefined) unreadable.push(f);
+    else if (d && managedCommands(d).some((c) => c !== target)) files.push(f);
+  }
+  return { files, unreadable };
 }
 
 function managedCommands(settings: any): string[] {
@@ -725,6 +732,8 @@ export function planReplace(m: Machine): Plan {
   if (running !== false) refusals.push(running ? `The ${OTHER.name} desktop app is running. Quit it (window and menu-bar icon), then retry.` : `Could not check whether the ${OTHER.name} desktop app is running. Quit it if it is, then retry.`);
   for (const b of busyWith(m)) refusals.push(`A live session, login or account move is using this state: ${b}. Finish it, then retry.`);
   refusals.push(...compatProblems(m));
+  const hooks = hookFiles(m);
+  for (const f of hooks.unreadable) refusals.push(`Cannot read ${f} to point its managed hooks at ${SELF.name}. No changes were made. Make it readable valid JSON, then retry.`);
 
   const manifest = readJson(m, p.join(m.stateRoot, "service-manifest.json"));
   // A stale registration is proven by label and argument shape only, not by the
@@ -760,7 +769,7 @@ export function planReplace(m: Machine): Plan {
     },
     daemon: { pid },
     autostart: { ...item, guiPref: typeof gui?.autostart?.state === "string" ? gui.autostart.state : null },
-    hooks: hookFiles(m),
+    hooks: hooks.files,
     apps: apps.filter(() => m.platform === "darwin").map((f) => f.where),
     caches: found.filter((f) => f.cache).map((f) => p.dirname(f.where)),
     activeBefore: active,

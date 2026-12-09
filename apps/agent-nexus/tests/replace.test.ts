@@ -1012,12 +1012,16 @@ for (const platform of ["darwin", "win32"] as const) {
 }
 
 test("a host config that cannot be read or parsed is skipped, not fatal", () => {
-  for (const [settings, toml] of [["\0unreadable", "\0unreadable"], ["{ broken", "[mcp_servers.x\ncommand = \"/usr/local/bin\n= = ]]["]]) {
+  for (const toml of ["\0unreadable", "[mcp_servers.x\ncommand = \"/usr/local/bin\n= = ]]["]) {
     const { w, files } = withPathEntries("linux");
-    w.files.set(files.claudeJson, "\0unreadable");
     // "\0unreadable" makes the fake machine's read throw (EACCES).
-    w.files.set(files.settings, settings);
+    w.files.set(files.claudeJson, "\0unreadable");
     w.files.set(files.toml, toml);
+    // The settings file keeps its managed hooks (they are carried over) and loses the person's own entries.
+    const s = JSON.parse(w.files.get(files.settings)!);
+    s.hooks = { Stop: s.hooks.Stop, PreToolUse: s.hooks.PreToolUse };
+    delete s.mcpServers;
+    w.files.set(files.settings, JSON.stringify(s));
     const m = machine("linux", w);
     const plan = R.planReplace(m);
     assert.deepEqual(plan.refusals, []);
@@ -1025,6 +1029,22 @@ test("a host config that cannot be read or parsed is skipped, not fatal", () => 
     const out = R.runReplace(m, plan);
     assert.equal(out.ok, true, out.error);
   }
+});
+
+// Review of PR #100: a profile's settings.json that cannot be read or parsed was dropped from the
+// managed-hook transfer without a word, so its hooks went on running the uninstalled product.
+test("a Claude profile's settings.json that cannot be read or parsed refuses the replace, naming the file", () => {
+  for (const settings of ["\0unreadable", "{ broken"]) {
+    const w = installedOther("linux");
+    const file = path.posix.join(ROOTS.linux, "claude", "work", "config", "settings.json");
+    assert.ok(w.files.has(file), "the profile has a settings file");
+    w.files.set(file, settings);
+    refuses(w, "linux", new RegExp(`Cannot read ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  }
+  // A profile without a settings file has no hooks to carry: no refusal.
+  const none = installedOther("linux");
+  none.files.delete(path.posix.join(ROOTS.linux, "claude", "work", "config", "settings.json"));
+  assert.deepEqual(R.planReplace(machine("linux", none)).refusals, []);
 });
 
 /** The entries `pathEntries` finds with the other product installed and these files added. */
