@@ -278,6 +278,13 @@ test("the store check runs in the platform job and in the release resolve job be
   assert.ok(step >= 0 && step < release.indexOf("\n  installers:"), "release.yml resolve job runs check-stores for the tagged module");
 });
 
+// road-to-ac-tooling-at-the-root A10/A11: the root source and secret gates run on every PR.
+test("the platform job runs the root source and secret gates", () => {
+  const runs = load("ci.yml").jobs.platform.steps.map((s) => s.run);
+  assert.ok(runs.includes("node scripts/check-sources.mjs"), "platform job runs check-sources");
+  assert.ok(runs.includes("node scripts/check-secrets.mjs"), "platform job runs check-secrets");
+});
+
 // road-to-ci-that-runs-what-changed Phase 2 / 3.1: tests by file.
 test("the changes job selects tests by file on a pull request and everything otherwise", () => {
   const changes = load("ci.yml").jobs.changes;

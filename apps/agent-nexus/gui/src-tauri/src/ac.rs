@@ -681,6 +681,7 @@ fn opens_secret(word: &str, prev: &str) -> bool {
 
 fn redact_word(word: &str) -> String {
     let mut w = word.to_string();
+    // secret-allow-next-line db-connection-uri -- names the URI shape redact_word strips; no credential (owner-confirmed 2026-12-09)
     // scheme://user:password@host
     if let Some(i) = w.find("://") {
         let rest = &w[i + 3..];

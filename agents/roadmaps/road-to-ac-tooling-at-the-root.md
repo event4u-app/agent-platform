@@ -119,7 +119,28 @@ editing, and is checked in CI on every PR, including one that only touches
       (`apps/<x>/agents/` blocks like `agents/`). Exit 1 on the 4 findings, then
       0 after the fixes (two roadmaps, both `NON-GOALS.md`; names now `ENC1:`
       footnotes); `tests/check-sources.test.mjs` 8/8.
-- [ ] **A10 Root secret gate** `scripts/check-secrets.mjs` over
+- [x] **A14 Secret directives, PHPStan-style** (owner decision 2026-12-09; run
+      order: before A10): `secret-allow-next-line|-line|-file <rule>[,<rule>] -- <reason>`
+      mutes only the named rules; a missing rule id or reason, an unknown rule id
+      or directive name, a misplaced or an unused directive fails the gate;
+      `secret-deny-next-line|-line|-file` wins over every allow and scans an
+      excluded file; the bare `secret-allow` still mutes, printed as deprecated
+      with the rules it muted; a directive inside a string literal is refused and
+      reported. The detector stays byte-equal to AC's: the gate defuses its line
+      mute before scanning.
+      verify: a real key with `secret-allow-line` inside the same string still
+      fails; an unused directive fails; deny beats a `.secret-allow` entry.
+      done: `packages/secret-guard/lib/directives.ts` (outside `src/`, so products
+      do not vendor it), `scripts/check-secrets.mjs`;
+      `packages/secret-guard/test/directives.test.mjs` 26/26 (both smuggling
+      guards seen red when neutralised), `tests/check-secrets.test.mjs` 13/13;
+      grammar and precedence in `packages/secret-guard/README.md`. Codex review
+      2026-12-09: 10 defects (gate red on its own doc comments, raw-string and
+      second-comment bypasses, a key echoed from a rule slot, deny vs `.example`
+      demotion, `;//` opener, malformed deny dropped in skipped files, code after
+      `*/` as reason, file directive after code, backslash `.secret-allow`
+      entries), each reproduced red and fixed.
+- [x] **A10 Root secret gate** `scripts/check-secrets.mjs` over
       `packages/secret-guard`; the 3 false positives get a reasoned
       `secret-allow` marker after a human confirms them.
       verify: exit 1 before, 0 after; a fake key in a temp file fails.
@@ -131,14 +152,17 @@ editing, and is checked in CI on every PR, including one that only touches
       URI shape `redact_word` strips), `apps/agent-nexus/gui/src-tauri/src/signin.rs:261`
       (a test URL with literal user and pw). Markers wait for the owner's
       confirmation of these three lines.
-      blocked: a `secret-allow` marker is set only after a human confirms each finding (the step's own condition); the owner has not confirmed the three lines (2026-12-09 screen).
+      done: 2026-12-09, owner confirmed all three as false positives; each got a
+      reasoned `secret-allow-next-line db-connection-uri -- …` (A14). Exit 1 on the
+      three lines before, 0 after; `tests/check-secrets.test.mjs` fake key red.
 - [x] **A11 CI:** in the always-running `platform` job: `roadmap-progress --ci`,
       `check-roadmaps`, `check-sources`, `check-secrets`, plus a Node 22.18 leg on
       Ubuntu.
       verify: the PR shows the steps green on Node 24 and 22.18.
       done: PR #36, run 47753355075: `platform scripts` green on macos and ubuntu (Node 24) and
       ubuntu · node 22.18, running `roadmap-progress --ci --all`, `check-roadmaps`, `check-sources`.
-      `check-secrets` joins the job with A10, once the owner confirms its three findings.
+      2026-12-09: `check-secrets` joined the job with A10; pinned by `tests/workflows.test.mjs`
+      ("the platform job runs the root source and secret gates").
 - [x] **A12 Docs:** `AGENTS.md` section "Roadmaps and repository tooling"
       (dashboards per root, never the global `roadmap:progress` here, AC edited in
       AC's repository until 6.2, AC tools via `ac-run`); one README line.
