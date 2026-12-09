@@ -533,6 +533,8 @@ export interface OpenDeps extends SourceDeps {
   settings?: OpenSettings;
   /** Starts the editor; the default spawns it detached with an argv, never a shell, and says whether it started. */
   launch?: (program: string, args: string[]) => Promise<LaunchOutcome>;
+  /** On Windows: whether the program starts without a shell (default: PATH and libuv's .com/.exe rule). */
+  winRunnable?: (program: string) => boolean;
 }
 
 export const LAUNCH_WAIT_MS = 2_000;
@@ -585,6 +587,20 @@ export const realLaunch = makeLaunch();
 
 /** A Windows batch launcher (code.cmd, …) runs only through cmd.exe, which is never used here. */
 const NEEDS_SHELL = /\.(cmd|bat)$/i;
+
+/**
+ * Whether Windows starts `program` without a shell. libuv (Node's spawn) tries a
+ * bare name only as `<name>.com` and `<name>.exe` along PATH, never `.cmd`/`.bat`
+ * and never the bare file, so `code` with only `code.cmd` on PATH cannot start.
+ */
+export function winRunnable(program: string, pathVar: string, exists: (p: string) => boolean = fs.existsSync): boolean {
+  if (NEEDS_SHELL.test(program)) return false;
+  if (path.win32.extname(program) !== "") return true;
+  if (path.win32.isAbsolute(program) || program.includes("\\") || program.includes("/")) {
+    return [".com", ".exe"].some((ext) => exists(program + ext));
+  }
+  return pathVar.split(";").filter(Boolean).some((dir) => [".com", ".exe"].some((ext) => exists(path.win32.join(dir, program + ext))));
+}
 const NTH = /^[0-9]{1,3}$/;
 
 /**
@@ -611,7 +627,7 @@ export async function openOwnerQuestion(o: { tree?: string; id?: string; nth?: s
   const target = (o.with as TargetId | undefined) ?? defaultTarget(deps.settings ?? { default: null, perRepo: {}, lastUsed: null, terminal: null }, found.repo.main, editors);
   const p = target ? plan(target, found.tree.path, env, at.file, at.line) : null;
   if (!target || !p) return { ok: false, error: "not-installed" };
-  if (env.platform === "win32" && NEEDS_SHELL.test(p.program)) return { ok: false, error: "launch-failed" };
+  if (env.platform === "win32" && !(deps.winRunnable ?? ((prog: string) => winRunnable(prog, process.env.PATH ?? process.env.Path ?? "")))(p.program)) return { ok: false, error: "launch-failed" };
   if (o.dryRun) return { ok: true, target, line: at.line, program: p.program, args: p.args };
   // Checked again right before the start: the same file, at the same line, still confined.
   const now = questionLine(found.tree.path, o.id, nth);

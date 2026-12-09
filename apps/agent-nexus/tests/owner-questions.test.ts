@@ -21,6 +21,7 @@ import {
   readQuestionsFile,
   sanitizeTitle,
   sourceRepos,
+  winRunnable,
 } from "../src/owner-questions.js";
 import type { Env } from "../src/open-in.js";
 import { fixtureText, git, makeRepo, project, tmp } from "./owner-questions-fixture.js";
@@ -434,6 +435,18 @@ test("launch on Windows: a .cmd or .bat launcher is refused as launch-failed, ne
   const exe: Env = { platform: "win32", onPath: (c) => (c === "code" ? "C:\\Tools\\Code.exe" : null), macApp: () => null };
   const ok = await openOwnerQuestion({ tree: repo, id: "OQ-54", dryRun: true }, { ...only(repo), env: exe });
   assert.ok(ok.ok && ok.program === "C:\\Tools\\Code.exe");
+});
+
+test("winRunnable: a bare or extensionless Windows launcher starts only as .com/.exe (libuv's rule), never .cmd/.bat", () => {
+  const files = new Set(["C:\\Bin\\code", "C:\\Bin\\code.cmd", "D:\\Exe\\cursor.exe", "D:\\Exe\\idea"]);
+  const has = (p: string) => files.has(p);
+  const PATH = "C:\\Bin;D:\\Exe";
+  assert.equal(winRunnable("C:\\Bin\\code", PATH, has), false, "the extensionless stand-in next to code.cmd cannot start");
+  assert.equal(winRunnable("code", PATH, has), false, "only code.cmd on PATH: refused");
+  assert.equal(winRunnable("C:\\Bin\\code.cmd", PATH, has), false);
+  assert.equal(winRunnable("cursor", PATH, has), true, "cursor.exe found on PATH");
+  assert.equal(winRunnable("D:\\Exe\\idea", PATH, has), false);
+  assert.equal(winRunnable("C:\\Tools\\Code.exe", PATH, has), true);
 });
 
 test("source set: the CLI's own working folder is a candidate too (still only with an untracked .agent-settings.yml)", () => {
