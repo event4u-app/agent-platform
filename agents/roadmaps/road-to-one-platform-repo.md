@@ -381,13 +381,17 @@ and removed the preinstall refusal, by owner decision
       after normalising (and without case on Windows). A bare command or a
       wrapper of the person's own is not named. One scanner, `pathEntries` in
       both apps' `src/replace.ts`, reads each Claude profile's `settings.json`
-      (hooks without the managed marker, type `command` or none, every command
-      of the shell line; and `mcpServers`) and `.claude.json`, `~/.claude.json`
+      (hooks without the managed marker, type `command` or none: the executable
+      of each command in the shell line and a `node` executable's first
+      argument; and `mcpServers`) and `.claude.json`, `~/.claude.json`
       with its per-project servers, `~/.cursor/mcp.json`, the `.mcp.json` and
       `.cursor/mcp.json` of each project folder those files list, and each
       Codex profile's `config.toml` `[mcp_servers.<name>]` `command` and `args`.
       A server's command is one path; `args[0]` counts only after a `node`
-      command. The plan lists each entry ("leave unchanged: file: entry runs
+      command. Nothing is named when no uninstall is scheduled. TOML is read
+      in one pass (multiline strings, quoted keys, exact headers); `\\?\`
+      prefixes are removed on Windows; `..` is resolved lexically, not through
+      symlinks. The plan lists each entry ("leave unchanged: file: entry runs
       path …"; a project-scoped Claude server is `MCP server <name> (project
       <folder>)`); the finish names them once per file and kind (hooks / MCP
       servers) with the command to use and a warning to check the arguments.
@@ -401,7 +405,7 @@ and removed the preinstall refusal, by owner decision
       open remark is closed by the full-path report (`tests/replace.test.ts`,
       including "<platform>: an MCP entry that names the other product's command
       by full path is named afterwards, never edited" on darwin, linux and win32:
-      Nexus 66 pass, Switch 67 pass). Rewriting such entries stays out: they are
+      Nexus 73 pass, Switch 74 pass). Rewriting such entries stays out: they are
       the person's own (lane decision, PR chore/platform-round7).
 - [x] **5.2 Bridge instead of exclusion** (R20): Nexus ships `agent-nexus` only;
       Switch passes its commands on beside Nexus; Nexus accepts a Switch that has

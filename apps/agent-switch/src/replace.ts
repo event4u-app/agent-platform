@@ -269,13 +269,34 @@ export interface PathEntry {
 
 const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
-/** The words of a hook's shell line: quotes and backslash-escaped blanks resolved,
- *  split at blanks and at `;`, `&&`, `||`, `|` and `&`. */
-function shellWords(line: string): string[] {
+/** The candidates in a hook's shell line: the executable of each command (the
+ *  first word at the start or after `;`, `&&`, `||`, `|`, `&` or an opening `(`
+ *  or `{`, past any `NAME=value` assignments), and when that executable is node,
+ *  its first argument. Quotes and backslash-escaped blanks are resolved; an
+ *  unquoted word starting with `#` ends the line. */
+function hookCandidates(line: string): string[] {
   const out: string[] = [];
   let word = "";
   let has = false;
+  let quoted = false;
   let quote: string | null = null;
+  // "exec": the next word is the executable; "arg": the next word is node's first argument.
+  let expect: "exec" | "arg" | null = "exec";
+  const end = () => {
+    if (!has) return;
+    if (expect === "exec" && !quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+      /* an assignment before the command */
+    } else if (expect === "exec") {
+      out.push(word);
+      expect = word.split(/[\\/]/).pop()!.replace(/\.(exe|cmd)$/i, "").toLowerCase() === "node" ? "arg" : null;
+    } else if (expect === "arg") {
+      out.push(word);
+      expect = null;
+    }
+    word = "";
+    has = false;
+    quoted = false;
+  };
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     if (quote) {
@@ -285,19 +306,23 @@ function shellWords(line: string): string[] {
     } else if (ch === '"' || ch === "'") {
       quote = ch;
       has = true;
-    } else if (ch === "\\" && /[\s;&|"']/.test(line[i + 1] ?? "")) {
+      quoted = true;
+    } else if (ch === "\\" && /[\s;&|"'()]/.test(line[i + 1] ?? "")) {
       word += line[++i];
       has = true;
-    } else if (/[\s;&|]/.test(ch)) {
-      if (has) out.push(word);
-      word = "";
-      has = false;
+    } else if (ch === "#" && !has) {
+      break;
+    } else if (/[;&|()]/.test(ch) || ((ch === "{" || ch === "}") && !has && (i + 1 === line.length || /[\s;&|]/.test(line[i + 1])))) {
+      end();
+      expect = "exec";
+    } else if (/\s/.test(ch)) {
+      end();
     } else {
       word += ch;
       has = true;
     }
   }
-  if (has) out.push(word);
+  end();
   return out;
 }
 
@@ -306,14 +331,16 @@ function shellWords(line: string): string[] {
  *  A wrapper of the person's own is still there afterwards and is not named. */
 function removedPath(m: Machine, npmRoot: string, sourceDir: string | null): (word: string) => boolean {
   const p = P(m);
-  const key = (x: string) => (m.platform === "win32" ? p.normalize(x).toLowerCase() : p.normalize(x));
+  // Windows' `\\?\` long-path form names the same file: `\\?\C:\…` is `C:\…`, `\\?\UNC\…` is `\\…`.
+  const plain = (x: string) => (m.platform === "win32" ? x.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "") : x);
+  const key = (x: string) => (m.platform === "win32" ? p.normalize(plain(x)).toLowerCase() : p.normalize(x));
   const name = commandOf(OTHER);
   // npm's global bin: beside node_modules' parent on Windows, `<prefix>/bin` elsewhere.
   const bin = npmRoot ? (m.platform === "win32" ? p.dirname(npmRoot) : p.join(p.dirname(p.dirname(npmRoot)), "bin")) : null;
   const shims = bin ? (m.platform === "win32" ? ["", ".cmd", ".ps1", ".exe"] : [""]).map((ext) => key(p.join(bin, name + ext))) : [];
   const pkg = sourceDir ? key(sourceDir).replace(/[\\/]+$/, "") + p.sep : null;
   return (word) => {
-    if (!word || !p.isAbsolute(word)) return false;
+    if (!word || !p.isAbsolute(plain(word))) return false;
     const k = key(word);
     return shims.includes(k) || (!!pkg && k.startsWith(pkg));
   };
@@ -326,89 +353,196 @@ function serverPaths(command: unknown, args: unknown): string[] {
   return runner === "node" && Array.isArray(args) && typeof args[0] === "string" ? [command, args[0]] : [command];
 }
 
-/** One pass over TOML text outside strings: `#` ends the line's value, brackets are counted. */
-function tomlScan(text: string): { code: string; depth: number } {
-  let code = "";
-  let depth = 0;
-  let quote: string | null = null;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (quote === '"' && ch === "\\") {
-        code += ch + (text[i + 1] ?? "");
-        i++;
-        continue;
-      }
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "#") break;
-    else if (ch === "[") depth++;
-    else if (ch === "]") depth--;
-    code += ch;
+const ESCAPES: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", e: "\x1b", '"': '"', "\\": "\\", "/": "/" };
+
+/** A TOML basic string's escapes decoded; null when an escape is no character. */
+function tomlDecode(raw: string): string | null {
+  try {
+    return raw.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|\r?\n\s*|.)/g, (_, e: string) =>
+      /^\r?\n/.test(e) ? "" : e.length > 1 ? String.fromCodePoint(parseInt(e.slice(1), 16)) : (ESCAPES[e] ?? e),
+    );
+  } catch {
+    return null;
   }
-  return { code, depth };
 }
 
-const ESCAPES: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\", "/": "/" };
+/** A TOML token: a newline, punctuation, a string (with its value) or another word. */
+type Tok = { t: "nl" | "[" | "]" | "{" | "}" | "=" | "." | "," | "bad" } | { t: "word"; v: string } | { t: "str"; v: string; multi: boolean };
 
-/** The string values in a piece of TOML: basic strings with their escapes decoded, literal strings as they are. */
-function tomlStrings(code: string): string[] {
-  const out: string[] = [];
-  for (const x of code.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)) {
-    if (x[2] !== undefined) {
-      out.push(x[2]);
-      continue;
-    }
-    try {
-      out.push(x[1].replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (_, e: string) => (e.length > 1 ? String.fromCodePoint(parseInt(e.slice(1), 16)) : (ESCAPES[e] ?? e))));
-    } catch {
-      /* an escape that is no character: the value is skipped */
+/** TOML text as tokens, in one pass. Comments are dropped; a multiline string
+ *  (`"""…"""`, `'''…'''`) is one token whatever it spans. */
+function tomlTokens(text: string): Tok[] {
+  const out: Tok[] = [];
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    const ch = text[i];
+    if (ch === "\n") {
+      out.push({ t: "nl" });
+      i++;
+    } else if (ch === " " || ch === "\t" || ch === "\r") i++;
+    else if (ch === "#") {
+      const e = text.indexOf("\n", i);
+      i = e < 0 ? n : e;
+    } else if (text.startsWith(`"""`, i) || text.startsWith(`'''`, i)) {
+      const q = text.slice(i, i + 3);
+      let j = i + 3;
+      for (;;) {
+        const e = text.indexOf(q, j);
+        if (e < 0) {
+          j = -1;
+          break;
+        }
+        // A basic string's `\"""` is not its end.
+        let slashes = 0;
+        for (let k = e - 1; q === `"""` && k >= i + 3 && text[k] === "\\"; k--) slashes++;
+        if (slashes % 2 === 0) {
+          j = e;
+          break;
+        }
+        j = e + 1;
+      }
+      if (j < 0) {
+        out.push({ t: "bad" });
+        i = n;
+        continue;
+      }
+      // Up to two more quotes belong to the string.
+      let close = j + 3;
+      while (close < n && close < j + 5 && text[close] === q[0]) close++;
+      const body = text.slice(i + 3, close - 3).replace(/^\r?\n/, "");
+      const v = q === `"""` ? tomlDecode(body) : body;
+      out.push(v === null ? { t: "bad" } : { t: "str", v, multi: true });
+      i = close;
+    } else if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < n && text[j] !== ch && text[j] !== "\n") j += ch === '"' && text[j] === "\\" ? 2 : 1;
+      if (j >= n || text[j] !== ch) {
+        out.push({ t: "bad" });
+        i = j;
+        continue;
+      }
+      const raw = text.slice(i + 1, j);
+      const v = ch === '"' ? tomlDecode(raw) : raw;
+      out.push(v === null ? { t: "bad" } : { t: "str", v, multi: false });
+      i = j + 1;
+    } else if ("[]{}=.,".includes(ch)) {
+      out.push({ t: ch as "[" });
+      i++;
+    } else {
+      let j = i + 1;
+      while (j < n && !/[\s#"'[\]{}=.,]/.test(text[j])) j++;
+      out.push({ t: "word", v: text.slice(i, j) });
+      i = j;
     }
   }
   return out;
 }
 
-/** The keys of a table header (`mcp_servers."a.b"` → `mcp_servers`, `a.b`); null when it is not one. */
-function tomlKeys(header: string): string[] | null {
-  const keys: string[] = [];
-  const re = /\s*(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(\.|$)/y;
-  let x: RegExpExecArray | null;
-  while (re.lastIndex < header.length && (x = re.exec(header))) {
-    keys.push(x[1] ?? (x[2] !== undefined ? (tomlStrings(`"${x[2]}"`)[0] ?? x[2]) : x[3]));
-    if (x[4] === "") return keys;
-  }
-  return null;
-}
-
-/** Codex `[mcp_servers.<name>]` tables and their own `command` and `args` keys. */
+/** Codex `[mcp_servers.<name>]` tables and their own `command` (a string) and
+ *  `args` (an array of strings). Everything else is skipped, whatever it spans. */
 function codexServers(text: string): { name: string; command?: string; args?: string[] }[] {
+  const toks = tomlTokens(text);
   const out: { name: string; command?: string; args?: string[] }[] = [];
   let server: { name: string; command?: string; args?: string[] } | null = null;
-  let open: string | null = null;
-  for (const raw of text.split(/\r?\n/)) {
-    const { code, depth } = tomlScan(raw);
-    // An array left open ends at the next table header.
-    if (open !== null && !/^\s*\[/.test(code)) {
-      open += `\n${code}`;
-      if (tomlScan(open).depth <= 0) {
-        if (server) server.args = tomlStrings(open);
-        open = null;
+  const at = (k: number) => toks[k]?.t;
+  const lineEnd = (k: number) => k >= toks.length || at(k) === "nl";
+  const keyPart = (k: number): string | null => {
+    const tk = toks[k];
+    if (tk?.t === "word" && /^[A-Za-z0-9_-]+$/.test(tk.v)) return tk.v;
+    return tk?.t === "str" && !tk.multi ? tk.v : null;
+  };
+  /** A dotted key from `k`: its parts and the index after it. */
+  const keyPath = (k: number): { keys: string[]; next: number } | null => {
+    const keys: string[] = [];
+    for (;;) {
+      const part = keyPart(k);
+      if (part === null) return null;
+      keys.push(part);
+      k++;
+      if (at(k) !== ".") return { keys, next: k };
+      k++;
+    }
+  };
+  /** A table header `[ key-path ]` alone on its line. */
+  const header = (k: number): { keys: string[]; next: number } | null => {
+    if (at(k) !== "[" || at(k + 1) === "[") return null;
+    const path = keyPath(k + 1);
+    if (!path || at(path.next) !== "]" || !lineEnd(path.next + 1)) return null;
+    return { keys: path.keys, next: path.next + 1 };
+  };
+  /** A line that starts a table: the place where a value left open ends. */
+  const tableStart = (k: number) => at(k) === "[" && (at(k + 1) === "[" || header(k) !== null);
+  const toLineEnd = (k: number) => {
+    while (k < toks.length && at(k) !== "nl") k++;
+    return k;
+  };
+  /** Past a value of any shape, across lines while its brackets are open. */
+  const skipValue = (k: number) => {
+    let depth = 0;
+    for (; k < toks.length; k++) {
+      const t = at(k);
+      if (t === "[" || t === "{") depth++;
+      else if (t === "]" || t === "}") depth--;
+      else if (t === "nl") {
+        if (depth <= 0 || tableStart(k + 1)) return k;
       }
+    }
+    return k;
+  };
+  let i = 0;
+  while (i < toks.length) {
+    if (at(i) === "nl") {
+      i++;
       continue;
     }
-    open = null;
-    const header = /^\s*(\[\[?)(.*?)\]\]?\s*$/.exec(code);
-    if (header) {
-      const keys = header[1] === "[" ? tomlKeys(header[2]) : null;
-      server = keys?.length === 2 && keys[0] === "mcp_servers" ? { name: keys[1] } : null;
+    if (at(i) === "[") {
+      const h = header(i);
+      server = h && h.keys.length === 2 && h.keys[0] === "mcp_servers" ? { name: h.keys[1] } : null;
       if (server) out.push(server);
+      i = h ? h.next : toLineEnd(i);
       continue;
     }
-    const kv = /^\s*(command|args)\s*=(.*)$/.exec(code);
-    if (!server || !kv) continue;
-    if (kv[1] === "command") server.command = tomlStrings(kv[2])[0];
-    else if (depth > 0) open = kv[2];
-    else server.args = tomlStrings(kv[2]);
+    const kp = keyPath(i);
+    if (!kp || at(kp.next) !== "=") {
+      i = toLineEnd(i);
+      continue;
+    }
+    const v = kp.next + 1;
+    const own = server && kp.keys.length === 1 ? kp.keys[0] : null;
+    if (own === "command") {
+      const tk = toks[v];
+      if (tk?.t === "str" && lineEnd(v + 1)) server!.command = tk.v;
+      i = skipValue(v);
+      continue;
+    }
+    if (own === "args" && at(v) === "[") {
+      const args: string[] = [];
+      let k = v + 1;
+      let ok = false;
+      for (; k < toks.length; k++) {
+        const t = at(k);
+        if (t === "nl") {
+          if (tableStart(k + 1)) break;
+          continue;
+        }
+        if (t === ",") continue;
+        if (t === "]") {
+          ok = true;
+          k++;
+          break;
+        }
+        const tk = toks[k];
+        if (tk.t !== "str") break;
+        args.push(tk.v);
+      }
+      if (ok) {
+        server!.args = args;
+        i = k;
+      } else i = skipValue(v);
+      continue;
+    }
+    i = skipValue(v);
   }
   return out;
 }
@@ -428,6 +562,8 @@ function codexServers(text: string): { name: string; command?: string; args?: st
  */
 export function pathEntries(m: Machine, npmRoot: string, sourceDir: string | null): PathEntry[] {
   const out: PathEntry[] = [];
+  // No uninstall scheduled: nothing goes away, so nothing stops working.
+  if (!sourceDir) return out;
   try {
     const p = P(m);
     const removed = removedPath(m, npmRoot, sourceDir);
@@ -463,7 +599,8 @@ export function pathEntries(m: Machine, npmRoot: string, sourceDir: string | nul
         if (!isObject(c)) return;
         servers(file, c.mcpServers);
         for (const [dir, proj] of Object.entries(isObject(c.projects) ? c.projects : {})) {
-          if (isObject(proj)) servers(file, proj.mcpServers, dir);
+          if (!isObject(proj)) continue;
+          servers(file, proj.mcpServers, dir);
           if (p.isAbsolute(dir)) projects.add(dir);
         }
       });
@@ -478,7 +615,7 @@ export function pathEntries(m: Machine, npmRoot: string, sourceDir: string | nul
             for (const g of groups) {
               for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
                 if (!isObject(h) || h.asw_managed === true || typeof h.command !== "string" || (h.type !== undefined && h.type !== "command")) continue;
-                add(settings, "hook", event, shellWords(h.command));
+                add(settings, "hook", event, hookCandidates(h.command));
               }
             }
           }

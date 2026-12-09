@@ -102,8 +102,10 @@ own are not named. The replace reads each Claude profile's `settings.json`
 `~/.claude.json` (with the servers kept per project), `~/.cursor/mcp.json`,
 the `.mcp.json` and `.cursor/mcp.json` of each project folder those files
 list, and the `[mcp_servers.<name>]` tables in each Codex profile's
-`config.toml`. It checks a server's command, the first argument of a `node`
-command, and every command in a hook's shell line. The plan lists each entry
+`config.toml`. It checks a server's command and, when that is `node`, its first
+argument; in a hook's shell line, the program each command runs (past any
+`NAME=value` settings) and a `node` program's first argument. When the replace
+does not uninstall `agent-switch`, nothing is named. The plan lists each entry
 with the file, the entry (`hook <event>`, `MCP server <name>`, or
 `MCP server <name> (project <folder>)` for a server kept for one project) and
 the path. Afterwards the outcome names them once per file, with the hook
