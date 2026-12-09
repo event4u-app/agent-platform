@@ -54,11 +54,27 @@ status: open
       or answers) and the start-receipt ledger as `mcp-starts`
       (`.agent-switch/mcp/act-starts.json`, writer `src/link/act.ts`, key hash
       only); `node scripts/check-stores.mjs` passes with both.
-      blocked: the voice model directory and the diagnostic recording have no
-      store and no writer in `NX:src` yet (Nexus Voice is not built; `voice` is
-      only an input-mode word in `NX:src/approvals.ts:35`), so neither can be
-      registered nor the audio-file watch test written; trigger: Nexus Voice's
-      first writer lands (`check-stores` refuses it until its row exists).
+      progress (2026-12-09): the first Nexus Voice parts landed, not the live
+      voice path (the model catalogue is still empty, `NX:src/voice/models.ts:40`,
+      and the microphone engine waits on the voice roadmap's 0.5). The model
+      directory is registered as `voice-models` (writer `src/voice/models.ts`).
+      Partial evidence for the switch-off case, from the voice roadmap's 1.6:
+      `NX:voice/tests/ear.rs` "the_ear_writes_nothing_but_its_lease" takes path
+      snapshots of the scratch home before, during and after a run from a
+      fixture file with the log speaker and allows only `owner.json`,
+      `owner.lock` and the heartbeat's `owner.json.tmp`;
+      `NX:voice/tests/confinement.rs` scans `voice/src` for a fixed list of
+      Rust write APIs outside `store.rs` (1 + 4 tests green). Neither is a
+      file-system watcher: a file created and removed between snapshots, a
+      write into an existing file, or a raw `libc` write is not caught; the
+      watcher test stays open with the live path.
+      blocked: the opt-in diagnostic recording has no switch, no store and no
+      writer in `NX:src` or `NX:voice/src`, and is gated on an owner decision
+      (voice roadmap 1.6: it contradicts AC1, no audio on disk); so its row and
+      the switch-on half of the watch test cannot exist yet. Trigger: the owner
+      allows the recording and its first writer lands; its row is added in the
+      same change (`check-stores` matches writers by markers of existing rows,
+      so a new path is not refused by itself).
 
 ## Phase 2 — Writers that arrive later
 
