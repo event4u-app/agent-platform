@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   parseUsage,
@@ -243,4 +246,57 @@ test("freedAfterReset: the old snapshot was stuck at the threshold, the new one 
   assert.equal(freedAfterReset(stuck, win(0, "2026-11-04T18:00:00Z"), 98, now), true);
   assert.equal(freedAfterReset(stuck, win(100, "2026-11-04T12:59:00Z"), 98, now), false, "the readout has not caught up");
   assert.equal(freedAfterReset(win(100, "2026-11-04T13:30:00Z"), win(10, null), 98, now), false, "freed before its reset: a redeem, announced elsewhere");
+});
+
+// ---------- extra_usage / spend (roadmap step 4.1) ---------------------------
+
+function fixtureBody(name: string): any {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i++) {
+    const f = path.join(dir, "tests", "fixtures", name);
+    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
+    dir = path.dirname(dir);
+  }
+  throw new Error(`fixture ${name} not found`);
+}
+
+test("parseUsage reads an enabled extra_usage block, scaling amounts by decimal_places", () => {
+  const s = parseUsage(fixtureBody("extra-usage-on.json"), AT);
+  assert.deepEqual(s.extraUsage, { enabled: true, used: 31, limit: 50, currency: "USD", percent: 62, limitReached: false });
+});
+
+test("parseUsage reads the recorded disabled extra_usage block as off with no amounts", () => {
+  const s = parseUsage(fixtureBody("extra-usage-off.json"), AT);
+  assert.deepEqual(s.extraUsage, { enabled: false, used: null, limit: null, currency: null, percent: null, limitReached: false });
+  assert.equal(s.windows.length, 2);
+});
+
+test("parseUsage never lets an off account show paid room from a stale limit", () => {
+  const s = parseUsage(fixtureBody("extra-usage-off-stale-limit.json"), AT);
+  assert.deepEqual(s.extraUsage, { enabled: false, used: null, limit: null, currency: "USD", percent: null, limitReached: null });
+});
+
+test("parseUsage yields no extra-usage block when the body has none", () => {
+  const s = parseUsage(fixtureBody("extra-usage-absent.json"), AT);
+  assert.equal(s.extraUsage, undefined);
+});
+
+test("parseUsage yields no block for unknown extra_usage shapes", () => {
+  for (const bad of ["yes", 5, null, [], {}, { is_enabled: "true" }]) {
+    assert.equal(parseUsage({ extra_usage: bad }, AT).extraUsage, undefined, JSON.stringify(bad));
+  }
+});
+
+test("parseUsage derives percent from used/limit when utilization is missing, and takes amounts as given without decimal_places", () => {
+  const s = parseUsage({ extra_usage: { is_enabled: true, monthly_limit: 200, used_credits: 50 } }, AT);
+  assert.deepEqual(s.extraUsage, { enabled: true, used: 50, limit: 200, currency: null, percent: 25, limitReached: null });
+});
+
+test("parseUsage fills the block from spend only when extra_usage gave none", () => {
+  const spend = { is_enabled: true, monthly_limit: 1000, used_credits: 400, decimal_places: 2, currency: "EUR" };
+  const only = parseUsage({ spend }, AT);
+  assert.deepEqual(only.extraUsage, { enabled: true, used: 4, limit: 10, currency: "EUR", percent: 40, limitReached: null });
+  const both = parseUsage({ extra_usage: { is_enabled: false }, spend }, AT);
+  assert.equal(both.extraUsage?.enabled, false);
+  assert.equal(parseUsage({ spend: { spend_limit: 5 } }, AT).extraUsage, undefined);
 });
