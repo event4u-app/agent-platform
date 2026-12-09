@@ -389,5 +389,21 @@ export function relationUnknown(cwd: string | null, hasParent: boolean, tempRoot
   });
 }
 
+/**
+ * The folders helper runs usually work in: the system temp folder as given and
+ * as resolved (Windows hands out `C:\Users\RUNNER~1\…` while a session's cwd is
+ * the long `runneradmin` form; macOS gives `/var/folders` for `/private/var/folders`),
+ * plus the usual POSIX ones. An unresolvable temp folder is kept as given.
+ */
+export function tempRoots(tmpdir: string, realpath: (p: string) => string): string[] {
+  let real = tmpdir;
+  try {
+    real = realpath(tmpdir);
+  } catch {
+    /* kept as given */
+  }
+  return [...new Set([tmpdir, real, "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"])];
+}
+
 /** A drive path (`C:\…`, `c:/…`) with `/` separators and in lower case, as NTFS compares it; a POSIX path as it is. */
 const comparable = (p: string) => (/^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\\/g, "/").toLowerCase() : p);

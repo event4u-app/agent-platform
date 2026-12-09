@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { lineageFromEnv, clearedFrom, pidFrom } from "../src/hooks.js";
-import { helperIndex, childrenWithHooks, childSource, buildTree, relationUnknown } from "../src/lineage.js";
+import { helperIndex, childrenWithHooks, childSource, buildTree, relationUnknown, tempRoots } from "../src/lineage.js";
 
 const SID = "3c87a281-1424-4ebf-965d-7ee64ed28e82";
 const PARENT = "claude/work/0ba6a24b-ebfa-4619-924e-30006a77f6dc";
@@ -101,6 +101,16 @@ test("relationUnknown: a Windows temp folder is matched with either separator an
   assert.equal(relationUnknown("C:\\Users\\runner\\AppData\\Local\\Tempfoo\\repo", false, roots), false, "a prefix of a name is not the folder");
   assert.equal(relationUnknown("D:\\Users\\runner\\AppData\\Local\\Temp\\x", false, roots), false, "another drive is another folder");
   assert.equal(relationUnknown("/TMP/x", false, ["/tmp"]), false, "POSIX paths keep their case");
+});
+
+test("tempRoots: the temp folder as given and as resolved, so a short 8.3 TEMP still matches a session's long cwd", () => {
+  const short = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp";
+  const long = "C:\\Users\\runneradmin\\AppData\\Local\\Temp";
+  const roots = tempRoots(short, (p) => (p === short ? long : p));
+  assert.ok(roots.includes(short) && roots.includes(long));
+  assert.equal(relationUnknown(`${long}\\asw-noproj-1\\work\\app`, false, roots), true);
+  assert.equal(relationUnknown(`${long}\\asw-noproj-1\\work\\app`, false, tempRoots(short, (p) => p)), false, "without the resolved form it is missed");
+  assert.deepEqual(tempRoots("/gone", () => { throw new Error("ENOENT"); }).slice(0, 1), ["/gone"], "an unresolvable temp folder is kept as given");
 });
 
 test("clearedFrom: a /clear links to the last session of the same Claude process, and nothing else does", () => {
