@@ -882,6 +882,29 @@
       ]
     },
     {
+      "name": "usage-query",
+      "path": ".agent-switch/claude/<name>/usage-query.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/usage-query.ts"
+      ],
+      "readers": [
+        "src/usage-query.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "profile remove",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the last control-query usage answer or failure time; numbers and times, no free text from a person or a session"
+      },
+      "markers": [
+        "usage-query.json"
+      ]
+    },
+    {
       "name": "browser-profile",
       "path": ".agent-switch/<provider>/<name>/browser/",
       "root": "home",
