@@ -118,7 +118,10 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
   // `remote rpc` and every change that opens remote access refuse a caller inside an agent session, and one whose
   // process table cannot be read (voice roadmap 6.2, D14); this run may be one.
   const { startersHere } = await import("../src/voice/deliver.js");
-  const underAgent = (startersHere(undefined, {}) ?? [{ kind: "person" }]).length > 0;
+  const starters = startersHere(undefined, {});
+  // Unreadable (Windows today) refuses opening access like an agent caller does, but still lets a view method through.
+  const underAgent = starters === null || starters.length > 0;
+  const viewRefused = starters !== null && starters.length > 0;
   const on = run("remote", "ssh", "on");
   if (underAgent) {
     assert.equal(on.status, 1);
@@ -127,7 +130,7 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
     setSsh(true, path.join(env.AGENT_SWITCH_HOME!, "remote.json"));
   } else assert.equal(on.status, 0);
   const res = rpcRun([{ id: 1, method: "needs.list" }, { id: 2, method: "settings.set", params: { mode: "bypassPermissions" } }].map((x) => JSON.stringify(x)).join("\n") + "\n").stdout.trim().split("\n").map((l) => JSON.parse(l));
-  if (underAgent) assert.equal(res[0].error.code, "forbidden");
+  if (viewRefused) assert.equal(res[0].error.code, "forbidden");
   else assert.equal(res[0].ok, true);
   assert.deepEqual(res[1].error.code, "not_implemented");
   assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true, clips: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false }, notes: [] });
