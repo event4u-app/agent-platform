@@ -258,6 +258,235 @@ function managedCommands(settings: any): string[] {
   return out;
 }
 
+/** An entry in the person's own host config that runs the other product's command by its full path. */
+export interface PathEntry {
+  file: string;
+  /** `hook <event>`, `MCP server <name>` or `MCP server <name> (project <folder>)`; never any other field of the entry. */
+  entry: string;
+  path: string;
+  /** The path lies inside the other package's folder, which the uninstall removes. */
+  inside: boolean;
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+
+/** Drive, `\\` or `//` at the start: a Windows path, compared without case. */
+const windowsShaped = (w: string): boolean => /^([A-Za-z]:[\\/]|\\\\|\/\/)/.test(w);
+
+/** The words of a hook's shell line: quotes and backslash-escaped blanks resolved,
+ *  split at blanks and at `;`, `&&`, `||`, `|` and `&`. */
+function shellWords(line: string): string[] {
+  const out: string[] = [];
+  let word = "";
+  let has = false;
+  let quote: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && ch === "\\" && /["\\$`]/.test(line[i + 1] ?? "")) word += line[++i];
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      has = true;
+    } else if (ch === "\\" && /[\s;&|"']/.test(line[i + 1] ?? "")) {
+      word += line[++i];
+      has = true;
+    } else if (/[\s;&|]/.test(ch)) {
+      if (has) out.push(word);
+      word = "";
+      has = false;
+    } else {
+      word += ch;
+      has = true;
+    }
+  }
+  if (has) out.push(word);
+  return out;
+}
+
+/** Whether `word` is a full path to the other product's command, or into its package folder. */
+function otherPath(word: string, sourceDir: string | null, platform: NodeJS.Platform): { inside: boolean } | null {
+  const windows = windowsShaped(word) || platform === "win32";
+  if (!windowsShaped(word) && !word.startsWith("/")) return null;
+  const flavour = windows ? path.win32 : path.posix;
+  const fold = (s: string) => (windows ? s.toLowerCase() : s);
+  const norm = fold(flavour.normalize(word));
+  if (sourceDir) {
+    const dir = fold(flavour.normalize(sourceDir)).replace(/[\\/]+$/, "");
+    if (norm.startsWith(`${dir}${flavour.sep}`)) return { inside: true };
+  }
+  return fold(flavour.basename(norm).replace(/\.(cmd|exe|ps1)$/i, "")) === fold(commandOf(OTHER)) ? { inside: false } : null;
+}
+
+/** What an MCP server runs: its command, one executable path, and when that is node, its first argument. */
+function serverPaths(command: unknown, args: unknown): string[] {
+  if (typeof command !== "string" || !command) return [];
+  const runner = command.split(/[\\/]/).pop()!.replace(/\.(exe|cmd)$/i, "").toLowerCase();
+  return runner === "node" && Array.isArray(args) && typeof args[0] === "string" ? [command, args[0]] : [command];
+}
+
+/** One pass over TOML text outside strings: `#` ends the line's value, brackets are counted. */
+function tomlScan(text: string): { code: string; depth: number } {
+  let code = "";
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") {
+        code += ch + (text[i + 1] ?? "");
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "#") break;
+    else if (ch === "[") depth++;
+    else if (ch === "]") depth--;
+    code += ch;
+  }
+  return { code, depth };
+}
+
+const ESCAPES: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\", "/": "/" };
+
+/** The string values in a piece of TOML: basic strings with their escapes decoded, literal strings as they are. */
+function tomlStrings(code: string): string[] {
+  const out: string[] = [];
+  for (const x of code.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)) {
+    if (x[2] !== undefined) {
+      out.push(x[2]);
+      continue;
+    }
+    try {
+      out.push(x[1].replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (_, e: string) => (e.length > 1 ? String.fromCodePoint(parseInt(e.slice(1), 16)) : (ESCAPES[e] ?? e))));
+    } catch {
+      /* an escape that is no character: the value is skipped */
+    }
+  }
+  return out;
+}
+
+/** The keys of a table header (`mcp_servers."a.b"` → `mcp_servers`, `a.b`); null when it is not one. */
+function tomlKeys(header: string): string[] | null {
+  const keys: string[] = [];
+  const re = /\s*(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(\.|$)/y;
+  let x: RegExpExecArray | null;
+  while (re.lastIndex < header.length && (x = re.exec(header))) {
+    keys.push(x[1] ?? (x[2] !== undefined ? (tomlStrings(`"${x[2]}"`)[0] ?? x[2]) : x[3]));
+    if (x[4] === "") return keys;
+  }
+  return null;
+}
+
+/** Codex `[mcp_servers.<name>]` tables and their own `command` and `args` keys. */
+function codexServers(text: string): { name: string; command?: string; args?: string[] }[] {
+  const out: { name: string; command?: string; args?: string[] }[] = [];
+  let server: { name: string; command?: string; args?: string[] } | null = null;
+  let open: string | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const { code, depth } = tomlScan(raw);
+    // An array left open ends at the next table header.
+    if (open !== null && !/^\s*\[/.test(code)) {
+      open += `\n${code}`;
+      if (tomlScan(open).depth <= 0) {
+        if (server) server.args = tomlStrings(open);
+        open = null;
+      }
+      continue;
+    }
+    open = null;
+    const header = /^\s*(\[\[?)(.*?)\]\]?\s*$/.exec(code);
+    if (header) {
+      const keys = header[1] === "[" ? tomlKeys(header[2]) : null;
+      server = keys?.length === 2 && keys[0] === "mcp_servers" ? { name: keys[1] } : null;
+      if (server) out.push(server);
+      continue;
+    }
+    const kv = /^\s*(command|args)\s*=(.*)$/.exec(code);
+    if (!server || !kv) continue;
+    if (kv[1] === "command") server.command = tomlStrings(kv[2])[0];
+    else if (depth > 0) open = kv[2];
+    else server.args = tomlStrings(kv[2]);
+  }
+  return out;
+}
+
+/**
+ * Entries in the profiles' own host configs (Claude `settings.json` and
+ * `.claude.json`, Codex `config.toml`) that run the other product's command by
+ * its full path. The uninstall breaks them; they are the person's content, so
+ * the replace names them and never edits them. Managed hooks and bare commands
+ * are not named. Best effort: a file that cannot be read, parsed or scanned is
+ * skipped, and nothing here ever throws.
+ */
+export function pathEntries(m: Machine, sourceDir: string | null): PathEntry[] {
+  const p = P(m);
+  const out: PathEntry[] = [];
+  const add = (file: string, entry: string, words: string[]) => {
+    for (const w of words) {
+      const hit = otherPath(w, sourceDir, m.platform);
+      if (hit) out.push({ file, entry, path: w, inside: hit.inside });
+    }
+  };
+  const servers = (file: string, map: unknown, scope = "") => {
+    if (!isObject(map)) return;
+    for (const [name, s] of Object.entries(map)) if (isObject(s)) add(file, `MCP server ${name}${scope}`, serverPaths(s.command, s.args));
+  };
+  const each = (scan: () => void) => {
+    const before = out.length;
+    try {
+      scan();
+    } catch {
+      out.length = before;
+    }
+  };
+  let all: { provider: string; dir: string }[] = [];
+  try {
+    all = profiles(m);
+  } catch {
+    return out;
+  }
+  for (const pr of all) {
+    if (pr.provider === "claude") {
+      const settings = p.join(pr.dir, "config", "settings.json");
+      each(() => {
+        const d = readJson(m, settings);
+        if (!isObject(d)) return;
+        for (const [event, groups] of Object.entries(isObject(d.hooks) ? d.hooks : {})) {
+          if (!Array.isArray(groups)) continue;
+          for (const g of groups) {
+            for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
+              if (!isObject(h) || h.asw_managed === true || typeof h.command !== "string" || (h.type !== undefined && h.type !== "command")) continue;
+              add(settings, `hook ${event}`, shellWords(h.command));
+            }
+          }
+        }
+        servers(settings, d.mcpServers);
+      });
+      const config = p.join(pr.dir, "config", ".claude.json");
+      each(() => {
+        const c = readJson(m, config);
+        if (!isObject(c)) return;
+        servers(config, c.mcpServers);
+        for (const [dir, proj] of Object.entries(isObject(c.projects) ? c.projects : {})) if (isObject(proj)) servers(config, proj.mcpServers, ` (project ${dir})`);
+      });
+    } else if (pr.provider === "codex") {
+      const file = p.join(pr.dir, "config", "config.toml");
+      each(() => {
+        const text = m.read(file);
+        for (const s of text === null ? [] : codexServers(text)) add(file, `MCP server ${s.name}`, serverPaths(s.command, s.args));
+      });
+    }
+  }
+  return out;
+}
+
+const pathEntryLine = (e: PathEntry): string =>
+  `${e.file}: ${e.entry} runs ${e.path}, which ${e.inside ? "stops" : "may stop"} working once ${OTHER.npm} is uninstalled; ` +
+  `it is your own entry, so the replace leaves it as it is: change it to \`${commandOf(SELF)}\``;
+
 function npmRootOf(m: Machine): string | null {
   const r = m.run("npm", ["root", "-g"]);
   return r && r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
@@ -357,6 +586,7 @@ export function planReplace(m: Machine): Plan {
     ...(pid ? [`stop the running daemon (pid ${pid})`] : []),
     ...(item.files.length || item.reg ? [`remove the ${OTHER.name} app's login item (${item.files.length ? item.files.join(", ") : `${RUN_KEY}\\${OTHER.app}`}); ${SELF.name}'s app adds its own on first start`] : []),
     ...(facts.hooks.length ? [`point the managed hooks of ${facts.hooks.length} Claude profile(s) at ${SELF.name}`] : []),
+    ...pathEntries(m, sourceDir).map((e) => `leave unchanged: ${pathEntryLine(e)}`),
     ...(sourceDir ? [`npm uninstall -g ${OTHER.npm}`] : []),
     ...(facts.target.installed ? [] : [`npm install -g ${SELF.npm}@${m.self.version}`]),
     `make ${SELF.name} the owner of ${m.stateRoot}`,
@@ -752,6 +982,12 @@ const ACTIONS: Record<Step, Action> = {
       if (left.length) throw new Error(`still found: ${left.map((f) => `${f.what} at ${f.where} (${f.remove})`).join("; ")}`);
       c.m.remove(copiesDir(c));
       c.m.remove(intentFile(c.m));
+      // Never fails the finish: the package is gone by now, and the scan is best effort.
+      try {
+        for (const e of pathEntries(c.m, c.intent.facts.source.dir)) c.notes.push(pathEntryLine(e));
+      } catch {
+        /* named in the plan already */
+      }
       for (const file of shellLinesOfOther(c.m)) {
         c.notes.push(
           `${file} loads the shell integration through \`${commandOf(OTHER)} shellenv\`, which went with ${OTHER.name}: ` +

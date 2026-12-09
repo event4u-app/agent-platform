@@ -93,6 +93,22 @@ new terminal afterwards. Going back works the same way with
 use that Agent Switch would not follow (remote routing rules, protection
 defaults, account pins) and lists them.
 
+Hooks and MCP servers of your own in the profiles are not changed when they run
+`agent-switch` by its full path. The replace reads the hooks without its managed
+marker and the `mcpServers` in each Claude profile's `settings.json` and
+`.claude.json` (including servers kept per project), and the
+`[mcp_servers.<name>]` tables in each Codex profile's `config.toml`. An entry
+is named when its command (for a hook, any command in its shell line), or the
+first argument of a `node` command, is a full path whose file name is
+`agent-switch` (also with `.cmd`, `.exe` or `.ps1`), or a path inside the
+`@event4u/agent-switch` package folder. The plan and the outcome list each one with
+the file, the entry (`hook <event>`, `MCP server <name>`, or
+`MCP server <name> (project <folder>)` for a server kept for one project) and
+the path, and say to point it at `agent-nexus`: a path inside the package folder
+stops working once the package is removed, any other such path may. Nothing
+else of an entry is shown, so values in `env` stay out of the output. A file
+that cannot be read is skipped.
+
 It also refuses, changes nothing and lists why when: the Agent Switch app is
 running; a sign-in, an account move or a session is running; Agent Switch was
 installed with a native package or installer (remove that first); or a file has
