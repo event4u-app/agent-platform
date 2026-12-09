@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { bridgeTarget, findNexus, forwards, type BridgeEnv } from "../src/nexus-bridge.js";
+import { bridgeTarget, findNexus, forwardedArgv, forwards, type BridgeEnv } from "../src/nexus-bridge.js";
 import { runDaemon } from "../src/daemon.js";
 import { ownRegistration, removeOwnManifest } from "../src/service.js";
 
@@ -169,4 +169,13 @@ test("forwards: flags between service and run keep the step-down local; replace 
     assert.equal(forwards(argv, on), true, argv.join(" ") || "(no command)");
   }
   assert.equal(forwards(["list"], { AGENT_SWITCH_BRIDGE: "off" }), false);
+});
+
+// Agent Nexus reads every `--flag` as its own, also after `--`: a wrapped `codex exec --json`
+// would make its `dir` print JSON where the wrapper expects a path. The start's arguments stay here.
+test("a forwarded dir drops the start's arguments after --; other commands pass on whole", () => {
+  assert.deepEqual(forwardedArgv(["dir", "--provider", "codex", "--guard", "--", "exec", "--json", "--launch"]), ["dir", "--provider", "codex", "--guard"]);
+  assert.deepEqual(forwardedArgv(["dir", "--provider", "claude", "--guard"]), ["dir", "--provider", "claude", "--guard"]);
+  assert.deepEqual(forwardedArgv(["exec", "--provider", "codex", "--", "exec", "--json"]), ["exec", "--provider", "codex", "--", "exec", "--json"]);
+  assert.deepEqual(forwardedArgv([]), []);
 });

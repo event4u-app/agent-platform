@@ -109,8 +109,9 @@ background service stops checking its usage.
 | `use <name>` | Set the preferred account for a tool. A preference, not a pin — see below. |
 | `deactivate` | Clear the preferred account. |
 | `run <name> [--cwd DIR] [--tmux] [--force] [-- args…]` | Start the tool on one named account. |
-| `dir [--guard] [--json] [--plain] [--exclude a,b]` | Which account a start in this folder would use, and why. |
+| `dir [--guard] [--json] [--plain] [--exclude a,b] [-- <args…>]` | Which account a start in this folder would use, and why. After `--`, the start's own arguments: a session they name decides. |
 | `exec [--exclude a,b] [--plain] -- <args…>` | Start the tool on the account `dir` picks, from a script or another tool. |
+| `resume <session-id> [-- <args…>]` | Open a Claude or Codex session on the account that holds it. See [below](#resume). |
 | `strategy [balance\|fill]` | How a start with no folder rule picks: `balance` (default) spreads starts, `fill` stays on the preferred account until it reaches its limit. |
 | `picks [--limit N]` | Which account each start from your terminal chose, and why (newest 500 kept). |
 | `map <name\|pool:<id>> [dir]` | Pin a folder (default: the current one) to an account or a pool. |
@@ -134,7 +135,18 @@ asks `agent-switch dir` first. The order is:
    numbers from the last 10 minutes. With `strategy fill`, the preferred account
    takes every start until it reaches its limit; then the balanced pick decides.
 
-`dir --json` prints `{profile, configDir, why[], blocked?, note?}`. `--plain`
+Before that order: a start that opens an existing session goes to the account
+that holds it. The shell integration passes the start's arguments to `dir`
+after `--`; `--resume <id>`, `-r <id>`, `--continue` / `-c` (Claude) and
+`resume <id>` (Codex) name a session. The session wins over a folder rule, even
+one that would refuse the start, and stderr says so in one line. When the
+account that holds it is signed out or disabled, stderr says that with the fix,
+and the start is picked as usual. A config dir you already set to one of your
+accounts (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is kept.
+
+`dir --json` prints `{profile, configDir, why[], blocked?, note?, session?}`;
+`session` is `{id, profile, reason, overrides?, problem?}` when the arguments
+after `--` name a session (`id` is null for `--continue`). `--plain`
 ignores folder rules. A folder rule that cannot be served (its account is
 disabled or removed, or its pool has no usable account) refuses the start with
 exit code `86`. Details:
@@ -159,6 +171,20 @@ It picks the account like a terminal start (and records it in `picks`), sets
 everything after `--`. Input, output and the exit code pass straight through.
 With no usable account the tool runs on its own default login, with one line on
 stderr saying so. A folder rule that cannot be served exits `86`.
+
+### `resume`
+
+```bash
+agent-switch resume 0d6b5a8e-1c2f-4b7a-9e3d-5f6a7b8c9d0e
+```
+
+Finds the account that holds the session (Claude first, then Codex;
+`--provider` narrows it) and starts the tool's own resume there: `claude
+--resume <id>` or `codex resume <id>`. A Claude session started elsewhere is
+resumed in its own folder. Anything after `--` is passed on. It asks nothing,
+so a tool can store it as a session's resume command. An id no account holds,
+or one whose account is signed out or disabled, is refused with exit code `1`
+and nothing starts.
 
 ### `run`
 

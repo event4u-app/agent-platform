@@ -47,7 +47,7 @@ import {
   cmdWhoami,
 } from "./commands/profiles.js";
 import { cmdRebind } from "./commands/rebind.js";
-import { cmdDir, cmdExec, cmdStrategy, cmdGuard, cmdMap, cmdMappings, cmdPicks, cmdPool, cmdUnmap } from "./commands/routing.js";
+import { cmdDir, cmdExec, cmdResume, cmdStrategy, cmdGuard, cmdMap, cmdMappings, cmdPicks, cmdPool, cmdUnmap } from "./commands/routing.js";
 import {
   cmdAlerts,
   cmdCompact,
@@ -101,7 +101,11 @@ async function main(): Promise<void> {
   // Beside Agent Nexus every command goes to it (src/nexus-bridge.ts).
   const nexus = bridgeTarget(argv, machineBridgeEnv());
   if (nexus) return passOn(nexus, argv);
-  const { cmd, providerId, providerExplicit, positional, flags } = parseArgs(argv);
+  // Everything after `--` is the provider's own command line for these: our
+  // flags are read only before it (a `--json` there is not ours).
+  const sep = ["dir", "exec", "run", "resume"].includes(argv[0]) ? argv.indexOf("--") : -1;
+  const { cmd, providerId, providerExplicit, positional, flags } = parseArgs(sep >= 0 ? argv.slice(0, sep) : argv);
+  const wrapped = sep >= 0 ? argv.slice(sep + 1) : null;
   const rest = argv.slice(1); // args after the command (share/run parse these themselves)
 
   // One-time layout migration (v1 Claude profiles → provider-scoped). Quiet
@@ -198,7 +202,8 @@ async function main(): Promise<void> {
     case "status": return cmdStatus(providerExplicit ? providerId : undefined, positional[0], !!flags.json);
     case "current": return cmdCurrent(providerExplicit ? providerId : undefined);
     case "whoami": return cmdWhoami(providerId, positional[0]);
-    case "dir": return cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : []);
+    case "dir": return cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], wrapped);
+    case "resume": return cmdResume({ providerId: providerExplicit ? providerId : null, id: positional.length === 1 ? positional[0] : undefined, args: wrapped ?? [] });
     case "strategy": return cmdStrategy(providerId, positional[0], !!flags.json);
     case "exec": {
       let e: ReturnType<typeof parseExec>;

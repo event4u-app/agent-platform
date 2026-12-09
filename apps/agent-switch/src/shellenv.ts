@@ -33,6 +33,13 @@
  * `agent-switch` would print "command not found" on every single invocation.
  * A side effect worth having: a genuinely broken agent-switch now surfaces its
  * error instead of silently degrading the shell onto the default config dir.
+ *
+ * THE START'S ARGUMENTS. Each wrapper hands its own arguments to `dir` after
+ * `--`, so a start that names a session (`claude --resume <id>`, `-c`, `codex
+ * resume <id>`) goes to the account that holds it. PowerShell drops a bare `--`
+ * from a function call, so its wrapper passes it quoted. A config dir the
+ * caller already set to a profile of ours is kept by `dir` itself, so an older
+ * installed snippet (no `--`) gets that too.
  */
 
 import { spawnSync } from "node:child_process";
@@ -71,10 +78,11 @@ export function detectShell(
 // a missing or vanished path falls back to agent-switch on PATH.
 const POSIX_BIN = `__agent_switch_bin() {
   local p
-  p="$(cat "\${AGENT_SWITCH_HOME:-$HOME/.agent-switch}/active-cli" 2>/dev/null)"
+  p="$(cat "\${AGENT_SWITCH_HOME:-$HOME/.agent-switch}/active-cli" 2>/dev/null)" || p=""
   if [ -n "$p" ] && [ -x "$p" ]; then printf '%s\\n' "$p"
   elif command -v agent-switch >/dev/null 2>&1; then printf 'agent-switch\\n'
   fi
+  return 0
 }
 __agent_switch() {
   local as
@@ -118,10 +126,9 @@ function posixWrapper(binary: string, envVar: string, id: string): string {
   local dir rc as
   as="$(__agent_switch_bin)"
   [ -n "$as" ] || { command ${binary} "$@"; return; }
-  dir="$(command "$as" dir --provider ${id} --guard)"
-  rc=$?
+  if dir="$(command "$as" dir --provider ${id} --guard -- "$@")"; then rc=0; else rc=$?; fi
   if [ $rc -eq ${GUARD_REFUSED_EXIT} ]; then return $rc; fi
-  if [ -n "$dir" ]; then
+  if [ $rc -eq 0 ] && [ -n "$dir" ]; then
     ${envVar}="$dir" command ${binary} "$@"
   else
     command ${binary} "$@"
@@ -136,12 +143,12 @@ function fishWrapper(binary: string, envVar: string, id: string): string {
         command ${binary} $argv
         return
     end
-    set -l dir (command $as dir --provider ${id} --guard)
+    set -l dir (command $as dir --provider ${id} --guard -- $argv)
     set -l rc $status
     if test $rc -eq ${GUARD_REFUSED_EXIT}
         return $rc
     end
-    if test -n "$dir"
+    if test $rc -eq 0; and test -n "$dir"
         ${envVar}=$dir command ${binary} $argv
     else
         command ${binary} $argv
@@ -155,9 +162,10 @@ function powershellWrapper(binary: string, envVar: string, id: string): string {
     if (-not $exe) { Write-Error '${binary} not found on PATH.'; return }
     $as = __agent_switch_bin
     if (-not $as) { & $exe.Source @args; return }
-    $dir = (__agent_switch dir --provider ${id} --guard)
-    if ($LASTEXITCODE -eq ${GUARD_REFUSED_EXIT}) { return }
-    if ($dir) {
+    $dir = (__agent_switch dir --provider ${id} --guard '--' @args)
+    $rc = $LASTEXITCODE
+    if ($rc -eq ${GUARD_REFUSED_EXIT}) { return }
+    if ($rc -eq 0 -and $dir) {
         $prev = Get-Item -Path Env:\\${envVar} -ErrorAction SilentlyContinue
         $env:${envVar} = $dir
         try { & $exe.Source @args } finally { if ($prev) { $env:${envVar} = $prev.Value } else { Remove-Item Env:\\${envVar} -ErrorAction SilentlyContinue } }
