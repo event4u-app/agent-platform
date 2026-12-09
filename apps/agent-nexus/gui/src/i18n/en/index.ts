@@ -47,6 +47,10 @@ import { review } from "./review.js";
 import { resume } from "./resume.js";
 import { palette } from "./palette.js";
 import { actions } from "./actions.js";
+import { v3window } from "./v3window.js";
+import { live } from "./live.js";
+import { v3tray } from "./v3tray.js";
+import { v3app } from "./v3app.js";
 
 export const en = {
   ...common,
@@ -97,4 +101,8 @@ export const en = {
   ...resume,
   ...palette,
   ...actions,
+  ...v3window,
+  ...live,
+  ...v3tray,
+  ...v3app,
 } as const;

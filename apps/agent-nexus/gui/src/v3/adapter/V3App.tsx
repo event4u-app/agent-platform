@@ -113,7 +113,12 @@ function useTreeDefault(folder: string, again: number): AdapterEnv["tree"] {
   return tree;
 }
 
-const terminalAppFor = (platform: string) => (platform === "mac" ? "Terminal.app" : platform === "windows" ? "Windows Terminal" : "your terminal");
+const terminalAppFor = (platform: string) => (platform === "mac" ? "Terminal.app" : platform === "windows" ? "Windows Terminal" : t("v3app.yourTerminal"));
+
+/** The store key of the shared view-model snapshot. */
+const SNAPSHOT_KEY = "vm";
+/** The view of a session outside Nexus until the person switches it (an id, not text). */
+const DEFAULT_OWN_VIEW = "chat";
 
 type Prompt = Parameters<DispatchDeps["prompt"]>[0];
 
@@ -132,9 +137,9 @@ function PromptSheet({ req, onClose }: { req: Prompt; onClose: () => void }) {
       onClose={onClose}
       footer={
         <>
-          <Act onClick={onClose}>Cancel</Act>
+          <Act onClick={onClose}>{t("common.cancel")}</Act>
           <Act kind="accent" onClick={submit}>
-            Save
+            {t("common.save")}
           </Act>
         </>
       }
@@ -372,7 +377,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   }, [chats.states]);
   const newChat = () => {
     const how = chatStart(chatRoute, s.accounts);
-    if (!how || lastFolder === "~") return s.toast({ tone: "warn", text: "No Claude account or folder to start a chat in yet" });
+    if (!how || lastFolder === "~") return s.toast({ tone: "warn", text: t("v3app.noChatTarget") });
     if ("ask" in how) return setChatAsk({ ask: how.ask, folder: lastFolder });
     startChat(how.profile);
   };
@@ -515,9 +520,9 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
         .viewSwitch(key, "terminal")
         .catch((e: unknown) => s.toast({ tone: "alert", text: e instanceof Error ? e.message : String(e) }))
         .finally(refresh);
-    const armTo = (t: "terminal" | "chat") => {
-      if (armed.get(key) !== t) s.toast({ tone: "info", text: `Switches to the ${t} after this turn` });
-      arm(key, t);
+    const armTo = (view: "terminal" | "chat") => {
+      if (armed.get(key) !== view) s.toast({ tone: "info", text: t("v3app.switchesAfterTurn", { view: t(`v3app.view.${view}`) }) });
+      arm(key, view);
     };
     switch (step.do) {
       case "none":
@@ -604,11 +609,11 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
         sessionKey={key}
         row={byKey.get(key)}
         hosted={hostedKeys.has(key)}
-        ownView={ownViews.get(key) ?? "chat"}
+        ownView={ownViews.get(key) ?? DEFAULT_OWN_VIEW}
         vars={vars}
         followTheme={appearance.terminalFollows}
-        where={data.bar(key)?.where ?? "your terminal"}
-        onFocus={data.bar(key)?.focusable && focusTerminal !== false ? () => void ipc.focusSessionTerminal(key).catch((e: unknown) => s.toast({ tone: "alert", text: `Focus failed: ${e instanceof Error ? e.message : String(e)}` })) : null}
+        where={data.bar(key)?.where ?? t("v3app.yourTerminal")}
+        onFocus={data.bar(key)?.focusable && focusTerminal !== false ? () => void ipc.focusSessionTerminal(key).catch((e: unknown) => s.toast({ tone: "alert", text: t("v3app.focusFailed", { error: e instanceof Error ? e.message : String(e) }) })) : null}
         onExit={refresh}
       />
       </>
@@ -709,8 +714,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
         <TakeoverHost
           t={takeover}
           set={setTakeover}
-          title={data.sessions.find((x) => x.key === takeover.key)?.title ?? byKey.get(takeover.key)?.summary ?? "this session"}
-          where={data.bar(takeover.key)?.where ?? "your terminal"}
+          title={data.sessions.find((x) => x.key === takeover.key)?.title ?? byKey.get(takeover.key)?.summary ?? t("v3app.thisSession")}
+          where={data.bar(takeover.key)?.where ?? t("v3app.yourTerminal")}
           running={takeover.key.startsWith("claude/") ? (terminals.get(takeover.key)?.running ?? byKey.get(takeover.key)?.live ?? null) : null}
           done={(key) => (refresh(), openTab(key))}
           toast={s.toast}
@@ -742,24 +747,24 @@ function OnMount({ run }: { run: () => void }) {
   return null;
 }
 
-function TakeoverHost({ t, set, title, where, running, done, toast }: { t: TakeoverState; set: (t: TakeoverState | null) => void; title: string; where: string; running: boolean | null; done: (key: string) => void; toast: DispatchDeps["toast"] }) {
-  const [provider, account] = t.key.split("/");
+function TakeoverHost({ t: takeover, set, title, where, running, done, toast }: { t: TakeoverState; set: (t: TakeoverState | null) => void; title: string; where: string; running: boolean | null; done: (key: string) => void; toast: DispatchDeps["toast"] }) {
+  const [provider, account] = takeover.key.split("/");
   const go = (o: { stopSource: boolean; force: boolean }) => {
-    set({ ...t, busy: true, error: null });
+    set({ ...takeover, busy: true, error: null });
     ipc
-      .hostAdopt(t.key, o)
+      .hostAdopt(takeover.key, o)
       .then(() => {
         set(null);
-        toast({ tone: "ok", text: `“${title}” runs in Agent Nexus now` });
-        done(t.key);
+        toast({ tone: "ok", text: t("v3app.takenOver", { title }) });
+        done(takeover.key);
       })
       .catch((e: unknown) => {
         const text = (e instanceof Error ? e.message : String(e)).replace(/^agent-nexus:\s*/, "").trim();
         // The CLI names --force only where the running program may be another session.
-        set({ ...t, busy: false, error: { text, forceable: /--force/.test(text) } });
+        set({ ...takeover, busy: false, error: { text, forceable: /--force/.test(text) } });
       });
   };
-  return <TakeoverDialog facts={{ title, tool: provider === "codex" ? "codex" : "claude", account, where, running }} busy={t.busy} error={t.error} onTakeOver={go} onClose={() => set(null)} />;
+  return <TakeoverDialog facts={{ title, tool: provider === "codex" ? "codex" : "claude", account, where, running }} busy={takeover.busy} error={takeover.error} onTakeOver={go} onClose={() => set(null)} />;
 }
 
 /** The main window, v3. */
@@ -767,7 +772,7 @@ export default function V3App() {
   const theme = useTheme();
   return (
     <AcRoot className="h-full" mode={theme.mode} style={theme.vars as CSSProperties}>
-      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey="vm" actions={allActions} onNoticesRead={setNotifLastRead}>
+      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey={SNAPSHOT_KEY} actions={allActions} onNoticesRead={setNotifLastRead}>
         <LangKeyed>
           <V3Frame theme={theme} />
         </LangKeyed>

@@ -57,7 +57,7 @@ describe("the Live sessions page", () => {
     expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
     const head = within(screen.getByRole("banner"));
     expect(head.getByText("1 working")).toBeTruthy();
-    expect(head.getByText("1 need you")).toBeTruthy();
+    expect(head.getByText("1 needs you")).toBeTruthy();
     const region = screen.getByRole("region", { name: "Sessions" });
     const cards = () => [...region.querySelectorAll<HTMLElement>("[data-live-session]")];
     expect(cards()).toHaveLength(3);

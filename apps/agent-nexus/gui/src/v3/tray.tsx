@@ -118,7 +118,7 @@ export function V3Tray({
       <button
         type="button"
         onClick={on.open}
-        title="Open Agent Nexus"
+        title={t("v3tray.openApp")}
         className="group flex w-full items-center gap-2 border-b border-ac-line px-3 py-2.5 text-left hover:bg-ac-raise"
       >
         <AppLogo className="size-5" />
@@ -157,7 +157,7 @@ export function V3Tray({
       {/* Tools as a segmented control, the same one the start dialog uses for its tool. */}
       <div className="px-3 pb-2 pt-1.5">
         <Segmented
-          label="Tool"
+          label={t("v3tray.tool")}
           size="sm"
           fill
           value={tab}
@@ -210,23 +210,23 @@ export function V3Tray({
                 onClick={on.moreSessions}
                 className="ml-1.5 h-6 px-2 text-[11px] text-ac-muted hover:text-ac-text"
               >
-                {live.length - TRAY_SESSIONS} more ›
+                {t("v3tray.more", { count: live.length - TRAY_SESSIONS })}
               </button>
             )}
           </div>
           {loading && accounts.length === 0 && (
-            <section aria-label="Limits" className="border-t border-ac-line px-1.5 pb-1.5 pt-1">
-              <div className="flex h-7 items-center px-2 text-[11px] font-semibold text-ac-soft">Limits</div>
+            <section aria-label={t("v3tray.limits")} className="border-t border-ac-line px-1.5 pb-1.5 pt-1">
+              <div className="flex h-7 items-center px-2 text-[11px] font-semibold text-ac-soft">{t("v3tray.limits")}</div>
               <LimitSkeleton rows={2} />
             </section>
           )}
           {limits.length > 0 && (
             <section
-              aria-label="Limits"
+              aria-label={t("v3tray.limits")}
               className="border-t border-ac-line px-1.5 pb-1.5 pt-1"
             >
               <div className="flex h-7 items-center px-2 text-[11px] font-semibold text-ac-soft">
-                Limits
+                {t("v3tray.limits")}
               </div>
               {limits.map((a) => (
                 <TrayAccount
@@ -244,7 +244,7 @@ export function V3Tray({
       </div>
       <div className="flex items-center gap-2 border-t border-ac-line px-3 py-2">
         <Button variant="ghost" size="sm" onClick={on.open}>
-          Open Agent Nexus
+          {t("v3tray.openApp")}
         </Button>
         <Button
           variant="primary"
@@ -252,7 +252,7 @@ export function V3Tray({
           className="ml-auto"
           onClick={on.start}
         >
-          Start session
+          {t("tray.startSession")}
         </Button>
       </div>
     </div>

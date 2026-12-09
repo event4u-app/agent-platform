@@ -48,6 +48,7 @@ Met 2026-12-08 (it sits in `archive/`); promoted from `later/` the same day.
 
 ## Phase 6 — Fit and read
 
-- [ ] 6.1 A narrow window keeps the terminal usable (sidebar collapses, chips move into ⋯).
+- [x] 6.1 A narrow window keeps the terminal usable (sidebar collapses, chips move into ⋯).
+  done: below `NARROW_WINDOW_PX` (1000 px: Sessions 300 px + both stripes leave about 80 terminal columns) the left tool window collapses on its own and returns when the window widens; its stripe button or ⌘B opens it over the workbench with focus inside, closed by Esc, a click outside or a pick, focus returned to the opener; menus anchored to it sit above it and close with it; the bar's chips already move into ⋯ (8.6). Test `gui/src/v3/narrow-window.test.tsx` (width-driven, incl. focus from the terminal and the sidebar's own ⋯ menu).
 - [ ] 6.2 Readability floor: no text under 11px, no 60%-opacity text, labelled icon-only buttons.
 - [ ] 6.3 Unread state and a last-message preview in the session list (Orca pattern; row age moved to road-to-a-workbench-that-tells-the-truth 7.7).

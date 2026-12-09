@@ -372,10 +372,10 @@ export interface SessionTerminal {
 function externalWhere(r: SessionRow, key: string, here: boolean, env: AdapterEnv): { where: string; focusable: boolean } {
   if (r.surface === "desktop-app") return { where: "Claude Desktop", focusable: false };
   if (here) return { where: "Agent Nexus", focusable: false };
-  if (r.provider !== "claude") return { where: "your terminal", focusable: false };
-  const t = env.terminals?.get(key);
-  if (!t) env.wantTerminal?.(key);
-  return { where: t?.terminal ?? "your terminal", focusable: !!t?.focusable };
+  if (r.provider !== "claude") return { where: t("v3app.yourTerminal"), focusable: false };
+  const term = env.terminals?.get(key);
+  if (!term) env.wantTerminal?.(key);
+  return { where: term?.terminal ?? t("v3app.yourTerminal"), focusable: !!term?.focusable };
 }
 
 const prsOf = (r: SessionRow): PrFacts[] => (r.prs ?? []).map(parsePr).filter((p): p is PrFacts => p !== null);
