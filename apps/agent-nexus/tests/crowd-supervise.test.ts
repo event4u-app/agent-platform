@@ -742,10 +742,15 @@ const MODULE = () => pathToFileURL(path.join(path.dirname(fileURLToPath(import.m
  * - `held`: the holder is stopped (SIGSTOP) before its first act, then the supervisor kills itself.
  *   `out` gets `{ pid, early }`: the holder's pid, and whether it was stopped before writing `holder.json`.
  *   The caller lets it go on (SIGCONT) once this promise resolved, i.e. once the supervisor was reaped.
- * - `runner`: the supervisor kills itself once the runner wrote its pid to `out`, which the holder
- *   starts only after its check: a supervisor gone between the spawn and the publication of the group.
+ * - `unpublished`: the holder has written `holder.json` and passed its check, the supervisor is alive
+ *   and has not published the group. The supervisor gives a runner time to appear at `out` (up to 3 s),
+ *   stops the holder (SIGSTOP) so a stop can still find it, and kills itself: a supervisor gone between
+ *   the spawn and the publication of the group.
+ * - `eof`: as `unpublished`, but the holder is left running: it must end by itself on the closed pipe.
+ * - `hung`: as `eof`, but the supervisor stops itself (SIGSTOP) instead of dying, so the pipe stays
+ *   open; it writes its pid to `out` first. The caller kills it.
  */
-function crashingSupervisor(d: string, file: string, id: string, runner: RunnerCommand, when: "held" | "runner", out: string) {
+function crashingSupervisor(d: string, file: string, id: string, runner: RunnerCommand, when: "held" | "unpublished" | "eof" | "hung", out: string) {
   const driver = script(
     d,
     `crash-${when}.mjs`,
@@ -762,7 +767,13 @@ function crashingSupervisor(d: string, file: string, id: string, runner: RunnerC
       "    for (const end = Date.now() + 10000; !stopped(pid) && Date.now() < end; ) {}\n" +
       "    fs.writeFileSync(out, JSON.stringify({ pid, early: stopped(pid) && !fs.existsSync(path.join(evidence, 'holder.json')) }));\n" +
       "  } else {\n" +
-      "    for (const end = Date.now() + 30000; !fs.existsSync(out) && Date.now() < end; ) {}\n" +
+      "    for (const end = Date.now() + 30000; !fs.existsSync(path.join(evidence, 'holder.json')) && Date.now() < end; ) {}\n" +
+      "    if (when === 'hung') { fs.writeFileSync(out, String(process.pid)); process.kill(process.pid, 'SIGSTOP'); return; }\n" +
+      "    for (const end = Date.now() + 3000; !fs.existsSync(out) && Date.now() < end; ) {}\n" +
+      "    if (when === 'unpublished') {\n" +
+      "      process.kill(pid, 'SIGSTOP');\n" +
+      "      for (const end = Date.now() + 10000; !stopped(pid) && Date.now() < end; ) {}\n" +
+      "    }\n" +
       "  }\n" +
       "  process.kill(process.pid, 'SIGKILL');\n" +
       "} });\n",
@@ -771,31 +782,80 @@ function crashingSupervisor(d: string, file: string, id: string, runner: RunnerC
   return new Promise<void>((res) => sup.once("exit", () => res()));
 }
 
-test("F3-4: a supervisor killed between the spawn and the publication: stop finds the holder and ends it; the host stays taken until then", { skip: posix, timeout: 60_000 }, async () => {
+test("F3-4: a supervisor killed between the spawn and the publication: no runner starts; stop finds the holder and ends it; the host stays taken until then", { skip: posix, timeout: 60_000 }, async () => {
   const d = dir();
   const file = path.join(d, "crowd-runs.json");
   const r = started(file, 60, "127.0.0.1:4801");
   const pidFile = path.join(d, "pid");
-  await crashingSupervisor(d, file, r.id, { cmd: process.execPath, args: [script(d, "stubborn.cjs", STUBBORN_PID), pidFile] }, "runner", pidFile);
+  await crashingSupervisor(d, file, r.id, { cmd: process.execPath, args: [script(d, "stubborn.cjs", STUBBORN_PID), pidFile] }, "unpublished", pidFile);
   const crashed = findRun(r.id, file)!;
   assert.equal(crashed.pgid, undefined, "the group was never published");
   assert.ok(crashed.evidence, "the evidence folder was published before the spawn");
   const holder = JSON.parse(fs.readFileSync(path.join(crashed.evidence, "holder.json"), "utf8")).pid as number;
   pids.push(holder);
-  assert.ok(await until(() => pidIn(pidFile) !== null, 10_000), "the runner started");
-  const runner = pidIn(pidFile)!;
-  pids.push(runner);
-  assert.equal(pidAliveNow(holder), true, "the holder outlives its supervisor");
+  const runner = pidIn(pidFile);
+  if (runner !== null) pids.push(runner);
+  // The supervisor never said `go`: a runner started now would run with no one checking its stop conditions.
+  assert.equal(runner, null, "a runner started before its group was published");
+  // A second trace: only a holder that started its runner writes the tracked processes.
+  assert.equal(fs.existsSync(path.join(crashed.evidence, "procs.json")), false, "the holder began tracking a run before its group was published");
+  assert.equal(pidAliveNow(holder), true, "the holder, stopped by the test, outlives its supervisor");
   // Another run on the same host is refused while the holder lives.
   const other = asked(file, 60, "127.0.0.1:4801");
-  assert.ok("refused" in claimHost(other.id, { file, via: "window" }), "the host stays taken while the holder runs");
+  assert.ok("refused" in claimHost(other.id, { file, via: "window" }), "the host stays taken while the holder lives");
   const s = await stopRun(r.id, { file, graceMs: GRACE });
   assert.equal(s.stopped, true, s.message);
-  assert.equal(pidAliveNow(runner), false, "the runner outlived the stop");
   assert.equal(pidAliveNow(holder), false, "the holder outlived the stop");
   assert.equal(findRun(r.id, file)!.state, "ended");
   assert.ok("run" in claimHost(other.id, { file, via: "window" }), "the host is free once the holder is gone");
   await stopRun(other.id, { file, graceMs: GRACE });
+});
+
+test("F3-4: a holder past its check whose supervisor dies before the publication ends by itself on the closed pipe, with no runner", { skip: posix, timeout: 60_000 }, async () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file);
+  const pidFile = path.join(d, "pid");
+  await crashingSupervisor(d, file, r.id, { cmd: process.execPath, args: [script(d, "stubborn.cjs", STUBBORN_PID), pidFile] }, "eof", pidFile);
+  const crashed = findRun(r.id, file)!;
+  const holder = JSON.parse(fs.readFileSync(path.join(crashed.evidence!, "holder.json"), "utf8")).pid as number;
+  pids.push(holder);
+  assert.ok(await until(() => !pidAliveNow(holder), 10_000), "the holder ended by itself");
+  const runner = pidIn(pidFile);
+  if (runner !== null) pids.push(runner);
+  assert.equal(runner, null, "a runner started although its supervisor was gone");
+  assert.equal(fs.existsSync(path.join(crashed.evidence!, "procs.json")), false, "the holder began tracking a run");
+  const s = await stopRun(r.id, { file, graceMs: GRACE });
+  assert.equal(s.stopped, true, s.message);
+  assert.equal(findRun(r.id, file)!.state, "ended");
+});
+
+test("F3-4: a supervisor that hangs before the publication: the holder gives up after the planned run time, with no runner", { skip: posix, timeout: 60_000 }, async () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file, 2);
+  const pidFile = path.join(d, "pid");
+  const supFile = path.join(d, "supervisor");
+  const done = crashingSupervisor(d, file, r.id, { cmd: process.execPath, args: [script(d, "stubborn.cjs", STUBBORN_PID), pidFile] }, "hung", supFile);
+  assert.ok(await until(() => pidIn(supFile) !== null, 30_000), "the supervisor stopped itself");
+  const sup = pidIn(supFile)!;
+  pids.push(sup);
+  try {
+    const evidence = findRun(r.id, file)!.evidence!;
+    const holder = JSON.parse(fs.readFileSync(path.join(evidence, "holder.json"), "utf8")).pid as number;
+    pids.push(holder);
+    // The pipe stays open (its supervisor is only stopped): the holder ends on its own deadline. Its
+    // stopped parent cannot reap it, so an ended holder shows as a zombie (Z), not as gone.
+    const ended = () => !pidAliveNow(holder) || /^Z/.test(String(spawnSync("ps", ["-o", "stat=", "-p", String(holder)]).stdout ?? "").trim());
+    assert.ok(await until(ended, 10_000), "the holder waited past the planned run time");
+    assert.equal(pidIn(pidFile), null, "a runner started without a go");
+  } finally {
+    process.kill(sup, "SIGKILL");
+    await done;
+  }
+  const s = await stopRun(r.id, { file, graceMs: GRACE });
+  assert.equal(s.stopped, true, s.message);
+  assert.equal(findRun(r.id, file)!.state, "ended");
 });
 
 test("F3-4: a supervisor killed right after the spawn: the holder starts no runner, and stop ends the run", { skip: posix, timeout: 60_000 }, async () => {

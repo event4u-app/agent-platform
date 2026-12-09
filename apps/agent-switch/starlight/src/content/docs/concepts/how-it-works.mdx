@@ -72,8 +72,9 @@ switching a running Claude session with `rebind`. See
 ## Where the usage numbers come from
 
 To balance sessions and show what is left, Agent Switch reads each account's
-usage from the provider's own usage endpoint, with that account's own login. It
-does this in the background service and in the desktop app, and stores only
+usage from the provider's own usage endpoint, with that account's own login. For
+Claude it first tries Claude Code's own usage query, which uses Claude Code's
+own login. It does this in the background service and in the desktop app, and stores only
 the numbers, never a token. Claude Code and Codex report usage. Antigravity does
 not, so it shows no limits.
 
