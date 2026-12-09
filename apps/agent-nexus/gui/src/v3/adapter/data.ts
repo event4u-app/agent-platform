@@ -852,7 +852,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     },
     ...(env.projects ? { projects: [...env.projects] } : {}),
     agents: { rows: feeds.agents?.agents ?? [], suggestions: feeds.agents?.suggestions ?? [] },
-    remote: { remoteControl: feeds.remote?.remoteControlAccounts ?? [], ssh: feeds.remote?.ssh ?? false },
+    remote: { remoteControl: feeds.remote?.remoteControlAccounts ?? [], ssh: feeds.remote?.ssh ?? false, ...(feeds.remote ? { doors: feeds.remote.doors, start: feeds.remote.start, refused: feeds.remote.refused } : {}) },
     newSession: { initial: env.plan, facts },
     link: linkFor(vm, now),
     decision: (subject) => decisionFor(subject, vm, rows, now),

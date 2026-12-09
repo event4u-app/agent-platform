@@ -14,6 +14,7 @@ Every stage is **off** until you turn it on, in **Settings › Remote** or with
 |---|---|---|
 | **R1 Claude Remote Control** | A hosted Claude session starts with Claude Remote Control under its title, so you can follow and answer it from claude.ai/code or the Claude app. | Anthropic. Claude opens the channel outbound; Agent Nexus opens nothing and cannot limit which of your devices connect. |
 | **R2 your own SSH login** | `ssh <host> agent-nexus remote rpc` lists what needs you and answers open approvals: allow once or deny. | Your SSH setup. An SSH login is you — it could run any command — so `remote rpc` is a convenience, not a sandbox. |
+| **Doors** | One SSH key per device (Siri, Home Assistant), forced to `remote rpc --door <name>.<id>`: it answers only the scopes its door names, and may start a session only in a project you allowed. See [Doors for your devices](/agent-platform/agent-nexus/guides/remote-doors/). | You. `remote door rm <name>` shuts a key out from its next request. |
 | **R3 end-to-end relay** | Not available. It will only exist with end-to-end encryption and a relay you can host yourself. | — |
 
 ```sh
@@ -34,8 +35,9 @@ ssh devbox agent-nexus needs deny claude/work/<session> <approval>
 echo '{"id":1,"method":"needs.list"}' | ssh devbox agent-nexus remote rpc
 ```
 
-`remote rpc` reads one JSON request per line and answers one per line. Its whole
-surface is three methods:
+`remote rpc` reads one JSON request per line and answers one per line. Over your
+own login it answers three methods; a device's key goes through a
+[door](/agent-platform/agent-nexus/guides/remote-doors/), which answers what its scopes name:
 
 | Method | Does |
 |---|---|
@@ -43,9 +45,10 @@ surface is three methods:
 | `approval.allow_once` | `{ "session": "<key>", "approval": "<id>" }` — allow this one call |
 | `approval.deny` | the same, deny |
 
-Anything else answers `not_implemented`. No remote path can change a permission
-mode, a model, a setting, an agent or an account, turn on "always allow", or
-start or end a session.
+Anything else answers `not_implemented`, and a start or a send needs a door. No
+remote path can change a permission mode, a model, a setting, an agent or an
+account, turn on "always allow", or end a session; a session starts from outside
+only through a door with the start scope, in a project you allowed.
 
 ### A clip to another machine
 

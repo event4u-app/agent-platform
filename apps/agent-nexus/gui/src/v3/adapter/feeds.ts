@@ -299,13 +299,47 @@ export function parseAgents(v: unknown): AgentsList {
   };
 }
 
+/** One SSH door (`remote door …`, voice roadmap 6.3): a device key forced to `remote rpc --door <name>.<id>`. */
+export interface RemoteDoor {
+  name: string;
+  scopes: string[];
+  titles: boolean;
+  createdAt: string;
+}
+
+/** What a door with the `start` scope may start; every switch off until turned on (OQ-V1). */
+export interface RemoteStartState {
+  projects: string[];
+  productionProjects: string[];
+  production: boolean;
+  unknown: boolean;
+  elevated: boolean;
+}
+
 export interface RemoteState {
   remoteControlAccounts: string[];
   ssh: boolean;
+  doors: RemoteDoor[];
+  start: RemoteStartState;
+  /** How many remote requests were refused since the notes were cleared. */
+  refused: number;
 }
 
-/** `remote --json`. Anything unreadable reads as off. */
+const strings = (v: unknown): string[] => arr(v).filter((a): a is string => typeof a === "string");
+
+/** `remote --json`. Anything unreadable reads as off; a readout without doors reads as none (older-cli.ts). */
 export function parseRemote(v: unknown): RemoteState {
   const o = obj(v);
-  return { remoteControlAccounts: arr(o.remoteControlAccounts).filter((a): a is string => typeof a === "string"), ssh: o.ssh === true };
+  const st = obj(o.start);
+  const doors = arr(o.doors).flatMap((d): RemoteDoor[] => {
+    const x = obj(d);
+    return typeof x.name === "string" ? [{ name: x.name, scopes: strings(x.scopes), titles: x.titles === true, createdAt: typeof x.createdAt === "string" ? x.createdAt : "" }] : [];
+  });
+  return {
+    remoteControlAccounts: strings(o.remoteControlAccounts),
+    ssh: o.ssh === true,
+    doors,
+    start: { projects: strings(st.projects), productionProjects: strings(st.productionProjects), production: st.production === true, unknown: st.unknown === true, elevated: st.elevated === true },
+    refused: arr(o.notes).length,
+  };
 }

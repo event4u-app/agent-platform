@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NeedsZone, keysFor, nextFocus, type NeedItem } from "./needs.js";
+import { setLangForTests } from "../i18n/index.js";
 
 afterEach(cleanup);
 const item = (id: string, kind: NeedItem["kind"], over: Partial<NeedItem> = {}): NeedItem => ({ id, kind, subject: id, who: `who-${id}`, what: kind, verb: "Allow", since: "2026-11-02T10:00:00Z", version: "1", ...over });
@@ -189,5 +190,46 @@ describe("a screenshot request (road-to-one-bar 9.2)", () => {
 
   it("its keys say the buttons answer it", () => {
     expect(keysFor(shot())).toBe("Attach or dismiss with the buttons · L later");
+  });
+});
+
+describe("a remote request a door was refused (voice roadmap 6.2)", () => {
+  const refused = (over: Partial<NeedItem> = {}): NeedItem => ({
+    id: "r",
+    kind: "update",
+    subject: "remote-refused",
+    who: "Remote",
+    what: "2 remote requests refused",
+    detail: "the project is a production target and production starts are off (door siri) · agent-nexus remote notes clear",
+    verb: "Show",
+    since: "2026-12-09T10:00:00Z",
+    version: "2026-12-09T10:01:00Z",
+    refused: { count: 2, code: "production", door: "siri" },
+    ...over,
+  });
+
+  afterEach(() => setLangForTests("en"));
+
+  it("German: the row, its detail and its tooltip are German, from the codes", () => {
+    setLangForTests("de");
+    const { container } = render(<NeedsZone items={[refused(), item("b", "limit", { verb: "Decide" })]} away={null} onVerb={vi.fn()} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect(container.textContent).not.toMatch(/remote requests refused|production starts are off/);
+    expect(screen.getByText("2 Anfragen von außen abgelehnt")).toBeTruthy();
+    expect(screen.getByText("Fernzugriff")).toBeTruthy();
+    expect(screen.getByText(/Das Projekt ist ein Produktionsziel, und Starts in Produktion sind aus \(Tür siri\)/)).toBeTruthy();
+    expect(container.innerHTML).not.toContain("production starts are off");
+  });
+
+  it("English: the same from the codes", () => {
+    render(<NeedsZone items={[refused({ refused: { count: 1, code: "no-scope", door: "ha" } })]} away={null} onVerb={vi.fn()} onMore={vi.fn()} onAway={vi.fn()} />);
+    expect(screen.getByText("1 remote request refused")).toBeTruthy();
+    expect(screen.getByText(/The door has no start scope \(door ha\)/)).toBeTruthy();
+  });
+
+  it("a folded row's tooltip is the translated detail", () => {
+    setLangForTests("de");
+    const { container } = render(<NeedsZone items={[item("a", "approval"), refused()]} away={null} onVerb={vi.fn()} onMore={vi.fn()} onAway={vi.fn()} />);
+    const row = container.querySelector('[data-need="r"]') as HTMLElement;
+    expect(row.title).toMatch(/Produktionsziel/);
   });
 });
