@@ -42,6 +42,8 @@ export interface UsagesOptions {
   beforeRead?: (abs: string) => void;
   /** Test seam: `held` is set to the most refs held at once during the scan. */
   stats?: { held: number };
+  /** Filled with the target files searched for (below the first root), for the move preview (./move-plan.ts). */
+  targets?: string[];
 }
 
 interface FileRec {
@@ -76,7 +78,7 @@ interface ImportRec {
  * name the very file that was opened — a folder swapped for a link between the listing and
  * the read (or swapped and back) is caught by the file's identity, not by a cached check.
  */
-function confinedRead(root: string, abs: string, n: number, before?: (abs: string) => void): ReturnType<typeof openRead> {
+export function confinedRead(root: string, abs: string, n: number, before?: (abs: string) => void): ReturnType<typeof openRead> {
   if (isSecretName(path.basename(abs))) throw new FileRefused("secret", `${relOf(root, abs)} holds credentials and is never read`);
   before?.(abs);
   const h = openRead(abs, n);
@@ -249,6 +251,7 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
   }
   for (const f of targetFiles) known.files.add(f.abs);
   out.target.files = targetFiles.length;
+  opts.targets?.push(...targetFiles.map((f) => f.rel));
   const targetByAbs = new Map(targetFiles.map((f) => [f.abs, f.rel]));
   const inTarget = (f: FileRec) => f.root === top && (f.rel === targetRel || f.rel.startsWith(`${targetRel}/`));
   const readText = (root: string, abs: string): string | null => {
@@ -453,7 +456,7 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
   return out;
 }
 
-function fromPsr4(map: readonly { prefix: string; dir: string }[], abs: string): string[] {
+export function fromPsr4(map: readonly { prefix: string; dir: string }[], abs: string): string[] {
   const best = map.filter((m) => isInside(m.dir, abs) && m.dir !== abs).sort((a, b) => b.dir.length - a.dir.length)[0];
   if (!best) return [];
   const rest = path.relative(best.dir, abs).replace(/\.php$/i, "").split(path.sep).join("\\");

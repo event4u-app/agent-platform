@@ -1,7 +1,7 @@
 /**
- * `agent-nexus files list|stat|read|search|usages|new-file|new-folder|duplicate|rename|move|delete|undo|recover|journal`
+ * `agent-nexus files list|stat|read|search|usages|move-plan|new-file|new-folder|duplicate|rename|move|delete|undo|recover|journal`
  * — the file service of the project tree (road-to-a-project-tree-that-keeps-its-references
- * 1.1, 1.4, 2.1–2.3, 3.1, 3.2). Contract: docs/contracts/files.md.
+ * 1.1, 1.4, 2.1–2.3, 3.1, 3.2, 4.1 preview). Contract: docs/contracts/files.md.
  *
  * Roots are passed in (`--root`, an absolute checkout or folder path); nothing here
  * discovers a project, except `usages --members`, which adds the stored project's members. `files <session> [--query]` (the chat's @-file picker) stays
@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { openSettingsFile, plan, readOpenSettings, realEnv, TARGET_IDS, type TargetId } from "../open-in.js";
 import { FileRefused, openRoot, resolveIn } from "../files/paths.js";
 import { list, read, stat } from "../files/read.js";
+import { movePlan } from "../files/move-plan.js";
 import { usages } from "../files/refs.js";
 import type { Ref } from "../files/refs-types.js";
 import { search, type SearchMode } from "../files/search.js";
@@ -24,9 +25,9 @@ import { loadProjects } from "../projects.js";
 import { resolveFolder } from "../project-resolve.js";
 import { systemTrash } from "../files/trash.js";
 
-export const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "usages", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
+export const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "usages", "move-plan", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
 
-const VALUE = new Set(["root", "path", "to", "to-root", "name", "query", "mode", "limit", "max-bytes", "deadline-ms", "entry", "with"]);
+const VALUE = new Set(["root", "path", "to", "to-root", "name", "query", "mode", "limit", "max-bytes", "deadline-ms", "entry", "with", "binding"]);
 const REPEATABLE = new Set(["root", "path"]);
 const BOOL = new Set(["json", "git", "include-ignored", "case", "anyway", "dry-run", "members"]);
 
@@ -63,6 +64,7 @@ const USAGE = `usage:
   agent-nexus files read --root DIR --path P [--max-bytes N] [--json]
   agent-nexus files search --root DIR [--root DIR…] --query Q [--mode name|text|regex] [--path P] [--include-ignored] [--case] [--limit N] [--deadline-ms N] [--json]
   agent-nexus files usages --root DIR --path P [--root DIR…] [--members] [--limit N] [--deadline-ms N] [--json]
+  agent-nexus files move-plan --root DIR [--root DIR…] [--members] [--to-root DIR] FROM TO [--binding TOKEN] [--limit N] [--deadline-ms N] [--json]
   agent-nexus files new-file|new-folder --root DIR --path P [--anyway] [--json]
   agent-nexus files duplicate --root DIR --path P [--to P2] [--anyway] [--json]
   agent-nexus files rename --root DIR --path P --name NAME [--anyway] [--json]
@@ -99,6 +101,8 @@ function membersOf(root: string): { roots: string[]; unreadable: { root: string;
 
 const USAGES_VALUES = new Set(["root", "path", "limit", "deadline-ms"]);
 const USAGES_BOOLS = new Set(["json", "members"]);
+
+const MOVE_PLAN_VALUES = new Set(["root", "to-root", "binding", "limit", "deadline-ms"]);
 
 const CLASS_WORD: Record<Ref["class"], string> = { exact: "exact", persisted: "stored in data", loose: "loose", unresolved: "unresolved" };
 
@@ -180,6 +184,35 @@ export async function cmdFileService(argv: readonly string[]): Promise<void> {
           ...r.unresolved.map((x) => `unresolved  ${x.path ? where(x) : x.root || "-"}  ${x.reason ?? x.kind}`),
           `${r.counts.exact} exact, ${r.counts.persisted} stored in data, ${r.counts.loose} loose${r.truncated ? `; ${r.truncated} more not shown` : ""}.`,
           `${r.counts.unresolved} unresolved${r.complete ? "" : "; not every file was looked at"}.`,
+        ];
+        return say(r, lines.join("\n"));
+      }
+      case "move-plan": {
+        // A preview only (4.1): nothing is written; apply is closed until R9's gate exists.
+        const stray = [
+          ...Object.keys(a.values).filter((k) => !MOVE_PLAN_VALUES.has(k)).map((k) => `--${k}`),
+          ...[...a.bools].filter((k) => !USAGES_BOOLS.has(k)).map((k) => `--${k}`),
+          ...(a.sub.length > 2 ? a.sub.slice(2).map((x) => `"${x}"`) : []),
+        ];
+        if (stray.length) die(`files move-plan does not take ${stray.join(", ")}\n${USAGE}`);
+        if (a.sub.length !== 2) die(`files move-plan needs FROM and TO\n${USAGE}`);
+        const given = roots();
+        const toRoot = one("to-root") ? openRoot(one("to-root")!) : given[0];
+        const m = a.bools.has("members") ? membersOf(given[0]) : { roots: [], unreadable: [] };
+        const all = [...given, ...m.roots.filter((x) => !given.includes(x))];
+        const r = movePlan(all, a.sub[0], a.sub[1], { toRoot, binding: one("binding"), limit: num(one("limit"), "limit"), deadlineMs: num(one("deadline-ms"), "deadline-ms"), unreadable: m.unreadable });
+        const mark = (e: { class: string; selected: boolean; locked: boolean }) => (e.locked ? "[locked]" : e.selected ? "[x]" : "[ ]");
+        const lines = [
+          `Move ${r.from.path} to ${r.to.root === r.from.root ? "" : `${r.to.root}/`}${r.to.path}: a preview from the text and the manifests, no model.`,
+          ...r.fqcns.map((f) => `class ${f.from} -> ${f.to ?? `(unresolved: ${f.reason})`}`),
+          ...r.groups.flatMap((g) => [
+            `${g.root}${g.head ? ` @ ${g.head.slice(0, 12)}` : " (no git)"}`,
+            ...g.edits.map((e) => `  ${mark(e)} ${CLASS_WORD[e.class]}  ${e.path}:${e.line}  ${e.insert ? `+ ${JSON.stringify(e.after)}` : `${e.before} -> ${e.after ?? "(not edited)"}`}`),
+          ]),
+          ...r.unresolved.map((x) => `unresolved  ${x.path ? `${x.root}/${x.path}${x.line ? `:${x.line}` : ""}` : x.root || "-"}  ${x.reason ?? x.kind}`),
+          `${r.counts.exact} exact, ${r.counts.persisted} stored in data, ${r.counts.loose} loose, ${r.counts.unresolved} unresolved${r.complete ? "" : "; partial: not every file was looked at or the limit left refs out"}.`,
+          `Binding: ${r.binding.token}`,
+          `Nothing was changed: ${r.gate.reason}.`,
         ];
         return say(r, lines.join("\n"));
       }

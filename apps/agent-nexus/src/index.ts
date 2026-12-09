@@ -90,7 +90,7 @@ const mod = {
 };
 
 /** `files <action>`: the project tree's file service (src/commands/files.ts); any other word is a session for the @-file picker. */
-const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "usages", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
+const FILE_ACTIONS = new Set(["list", "stat", "read", "search", "usages", "move-plan", "new-file", "new-folder", "duplicate", "rename", "move", "delete", "undo", "recover", "journal", "open"]);
 const LIBRARY_ACTIONS = new Set(["library", "pin", "unpin", "name", "tag", "untag", "archive", "unarchive", "search", "keep", "vault"]);
 /** The library actions whose next word is a session (src/commands/session-ref.ts resolves it). */
 const SESSION_LIBRARY_ACTIONS = new Set(["pin", "unpin", "name", "tag", "untag", "archive", "unarchive", "vault"]);
