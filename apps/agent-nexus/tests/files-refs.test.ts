@@ -134,6 +134,43 @@ test("a credentials file naming the class is never read: one file-skipped entry,
   assert.match(hits[0].reason ?? "", /credentials/);
 });
 
+test("a mention past the 4096-character cut of a long line is named as unresolved, not dropped", () => {
+  const root = tmp("asw-refs-longline-");
+  fs.mkdirSync(path.join(root, "src", "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(root, "src", "scripts", "audit_code.ts"), "export const x = 1;\n");
+  fs.writeFileSync(path.join(root, "manifest.json"), `{"pad":"${"a".repeat(5000)}","script":"src/scripts/audit_code.ts"}\n`);
+  fs.writeFileSync(path.join(root, "short.json"), `{"pad":"${"a".repeat(5000)}","other":"nothing here"}\n`);
+  const r = usages([root], "src/scripts/audit_code.ts");
+  const hits = [...r.refs, ...r.unresolved].filter((x) => x.path === "manifest.json");
+  assert.equal(hits.length, 1, JSON.stringify(hits));
+  assert.equal(hits[0].class, "unresolved");
+  assert.equal(hits[0].kind, "file-skipped");
+  assert.equal(hits[0].line, 1);
+  assert.match(hits[0].reason ?? "", /4096/);
+  assert.equal([...r.refs, ...r.unresolved].filter((x) => x.path === "short.json").length, 0, "a cut tail without a mention stays quiet");
+});
+
+test("the 4096-character cut: a name straddling the cut is named; a found import is not doubled; a bare substring is not a mention", () => {
+  const root = tmp("asw-refs-longline2-");
+  fs.mkdirSync(path.join(root, "src", "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(root, "src", "scripts", "audit_code.ts"), "export const x = 1;\n");
+  fs.writeFileSync(path.join(root, "src", "id.ts"), "export const id = 1;\n");
+  // "src/scripts/audit_" ends exactly at column 4096: the kept prefix cannot match, the tail starts with "code.ts".
+  const lead = '{"pad":"';
+  const pre = "a".repeat(4096 - lead.length - "src/scripts/audit_".length);
+  fs.writeFileSync(path.join(root, "straddle.json"), `${lead}${pre}src/scripts/audit_code.ts"}\n`);
+  fs.writeFileSync(path.join(root, "src", "uses.ts"), `const pad = "${"b".repeat(5000)}"; import { x } from "./scripts/audit_code.js";\n`);
+  fs.writeFileSync(path.join(root, "width.json"), `{"pad":"${"c".repeat(5000)}","width":3}\n`);
+  const a = usages([root], "src/scripts/audit_code.ts");
+  const straddle = a.unresolved.filter((x) => x.path === "straddle.json");
+  assert.equal(straddle.length, 1, JSON.stringify(a.unresolved));
+  assert.equal(straddle[0].kind, "file-skipped");
+  const uses = [...a.refs, ...a.unresolved].filter((x) => x.path === "src/uses.ts");
+  assert.deepEqual(uses.map((x) => x.class), ["exact"], JSON.stringify(uses));
+  const b = usages([root], "src/id.ts");
+  assert.equal([...b.refs, ...b.unresolved].filter((x) => x.path === "width.json").length, 0);
+});
+
 test("a link out of a root is not followed, and nothing outside the roots is read", { skip: process.platform === "win32" ? "symlinks need a privilege on Windows runners" : false }, () => {
   const c = corpus();
   const out = path.join(c.base, "outside");
