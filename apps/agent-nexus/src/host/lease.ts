@@ -123,17 +123,21 @@ export class InputLeases {
   private write(lease: Lease, exclusive: boolean): boolean {
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const body = JSON.stringify(lease) + "\n";
+    const tmp = `${this.file(lease.key)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+    fs.writeFileSync(tmp, body, { mode: 0o600 });
     if (exclusive) {
+      // Linked in whole, never created empty and then written: a racing reader of a half-written
+      // file saw no lease, found the name taken, and gave up with an error instead of LeaseHeld.
       try {
-        fs.writeFileSync(this.file(lease.key), body, { flag: "wx", mode: 0o600 });
+        fs.linkSync(tmp, this.file(lease.key));
         return true;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
         throw err;
+      } finally {
+        fs.rmSync(tmp, { force: true });
       }
     }
-    const tmp = `${this.file(lease.key)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
-    fs.writeFileSync(tmp, body, { mode: 0o600 });
     fs.renameSync(tmp, this.file(lease.key));
     return true;
   }

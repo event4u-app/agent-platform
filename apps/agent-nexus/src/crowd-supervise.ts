@@ -13,11 +13,15 @@
  * 2. Under the lock, only cheap steps. First the launch is published — this
  *    supervisor's identity and the evidence folder — in a write of its own,
  *    before anything is spawned; the holder writes its own pid and start time
- *    into that folder (`holder.json`) as its first act, and starts no runner
- *    when its supervisor is already gone. So a supervisor that dies between the
- *    spawn and the publication of the group leaves a row a stop or a reap can
- *    follow to the holder; such a row is ended only once the holder is gone, or
- *    once no holder file exists and the supervisor is confirmed gone. Then the
+ *    into that folder (`holder.json`) as its first act. It starts the runner
+ *    only when the supervisor writes `go` to its stdin, which the supervisor
+ *    does once the group is published; EOF or anything else first, and the
+ *    holder exits without a runner. Its check that its parent is still the
+ *    supervisor stays as a second guard. So a supervisor that dies between the
+ *    spawn and the publication of the group never leaves a running runner, only
+ *    at most a holder a stop or a reap can follow; such a row is ended only once
+ *    the holder is gone, or once no holder file exists and the supervisor is
+ *    confirmed gone. Then the
  *    record is read fresh and checked
  *    again (still starting, no other live supervisor, crowd not off, the
  *    visit's sha still the one checked — a string compare), the runner is
@@ -201,7 +205,7 @@ export function maySignal(check: "gone" | "ours" | "unconfirmed", leaderless: bo
 
 /**
  * The holder (CommonJS, run with `node -e`): leads the group, starts the runner
- * inside it, tracks the run's descendants into `procs.json` (see the module
+ * inside it once the supervisor wrote `go` to its stdin, tracks the run's descendants into `procs.json` (see the module
  * note), tells the supervisor on stdout how it went (`exit <code>`, `deadline`,
  * `error`, and `kill` when the runner itself had to be SIGKILLed), and ends the
  * group and every tracked process — SIGTERM, then SIGKILL after the grace
@@ -233,9 +237,31 @@ try {
   try { process.stdout.write("error\\n"); } catch {}
   process.exit(1);
 }
-// A supervisor already gone (this process was reparented) may have been taken for one that
-// never spawned anything: no runner is started then.
+// The runner starts only on the supervisor's "go", written once it published the group. A
+// supervisor that dies before that closes this pipe: EOF, and no runner is started, so no run goes
+// on without the supervisor that checks its stop conditions. The ppid check is the second guard: a
+// supervisor already gone (this process was reparented) may have been taken for one that never
+// spawned anything.
 if (process.ppid !== supervisor) process.exit(0);
+let heard = "";
+const notGo = () => process.exit(0);
+// A supervisor that hangs before publishing keeps the pipe open: the wait ends after the planned
+// run time at the latest, so a holder that will never run does not keep the host taken.
+const goDeadline = setTimeout(notGo, seconds * 1000);
+process.stdin.setEncoding("utf8");
+process.stdin.on("end", notGo);
+process.stdin.on("error", notGo);
+process.stdin.on("data", (chunk) => {
+  if (heard === "go\\n") return;
+  heard += chunk;
+  if (heard === "go\\n") {
+    clearTimeout(goDeadline);
+    process.stdin.off("end", notGo);
+    process.stdin.off("error", notGo);
+    process.stdin.on("error", () => {});
+    run();
+  } else if (!"go\\n".startsWith(heard)) process.exit(0);
+});
 let ending = false;
 let runnerExited = false;
 const tracked = new Map();
@@ -320,13 +346,15 @@ function end() {
     scan(() => { clearTimeout(last); killTracked("SIGKILL"); sig("SIGKILL"); });
   }, grace);
 }
-for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, end);
-setTimeout(() => { tell("deadline"); end(); }, seconds * 1000);
-const runner = spawn(cmd, args, { stdio: "ignore" });
-runner.on("error", () => { tell("error"); end(); });
-runner.on("exit", (code) => { runnerExited = true; tell("exit " + (code === null ? "signal" : code)); end(); });
-scan();
-setInterval(() => scan(), trackMs);
+function run() {
+  for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, end);
+  setTimeout(() => { tell("deadline"); end(); }, seconds * 1000);
+  const runner = spawn(cmd, args, { stdio: "ignore" });
+  runner.on("error", () => { tell("error"); end(); });
+  runner.on("exit", (code) => { runnerExited = true; tell("exit " + (code === null ? "signal" : code)); end(); });
+  scan();
+  setInterval(() => scan(), trackMs);
+}
 `;
 
 /** The run's tracked processes that are still the same processes. */
@@ -547,11 +575,12 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
       child = spawn(process.execPath, ["-e", HOLDER, JSON.stringify([r.load.planned.seconds, grace, command.cmd, command.args, path.join(evidence, PROCS_FILE), TRACK_MS, path.join(evidence, HOLDER_FILE), process.pid])], {
         cwd: r.project || undefined,
         detached: true,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "ignore"],
         windowsHide: true,
         env: { ...process.env, ...command.env, AGENT_NEXUS_CROWD_RUN: id, AGENT_NEXUS_CROWD_EVIDENCE: evidence },
       });
       child.once("error", () => undefined);
+      child.stdin?.on("error", () => undefined);
       if (child.pid === undefined) return endUnstarted(r, "runner-failed", "the runner could not be spawned");
       o.afterSpawn?.({ pid: child.pid, evidence });
       const start = processStart(child.pid);
@@ -571,6 +600,7 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
     });
   } catch (e) {
     // The store failed around the spawn: whatever was spawned is ended now, never left without a record.
+    (child as ChildProcess | undefined)?.stdin?.end();
     const pid = (child as ChildProcess | undefined)?.pid;
     if (pid !== undefined) {
       killGroup(pid, "SIGKILL");
@@ -587,12 +617,16 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
     return findRun(id, file);
   }
   if (!claimed || !child) {
+    // A holder spawned but not published hears EOF instead of "go" and starts no runner.
+    (child as ChildProcess | undefined)?.stdin?.end();
     await closeProxy();
     return findRun(id, file);
   }
 
   // ---- 3. the run ---------------------------------------------------------------------
   const holder = child as ChildProcess;
+  // The group is published: the holder may start the runner now.
+  holder.stdin?.end("go\n");
   const g = { pgid: claimed.pgid!, pgidStart: claimed.pgidStart!, evidence };
   const startedAt = Date.parse(claimed.startedAt!);
   const deadline = startedAt + claimed.load.planned.seconds * 1000;

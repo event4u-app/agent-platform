@@ -130,40 +130,54 @@ test("service uninstall still removes this product's service from a manifest tha
 });
 
 /** A sleeping process whose command line is `node <pkg>/dist/index.js`, its package named `name`. */
-function fakeDaemon(name: string): { pid: number; stop: () => void } {
+async function fakeDaemon(name: string): Promise<{ pid: number; stop: () => void }> {
   const pkg = fs.mkdtempSync(path.join(os.tmpdir(), "asn-daemon-"));
   fs.mkdirSync(path.join(pkg, "dist"));
   fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name }));
   fs.writeFileSync(path.join(pkg, "dist", "index.js"), "setInterval(() => {}, 1000);\n");
   const child = spawn(process.execPath, [path.join(pkg, "dist", "index.js")], { stdio: "ignore" });
+  // Its command line is readable once the program was started, not after a set time.
+  await new Promise<void>((res, rej) => (child.once("spawn", () => res()), child.once("error", rej)));
   return { pid: child.pid!, stop: () => child.kill("SIGKILL") };
 }
 
+const gone = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 test("service stop does not stop the other product's daemon; it stops this product's", { skip: process.platform === "win32" ? "no command line to read on Windows" : false }, async () => {
   const pidfile = path.join(HOME_ROOT, "daemon.pid");
-  const other = fakeDaemon("@event4u/agent-switch");
-  const own = fakeDaemon("@event4u/agent-nexus");
-  await new Promise((r) => setTimeout(r, 200));
+  let other: { pid: number; stop: () => void } | undefined;
+  let own: { pid: number; stop: () => void } | undefined;
   const log = console.log;
   console.log = () => {};
   try {
-    fs.writeFileSync(pidfile, `${other.pid}\n`);
+    other = await fakeDaemon("@event4u/agent-switch");
+    own = await fakeDaemon("@event4u/agent-nexus");
+    const otherPid = other.pid;
+    fs.writeFileSync(pidfile, `${otherPid}\n`);
     const err = captureStderr(() => S.serviceStop());
     assert.match(err, /belongs to Agent Switch/);
     assert.equal(process.exitCode, 1);
     process.exitCode = 0;
+    // A window in which the other daemon must NOT be stopped; the wait is the measurement.
     await new Promise((r) => setTimeout(r, 200));
-    assert.doesNotThrow(() => process.kill(other.pid, 0), "the other product's daemon still runs");
+    assert.doesNotThrow(() => process.kill(otherPid, 0), "the other product's daemon still runs");
 
     fs.writeFileSync(pidfile, `${own.pid}\n`);
     S.serviceStop();
-    await new Promise((r) => setTimeout(r, 300));
-    assert.throws(() => process.kill(own.pid, 0), "this product's daemon was stopped");
+    for (const end = Date.now() + 10_000; !gone(own.pid) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+    assert.ok(gone(own.pid), "this product's daemon was stopped");
   } finally {
     console.log = log;
     process.exitCode = 0;
-    other.stop();
-    own.stop();
+    other?.stop();
+    own?.stop();
     fs.rmSync(pidfile, { force: true });
   }
 });
