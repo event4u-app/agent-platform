@@ -32,6 +32,8 @@ export type RefusalCode =
   | "no-entry"
   | "bad-regex"
   | "stale"
+  | "stale-plan"
+  | "bad-binding"
   | "locked";
 
 export class FileRefused extends Error {

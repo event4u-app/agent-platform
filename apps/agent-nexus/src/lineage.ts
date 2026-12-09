@@ -382,5 +382,28 @@ export function buildTree<T>(rows: readonly T[], keyOf: (r: T) => string, parent
  */
 export function relationUnknown(cwd: string | null, hasParent: boolean, tempRoots: readonly string[]): boolean {
   if (hasParent || !cwd) return false;
-  return tempRoots.some((t) => cwd === t || cwd.startsWith(t.endsWith("/") ? t : t + "/"));
+  const c = comparable(cwd);
+  return tempRoots.some((root) => {
+    const t = comparable(root).replace(/\/+$/, "");
+    return c === t || c.startsWith(t + "/");
+  });
 }
+
+/**
+ * The folders helper runs usually work in: the system temp folder as given and
+ * as resolved (Windows hands out `C:\Users\RUNNER~1\…` while a session's cwd is
+ * the long `runneradmin` form; macOS gives `/var/folders` for `/private/var/folders`),
+ * plus the usual POSIX ones. An unresolvable temp folder is kept as given.
+ */
+export function tempRoots(tmpdir: string, realpath: (p: string) => string): string[] {
+  let real = tmpdir;
+  try {
+    real = realpath(tmpdir);
+  } catch {
+    /* kept as given */
+  }
+  return [...new Set([tmpdir, real, "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"])];
+}
+
+/** A drive path (`C:\…`, `c:/…`) with `/` separators and in lower case, as NTFS compares it; a POSIX path as it is. */
+const comparable = (p: string) => (/^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\\/g, "/").toLowerCase() : p);

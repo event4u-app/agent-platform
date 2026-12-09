@@ -21,6 +21,7 @@ import { isFileRefusal } from "../ipc.js";
 import { Anchored, Menu, type MenuItem } from "./menus.js";
 import { CheckBox } from "./kit.js";
 import { UsagesConfirmBody, UsagesView, hasUsages } from "./files-usages.js";
+import { MovePreviewView, type MoveCheck } from "./files-move-preview.js";
 import type { OpenTarget } from "./settings.js";
 
 type Result<T> = Promise<T | ipc.FileRefusal>;
@@ -37,6 +38,8 @@ export interface FilesApi {
   undo: (entry?: string, anyway?: boolean) => Result<ipc.FileUndoJson>;
   open: (root: string, path: string, target: ipc.FileOpenTarget) => Result<{ ok: true; target: string; path: string }>;
   usages: (root: string, path: string, o?: { members?: boolean }) => Result<ipc.UsagesResult>;
+  /** What moving `from` to `to` would change (4.1, preview only: nothing is written); `binding` re-runs the plan against its token. */
+  movePlan: (root: string, from: string, to: string, o?: { toRoot?: string; binding?: string }) => Result<ipc.MovePlan>;
 }
 
 /** Which checkouts the tree shows (R2): a session's reached checkouts, or the main checkouts. */
@@ -107,7 +110,7 @@ export function gitTone(e: Pick<ipc.FileEntry, "git" | "changes" | "ignored">): 
 }
 
 type Listing = ipc.FilesListJson | ipc.FileRefusal | "loading";
-type Edit = { mode: "new-file" | "new-folder"; root: string; parent: string } | { mode: "rename" | "move"; root: string; path: string; kind: ipc.FileEntry["kind"] };
+type Edit = { mode: "new-file" | "new-folder"; root: string; parent: string } | { mode: "rename" | "move" | "plan"; root: string; path: string; kind: ipc.FileEntry["kind"] };
 type Find = { query: string; mode: ipc.FileSearchMode; caseSensitive: boolean; includeIgnored: boolean; where: "folder" | "repository" | "project" };
 type Found = { hits: ipc.FileSearchJson["hits"]; truncated: number; complete: boolean; timedOut: boolean; secret: number; failed: string[] };
 type Target = { root: string; path: string; kind: ipc.FileEntry["kind"] | "root"; entry?: ipc.FileEntry };
@@ -132,6 +135,7 @@ const REFUSED: Record<string, TKey> = {
   "too-large": "files.refused.too-large",
   "no-entry": "files.refused.no-entry",
   "bad-regex": "files.refused.bad-regex",
+  "bad-binding": "files.refused.bad-binding",
   stale: "files.refused.stale",
   conflict: "files.refused.conflict",
   "not-installed": "files.refused.not-installed",
@@ -172,6 +176,8 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
   const [searching, setSearching] = useState(false);
   const [usage, setUsage] = useState<{ target: Target; state: ipc.UsagesResult | { failed: string } | "loading" } | null>(null);
   const usageRun = useRef(0);
+  const [plan, setPlan] = useState<{ target: Target; to: string; state: ipc.MovePlan | { failed: string } | "loading"; check: MoveCheck } | null>(null);
+  const planRun = useRef(0);
   const host = useRef<HTMLDivElement>(null);
   const shown = roots ?? [];
   const rootList = shown.filter((r) => !missing.includes(r));
@@ -303,6 +309,7 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
     const { root, path } = e;
     if (e.mode === "rename") return void write(t("files.toast.renamed", { from: baseName(path), to: value }), (anyway) => api.rename(root, path, value, anyway), [[root, parentOf(path)]]);
     const to = value.trim().replace(/^\/+|\/+$/g, "");
+    if (e.mode === "plan") return void previewMove({ root, path, kind: e.kind }, to);
     return void write(t("files.toast.moved", { name: baseName(path), to: to || baseName(root) }), (anyway) => api.move(root, path, to, undefined, anyway), [[root, parentOf(path)], [root, to]]);
   };
 
@@ -323,6 +330,35 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
     } catch (e) {
       return { failed: failText(e) };
     }
+  };
+
+  /** The move preview (4.1): the plan as the CLI answers it, members of the project included; it writes nothing. */
+  const planCall = async (x: Target, to: string, binding?: string): Promise<ipc.MovePlan | ipc.FileRefusal | { failed: string }> => {
+    try {
+      return await api.movePlan(x.root, x.path, to, binding ? { binding } : {});
+    } catch (e) {
+      return { failed: t("files.movePlan.unavailable") };
+    }
+  };
+
+  const previewMove = async (x: Target, to: string) => {
+    const run = ++planRun.current;
+    setPlan({ target: x, to, state: "loading", check: null });
+    const r = await planCall(x, to);
+    if (run !== planRun.current) return;
+    setPlan({ target: x, to, state: "failed" in r ? r : isFileRefusal(r) ? { failed: t("files.movePlan.failed", { message: refusalText(r) }) } : r, check: null });
+  };
+
+  /** Check again: the same plan re-run with its binding token; a stale-plan refusal names what changed (R12). */
+  const checkPlan = async () => {
+    const cur = plan;
+    if (!cur || typeof cur.state !== "object" || !("schema" in cur.state)) return;
+    const run = ++planRun.current;
+    setPlan({ ...cur, check: "checking" });
+    const r = await planCall(cur.target, cur.to, cur.state.binding.token);
+    if (run !== planRun.current) return;
+    const check: MoveCheck = "failed" in r ? r : isFileRefusal(r) ? (r.error === "stale-plan" ? { stale: r.changed ?? [] } : { failed: refusalText(r) }) : "current";
+    setPlan({ ...cur, check });
   };
 
   const findUsages = async (x: Target) => {
@@ -421,6 +457,7 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
       items.push({ id: "duplicate", label: t("files.menu.duplicate"), icon: <Copy />, onClick: () => (setMenu(null), void write(t("files.toast.duplicated", { name: baseName(x.path) }), (anyway) => api.duplicate(x.root, x.path, anyway), [[x.root, parentOf(x.path)]])) });
       items.push({ id: "rename", label: t("files.menu.rename"), icon: <Pencil />, onClick: () => startEdit({ mode: "rename", root: x.root, path: x.path, kind: x.entry?.kind ?? "file" }) });
       items.push({ id: "move", label: t("files.menu.move"), icon: <FolderInput />, onClick: () => startEdit({ mode: "move", root: x.root, path: x.path, kind: x.entry?.kind ?? "file" }) });
+      items.push({ id: "move-plan", label: t("files.menu.movePlan"), icon: <FolderInput />, onClick: () => startEdit({ mode: "plan", root: x.root, path: x.path, kind: x.entry?.kind ?? "file" }) });
       items.push({ id: "delete", label: t("files.menu.delete"), icon: <Trash2 />, danger: true, onClick: () => (setMenu(null), void remove(x)) });
     }
     return items;
@@ -474,6 +511,7 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
         />,
       );
       if (edit?.mode === "move" && edit.root === root && edit.path === e.path) rows.push(nameField(`move:${k}`, depth + 1, parentOf(e.path), t("files.field.move", { root: baseName(root) })));
+      if (edit?.mode === "plan" && edit.root === root && edit.path === e.path) rows.push(nameField(`plan:${k}`, depth + 1, e.path, t("files.field.movePlan", { root: baseName(root) })));
       if (dir && open.has(k)) walk(root, e.path, depth + 1);
     }
     if (l.truncated) rows.push(<Note key={`t:${root}:${path}`} depth={depth} text={tp("files.truncated", l.truncated)} />);
@@ -511,7 +549,9 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
       </div>
       {findOpen && <FindForm find={find} setFind={setFind} onRun={() => void runFind()} searching={searching} />}
       {findOpen && found && <FindResults found={found} roots={rootList} onOpen={on.openFile} onClear={() => setFound(null)} />}
-      {usage ? (
+      {plan ? (
+        <MovePreviewView name={baseName(plan.target.path)} to={plan.to} state={plan.state} check={plan.check} onCheck={() => void checkPlan()} onRenew={() => void previewMove(plan.target, plan.to)} onOpen={on.openFile} onClose={() => (planRun.current++, setPlan(null))} />
+      ) : usage ? (
         <UsagesView name={baseName(usage.target.path)} state={usage.state} onOpen={on.openFile} onClose={() => (usageRun.current++, setUsage(null))} />
       ) : (
         <div role="tree" aria-label={t("files.tree")} className="min-h-0 flex-1 overflow-y-auto py-1">

@@ -256,6 +256,20 @@ the agent never writes.
       and locked, binding per R12.
       verify: AC2, AC4.
       blocked: R9's gate needs 0.1's replay table; apply stays closed until it exists.
+      preview half done (2026-12-09; R9: below the gate an engine offers find and preview): `files move-plan`
+      (`NX:src/files/move-plan{,-types}.ts`, contract `NX:docs/contracts/files.md` "Move preview") — per edit `before`/`after`,
+      grouped per root with its HEAD, `exact` selected, `loose` not, `persisted` locked with `after: null`, `unresolved`
+      apart (PSR-4 outside any prefix, aliases out of coverage, a new specifier that would resolve to another file first,
+      shadowed sibling importers); the moved file's own namespace and outgoing imports; source and name checks are
+      `ops.ts`'s own. Binding per R12: hash over every touched file (a moved folder walked whole, ignored files included,
+      large files hashed in full, credential files by identity only), each HEAD and every manifest read; `--binding TOKEN`
+      refuses `stale-plan` naming each changed, added or dropped file and each moved HEAD (AC4's mechanism; AC4 itself
+      waits for 4.2's apply), a malformed token `bad-binding`. No apply flag, nothing written. GUI: "Preview move with
+      references…" in the tree (`NX:gui/src/v3/files-move-preview.tsx`), ticks view-only, Check again, en and de; the
+      destination is below the same root (the CLI takes `--to-root`; the GUI does not offer it yet). Tests:
+      `NX:tests/files-move-plan.test.ts` (25, incl. "review 1–10" from an independent Codex review, 9 reproduced red and
+      fixed, review 6 shown not to hold and kept as a guard), `NX:gui/src/v3/files-move-preview.test.tsx` (16), allowlist
+      `files-move-plan` (`cli-allowlist.cases.json`, `cargo test`). Open: AC2 (0.1's replay) and apply (4.2).
 - [ ] **4.2** Apply through the journal; undo as in 2.3.
       verify: AC3 with references.
       blocked: follows 4.1 (R9 gate, 0.1).
