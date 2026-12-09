@@ -53,7 +53,7 @@ import {
 } from "../hooks.js";
 import { boardFields, marksFile } from "./workflows.js";
 import { MarkMemo } from "../board-marks.js";
-import { buildTree, childSource, childrenWithHooks, helperIndex, relationUnknown, subagentFacts, subagentsFromFiles, type Child, type TreeNode } from "../lineage.js";
+import { buildTree, childSource, childrenWithHooks, helperIndex, relationUnknown, subagentFacts, tempRoots, subagentsFromFiles, type Child, type TreeNode } from "../lineage.js";
 import { runtimeState, type RuntimeState } from "../runtime-state.js";
 import { gitFacts, gitFactsAsync, type GitFacts } from "../git-facts.js";
 import { scanCheckouts, sessionCheckouts, type Checkout } from "../checkouts.js";
@@ -367,7 +367,7 @@ export function resetGitMemo(): void {
 }
 
 /** Where helper runs (council seats, scripted `claude -p`) usually work. */
-const TEMP_ROOTS = [...new Set([os.tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"])];
+const TEMP_ROOTS = tempRoots(os.tmpdir(), (p) => fs.realpathSync.native(p));
 
 /** Idle-guard window per provider (council #10): a Claude turn runs 15–60s, a
  *  Codex turn can be sub-second. In-flight = last transcript entry non-finalized

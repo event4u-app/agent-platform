@@ -444,6 +444,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.filesUndo("20261207-abc", true),
   () => ipc.filesUsages("/code/app", "src/a.ts"),
   () => ipc.filesUsages("/code/app", "src/a.ts", { members: true }),
+  () => ipc.filesMovePlan("/code/app", "src/a.ts", "lib/a.ts"),
+  () => ipc.filesMovePlan("/code/app", "src/a b", "lib/a b", { toRoot: "/code/lib", binding: "0123abcd.a1b2c3" }),
   () => ipc.filesOpen("/code/app", "", "finder"),
   () => ipc.filesOpen("/code/app", "src/a.ts", "vscode"),
   () => ipc.listPools(),
