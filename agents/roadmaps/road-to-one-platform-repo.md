@@ -292,6 +292,8 @@ old repository is archived last.
       page per old address and a `404.html`; `tests/docs-redirects.test.mjs`
       holds the page list of release 2.14.3 against it, and all 27 targets were
       found in a local build of the new site. Not deployed.
+      blocked: deploying the old Pages site is outward (owner confirms in the
+      turn) and needs 2.3's new site published first; screened again 2026-12-09.
 - [ ] **3.6 Point `agent-config` at the new repository** (T16): its own
       repository, its own change and release.
       verify: `git grep -n 'event4u-app/agent-switch' -- src README.md docs`
@@ -352,7 +354,7 @@ the merge of 2026-12-01 kept the ownership record and the replace as an option
 and removed the preinstall refusal, by owner decision
 (`road-to-nexus-beside-switch.md`, 4.1).
 
-- [ ] **5.1 Ownership of shared resources**: `~/.agent-switch` and the link
+- [x] **5.1 Ownership of shared resources**: `~/.agent-switch` and the link
       contract are shared; the service, autostart and command each have one
       owner: alone, the installed product; together, Nexus (R20 c, d). The
       `agent-switch` command is Switch's alone.
@@ -367,10 +369,29 @@ and removed the preinstall refusal, by owner decision
       its commands on through the bridge. The contract tests ask each built
       module for its own command, `tests/contract/one-writer.test.mjs` proves one
       writer, and Switch's daemon steps down beside Nexus
-      (`apps/agent-switch/tests/nexus-bridge.test.ts`). Open: the R10 contract
-      tests against a Nexus-only install, which has no `agent-switch` command
-      (`road-to-nexus-beside-switch.md`, Phase 3); entries that name a command
-      line by full path are neither carried over by a replace nor reported.
+      (`apps/agent-switch/tests/nexus-bridge.test.ts`). The R10 contract tests
+      run against a Nexus-only install (`road-to-nexus-beside-switch.md` 3.3,
+      2026-12-08).
+      State 2026-12-09: a replace leaves entries of the person's own that run the
+      other product's command by full path as they are and names each one in its
+      plan and outcome: file, entry (`hook <event>`, `MCP server <name>`, or
+      `MCP server <name> (project <folder>)` for a project-scoped Claude server)
+      and path, never another field. Read: Claude profiles' `settings.json` hooks
+      without the managed marker (type `command` or none, every command of the
+      shell line) and `mcpServers`, `.claude.json` `mcpServers` and
+      `projects.*.mcpServers`, Codex profiles' `[mcp_servers.<name>]` `command`
+      and `args`. A command is one path; `args[0]` counts only after a `node`
+      command. A path inside the package folder "stops working", any other full
+      path named like the command "may stop working". Best effort: an unreadable
+      file is skipped and the scan never fails the finish (`pathEntries` in both
+      apps' `src/replace.ts`, tests in `tests/replace.test.ts`).
+      done (2026-12-09): every verify item holds — R10 against a Nexus-only
+      install (that roadmap's 3.3), one writer (`tests/contract/one-writer.test.mjs`),
+      Switch's daemon steps down beside Nexus (`nexus-bridge.test.ts`); the last
+      open remark is closed by the full-path report (`tests/replace.test.ts`:
+      Nexus 63 pass, Switch 64 pass, after an independent review's eight
+      findings were fixed). Rewriting such entries stays out: they are the
+      person's own (lane decision, PR chore/platform-round7).
 - [x] **5.2 Bridge instead of exclusion** (R20): Nexus ships `agent-nexus` only;
       Switch passes its commands on beside Nexus; Nexus accepts a Switch that has
       the bridge and refuses an older one.
@@ -390,6 +411,8 @@ and removed the preinstall refusal, by owner decision
       routing survive each step; the macOS privacy grant per bundle is
       documented.
       verify: `road-to-nexus-beside-switch.md` Phase 1 is closed.
+      blocked: real installs on macOS, Linux and Windows (that roadmap's 1.1–1.6
+      are all open); screened again 2026-12-09.
 - [ ] **5.4 Optional replace, in both directions**: for who wants one product
       only, `replace` moves the service, login item and managed hooks to the
       product it is run from and uninstalls the other's package with its
@@ -405,6 +428,8 @@ and removed the preinstall refusal, by owner decision
       checks its own command. `agent-switch replace` stays in Switch beside
       Nexus, so it takes over from Nexus instead of being passed on. Open: a run
       on real installs of each platform, including the macOS permission prompts.
+      blocked: real installs on three platforms, including the macOS permission
+      prompts; screened again 2026-12-09.
 
 ## Phase 6 — Shared code
 
