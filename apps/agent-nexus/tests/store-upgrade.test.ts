@@ -58,7 +58,10 @@ test("raising the schema copies the store first: the copy keeps the old version 
   if (process.platform !== "win32") assert.equal(fs.statSync(bak).mode & 0o777, 0o600, "the copy is as private as the store");
 
   // Made once: a later open neither rewrites nor deletes it.
+  // The clock passes the copy's stamp first: Windows ticks about every 15.6 ms, so a rewrite inside the
+  // copy's own tick would keep the same mtime and this check would pass whatever the open did.
   const before = fs.statSync(bak).mtimeMs;
+  for (const t0 = Date.now(); Date.now() <= before + 50 && Date.now() - t0 < 1000; ) {}
   (await Store.open(file, { schemaVersion: to })).close();
   assert.equal(fs.statSync(bak).mtimeMs, before);
 });

@@ -166,13 +166,17 @@ test("a cached snapshot is fresh by its OWN capture time, not by the last poll",
 // D3: the daemon never redeems a Codex reset credit on its own — it only says
 // one is available, once per reset cycle.
 test("D3 (amended 2026-11-04): the daemon redeems only behind the opt-in auto-reset switch", () => {
-  const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src/daemon.ts"), "utf8");
+  // A Windows checkout may turn the source's line ends into CRLF; the "\n}\n" search below needs LF.
+  const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src/daemon.ts"), "utf8").replace(/\r\n/g, "\n");
   const calls = src.match(/redeemResetCredit\(/g) ?? [];
   assert.equal(calls.length, 1, "exactly one redeem call site");
   const fn = src.slice(src.indexOf("async function maybeAutoRedeem"));
-  const body = fn.slice(0, fn.indexOf("\n}\n"));
+  const end = fn.indexOf("\n}\n");
+  assert.ok(end > 0, "the end of maybeAutoRedeem is found, so the checks below read that function only");
+  const body = fn.slice(0, end);
   assert.match(body, /redeemResetCredit\(/, "the one call site lives in maybeAutoRedeem");
   assert.match(body.split("\n")[1] ?? "", /if \(!readCodexAutoReset\(\)\) return snapshot;/, "its first statement bails out unless the user opted in");
+  assert.ok(body.includes("state.autoRedeemed ="), "maybeAutoRedeem records the cycle");
   assert.ok(body.indexOf("state.autoRedeemed =") < body.indexOf("redeemResetCredit("), "the cycle is recorded before the call — a failed redeem is never retried in the same cycle");
 });
 

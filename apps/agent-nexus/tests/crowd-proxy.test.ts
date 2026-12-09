@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import * as http from "node:http";
 import * as net from "node:net";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 
 import {
   allowedHostsFor,
@@ -297,14 +298,30 @@ test("proxy: close ends listening; a closed proxy refuses connections", async ()
 test("proxy: after an event-loop stall the queue is released one per interval, never as a burst (round 3, finding 2)", async () => {
   const s = await site();
   const stamps: number[] = [];
-  s.server.prependListener("request", () => stamps.push(performance.now()));
-  const { p } = await proxy([`127.0.0.1:${s.port}`], 10);
-  const all = Promise.all(Array.from({ length: 12 }, () => via(p, `http://127.0.0.1:${s.port}/`)));
-  for (const until = Date.now() + 5000; stamps.length < 2 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 5));
-  // Block the loop for about a second while the queue is full.
-  const t = performance.now();
-  while (performance.now() - t < 1000);
-  await all;
+  // Stamped where the gate releases a request: the proxy's upstream request starts in the same tick.
+  // Its arrival at the site is one hop later, and that hop runs on this same event loop, so the backlog
+  // a stall leaves behind delays one arrival more than the next: arrival gaps are not release gaps.
+  const httpCjs = createRequire(import.meta.url)("node:http") as typeof http;
+  const realRequest = httpCjs.request;
+  httpCjs.request = function (this: unknown, ...a: unknown[]) {
+    const o = a[0] as http.RequestOptions | undefined;
+    if (o && typeof o === "object" && o.port === s.port && typeof o.path === "string" && o.path.startsWith("/")) stamps.push(performance.now());
+    return (realRequest as (...x: unknown[]) => http.ClientRequest).apply(this, a);
+  } as typeof http.request;
+  syncBuiltinESMExports();
+  try {
+    const { p } = await proxy([`127.0.0.1:${s.port}`], 10);
+    const all = Promise.all(Array.from({ length: 12 }, () => via(p, `http://127.0.0.1:${s.port}/`)));
+    for (const until = Date.now() + 5000; stamps.length < 2 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 5));
+    // Block the loop for about a second while the queue is full.
+    const t = performance.now();
+    while (performance.now() - t < 1000);
+    await all;
+  } finally {
+    httpCjs.request = realRequest;
+    syncBuiltinESMExports();
+  }
+  assert.equal(s.hits.length, 12, "every released request reached the site");
   const sorted = [...stamps].sort((a, b) => a - b);
   const gaps = sorted.slice(1).map((x, i) => Math.round(x - sorted[i]!));
   assert.equal(sorted.length, 12);

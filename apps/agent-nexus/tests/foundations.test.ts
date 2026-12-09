@@ -47,6 +47,7 @@ test("activity: trimActivity keeps the newest entries and leaves a file under th
   const small = [line(1), line(2)].join("\n") + "\n";
   fs.writeFileSync(f, small);
   const before = fs.statSync(f).mtimeMs;
+  for (const t0 = Date.now(); Date.now() <= before + 50 && Date.now() - t0 < 1000; ) {} // past the file's Windows clock tick (~15.6 ms), so a rewrite would move mtime
   A.trimActivity(f);
   assert.equal(fs.readFileSync(f, "utf8"), small);
   assert.equal(fs.statSync(f).mtimeMs, before);

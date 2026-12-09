@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
 import { InputLeases, LeaseHeld, NotHolder, LEASE_TTL_MS } from "../src/host/lease.js";
 import { TmuxHost } from "../src/host/tmux-host.js";
+import { waitForScreen } from "./tmux-wait.js";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "asw-lease-"));
 const app = { id: "app-1", pid: process.pid, kind: "app" };
@@ -50,32 +51,54 @@ test("handover is explicit and only the holder can give the lease away", () => {
   assert.equal(leases.read(KEY), null);
 });
 
-test("racing processes: exactly one of 12 gets the lease", async () => {
+test("racing processes: exactly one of 12 gets the lease", { timeout: 120_000 }, async () => {
   const root = tmp();
   const mod = new URL("../src/host/lease.js", import.meta.url).href;
   const go = path.join(root, "go");
-  // Every child waits at a barrier, so all twelve reach acquire() together.
-  const script = `const { InputLeases } = await import(${JSON.stringify(mod)});
+  const ready = path.join(root, "ready");
+  fs.mkdirSync(ready);
+  // Every child says it is ready, then waits at a barrier, so all twelve reach acquire() together.
+  // A child stays alive until its stdin closes: a winner that exited would leave a lease from a dead
+  // process, which a child still trying would rightly recover, and count as a second winner.
+  const script = `const { InputLeases, LeaseHeld } = await import(${JSON.stringify(mod)});
 const fs = await import("node:fs");
+const path = await import("node:path");
 const l = new InputLeases(process.argv[1]);
+fs.writeFileSync(path.join(${JSON.stringify(ready)}, process.argv[2]), "");
 while (!fs.existsSync(${JSON.stringify(go)})) {}
-try { l.acquire("claude/work/s1", { id: "p" + process.argv[2], pid: process.pid, kind: "cli" }); console.log("won"); } catch { console.log("lost"); }
-setTimeout(() => {}, 300); // stay alive, so the lease is not stale while others try`;
-  const pending = Promise.all(
-    Array.from({ length: 12 }, (_, i) =>
+try { l.acquire("claude/work/s1", { id: "p" + process.argv[2], pid: process.pid, kind: "cli" }); console.log("won"); } catch (e) { console.log(e instanceof LeaseHeld ? "lost" : "error: " + e); }
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));`;
+  const children = Array.from({ length: 12 }, (_, i) => spawn(process.execPath, ["--input-type=module", "-e", script, root, String(i)], { stdio: ["pipe", "pipe", "inherit"] }));
+  const answers = children.map(
+    (c) =>
       new Promise<string>((resolve, reject) => {
         let out = "";
-        const c = spawn(process.execPath, ["--input-type=module", "-e", script, root, String(i)], { stdio: ["ignore", "pipe", "inherit"] });
-        c.stdout.on("data", (d) => (out += d));
-        c.on("error", reject);
+        c.stdout.on("data", (d) => {
+          out += d;
+          if (out.includes("\n")) resolve(out.trim());
+        });
+        c.on("error", (e) => resolve(`error: ${e.message}`));
         c.on("exit", () => resolve(out.trim()));
       }),
-    ),
   );
-  await new Promise((r) => setTimeout(r, 1500)); // let every child reach the barrier
-  fs.writeFileSync(go, "");
-  const results = await pending;
-  assert.equal(results.filter((r) => r === "won").length, 1, results.join(","));
+  // A child that could not be started emits `error` and may never emit `exit`.
+  let ended = 0;
+  const exited = children.map((c) => new Promise((r) => { c.once("exit", r); c.once("error", r); }).then(() => void ended++));
+  try {
+    // A loaded machine starts twelve processes slowly: the barrier opens when all are there, not after a set time.
+    for (const until = Date.now() + 60_000; fs.readdirSync(ready).length < 12 && !ended && Date.now() < until; ) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(fs.readdirSync(ready).length, 12, "every child reached the barrier");
+    fs.writeFileSync(go, "");
+    const results = await Promise.all(answers);
+    // Every child answered, and every loser lost to the held lease, not to an error.
+    assert.deepEqual([...results].sort(), ["won", ...Array(11).fill("lost")].sort(), results.join(","));
+  } finally {
+    // A child still spinning at the barrier only reads its stdin once the barrier is open.
+    if (!fs.existsSync(go)) fs.writeFileSync(go, "");
+    for (const c of children) c.stdin.end();
+    await Promise.all(exited);
+  }
 });
 
 test("typing reaches the hosted window only for the holder, literally", { skip: TmuxHost.available() ? false : "tmux is not installed here" }, () => {
@@ -86,16 +109,13 @@ test("typing reaches the hosted window only for the holder, literally", { skip: 
   try {
     const s = host.start({ provider: "codex", account: "work", configDir: "/cfg", cwd: root, bin });
     // The program draws its input line before anything is typed into it.
-    for (let i = 0; i < 40 && !(host.capture(s.key) ?? "").includes(">"); i++) spawnSync("sleep", ["0.05"]);
+    const ready = waitForScreen(() => host.capture(s.key), (x) => x.includes(">"));
+    assert.ok(ready.includes(">"), `the program never drew its input line: ${ready}`);
     const leases = new InputLeases(root);
     leases.acquire(s.key, app);
     assert.throws(() => leases.type(host, s.key, cli, "nope", { enter: true }), NotHolder);
     leases.type(host, s.key, app, "Enter C-c $(echo hi)", { enter: true });
-    let screen = "";
-    for (let i = 0; i < 40 && !screen.includes("got:"); i++) {
-      spawnSync("sleep", ["0.05"]);
-      screen = host.capture(s.key) ?? "";
-    }
+    const screen = waitForScreen(() => host.capture(s.key), (x) => x.includes("got:"));
     assert.match(screen, /got: Enter C-c \$\(echo hi\)/, "key names and shell syntax arrive as text");
     assert.doesNotMatch(screen, /got: nope/);
   } finally {

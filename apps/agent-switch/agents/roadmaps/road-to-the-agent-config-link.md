@@ -179,6 +179,7 @@ CLI front door stays (it is the user's own tool).
       last commit `f47c3ecfb` 2026-11-30), and that ref already carries
       `src/link/*` (requests, execute, mcp, ops), i.e. phases 1–2 reached v3
       there. Cancelling (`[-]`) is the owner's call, so it stays open.
+      Screened again 2026-12-09: still no Switch v3 branch on `origin` (the `feat/v3-i18n-*` branches are Nexus GUI work).
 - [x] **4.2 Near-limit sheet backed by requests.** Re-targeted to the GUI this
       repository ships (`gui/src/redesign/`; the v3 files `limit-auto.ts`,
       `moveOne`, `spreadSessions` exist only in the pre-monorepo repo). The

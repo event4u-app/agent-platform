@@ -12,6 +12,15 @@ process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
 // An Agent Nexus the developer has installed must not take the commands a test
 // starts; the bridge's own tests build their machine and turn it back on.
 process.env.AGENT_SWITCH_BRIDGE = "off";
+// A commit in a test repository can start `git maintenance run --auto` detached; its lock files then
+// appear and vanish while a test walks or removes the folder. No background git in a test run.
+const gitConfig: Array<[string, string]> = [["maintenance.auto", "false"], ["gc.auto", "0"]];
+const base = Number(process.env.GIT_CONFIG_COUNT ?? 0) || 0;
+gitConfig.forEach(([k, v], i) => {
+  process.env[`GIT_CONFIG_KEY_${base + i}`] = k;
+  process.env[`GIT_CONFIG_VALUE_${base + i}`] = v;
+});
+process.env.GIT_CONFIG_COUNT = String(base + gitConfig.length);
 
 // The opt-in runs against a real login or keychain say so themselves.
 if (process.platform === "darwin" && !process.env.AGENT_SWITCH_SWITCH_TESTS && !process.env.AGENT_SWITCH_CONTRACT_TESTS) {
