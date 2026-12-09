@@ -6,7 +6,7 @@ import { emptyViewModel } from "../vm/load.js";
 import { emptyFeeds } from "./adapter/useFeeds.js";
 import { DEFAULT_APPEARANCE } from "./themes/resolve.js";
 import type { ChangesExtra } from "./adapter/feeds.js";
-import { checkedAgo, checkedLine } from "./kit.js";
+import { checkedAgo } from "./kit.js";
 import { ToolsPage } from "./tools.js";
 import type { SessionRow } from "../transforms.js";
 import { isolatedLabel } from "../redesign/screens/tools.js";
@@ -49,12 +49,10 @@ describe("text built in .ts that a view shows, in German", () => {
     expect(quietLabel(NOW - 34 * 60_000, NOW)).toBe("no update in 34m");
   });
 
-  it("renders a limit row's check age and stale note in German", () => {
+  it("renders a limit row's check age in German", () => {
     setLangForTests("de");
     expect(checkedAgo(10_000)).toBe("soeben geprüft");
-    expect(checkedAgo(4 * 60_000)).toBe("vor 4m geprüft");
-    expect(checkedLine(4 * 60_000, "wird aktualisiert")).toBe("vor 4m geprüft · veraltet, wird aktualisiert");
-    expect(checkedLine(4 * 60_000, null)).toBe("vor 4m geprüft");
+    expect(checkedAgo(4 * 60_000)).toBe("geprüft vor 4m");
   });
 
   it("renders a tool row's place line in German (path kept, label translated)", () => {

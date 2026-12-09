@@ -77,8 +77,6 @@ export const accounts: { readonly [K in keyof typeof en]: string } = {
   "accounts.list.idle": "wartet",
   "accounts.list.usageResumes": "Nutzung wieder nach der Anmeldung",
   "accounts.list.noUsageBeforeSignIn": "Keine Nutzung vor der ersten Anmeldung",
-  "accounts.list.usageNotRead": "Für Antigravity wird die Nutzung nicht gelesen",
-  "accounts.list.routinesToday": "Routinen heute {used}/{limit}",
   "accounts.list.useTitle": "Für einfache Starts nutzen – das wählt ein einfaches `claude` / `codex`, wenn keine Bindung passt",
   "accounts.list.use": "Nutzen",
   "accounts.list.moreFor": "Mehr zu {name}",

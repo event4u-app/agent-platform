@@ -33,7 +33,6 @@ export const limits = {
   "limits.popover.label": "{name} limits",
   "limits.checkedJustNow": "checked just now",
   "limits.checkedAgo": "checked {age} ago",
-  "limits.checkedStale": "{checked} · stale, {next}",
   "limits.agoJustNow": "just now",
   "limits.ago": "{age} ago",
   "limits.popover.move": "Move its session…",

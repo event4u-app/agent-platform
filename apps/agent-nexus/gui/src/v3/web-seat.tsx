@@ -245,18 +245,20 @@ export function seatText(
   seat: BrowserSeatJson | null,
   names: (id: string) => string,
 ): string {
-  if (!seat) return "Not chosen yet — the first open makes a folder of its own";
+  if (!seat) return t("webSeat.notChosen");
   switch (seat.kind) {
     case "own-folder":
       return seat.browser
-        ? `Its own folder in ${names(seat.browser)}`
-        : "Its own folder (the next open settles the browser)";
+        ? t("webSeat.ownFolderIn", { browser: names(seat.browser) })
+        : t("webSeat.ownFolderLater");
     case "linked":
-      return `${names(seat.browser ?? "")} profile “${seat.profileName ?? seat.profileDirectory}”${seat.profileEmail ? ` · ${seat.profileEmail}` : ""}`;
+      return seat.profileEmail
+        ? t("webSeat.linkedEmail", { browser: names(seat.browser ?? ""), name: seat.profileName ?? seat.profileDirectory ?? "", email: seat.profileEmail })
+        : t("webSeat.linked", { browser: names(seat.browser ?? ""), name: seat.profileName ?? seat.profileDirectory ?? "" });
     case "agent-browser":
-      return "An Agent Browser profile, which agent-nexus cannot open yet";
+      return t("webSeat.agentBrowser");
     case "none":
-      return "No browser on purpose";
+      return t("webSeat.noneSeat");
   }
 }
 
@@ -364,7 +366,7 @@ function Pick({
           </span>
         )}
       </span>
-      {on && <Chip>In use</Chip>}
+      {on && <Chip>{t("webSeat.inUse")}</Chip>}
     </button>
   );
 }
@@ -406,7 +408,7 @@ export function BrowserSeatSheet({
     <Sheet
       open
       onOpenChange={(o) => !o && onClose()}
-      kicker="Browser for this account"
+      kicker={t("webSeat.kicker")}
       title={
         <span className="inline-flex items-center gap-2.5">
           <AccountMark color={color} /> {a.name}
@@ -415,32 +417,31 @@ export function BrowserSeatSheet({
       width={460}
       footer={
         <Button size="sm" variant="ghost" onClick={onClose}>
-          Done
+          {t("webSeat.done")}
         </Button>
       }
     >
       <div className="flex flex-col gap-4">
         <p className="text-xs text-ac-muted">
-          {webHost(a.tool)} as {a.identity || a.name} opens in:{" "}
+          {t("webSeat.opensIn", { host: webHost(a.tool), who: a.identity || a.name })}{" "}
           <span className="text-ac-text">
             {list ? seatText(seat, names) : "…"}
           </span>
           {seat && seat.kind !== "none" && !seat.witness && (
             <span className="block text-ac-info-text">
-              Not signed in here yet — sign in once there and it stays.
+              {t("webSeat.notSignedHere")}
             </span>
           )}
           {problem && (
             <span className="block text-ac-warn-text">
-              {problem} — pick another below.
+              {t("webSeat.pickAnother", { problem })}
             </span>
           )}
         </p>
         {error && <p className="text-xs text-ac-alert-text">{error}</p>}
         {list && list.browsers.length === 0 && (
           <p className="text-xs text-ac-muted">
-            No supported browser is installed. Install Chrome, Brave, Edge,
-            Vivaldi or Chromium.
+            {t("webSeat.noBrowser")}
           </p>
         )}
         {list?.browsers
@@ -456,12 +457,12 @@ export function BrowserSeatSheet({
                   <Pick
                     on={ownOn}
                     title={
-                      b.isolatable ? "Its own folder" : "No profile of its own"
+                      b.isolatable ? t("webSeat.ownFolder") : t("webSeat.noProfile")
                     }
                     detail={
                       arm === ownKey
-                        ? "Deletes the old folder and the web sign-in in it — click again"
-                        : "A folder only this account uses; sign in once there"
+                        ? t("webSeat.armed")
+                        : t("webSeat.ownDetail")
                     }
                     danger={arm === ownKey}
                     why={b.isolatable ? null : `${b.name} ${b.opens}`}
@@ -492,8 +493,8 @@ export function BrowserSeatSheet({
                           key={p.directory}
                           on={on}
                           title={p.name}
-                          detail={p.email ?? "no e-mail signed in"}
-                          why={taken ? `Already opens ${taken}` : null}
+                          detail={p.email ?? t("webSeat.noEmail")}
+                          why={taken ? t("webSeat.taken", { name: taken }) : null}
                           onPick={() => (
                             setArm(null),
                             onPick(
@@ -514,8 +515,7 @@ export function BrowserSeatSheet({
           })}
         {extra}
         <p className="text-[11px] text-ac-faint">
-          Browser data separation is a convenience, not a security boundary. A
-          linked profile stays yours: agent-nexus never writes or deletes it.
+          {t("webSeat.note")}
         </p>
       </div>
     </Sheet>

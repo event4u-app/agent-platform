@@ -120,7 +120,7 @@ export function FileView({ root, path, read, targets, defaultTarget, on, line, s
         <span className="min-w-0 truncate text-[12.5px] font-medium text-ac-text" title={absolute(root, path)}>
           {path}
         </span>
-        <span className="shrink-0 rounded-full border border-ac-line2 px-1.5 text-[10.5px] text-ac-muted">{t("files.view.readOnly")}</span>
+        <span className="shrink-0 rounded-full border border-ac-line2 px-1.5 text-[11px] text-ac-muted">{t("files.view.readOnly")}</span>
         {state.kind === "file" && state.r.size > 0 && <span className="shrink-0 text-[11px] text-ac-muted">{tp("files.view.bytes", state.r.size)}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           {kind === "markdown" && (

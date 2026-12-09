@@ -6,6 +6,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Code, Folder, GitPullRequest, Laptop, Settings2, SquareTerminal } from "lucide-react";
+import { t } from "../i18n/index.js";
 import { cn } from "../lib/utils.js";
 import { Kbd } from "../ui/Typography.js";
 import type { OpenTarget } from "./settings.js";
@@ -194,7 +195,7 @@ export function Menu({ items, width = 260, label, className, autoFocus, onBack }
 
 /** Monogram for an app without a usable glyph — one style for all. */
 export function AppMono({ m }: { m: string }) {
-  return <span className="inline-flex size-4 shrink-0 items-center justify-center rounded bg-ac-raise font-ac-mono text-[9px] font-semibold text-ac-soft">{m}</span>;
+  return <span className="inline-flex size-4 shrink-0 items-center justify-center rounded bg-ac-raise font-ac-mono text-[11px] font-semibold text-ac-soft">{m}</span>;
 }
 
 const MONO: Record<string, string> = { phpstorm: "PS", idea: "IJ", vscode: "VS", cursor: "Cu", zed: "Z", "claude-desktop": "C", "codex-desktop": "Cx", terminal: "T", finder: "F" };
@@ -205,11 +206,11 @@ export const monogram = (target: string, label: string): string => MONO[target] 
 export function OpenInButton({ def, open, onDefault, onMenu }: { def: { label: string; mono: string } | null; open: boolean; onDefault: () => void; onMenu: (trigger: HTMLElement) => void }) {
   return (
     <span className="inline-flex h-7 shrink-0 items-stretch overflow-hidden rounded-md border border-ac-line2 bg-ac-raise text-xs text-ac-soft">
-      <button type="button" onClick={onDefault} disabled={!def} title={def ? `Open in ${def.label} (default) · ⌘O` : "No default target — choose one in Settings › Open in"} className="inline-flex items-center gap-1.5 px-2 hover:text-ac-text disabled:opacity-50">
+      <button type="button" onClick={onDefault} disabled={!def} title={def ? t("menus.open.titleDefault", { label: def.label }) : t("menus.open.titleNone")} className="inline-flex items-center gap-1.5 px-2 hover:text-ac-text disabled:opacity-70">
         {def && <AppMono m={def.mono} />}
-        Open
+        {t("menus.open.button")}
       </button>
-      <button type="button" data-popover-trigger="" aria-label="Open in…" aria-haspopup="menu" aria-expanded={open} onClick={(e) => onMenu(e.currentTarget)} className={cn("inline-flex items-center border-l border-ac-line2 px-1.5 hover:text-ac-text", open && "bg-ac-bg text-ac-text")}>
+      <button type="button" data-popover-trigger="" aria-label={t("menus.open.in")} aria-haspopup="menu" aria-expanded={open} onClick={(e) => onMenu(e.currentTarget)} className={cn("inline-flex items-center border-l border-ac-line2 px-1.5 hover:text-ac-text", open && "bg-ac-bg text-ac-text")}>
         <ChevronDown className="size-3.5" />
       </button>
     </span>
@@ -246,57 +247,57 @@ export function OpenInMenu({ f, onPick }: { f: OpenFacts; onPick: (p: OpenPick) 
     setSub(null);
     row?.focus();
   };
-  const installed = f.targets.filter((t) => t.installed);
-  const byId = (id: string | null) => installed.find((t) => t.target === id) ?? null;
+  const installed = f.targets.filter((o) => o.installed);
+  const byId = (id: string | null) => installed.find((o) => o.target === id) ?? null;
   const def = byId(f.defaultTarget);
   const last = f.lastUsed && f.lastUsed !== f.defaultTarget ? byId(f.lastUsed) : null;
-  const target = (t: OpenTarget, hint?: string, kbd?: string): MenuItem => ({ id: t.target, label: t.label, icon: <AppMono m={monogram(t.target, t.label)} />, hint, kbd, checked: hint === "default" && !kbd, onClick: () => onPick({ kind: "target", target: t.target }) });
-  const subItem = (id: Sub, label: string, icon: ReactNode, hint?: string): MenuItem => ({ id, label, icon, hint, sub: true, active: sub === id, onClick: () => (setKeyed(false), setSub(id)), onHover: () => (setKeyed(false), setSub(id)), onKeyOpen: () => (setKeyed(true), setSub(id)) });
+  const target = (o: OpenTarget, hint?: "default" | "last", kbd?: string): MenuItem => ({ id: o.target, label: o.label, icon: <AppMono m={monogram(o.target, o.label)} />, hint: hint && t(`menus.hint.${hint}`), kbd, checked: hint === "default" && !kbd, onClick: () => onPick({ kind: "target", target: o.target }) });
+  const subItem = (id: Sub, icon: ReactNode, hint?: string): MenuItem => ({ id, label: t(`menus.sub.${id}`), icon, hint, sub: true, active: sub === id, onClick: () => (setKeyed(false), setSub(id)), onHover: () => (setKeyed(false), setSub(id)), onKeyOpen: () => (setKeyed(true), setSub(id)) });
 
   const main: MenuItem[] = [
     ...(def ? [target(def, "default", "1")] : []),
-    ...(last ? [target(last, "last used", def ? "2" : "1")] : []),
+    ...(last ? [target(last, "last", def ? "2" : "1")] : []),
     ...(def || last ? [{ divider: true, label: "" }] : []),
-    subItem("editor", "Editor", <Code />),
-    ...(f.agentApp ? [subItem("app", "Agent app", <Laptop />)] : []),
-    subItem("terminal", "Terminal", <SquareTerminal />),
-    subItem("files", "Files", <Folder />),
-    ...(f.pr ? [subItem("web", "Web", <GitPullRequest />, `PR #${f.pr.number}`)] : []),
+    subItem("editor", <Code />),
+    ...(f.agentApp ? [subItem("app", <Laptop />)] : []),
+    subItem("terminal", <SquareTerminal />),
+    subItem("files", <Folder />),
+    ...(f.pr ? [subItem("web", <GitPullRequest />, t("menus.hint.pr", { number: f.pr.number }))] : []),
     { divider: true, label: "" },
-    { id: "configure", label: "Configure targets…", icon: <Settings2 />, onClick: () => onPick({ kind: "configure" }) },
+    { id: "configure", label: t("menus.configure"), icon: <Settings2 />, onClick: () => onPick({ kind: "configure" }) },
   ];
 
-  const kind = (k: OpenTarget["kind"]) => installed.filter((t) => t.kind === k).map((t) => target(t, t.target === f.defaultTarget ? "default" : undefined));
+  const kind = (k: OpenTarget["kind"]) => installed.filter((o) => o.kind === k).map((o) => target(o, o.target === f.defaultTarget ? "default" : undefined));
   const subItems: Record<Sub, MenuItem[]> = {
     editor: [
-      ...f.targets.filter((t) => t.kind === "editor").map((t) => (t.installed ? target(t, t.target === f.defaultTarget ? "default" : undefined) : { id: t.target, label: t.label, icon: <AppMono m={monogram(t.target, t.label)} />, hint: "not installed", disabled: true })),
-      ...(f.pr ? [{ divider: true, label: "" }, { id: "pr", label: "Open PR on GitHub", icon: <GitPullRequest />, onClick: () => onPick({ kind: "pr", url: f.pr!.url }) }] : []),
+      ...f.targets.filter((o) => o.kind === "editor").map((o) => (o.installed ? target(o, o.target === f.defaultTarget ? "default" : undefined) : { id: o.target, label: o.label, icon: <AppMono m={monogram(o.target, o.label)} />, hint: t("menus.hint.notInstalled"), disabled: true })),
+      ...(f.pr ? [{ divider: true, label: "" }, { id: "pr", label: t("menus.pr.open"), icon: <GitPullRequest />, onClick: () => onPick({ kind: "pr", url: f.pr!.url }) }] : []),
     ],
     app: f.agentApp
       ? [
-          { id: f.agentApp.id, label: f.agentApp.label, icon: <AppMono m={monogram(f.agentApp.id, f.agentApp.label)} />, hint: `opens on ${f.agentApp.account}`, onClick: () => onPick({ kind: "app", app: f.agentApp!.id }) },
-          { label: "", note: "Only the app for this session's tool is offered. Continuing the same conversation there appears only where that app supports it." },
+          { id: f.agentApp.id, label: f.agentApp.label, icon: <AppMono m={monogram(f.agentApp.id, f.agentApp.label)} />, hint: t("menus.hint.opensOn", { account: f.agentApp.account }), onClick: () => onPick({ kind: "app", app: f.agentApp!.id }) },
+          { label: "", note: t("menus.app.note") },
         ]
       : [],
     terminal: [
       ...(f.attachable
         ? [
-            { id: "attach", label: "Attach in Terminal", icon: <SquareTerminal />, hint: "tmux", onClick: () => onPick({ kind: "attach" }) },
-            { label: "", note: "One shared session: typing on either side goes to the same agent." },
+            { id: "attach", label: t("menus.terminal.attach"), icon: <SquareTerminal />, hint: "tmux", onClick: () => onPick({ kind: "attach" }) },
+            { label: "", note: t("menus.terminal.attachNote") },
             { divider: true, label: "" },
           ]
         : []),
-      ...(f.focusable ? [{ id: "focus", label: "Bring its terminal to the front", icon: <SquareTerminal />, onClick: () => onPick({ kind: "focus" }) }] : []),
+      ...(f.focusable ? [{ id: "focus", label: t("menus.terminal.focus"), icon: <SquareTerminal />, onClick: () => onPick({ kind: "focus" }) }] : []),
       ...kind("terminal"),
     ],
     files: kind("files"),
-    web: f.pr ? [{ id: "pr", label: `PR #${f.pr.number} on GitHub`, icon: <GitPullRequest />, onClick: () => onPick({ kind: "pr", url: f.pr!.url }) }, { id: "checks", label: "Checks", icon: <GitPullRequest />, onClick: () => onPick({ kind: "pr", url: `${f.pr!.url}/checks` }) }] : [],
+    web: f.pr ? [{ id: "pr", label: t("menus.pr.on", { number: f.pr.number }), icon: <GitPullRequest />, onClick: () => onPick({ kind: "pr", url: f.pr!.url }) }, { id: "checks", label: t("menus.pr.checks"), icon: <GitPullRequest />, onClick: () => onPick({ kind: "pr", url: `${f.pr!.url}/checks` }) }] : [],
   };
   const open = sub ? subItems[sub] : [];
   return (
     <div ref={wrap} className="flex flex-row-reverse items-start gap-1">
-      <Menu label="Open in" width={268} items={main} />
-      {sub && <Menu key={sub} autoFocus={keyed} onBack={back} label={sub === "app" ? "Agent app" : sub[0].toUpperCase() + sub.slice(1)} width={sub === "app" ? 280 : 260} items={open.length ? open : [{ label: "", note: "Nothing found on this Mac." }]} />}
+      <Menu label={t("menus.open.menu")} width={268} items={main} />
+      {sub && <Menu key={sub} autoFocus={keyed} onBack={back} label={t(`menus.sub.${sub}`)} width={sub === "app" ? 280 : 260} items={open.length ? open : [{ label: "", note: t("menus.empty") }]} />}
     </div>
   );
 }

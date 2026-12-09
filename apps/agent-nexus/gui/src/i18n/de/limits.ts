@@ -34,7 +34,6 @@ export const limits: { readonly [K in keyof typeof en]: string } = {
   "limits.popover.label": "Limits von {name}",
   "limits.checkedJustNow": "soeben geprüft",
   "limits.checkedAgo": "vor {age} geprüft",
-  "limits.checkedStale": "{checked} · veraltet, {next}",
   "limits.agoJustNow": "soeben",
   "limits.ago": "vor {age}",
   "limits.popover.move": "Sitzung verschieben…",

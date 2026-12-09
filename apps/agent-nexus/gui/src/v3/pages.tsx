@@ -17,10 +17,10 @@ import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Switch } from "../ui/Switch.js";
 import { TextInput } from "../ui/TextInput.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
-import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedLine, duration, type BatchActions } from "./kit.js";
+import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedAgo, duration, type BatchActions } from "./kit.js";
 import { LeaseNote, LimitBar, isStale, leaseBorrower, leaseTitle, limitWord, staleNext, tightest, tone, type LimitAccount } from "./limits.js";
 import { WebButton } from "./web-seat.js";
-import { t, tp } from "../i18n/index.js";
+import { t, tp, type TKey } from "../i18n/index.js";
 
 export function PageBody({ eyebrow, title, sub, actions, children }: { eyebrow?: string; title?: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -34,12 +34,12 @@ export function PageBody({ eyebrow, title, sub, actions, children }: { eyebrow?:
 }
 
 /** A table as a 10 px card with muted column heads (spec §6.7). */
-export function Table({ cols, heads, children }: { cols: string; heads: ReactNode[]; children: ReactNode }) {
+export function Table({ cols, heads, endAligned, children }: { cols: string; heads: ReactNode[]; /** The last head sits over a right-aligned column. */ endAligned?: boolean; children: ReactNode }) {
   return (
     <div className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
       <div className={cn("grid items-center gap-3 border-b border-ac-line px-3 py-2 text-[11px] font-medium text-ac-muted", cols)}>
         {heads.map((h, i) => (
-          <span key={i} className={i === heads.length - 1 && h === "Active" ? "text-right" : undefined}>
+          <span key={i} className={endAligned && i === heads.length - 1 ? "text-right" : undefined}>
             {h}
           </span>
         ))}
@@ -54,7 +54,7 @@ export function Filter({ value, onChange, placeholder, width }: { value: string;
   return (
     <div className={cn("relative", width === undefined && "min-w-[120px] flex-1")} style={width === undefined ? undefined : { width }}>
       <Search className="absolute left-2.5 top-2 size-4 text-ac-faint" />
-      <TextInput aria-label="Filter" className="w-full pl-8" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <TextInput aria-label={t("pages.filter")} className="w-full pl-8" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
@@ -98,13 +98,13 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
         <div className="flex min-w-0 items-center gap-2">
           <AccountMark color={a.color} />
           <span className="truncate text-[13px] font-medium text-ac-text">{a.name}</span>
-          {a.isDefault && <Chip>Default</Chip>}
+          {a.isDefault && <Chip>{t("pages.chip.default")}</Chip>}
           {/* The same account as Default says nothing new. */}
-          {a.next && !a.isDefault && <Chip>next</Chip>}
-          {a.disabled && <Chip>Disabled</Chip>}
+          {a.next && !a.isDefault && <Chip>{t("pages.chip.next")}</Chip>}
+          {a.disabled && <Chip>{t("pages.chip.disabled")}</Chip>}
           <LeaseNote a={a} />
           {a.signIn ? (
-            <Chip>Sign-in needed</Chip>
+            <Chip>{t("pages.chip.signIn")}</Chip>
           ) : (
             !stale &&
             limitWord(tone(tightest(a)?.used ?? null, a.protect)) && (
@@ -122,22 +122,22 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
           </div>
         )}
       </div>
-      <span className="text-xs text-ac-muted">{a.running ? tp("accounts.list.running", a.running) : t("accounts.list.idle")}</span>
+      <span className="text-xs text-ac-muted">{a.running ? tp("pages.account.running", a.running) : t("pages.account.idle")}</span>
       <div className="min-w-0 space-y-1">
         {a.windows.length ? (
           a.windows.map((w) => <LimitBar key={w.label} w={w} protect={a.protect} stale={stale} nowMs={nowMs} />)
         ) : (
-          <span className="text-xs text-ac-muted">{a.tool === "antigravity" ? t("accounts.list.usageNotRead") : t("accounts.list.noUsageBeforeSignIn")}</span>
+          <span className="text-xs text-ac-muted">{a.tool === "antigravity" ? t("pages.account.noUsageAntigravity") : t("pages.account.noUsage")}</span>
         )}
-        {a.routines && <div className="text-[11px] text-ac-soft">{t("accounts.list.routinesToday", { used: String(a.routines.used), limit: String(a.routines.limit) })}</div>}
-        {a.windows.length > 0 && a.checkedMs != null && <div className={cn("text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-faint")}>{checkedLine(nowMs - a.checkedMs, stale ? staleNext(a) : null)}</div>}
+        {a.routines && <div className="text-[11px] text-ac-soft">{t("pages.account.routines", { used: a.routines.used, limit: a.routines.limit })}</div>}
+        {a.windows.length > 0 && a.checkedMs != null && <div className={cn("text-[11px]", stale ? "text-ac-warn-text" : "text-ac-faint")}>{checkedAgo(nowMs - a.checkedMs)}{stale ? t("pages.account.staleTail", { next: staleNext(a) }) : ""}</div>}
       </div>
       {a.protectOn === false ? (
-        <span className="inline-flex items-center gap-1 text-xs text-ac-muted" title="Protection is off: no warning for this account">
-          <Shield className="size-3.5 text-ac-faint" /> Off
+        <span className="inline-flex items-center gap-1 text-xs text-ac-muted" title={t("pages.account.protectOffTitle")}>
+          <Shield className="size-3.5 text-ac-faint" /> {t("pages.account.off")}
         </span>
       ) : (
-        <span className="inline-flex items-center gap-1 text-xs text-ac-soft" title="Warns at this share">
+        <span className="inline-flex items-center gap-1 text-xs text-ac-soft" title={t("pages.account.warnsTitle")}>
           <Shield className="size-3.5 text-ac-muted" /> {a.protect}%
         </span>
       )}
@@ -146,26 +146,26 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
       <span data-account-actions="" className="sticky right-0 z-[1] -my-3 flex items-center justify-end gap-1 self-stretch bg-ac-panel py-3 pl-2 group-hover:bg-ac-raise">
         {leaseBorrower(a) && on.endLease && (
           <Button size="sm" variant="ghost" title={leaseTitle(a)} onClick={() => on.endLease!(leaseBorrower(a)!)}>
-            End now
+            {t("pages.account.endNow")}
           </Button>
         )}
         {a.signIn ? (
           <Act kind="accent" onClick={() => on.signIn(a.key)}>
-            <LogIn /> Sign in
+            <LogIn /> {t("pages.account.signIn")}
           </Act>
         ) : (
           // A session on this account (owner, 2026-11-26): the start dialog opens with it picked; Automatic stays a choice there.
           !a.disabled && (
-            <Button size="sm" variant="ghost" aria-label={`New session on ${a.name}`} title={`New session on ${a.name}`} onClick={() => on.start(a.key)}>
-              <Plus /> New session
+            <Button size="sm" variant="ghost" aria-label={t("pages.account.newSessionOn", { name: a.name })} title={t("pages.account.newSessionOn", { name: a.name })} onClick={() => on.start(a.key)}>
+              <Plus /> {t("pages.account.newSession")}
             </Button>
           )
         )}
         <WebButton a={{ ...a, identity: a.email ?? a.identity }} className="size-7" />
-        <IconButton label="Open a terminal on this account" className="size-7" onClick={() => on.terminal(a.key)}>
+        <IconButton label={t("pages.account.terminal")} className="size-7" onClick={() => on.terminal(a.key)}>
           <SquareTerminal />
         </IconButton>
-        <IconButton label="More" className="size-7" onClick={() => on.more(a.key)}>
+        <IconButton label={t("pages.account.more")} className="size-7" onClick={() => on.more(a.key)}>
           <Ellipsis />
         </IconButton>
       </span>
@@ -192,37 +192,37 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
   const groups = (["claude", "codex", "antigravity"] as const).map((t) => [t, accounts.filter((a) => a.tool === t)] as const).filter(([, l]) => l.length);
   return (
     <PageBody
-      title="Accounts"
-      sub="Each sign-in, where it is used, what is left in every window, and when it warns."
+      title={t("pages.accounts.title")}
+      sub={t("pages.accounts.sub")}
       actions={
         <Act onClick={on.add}>
-          <Plus /> Add account
+          <Plus /> {t("pages.accounts.add")}
         </Act>
       }
     >
       <div className="mb-4 flex items-center gap-3">
         <Segmented
           size="sm"
-          label="View"
+          label={t("pages.accounts.view")}
           value={view}
           onChange={onView}
           options={[
-            { value: "accounts", label: `Accounts ${accounts.length}` },
-            { value: "history", label: "Usage history" },
+            { value: "accounts", label: t("accounts.tab.accounts", { count: accounts.length }) },
+            { value: "history", label: t("accounts.tab.history") },
             { value: "pools", label: t("accounts.tab.projects", { count: poolCount }) },
-            ...(mcp ? [{ value: "mcp" as const, label: "MCP & plugins" }] : []),
+            ...(mcp ? [{ value: "mcp" as const, label: t("pages.accounts.mcp") }] : []),
           ]}
         />
-        {nextRefreshMs != null && <span className="ml-auto text-xs text-ac-muted">next refresh in {duration(nextRefreshMs)}</span>}
+        {nextRefreshMs != null && <span className="ml-auto text-xs text-ac-muted">{t("pages.accounts.nextRefresh", { time: duration(nextRefreshMs) })}</span>}
         <Button size="sm" variant="ghost" className={nextRefreshMs == null ? "ml-auto" : undefined} onClick={on.refresh}>
-          <RefreshCw /> Refresh
+          <RefreshCw /> {t("pages.accounts.refresh")}
         </Button>
       </div>
       {view === "history" && history}
       {view === "pools" && pools}
       {view === "mcp" && mcp}
       {view === "accounts" && loading && accounts.length === 0 && (
-        <div role="status" aria-label="Loading accounts" className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
+        <div role="status" aria-label={t("pages.accounts.loading")} className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
           {[30, 24, 34].map((w) => (
             <div key={w} className="flex items-center gap-4 border-b border-ac-line px-4 py-3.5 last:border-b-0">
               <Skeleton className="size-2.5 shrink-0 rounded-full" />
@@ -245,7 +245,7 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
                 <span className="font-ac-mono text-[11px] text-ac-faint">{list.length}</span>
                 {def && (
                   <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ac-muted">
-                    <SquareTerminal className="size-3.5" /> Plain <span className="font-ac-mono">{tool}</span> starts on
+                    <SquareTerminal className="size-3.5" /> {t("pages.accounts.plainBefore")} <span className="font-ac-mono">{tool}</span> {t("pages.accounts.plainAfter")}
                     <AccountMark color={def.color} /> <span className="text-ac-text">{def.name}</span>
                   </span>
                 )}
@@ -254,10 +254,10 @@ export function AccountsPage({ accounts, nowMs, nextRefreshMs, view, onView, his
                 <div className={`grid ${ACCOUNT_COLS} min-w-min gap-x-4`}>
                 <div className={`${ACCOUNT_ROW} border-b border-ac-line py-2 text-[11px] font-medium text-ac-muted`}>
                   <span />
-                  <span>Account</span>
-                  <span>Used in</span>
-                  <span>Windows · tick = even pace</span>
-                  <span>Protect</span>
+                  <span>{t("pages.head.account")}</span>
+                  <span>{t("pages.head.usedIn")}</span>
+                  <span>{t("pages.head.windows")}</span>
+                  <span>{t("pages.head.protect")}</span>
                   <span />
                 </div>
                 {list.map((a, i) => (
@@ -323,13 +323,13 @@ export function inListOrder(rows: readonly TableSession[], order: readonly strin
  *  Ended sessions split as in the sidebar (owner, 2026-11-27): Last 7 days, Older before. */
 export type TableStatus = "all" | "needs" | "running" | "idle" | "week" | "older" | "done" | "live";
 export type StatusTab = Exclude<TableStatus, "live" | "done">;
-const STATUS_TAB: { value: StatusTab; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "needs", label: "Needs you" },
-  { value: "running", label: "Running" },
-  { value: "idle", label: "Idle" },
-  { value: "week", label: "Last 7 days" },
-  { value: "older", label: "Older" },
+const STATUS_TAB: { value: StatusTab; name: TKey }[] = [
+  { value: "all", name: "pages.status.all" },
+  { value: "needs", name: "pages.status.needs" },
+  { value: "running", name: "pages.status.running" },
+  { value: "idle", name: "pages.status.idle" },
+  { value: "week", name: "pages.status.week" },
+  { value: "older", name: "pages.status.older" },
 ];
 
 /** An ended row: Last 7 days (active within a week) or Older. Without a clock, the week. Pure. */
@@ -396,14 +396,14 @@ export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: 
   const sections = useMemo(() => (group === "project" ? byProject(rows) : [{ project: null as string | null, rows }]), [rows, group]);
   const count = (v: StatusTab) => sessions.filter((s) => inStatus(s, v, nowMs)).length;
   // A tab with nothing behind it is hidden, unless it is the one chosen.
-  const tabs = STATUS_TAB.filter((t) => t.value !== "all" && (state.has(t.value) || count(t.value) > 0)) as { value: Exclude<StatusTab, "all">; label: string }[];
+  const tabs = STATUS_TAB.filter((t) => t.value !== "all" && (state.has(t.value) || count(t.value) > 0)) as { value: Exclude<StatusTab, "all">; name: TKey }[];
   const tools = (["claude", "codex", "antigravity"] as const).filter((t) => sessions.some((s) => s.tool === t));
   const oneAccount = shared(rows, accountText);
   const oneModel = shared(rows, modelText);
-  const sharedLine = [oneAccount && `on ${oneAccount}`, oneModel && oneModel].filter(Boolean).join(" · ");
+  const sharedLine = [oneAccount && t("pages.sessions.sharedOn", { account: oneAccount }), oneModel && oneModel].filter(Boolean).join(" · ");
   // Static classes (Tailwind sees only whole strings): one per set of columns shown.
   const cols = oneAccount === null ? (oneModel === null ? "grid-cols-[24px_minmax(0,2fr)_minmax(0,0.9fr)_minmax(0,1fr)_56px_76px]" : "grid-cols-[24px_minmax(0,2fr)_minmax(0,0.9fr)_56px_76px]") : oneModel === null ? "grid-cols-[24px_minmax(0,2fr)_minmax(0,1fr)_56px_76px]" : "grid-cols-[24px_minmax(0,2fr)_56px_76px]";
-  const heads = ["", "Session", ...(oneAccount === null ? ["Account"] : []), ...(oneModel === null ? ["Model"] : []), "Context", "Active"];
+  const heads = ["", t("pages.head.session"), ...(oneAccount === null ? [t("pages.head.account")] : []), ...(oneModel === null ? [t("pages.head.model")] : []), t("pages.head.context"), t("pages.head.active")];
   const toggle = (k: string) => setSel((c) => (c.has(k) ? new Set([...c].filter((x) => x !== k)) : new Set([...c, k])));
   const clearSel = () => setSel(new Set());
   // The bar's X says Esc: a key nothing else took ends the selection.
@@ -420,28 +420,28 @@ export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: 
     return { ...b, onClear: () => (b.onClear(), clearSel()), onPin: () => (b.onPin(), clearSel()), onArchive: () => (b.onArchive(), clearSel()) };
   };
   return (
-    <PageBody title="All sessions" sub="Scan, filter and act on many sessions at once.">
+    <PageBody title={t("pages.sessions.title")} sub={t("pages.sessions.sub")}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Filter value={q} onChange={setQ} placeholder="Filter…" />
-        <MultiSelect width={176} label="Status" all={`All ${sessions.length}`} picked={state} onChange={setState} options={tabs.map((t) => ({ value: t.value, label: t.label, hint: count(t.value) }))} />
-        {tools.length > 1 && <MultiSelect width={150} label="Tool" all="All tools" picked={tool} onChange={setTool} options={tools.map((t) => ({ value: t, label: TOOL_LABEL[t], hint: sessions.filter((s) => s.tool === t).length }))} />}
-        <DateRange label="Active" value={range} onChange={setRange} nowMs={nowMs} width={180} />
-        <Segmented size="sm" label="Group" value={group} onChange={(g) => (setGroup(g), onGroup?.(g))} options={[{ value: "none", label: "List" }, { value: "project", label: "Projects" }]} />
+        <Filter value={q} onChange={setQ} placeholder={t("pages.filter.placeholder")} />
+        <MultiSelect width={176} label={t("pages.sessions.status")} all={t("pages.sessions.allCount", { count: sessions.length })} picked={state} onChange={setState} options={tabs.map((x) => ({ value: x.value, label: t(x.name), hint: count(x.value) }))} />
+        {tools.length > 1 && <MultiSelect width={150} label={t("pages.sessions.tool")} all={t("pages.sessions.allTools")} picked={tool} onChange={setTool} options={tools.map((t) => ({ value: t, label: TOOL_LABEL[t], hint: sessions.filter((s) => s.tool === t).length }))} />}
+        <DateRange label={t("pages.head.active")} value={range} onChange={setRange} nowMs={nowMs} width={180} />
+        <Segmented size="sm" label={t("pages.sessions.group")} value={group} onChange={(g) => (setGroup(g), onGroup?.(g))} options={[{ value: "none", label: t("pages.sessions.list") }, { value: "project", label: t("pages.sessions.projects") }]} />
       </div>
       {sel.size > 0 && <BatchBar count={sel.size} className="mb-2" actions={batchFor([...sel])} />}
-      {rows.length > 1 && sharedLine && <p className="mb-2 text-xs text-ac-muted">Every session here runs {sharedLine}.</p>}
+      {rows.length > 1 && sharedLine && <p className="mb-2 text-xs text-ac-muted">{t("pages.sessions.shared", { line: sharedLine })}</p>}
       {sections.map((sec) => (
         <div key={sec.project ?? "-"} className={group === "project" ? "mb-4" : undefined}>
           {group === "project" && (
             <div className="mb-1.5 flex items-center gap-2">
-              <span className="ac-caps">{sec.project ?? "No project"}</span>
+              <span className="ac-caps">{sec.project ?? t("pages.sessions.noProject")}</span>
               <span className="font-ac-mono text-[11px] text-ac-faint">{sec.rows.length}</span>
             </div>
           )}
-          <Table cols={cols} heads={heads}>
+          <Table cols={cols} heads={heads} endAligned>
             {sec.rows.map((s) => (
               <div key={s.key} data-session-row={s.key} onClick={() => onOpen(s.key)} className={cn("grid cursor-default items-center gap-3 border-b border-ac-line px-3 py-2 last:border-b-0 hover:bg-ac-raise", cols)}>
-                <CheckBox label={`Select ${s.title}`} checked={sel.has(s.key)} onChange={() => toggle(s.key)} />
+                <CheckBox label={t("pages.sessions.select", { title: s.title })} checked={sel.has(s.key)} onChange={() => toggle(s.key)} />
                 <span className="min-w-0">
                   <span className="flex min-w-0 items-center gap-2">
                     <SessionStateIcon state={s.state} />
@@ -450,9 +450,9 @@ export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: 
                   {/* Branch · PR · CI under the title (proposal E). */}
                   <span className="mt-0.5 flex min-w-0 items-center gap-1.5 pl-4 font-ac-mono text-[11px] text-ac-muted">
                     <GitBranch className="size-3 shrink-0" />
-                    <span className="truncate">{s.branch ?? "no repo"}</span>
+                    <span className="truncate">{s.branch ?? t("pages.sessions.noRepo")}</span>
                     {s.pr && <span className="shrink-0">· #{s.pr.number}</span>}
-                    {(s.pr?.ci === "FAILURE" || s.pr?.ci === "ERROR") && <span className="shrink-0 font-sans text-ac-alert-text">CI failing</span>}
+                    {(s.pr?.ci === "FAILURE" || s.pr?.ci === "ERROR") && <span className="shrink-0 font-sans text-ac-alert-text">{t("pages.sessions.ciFailing")}</span>}
                   </span>
                 </span>
                 {oneAccount === null && (
@@ -469,7 +469,7 @@ export function AllSessionsPage({ sessions, order, nowMs, onOpen, batch, group: 
           </Table>
         </div>
       ))}
-      {!rows.length && <p className="mt-3 text-xs text-ac-muted">No session matches.</p>}
+      {!rows.length && <p className="mt-3 text-xs text-ac-muted">{t("pages.sessions.none")}</p>}
     </PageBody>
   );
 }
@@ -538,18 +538,18 @@ export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: L
   const cols = "grid-cols-[24px_minmax(0,1.7fr)_minmax(0,1fr)_64px_150px_132px]";
   return (
     <PageBody
-      title="Library"
-      sub="Pinned sessions are kept in the vault, so Claude's own cleanup can't take them."
+      title={t("pages.library.title")}
+      sub={t("pages.library.sub")}
       actions={
-        <span className="inline-flex items-center gap-2 text-xs text-ac-soft" title="Pins automatically before Claude's cleanup">
-          Auto-keep sessions with an open PR <Switch checked={autoKeep} onChange={on.autoKeep} label="Auto-keep" />
+        <span className="inline-flex items-center gap-2 text-xs text-ac-soft" title={t("pages.library.autoKeepTitle")}>
+          {t("pages.library.autoKeep")} <Switch checked={autoKeep} onChange={on.autoKeep} label={t("pages.library.autoKeepLabel")} />
         </span>
       }
     >
       <div className="mb-3 flex items-center gap-2">
-        <Filter value={q} onChange={setQ} placeholder="Name, summary, folder, branch, PR…" width={340} />
-        <Segmented size="sm" label="Show" value={show} onChange={setShow} options={[{ value: "all", label: "All" }, { value: "pinned", label: `Pinned ${rows.filter((r) => r.pinned).length}` }, { value: "archived", label: `Archived ${rows.filter((r) => r.archived).length}` }]} />
-        <span className="ml-auto whitespace-nowrap text-xs text-ac-muted">vault {mb(vaultBytes)}</span>
+        <Filter value={q} onChange={setQ} placeholder={t("pages.library.placeholder")} width={340} />
+        <Segmented size="sm" label={t("pages.library.show")} value={show} onChange={setShow} options={[{ value: "all", label: t("pages.library.all") }, { value: "pinned", label: t("pages.library.pinned", { count: rows.filter((r) => r.pinned).length }) }, { value: "archived", label: t("pages.library.archivedTab", { count: rows.filter((r) => r.archived).length }) }]} />
+        <span className="ml-auto whitespace-nowrap text-xs text-ac-muted">{t("pages.library.vault", { size: mb(vaultBytes) })}</span>
       </div>
       {deadline && (
         <div role="alert" className="mb-3 flex items-center gap-3 rounded-[10px] border border-ac-warn bg-ac-warn-tint px-3 py-2">
@@ -562,16 +562,16 @@ export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: L
           </Act>
         </div>
       )}
-      <Table cols={cols} heads={["", "Session", "Where", "Last", "Kept?", ""]}>
+      <Table cols={cols} heads={["", t("pages.head.session"), t("pages.head.where"), t("pages.head.last"), t("pages.head.kept"), ""]}>
         {visible.map((e) => (
           <div key={e.key} className={cn("grid items-center gap-3 border-b border-ac-line px-3 py-2.5 last:border-b-0 hover:bg-ac-raise", cols)}>
-            <button type="button" aria-label={e.pinned ? "Unpin" : "Pin to keep"} aria-pressed={e.pinned} onClick={() => on.pin(e.key, !e.pinned)} className={cn("inline-flex", e.pinned ? "text-ac-brand-text" : "text-ac-faint")}>
+            <button type="button" aria-label={e.pinned ? t("pages.library.unpin") : t("pages.library.pinToKeep")} aria-pressed={e.pinned} onClick={() => on.pin(e.key, !e.pinned)} className={cn("inline-flex", e.pinned ? "text-ac-brand-text" : "text-ac-faint")}>
               <Pin className="size-3.5" fill={e.pinned ? "currentColor" : "none"} />
             </button>
             <span className="min-w-0">
               <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-[13px] font-medium text-ac-text">{e.name}</span>
-                {e.archived && <Chip>archived</Chip>}
+                {e.archived && <Chip>{t("pages.library.archived")}</Chip>}
                 {e.tags.map((t) => (
                   <Chip key={t} kind="tag" icon={<Tag className="size-2.5" />}>
                     {t}
@@ -605,13 +605,13 @@ export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: L
             <VaultCell v={e.vault} />
             <span className="flex items-center justify-end gap-1">
               {e.transcript || e.vault.state === "saved" ? (
-                <Button size="sm" title={e.transcript ? undefined : "Its transcript is gone: restores it from the vault, then resumes"} onClick={() => on.resume(e.key, !e.transcript)}>
-                  <Play /> Resume…
+                <Button size="sm" title={e.transcript ? undefined : t("pages.library.goneTitle")} onClick={() => on.resume(e.key, !e.transcript)}>
+                  <Play /> {t("pages.library.resume")}
                 </Button>
               ) : (
-                <span className="text-[11px] text-ac-faint">can't resume</span>
+                <span className="text-[11px] text-ac-faint">{t("pages.library.cantResume")}</span>
               )}
-              <IconButton label={e.archived ? "Restore" : "Archive"} className="size-7" onClick={() => on.archive(e.key, !e.archived)}>
+              <IconButton label={e.archived ? t("pages.library.restore") : t("pages.library.archive")} className="size-7" onClick={() => on.archive(e.key, !e.archived)}>
                 {e.archived ? <ArchiveRestore /> : <Archive />}
               </IconButton>
             </span>
@@ -619,7 +619,7 @@ export function LibraryPage({ rows, vaultBytes, autoKeep, nowMs, on }: { rows: L
         ))}
         {!visible.length && (
           <p role="status" className="px-3 py-6 text-center text-xs text-ac-muted">
-            {q.trim() ? `No entry matches “${q.trim()}”.` : rows.length ? "Nothing in this view." : "Pin a session to keep it in the vault. Merged sessions move here on their own after 24 h."}
+            {q.trim() ? t("pages.library.noMatch", { query: q.trim() }) : rows.length ? t("pages.library.nothing") : t("pages.library.empty")}
           </p>
         )}
       </Table>

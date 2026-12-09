@@ -76,8 +76,6 @@ export const accounts = {
   "accounts.list.idle": "idle",
   "accounts.list.usageResumes": "Usage resumes after the sign-in",
   "accounts.list.noUsageBeforeSignIn": "No usage before the first sign-in",
-  "accounts.list.usageNotRead": "Usage is not read for Antigravity",
-  "accounts.list.routinesToday": "Routines {used}/{limit} today",
   "accounts.list.useTitle": "Use for plain starts — what a plain `claude` / `codex` picks when no binding matches",
   "accounts.list.use": "Use",
   "accounts.list.moreFor": "More for {name}",

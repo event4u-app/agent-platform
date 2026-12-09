@@ -1304,7 +1304,7 @@ export function V3Window({
               <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1 text-[11.5px] text-ac-muted">
                 {t("v3window.engine.stale")}
               </p>
-              <div className="flex min-h-0 flex-1 flex-col opacity-60 saturate-50">{bodyOf(activeSession)}</div>
+              <div className="flex min-h-0 flex-1 flex-col opacity-70 saturate-50">{bodyOf(activeSession)}</div>
             </div>
           ) : (
             bodyOf(activeSession)
