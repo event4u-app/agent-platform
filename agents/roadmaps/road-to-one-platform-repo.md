@@ -372,26 +372,37 @@ and removed the preinstall refusal, by owner decision
       (`apps/agent-switch/tests/nexus-bridge.test.ts`). The R10 contract tests
       run against a Nexus-only install (`road-to-nexus-beside-switch.md` 3.3,
       2026-12-08).
-      State 2026-12-09: a replace leaves entries of the person's own that run the
-      other product's command by full path as they are and names each one in its
-      plan and outcome: file, entry (`hook <event>`, `MCP server <name>`, or
-      `MCP server <name> (project <folder>)` for a project-scoped Claude server)
-      and path, never another field. Read: Claude profiles' `settings.json` hooks
-      without the managed marker (type `command` or none, every command of the
-      shell line) and `mcpServers`, `.claude.json` `mcpServers` and
-      `projects.*.mcpServers`, Codex profiles' `[mcp_servers.<name>]` `command`
-      and `args`. A command is one path; `args[0]` counts only after a `node`
-      command. A path inside the package folder "stops working", any other full
-      path named like the command "may stop working". Best effort: an unreadable
-      file is skipped and the scan never fails the finish (`pathEntries` in both
-      apps' `src/replace.ts`, tests in `tests/replace.test.ts`).
+      Full-path entries (2026-12-08 feat/v3-i18n-round3c for MCP entries,
+      unified 2026-12-09 chore/platform-round7): a replace never edits an entry
+      of the person's own (the files can hold credentials, the replace keeps no
+      copies); it names each one whose command runs the other product by a full
+      path the replace removes: its npm global-bin shim (on Windows also
+      `.cmd`/`.ps1`/`.exe`) or anything inside its package folder, compared
+      after normalising (and without case on Windows). A bare command or a
+      wrapper of the person's own is not named. One scanner, `pathEntries` in
+      both apps' `src/replace.ts`, reads each Claude profile's `settings.json`
+      (hooks without the managed marker, type `command` or none, every command
+      of the shell line; and `mcpServers`) and `.claude.json`, `~/.claude.json`
+      with its per-project servers, `~/.cursor/mcp.json`, the `.mcp.json` and
+      `.cursor/mcp.json` of each project folder those files list, and each
+      Codex profile's `config.toml` `[mcp_servers.<name>]` `command` and `args`.
+      A server's command is one path; `args[0]` counts only after a `node`
+      command. The plan lists each entry ("leave unchanged: file: entry runs
+      path …"; a project-scoped Claude server is `MCP server <name> (project
+      <folder>)`); the finish names them once per file and kind (hooks / MCP
+      servers) with the command to use and a warning to check the arguments.
+      Only file, entry name and path are shown, never another field. Best
+      effort: a file that cannot be read or parsed is skipped, and the scan
+      never fails the finish. The managed hooks are carried by their
+      `asw_managed` mark as before.
       done (2026-12-09): every verify item holds — R10 against a Nexus-only
       install (that roadmap's 3.3), one writer (`tests/contract/one-writer.test.mjs`),
       Switch's daemon steps down beside Nexus (`nexus-bridge.test.ts`); the last
-      open remark is closed by the full-path report (`tests/replace.test.ts`:
-      Nexus 63 pass, Switch 64 pass, after an independent review's eight
-      findings were fixed). Rewriting such entries stays out: they are the
-      person's own (lane decision, PR chore/platform-round7).
+      open remark is closed by the full-path report (`tests/replace.test.ts`,
+      including "<platform>: an MCP entry that names the other product's command
+      by full path is named afterwards, never edited" on darwin, linux and win32:
+      Nexus 66 pass, Switch 67 pass). Rewriting such entries stays out: they are
+      the person's own (lane decision, PR chore/platform-round7).
 - [x] **5.2 Bridge instead of exclusion** (R20): Nexus ships `agent-nexus` only;
       Switch passes its commands on beside Nexus; Nexus accepts a Switch that has
       the bridge and refuses an older one.

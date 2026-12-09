@@ -783,7 +783,7 @@ export function V3Window({
   // focused terminal; when no item is focused any more, focus goes back where it was.
   // An item about a child focuses the child row instead (3.4); the window's keys answer the item there too.
   const needOpener = useRef<HTMLElement | null>(null);
-  const zoneHolds = (el: Element) => !!el.closest('[aria-label="Needs you"], [data-child-row]');
+  const zoneHolds = (el: Element) => !!el.closest("[data-needs-zone], [data-child-row]");
   /** Where focus goes back to: what had it before the first item took it. */
   const holdNeedOpener = () => {
     const now = document.activeElement as HTMLElement | null;
@@ -798,7 +798,7 @@ export function V3Window({
       const root = focusChild ? findChild(data.sessions, focusChild)?.root : undefined;
       const want = focusChild ? (root && !isCurrent(root) ? "other" : "running") : "you";
       // In the sheet the item is shown there: the panes behind it stay as they are.
-      if (overlay === "inbox") return void [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Needs you"] [data-need]')].find((el) => el.dataset.need === focusedNeed)?.focus();
+      if (overlay === "inbox") return void [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-needs-zone] [data-need]')].find((el) => el.dataset.need === focusedNeed)?.focus();
       if (paneTab !== want) return setPaneTab(want);
       const item = needs.find((n) => n.id === focusedNeed);
       const kind = item && needSession(item) ? "sessions" : "system";
@@ -1304,7 +1304,7 @@ export function V3Window({
               <p role="status" className="shrink-0 border-b border-ac-line bg-ac-raise px-4 py-1 text-[11.5px] text-ac-muted">
                 {t("v3window.engine.stale")}
               </p>
-              <div className="flex min-h-0 flex-1 flex-col opacity-60 saturate-50">{bodyOf(activeSession)}</div>
+              <div className="flex min-h-0 flex-1 flex-col opacity-70 saturate-50">{bodyOf(activeSession)}</div>
             </div>
           ) : (
             bodyOf(activeSession)

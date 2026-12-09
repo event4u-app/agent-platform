@@ -93,21 +93,24 @@ new terminal afterwards. Going back works the same way with
 use that Agent Switch would not follow (remote routing rules, protection
 defaults, account pins) and lists them.
 
-Hooks and MCP servers of your own in the profiles are not changed when they run
-`agent-switch` by its full path. The replace reads the hooks without its managed
-marker and the `mcpServers` in each Claude profile's `settings.json` and
-`.claude.json` (including servers kept per project), and the
-`[mcp_servers.<name>]` tables in each Codex profile's `config.toml`. An entry
-is named when its command (for a hook, any command in its shell line), or the
-first argument of a `node` command, is a full path whose file name is
-`agent-switch` (also with `.cmd`, `.exe` or `.ps1`), or a path inside the
-`@event4u/agent-switch` package folder. The plan and the outcome list each one with
-the file, the entry (`hook <event>`, `MCP server <name>`, or
+Hooks and MCP servers of your own are not changed when they run `agent-switch` by a
+full path the replace removes: its command in npm's global bin folder (on
+Windows also with `.cmd`, `.ps1` or `.exe`) or anything inside the
+`@event4u/agent-switch` package folder. A bare `agent-switch` and a wrapper of your
+own are not named. The replace reads each Claude profile's `settings.json`
+(hooks without its managed marker, and `mcpServers`) and `.claude.json`,
+`~/.claude.json` (with the servers kept per project), `~/.cursor/mcp.json`,
+the `.mcp.json` and `.cursor/mcp.json` of each project folder those files
+list, and the `[mcp_servers.<name>]` tables in each Codex profile's
+`config.toml`. It checks a server's command, the first argument of a `node`
+command, and every command in a hook's shell line. The plan lists each entry
+with the file, the entry (`hook <event>`, `MCP server <name>`, or
 `MCP server <name> (project <folder>)` for a server kept for one project) and
-the path, and say to point it at `agent-nexus`: a path inside the package folder
-stops working once the package is removed, any other such path may. Nothing
-else of an entry is shown, so values in `env` stay out of the output. A file
-that cannot be read is skipped.
+the path. Afterwards the outcome names them once per file, with the hook
+events or server names: set their command to `agent-nexus` and check their
+arguments, since flags only Agent Switch knows do not carry over. Nothing else
+of an entry is shown, so values in `env` stay out of the output. A file that
+cannot be read is skipped.
 
 It also refuses, changes nothing and lists why when: the Agent Switch app is
 running; a sign-in, an account move or a session is running; Agent Switch was
@@ -116,7 +119,9 @@ a newer format than this version reads. If a replace is interrupted, both
 products wait until you run `npx @event4u/agent-nexus replace --recover` to finish
 it or `--abort` to undo it (possible until the owner record has changed). It
 keeps copies of the files it changes, never of credentials, and deletes them
-when it is done.
+when it is done. Afterwards it names, without editing them, the shell
+startup files that still load `agent-switch shellenv`, and the hooks and MCP
+entries described above.
 
 **macOS permissions after a move.** macOS keeps privacy permissions per app, so
 the ones you gave the old app do not carry over: notifications, and for Agent

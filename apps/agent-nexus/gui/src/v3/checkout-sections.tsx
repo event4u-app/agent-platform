@@ -21,7 +21,7 @@ const names = (cs: readonly Checkout[]) => cs.map((c) => c.name).join(", ");
 
 function StartBadge({ c }: { c: Checkout }) {
   return c.start ? (
-    <span title={t("projects.checkout.startTip")} className="inline-flex h-4 shrink-0 items-center rounded border border-ac-line2 px-1 pb-px text-[10px] leading-none text-ac-soft">
+    <span title={t("projects.checkout.startTip")} className="inline-flex h-4 shrink-0 items-center rounded border border-ac-line2 px-1 pb-px text-[11px] leading-none text-ac-soft">
       {t("projects.checkout.start")}
     </span>
   ) : null;

@@ -195,13 +195,13 @@ export function Stripe({
         onClick={why ? undefined : (e) => onSelect(it.id, e.metaKey || e.ctrlKey)}
         onAuxClick={why || !onMenu || TOOL_WINDOWS.has(it.id) ? undefined : (e) => e.button === 1 && (e.preventDefault(), onSelect(it.id, true))}
         onContextMenu={why || !onMenu || TOOL_WINDOWS.has(it.id) ? undefined : (e) => (e.preventDefault(), onMenu(it.id, { x: e.clientX, y: e.clientY }))}
-        className={cn("relative inline-flex size-9 items-center justify-center rounded-md [&_svg]:size-[18px]", on ? "bg-ac-raise text-ac-text" : why ? "cursor-not-allowed text-ac-muted opacity-50" : "text-ac-muted hover:bg-ac-raise hover:text-ac-text")}
+        className={cn("relative inline-flex size-9 items-center justify-center rounded-md [&_svg]:size-[18px]", on ? "bg-ac-raise text-ac-text" : why ? "cursor-not-allowed text-ac-muted opacity-70" : "text-ac-muted hover:bg-ac-raise hover:text-ac-text")}
       >
         {on && <Marker />}
         {it.icon}
         {it.dot && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-ac-warn" />}
         {!!it.badge && (
-          <span aria-hidden data-stripe-badge="" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-ac-brand px-1 text-center text-[10px] font-semibold leading-4 tabular-nums text-ac-on-color">
+          <span aria-hidden data-stripe-badge="" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-ac-brand px-1 text-center text-[11px] font-semibold leading-4 tabular-nums text-ac-on-color">
             {it.badge > 9 ? "9+" : it.badge}
           </span>
         )}

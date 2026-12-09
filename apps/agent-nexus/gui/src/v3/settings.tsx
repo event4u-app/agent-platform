@@ -318,7 +318,7 @@ export function OpenInSettings({ targets, agentApps = [], defaultTarget, perRepo
 function TargetTitle({ mono, label }: { mono: string; label: string }) {
   return (
     <span className="flex items-center gap-2.5">
-      <span className="inline-flex w-4 shrink-0 justify-center font-ac-mono text-[10px] font-semibold text-ac-soft">{mono}</span>
+      <span className="inline-flex w-4 shrink-0 justify-center font-ac-mono text-[11px] font-semibold text-ac-soft">{mono}</span>
       {label}
     </span>
   );

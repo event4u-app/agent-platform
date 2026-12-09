@@ -123,9 +123,9 @@ function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
           <span className="truncate font-ac-mono text-[12px] text-ac-text" title={w.path}>
             {w.branch ?? t("worktrees.detached")}
           </span>
-          <span className="shrink-0 rounded border border-ac-line px-1.5 text-[10.5px] text-ac-soft">{makerLabel(w.maker)}</span>
+          <span className="shrink-0 rounded border border-ac-line px-1.5 text-[11px] text-ac-soft">{makerLabel(w.maker)}</span>
           {w.locked && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ac-muted">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-ac-muted">
               <Lock aria-hidden className="size-3" />
               {t("worktrees.locked")}
             </span>

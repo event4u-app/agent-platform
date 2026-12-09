@@ -903,8 +903,8 @@ test("a shell startup file that loads the integration through the other product'
 
 // ---------- entries in the person's host configs that name the other product's command by path ----------
 
-/** Lines of a plan or outcome that name an entry of the person's own. */
-const reported = (lines: string[]) => lines.filter((l) => /(stops|may stop) working/.test(l));
+/** Plan lines that name an entry of the person's own. */
+const reported = (lines: string[]) => lines.filter((l) => l.startsWith("leave unchanged: "));
 
 /** The settings file without its managed hooks: what the person wrote. */
 function ownPart(text: string): unknown {
@@ -916,11 +916,14 @@ function ownPart(text: string): unknown {
   return { hooks, mcpServers: d.mcpServers };
 }
 
-/** A world whose profiles' own host configs run the other product by path, by bare name, and through managed hooks. */
-function withPathEntries(platform: Platform): { w: World; files: Record<string, string>; secrets: string[] } {
+/** The other product's command in npm's global bin folder, which the uninstall removes. */
+const shimOf = (platform: Platform, ext = ".cmd") => (platform === "win32" ? `${LAYOUT.win32.bin}\\${cmdOf(OTHER)}${ext}` : `${LAYOUT[platform].bin}/${cmdOf(OTHER)}`);
+const pkgOf = (platform: Platform) => (platform === "win32" ? path.win32 : path.posix).join(LAYOUT[platform].npmRoot, ...OTHER.npm.split("/"));
+
+/** A world whose profiles' own host configs run the other product by a removed path, by bare name, by a wrapper of the person's own, and through managed hooks. */
+function withPathEntries(platform: Platform): { w: World; files: Record<string, string>; secrets: string[]; project: string } {
   const w = installedOther(platform);
   const P = platform === "win32" ? path.win32 : path.posix;
-  const L = LAYOUT[platform];
   const root = ROOTS[platform];
   const other = cmdOf(OTHER);
   const settings = P.join(root, "claude", "work", "config", "settings.json");
@@ -928,70 +931,81 @@ function withPathEntries(platform: Platform): { w: World; files: Record<string, 
   const broken = P.join(root, "claude", "home", "config", ".claude.json");
   const toml = P.join(root, "codex", "main", "config", "config.toml");
   const s = JSON.parse(w.files.get(settings)!);
-  const shim = platform === "win32" ? `${L.bin}\\${other.toUpperCase()}.cmd` : `/opt/homebrew/bin/${other}`;
+  // Windows paths differ in case: the shim is named in upper case.
+  const shim = platform === "win32" ? `${LAYOUT.win32.bin}\\${other.toUpperCase()}.cmd` : shimOf(platform);
   const line = platform === "win32" ? `"${shim}" __hook-event` : `${shim} __hook-event`;
+  const wrapper = platform === "win32" ? `C:\\Tools\\${other}.exe` : `/usr/local/bin/${other}`;
   // The managed hooks run the other product by its full path too: they are carried over, never named.
   s.hooks.Stop[0].hooks[0].command = line;
   s.hooks.SessionStart = [{ hooks: [{ type: "command", command: line }] }];
   s.hooks.Notification = [{ hooks: [{ type: "command", command: `${other} __hook-event` }] }];
   s.hooks.PreToolUse = [{ hooks: [{ type: "command", command: line, asw_managed: true }] }];
+  s.hooks.UserPromptSubmit = [{ hooks: [{ type: "command", command: `${wrapper} __hook-event` }] }];
   s.mcpServers = { fromSettings: { command: shim, env: { KEY: "settings-secret-789" } } };
   w.files.set(settings, JSON.stringify(s));
-  const pkgIndex = P.join(L.npmRoot, ...OTHER.npm.split("/"), "dist", "index.js");
-  const local = platform === "win32" ? `C:\\Tools\\${other}.exe` : `/usr/local/bin/${other}`;
+  const project = platform === "win32" ? "C:\\code\\a" : "/code/a";
   w.files.set(claudeJson, JSON.stringify({
     oauthAccount: { emailAddress: "a@example.com" },
     mcpServers: {
-      linked: { command: local, args: ["mcp"], env: { API_KEY: "sk-secret-123" } },
+      linked: { command: shim, args: ["mcp"], env: { API_KEY: "sk-secret-123" } },
       bare: { command: other, args: ["mcp"] },
-      viaNode: { command: L.node, args: [pkgIndex, "mcp"] },
+      viaNode: { command: LAYOUT[platform].node, args: [P.join(pkgOf(platform), "dist", "index.js"), "mcp"] },
+      ownWrapper: { command: wrapper },
     },
-    projects: { [platform === "win32" ? "C:\\code\\a" : "/code/a"]: { mcpServers: { scoped: { command: local } } } },
+    projects: { [project]: { mcpServers: { scoped: { command: shim } } } },
   }));
   w.files.set(broken, "{not json");
-  const tomlPath = platform === "win32" ? `C:\\\\Tools\\\\${other}.ps1` : `/opt/homebrew/bin/${other}`;
-  w.files.set(toml, `model = "o3"\r\n\r\n[mcp_servers.agents]\r\ncommand = "${tomlPath}"\r\nargs = ["mcp"]\r\nenv = { TOKEN = "tok-secret-456" }\r\n\r\n[mcp_servers.other]\r\ncommand = "${other}"\r\n`);
-  return { w, files: { settings, claudeJson, toml }, secrets: ["sk-secret-123", "tok-secret-456", "settings-secret-789", "a@example.com"] };
+  const tomlShim = platform === "win32" ? shimOf("win32", ".ps1").replace(/\\/g, "\\\\") : shimOf(platform);
+  w.files.set(toml, `model = "o3"\r\n\r\n[mcp_servers.agents]\r\ncommand = "${tomlShim}"\r\nargs = ["mcp"]\r\nenv = { TOKEN = "tok-secret-456" }\r\n\r\n[mcp_servers.bareToml]\r\ncommand = "${other}"\r\n\r\n[mcp_servers.wrapped]\r\ncommand = '${wrapper}'\r\n`);
+  return { w, files: { settings, claudeJson, toml }, secrets: ["sk-secret-123", "tok-secret-456", "settings-secret-789", "a@example.com"], project };
 }
 
 for (const platform of ["darwin", "win32"] as const) {
-  test(`${platform}: an entry of the person's own that runs ${OTHER.name} by its full path is named in the plan and afterwards, never changed`, () => {
-    const { w, files, secrets } = withPathEntries(platform);
+  test(`${platform}: an entry of the person's own that runs ${OTHER.name} by a removed full path is named once in the plan and once afterwards, never changed`, () => {
+    const { w, files, secrets, project } = withPathEntries(platform);
     const before = new Map(Object.values(files).map((f) => [f, w.files.get(f)!]));
-    const L = LAYOUT[platform];
-    const other = cmdOf(OTHER);
     const P = platform === "win32" ? path.win32 : path.posix;
-    const shim = platform === "win32" ? `${L.bin}\\${other.toUpperCase()}.cmd` : `/opt/homebrew/bin/${other}`;
-    const local = platform === "win32" ? `C:\\Tools\\${other}.exe` : `/usr/local/bin/${other}`;
-    const project = platform === "win32" ? "C:\\code\\a" : "/code/a";
-    // [file, entry, path, inside the package folder]
-    const expected: [string, string, string, boolean][] = [
-      [files.settings, "hook SessionStart", shim, false],
-      [files.settings, "MCP server fromSettings", shim, false],
-      [files.claudeJson, "MCP server linked", local, false],
-      [files.claudeJson, "MCP server viaNode", P.join(L.npmRoot, ...OTHER.npm.split("/"), "dist", "index.js"), true],
-      [files.claudeJson, `MCP server scoped (project ${project})`, local, false],
-      [files.toml, "MCP server agents", platform === "win32" ? `C:\\Tools\\${other}.ps1` : `/opt/homebrew/bin/${other}`, false],
+    const shim = platform === "win32" ? `${LAYOUT.win32.bin}\\${cmdOf(OTHER).toUpperCase()}.cmd` : shimOf(platform);
+    // [file, entry, path]
+    const expected: [string, string, string][] = [
+      [files.settings, "hook SessionStart", shim],
+      [files.settings, "MCP server fromSettings", shim],
+      [files.claudeJson, "MCP server linked", shim],
+      [files.claudeJson, "MCP server viaNode", P.join(pkgOf(platform), "dist", "index.js")],
+      [files.claudeJson, `MCP server scoped (project ${project})`, shim],
+      [files.toml, "MCP server agents", shimOf(platform, ".ps1")],
     ];
     const m = machine(platform, w);
     const plan = R.planReplace(m);
     assert.deepEqual(plan.refusals, []);
-    const named = (lines: string[]) => {
-      const all = lines.join("\n");
-      for (const [file, entry, p, inside] of expected) {
-        const hit = lines.filter((l) => l.includes(`${file}: ${entry} runs ${p},`));
-        assert.equal(hit.length, 1, `${entry} in ${file} (${p}):\n${all}`);
-        assert.ok(hit[0].includes(`\`${cmdOf(SELF)}\``), `says what to change it to: ${hit[0]}`);
-        assert.match(hit[0], inside ? /which stops working/ : /which may stop working/);
-      }
-      assert.equal(reported(lines).length, expected.length, `only the full-path entries:\n${all}`);
-      for (const word of ["Notification", "PreToolUse", "Stop", "MCP server bare", "MCP server other"]) assert.equal(reported(lines).some((l) => l.includes(word)), false, `${word} is not named:\n${all}`);
-      for (const secret of secrets) assert.equal(all.includes(secret), false, `no other field of an entry is printed (${secret})`);
-    };
-    named(plan.actions);
+    const lines = reported(plan.actions);
+    const allPlan = lines.join("\n");
+    for (const [file, entry, p] of expected) {
+      const hit = lines.filter((l) => l.includes(`${file}: ${entry} runs ${p}, which stops working`));
+      assert.equal(hit.length, 1, `${entry} in ${file} (${p}):\n${allPlan}`);
+      assert.ok(hit[0].includes(`\`${cmdOf(SELF)}\``), `says what to change it to: ${hit[0]}`);
+    }
+    assert.equal(lines.length, expected.length, `only the entries with a removed path:\n${allPlan}`);
     const out = R.runReplace(m, plan);
     assert.equal(out.ok, true, out.error);
-    named(out.notes);
+    const notes = out.notes.filter((n) => / (MCP servers?|hooks?) "/.test(n));
+    const allNotes = notes.join("\n");
+    // One note per file and kind, each entry named once.
+    const once = (file: string, kind: RegExp, names: string[]) => {
+      const hit = notes.filter((n) => n.startsWith(`${file}: the `) && kind.test(n));
+      assert.equal(hit.length, 1, `${file} ${kind}:\n${allNotes}`);
+      for (const name of names) assert.equal(notes.filter((n) => n.includes(name)).length, 1, `${name} once:\n${allNotes}`);
+      assert.ok(hit[0].includes(`\`${cmdOf(SELF)}\``) && hit[0].includes("check its arguments"), hit[0]);
+    };
+    once(files.settings, /the hook "SessionStart" runs/, [`"SessionStart"`]);
+    once(files.settings, /the MCP server "fromSettings" runs/, [`"fromSettings"`]);
+    once(files.claudeJson, /the MCP servers /, [`"linked"`, `"viaNode"`, `"scoped" (project ${project})`]);
+    once(files.toml, /the MCP server "agents" runs/, [`"agents"`]);
+    assert.equal(notes.length, 4, allNotes);
+    for (const name of ["Notification", "PreToolUse", "Stop", "UserPromptSubmit", "bare", "ownWrapper", "bareToml", "wrapped"]) {
+      assert.equal(allNotes.includes(`"${name}"`) || allPlan.includes(` ${name} `) || allPlan.includes(` ${name}\n`), false, `${name} is not named:\n${allPlan}\n${allNotes}`);
+    }
+    for (const secret of secrets) assert.equal(`${allPlan}\n${out.notes.join("\n")}`.includes(secret), false, `no other field of an entry is printed (${secret})`);
     assert.deepEqual(ownPart(w.files.get(files.settings)!), ownPart(before.get(files.settings)!), "the person's own hooks and servers are untouched");
     for (const file of [files.claudeJson, files.toml]) assert.equal(w.files.get(file), before.get(file), `${file} is untouched`);
   });
@@ -1012,44 +1026,43 @@ test("a host config that cannot be read or parsed is skipped, not fatal", () => 
   }
 });
 
-/** The entries `pathEntries` finds on a darwin machine with the other product installed and these files added. */
-function scan(platform: Platform, add: Record<string, string>): { file: string; entry: string; path: string; inside: boolean }[] {
+/** The entries `pathEntries` finds with the other product installed and these files added. */
+function scan(platform: Platform, add: Record<string, string>): { file: string; entry: string; path: string }[] {
   const w = installedOther(platform);
   const P = platform === "win32" ? path.win32 : path.posix;
   for (const [rel, text] of Object.entries(add)) w.files.set(P.join(ROOTS[platform], ...rel.split("/")), text);
   const m = machine(platform, w);
-  return R.pathEntries(m, P.join(LAYOUT[platform].npmRoot, ...OTHER.npm.split("/"))).map((e) => ({ file: e.file, entry: e.entry, path: e.path, inside: e.inside }));
+  return R.pathEntries(m, LAYOUT[platform].npmRoot, pkgOf(platform)).map((e) => ({ file: e.file, entry: e.entry, path: e.path }));
 }
 const TOML = "codex/main/config/config.toml";
 const CLAUDE = "claude/work/config/.claude.json";
 const SETTINGS = "claude/work/config/settings.json";
-const pkgOf = (platform: Platform) => (platform === "win32" ? path.win32 : path.posix).join(LAYOUT[platform].npmRoot, ...OTHER.npm.split("/"));
 
 test("F1: TOML sub-tables are not servers, comments are not values, a header may carry a comment", () => {
-  const other = cmdOf(OTHER);
+  const shim = shimOf("darwin");
   const found = scan("darwin", {
     [TOML]: [
       `[mcp_servers.demo] # the demo`,
       `command = "node" # "${pkgOf("darwin")}/dist/index.js"`,
       `args = [ ] # ["${pkgOf("darwin")}/dist/index.js"]`,
       `[mcp_servers.demo.env]`,
-      `command = "/opt/homebrew/bin/${other}"`,
+      `command = "${shim}"`,
       `[mcp_servers."a.b".env]`,
-      `command = "/opt/homebrew/bin/${other}"`,
+      `command = "${shim}"`,
       `[mcp_servers."a.b"]   # a quoted name is one server`,
-      `command = "/usr/local/bin/${other}" # trailing`,
+      `command = "${shim}" # trailing`,
       `[[mcp_servers.list]]`,
-      `command = "/opt/homebrew/bin/${other}"`,
+      `command = "${shim}"`,
     ].join("\n"),
   });
-  assert.deepEqual(found.map((e) => [e.entry, e.path]), [["MCP server a.b", `/usr/local/bin/${other}`]]);
+  assert.deepEqual(found.map((e) => [e.entry, e.path]), [["MCP server a.b", shim]]);
 });
 
 test("F2: a 200 000-element args line and an array without its closing bracket neither throw nor break the run", () => {
   const big = `[mcp_servers.big]\ncommand = "/opt/homebrew/bin/node"\nargs = ["${pkgOf("darwin")}/dist/index.js"${', "x"'.repeat(200_000)}]\n`;
   const found = scan("darwin", { [TOML]: big, [CLAUDE]: JSON.stringify({ mcpServers: { big: { command: "node", args: [`${pkgOf("darwin")}/dist/index.js`, ...Array(200_000).fill("x")] } } }) });
   assert.deepEqual(found.map((e) => e.entry).sort(), ["MCP server big", "MCP server big"]);
-  const open = scan("darwin", { [TOML]: `[mcp_servers.open]\ncommand = "/opt/homebrew/bin/node"\nargs = ["${pkgOf("darwin")}/dist/index.js",\n"mcp"\n[mcp_servers.next]\ncommand = "/usr/local/bin/${cmdOf(OTHER)}"\n` });
+  const open = scan("darwin", { [TOML]: `[mcp_servers.open]\ncommand = "/opt/homebrew/bin/node"\nargs = ["${pkgOf("darwin")}/dist/index.js",\n"mcp"\n[mcp_servers.next]\ncommand = "${shimOf("darwin")}"\n` });
   assert.ok(open.some((e) => e.entry === "MCP server next"), JSON.stringify(open));
 });
 
@@ -1081,79 +1094,124 @@ test("F3: TOML multiline args arrays are read, and \\u / \\U escapes are decoded
       `[mcp_servers.small]`,
       `command = "/opt/homebrew/bin/${other.replace("-", "\\u002D")}"`,
       `[mcp_servers.large]`,
-      `command = "/usr/local/bin/${other.replace("-", "\\U0000002d")}"`,
+      `command = "/opt/homebrew/bin/${other.replace("-", "\\U0000002d")}"`,
     ].join("\n"),
   });
-  assert.deepEqual(found.map((e) => [e.entry, e.path, e.inside]), [
-    ["MCP server multi", `${pkgOf("darwin")}/dist/index.js`, true],
-    ["MCP server small", `/opt/homebrew/bin/${other}`, false],
-    ["MCP server large", `/usr/local/bin/${other}`, false],
+  assert.deepEqual(found.map((e) => [e.entry, e.path]), [
+    ["MCP server multi", `${pkgOf("darwin")}/dist/index.js`],
+    ["MCP server small", shimOf("darwin")],
+    ["MCP server large", shimOf("darwin")],
   ]);
 });
 
 test("F4: an MCP command is one path; a hook line is a shell line with escapes and separators", () => {
   const other = cmdOf(OTHER);
-  const spaced = `C:\\Program Files\\Tools\\${other}.cmd`;
+  const spaced = `${pkgOf("win32")}\\dist\\my tools\\run.cmd`;
   const win = scan("win32", {
     [CLAUDE]: JSON.stringify({ mcpServers: { spaced: { command: spaced } } }),
     [TOML]: `[mcp_servers.spaced]\ncommand = '${spaced}'\n`,
   });
   assert.deepEqual(win.map((e) => [e.entry, e.path]), [["MCP server spaced", spaced], ["MCP server spaced", spaced]]);
   const hook = (command: string) => ({ hooks: [{ type: "command", command }] });
+  const pkg = pkgOf("darwin");
+  const shim = shimOf("darwin");
   const posix = scan("darwin", {
     [SETTINGS]: JSON.stringify({ hooks: {
-      Escaped: [hook(`/opt/My\\ Tools/${other} mcp`)],
-      Semicolon: [hook(`/usr/local/bin/${other}; true`)],
-      And: [hook(`true&&/usr/local/bin/${other} x`)],
-      Or: [hook(`false || /usr/local/bin/${other}`)],
-      Pipe: [hook(`echo hi|/usr/local/bin/${other}`)],
-      Background: [hook(`/usr/local/bin/${other}& wait`)],
+      Escaped: [hook(`${pkg}/my\\ dir/index.js mcp`)],
+      Semicolon: [hook(`${shim}; true`)],
+      And: [hook(`true&&${shim} x`)],
+      Or: [hook(`false || ${shim}`)],
+      Pipe: [hook(`echo hi|${shim}`)],
+      Background: [hook(`${shim}& wait`)],
       Bare: [hook(`${other}; true`)],
     } }),
   });
   assert.deepEqual(posix.map((e) => [e.entry, e.path]), [
-    ["hook Escaped", `/opt/My Tools/${other}`],
-    ["hook Semicolon", `/usr/local/bin/${other}`],
-    ["hook And", `/usr/local/bin/${other}`],
-    ["hook Or", `/usr/local/bin/${other}`],
-    ["hook Pipe", `/usr/local/bin/${other}`],
-    ["hook Background", `/usr/local/bin/${other}`],
+    ["hook Escaped", `${pkg}/my dir/index.js`],
+    ["hook Semicolon", shim],
+    ["hook And", shim],
+    ["hook Or", shim],
+    ["hook Pipe", shim],
+    ["hook Background", shim],
   ]);
 });
 
-test("F5: a path is normalised before the package-folder check; a UNC path compares without case", () => {
+test("F5: a path is normalised before the check; Windows paths compare without case; a UNC wrapper is not named", () => {
   const pkg = pkgOf("darwin");
   const darwin = scan("darwin", { [CLAUDE]: JSON.stringify({ mcpServers: {
     climbed: { command: "node", args: [`${pkg}/lib/../dist/index.js`] },
     left: { command: "node", args: [`${pkg}/../elsewhere/index.js`] },
+    shimClimbed: { command: `/opt/homebrew/lib/../bin/${cmdOf(OTHER)}` },
   } }) });
-  assert.deepEqual(darwin.map((e) => [e.entry, e.inside]), [["MCP server climbed", true]]);
+  assert.deepEqual(darwin.map((e) => e.entry), ["MCP server climbed", "MCP server shimClimbed"]);
   const unc = scan("win32", { [CLAUDE]: JSON.stringify({ mcpServers: {
     slashes: { command: `//server/share/${cmdOf(OTHER).toUpperCase()}.CMD` },
     backslashes: { command: `\\\\server\\share\\${cmdOf(OTHER).toUpperCase()}.EXE` },
     insideUpper: { command: "node.exe", args: [`${pkgOf("win32").toUpperCase()}\\dist\\index.js`] },
+    shimForward: { command: shimOf("win32").replace(/\\/g, "/").toUpperCase() },
   } }) });
-  assert.deepEqual(unc.map((e) => [e.entry, e.inside]), [["MCP server slashes", false], ["MCP server backslashes", false], ["MCP server insideUpper", true]]);
+  assert.deepEqual(unc.map((e) => e.entry), ["MCP server insideUpper", "MCP server shimForward"]);
 });
 
 test("F6: args only after a node command and only the first; mcpServers must be an object; only command hooks", () => {
   const pkg = `${pkgOf("darwin")}/dist/index.js`;
-  const other = cmdOf(OTHER);
+  const shim = shimOf("darwin");
   const found = scan("darwin", {
     [CLAUDE]: JSON.stringify({ mcpServers: {
       shell: { command: "/bin/sh", args: [pkg] },
       second: { command: "node", args: ["--inspect", pkg] },
       first: { command: "/opt/homebrew/bin/node", args: [pkg] },
-    }, projects: { "/code/a": { mcpServers: [{ command: `/usr/local/bin/${other}` }] } } }),
-    [SETTINGS]: JSON.stringify({ mcpServers: [{ command: `/usr/local/bin/${other}` }], hooks: {
-      Http: [{ hooks: [{ type: "http", command: `/usr/local/bin/${other}` }] }],
-      Prompt: [{ hooks: [{ type: "prompt", command: `/usr/local/bin/${other}` }] }],
-      Untyped: [{ hooks: [{ command: `/usr/local/bin/${other}` }] }],
+    }, projects: { "/code/a": { mcpServers: [{ command: shim }] } } }),
+    [SETTINGS]: JSON.stringify({ mcpServers: [{ command: shim }], hooks: {
+      Http: [{ hooks: [{ type: "http", command: shim }] }],
+      Prompt: [{ hooks: [{ type: "prompt", command: shim }] }],
+      Untyped: [{ hooks: [{ command: shim }] }],
     } }),
     [TOML]: `[mcp_servers.shell]\ncommand = "/bin/sh"\nargs = ["${pkg}"]\n[mcp_servers.second]\ncommand = "node"\nargs = ["--inspect", "${pkg}"]\n`,
   });
   assert.deepEqual(found.map((e) => e.entry).sort(), ["MCP server first", "hook Untyped"]);
 });
+
+for (const platform of ["darwin", "linux", "win32"] as const) {
+  test(`${platform}: an MCP entry that names the other product's command by full path is named afterwards, never edited`, () => {
+    const L = LAYOUT[platform];
+    const P = platform === "win32" ? path.win32 : path.posix;
+    const w = installedOther(platform);
+    const full = platform === "win32" ? P.join(L.bin, `${cmdOf(OTHER)}.cmd`) : P.join(L.bin, cmdOf(OTHER));
+    const entry = (command: string) => ({ command, args: ["mcp", "serve"], env: { TOKEN: "secret-env" } });
+    const profileFile = P.join(ROOTS[platform], "claude", "work", "config", ".claude.json");
+    const homeFile = P.join(L.home, ".claude.json");
+    const cursorFile = P.join(L.home, ".cursor", "mcp.json");
+    const project = P.join(L.home, "code", "a");
+    const projectFile = P.join(project, ".mcp.json");
+    const wrapper = P.join(L.home, "bin", platform === "win32" ? `${cmdOf(OTHER)}.cmd` : cmdOf(OTHER));
+    const profileText = JSON.stringify({ oauthAccount: "secret-oauth", mcpServers: { switchByPath: entry(full), bare: entry(cmdOf(OTHER)), other: entry(P.join(L.bin, "something-else")), wrapper: entry(wrapper) } });
+    const homeText = JSON.stringify({ projects: { [project]: { mcpServers: { projectByPath: entry(full) } } } });
+    const projectText = JSON.stringify({ mcpServers: { inProject: entry(full) } });
+    const cursorText = JSON.stringify({ mcpServers: { cursorByPath: entry(full) } });
+    w.files.set(profileFile, profileText);
+    w.files.set(homeFile, homeText);
+    w.files.set(cursorFile, cursorText);
+    w.files.set(projectFile, projectText);
+    w.files.set(wrapper, "#!/bin/sh\n");
+    const m = machine(platform, w);
+    const out = R.runReplace(m, R.planReplace(m));
+    assert.equal(out.ok, true, out.error);
+    const notes = out.notes.filter((n) => n.includes("MCP"));
+    const all = notes.join("\n");
+    for (const [file, server] of [[profileFile, "switchByPath"], [homeFile, "projectByPath"], [cursorFile, "cursorByPath"], [projectFile, "inProject"]]) {
+      assert.ok(notes.some((n) => n.includes(file) && n.includes(`"${server}"`)), `${file} ${server} named:\n${all}`);
+    }
+    assert.ok(!/"bare"|"other"|"wrapper"/.test(all), `a bare command, another program or the person's own wrapper is not named:\n${all}`);
+    assert.ok(notes.every((n) => n.includes("check its arguments")), `each note warns about the arguments:\n${all}`);
+    assert.ok(notes.every((n) => n.includes(cmdOf(SELF))), `each note says what to use instead:\n${all}`);
+    assert.ok(!/secret/.test(out.notes.join("\n")), "no value of the files is repeated in any note");
+    assert.equal(w.files.get(profileFile), profileText, "the profile file is untouched");
+    assert.equal(w.files.get(homeFile), homeText, "the home file is untouched");
+    assert.equal(w.files.get(cursorFile), cursorText, "the Cursor file is untouched");
+    assert.equal(w.files.get(projectFile), projectText, "the project file is untouched");
+  });
+}
 
 test("the intent record's rename retries a Windows sharing refusal, and only that", async () => {
   const { renameRetrying } = await import("../src/replace.js");

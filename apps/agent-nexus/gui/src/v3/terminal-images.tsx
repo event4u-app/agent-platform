@@ -73,7 +73,7 @@ function Thumb({ image, read, onOpen, onRemove, open }: { image: TerminalImage; 
         aria-current={open || undefined}
         title={failed ? t("transcript.images.failed", { name: image.name }) : t("transcript.images.openTip", { name: image.name })}
         onClick={() => src && onOpen(src)}
-        className={cn("inline-flex h-10 max-w-[180px] items-center gap-2 rounded-md border pl-1 pr-2 text-[11.5px] hover:border-ac-brand-line hover:text-ac-text disabled:opacity-60", open ? "border-ac-brand-line bg-ac-brand-tint text-ac-text" : "border-ac-line2 bg-ac-raise text-ac-soft")}
+        className={cn("inline-flex h-10 max-w-[180px] items-center gap-2 rounded-md border pl-1 pr-2 text-[11.5px] hover:border-ac-brand-line hover:text-ac-text disabled:opacity-70", open ? "border-ac-brand-line bg-ac-brand-tint text-ac-text" : "border-ac-line2 bg-ac-raise text-ac-soft")}
       >
         {src ? <img src={src} alt="" className="h-8 w-10 rounded object-cover" /> : <ImageIcon className="mx-2 size-4 text-ac-faint" />}
         <span className="truncate">{image.name}</span>
