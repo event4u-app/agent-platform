@@ -338,7 +338,7 @@ export interface DoneItem {
 export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onDecide, onShot, canAttach, labelOf, onAllLater, always = () => false, sheet }: { items: NeedItem[]; history: DoneItem[]; focusedId: string | null; nowMs: number; onVerb: (n: NeedItem) => void; /** Accept or decline an MCP proposal in its row. */ onDecide?: (n: NeedItem, decision: "accept" | "decline") => void; /** Attach or dismiss a screenshot request in its row (9.2). */ onShot?: (n: NeedItem, op: "attach" | "dismiss") => void; canAttach?: (n: NeedItem) => boolean; labelOf?: (key: string) => string; onAllLater: () => void; always?: (n: NeedItem) => boolean; /** The whole height of the window under the title bar, as v2's notifications sheet (owner, 2026-11-24). */ sheet?: boolean; }) {
   const focus = focusedId ?? items[0]?.id ?? null;
   return (
-    <div role="dialog" aria-label={t("overlays.needsYou")} className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
+    <div role="dialog" data-needs-zone="" aria-label={t("overlays.needsYou")} className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
       <div className="flex h-8 items-center gap-2 px-2">
         <span className="ac-caps">{t("overlays.needsYou")}</span>
         {items.length > 0 && (
