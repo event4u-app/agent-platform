@@ -1,0 +1,53 @@
+# Taskfile for agent-space — https://taskfile.dev
+# Run `task` (or `task --list`) to see everything.
+version: "3"
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  install:
+    desc: Install the workspace dependencies (pnpm install --frozen-lockfile, one workspace)
+    dir: ../..
+    cmds:
+      - pnpm install --frozen-lockfile
+
+  deps:
+    desc: Install the workspace deps only if a manifest / the lockfile changed (or node_modules is missing)
+    # One install and one lockfile at the repository root serve every module.
+    dir: ../..
+    run: once
+    method: timestamp
+    sources:
+      - package.json
+      - pnpm-workspace.yaml
+      - apps/*/package.json
+      - apps/*/*/package.json
+      - pnpm-lock.yaml
+    generates:
+      - node_modules/.modules.yaml
+    cmds:
+      - pnpm install
+
+  build:
+    desc: Compile the CLI (src → dist)
+    deps: [deps]
+    sources: ["src/**/*.ts", "tsconfig.json"]
+    generates: ["dist/**/*.js"]
+    cmds:
+      - pnpm run build
+
+  test:
+    desc: Run the CLI test suite (node:test, isolated home)
+    deps: [deps]
+    cmds:
+      - pnpm test
+
+  vendor:
+    desc: Re-copy the secret guard from packages/secret-guard
+    dir: ../..
+    cmds:
+      - node packages/secret-guard/bin/vendor.mjs apps/agent-space

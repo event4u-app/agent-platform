@@ -21,6 +21,8 @@ function tree(files) {
     "apps/agent-switch/package.json": '{"name":"@event4u/agent-switch"}\n',
     "apps/agent-nexus/src/engine.ts": "export const e = 1;\n",
     "apps/agent-nexus/package.json": '{"name":"@event4u/agent-nexus"}\n',
+    "apps/agent-space/src/index.ts": "export const s = 1;\n",
+    "apps/agent-space/package.json": '{"name":"@event4u/agent-space"}\n',
     ...files,
   };
   for (const [file, text] of Object.entries(all)) {
@@ -116,6 +118,22 @@ for (const [what, [file, text]] of Object.entries(INTO_SWITCH)) {
   });
 }
 
+// Agent Space (roadmap road-to-a-memory-that-travels-with-its-owner, 1.3) is one
+// more registered product: an import from it into Nexus fails like any other.
+const FROM_SPACE = {
+  "a relative import": ["src/b.ts", 'import { e } from "../../agent-nexus/src/engine.js";\n'],
+  "an import by package name": ["src/b.ts", 'import { e } from "@event4u/agent-nexus";\n'],
+  "a package dependency": ["package.json", '{"name":"@event4u/agent-space","dependencies":{"@event4u/agent-nexus":"*"}}\n'],
+};
+
+for (const [what, [file, text]] of Object.entries(FROM_SPACE)) {
+  test(`${what} from Space into Nexus is refused`, () => {
+    const r = run("--root", tree({ [`apps/agent-space/${file}`]: text }));
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(r.stderr.includes(`apps/agent-space/${file}`), r.stderr);
+  });
+}
+
 test("an unquoted stylesheet url into Nexus is refused", () => {
   const r = run("--root", tree({ "apps/agent-switch/gui/src/b.css": ".x { background: url(../../../agent-nexus/gui/src/logo.png); }\n" }));
   assert.equal(r.status, 1, r.stdout);
@@ -157,6 +175,7 @@ test("a third product is checked with no script change, either way", () => {
     plant(rootWithThirdProduct(), {
       "apps/agent-switch/src/a.ts": "export const a = 1;\n",
       "apps/agent-nexus/src/engine.ts": "export const e = 1;\n",
+      "apps/agent-space/src/index.ts": "export const s = 1;\n",
       "apps/agent-fixture/src/cli.ts": "export const c = 1;\n",
       "apps/agent-fixture/package.json": '{"name":"@event4u/agent-fixture"}\n',
     });
@@ -169,7 +188,7 @@ test("a third product is checked with no script change, either way", () => {
   const into = script(plant(base(), { "apps/agent-nexus/src/b.ts": 'import { c } from "@event4u/agent-fixture";\n' }));
   assert.equal(into.status, 1, into.stdout);
   assert.match(into.stderr, /apps\/agent-nexus\/src\/b\.ts/);
-  const missing = script(plant(rootWithThirdProduct(), { "apps/agent-switch/src/a.ts": "", "apps/agent-nexus/src/e.ts": "" }));
+  const missing = script(plant(rootWithThirdProduct(), { "apps/agent-switch/src/a.ts": "", "apps/agent-nexus/src/e.ts": "", "apps/agent-space/src/s.ts": "" }));
   assert.equal(missing.status, 1, "a registered product without sources fails");
 });
 

@@ -5,7 +5,8 @@
 //
 // The tag reaches shell steps through these outputs, so only the exact
 // `<prefix><semver>` form is accepted. A product another repository still
-// releases (`releasedFrom` in the registry) is refused.
+// releases (`releasedFrom` in the registry) is refused, and so is a product the
+// registry holds back (`notReleased`).
 import { PRODUCTS } from "./products.mjs";
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -18,6 +19,10 @@ if (!hit) {
   process.exit(1);
 }
 const [module, product] = hit;
+if (product.notReleased) {
+  console.error(`${tag}: ${module} is not released yet: ${product.notReleased}`);
+  process.exit(1);
+}
 if (product.releasedFrom) {
   console.error(`${tag}: ${module} is released from ${product.releasedFrom}, not from here, until the cutover`);
   process.exit(1);
