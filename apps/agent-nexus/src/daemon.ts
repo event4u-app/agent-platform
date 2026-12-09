@@ -40,6 +40,7 @@ import { startEngine } from "./engine/run.js";
 import { limitsFingerprint } from "./engine/watch.js";
 import { appHidden, visibilityFile } from "./app-visibility.js";
 import { fetchUsage, liveSessions, readProfileCredential } from "./api.js";
+import { queryThenPoll } from "./usage-query.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "./token-freshen.js";
 import { codexProfilesWithSession, codexSessionCounts, keepAliveSweep } from "./login-keepalive.js";
 import { LoginLedger, leaseOf, type LoginLedgerLine } from "./login-ledger.js";
@@ -759,7 +760,7 @@ interface RunOptions {
  *  `wham/usage` read. null when unreadable (counts as a poll failure). The
  *  merge keeps every window `last` had, so the switch and threshold logic never
  *  sees fewer windows than a poll would give it. */
-async function snapshotFor(provider: ProviderId, name: string, log: (l: string) => void, last?: UsageSnapshot, mayPoll = true): Promise<{ snapshot: UsageSnapshot | null; pollFailed?: boolean }> {
+export async function snapshotFor(provider: ProviderId, name: string, log: (l: string) => void, last?: UsageSnapshot, mayPoll = true): Promise<{ snapshot: UsageSnapshot | null; pollFailed?: boolean }> {
   if (provider === "codex") return { snapshot: await readCodexUsage(configDir("codex", name)) };
   const r = await resolveClaudeUsage({
     statusline: servedStatuslineSnapshot(profileDir("claude", name)),
@@ -768,7 +769,7 @@ async function snapshotFor(provider: ProviderId, name: string, log: (l: string) 
     fresh: (s) => statuslineFresh(s),
     pollOnlyMaxAgeMs: POOL_POLL_INTERVAL_MS,
     mayPoll,
-    poll: async () => {
+    poll: () => queryThenPoll(profileDir("claude", name), configDir("claude", name), true, async () => {
       // An expired access token is the daemon's most common "usage stopped
       // moving" cause — a profile nobody is running never refreshes itself. Let
       // Claude Code refresh it first (cooldown-guarded, no-op while the token is
@@ -782,7 +783,7 @@ async function snapshotFor(provider: ProviderId, name: string, log: (l: string) 
       if (!token) return null;
       const raw = await fetchUsage(token);
       return raw ? parseUsage(raw) : null;
-    },
+    }),
   });
   return { snapshot: r.snapshot, pollFailed: r.pollFailed };
 }

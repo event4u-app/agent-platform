@@ -46,8 +46,13 @@ account's own folder under `~/.agent-switch`:
 ## What Agent Nexus reads and writes
 
 **It reads** each account's login only to ask the provider how much of that
-account's usage is left, and who the account belongs to. It reads your local
-session files to show context %, the prompt cache and session previews.
+account's usage is left, and who the account belongs to. For Claude usage it
+first starts that account's own Claude Code (`claude -p`, with the account's
+config folder) and asks it for usage once. Claude Code makes that request with
+its own login, no prompt is sent, and the process is stopped after the answer.
+It runs in a neutral folder, so a project's Claude settings or hooks never apply,
+and without any login or endpoint override from the environment.
+It reads your local session files to show context %, the prompt cache and session previews.
 With `statusline on`, it reads the `rate_limits` numbers and the Claude Code
 `version` from what Claude Code passes to its status line, and stores both per
 account; nothing else from that payload is read.
@@ -83,7 +88,7 @@ Settings › General › Stored data.
 
 | Destination | Why | With what |
 |---|---|---|
-| `api.anthropic.com` | Claude usage and the account's identity | that account's own login |
+| `api.anthropic.com` | Claude usage and the account's identity; the last fallback after Claude Code's own usage query | that account's own login |
 | `chatgpt.com` (`/backend-api/wham/…`) | Codex usage and banked resets (`reset` redeems one only when you run it) | that account's own login |
 | `api.github.com`, `github.com` | update checks, release notes, downloading the desktop app | nothing personal |
 | `registry.npmjs.org` | the desktop app checks for new versions of the `claude` and `codex` CLIs; `update` and `tooling install` install packages through npm | nothing personal |
