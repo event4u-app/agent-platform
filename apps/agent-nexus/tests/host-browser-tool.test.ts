@@ -24,6 +24,11 @@ const waitFor = (pred: () => boolean, ms = 4000) => {
   return pred();
 };
 
+/** A stand-in program that records its argv as `<out>/<pid>.json`. The file is written beside
+ *  `out` and renamed in, so a reader that sees it in `out` never reads it half written. */
+const recordingStub = (out: string) =>
+  `#!/bin/sh\nnode -e 'const fs = require("fs"); fs.writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(3))); fs.renameSync(process.argv[1], process.argv[2])' "${out}.$$.part" "${out}/$$.json" "$@"\nwhile IFS= read -r line; do :; done\n`;
+
 test("host start: setting off leaves the argv alone; setting on adds a 0600 per-session --mcp-config; host end removes it", gate, () => {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-hb-")));
   const home = path.join(root, "home");
@@ -31,7 +36,7 @@ test("host start: setting off leaves the argv alone; setting on adds a 0600 per-
   const out = path.join(root, "out");
   for (const d of [home, work, out]) fs.mkdirSync(d);
   const bin = path.join(root, "fake-claude");
-  fs.writeFileSync(bin, `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "$AS_STUB_OUT/$$.json" "$@"\nwhile IFS= read -r line; do :; done\n`, { mode: 0o755 });
+  fs.writeFileSync(bin, recordingStub("$AS_STUB_OUT"), { mode: 0o755 });
   fs.writeFileSync(path.join(root, "state.json"), JSON.stringify({ binaryPaths: { claude: bin } }));
   fs.mkdirSync(path.join(root, "claude", "work", "config"), { recursive: true });
   const socket = `as-test-hb-${process.pid}`;
@@ -105,7 +110,7 @@ test("respawn (chat back to terminal, a model change): the session's own browser
   const out = path.join(root, "out");
   for (const d of [work, out]) fs.mkdirSync(d);
   const bin = path.join(root, "fake-claude");
-  fs.writeFileSync(bin, `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "${out}/$$.json" "$@"\nwhile IFS= read -r line; do :; done\n`, { mode: 0o755 });
+  fs.writeFileSync(bin, recordingStub(out), { mode: 0o755 });
   const host = new TmuxHost(root, { socket: `as-test-hbr-${process.pid}` });
   try {
     const id = "eeeeeeee-1111-2222-3333-444444444444";
