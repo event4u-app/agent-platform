@@ -1,0 +1,121 @@
+{
+  "$comment": "Where Agent Space stores data (docs/contracts/store-manifest.md; apps/agent-space/docs/contracts/space-items.md). Home paths assume the default root ~/.event4u/space, which $EVENT4U_SPACE_HOME moves. The home is no Git repository; each vault below vaults/ is one. A per-entry lock (<id>.md.lock/ holding an owner file with a random token; a stale one is moved aside to <id>.md.lock.stale-<hex> and removed) and atomic-write temps (.<file>.<pid>.<hex>.tmp) beside a file carry its row; a vault being created (vaults/.new-<name>-*) carries the vault rows. Folders 0700, files 0600 on POSIX.",
+  "product": "agent-space",
+  "scan_dirs": [
+    "src"
+  ],
+  "reviewed_not_writers": [],
+  "stores": [
+    {
+      "name": "space-items",
+      "path": ".event4u/space/vaults/<vault>/items/<id>.md",
+      "root": "home",
+      "format": "markdown: a --- header of key: value lines, then the body (space-items.md)",
+      "writer": [
+        "src/store.ts"
+      ],
+      "readers": [
+        "src/store.ts",
+        "src/doctor.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "delete the file (agent-space drop only marks it dropped); everything at once: remove the Space home (README, Remove everything)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "space.items"
+      ],
+      "session_text": true,
+      "note": "The owner's notes, to-dos, filed text and entries agents make for the owner; never loaded into a session on its own. Every write passes writeGuarded (store space.items) over the full file text; a hit refuses (exit 4)."
+    },
+    {
+      "name": "space-shared",
+      "path": ".event4u/space/vaults/<vault>/shared/<id>.md",
+      "root": "home",
+      "format": "markdown: a --- header of key: value lines, then the body (space-items.md)",
+      "writer": [
+        "src/store.ts"
+      ],
+      "readers": [
+        "src/store.ts",
+        "src/doctor.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "delete the file; everything at once: remove the Space home (README, Remove everything)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "space.shared"
+      ],
+      "session_text": true,
+      "note": "What the owner released, each entry with one binding; written only with --owner. Same guard as space-items (store space.shared). Nothing travels in this phase (sync is roadmap Phase 5)."
+    },
+    {
+      "name": "space-index",
+      "path": ".event4u/space/index.md",
+      "root": "home",
+      "format": "markdown",
+      "writer": [
+        "src/interview.ts"
+      ],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "delete the file; init --interview --answers <file> --confirm writes it again",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "index.md"
+      ],
+      "note": "The index an agent reads first (roadmap 1.9): who the owner is, the vaults, zones, kinds and project origins. Outside every vault, so it never travels with one."
+    },
+    {
+      "name": "space-vault-meta",
+      "path": ".event4u/space/vaults/<vault>/vault.json",
+      "root": "home",
+      "format": "json: {schema, name, team}",
+      "writer": [
+        "src/vault.ts"
+      ],
+      "readers": [
+        "src/vault.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "remove the vault folder vaults/<vault>/ (its entries go with it); everything: remove the Space home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "vault.json"
+      ],
+      "note": "Built from a vault name the CLI validated (^[a-z0-9][a-z0-9-]{0,39}$) and the constant team: false; the text still passes the guard (store space.vault) before the vault is created."
+    },
+    {
+      "name": "space-vault-git",
+      "path": ".event4u/space/vaults/<vault>/.git",
+      "root": "home",
+      "format": "git repository (git -c init.defaultBranch=main init --template= --shared=0600, with no system or global Git config); no commit in this phase",
+      "writer": [
+        "src/vault.ts"
+      ],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "remove the vault folder vaults/<vault>/; everything: remove the Space home",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "git init writes only Git's own empty repository files; no entry text reaches Git until sync (roadmap Phase 5), which brings its own guard on every incoming pull (D9)"
+      },
+      "markers": [
+        "--shared=0600"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,326 @@
+// The command line: argument parsing, the commands, human text and the
+// `--json` contract (every JSON answer carries "contract": 1).
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { doctor } from "./doctor.js";
+import { ownField, parseValue, type Value } from "./entry.js";
+import { EXIT, refused, SpaceError, usage } from "./errors.js";
+import type { Env } from "./home.js";
+import { HELP } from "./help.js";
+import { confirm, propose, proposalText, QUESTIONS, readAnswers } from "./interview.js";
+import { checkId, checkSetKey } from "./model.js";
+import { addEntry, editEntry, findEntry, type LoadedEntry, listEntries, loadEntry } from "./store.js";
+import { guardWrite } from "./vendor/secret-guard/index.js";
+import { addVault, DEFAULT_VAULT, initHome, listVaults, type Zone } from "./vault.js";
+
+export const CONTRACT = 1;
+
+export interface Io {
+  readonly env: Env;
+  out(text: string): void;
+  err(text: string): void;
+  stdin(): string;
+}
+
+const BOOLEAN = new Set(["json", "owner", "interview", "confirm", "help", "version"]);
+const MULTI = new Set(["set", "unset", "link", "false-positive"]);
+const VALUE = new Set(["vault", "kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "by", "state", "if-hash", "to", "answers"]);
+
+interface Args {
+  readonly positional: string[];
+  readonly one: Map<string, string>;
+  readonly many: Map<string, string[]>;
+  readonly flags: Set<string>;
+}
+
+export function parseArgs(argv: readonly string[]): Args {
+  const a: Args = { positional: [], one: new Map(), many: new Map(), flags: new Set() };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === "-h") {
+      a.flags.add("help");
+      continue;
+    }
+    if (!arg.startsWith("--") || arg === "--") {
+      a.positional.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const name = eq > 0 ? arg.slice(2, eq) : arg.slice(2);
+    if (BOOLEAN.has(name)) {
+      if (eq > 0) throw usage(`--${name} takes no value`);
+      a.flags.add(name);
+      continue;
+    }
+    if (!VALUE.has(name) && !MULTI.has(name)) throw usage(`unknown option --${name}`);
+    let value: string;
+    if (eq > 0) value = arg.slice(eq + 1);
+    else {
+      const next = argv[i + 1];
+      // An option never takes the next option as its value; a value starting with -- is given as --name=--value.
+      if (next === undefined || next.startsWith("--")) throw usage(`--${name} needs a value${next === undefined ? "" : `; to give one that starts with --, write --${name}=${next}`}`);
+      value = next;
+      i++;
+    }
+    if (MULTI.has(name)) a.many.set(name, [...(a.many.get(name) ?? []), value]);
+    else if (a.one.has(name)) throw usage(`--${name} given twice`);
+    else a.one.set(name, value);
+  }
+  return a;
+}
+
+/** Which options each command accepts, beyond --json and --vault. */
+const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  init: ["interview", "answers", "confirm"],
+  add: ["kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "owner", "by", "link", "set", "false-positive"],
+  list: ["kind", "state", "zone", "project"],
+  show: [],
+  edit: ["title", "body", "body-file", "set", "unset", "if-hash", "owner", "false-positive"],
+  done: ["owner"],
+  drop: ["owner"],
+  vault: [],
+  copy: ["to"],
+  doctor: [],
+  help: [],
+};
+
+/** How many positionals each command takes, the command included. */
+const POSITIONALS: Readonly<Record<string, readonly [number, number]>> = {
+  init: [1, 1],
+  add: [1, 1],
+  list: [1, 1],
+  show: [1, 2],
+  edit: [1, 2],
+  done: [1, 2],
+  drop: [1, 2],
+  vault: [1, 3],
+  copy: [1, 2],
+  doctor: [1, 1],
+  help: [0, 1],
+};
+
+function checkPositionals(command: string, a: Args): void {
+  const [min, max] = POSITIONALS[command] ?? [1, 1];
+  const n = a.positional.length;
+  if (n > max) throw usage(`usage: agent-space ${command} takes no ${JSON.stringify(a.positional[max])}; agent-space help lists what it takes`);
+  if (n < min) throw usage(`usage: agent-space ${command} needs more arguments; agent-space help lists them`);
+}
+
+function checkOptions(command: string, a: Args): void {
+  const allowed = new Set([...(ALLOWED[command] ?? []), "json", "vault"]);
+  for (const name of [...a.one.keys(), ...a.many.keys(), ...a.flags]) {
+    if (name === "help") continue;
+    if (!allowed.has(name)) throw usage(`${command} takes no --${name}`);
+  }
+}
+
+function packageVersion(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (;;) {
+    const p = path.join(dir, "package.json");
+    if (fs.existsSync(p)) {
+      const pkg = JSON.parse(fs.readFileSync(p, "utf8")) as { name?: string; version?: string };
+      if (pkg.name === "@event4u/agent-space") return pkg.version ?? "0.0.0";
+    }
+    const up = path.dirname(dir);
+    if (up === dir) return "0.0.0";
+    dir = up;
+  }
+}
+
+function body(a: Args, io: Io): string | undefined {
+  const inline = a.one.get("body");
+  const file = a.one.get("body-file");
+  if (inline !== undefined && file !== undefined) throw usage("give --body or --body-file, not both");
+  if (inline === "-" || file === "-") return io.stdin();
+  if (file !== undefined) {
+    try {
+      return fs.readFileSync(file, "utf8");
+    } catch (e) {
+      throw usage(`--body-file ${file}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+    }
+  }
+  return inline;
+}
+
+function setPairs(a: Args): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  for (const pair of a.many.get("set") ?? []) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) throw usage(`--set ${pair}: expected key=value`);
+    const key = checkSetKey(pair.slice(0, eq));
+    try {
+      ownField(out, key, parseValue(pair.slice(eq + 1)));
+    } catch {
+      throw usage(`--set ${key}: the value is no valid header value`);
+    }
+  }
+  return out;
+}
+
+function falsePositives(a: Args): number[] {
+  return (a.many.get("false-positive") ?? []).map((v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1) throw usage(`--false-positive ${v}: a line number, 1 or more`);
+    return n;
+  });
+}
+
+function zone(a: Args): Zone | undefined {
+  const z = a.one.get("zone");
+  if (z === undefined) return undefined;
+  if (z !== "items" && z !== "shared") throw usage("--zone is items or shared");
+  return z;
+}
+
+const need = (a: Args, name: string): string => {
+  const v = a.one.get(name);
+  if (v === undefined || v === "") throw usage(`--${name} is required`);
+  return v;
+};
+
+function oneId(a: Args, command: string): string {
+  if (a.positional.length !== 2) throw usage(`usage: agent-space ${command} <id>`);
+  return checkId(a.positional[1] as string);
+}
+
+function entryJson(e: LoadedEntry): Record<string, unknown> {
+  return { contract: CONTRACT, vault: e.vault.name, zone: e.zone, id: e.id, hash: e.hash, header: e.parsed.fields, body: e.parsed.body };
+}
+
+export function main(argv: readonly string[], io: Io): number {
+  let json = argv.includes("--json");
+  try {
+    const a = parseArgs(argv);
+    json = a.flags.has("json");
+    const command = a.positional[0] ?? (a.flags.has("version") ? "--version" : "help");
+    if (a.flags.has("version")) {
+      io.out(`${packageVersion()}\n`);
+      return EXIT.ok;
+    }
+    if (command === "help" || a.flags.has("help")) {
+      if (command === "help") checkPositionals(command, a);
+      io.out(HELP);
+      return EXIT.ok;
+    }
+    if (!(command in ALLOWED)) throw usage(`unknown command ${JSON.stringify(command)}`);
+    checkOptions(command, a);
+    checkPositionals(command, a);
+    const vault = a.one.get("vault") ?? DEFAULT_VAULT;
+    const emit = (data: Record<string, unknown>, human: string): number => {
+      io.out(json ? `${JSON.stringify({ contract: CONTRACT, ...data }, null, 2)}\n` : human);
+      return EXIT.ok;
+    };
+    const env = io.env;
+
+    switch (command) {
+      case "init": {
+        if (!a.flags.has("interview")) {
+          if (a.one.has("answers") || a.flags.has("confirm")) throw usage("--answers and --confirm belong to init --interview");
+          const v = initHome(env);
+          return emit({ home: v.root, vault: v.name }, `Space home ${v.root}, vault ${v.name}\n`);
+        }
+        const file = a.one.get("answers");
+        if (file === undefined) {
+          if (a.flags.has("confirm")) throw usage("--confirm needs --answers <file>");
+          const human = `Questions to ask before a new Space is set up. Answer them in a JSON file
+({"who": "...", "work": ["..."], "vaults": ["personal"], "projects": [{"title": "...", "vault": "personal", "repos": ["<remote url>"]}]})
+and run: agent-space init --interview --answers <file>
+
+${QUESTIONS.map((q, i) => `${i + 1}. ${q.question}`).join("\n")}
+`;
+          return emit({ questions: QUESTIONS, written: false }, human);
+        }
+        const proposal = propose(readAnswers(file));
+        if (a.flags.has("confirm")) confirm(env, proposal, guardWrite);
+        const written = a.flags.has("confirm");
+        return emit({ proposal, written }, written ? `${proposalText(proposal).replace("(nothing written yet)", "(written)").replace(/Run the same command with --confirm to write this\.\n$/, "")}` : proposalText(proposal));
+      }
+      case "add": {
+        const repos = a.one.get("repos");
+        const e = addEntry({
+          env,
+          vault,
+          kind: need(a, "kind"),
+          title: need(a, "title"),
+          body: body(a, io),
+          due: a.one.get("due"),
+          project: a.one.get("project"),
+          product: a.one.get("product"),
+          repos: repos === undefined ? undefined : repos.split(","),
+          links: a.many.get("link"),
+          zone: zone(a),
+          owner: a.flags.has("owner"),
+          by: a.one.get("by"),
+          set: setPairs(a),
+          falsePositive: falsePositives(a),
+          guard: guardWrite,
+        });
+        return emit(entryJson(e), `${e.id}\n`);
+      }
+      case "list": {
+        const r = listEntries(env, vault, { kind: a.one.get("kind"), state: a.one.get("state"), zone: zone(a), project: a.one.get("project") });
+        for (const u of r.unreadable) io.err(`agent-space: ${u} has a broken header (agent-space doctor)\n`);
+        const human = r.entries.map((e) => `${e.id}  ${e.state.padEnd(7)}  ${e.kind.padEnd(9)}  ${e.title}${e.due ? `  (due ${e.due})` : ""}\n`).join("");
+        return emit({ vault, entries: r.entries, unreadable: r.unreadable }, human);
+      }
+      case "show": {
+        const e = loadEntry(findEntry(env, vault, oneId(a, "show")));
+        return emit(entryJson(e), e.text);
+      }
+      case "edit":
+      case "done":
+      case "drop": {
+        const id = oneId(a, command);
+        const b = command === "edit" ? body(a, io) : undefined;
+        const e = editEntry({
+          env,
+          vault,
+          id,
+          change: {
+            ...(command === "done" ? { state: "done" } : command === "drop" ? { state: "dropped" } : {}),
+            ...(a.one.has("title") ? { title: a.one.get("title") } : {}),
+            ...(b !== undefined ? { body: b } : {}),
+            set: setPairs(a),
+            unset: a.many.get("unset") ?? [],
+          },
+          ifHash: a.one.get("if-hash"),
+          owner: a.flags.has("owner"),
+          falsePositive: falsePositives(a),
+          guard: guardWrite,
+        });
+        return emit(entryJson(e), `${e.id}\n`);
+      }
+      case "vault": {
+        const sub = a.positional[1];
+        if (sub === "add" && a.positional.length === 3) {
+          const v = addVault(env, a.positional[2] as string);
+          return emit({ vault: v.name, team: v.meta.team }, `vault ${v.name}\n`);
+        }
+        if (sub === "list" && a.positional.length === 2) {
+          const vaults = listVaults(env).map((v) => ({ name: v.name, team: v.meta.team }));
+          return emit({ vaults }, vaults.map((v) => `${v.name}\n`).join(""));
+        }
+        throw usage("usage: agent-space vault add <name> | agent-space vault list");
+      }
+      case "copy":
+        throw refused("copies between vaults come with publish (roadmap 7.2)");
+      case "doctor": {
+        const r = doctor(env);
+        const human = `${r.findings.map((f) => `${f.check}: ${f.file}: ${f.detail}\n`).join("")}doctor: ${r.entries} entries, ${r.findings.length} finding(s)\n`;
+        emit({ ok: r.findings.length === 0, entries: r.entries, findings: r.findings }, human);
+        return r.findings.length ? EXIT.findings : EXIT.ok;
+      }
+      default:
+        throw usage(`unknown command ${JSON.stringify(command)}`);
+    }
+  } catch (e) {
+    const err = e instanceof SpaceError ? e : new SpaceError(EXIT.findings, (e as Error).message ?? String(e));
+    io.err(`agent-space: ${err.message}\n`);
+    if (err.exit === EXIT.usage && /^unknown (command|option)|^usage:/.test(err.message)) io.err(`usage: agent-space <command> [options]; agent-space help lists them\n`);
+    if (json) io.out(`${JSON.stringify({ contract: CONTRACT, error: { exit: err.exit, message: err.message, ...err.detail } }, null, 2)}\n`);
+    return err.exit;
+  }
+}
