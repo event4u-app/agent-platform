@@ -125,7 +125,7 @@ test("a missing registry is an empty one, silently; three kept-aside copies at m
   assert.match(notices[0]!, /Rebuilt from the tmux server: 0 session/);
 });
 
-test("windows are listed first: a server that cannot be read leaves the unreadable file as it is, a write refuses, a later call recovers", () => {
+test("windows are listed first: a server that cannot be read leaves the unreadable file as it is, a write refuses, a later call recovers", { skip: process.platform === "win32" ? "the tmux host does not run on Windows; the tmux stand-in here is a shell script" : false }, () => {
   for (const unlisted of ["fails", "no tmux"]) {
     const root = tmp();
     const notices: string[] = [];
