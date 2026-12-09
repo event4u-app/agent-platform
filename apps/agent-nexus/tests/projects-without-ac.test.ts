@@ -102,7 +102,12 @@ function files(dir: string): string[] {
 
 test("AC7: the test's own environment has no agent-config to call", () => {
   const r = spawnSync("agent-config", ["--version"], { env: env(tmp()), encoding: "utf8", shell: process.platform === "win32" });
-  assert.equal((r.error as NodeJS.ErrnoException | undefined)?.code, "ENOENT", "agent-config must not be found on the stripped PATH");
+  // Through cmd (win32) a missing program is cmd's own failure, not ENOENT: a non-zero exit with nothing on stdout.
+  if (process.platform === "win32") {
+    assert.ok(r.status !== 0 && r.stdout.trim() === "", `agent-config must not be found on the stripped PATH (status ${r.status}, stdout ${JSON.stringify(r.stdout)})`);
+  } else {
+    assert.equal((r.error as NodeJS.ErrnoException | undefined)?.code, "ENOENT", "agent-config must not be found on the stripped PATH");
+  }
   const g = spawnSync("git", ["--version"], { env: env(tmp()), encoding: "utf8", shell: process.platform === "win32" });
   assert.equal(g.status, 0, "git must still be reachable on the stripped PATH");
 });
