@@ -744,9 +744,32 @@ there and presses Send.
   most 255 characters; a longer one is a tool error.
 - No tool reads clips (O8 is the owner's; until it is answered the answer is
   "never"). The clips folder is not exposed through any MCP read source.
-- A deny rule for the clips folder in hosted sessions' `--settings` is spike
-  0.7 (open): until then an agent with a shell on the same account can read
-  the folder. A fence, not a wall.
+- **Deny rule in hosted sessions (C8).** Every Claude session the host
+  starts or respawns gets `--settings <root>/host/hooks-settings.json`
+  (`src/host/tmux-host.ts` `ensureHookSettings`), which carries, beside the
+  hooks, `permissions.deny` = `Read(//<root>/clips/**)` and
+  `Edit(//<root>/clips/**)` — and the same two for the real path when `<root>`
+  is reached through a link (macOS `/var` → `/private/var`). `//` is Claude's
+  form for a path from the file-system root; a Windows drive path is written
+  `//c/…`. A root whose POSIX path holds `( ) * ? [ ] ! \` or a line break
+  gets no rule rather than a wrong one: `\` escapes and `* ? [ ]` match in a
+  pattern, so the rule would cover another path, and a rule Claude cannot
+  parse could cost the hooks in the same file. The rules are written whether clips are on or
+  not, since the folder may appear while a session runs. The file is written
+  to a temp name and renamed, so a session starting meanwhile never reads half
+  of it. Way out: the file is rewritten on every hosted start, and
+  `uninstall --force` removes the root. `tests/tmux-host.test.ts` pins the
+  file's shape.
+- **What the rule does not cover — a fence, not a wall.** Claude's `Read` and
+  `Edit` rules govern its own file tools and the shell commands Claude can
+  read a path out of; these paths still reach the folder: a program the
+  session runs that opens the files itself (a script, `sqlite3` started
+  indirectly); an MCP server or a hook the session runs; a Codex or
+  Antigravity session (no `--settings`); a Claude session the person starts
+  outside the host; a managed policy that lets Claude use managed rules only;
+  any other program running as the same user. That the rule holds against a
+  live hosted session (spike 0.7) has not been shown; it is checked only as
+  the file the host writes.
 
 ## Threat model
 
