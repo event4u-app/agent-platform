@@ -133,7 +133,8 @@ failed with an invalid API key). Unanimous unless noted.
       verify: a planted difference in the file turns the job red; the daily
       run is green on an unchanged ruleset.
       blocked: 1.6 (owner) — `gh api repos/event4u-app/agent-platform/rulesets`
-      returned an empty list on 2026-12-07: there is no ruleset to snapshot yet.
+      returned an empty list on 2026-12-07 and again on 2026-12-09: there is no
+      ruleset to snapshot yet.
 
 ## Phase 2 — One theme package
 
@@ -300,7 +301,8 @@ failed with an invalid API key). Unanimous unless noted.
       verify: that test is replaced by an equality seam on `metadata.seat` and
       a finished run shows its seat ids in Nexus.
       blocked: the fix is in `apps/agent-config/`, writer-frozen until 6.2; it
-      lands in AC's own repository and arrives by catch-up.
+      lands in AC's own repository and arrives by catch-up. Re-checked
+      2026-12-09: `response_record.ts` still stores `String(v)`.
 
 ## Phase 6 — Cutover (owner, one confirmation)
 
@@ -317,6 +319,9 @@ Until 6.3 has published, AC keeps releasing from its own repository; its
       (ADR-268/281/282), and the entry leaves `DEFERRED_STEPS`.
       verify: the step runs here on a PR that edits a kernel rule under
       `apps/agent-config` and goes red without a ratification artifact.
+      blocked: the gate change is a ratified governance change in the
+      agent-config repository (`apps/agent-config/` is writer-frozen here until
+      6.2); screened 2026-12-09.
 - [~] **6.1 npm**: `@event4u/agent-config` gains the trusted publisher
       `event4u-app/agent-platform` with `config-publish-npm.yml`; the old one
       stays until 6.3.
