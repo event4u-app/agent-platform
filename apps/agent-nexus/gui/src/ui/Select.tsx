@@ -50,7 +50,7 @@ export function Select({
           aria-label={label ? undefined : ariaLabel}
           className={cn(
             "group flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-ac-line2 bg-ac-bg px-2.5 text-left text-[13px] text-ac-text transition-colors",
-            "hover:border-ac-faint data-[state=open]:border-ac-brand-line data-[state=open]:bg-ac-raise disabled:pointer-events-none disabled:opacity-45",
+            "hover:border-ac-faint data-[state=open]:border-ac-brand-line data-[state=open]:bg-ac-raise disabled:pointer-events-none disabled:opacity-70",
             mono && "font-ac-mono text-xs",
           )}
         >
@@ -75,7 +75,7 @@ export function Select({
                   disabled={o.disabled}
                   className={cn(
                     "relative flex min-h-9 cursor-default select-none items-center gap-2 rounded-md py-1.5 pl-2.5 pr-8 text-[13px] text-ac-text outline-none",
-                    "data-[highlighted]:bg-ac-raise data-[disabled]:opacity-45",
+                    "data-[highlighted]:bg-ac-raise data-[disabled]:opacity-70",
                     "data-[state=checked]:bg-ac-brand-tint data-[state=checked]:shadow-[inset_0_0_0_1px_var(--ac-brand-line)]",
                     mono && "font-ac-mono text-xs",
                   )}

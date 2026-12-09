@@ -154,7 +154,7 @@ function HunkView({ file, h, layout, locked, on, comments }: { file: string; h: 
     <>
       <div className="flex items-center gap-2 border-b border-ac-line bg-ac-rail px-3 py-1 font-ac-mono text-[11px] text-ac-muted">
         <span className="min-w-0 truncate">{h.header}</span>
-        <span className="shrink-0 font-sans text-[10.5px] text-ac-faint">{LAYER[h.layer] ? t(LAYER[h.layer]) : h.layer}</span>
+        <span className="shrink-0 font-sans text-[11px] text-ac-faint">{LAYER[h.layer] ? t(LAYER[h.layer]) : h.layer}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 font-sans">
           {acts}
           <Button size="sm" variant="ghost" disabled={!comments} title={comments ? undefined : t("review.commentOff")} onClick={() => setWriting((v) => !v)}>
@@ -215,7 +215,7 @@ function Drafts({ c, files, loading, running }: { c: ReviewComments; files: Revi
               onChange={(e) => {
                 if (!held) c.edit(d.id, e.target.value);
               }}
-              className="h-7 min-w-0 flex-1 rounded-md border border-ac-line2 bg-ac-bg px-2 text-xs text-ac-text outline-none read-only:opacity-60"
+              className="h-7 min-w-0 flex-1 rounded-md border border-ac-line2 bg-ac-bg px-2 text-xs text-ac-text outline-none read-only:opacity-70"
             />
             <Button size="sm" variant="ghost" disabled={held} title={held ? t("review.draftLocked") : undefined} aria-label={t(old ? "review.draftRemoveOld" : "review.draftRemove", { file: d.file, line: d.line })} onClick={() => c.remove(d.id)}>
               {t("review.remove")}
@@ -503,7 +503,7 @@ export function Review({
                       {f.path === shown && <Marker />}
                       <span className={cn("w-3 font-ac-mono text-[11px] font-semibold", STATUS_TONE[f.status])}>{f.status === "?" ? "A" : f.status}</span>
                       <span className="min-w-0 flex-1 truncate font-ac-mono text-[11.5px] text-ac-soft">{nameOf(f.path)}</span>
-                      <span className="font-ac-mono text-[10.5px] text-ac-ok-text">+{f.added}</span>
+                      <span className="font-ac-mono text-[11px] text-ac-ok-text">+{f.added}</span>
                     </button>
                   ))}
               </div>

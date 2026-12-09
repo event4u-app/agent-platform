@@ -371,6 +371,21 @@ and removed the preinstall refusal, by owner decision
       tests against a Nexus-only install, which has no `agent-switch` command
       (`road-to-nexus-beside-switch.md`, Phase 3); entries that name a command
       line by full path are neither carried over by a replace nor reported.
+      progress (2026-12-08, feat/v3-i18n-round3c): full-path entries are now
+      reported, not carried: the replace's finish names each MCP server in the
+      Claude profiles' `.claude.json`, `~/.claude.json` (incl. per-project
+      entries), `~/.cursor/mcp.json` and the `.mcp.json` / `.cursor/mcp.json`
+      of each project those files list, whose command is a full path the
+      replace removed (the package folder or its npm bin shim; an own wrapper
+      is not named), with the command to use and a warning to check the
+      arguments, since flags only the old product knows do not carry; edits none of
+      them (they can hold credentials and the replace keeps no copies); the
+      managed hooks were already carried by their `asw_managed` mark. Tests:
+      `tests/replace.test.ts` "<platform>: an MCP entry that names the other
+      product's command by full path is named afterwards, never edited"
+      (darwin, linux, win32; in both apps). Still open: the R10 contract run
+      against a Nexus-only install.
+      blocked: `road-to-nexus-beside-switch.md` Phase 3 (a Nexus-only install).
 - [x] **5.2 Bridge instead of exclusion** (R20): Nexus ships `agent-nexus` only;
       Switch passes its commands on beside Nexus; Nexus accepts a Switch that has
       the bridge and refuses an older one.
