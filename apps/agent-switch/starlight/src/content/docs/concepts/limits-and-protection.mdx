@@ -20,6 +20,12 @@ shows every account with who it is signed in as and both windows, for Claude
 Code and Codex. The desktop app shows the same as meters, per account, with the
 time until each reset. Unknown usage is shown as unknown, never as free.
 
+When a read fails, Agent Switch says why: sign in again, the provider is
+throttling usage reads (with the next try), or offline. The reason shows in
+`status`, in the `why` lines of `dir` and of `limits --json`, and in the app.
+It also records when the next read may run, and the app, the CLI and the
+background service all wait for that time, so none of them asks twice.
+
 ## Four safeguards, from always-on to opt-in
 
 | Safeguard | Default | What it does |
