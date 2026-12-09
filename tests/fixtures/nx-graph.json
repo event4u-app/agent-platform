@@ -63,6 +63,16 @@
       ],
       "dependsOn": []
     },
+    "agent-space": {
+      "root": "apps/agent-space",
+      "tags": [
+        "part:cli",
+        "product:agent-space"
+      ],
+      "dependsOn": [
+        "packages-secret-guard"
+      ]
+    },
     "agent-switch": {
       "root": "apps/agent-switch",
       "tags": [

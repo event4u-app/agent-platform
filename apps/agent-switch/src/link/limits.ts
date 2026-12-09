@@ -39,6 +39,9 @@ export interface AccountLimits {
   /** Why not usable; null when usable. */
   why: string | null;
   stale: boolean;
+  /** Why the account's last usage read failed, from its attempt record; null when
+   *  it did not fail or was never read. Additive: the schema stays 1. */
+  readFailure?: { outcome: string; reason: string; notBefore: string | null } | null;
   observedAt: string | null;
   thresholdPct: number;
   windows: LimitWindow[];
@@ -58,6 +61,8 @@ export interface LimitsInputs {
   freshMs: number;
   /** The account's own usage history, for burn and ETA; absent → both null. */
   history?: (provider: ProviderId, name: string) => HistorySample[];
+  /** The account's last failed usage read, named; absent or null → no failure known. */
+  readFailure?: (provider: ProviderId, name: string) => NonNullable<AccountLimits["readFailure"]> | null;
 }
 
 const round1 = (n: number | null): number | null => (n === null ? null : Math.round(n * 10) / 10);
@@ -66,8 +71,9 @@ function account(i: LimitsInputs, a: LimitsInputs["accounts"][number]): AccountL
   const thresholdPct = i.threshold(a.provider, a.name);
   const base = { id: `${a.provider}/${a.name}`, provider: a.provider, name: a.name, disabled: a.disabled, thresholdPct };
   const u = i.usage(a.provider, a.name);
+  const readFailure = i.readFailure?.(a.provider, a.name) ?? null;
   if (!u.snapshot || u.capturedMs === null) {
-    return { ...base, usable: false, why: a.disabled ? "disabled" : "no usage readout", stale: false, observedAt: null, windows: [] };
+    return { ...base, usable: false, why: a.disabled ? "disabled" : `no usage readout${readFailure ? ` — ${readFailure.reason}` : ""}`, stale: false, readFailure, observedAt: null, windows: [] };
   }
   const history = i.history?.(a.provider, a.name) ?? null;
   const windows: LimitWindow[] = u.snapshot.windows.map((w) => {
@@ -77,17 +83,16 @@ function account(i: LimitsInputs, a: LimitsInputs["accounts"][number]): AccountL
     return { key: w.key, fill, resetsAt: w.resetsAt, resetPassed, burnPerHour: round1(burn), etaFull: fill === null ? null : round1(etaFull(fill, burn, thresholdPct)) };
   });
   const stale = i.now - u.capturedMs > i.freshMs;
-  // Weigh only what still holds: a window past its reset is no longer full.
-  const live = { ...u.snapshot, windows: u.snapshot.windows.filter((_, k) => !windows[k].resetPassed) };
-  const w = weigh(live, i.now, thresholdPct);
+  // weigh drops a window past its reset: it is no longer full.
+  const w = weigh(u.snapshot, i.now, thresholdPct);
   const why = a.disabled
     ? "disabled"
     : stale
-      ? `stale: last read ${Math.round((i.now - u.capturedMs) / 60_000)} min ago`
+      ? `stale: last read ${Math.round((i.now - u.capturedMs) / 60_000)} min ago${readFailure ? ` — ${readFailure.reason}` : ""}`
       : w.usable
         ? null
         : w.why;
-  return { ...base, usable: why === null, why, stale, observedAt: new Date(u.capturedMs).toISOString(), windows };
+  return { ...base, usable: why === null, why, stale, readFailure, observedAt: new Date(u.capturedMs).toISOString(), windows };
 }
 
 export function buildLimits(i: LimitsInputs): LimitsReport {

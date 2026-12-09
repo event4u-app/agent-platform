@@ -8,6 +8,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { keepUnknown, readStored } from "./keep-unknown.js";
+import { withFileLockSync } from "./locks.js";
+import { writeJsonAtomic } from "./shared-json.js";
 import { UsageSnapshot } from "./usage.js";
 
 export const MAX_SAMPLES = 720; // 30 days at one sample/hour
@@ -39,29 +41,36 @@ export const HISTORY_MIN_GAP_MS = 55 * 60 * 1000;
  * point every recorder uses so no caller's cadence can bloat the ring. Time is
  * the snapshot's own `capturedAt`; an unparseable one always records.
  */
-export function recordHistorySample(file: string, snapshot: UsageSnapshot): HistorySample[] {
-  const samples = readHistory(file);
-  const capturedMs = Date.parse(snapshot.capturedAt);
-  const last = samples[samples.length - 1];
-  if (last && Number.isFinite(capturedMs)) {
-    const lastMs = Date.parse(last.at);
-    if (Number.isFinite(lastMs) && capturedMs - lastMs < HISTORY_MIN_GAP_MS) return samples;
-  }
-  return appendSample(file, snapshot);
+export function recordHistorySample(file: string, snapshot: UsageSnapshot, seams: { beforeLock?: () => void } = {}): HistorySample[] {
+  seams.beforeLock?.();
+  // The spacing is checked under the lock, so two recorders never both append.
+  return withFileLockSync(file, () => {
+    const samples = readHistory(file);
+    const capturedMs = Date.parse(snapshot.capturedAt);
+    const last = samples[samples.length - 1];
+    if (last && Number.isFinite(capturedMs)) {
+      const lastMs = Date.parse(last.at);
+      if (Number.isFinite(lastMs) && capturedMs - lastMs < HISTORY_MIN_GAP_MS) return samples;
+    }
+    return appendUnlocked(file, snapshot);
+  });
 }
 
 /** Append a snapshot as one sample, trimming to the newest MAX_SAMPLES. */
 export function appendSample(file: string, snapshot: UsageSnapshot): HistorySample[] {
+  return withFileLockSync(file, () => appendUnlocked(file, snapshot));
+}
+
+/** The append itself; the caller holds the file's lock. */
+function appendUnlocked(file: string, snapshot: UsageSnapshot): HistorySample[] {
+  const stored = readStored(file) as any;
   const samples = readHistory(file);
   samples.push({
     at: snapshot.capturedAt,
     windows: snapshot.windows.map((w) => ({ key: w.key, utilization: w.utilization })),
   });
   const trimmed = samples.slice(-MAX_SAMPLES);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const stored = readStored(file) as any;
-  const body = keepUnknown(stored, { schema: stored?.schema, samples: readHistory(file) }, { schema: 1, samples: trimmed });
-  fs.writeFileSync(file, JSON.stringify(body, null, 2) + "\n", { mode: 0o600 });
+  writeJsonAtomic(file, keepUnknown(stored, { schema: stored?.schema, samples: readHistory(file) }, { schema: 1, samples: trimmed }));
   return trimmed;
 }
 

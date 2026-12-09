@@ -205,12 +205,54 @@ export function eventFile(root: string, provider: string, profile: string): stri
   return path.join(root, "events", `${provider}-${profile}.jsonl`);
 }
 
-export function readEvents(file: string): HookEventRecord[] {
+function readLines(file: string): HookEventRecord[] {
+  let raw: string;
   try {
-    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    raw = fs.readFileSync(file, "utf8");
   } catch {
     return [];
   }
+  const out: HookEventRecord[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      // a torn line costs itself, not the file
+    }
+  }
+  return out;
+}
+
+/** Which file sits at `.1` right now; a rotation replaces it. */
+function generationOf(file: string): string {
+  try {
+    const st = fs.statSync(file);
+    return `${st.ino}:${st.size}:${st.mtimeMs}:${st.birthtimeMs}`;
+  } catch {
+    return "none";
+  }
+}
+
+/** Reads of the two files before a reader settles for what it has. */
+const READ_TRIES = 3;
+
+/**
+ * The last EVENT_RING_CAP records, oldest first: the rotated generation, then
+ * the live file. A writer can rotate between the two reads — the live file the
+ * reader has not read yet becomes `.1` — so `.1` is checked before and after,
+ * and the pair is read again when it changed.
+ */
+export function readEvents(file: string, seams: { betweenReads?: () => void } = {}): HookEventRecord[] {
+  let out: HookEventRecord[] = [];
+  for (let attempt = 0; attempt < READ_TRIES; attempt++) {
+    const before = generationOf(`${file}.1`);
+    const rotated = readLines(`${file}.1`);
+    seams.betweenReads?.();
+    out = [...rotated, ...readLines(file)];
+    if (generationOf(`${file}.1`) === before) break;
+  }
+  return out.slice(-EVENT_RING_CAP);
 }
 
 /**
@@ -234,14 +276,76 @@ export function waitingSessions(events: readonly HookEventRecord[], mtimeMs: (se
   return out;
 }
 
-/** Append one event, trimming the ring to EVENT_RING_CAP. Tolerant of a
- *  malformed existing file (starts fresh). */
-export function appendEvent(file: string, rec: HookEventRecord): void {
-  const all = readEvents(file);
-  all.push(rec);
-  const trimmed = all.slice(-EVENT_RING_CAP);
+/** The live file rotates once it reaches this size — about EVENT_RING_CAP records. */
+export const ROTATE_BYTES = EVENT_RING_CAP * 256;
+/** A rotation lock older than this was left by a crashed writer. */
+const STALE_LOCK_MS = 5_000;
+
+/**
+ * Append one event as a single O_APPEND write of one short line, so
+ * concurrent hook processes never overwrite each other. Size is bounded by
+ * rotation, not by rewriting: past `rotateBytes` one writer takes
+ * `<file>.rotate.lock`, renames the live file to `<file>.1` (dropping the
+ * generation before it) and goes on; a writer that finds the lock held skips
+ * the rotation. A file cut off mid-line gets a line break first, so the new
+ * record never glues onto the broken one.
+ */
+export function appendEvent(file: string, rec: HookEventRecord, opts: { rotateBytes?: number } = {}): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, trimmed.map((r) => JSON.stringify(r)).join("\n") + "\n", { mode: 0o600 });
+  const rotateBytes = opts.rotateBytes ?? ROTATE_BYTES;
+  let size = 0;
+  const fd = fs.openSync(file, "a+", 0o600); // a+: appends only, and the last byte is readable
+  try {
+    size = fs.fstatSync(fd).size;
+    let lead = "";
+    if (size > 0) {
+      const last = Buffer.alloc(1);
+      fs.readSync(fd, last, 0, 1, size - 1);
+      if (last[0] !== 0x0a) lead = "\n";
+    }
+    const line = lead + JSON.stringify(rec) + "\n";
+    fs.writeSync(fd, line);
+    size += Buffer.byteLength(line);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (size >= rotateBytes) rotate(file, rotateBytes);
+}
+
+function takeRotateLock(lock: string): boolean {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.closeSync(fs.openSync(lock, "wx", 0o600));
+      return true;
+    } catch {
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs < STALE_LOCK_MS) return false;
+        fs.unlinkSync(lock);
+      } catch {
+        // gone in between: try once more
+      }
+    }
+  }
+  return false;
+}
+
+function rotate(file: string, rotateBytes: number): void {
+  const lock = `${file}.rotate.lock`;
+  if (!takeRotateLock(lock)) return;
+  try {
+    // Another writer may have rotated between our append and the lock.
+    if (fs.statSync(file).size < rotateBytes) return;
+    // Atomic: a writer that opened the old file finishes its line in `.1`.
+    fs.renameSync(file, `${file}.1`);
+  } catch {
+    // rotation is housekeeping; the next append tries again
+  } finally {
+    try {
+      fs.unlinkSync(lock);
+    } catch {
+      // already gone
+    }
+  }
 }
 
 /** Map a running claude's CLAUDE_CONFIG_DIR back to {provider, profile} using

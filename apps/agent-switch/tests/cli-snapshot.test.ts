@@ -36,17 +36,17 @@ function snapshotDir(): string {
 
 const PKG_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(path.dirname(CLI), "..", "package.json"), "utf8")).version;
 
-function exec(home: string, args: string[]): { stdout: string; stderr: string; status: number | null } {
+function exec(home: string, args: string[], env: Record<string, string> = {}): { stdout: string; stderr: string; status: number | null } {
   const res = spawnSync("node", [CLI, ...args], {
     // HOME/USERPROFILE point into the fixture too, so nothing reads the real ~/.claude.
-    env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1" },
+    env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1", ...env },
     encoding: "utf8",
   });
   return { stdout: res.stdout, stderr: res.stderr, status: res.status };
 }
 
-function render(home: string, args: string[]): string {
-  const { stdout, stderr, status } = exec(home, args);
+function render(home: string, args: string[], env: Record<string, string> = {}): string {
+  const { stdout, stderr, status } = exec(home, args, env);
   const real = fs.realpathSync(home);
   // The release bump changes the version every time; it is not what this test pins.
   const norm = (s: string) => s.split(real).join("<HOME>").split(home).join("<HOME>").split(PKG_VERSION).join("<VERSION>");
@@ -141,6 +141,51 @@ test("snapshot: read-only commands against a fixture home", fixtureGate, async (
     for (const [name, args] of FIXTURE_CASES) {
       await t.test(`agent-switch ${args.join(" ")}`, () => check(name, render(home, args)));
     }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+/**
+ * `dir` names why an account's usage could not be read: three signed-in accounts,
+ * none with a usage snapshot, each with the attempt record of a different failure.
+ * The throttle's next try lies far ahead and the clock zone is pinned, so the
+ * HH:MM in the text is the same everywhere.
+ */
+test("snapshot: dir names why a usage read failed (sign in again, throttled with next try, offline)", fixtureGate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-"));
+  try {
+    const records: Record<string, { outcome: string; notBefore: string | null }> = {
+      home: { outcome: "sign-in-needed", notBefore: "2099-01-01T12:00:00.000Z" },
+      work: { outcome: "throttled", notBefore: "2099-01-01T12:40:00.000Z" },
+      travel: { outcome: "offline", notBefore: "2099-01-01T12:05:00.000Z" },
+    };
+    for (const [name, rec] of Object.entries(records)) {
+      const dir = path.join(home, "claude", name);
+      fs.mkdirSync(path.join(dir, "config"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "config", ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: `${name}@example.com` } }));
+      fs.writeFileSync(
+        path.join(dir, "usage-attempt.json"),
+        JSON.stringify({ v: 1, at: "2026-12-09T10:00:00.000Z", outcome: rec.outcome, failures: 1, notBefore: rec.notBefore, stamp: null, requests: {} }),
+      );
+    }
+    const r = exec(home, ["use", "work"]);
+    if (r.status !== 0) throw new Error(`seed failed: ${r.stderr}`);
+    const env = { TZ: "UTC" };
+    check("dir-read-reasons", render(home, ["dir"], env));
+    check("dir-read-reasons--json", render(home, ["dir", "--json"], env));
+    const why: string[] = JSON.parse(exec(home, ["dir", "--json"], env).stdout).why;
+    assert.ok(why.includes("Skipped claude/home: usage unknown — sign in again"));
+    assert.ok(why.includes("Skipped claude/work: usage unknown — the provider is throttling usage reads, next try 12:40"));
+    assert.ok(why.includes("Skipped claude/travel: usage unknown — offline"));
+    // The limits report names it too, additively (schema stays 1).
+    const limits = JSON.parse(exec(home, ["limits", "--json"], env).stdout);
+    assert.equal(limits.v, 1);
+    const byName = Object.fromEntries(limits.accounts.filter((a: any) => a.provider === "claude").map((a: any) => [a.name, a]));
+    assert.equal(byName.work.why, "no usage readout — the provider is throttling usage reads, next try 12:40");
+    assert.deepEqual(byName.work.readFailure, { outcome: "throttled", reason: "the provider is throttling usage reads, next try 12:40", notBefore: "2099-01-01T12:40:00.000Z" });
+    assert.equal(byName.home.readFailure.reason, "sign in again");
+    assert.equal(byName.travel.readFailure.reason, "offline");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

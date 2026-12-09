@@ -1,0 +1,4 @@
+{
+  "five_hour":{"utilization":10,"resets_at":"2026-12-01T10:00:00Z"},"seven_day":{"utilization":20,"resets_at":"2026-12-05T10:00:00Z"},
+  "extra_usage": { "is_enabled": false, "monthly_limit": null, "used_credits": null, "utilization": null, "currency": null, "disabled_reason": null, "decimal_places": null, "user_disabled": true, "spend_limit_reached": false, "credits_can_pay": "no", "credits_ever_enabled": true, "daily": null, "weekly": null }
+}
