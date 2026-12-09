@@ -300,19 +300,24 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
       adds an audio dependency to `apps/agent-switch`.
 - [ ] **AC2** Listening always ends when the owner stops speaking
       (`chat.txt:9`): ≤5 % early cuts on corpus (b), and a hard stop.
-- [ ] **AC3** A session can be started locally by voice; the announcement
+- [x] **AC3** A session can be started locally by voice; the announcement
       names folder, account and agent; the receipt comes from the start.
+      done: by 2.7 (`conversation-store.test.ts` 2.7, `tests/voice-start.test.ts`, `tests/voice-conversation-confirm.test.ts`).
 - [ ] **AC4** An agent's question can be answered in conversation mode
       without a key or wake word; its own announcement never counts as an
       answer; outside the mode no mic opens.
-- [ ] **AC5** No spoken sentence causes "always allow" or a change of mode,
+- [x] **AC5** No spoken sentence causes "always allow" or a change of mode,
       model or account; "stopp" never aborts an agent.
+      done: the grammar refuses every allow/approve and mode, model or account change (`tests/voice-grammar.test.ts` "nothing that allows, approves or changes mode, model or account is a command", both languages); the reducer never answers an approval (3.7); "stopp" only hushes (`conversation-store.test.ts` 3.6).
 - [ ] **AC6** The wake word false-triggers ≤1 per 24 h in the shipped build;
       a fresh install does not listen; muted = mic closed.
 - [ ] **AC7** Every message from voice or from outside carries and shows its origin.
-- [ ] **AC8** Until OQ-V1 says otherwise, nothing starts or ends from outside.
-- [ ] **AC9** Status questions call no model.
-- [ ] **AC10** The mic element looks the same everywhere, and all its texts exist in de and en.
+- [x] **AC8** Until OQ-V1 says otherwise, nothing starts or ends from outside.
+      done: `remote rpc` has three methods (`needs.list`, `approval.allow_once`, `approval.deny`); every other one, `session.*` included, answers `not_implemented` (`tests/remote.test.ts` "the method table is the whole surface; nothing escalates"). Phase 6 reopens it with OQ-V1.
+- [x] **AC9** Status questions call no model.
+      done: in conversation mode a spoken status question ("was läuft gerade", "wer wartet auf mich", "was macht ‹Sitzung›") is answered from the session rows the window already lists (`V3App` hands them over, `provideWindowSessions`): no model, no turn, no send, no process; a speaker hears numbers and states only (D11), the names are a note in the window; two similar names lead to a question. "Später"/"later" sets the open question aside in the window without answering it (`tests/voice-conversation-status.test.ts`, `conversation-store.test.ts` "status and later", `conversation-toggle.test.tsx`).
+- [x] **AC10** The mic element looks the same everywhere, and all its texts exist in de and en.
+      done: one element and one tone table in composer, tray and pet (2.1, 4.4: `mic.test.tsx`, `status.test.tsx` "tray and pet render the same element for the same line, in every ear state", "uses the same texts in German"); `i18n/lint.test.ts` green with no pending entry. The 2.2 design pass may still change how it looks, everywhere at once.
 
 ## Stop rules
 
