@@ -18,3 +18,4 @@ export * from './loadcmd.ts';
 export * from './later.ts';
 export * from './hints.ts';
 export * from './hostrules.ts';
+export * from './settings.ts';
