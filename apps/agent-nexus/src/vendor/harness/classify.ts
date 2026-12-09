@@ -38,6 +38,8 @@ export interface ClassifyContext {
     untrustedPaths?: string[];
     /** The loss this action would cause, computed from facts (1.4). Absent: unknown. */
     loss?: Loss;
+    /** The loss size that counts on `local` (O2; the setting's `loss`). Absent: any loss. Never applied off `local`. */
+    lossSize?: { files: number; commits: number };
     /** The project's environment file (D9) and facts read from the tree (1.5). */
     environment?: EnvironmentFile;
     facts?: TargetFacts;
@@ -1297,6 +1299,7 @@ export function classify(action: Action, ctx: ClassifyContext): Classification {
     for (const p of parts) {
         let pc = p.cls;
         let reason = p.reason;
+        // Any loss decides here; the setting's loss size is applied below, once the part's target is known.
         if (p.lossDependent && ctx.loss) {
             if (isLoss(ctx.loss)) reason = `${reason.replace(/: loss not computed$/, '')}: loss computed`;
             else {
@@ -1332,6 +1335,13 @@ export function classify(action: Action, ctx: ClassifyContext): Classification {
             const from = [t, ...around].find((x) => x && x.class === e.target);
             targets.push(from ?? { class: e.target, source: 'none' });
             effects.push(e);
+        }
+        // The loss size (O2 setting) measures the working tree: it may lower a loss-dependent part to B only when every
+        // effect of the part lands on `local`. Elsewhere any loss keeps it class C.
+        const sizedOut = p.lossDependent && ctx.loss && ctx.lossSize && pc === 'C' && pc === p.cls && !isLoss(ctx.loss, ctx.lossSize);
+        if (sizedOut && p.effects.length && p.effects.every((e) => e.target === 'local')) {
+            pc = 'B';
+            reason = `${reason.replace(/: loss computed$/, '')}: loss below the set size`;
         }
         if (pc === 'C') {
             if (p.lossDependent && ctx.loss && isLoss(ctx.loss)) lossC = true;

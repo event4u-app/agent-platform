@@ -10,6 +10,7 @@ import { decideLoad } from './load.js';
 import type { EnvironmentFile } from './target.js';
 import { openUncertain } from './uncertain.js';
 import type { Effect, EffectClass, Fingerprint, Grant, LedgerEntry, Taint, Verb, Verdict, VerdictKind } from './types.js';
+import { DEFAULT_HARNESS_SETTINGS } from './settings.js';
 
 /** Verbs no seat and no standing grant clears (D4, O4's proposal: "as listed"). */
 export const RESERVED_VERBS: readonly Verb[] = ['publish', 'deploy', 'pay', 'rotate-secret'];
@@ -47,6 +48,8 @@ export interface GateInput {
     /** For load effects (1.12): the environment file and the entry the target resolved to. */
     environment?: EnvironmentFile;
     entry?: string;
+    /** The setting's `localLoadCeiling` (D19); absent: the default. */
+    localLoadCeiling?: { maxVisitors: number; maxSeconds: number };
 }
 
 const sameEffect = (a: Fingerprint, b: Fingerprint) => a.verb === b.verb && a.object === b.object && a.scope === b.scope && a.target === b.target;
@@ -75,7 +78,7 @@ export function decide(input: GateInput): Verdict {
     const loads = effects.filter((e) => e.verb === 'load');
     if (loads.length) {
         const entry = input.environment?.environments.find((x) => x.name === input.entry);
-        const answers = loads.map((e) => (e.load ? decideLoad({ load: e.load, target: e.target, entry: entry && entry.class === e.target ? entry : undefined }) : verdict('ask', 'a load without a size (D19)', true)));
+        const answers = loads.map((e) => (e.load ? decideLoad({ load: e.load, target: e.target, entry: entry && entry.class === e.target ? entry : undefined, ...(input.localLoadCeiling ? { localCeiling: input.localLoadCeiling } : {}) }) : verdict('ask', 'a load without a size (D19)', true)));
         const worst = answers.find((a) => a.verdict === 'refuse') ?? answers.find((a) => a.verdict === 'ask');
         if (worst) return worst;
     }
@@ -149,8 +152,8 @@ export function recordSteps(r: { at: string; tool: string; steps: Step[] }): Led
     return out;
 }
 
-/** O2's proposal: stop and hand to the owner after 3 consecutive or 20 total refusals. */
-export function breaker(ledger: readonly LedgerEntry[], limits: { consecutive: number; total: number } = { consecutive: 3, total: 20 }): { tripped: boolean; reason?: string } {
+/** O2: stop and hand to the owner after the setting's refusals in a row or in the run (default 3 / 20). */
+export function breaker(ledger: readonly LedgerEntry[], limits: { consecutive: number; total: number } = DEFAULT_HARNESS_SETTINGS.breaker): { tripped: boolean; reason?: string } {
     const refused = ledger.filter((l) => l.outcome === 'refused').length;
     let run = 0;
     for (let i = ledger.length - 1; i >= 0 && ledger[i].outcome === 'refused'; i--) run++;
