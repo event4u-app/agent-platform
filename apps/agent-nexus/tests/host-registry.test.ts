@@ -102,7 +102,7 @@ process.exit(0);
 
 const ID = "0b6f1c2e-1111-4222-8333-944455556601";
 
-test("a missing registry is an empty one, silently; three kept-aside copies at most", () => {
+test("a missing registry is an empty one, silently; three kept-aside copies at most", { skip: process.platform === "win32" ? "the tmux host does not run on Windows; the tmux stand-in here is a shell script" : false }, () => {
   const root = tmp();
   const notices: string[] = [];
   const ctl = path.join(root, "ctl");
@@ -157,7 +157,7 @@ test("windows are listed first: a server that cannot be read leaves the unreadab
   }
 });
 
-test("a registry whose entries are not sessions is unreadable too: host list never crashes on it", () => {
+test("a registry whose entries are not sessions is unreadable too: host list never crashes on it", { skip: process.platform === "win32" ? "the tmux host does not run on Windows; the tmux stand-in here is a shell script" : false }, () => {
   const bodies = [`{"claude/w/${ID}":null}`, `{"claude/w/${ID}":{"key":"claude/w/${ID}","provider":"claude","account":"w","sessionId":"${ID}"}}`, `{"claude/w/${ID}":"@1"}`];
   for (const body of bodies) {
     const root = tmp();
