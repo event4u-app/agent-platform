@@ -194,7 +194,7 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
           <aside className="flex w-[46%] min-w-[360px] shrink-0 flex-col border-l border-ac-line bg-ac-bg" aria-label={t("sessions.board.transcriptAria")}>
             <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
               <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{agent.title}</span>
-              <span className="font-ac-mono text-[10.5px] text-ac-muted">{agent.id}</span>
+              <span className="font-ac-mono text-[11px] text-ac-muted">{agent.id}</span>
               <button type="button" aria-label={t("sessions.board.closeTranscript")} onClick={() => setAgent(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
                 <X className="size-3.5" />
               </button>

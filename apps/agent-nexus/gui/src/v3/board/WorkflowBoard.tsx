@@ -60,9 +60,9 @@ function RunCard({ run, onAgent }: { run: WorkflowRun; onAgent?: (agentId: strin
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="truncate text-[13px] font-semibold text-ac-text">{run.name}</h3>
-            <span className={cn("shrink-0 rounded-full px-1.5 py-px text-[10px] font-medium", s.className)}>{t(s.key)}</span>
+            <span className={cn("shrink-0 rounded-full px-1.5 py-px text-[11px] font-medium", s.className)}>{t(s.key)}</span>
             {run.resumed && (
-              <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ac-muted" title={t("council.workflow.resumedTip")}>
+              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-ac-muted" title={t("council.workflow.resumedTip")}>
                 <RotateCcw className="size-3" />
                 {t("council.workflow.resumed")}
               </span>
@@ -114,7 +114,7 @@ function AgentChip({ a, onAgent }: { a: WorkflowAgent; onAgent?: (agentId: strin
       {icon}
       <span className="min-w-0">
         <span className="block truncate font-ac-mono text-ac-text">{a.label}</span>
-        {(a.state === "running" ? a.doing : preview) && <span className="block truncate text-[10px] text-ac-muted">{a.state === "running" ? a.doing : preview}</span>}
+        {(a.state === "running" ? a.doing : preview) && <span className="block truncate text-[11px] text-ac-muted">{a.state === "running" ? a.doing : preview}</span>}
       </span>
     </button>
   );

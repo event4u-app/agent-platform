@@ -110,18 +110,18 @@ export function Act({
         {...off}
         className={cn(
           "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-ac-brand-line px-2.5 text-xs font-medium text-ac-brand-text hover:bg-ac-brand-tint [&_svg]:size-3.5",
-          blocked && "cursor-default opacity-50 hover:bg-transparent",
+          blocked && "cursor-default opacity-70 hover:bg-transparent",
           className,
         )}
       >
         {children}
-        {kbd && <span className="font-ac-mono text-[10px] opacity-70">{kbd}</span>}
+        {kbd && <span className="font-ac-mono text-[11px] opacity-70">{kbd}</span>}
       </button>
     );
   return (
-    <Button size="sm" variant={kind} className={cn("[&_svg]:size-3.5", blocked && "cursor-default opacity-50", className)} title={title} onClick={onClick} disabled={disabled} {...off}>
+    <Button size="sm" variant={kind} className={cn("[&_svg]:size-3.5", blocked && "cursor-default opacity-70", className)} title={title} onClick={onClick} disabled={disabled} {...off}>
       {children}
-      {kbd && <span className="font-ac-mono text-[10px] opacity-70">{kbd}</span>}
+      {kbd && <span className="font-ac-mono text-[11px] opacity-70">{kbd}</span>}
     </Button>
   );
 }
@@ -218,44 +218,44 @@ function TipOnShell({ text, at }: { text: string; at: { top: number; right: numb
 
 /** A count in a pill, as the Sessions window's tabs show it ("Needs you 6"); warn pulses softly. */
 export function CountBadge({ n, tone }: { n: number; tone?: "warn" }) {
-  return <span className={cn("ml-1 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-normal tabular-nums leading-none", tone === "warn" ? "ac-nudge bg-ac-warn-tint text-ac-warn-text" : "bg-ac-line text-ac-soft")}>{n}</span>;
+  return <span className={cn("ml-1 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-normal tabular-nums leading-none", tone === "warn" ? "ac-nudge bg-ac-warn-tint text-ac-warn-text" : "bg-ac-line text-ac-soft")}>{n}</span>;
 }
 
 export function BatchBar({ count, compact, className, actions }: { count: number; compact?: boolean; className?: string; actions: BatchActions }) {
   const none = count === 0;
   // The list's bar (owner, 2026-11-25): no End here, each icon says what it does and waits for a selection.
   const icon = (label: string, onClick: () => void, glyph: ReactNode) => (
-    <Tip text={none ? `${label} · select sessions first` : label}>
-      <IconButton label={label} className="size-7 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent" disabled={none} onClick={onClick}>
+    <Tip text={none ? t("kit.batch.selectFirst", { label }) : label}>
+      <IconButton label={label} className="size-7 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-transparent" disabled={none} onClick={onClick}>
         {glyph}
       </IconButton>
     </Tip>
   );
   return (
     <div className={cn("flex items-center gap-1.5 rounded-[10px] border border-ac-line2 bg-ac-raise px-2 py-1.5", className)}>
-      <IconButton label="Clear selection  Esc" className="size-6" onClick={actions.onClear}>
+      <IconButton label={t("kit.batch.clear")} className="size-6" onClick={actions.onClear}>
         <X />
       </IconButton>
-      <span className="mr-auto whitespace-nowrap text-xs text-ac-text">{count} selected</span>
+      <span className="mr-auto whitespace-nowrap text-xs text-ac-text">{t("kit.batch.selected", { count })}</span>
       {compact ? (
         <>
-          {icon(`Pin ${count || ""} selected`.replace("  ", " "), actions.onPin, <Pin />)}
-          {icon(`Archive ${count || ""} selected`.replace("  ", " "), actions.onArchive, <Archive />)}
-          {icon("Clean up worktrees (merged PRs only; ones with changes are skipped)", actions.onClean, <FolderMinus />)}
+          {icon(count ? t("kit.batch.pinCount", { count }) : t("kit.batch.pinSelected"), actions.onPin, <Pin />)}
+          {icon(count ? t("kit.batch.archiveCount", { count }) : t("kit.batch.archiveSelected"), actions.onArchive, <Archive />)}
+          {icon(t("kit.batch.cleanTip"), actions.onClean, <FolderMinus />)}
         </>
       ) : (
         <>
           <Act onClick={actions.onPin}>
-            <Pin /> Pin
+            <Pin /> {t("kit.batch.pin")}
           </Act>
           <Act onClick={actions.onArchive}>
-            <Archive /> Archive
+            <Archive /> {t("kit.batch.archive")}
           </Act>
-          <Act title="Removes worktrees whose PR merged; dirty ones are skipped" onClick={actions.onClean}>
-            <FolderMinus /> Clean worktrees
+          <Act title={t("kit.batch.cleanTitle")} onClick={actions.onClean}>
+            <FolderMinus /> {t("kit.batch.clean")}
           </Act>
           <Act kind="danger" onClick={actions.onEnd}>
-            End…
+            {t("kit.batch.end")}
           </Act>
         </>
       )}
@@ -265,7 +265,7 @@ export function BatchBar({ count, compact, className, actions }: { count: number
 
 export function Later({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" title="Later (L) — snooze until it changes" onClick={onClick} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+    <button type="button" title={t("kit.later")} onClick={onClick} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
       <Clock className="size-3.5" />
     </button>
   );
@@ -302,10 +302,11 @@ export function duration(ms: number): string {
   const d = Math.floor(s / 86_400);
   const h = Math.floor((s % 86_400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d) return h ? `${d}d ${h}h` : `${d}d`;
-  if (h) return m ? `${h}h ${m}m` : `${h}h`;
-  if (m) return `${m}m`;
-  return `${s}s`;
+  const u = (k: "d" | "h" | "m" | "s", n: number) => t(`kit.dur.${k}`, { n });
+  if (d) return h ? `${u("d", d)} ${u("h", h)}` : u("d", d);
+  if (h) return m ? `${u("h", h)} ${u("m", m)}` : u("h", h);
+  if (m) return u("m", m);
+  return u("s", s);
 }
 
 /** How long ago: "now" under a minute, else "21m ago", "1h 18m ago" — the one relative time of rows, peek and table. */
@@ -315,8 +316,8 @@ export const ago = (ms: number) => (ms < 60_000 ? t("ui.ago.now") : t("ui.ago.ag
 export const resetIn = (ms: number) => `↻ ${duration(ms)}`;
 
 /** "14m old" for stale data; "checked 1m ago" for a fresh reading. */
-export const age = (ms: number) => `${duration(ms)} old`;
-export const checkedAgo = (ms: number) => (ms < 60_000 ? "checked just now" : `checked ${duration(ms)} ago`);
+export const age = (ms: number) => t("kit.age", { age: duration(ms) });
+export const checkedAgo = (ms: number) => (ms < 60_000 ? t("kit.checked.now") : t("kit.checked.ago", { age: duration(ms) }));
 
 /** The box of a checkbox: neutral fill and a check when on, so on and off never read alike at any size. */
 export function CheckMark({ checked, size = 16, className, role }: { checked: boolean; size?: 14 | 16; className?: string; role?: "checkbox" }) {

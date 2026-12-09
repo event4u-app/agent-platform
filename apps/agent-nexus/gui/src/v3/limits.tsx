@@ -66,11 +66,11 @@ export function leaseTitle(a: Pick<LimitAccount, "name" | "lease">): string {
 export function LeaseNote({ a }: { a: Pick<LimitAccount, "name" | "lease"> }) {
   if (!a.lease) return null;
   return a.lease.lentTo ? (
-    <span data-lease="lender" className="shrink-0 text-[10.5px] text-ac-muted" title={leaseTitle(a)}>
+    <span data-lease="lender" className="shrink-0 text-[11px] text-ac-muted" title={leaseTitle(a)}>
       {t("limits.lease.lentTo", { name: a.lease.lentTo })}
     </span>
   ) : (
-    <span data-lease="borrower" className="shrink-0 text-[10.5px] text-ac-brand-text" title={leaseTitle(a)}>
+    <span data-lease="borrower" className="shrink-0 text-[11px] text-ac-brand-text" title={leaseTitle(a)}>
       {t("limits.lease.on", { name: a.lease.borrowedFrom ?? "" })}
     </span>
   );
@@ -266,7 +266,7 @@ export function LimitsStrip({ accounts, nowMs, openKey, currentKey, onOpen, onSi
               label: (
                 <>
                   {providerName(tl)}
-                  <span className="ml-1.5 font-ac-mono text-[10.5px] font-normal text-ac-muted">{accounts.filter((a) => a.tool === tl).length}</span>
+                  <span className="ml-1.5 font-ac-mono text-[11px] font-normal text-ac-muted">{accounts.filter((a) => a.tool === tl).length}</span>
                 </>
               ),
             }))}
@@ -375,13 +375,13 @@ export function RoomLeft({ accounts, nowMs }: { accounts: LimitAccount[]; nowMs:
           <div className="flex min-w-0 items-center gap-2">
             <AccountMark color={a.color} />
             <span className="truncate text-xs font-medium text-ac-text">{a.name}</span>
-            {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">{t("limits.room.next")}</span>}
+            {a.next && <span className="shrink-0 text-[11px] text-ac-info-text">{t("limits.room.next")}</span>}
             {!isStale(a, nowMs) && limitWord(tone(tightest(a)?.used ?? null, a.protect)) && (
               <Chip kind="status" tone="warn">
                 {limitWord(tone(tightest(a)?.used ?? null, a.protect))}
               </Chip>
             )}
-            <span className="ml-auto shrink-0 font-ac-mono text-[10.5px] text-ac-muted">{agoText(a, nowMs)}</span>
+            <span className="ml-auto shrink-0 font-ac-mono text-[11px] text-ac-muted">{agoText(a, nowMs)}</span>
           </div>
           {a.windows.length ? (
             <div className="mt-1.5 space-y-1 pl-4">
@@ -427,8 +427,8 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
         {a.identity && (
           <CopyButton text={a.identity} label={t("limits.tray.copyEmail")} className="-ml-1 opacity-0 focus-visible:opacity-100 group-hover:opacity-100" />
         )}
-        {a.next && <span className="shrink-0 text-[10.5px] text-ac-info-text">{t("limits.room.next")}</span>}
-        {a.disabled && <span className="shrink-0 text-[10.5px] text-ac-muted">{t("limits.tray.disabled")}</span>}
+        {a.next && <span className="shrink-0 text-[11px] text-ac-info-text">{t("limits.room.next")}</span>}
+        {a.disabled && <span className="shrink-0 text-[11px] text-ac-muted">{t("limits.tray.disabled")}</span>}
         <LeaseNote a={a} />
         {(level === "warn" || level === "alert") && (
           <Chip kind="status" tone={level}>
@@ -436,7 +436,7 @@ export function TrayAccount({ a, nowMs, onOpen, onSignIn, app }: { a: LimitAccou
           </Chip>
         )}
         {a.checkedMs !== null && (
-          <span className={cn("shrink-0 font-ac-mono text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-muted")} title={stale ? t("limits.stale.tray", { next: staleNext(a) }) : undefined}>
+          <span className={cn("shrink-0 font-ac-mono text-[11px]", stale ? "text-ac-warn-text" : "text-ac-muted")} title={stale ? t("limits.stale.tray", { next: staleNext(a) }) : undefined}>
             {stale ? t("limits.stale.age", { age: duration(nowMs - a.checkedMs) }) : agoText(a, nowMs)}
           </span>
         )}
