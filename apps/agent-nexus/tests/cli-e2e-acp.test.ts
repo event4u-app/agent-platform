@@ -115,11 +115,25 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
   const rpcRun = (input: string) => spawnSync(process.execPath, [CLI, "remote", "rpc"], { env, input, encoding: "utf8" });
   const off = rpcRun(JSON.stringify({ id: 1, method: "needs.list" }) + "\n");
   assert.equal(JSON.parse(off.stdout).error.code, "off");
-  assert.equal(run("remote", "ssh", "on").status, 0);
+  // `remote rpc` and every change that opens remote access refuse a caller inside an agent session, and one whose
+  // process table cannot be read (voice roadmap 6.2, D14); this run may be one.
+  const { startersHere } = await import("../src/voice/deliver.js");
+  const starters = startersHere(undefined, {});
+  // Unreadable (Windows today) refuses opening access like an agent caller does, but still lets a view method through.
+  const underAgent = starters === null || starters.length > 0;
+  const viewRefused = starters !== null && starters.length > 0;
+  const on = run("remote", "ssh", "on");
+  if (underAgent) {
+    assert.equal(on.status, 1);
+    assert.match(on.stderr, /opens more from outside/);
+    const { setSsh } = await import("../src/remote.js");
+    setSsh(true, path.join(env.AGENT_SWITCH_HOME!, "remote.json"));
+  } else assert.equal(on.status, 0);
   const res = rpcRun([{ id: 1, method: "needs.list" }, { id: 2, method: "settings.set", params: { mode: "bypassPermissions" } }].map((x) => JSON.stringify(x)).join("\n") + "\n").stdout.trim().split("\n").map((l) => JSON.parse(l));
-  assert.equal(res[0].ok, true);
+  if (viewRefused) assert.equal(res[0].error.code, "forbidden");
+  else assert.equal(res[0].ok, true);
   assert.deepEqual(res[1].error.code, "not_implemented");
-  assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true, clips: false });
+  assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true, clips: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false }, notes: [] });
 });
 
 test("capabilities in the readouts (5.2): built-ins from their provider, an ACP agent from its initialize answer", gate, async () => {

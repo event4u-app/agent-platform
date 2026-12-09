@@ -6,7 +6,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useContext, useState } from "react";
 import { Check, Cpu, ExternalLink, Globe, KeyRound, Lock, Monitor, Moon, Plus, Server, Sun, Wifi } from "lucide-react";
-import { t, type TKey } from "../i18n/index.js";
+import { t, tp, type TKey } from "../i18n/index.js";
 import { tx } from "../i18n/react.js";
 import { cn } from "../lib/utils.js";
 import { AcRoot } from "../ui/AcRoot.js";
@@ -22,7 +22,7 @@ import { onWindows } from "./platform.js";
 import { THEMES, themeById, type ThemeDef, type ThemeGroup } from "./themes/registry.js";
 import { resolveTheme, type Accent, type Appearance } from "./themes/resolve.js";
 
-export const SETTINGS_NAV = ["General", "Appearance", "Sign-ins", "Login mail", "Protection", "Distribution", "Notifications", "Desktop pet", "Clips", "Providers", "Claude Code", "Open in", "Agents", "Remote", "Updates", "Advanced"] as const;
+export const SETTINGS_NAV = ["General", "Appearance", "Sign-ins", "Login mail", "Protection", "Distribution", "Notifications", "Desktop pet", "Clips", "Voice", "Providers", "Claude Code", "Open in", "Agents", "Remote", "Updates", "Advanced"] as const;
 export type SettingsSection = (typeof SETTINGS_NAV)[number];
 
 /** The section ids stay English (they are identifiers); the nav shows the translated name. */
@@ -36,6 +36,7 @@ const NAV_KEY: Record<SettingsSection, TKey> = {
   Notifications: "settings.group.notifications",
   "Desktop pet": "settings.group.pet",
   Clips: "settings.v3.nav.clips",
+  Voice: "settings.v3.nav.voice",
   Providers: "settings.group.providers",
   "Claude Code": "settings.group.claude",
   "Open in": "settings.v3.nav.openIn",
@@ -441,7 +442,126 @@ function Stage({ title, detail, icon: Icon, state, onToggle, children }: { title
  * devices are Anthropic's to manage; an SSH login is the owner; the tailnet
  * phone client and its paired devices come later (council review 2026-11-03).
  */
-export function RemoteSettings({ claudeAccounts, remoteControl, ssh, on }: { claudeAccounts: string[]; remoteControl: string[]; ssh: boolean; on: { rc: (account: string, value: boolean) => void; ssh: (value: boolean) => void } }) {
+/** One SSH door as Settings › Remote shows it (`remote --json` doors). */
+export interface RemoteDoorView {
+  name: string;
+  scopes: string[];
+  titles: boolean;
+}
+
+/** The remote-start settings (`remote --json` start); every switch off until turned on (OQ-V1). */
+export interface RemoteStartView {
+  projects: string[];
+  productionProjects: string[];
+  production: boolean;
+  unknown: boolean;
+  elevated: boolean;
+}
+
+export type RemoteStartSwitch = "production" | "unknown" | "elevated";
+
+const SCOPE_KEY: Readonly<Record<string, TKey>> = {
+  view: "settings.v3.remote.scope.view",
+  later: "settings.v3.remote.scope.later",
+  answer: "settings.v3.remote.scope.answer",
+  approve: "settings.v3.remote.scope.approve",
+  send: "settings.v3.remote.scope.send",
+  start: "settings.v3.remote.scope.start",
+};
+
+/** The door list, the start settings and what was refused (voice roadmap 6.1–6.4): rendered where `doors` is given. */
+function RemoteDoors({ doors, start, projects, refused, on }: { doors: RemoteDoorView[]; start: RemoteStartView; projects: { id: string; name: string }[]; refused: number; on: RemoteDoorActions }) {
+  const nameOf = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
+  const switches: [RemoteStartSwitch, TKey, TKey][] = [
+    ["production", "settings.v3.remote.production", "settings.v3.remote.productionDetail"],
+    ["unknown", "settings.v3.remote.unknown", "settings.v3.remote.unknownDetail"],
+    ["elevated", "settings.v3.remote.elevated", "settings.v3.remote.elevatedDetail"],
+  ];
+  const listed = [...new Set([...start.projects, ...projects.map((p) => p.id)])];
+  return (
+    <>
+      <Group title={t("settings.v3.remote.doors")} detail={t("settings.v3.remote.doorsDetail")}>
+        <Card>
+          {doors.length === 0 ? (
+            <Row title={t("settings.v3.remote.noDoors")} detail={<span className="font-ac-mono text-[11px]">{t("settings.v3.remote.noDoorsDetail")}</span>}>
+              <span />
+            </Row>
+          ) : (
+            doors.map((d) => (
+              <Row key={d.name} title={<span className="font-ac-mono">{d.name}</span>} detail={`${d.scopes.length ? d.scopes.map((x) => (SCOPE_KEY[x] ? t(SCOPE_KEY[x]!) : x)).join(" · ") : t("settings.v3.remote.noScope")} — ${d.titles ? t("settings.v3.remote.withTitles") : t("settings.v3.remote.numbersOnly")}`}>
+                <div className="flex items-center gap-3">
+                  <Switch checked={d.titles} onChange={(v) => on.doorTitles(d.name, v)} label={t("settings.v3.remote.titles", { door: d.name })} />
+                  <Button size="sm" onClick={() => on.doorRemove(d.name)} aria-label={t("settings.v3.remote.removeDoorLabel", { door: d.name })}>
+                    {t("settings.v3.remote.removeDoor")}
+                  </Button>
+                </div>
+              </Row>
+            ))
+          )}
+        </Card>
+        {refused > 0 && (
+          <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-ac-muted">
+            <span>
+              {tp("settings.v3.remote.refused", refused, { count: refused })} {t("settings.v3.remote.refusedDetail")}
+            </span>
+            <Button size="sm" onClick={on.notesClear}>
+              {t("settings.v3.remote.clearNotes")}
+            </Button>
+          </div>
+        )}
+      </Group>
+      <Group title={t("settings.v3.remote.startTitle")} detail={t("settings.v3.remote.startDetail")}>
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {listed.length === 0 && <span className="text-[11px] text-ac-muted">{t("settings.v3.remote.noProjects")}</span>}
+          {listed.map((id) => {
+            const allowed = start.projects.includes(id);
+            return (
+              <button key={id} type="button" onClick={() => on.startProject(id, !allowed)} aria-pressed={allowed}>
+                {allowed ? (
+                  <Chip kind="status" tone="ok">
+                    {start.productionProjects.includes(id) ? t("settings.v3.remote.projectProduction", { project: nameOf(id) }) : t("settings.v3.remote.projectOn", { project: nameOf(id) })}
+                  </Chip>
+                ) : (
+                  <Chip>{t("settings.v3.remote.projectOff", { project: nameOf(id) })}</Chip>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <Card>
+          {switches.map(([which, title, detail]) => (
+            <Row key={which} title={t(title)} detail={t(detail)}>
+              <Switch checked={start[which]} onChange={(v) => on.startSwitch(which, v)} label={t(title)} />
+            </Row>
+          ))}
+        </Card>
+      </Group>
+    </>
+  );
+}
+
+export interface RemoteDoorActions {
+  doorRemove: (name: string) => void;
+  doorTitles: (name: string, on: boolean) => void;
+  startProject: (id: string, on: boolean) => void;
+  startSwitch: (which: RemoteStartSwitch, on: boolean) => void;
+  notesClear: () => void;
+}
+
+export function RemoteSettings({
+  claudeAccounts,
+  remoteControl,
+  ssh,
+  on,
+  doors,
+}: {
+  claudeAccounts: string[];
+  remoteControl: string[];
+  ssh: boolean;
+  on: { rc: (account: string, value: boolean) => void; ssh: (value: boolean) => void };
+  /** The doors and start settings; absent: the paired-devices placeholder (older-cli.ts). */
+  doors?: { doors: RemoteDoorView[]; start: RemoteStartView; projects: { id: string; name: string }[]; refused: number; on: RemoteDoorActions };
+}) {
   const r1 = remoteControl.length > 0;
   return (
     <>
@@ -479,14 +599,18 @@ export function RemoteSettings({ claudeAccounts, remoteControl, ssh, on }: { cla
           <Stage icon={Server} state="later" title={t("settings.v3.remote.relayTitle")} detail={t("settings.v3.remote.relayDetail")} />
         </div>
       </Group>
-      <Group title={t("settings.v3.remote.paired")}>
-        <Card>
-          <Row title={t("settings.v3.remote.noPaired")} detail={t("settings.v3.remote.noPairedDetail")}>
-            <span />
-          </Row>
-        </Card>
-        <p className="mt-2 text-[11px] text-ac-muted">{t("settings.v3.remote.scopesNote")}</p>
-      </Group>
+      {doors ? (
+        <RemoteDoors {...doors} />
+      ) : (
+        <Group title={t("settings.v3.remote.paired")}>
+          <Card>
+            <Row title={t("settings.v3.remote.noPaired")} detail={t("settings.v3.remote.noPairedDetail")}>
+              <span />
+            </Row>
+          </Card>
+          <p className="mt-2 text-[11px] text-ac-muted">{t("settings.v3.remote.scopesNote")}</p>
+        </Group>
+      )}
     </>
   );
 }

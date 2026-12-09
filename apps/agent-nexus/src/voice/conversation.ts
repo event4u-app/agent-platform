@@ -12,8 +12,13 @@ export type GrammarResult =
   | { kind: "conversation"; on: boolean }
   | { kind: "mute"; on: boolean }
   | { kind: "later" }
+  /** Allow once (3.7): only an intent; the reducer decides whether and to which approval it applies. */
+  | { kind: "approve" }
   | { kind: "dictation"; text: string }
   | { kind: "refused"; category: string; reason: string };
+
+/** OQ-V3's three states (`src/voice/settings.ts`); `off` is the default. */
+export type ApprovalsByVoice = "off" | "key-held" | "allowed";
 
 /** Everything that needs the grammar, the option matcher or the session list is injected, so this stays pure. */
 export interface ConversationDeps {
@@ -23,6 +28,8 @@ export interface ConversationDeps {
   resolveTarget: (spoken: string | null, session: string) => { key: string; name: string } | null;
   /** The sessions the window already lists, for a status answer (D5: no model, no new process). Absent: none known. */
   sessions?: () => readonly StatusSession[];
+  /** Whether an allow-once for this session can reach its own bridge now (the window: it is the open chat). Absent: yes. */
+  canApprove?: (session: string) => boolean;
 }
 
 /** One session as a status answer reads it: what the window already shows, nothing fetched for it. */
@@ -40,7 +47,8 @@ export type ConversationLine =
   | { t: "question.requested"; id: string; toolId?: string; questions: { question: string; options: string[]; multiSelect?: boolean }[] }
   | { t: "question.resolved"; id: string; answers?: Record<string, string> | null }
   | { t: "approval.requested"; id: string; tool: string; summary?: string }
-  | { t: "approval.resolved"; id: string }
+  /** `decision`: how the bridge resolved it; only `allow` confirms an allow-once given by voice. */
+  | { t: "approval.resolved"; id: string; decision?: "allow" | "deny" }
   | { t: "turn.end"; ok: boolean; durationMs?: number | null; costUsd?: number | null }
   /** A new turn started in that session (the timeline's `turn` event). */
   | { t: "turn"; id?: string }
@@ -72,6 +80,14 @@ export type ConversationEvent =
   | { t: "session.gone"; session: string; at: number }
   /** The owner opens the mic by key; it only does anything inside conversation mode. */
   | { t: "key.open"; at: number; session?: string }
+  /** The Talk key went down (`held`) or up: with approvals `key-held`, allow once applies only while it is down. */
+  | { t: "key.hold"; at: number; held: boolean }
+  /** The open chat's bridge did not take the allow-once for `approvalId` (it refused the command, or the chat is gone). */
+  | { t: "approve.failed"; session: string; at: number; approvalId: string }
+  /** The app's answer to a `tone` effect, with its `rid`: `ok` only when the tone played to its end. */
+  | { t: "tone.done"; at: number; rid: string; ok: boolean }
+  /** The voice settings changed (Settings › Voice, or read again): they count from now on. */
+  | { t: "settings"; at: number; approvals: ApprovalsByVoice; autoOpen: boolean }
   | { t: "ear"; at: number; ev: VoiceEvent }
   | { t: "lock"; at: number }
   | { t: "sleep"; at: number }
@@ -82,6 +98,10 @@ export type Effect =
   /** `params`: what the window shows beside the code (names a speaker leaves out). */
   | { kind: "note"; session: string | null; level: "info" | "refused"; code: string; text: string; params?: Record<string, string> }
   | { kind: "answer"; session: string; questionId: string; question: string; index: number; option: string }
+  /** Allow once (3.7), bound to the approval that was read out and heard; never "always". Only the window's own bridge carries it out. */
+  | { kind: "approve"; session: string; approvalId: string }
+  /** A short tone before the mic opens by itself (OQ-V6); the mic opens only on its `tone.done` with `ok`, by `rid`. */
+  | { kind: "tone"; session: string; rid: string }
   | { kind: "interrupt"; session: string }
   | { kind: "dictation"; session: string; text: string }
   /**
@@ -96,8 +116,10 @@ export interface ConversationConfig {
   lang: VoiceLang;
   quiet: QuietHours | null;
   output: SpeechOutput;
-  /** Delayed self-opening of the mic after an announcement; off until the owner decides (OQ-V6). */
+  /** OQ-V6: a read-out question opens the mic by itself after a tone; the first unanswered window ends the mode. Off by default. */
   autoOpen: boolean;
+  /** OQ-V3: whether a spoken "allow" may allow a read-out approval once. Off by default. */
+  approvals: ApprovalsByVoice;
   idleMs: number;
   openDelayMs: number;
   windowMs: number;
@@ -122,15 +144,19 @@ export interface SessionVoice {
   settled: string[];
   open: OpenQuestion[];
   approvals: string[];
+  /** Approvals whose announcement was heard to its last sentence: only these may be allowed by voice (3.7). */
+  heardApprovals: string[];
   /** `heard` turns true only on the `voice.said` of `sayId` without an OS-voice error; before that a yes confirms nothing. */
   pendingInterrupt: { key: string; name: string; until: number; heard: boolean; sayId: string } | null;
   /** The start this session asked the CLI to announce, by its request id; a result for any other id is not confirmable. */
   askedStart: { rid: string; project: string; agent: string | null; prompt: string } | null;
   /** Set only by a spoken `announced` result; the only source of a start effect that carries a token. */
   pendingStart: { project: string; agent: string | null; prompt: string; token: string; until: number; heard: boolean; sayId: string } | null;
+  /** An allow-once sent to the bridge and not yet resolved by it: nothing is confirmed until the bridge allowed it (3.7). */
+  applying: { id: string; until: number } | null;
 }
 
-type SpeechKind = "question" | "confirm" | "info";
+type SpeechKind = "question" | "confirm" | "info" | "approval";
 
 export interface ConversationState {
   config: ConversationConfig;
@@ -139,10 +165,16 @@ export interface ConversationState {
   speaking: Record<string, { session: string; kind: SpeechKind; questionId: string | null; lines: string[]; failed: boolean }>;
   /** The ear reported an OS-voice failure; it belongs to the next `voice.said` (the ear sends them in that order). */
   voiceError: boolean;
-  openAt: { session: string; at: number; questionId: string | null } | null;
-  window: { session: string; closesAt: number; questionId: string | null } | null;
+  /** `auto`: opened by itself after a question (OQ-V6), not by the person's key. */
+  openAt: { session: string; at: number; questionId: string | null; auto: boolean } | null;
+  /** `approvalId`: the newest open approval when the window opened; an "allow" heard in it applies to that one only. */
+  window: { session: string; closesAt: number; questionId: string | null; auto: boolean; approvalId: string | null } | null;
   /** A window that closed on time: the final its `stop` produces still belongs to it, and only that one. */
-  closing: { session: string; questionId: string | null; until: number } | null;
+  closing: { session: string; questionId: string | null; until: number; auto: boolean; approvalId: string | null } | null;
+  /** A self-opening mic whose tone is playing: it opens only on that tone's `tone.done` with `ok`. */
+  toning: { session: string; questionId: string | null; rid: string } | null;
+  /** The Talk key is down (3.7 `key-held`). */
+  held: boolean;
   focus: string | null;
   lastSpoken: { text: string; until: number } | null;
   seq: number;
@@ -155,6 +187,7 @@ export function initialConversation(config: Partial<ConversationConfig> = {}): C
       quiet: null,
       output: "speaker",
       autoOpen: false,
+      approvals: "off",
       idleMs: 600_000,
       openDelayMs: 1000,
       windowMs: 8000,
@@ -169,6 +202,8 @@ export function initialConversation(config: Partial<ConversationConfig> = {}): C
     openAt: null,
     window: null,
     closing: null,
+    toning: null,
+    held: false,
     focus: null,
     lastSpoken: null,
     seq: 0,
@@ -182,6 +217,19 @@ const TEXT = {
     screenOnly: "Answer this one on the screen.",
     approval: (name: string, tool: string) => `Approval needed in ${name} for ${tool}. That is only possible on the screen or with a key.`,
     approvalRefused: "Approvals cannot be given by voice. Use the screen or a key.",
+    approvalHeld: (name: string, tool: string) => `Approval needed in ${name} for ${tool}. To allow it once, hold Talk and say allow.`,
+    approvalAllowed: (name: string, tool: string) => `Approval needed in ${name} for ${tool}. To allow it once, press Talk and say allow.`,
+    approvalOff: "Allowing by voice is off. Approve it on the screen, or turn it on in Settings, Voice.",
+    approvalNotHeld: "Nothing was allowed. Hold Talk while you say allow.",
+    approvalNotHeard: "Nothing was allowed. Wait until the approval was read out, then say allow.",
+    approvalNone: "No approval here waits for an answer.",
+    approvalDone: "Allowed once.",
+    approvalNotOpen: "That chat is not open here, so nothing was allowed.",
+    approvalSettled: "That approval is no longer open, so nothing was allowed.",
+    approvalNotApplied: "Nothing was allowed by voice: the chat did not apply it. Look at the screen.",
+    approvalApplying: "Still allowing that one.",
+    noTone: "The mic did not open by itself because the tone could not play. Press Talk to answer.",
+    unanswered: "Conversation mode ended because nobody answered.",
     done: (name: string) => `${name} is done.`,
     failed: (name: string) => `${name} failed.`,
     confirm: (name: string) => `Stop ${name}? Say yes to confirm.`,
@@ -226,6 +274,19 @@ const TEXT = {
     screenOnly: "Beantworte diese am Bildschirm.",
     approval: (name: string, tool: string) => `Freigabe nötig in ${name} für ${tool}. Das geht nur am Bildschirm oder mit einer Taste.`,
     approvalRefused: "Freigaben gehen nicht per Sprache. Nimm den Bildschirm oder eine Taste.",
+    approvalHeld: (name: string, tool: string) => `Freigabe nötig in ${name} für ${tool}. Um sie einmal zu erlauben, halte Sprechen gedrückt und sag erlauben.`,
+    approvalAllowed: (name: string, tool: string) => `Freigabe nötig in ${name} für ${tool}. Um sie einmal zu erlauben, drück Sprechen und sag erlauben.`,
+    approvalOff: "Erlauben per Stimme ist aus. Gib die Freigabe am Bildschirm, oder schalte es in den Einstellungen unter Stimme ein.",
+    approvalNotHeld: "Nichts wurde erlaubt. Halte Sprechen gedrückt, während du erlauben sagst.",
+    approvalNotHeard: "Nichts wurde erlaubt. Warte, bis die Freigabe vorgelesen ist, dann sag erlauben.",
+    approvalNone: "Hier wartet keine Freigabe auf eine Antwort.",
+    approvalDone: "Einmal erlaubt.",
+    approvalNotOpen: "Dieser Chat ist hier nicht offen, deshalb wurde nichts erlaubt.",
+    approvalSettled: "Diese Freigabe ist nicht mehr offen, deshalb wurde nichts erlaubt.",
+    approvalNotApplied: "Per Stimme wurde nichts erlaubt: Der Chat hat es nicht übernommen. Schau auf den Bildschirm.",
+    approvalApplying: "Die wird gerade erlaubt.",
+    noTone: "Das Mikrofon hat sich nicht von selbst geöffnet, weil der Ton nicht abgespielt werden konnte. Drück Sprechen, um zu antworten.",
+    unanswered: "Gesprächsmodus beendet, weil niemand geantwortet hat.",
     done: (name: string) => `${name} ist fertig.`,
     failed: (name: string) => `${name} ist fehlgeschlagen.`,
     confirm: (name: string) => `${name} abbrechen? Sag ja zur Bestätigung.`,
@@ -393,9 +454,10 @@ function endMode(c: Ctx, key: string, code: string, text: string, at: number): v
   const v = c.s.sessions[key];
   if (!v?.on) return;
   // An open agent question stays open while the mode is off; it is announced again when the mode returns.
-  patch(c, key, { on: false, open: v.open.filter((q) => !q.prose), approvals: [], pendingInterrupt: null, askedStart: null, pendingStart: null });
+  patch(c, key, { on: false, open: v.open.filter((q) => !q.prose), approvals: [], heardApprovals: [], pendingInterrupt: null, askedStart: null, pendingStart: null, applying: null });
   if (c.s.window?.session === key) closeListening(c, "all");
   if (c.s.openAt?.session === key) c.s = { ...c.s, openAt: null };
+  if (c.s.toning?.session === key) c.s = { ...c.s, toning: null };
   if (Object.values(c.s.speaking).some((m) => m.session === key)) hush(c, at);
   if (c.s.focus === key) c.s = { ...c.s, focus: null };
   c.out.push(note(key, "info", code, text));
@@ -468,7 +530,7 @@ function settle(c: Ctx, key: string, id: string, at: number): void {
   const v = c.s.sessions[key];
   if (!v) return;
   const spokenNow = Object.entries(c.s.speaking).find(([, m]) => m.session === key && m.questionId === id);
-  patch(c, key, { settled: remember(v.settled, id), open: v.open.filter((q) => q.id !== id), approvals: v.approvals.filter((a) => a !== id) });
+  patch(c, key, { settled: remember(v.settled, id), open: v.open.filter((q) => q.id !== id), approvals: v.approvals.filter((a) => a !== id), heardApprovals: v.heardApprovals.filter((a) => a !== id) });
   if (c.s.openAt?.session === key && c.s.openAt.questionId === id) c.s = { ...c.s, openAt: null };
   if (spokenNow) hush(c, at);
 }
@@ -482,7 +544,16 @@ function onLine(c: Ctx, key: string, at: number, line: ConversationLine): void {
     return;
   }
   if (line.t === "approval.resolved") {
-    patch(c, key, { approvals: v.approvals.filter((a) => a !== line.id) });
+    const applied = v.applying?.id === line.id;
+    patch(c, key, { approvals: v.approvals.filter((a) => a !== line.id), heardApprovals: v.heardApprovals.filter((a) => a !== line.id), ...(applied ? { applying: null } : {}) });
+    if (!applied) return;
+    // Confirmed only now, and only when the bridge allowed it; resolved any other way, nothing was allowed by voice.
+    if (line.decision === "allow") {
+      const t = TEXT[c.s.config.lang];
+      patch(c, key, { settled: remember(c.s.sessions[key]!.settled, line.id) });
+      c.out.push(note(key, "info", "approval.allowed", t.approvalDone));
+      if (session(c, key)) say(c, key, "info", t.approvalDone, at);
+    } else notApplied(c, key, at);
     return;
   }
   if (!v.on) return;
@@ -495,16 +566,92 @@ function onLine(c: Ctx, key: string, at: number, line: ConversationLine): void {
   } else if (line.t === "approval.requested") {
     if (v.approvals.includes(line.id) || v.announced.includes(line.id)) return;
     patch(c, key, { approvals: [...v.approvals, line.id], announced: remember(v.announced, line.id) });
-    say(c, key, "info", t.approval(v.name, line.tool), at);
+    const how = c.s.config.approvals;
+    const text = how === "key-held" ? t.approvalHeld(v.name, line.tool) : how === "allowed" ? t.approvalAllowed(v.name, line.tool) : t.approval(v.name, line.tool);
+    say(c, key, "approval", text, at, line.id);
   } else if (line.t === "turn.end") {
     say(c, key, "info", line.ok ? t.done(v.name) : t.failed(v.name), at);
   }
 }
 
-function openWindow(c: Ctx, key: string, at: number, questionId: string | null): void {
+function openWindow(c: Ctx, key: string, at: number, questionId: string | null, auto = false, approvalId: string | null = null): void {
   if (c.s.window) return;
+  if (auto) {
+    // The mic opening by itself is announced by a tone first (OQ-V6): it opens only once the app says the tone
+    // played to its end (`tone.done`). The person's own key needs none.
+    if (c.s.toning) return;
+    const seq = c.s.seq + 1;
+    const rid = `t${seq}`;
+    c.out.push({ kind: "tone", session: key, rid });
+    c.s = { ...c.s, seq, toning: { session: key, questionId, rid }, openAt: null };
+    return;
+  }
+  listen(c, key, at, questionId, false, approvalId);
+}
+
+function listen(c: Ctx, key: string, at: number, questionId: string | null, auto: boolean, approvalId: string | null): void {
   c.out.push({ kind: "ear", cmd: { cmd: "listen", lang: c.s.config.lang } });
-  c.s = { ...c.s, window: { session: key, closesAt: at + c.s.config.windowMs, questionId }, openAt: null };
+  c.s = { ...c.s, window: { session: key, closesAt: at + c.s.config.windowMs, questionId, auto, approvalId }, openAt: null };
+}
+
+/** The tone's result: the self-opening mic opens only after a tone that played, and only while it is still wanted. */
+function onToneDone(c: Ctx, at: number, rid: string, ok: boolean): void {
+  const tn = c.s.toning;
+  if (!tn || tn.rid !== rid) return;
+  c.s = { ...c.s, toning: null };
+  if (!session(c, tn.session)) return;
+  if (!ok) {
+    c.out.push(note(tn.session, "info", "selfopen.no_tone", TEXT[c.s.config.lang].noTone));
+    return;
+  }
+  if (c.s.config.autoOpen && !c.s.window) listen(c, tn.session, at, tn.questionId, true, null);
+}
+
+/** Settings › Voice changed: with selfOpen off, a self-open still to come is cancelled and a self-opened capture stops. */
+function onSettings(c: Ctx, approvals: ApprovalsByVoice, autoOpen: boolean): void {
+  c.s = { ...c.s, config: { ...c.s.config, approvals, autoOpen } };
+  if (autoOpen) return;
+  if (c.s.openAt?.auto) c.s = { ...c.s, openAt: null };
+  if (c.s.toning) c.s = { ...c.s, toning: null };
+  if (c.s.window?.auto) {
+    // Cancelled, not stopped: no final comes, so nothing is taken as an answer and the mode does not end as unanswered.
+    c.out.push({ kind: "ear", cmd: { cmd: "cancel" } });
+    c.s = { ...c.s, window: null };
+  }
+  if (c.s.closing?.auto) c.s = { ...c.s, closing: { ...c.s.closing, auto: false } };
+}
+
+/** An allow-once the bridge did not apply: nothing was allowed, and it is said; the approval stays open if it still is. */
+function notApplied(c: Ctx, key: string, at: number): void {
+  const t = TEXT[c.s.config.lang];
+  c.out.push(note(key, "refused", "approval.not_applied", t.approvalNotApplied));
+  if (session(c, key)) say(c, key, "info", t.approvalNotApplied, at);
+}
+
+/**
+ * Allow once by voice (3.7). Applies only to the approval the listening window was opened for (the newest open
+ * one at that moment), only while it is still open, only when the settings allow it, only after its announcement
+ * was heard to the end, and with `key-held` only while Talk is down. It is confirmed only once the bridge resolved
+ * it as allowed. Every refusal is noted and said, so the person learns why nothing changed.
+ */
+function approveByVoice(c: Ctx, key: string, at: number, id: string | null): void {
+  const v = c.s.sessions[key]!;
+  const t = TEXT[c.s.config.lang];
+  const refuse = (code: string, text: string) => {
+    c.out.push(note(key, "refused", code, text));
+    say(c, key, "info", text, at);
+  };
+  if (v.applying) return refuse("approval.applying", t.approvalApplying);
+  if (id === null) return refuse("approval.none", t.approvalNone);
+  const how = c.s.config.approvals;
+  if (how !== "key-held" && how !== "allowed") return refuse("approval.off", t.approvalOff);
+  if (!v.approvals.includes(id)) return refuse("approval.settled", t.approvalSettled);
+  if (!v.heardApprovals.includes(id)) return refuse("approval.not_heard", t.approvalNotHeard);
+  if (how === "key-held" && !c.s.held) return refuse("approval.not_held", t.approvalNotHeld);
+  if (c.deps.canApprove && !c.deps.canApprove(key)) return refuse("voice.not_open", t.approvalNotOpen);
+  // Stays open until the bridge resolves it: "allowed once" is said only then (onLine), never before.
+  patch(c, key, { applying: { id, until: at + c.s.config.confirmMs } });
+  c.out.push({ kind: "approve", session: key, approvalId: id });
 }
 
 /** A request id for a `start` effect, unique within this state (the same counter as the sentence ids). */
@@ -521,11 +668,20 @@ function onFinal(c: Ctx, at: number, text: string): void {
   const heard = c.s.window ?? closing;
   const key = heard?.session ?? c.s.openAt?.session ?? c.s.focus;
   const bound = heard?.questionId ?? null;
+  const boundApproval = heard?.approvalId ?? null;
   const v = key ? session(c, key) : null;
-  if (!key || !v || !text.trim()) return;
-  closeListening(c, "all");
+  if (!key || !v) return;
   const echo = c.s.lastSpoken;
-  if (echo && at <= echo.until && similar(text, echo.text) >= c.s.config.echoThreshold) return;
+  const ownEcho = !!text.trim() && !!echo && at <= echo.until && similar(text, echo.text) >= c.s.config.echoThreshold;
+  // A window that opened by itself and heard nothing, or only its own voice, was not answered: the mode ends (OQ-V6).
+  if (heard?.auto && (!text.trim() || ownEcho)) {
+    closeListening(c, "all");
+    endMode(c, key, "mode.unanswered", TEXT[c.s.config.lang].unanswered, at);
+    return;
+  }
+  if (!text.trim()) return;
+  closeListening(c, "all");
+  if (ownEcho) return;
   patch(c, key, { lastExchange: at });
   const t = TEXT[c.s.config.lang];
   const lang = c.s.config.lang;
@@ -560,7 +716,7 @@ function onFinal(c: Ctx, at: number, text: string): void {
   switch (cmd.kind) {
     case "hush":
       hush(c, at);
-      c.s = { ...c.s, openAt: null };
+      c.s = { ...c.s, openAt: null, toning: null };
       return;
     case "interrupt": {
       const target = c.deps.resolveTarget(cmd.session, key);
@@ -605,6 +761,9 @@ function onFinal(c: Ctx, at: number, text: string): void {
       return;
     case "mute":
       c.out.push({ kind: "command", session: key, command: cmd });
+      return;
+    case "approve":
+      approveByVoice(c, key, at, boundApproval);
       return;
     case "dictation":
       break;
@@ -781,6 +940,10 @@ function onSaid(c: Ctx, at: number, id: string): void {
   if (!v) return;
   const t = TEXT[c.s.config.lang];
   let armed = false;
+  // An approval counts as heard only on the `said` of its last sentence, without an OS-voice error before it.
+  if (m.kind === "approval" && !m.failed && m.questionId && v.approvals.includes(m.questionId) && !v.heardApprovals.includes(m.questionId)) {
+    patch(c, m.session, { heardApprovals: [...v.heardApprovals, m.questionId] });
+  }
   if (v.pendingStart?.sayId === id) {
     if (m.failed) {
       patch(c, m.session, { pendingStart: null });
@@ -802,21 +965,28 @@ function onSaid(c: Ctx, at: number, id: string): void {
   // Speech that failed was not heard: it opens no follow-up window.
   if (m.failed) return;
   const opens = (m.kind === "confirm" && armed) || (m.kind === "question" && c.s.config.autoOpen);
-  if (opens && !c.s.window) c.s = { ...c.s, openAt: { session: m.session, at: at + c.s.config.openDelayMs, questionId: m.questionId } };
+  if (opens && !c.s.window) c.s = { ...c.s, openAt: { session: m.session, at: at + c.s.config.openDelayMs, questionId: m.questionId, auto: m.kind === "question" } };
 }
 
 function onTick(c: Ctx, at: number): void {
   const o = c.s.openAt;
   if (o && at >= o.at) {
-    if (session(c, o.session) && !c.s.window) openWindow(c, o.session, at, o.questionId);
+    // The setting is checked again at the moment the mic would open by itself.
+    if (session(c, o.session) && !c.s.window && (!o.auto || c.s.config.autoOpen)) openWindow(c, o.session, at, o.questionId, o.auto);
     else c.s = { ...c.s, openAt: null };
   }
   const w = c.s.window;
   if (w && at >= w.closesAt) {
     closeListening(c, "window");
-    c.s = { ...c.s, closing: { session: w.session, questionId: w.questionId, until: at + c.s.config.windowMs } };
+    c.s = { ...c.s, closing: { session: w.session, questionId: w.questionId, until: at + c.s.config.windowMs, auto: w.auto, approvalId: w.approvalId } };
   }
   const t = TEXT[c.s.config.lang];
+  // A self-opened window whose stop brought no final at all within its grace was not answered either.
+  const gone = c.s.closing;
+  if (gone && at > gone.until) {
+    c.s = { ...c.s, closing: null };
+    if (gone.auto) endMode(c, gone.session, "mode.unanswered", t.unanswered, at);
+  }
   for (const [key, v] of Object.entries(c.s.sessions)) {
     if (!v.on) continue;
     if (v.pendingInterrupt && at > v.pendingInterrupt.until) {
@@ -827,7 +997,13 @@ function onTick(c: Ctx, at: number): void {
       patch(c, key, { pendingStart: null });
       c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
     }
-    if (at - v.lastExchange >= c.s.config.idleMs) endMode(c, key, "mode.idle", t.idle, at);
+    // The bridge never resolved the allow-once in time: as far as anyone knows, it was not applied.
+    if (v.applying && at > v.applying.until) {
+      patch(c, key, { applying: null });
+      notApplied(c, key, at);
+    }
+    // With the self-opening mic the mode ends on its first unanswered window instead of on a clock (OQ-V6).
+    if (!c.s.config.autoOpen && at - v.lastExchange >= c.s.config.idleMs) endMode(c, key, "mode.idle", t.idle, at);
   }
 }
 
@@ -851,6 +1027,7 @@ function forget(c: Ctx, key: string, at: number): void {
     window: c.s.window?.session === key ? null : c.s.window,
     openAt: c.s.openAt?.session === key ? null : c.s.openAt,
     closing: c.s.closing?.session === key ? null : c.s.closing,
+    toning: c.s.toning?.session === key ? null : c.s.toning,
     focus: c.s.focus === key ? null : c.s.focus,
   };
 }
@@ -870,9 +1047,11 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
           settled: cur?.settled ?? [],
           open: cur?.open ?? [],
           approvals: [],
+          heardApprovals: [],
           pendingInterrupt: null,
           askedStart: null,
           pendingStart: null,
+          applying: null,
         };
         c.s = { ...c.s, sessions: { ...c.s.sessions, [event.session]: next }, focus: c.s.focus ?? event.session };
         if (!cur?.on) {
@@ -909,7 +1088,7 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
       const v = key ? session(c, key) : null;
       if (key && v) {
         patch(c, key, { lastExchange: event.at });
-        openWindow(c, key, event.at, v.open.at(-1)?.id ?? null);
+        openWindow(c, key, event.at, v.open.at(-1)?.id ?? null, false, v.approvals.at(-1) ?? null);
       }
       break;
     }
@@ -918,8 +1097,25 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
       else if (event.ev.t === "voice.said") onSaid(c, event.at, event.ev.id);
       else if (event.ev.t === "voice.error") onVoiceError(c, event.ev.code, event.ev.message);
       break;
+    case "key.hold":
+      c.s = { ...c.s, held: event.held };
+      break;
+    case "approve.failed": {
+      const v = c.s.sessions[event.session];
+      if (v?.applying?.id !== event.approvalId) break;
+      patch(c, event.session, { applying: null });
+      notApplied(c, event.session, event.at);
+      break;
+    }
+    case "tone.done":
+      onToneDone(c, event.at, event.rid, event.ok);
+      break;
+    case "settings":
+      onSettings(c, event.approvals, event.autoOpen);
+      break;
     case "lock":
     case "sleep":
+      c.s = { ...c.s, held: false };
       for (const key of Object.keys(c.s.sessions)) endMode(c, key, "mode.locked", TEXT[state.config.lang].locked, event.at);
       break;
     case "tick":

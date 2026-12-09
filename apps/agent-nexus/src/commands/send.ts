@@ -67,15 +67,16 @@ async function readStdin(): Promise<string> {
  * The send path, shared by `send`, an accepted MCP proposal and `voice send`: a chat takes the
  * text through its inbox (labelled `remote`, `mcp` for a proposal, `voice` for spoken text; never seen: only the window's own bridge input is), a hosted
  * session has it typed through the input lease (spoken text is put into the input line without Enter), anything else is refused.
- * `labelOnly` refuses the hosted route; `facts` and `host` replace the lookup and the tmux host (tests).
+ * `labelOnly` refuses the hosted route; `noEnter` puts text into a hosted input line without Enter, as spoken text is (an SSH door);
+ * `facts` and `host` replace the lookup and the tmux host (tests).
  */
-export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp" | "voice"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean }; host?: TmuxHost }): Promise<DoorResult> {
+export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp" | "voice"; wait: boolean; waitMs?: number; labelOnly?: boolean; noEnter?: boolean; facts?: { chat: boolean; hosted: boolean }; host?: TmuxHost }): Promise<DoorResult> {
   const route = routeOf(o.facts ?? facts(key));
   if (route === "refuse") return unreachable("send", key);
   // The label-only route (an MCP caller, 8.3): keystrokes carry no label, so a hosted terminal is refused, never typed into.
   if (route === "host" && o.labelOnly)
     return { v: 1, op: "send", key, via: "host", status: "refused", code: "not_offered", reason: "a hosted session takes keystrokes, which carry no label; text from an MCP caller goes only to a chat, where its turn is marked as not typed by the person", input: null };
-  if (route === "host" && o.mode === "voice") {
+  if (route === "host" && (o.mode === "voice" || o.noEnter)) {
     try {
       insertIntoHosted(o.host ?? new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
     } catch (err) {

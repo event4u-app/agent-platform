@@ -191,6 +191,17 @@ export interface RefusalEntry {
 
 const APPROVE_FILLER = "((ja|ok|okay|yes|bitte|please) )*";
 
+/**
+ * Allow once, and nothing else (3.7, OQ-V3): no "always", no "everything", no
+ * extra word. Anything wider falls through to the approval refusal below. The
+ * grammar only names the intent; whether it may apply, and to which approval,
+ * is the conversation's decision (the voice settings, the announcement heard).
+ */
+export const APPROVE_ONCE: string[] = [
+  "((ja|ok|okay) )*(einmal )?(erlaube|erlauben|genehmige|genehmigen)( das| es| die anfrage| die aktion)?( einmal)?",
+  "((yes|ok|okay) )*(once )?(allow|approve)( it| that| this| the request| the action)?( once)?",
+];
+
 export const REFUSALS: RefusalEntry[] = [
   {
     category: "approval",
@@ -249,7 +260,7 @@ export const NEGATIONS = [
 export const FILLER_WORDS = ["bitte", "please"];
 
 export const REFUSAL_REASON: Record<RefusalEntry["category"], string> = {
-  approval: "Allowing something by voice is not available. Approve it on the screen or with the key.",
+  approval: "Always allowing, or allowing everything, is never done by voice. Approve it on the screen or with the key.",
   mode: "The mode is never changed by voice. Change it on the screen.",
   model: "The model is never changed by voice. Change it on the screen.",
   account: "The account is never changed by voice. Change it on the screen.",

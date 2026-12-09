@@ -254,18 +254,20 @@ lines and the ear's lines, and carries out what it asks for.
 - **Explicit, per chat.** The mode is a switch beside the mic; outside it
   nothing is said and no mic opens. It turns on only once the quiet-hours window
   is known; a failed query turns it on silent with a note. Leaving the chat,
-  closing it, the bridge restarting, or the document becoming hidden
-  (`visibilitychange`, `pagehide`) ends it; a closed or restarted chat is
+  closing it, the bridge restarting, the document becoming hidden
+  (`visibilitychange`, `pagehide`), or a gap between two ticks longer than
+  `SLEEP_GAP_MS` (30 s: the computer slept or the window was frozen) ends it; a closed or restarted chat is
   forgotten (`session.gone`), so a question from a dead bridge is never read out
-  again. The mic opens only on Talk (the self-opening window of D8 ships off
-  until OQ-V6).
+  again. By default the mic opens only on Talk; the self-opening window of D8
+  is the `selfOpen` voice setting (see below).
 - **Only live lines.** Only events a ready bridge appends count (`live`);
   history pages and a reopened chat's replay are never read out.
 - **Questions.** A `question.requested` is read out once with its numbered
   options; a spoken number, ordinal or wording answers it through the open
   chat's bridge, bound to its id. A negated answer selects nothing. A question
   in an assistant's prose is read out but never answered: the chosen option goes
-  into the composer as text. Approvals are never answered by voice.
+  into the composer as text. Approvals are answered by voice only as the
+  `approvals` voice setting allows (see below; off by default).
 - **Confirmations.** A start announcement or an interrupt confirmation is
   confirmable only after its speech finished: a `voice.said` for its last
   sentence, with no OS-voice error before it, and not cut by a `hush`. A "yes"
@@ -278,3 +280,137 @@ lines and the ear's lines, and carries out what it asks for.
 - **Speaking.** Every spoken text passes `src/voice/speech-filter.ts` on a
   speaker: quiet hours, no code, no secret hit, no path (a Windows or spaced
   path takes the rest of its sentence).
+
+## Voice settings
+
+`<ROOT>/voice/settings.json`: `{"v":1,"approvals":"off"|"key-held"|"allowed","hint":bool,"selfOpen":bool}`
+(owner 2026-12-09: "everything configurable, default off"). Code:
+`src/voice/settings.ts`; CLI `agent-nexus voice settings [set <key> <value>|reset] [--json]`;
+the window's Settings › Voice (`gui/src/v3/settings-voice.tsx`) reads and writes
+through that CLI and hands every change to the conversation controller at once.
+
+- **Every setting is off** on a fresh install, with no file, a corrupt file, a
+  `v` other than 1, or any value that is not exactly a known one (`"true"`,
+  `1`, `"always"` read as off), one setting at a time. A file or a `voice/`
+  folder that is a symlink reads as all off. Reading never writes.
+- **Writes** change one key: under the cross-process lock `voice/settings.json.lock`
+  (the `remote.json` lock: created exclusively, holds the writer's pid, removed in
+  `finally`, a dead holder's lock is cleared) the file is read again and replaced
+  by a temp file and a rename inside a `voice/` folder that is not a symlink (a
+  planted link is replaced, never written through); a busy file on Windows is
+  retried as `remote.json` is. `reset` removes the file under the same lock. So
+  two writers of different keys both stand, and a set that read the file before
+  a concurrent off cannot write the old value back. Settings › Voice sends one
+  write at a time.
+- **Raising** a setting (setting it to anything other than `off`) is refused
+  when the call runs inside an agent session, and where the process table cannot
+  be read (Windows today), with `callerRefusal`'s reason (D14: agent output is
+  never a caller). Lowering one and `reset` are open to every caller: they only
+  take something away.
+- **Way out:** `voice settings reset` (Settings › Voice: "Turn everything off")
+  removes the file; the `store-manifest.json` row `voice-settings`.
+
+The window's controller reads the settings when a conversation mode turns on,
+after every `approval.requested` it is fed and when Talk is pressed; until an
+answer arrives the last known values stand, and a read that fails sets
+everything off. So a change made elsewhere counts from the next approval on.
+
+## Approvals by voice (3.7, OQ-V3)
+
+Only in conversation mode, only in the window, only through the open chat's own
+bridge (`approve(id, always:false)`), and only allow once:
+
+- The grammar names a narrow allow-once intent (`{kind:"approve"}`: "erlauben",
+  "erlaube das", "einmal erlauben", "genehmige es", "allow", "allow it once",
+  "approve", with ja/yes/ok/bitte/please before it). "Immer", "dauerhaft",
+  "alles", "always", "permanently", "everything", "all", any extra word, and every
+  mode, model or account phrase stay `refused` in every setting. A negated
+  sentence is dictation.
+- The reducer applies it only to the approval the listening window was opened
+  for: the newest open approval of the session at the moment Talk opened it (a
+  window opened by itself after a question is bound to none). An approval that
+  arrives during the window does not move it. It applies only when: that approval
+  is still open (resolved meanwhile: nothing is allowed, `approval.settled`); the
+  setting is `key-held` or `allowed`; that approval's announcement was
+  heard to its last sentence (its `voice.said`, no OS-voice error before it, not
+  cut by a hush); with `key-held`, Talk is held down at the moment the final text
+  arrives (pressing Talk opens the mic and holds; letting go before the final
+  counts as not held); and the chat is the open one. The effect carries the
+  approval id it was read out for; with no window approval, a late "allow" finds
+  nothing (`approval.none`).
+- **Confirmed only when applied.** "Allowed once" is said and noted
+  (`approval.allowed`) only when the bridge resolves that approval with
+  `decision:"allow"`. Until then it stays open for voice and a second "allow"
+  sends nothing (`approval.applying`). A command that did not reach the bridge, a
+  resolution other than allow, or no resolution within the confirmation time
+  (15 s) is said and noted as `approval.not_applied`; an approval still open
+  stays open.
+- Every refusal changes nothing, is noted in the window and is said
+  (`approval.off`, `approval.not_held`, `approval.not_heard`, `approval.none`,
+  `approval.settled`, `approval.applying`, `voice.not_open`). Deny, "nein", "ja" alone and every other approval word stay
+  `approval.screen_only`, as before.
+- The announcement says how to allow it once only when the setting allows it
+  ("hold Talk and say allow" / "press Talk and say allow"); with `off` it stays
+  "only on the screen or with a key". An approval never opens the mic by itself.
+- `agent-nexus voice send` and the bridge inbox have no answer path in any
+  setting: "erlauben" sent there is a message (`tests/voice-send.test.ts`).
+
+## The voice hint (3.10, OQ-V5)
+
+With `hint` on, a Claude session started by `voice start` gets one fixed
+sentence, "The person speaks and listens: ask short questions and offer
+numbered options.", as `--append-system-prompt` on its first `run -p` (a new
+session only). The prompt reaches the agent byte for byte on stdin. `voice
+start` asks for it with `AGENT_NEXUS_VOICE_HINT=1` beside the turn label
+`voice`; `run -p` takes both out of its environment and honours the flag only
+when the label is `voice`. The flag carries no text, so whoever sets it can only
+add this sentence. The start's result says so (`hint`, both on the announcement
+and on the start) and `voice start` prints it. Codex gets none and the result
+says why (`hintSkipped`): its only instruction override,
+`-c developer_instructions=…`, replaces the account's own instructions instead
+of adding to them. A start over the SSH door (label `remote`), an MCP start and
+a plain `run -p` never get it. Off: argv, prompt and environment are as before.
+
+## The self-opening mic (OQ-V6)
+
+With `selfOpen` on, a question read out in conversation mode opens the mic by
+itself 1 s after its last sentence was heard, for at most 8 s (D8), after a
+short tone: the app plays the fixed system sound `Tink.aiff` through
+`voice_tone`, a Tauri command that takes no value (the webview has no audio API,
+`csp.test.ts`). `voice_tone` returns only once `afplay` played the sound to its
+end, and fails when no tone played: no sound file, a player that did not start
+or exited with a failure, and every platform but macOS, which has no tone yet.
+The mic opens only after a tone that played (`tone.done` with its `rid`); when
+none played it stays closed and one note says so (`selfopen.no_tone`), the
+question having been read out. The setting is checked again when the mic would
+open, and turning `selfOpen` off cancels a self-open still to come and cancels a
+self-opened recording (no final, so it neither answers nor ends the mode); a
+recording opened by Talk stays. Nothing is written anywhere. The first self-opened window that closes
+unanswered ends the mode for that session (`mode.unanswered`, one note):
+"unanswered" is an empty final, a final that is only the announcement's own
+echo, or no final at all within the grace after its `stop`. A window opened by
+Talk never ends the mode. With `selfOpen` on there is no 10-minute idle end; off,
+today's idle end stays and the mic opens only on Talk. Lock and sleep end the
+mode as far as the window can tell: there is no OS lock or sleep signal yet
+(step 1.5), so the end comes from the document turning hidden, the page going
+away, or a gap between two ticks longer than `SLEEP_GAP_MS` (30 s), which ends
+every mode and drops a scheduled self-open before anything else on that tick. A
+screen lock without sleep that leaves the document visible is still not seen.
+
+## Threat model (3.7, 3.10, OQ-V6)
+
+Each line has a negative test.
+
+| Threat | Answer | Test |
+|---|---|---|
+| (a) Bystander speech approves | `off` (default): no sentence approves anything, held key or not; `key-held`: "erlauben" without the held key changes nothing and says why | `voice-conversation-approvals.test.ts` "threat (a)", "key-held verify" |
+| (b) Replayed audio, its own announcement played back | the announcement heard back is dropped as self-echo; nothing approves before the announcement was heard; the effect is bound to the approval id; a settled, stale or forgotten id is refused; a mode turned off and on forgets what was heard | `voice-conversation-approvals.test.ts` "threat (b)" (both) |
+| A delayed "allow" lands on another approval | the window is bound to the approval newest when Talk opened it; resolved meanwhile, nothing is allowed | `voice-conversation-approvals.test.ts` "a delayed allow approves only …", "the window's approval stays …" |
+| "Allowed once" heard for an approval that was not applied | said only on the bridge's `approval.resolved` with `allow`; a refused command, another resolution or none in time is said as not applied and stays open | `voice-conversation-approvals.test.ts` "'Allowed once' is said only after …", `conversation-store.test.ts` "a command the bridge did not take …" |
+| The mic opens by itself with no tone, after selfOpen was turned off, or after a sleep | the mic opens only after `voice_tone` played to its end; off cancels a scheduled self-open and a self-opened recording; a tick gap over 30 s ends the mode first | `voice-conversation-selfopen.test.ts` "the mic opens only after the tone …", "turning selfOpen off …"; `conversation-store.test.ts` "a gap in the ticks …"; `voice.rs` `the_tone_is_ok_only_when_it_played_to_its_end` |
+| Two writers of the settings undo each other (an off restored) | one key per write under the file lock, read again inside it | `voice-settings.test.ts` "set changes one key under a lock …", "two processes …"; `settings-voice.test.tsx` "saves go one at a time" |
+| (c) Agent output as caller | `voice send "erlauben"` and a voice inbox line are messages in every setting; raising a setting from inside an agent session is refused | `voice-send.test.ts` "threat (c)", `voice-settings.test.ts` "raising a setting refuses an agent caller" |
+| (d) "Always allow", mode, model, account | refused in every setting, before the allow-once intent is considered | `voice-grammar.test.ts` "threat (d)", `voice-conversation-approvals.test.ts` "threat (d)" |
+| (e) Defaults | fresh install, missing file, corrupt file, unknown value: off, per setting; a window that cannot read the settings: off | `voice-settings.test.ts` "defaults: …", `conversation-store.test.ts` "threat (e)", `voice-conversation-approvals.test.ts` "defaults", `voice-conversation-selfopen.test.ts` "OQ-V6 default", `voice-start.test.ts` "3.10 default" |
+| A bystander in `allowed` | by design: anyone who can speak into the open mic after the announcement can allow that one approval once; Settings › Voice says so, which is why `off` is the default | — |
+| The hint as an injection channel | the flag carries no text; only a voice-labelled `run -p` honours it; the prompt is untouched | `voice-start.test.ts` "3.10: run -p adds the hint only …" |

@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import { decodeFrame, encodeFrame, FRAME_CAP, INBOX, receiveClip, RECEIVE_COMMAND, safeName, sendClip, sshArgs, validHost } from "../src/commands/clip-remote.js";
 import { MAX_FILE_BYTES, MAX_TEXT_BYTES, openClipStore, type ClipStore } from "../src/clips/store.js";
 import { openDriverSync } from "../src/store/driver.js";
-import type { RemoteSettings } from "../src/remote.js";
+import { setClips, type RemoteSettings } from "../src/remote.js";
+import { startersHere } from "../src/voice/deliver.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../../dist/index.js");
@@ -312,6 +313,8 @@ test("receive: clips off in the store refuses off and writes nothing", async () 
 
 // ---- through the built CLI ----
 
+const clipsOn = (home: string) => setClips(true, path.join(home, "remote.json"));
+
 function cli(home: string, args: string[], stdin?: string, extraEnv: Record<string, string> = {}) {
   const r = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", input: stdin ?? "", env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1", ...extraEnv } });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, json: () => JSON.parse(r.stdout.trim().split("\n").at(-1)!) };
@@ -320,7 +323,14 @@ function cli(home: string, args: string[], stdin?: string, extraEnv: Record<stri
 test("remote clips on|off is kept, shown in remote status and is off by default", built, () => {
   const home = tmp();
   assert.equal(cli(home, ["remote", "--json"]).json().clips, false);
-  assert.equal(cli(home, ["remote", "clips", "on"]).status, 0);
+  // Raising is refused where the caller is an agent session or the process table cannot be read; both branches.
+  const on = cli(home, ["remote", "clips", "on"]);
+  const starters = startersHere();
+  if (starters === null || starters.length > 0) {
+    assert.equal(on.status, 1, on.stdout);
+    assert.equal(cli(home, ["remote", "--json"]).json().clips, false);
+    clipsOn(home);
+  } else assert.equal(on.status, 0, on.stderr);
   assert.equal(cli(home, ["remote", "--json"]).json().clips, true);
   assert.match(cli(home, ["remote"]).stdout, /clip send\/receive.*on/i);
   assert.equal(cli(home, ["remote", "clips", "off"]).status, 0);
@@ -339,7 +349,7 @@ test("clip receive through the CLI: off refuses with exit 2 and creates nothing"
 
 test("clip receive through the CLI: on both settings, the clip is in the Inbox", built, () => {
   const home = tmp();
-  cli(home, ["remote", "clips", "on"]);
+  clipsOn(home);
   cli(home, ["clip", "on"]);
   const r = cli(home, ["clip", "receive", "--json"], encodeFrame({ kind: "text", bytes: Buffer.from("over ssh") }) + "\n");
   assert.equal(r.status, 0, r.stderr);
@@ -359,7 +369,7 @@ test("clip send through the CLI: bad host and remote off are refused before ssh 
   const off = cli(home, ["clip", "send", String(id), "box", "--json"], undefined, { PATH: tmp() });
   assert.equal(off.status, 2);
   assert.equal(off.json().reason, "off");
-  cli(home, ["remote", "clips", "on"]);
+  clipsOn(home);
   const bad = cli(home, ["clip", "send", String(id), "-oProxyCommand=id", "--json"], undefined, { PATH: tmp() });
   assert.equal(bad.status, 2);
   assert.equal(bad.json().reason, "bad-host");

@@ -93,7 +93,13 @@ your own network. Reaching your sessions from elsewhere comes in stages,
 each off until you turn it on: Claude Remote Control (Anthropic's own
 channel, which Claude opens outbound) and your own SSH login
 (`ssh <host> agent-nexus remote rpc`). Neither makes agent-nexus listen on
-a port. A relay that carries your sessions over the internet will only exist
+a port. Your own devices (Siri, Home Assistant) come in through the same SSH
+login, one key per device whose door names what it may do; a door may start
+a session only in a project you registered for it, and production targets,
+unregistered projects and elevated modes each stay off until you turn them
+on (docs/contracts/remote.md). No remote path changes a permission mode,
+model, setting, agent or account, turns on "always allow" or ends a session.
+A relay that carries your sessions over the internet will only exist
 with end-to-end encryption and a relay you can host yourself. **Instead:**
 the app renders what the CLI already knows; for agent governance surfaces,
 agent-config's own local UI is embedded via its documented contract rather

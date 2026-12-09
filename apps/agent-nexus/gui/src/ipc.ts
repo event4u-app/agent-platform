@@ -375,6 +375,31 @@ export async function setRemoteSsh(on: boolean): Promise<void> {
   await runCli(["remote", "ssh", on ? "on" : "off"]);
 }
 
+/** `remote door rm <name>`: the door's key is refused from its next request. */
+export async function removeRemoteDoor(name: string): Promise<void> {
+  await runCli(["remote", "door", "rm", name]);
+}
+
+/** `remote door set <name> --titles|--no-titles`: whether session titles may leave through the door (OQ-V4). */
+export async function setRemoteDoorTitles(name: string, on: boolean): Promise<void> {
+  await runCli(["remote", "door", "set", name, on ? "--titles" : "--no-titles"]);
+}
+
+/** `remote start allow|deny <project>`: a project a door with the start scope may start in. */
+export async function setRemoteStartProject(id: string, on: boolean): Promise<void> {
+  await runCli(["remote", "start", on ? "allow" : "deny", id]);
+}
+
+/** `remote start production|unknown|elevated on|off`, each off until turned on (OQ-V1). */
+export async function setRemoteStartSwitch(which: "production" | "unknown" | "elevated", on: boolean): Promise<void> {
+  await runCli(["remote", "start", which, on ? "on" : "off"]);
+}
+
+/** `remote notes clear`: the way out of the refused-request notes. */
+export async function clearRemoteNotes(): Promise<void> {
+  await runCli(["remote", "notes", "clear"]);
+}
+
 /** `agents on|off <id>`. */
 export async function setAgentEnabled(id: string, on: boolean): Promise<void> {
   await runCli(["agents", on ? "on" : "off", id]);
@@ -2019,6 +2044,57 @@ export async function voiceStart(o: { project: string; agent?: string; prompt: s
     if (lacksCommand(out, ["voice", "start"]) !== null) throw new CliLacksCommand("voice start");
     throw new Error(out.stderr || "agent-nexus voice start failed");
   }
+}
+
+/** `voice settings --json`: Settings › Voice (OQ-V3, OQ-V5, OQ-V6). Every setting is off until the person turns it on. */
+export interface VoiceSettings {
+  approvals: "off" | "key-held" | "allowed";
+  hint: boolean;
+  selfOpen: boolean;
+}
+export type VoiceSettingKey = "approvals" | "hint" | "selfOpen";
+export type VoiceSettingsResult = { ok: true; settings: VoiceSettings } | { ok: false; error: string };
+
+/** What the CLI answered, read strictly: anything that is not exactly a known value is off. */
+export function parseVoiceSettings(raw: unknown): VoiceSettings {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    approvals: o.approvals === "key-held" || o.approvals === "allowed" ? o.approvals : "off",
+    hint: o.hint === true,
+    selfOpen: o.selfOpen === true,
+  };
+}
+
+async function voiceSettingsCall(args: string[]): Promise<VoiceSettingsResult> {
+  const out = await cli(["voice", "settings", ...args, "--json"]).execute();
+  let body: Record<string, unknown> | null = null;
+  try {
+    body = JSON.parse(out.stdout ?? "");
+  } catch {
+    body = null;
+  }
+  if (out.code === 0 && body && body.ok !== false) return { ok: true, settings: parseVoiceSettings(body) };
+  if (!body && lacksCommand(out, ["voice", "settings"]) !== null) throw new CliLacksCommand("voice settings");
+  return { ok: false, error: typeof body?.error === "string" ? body.error : out.stderr?.trim() || "agent-nexus voice settings failed" };
+}
+
+/** The voice settings; a CLI that cannot answer reads as all off. */
+export async function voiceSettings(): Promise<VoiceSettings> {
+  const r = await voiceSettingsCall([]);
+  if (!r.ok) throw new Error(r.error);
+  return r.settings;
+}
+
+/** `voice settings set <key> <value> --json`; a refusal comes back as `{ok:false}`, not as a throw. */
+export function setVoiceSetting(key: "approvals", value: VoiceSettings["approvals"]): Promise<VoiceSettingsResult>;
+export function setVoiceSetting(key: "hint" | "selfOpen", value: "on" | "off"): Promise<VoiceSettingsResult>;
+export function setVoiceSetting(key: VoiceSettingKey, value: string): Promise<VoiceSettingsResult> {
+  return voiceSettingsCall(["set", key, value]);
+}
+
+/** `voice settings reset --json`: the way out, every setting off again. */
+export function resetVoiceSettings(): Promise<VoiceSettingsResult> {
+  return voiceSettingsCall(["reset"]);
 }
 
 /** Move a hosted session (`provider/account/id`) to `target` in its own window
