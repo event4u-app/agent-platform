@@ -311,7 +311,7 @@ export function NeedsZone({
   const shown = full ? items : shownNeeds(items, focusedId);
   const updates = away ? away.finishedTurns + away.stoppedOnError + away.resolved + away.mergedPrs + away.ciBreaks : 0;
   return (
-    <section aria-label={t("needs.view.title")} className={tray ? "pt-1" : full ? "pt-1" : undefined}>
+    <section data-needs-zone="" aria-label={t("needs.view.title")} className={tray ? "pt-1" : full ? "pt-1" : undefined}>
       {!full && <div className={cn("flex items-center gap-2 bg-ac-panel px-3.5", tray ? "h-6" : "sticky top-0 z-[1] h-8")}>
         <span className="text-[11px] font-semibold text-ac-soft">{t("needs.view.title")}</span>
         <span className="text-[11px] text-ac-muted">{items.length}</span>
