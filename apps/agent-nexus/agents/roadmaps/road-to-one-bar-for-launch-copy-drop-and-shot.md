@@ -195,6 +195,13 @@ to show the deny rule holds. 0.11 and 0.16 were measured without a person
 - [ ] **0.6 Apple Shortcut over SSH** with a restricted key.
 - [ ] **0.7 Deny rule** in `--settings` keeps a hosted session out of the
       clips folder; residual paths listed.
+      rule written (2026-12-09, C8): the hosted `--settings` file carries
+      `Read`/`Edit` deny rules for `//<root>/clips/**` and its real path;
+      residual paths (shell, MCP, hooks, Codex/Antigravity, sessions outside
+      the host, other same-user programs) listed in `docs/contracts/clips.md`
+      § Agents (`tests/tmux-host.test.ts`).
+      blocked: that the rule holds needs a real hosted Claude session reading
+      the folder and being refused; no test starts a real agent session.
 - [x] **0.8 Multi-line into tmux:** red test for T5 (three lines arrive as
       one paste, nothing submitted).
       done (tmux 3.7b): `send-keys -l` delivers the lines without paste

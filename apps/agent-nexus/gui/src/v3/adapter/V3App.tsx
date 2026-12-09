@@ -42,6 +42,7 @@ import { WorktreesSlot } from "./worktrees.js";
 import { FileViewSlot, FilesSlot } from "./files.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
+import { provideWindowSessions, statusSession } from "../../voice/conversation-store.js";
 import type { SessionRow } from "../../transforms.js";
 import { engineSuspect, useV3Feeds } from "./useFeeds.js";
 import { useChats } from "./chats.js";
@@ -448,6 +449,10 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
   // Until the first read settles, empty lists are "not read yet" (no empty states).
   // Data from the last run stands in until this run's first read: no empty state, no skeleton then.
   data.loading = !s.loaded && !s.fromSnapshot;
+  // A spoken status question is answered from the rows this window already lists (D5): no model, no new process.
+  const voiceRows = useRef(data.sessions);
+  voiceRows.current = data.sessions;
+  useEffect(() => provideWindowSessions(() => voiceRows.current.map(statusSession)), []);
 
   const byKey = useMemo(() => new Map(rows.map((r) => [sessionKey(r), r])), [rows]);
   byKeyRef.current = byKey;

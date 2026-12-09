@@ -26,6 +26,7 @@ import {
   type ConversationLine,
   type ConversationState,
   type Effect,
+  type StatusSession,
 } from "../../../src/voice/conversation.js";
 import { parseCommand } from "../../../src/voice/grammar.js";
 import { selectOption } from "../../../src/voice/options.js";
@@ -62,6 +63,37 @@ export interface ConversationIO {
   tickMs?: number;
   /** Calls `onLock` when the screen locks or sleeps, as far as the window can tell; returns the removal. */
   lockSignals?: (onLock: () => void) => () => void;
+  /** The sessions the window lists, read when a status question is asked (D5: no model, no new process). Absent: none. */
+  sessions?: () => readonly StatusSession[];
+}
+
+/** A session row as the window lists it, as far as a status answer reads it. */
+export interface ListedSession {
+  key: string;
+  title: string;
+  state: string;
+  needsYou: boolean;
+}
+
+/** The row as a status answer reads it: waiting for the person, working, or neither. Pure. */
+export function statusSession(r: ListedSession): StatusSession {
+  const working = r.state === "working";
+  const state = working ? "working" : r.needsYou || r.state === "needs-you" || r.state === "waiting" ? "waiting" : "idle";
+  return working && r.needsYou ? { key: r.key, name: r.title, state, needsYou: true } : { key: r.key, name: r.title, state };
+}
+
+const NONE: readonly StatusSession[] = [];
+let listed: () => readonly StatusSession[] = () => NONE;
+
+/** What the window's controller reads for a status answer. */
+export const windowSessions = (): readonly StatusSession[] => listed();
+
+/** The window hands over its session list; returns the removal, after which none is known. */
+export function provideWindowSessions(read: () => readonly StatusSession[]): () => void {
+  listed = read;
+  return () => {
+    if (listed === read) listed = () => NONE;
+  };
 }
 
 /** The lock and sleep the webview can observe: the document turns hidden, or the page goes away. */
@@ -90,6 +122,8 @@ export interface StartDetail {
 export interface ConversationNote {
   session: string | null;
   code: string;
+  /** What the note names beside its code (session names a speaker leaves out). */
+  params?: Record<string, string>;
   /** Only on `start.announced`: the session that "yes" would start. */
   start?: StartDetail;
 }
@@ -164,6 +198,7 @@ export function createConversation(io: ConversationIO) {
       const pick = pickTarget(spoken, { sessions: [{ key: open.key, name: open.name, project: "", waiting: false }], openKey: open.key });
       return "target" in pick && pick.target === open.key ? { key: open.key, name: open.name } : null;
     },
+    sessions: () => io.sessions?.() ?? NONE,
   };
 
   const publish = () => {
@@ -240,7 +275,9 @@ export function createConversation(io: ConversationIO) {
           break;
         case "note": {
           const r = e.code === "start.announced" ? feeding : null;
-          note = r ? { session: e.session, code: e.code, start: { agent: r.agent ?? "", project: r.project?.name ?? "", folder: r.folder ?? "", account: r.account ?? "" } } : { session: e.session, code: e.code };
+          note = r
+            ? { session: e.session, code: e.code, start: { agent: r.agent ?? "", project: r.project?.name ?? "", folder: r.folder ?? "", account: r.account ?? "" } }
+            : { session: e.session, code: e.code, ...(e.params ? { params: e.params } : {}) };
           break;
         }
         case "answer":
@@ -255,8 +292,7 @@ export function createConversation(io: ConversationIO) {
           if (open?.key !== e.session || !open.insert(e.text, ...(hearing ? [hearing] : []))) notOpen(e.session);
           break;
         case "command":
-          if (e.command.kind === "mute") ear({ cmd: "mute", on: e.command.on });
-          else note = { session: e.session, code: "voice.not_wired" };
+          ear({ cmd: "mute", on: e.command.on });
           break;
         case "start": {
           // `rid` goes back with the result: a late answer to an older start is never taken for a newer one.
@@ -370,6 +406,7 @@ export const conversation: Conversation = createConversation({
   quietHours: () => ipc.getQuietHours(),
   now: () => Date.now(),
   lang: getLang,
+  sessions: windowSessions,
   lockSignals: typeof document === "undefined" ? undefined : pageHidden(document, window),
 });
 
