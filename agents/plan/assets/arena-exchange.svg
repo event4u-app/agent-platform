@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>An arena match is a recorded fight: what is on disk, what the board will show</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="440" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">An arena match is a recorded fight</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-vz · verified at main@085ea0bb8 · one local run: 13/13 matches complete, 181/181 headers parse</text>
+
+  <text x="40" y="96" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">ON DISK (AGENT CONFIG WRITES)</text>
+  <g text-anchor="middle">
+    <rect x="40" y="110" width="160" height="70" rx="10" fill="#ffffff" stroke="#6b7280" stroke-width="1.5"/>
+    <text x="120" y="138" font-weight="600" fill="#1f2937">original</text>
+    <text x="120" y="158" font-size="11" fill="#374151">line text, both sides</text>
+    <rect x="225" y="110" width="160" height="70" rx="10" fill="#fdecea" stroke="#c62828" stroke-width="1.5"/>
+    <text x="305" y="138" font-weight="600" fill="#1f2937">attacks-on</text>
+    <text x="305" y="156" font-size="11" fill="#374151">ATTACK n [severity]</text>
+    <text x="305" y="171" font-size="10" fill="#374151">FATAL · MAJOR · MINOR</text>
+    <rect x="410" y="110" width="160" height="70" rx="10" fill="#e0ecff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="490" y="138" font-weight="600" fill="#1f2937">defence</text>
+    <text x="490" y="158" font-size="11" fill="#374151">CONCEDE · REBUT per attack</text>
+    <rect x="595" y="110" width="160" height="70" rx="10" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+    <text x="675" y="138" font-weight="600" fill="#1f2937">revised + checks</text>
+    <text x="675" y="158" font-size="11" fill="#374151">differs on 26/26 sides</text>
+    <rect x="780" y="110" width="140" height="70" rx="10" fill="#fff7e6" stroke="#d97706" stroke-width="1.5"/>
+    <text x="850" y="138" font-weight="600" fill="#1f2937">verdict</text>
+    <text x="850" y="158" font-size="11" fill="#374151">judge, FATAL ruling</text>
+  </g>
+  <line x1="200" y1="145" x2="221" y2="145" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="385" y1="145" x2="406" y2="145" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="570" y1="145" x2="591" y2="145" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="755" y1="145" x2="776" y2="145" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <rect x="40" y="200" width="880" height="34" rx="8" fill="#fdecea" stroke="#c62828"/>
+  <text x="480" y="222" text-anchor="middle" font-size="12" fill="#7f1d1d">Nexus reads none of these files today — the board shows scores only. "Lines do not fight" was false.</text>
+
+  <text x="40" y="270" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">ON THE BOARD (PHASE 2, READ ON DEMAND, STORED NOWHERE)</text>
+  <g text-anchor="middle" font-size="12">
+    <rect x="40" y="284" width="280" height="80" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="180" y="310" font-weight="600" fill="#1f2937">Step strip on the tile</text>
+    <text x="180" y="332" font-size="11" fill="#374151">Attack → Defence → Verdict</text>
+    <text x="180" y="350" font-size="11" fill="#374151">"3 attacks · 1 FATAL" · "2 conceded · 1 rebutted"</text>
+    <rect x="340" y="284" width="280" height="80" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="480" y="310" font-weight="600" fill="#1f2937">Exchange in the flyout</text>
+    <text x="480" y="332" font-size="11" fill="#374151">attack ↔ answer ↔ FATAL ruling</text>
+    <text x="480" y="350" font-size="11" fill="#374151">original vs revised as a diff</text>
+    <rect x="640" y="284" width="280" height="80" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="780" y="310" font-weight="600" fill="#1f2937">Effects follow files</text>
+    <text x="780" y="332" font-size="11" fill="#374151">hit · struck FATAL · knockout</text>
+    <text x="780" y="350" font-size="11" fill="#374151">never from timing or silence</text>
+  </g>
+  <text x="480" y="404" text-anchor="middle" font-size="12" fill="#374151">Floor: nothing runs while closed · 0 model calls · no exchange on MCP or remote rpc · removal test per experiment</text>
+</svg>
