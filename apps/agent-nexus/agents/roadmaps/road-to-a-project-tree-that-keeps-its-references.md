@@ -112,6 +112,20 @@ the agent never writes.
       blocked: the replay needs the owner's own PHP (Laravel) and TypeScript repositories and their rename
       commits, and Phpactor / the TS service run on them — the owner's machine. The seeded half is built:
       `NX:tests/fixtures/refs/` (3.1).
+      TypeScript half measured (2026-12-09), not ticked — the PHP half and Phpactor stay blocked as above:
+      `NX:agents/evidence/refs-replay-ts-2026-12-09/RESULTS.md` (local; hand labels in `gt/labels.json`, raw
+      outputs and harness beside it). Corpus: six single-file rename/move commits picked from this repository's
+      own TypeScript history by a `git log -M --diff-filter=R` filter (not an exhaustive search) (agent-config's `src/scripts/**`; three of them fix their importers in the next
+      commit, counted together), 2 moves to another folder and 4 renames in a folder; n = 6, one repository,
+      no barrels, aliases or folder moves. 27 mandatory edits: the built-in engine and the TS language service
+      (typescript 5.9.3, Apache-2.0) both find all 16 import specifiers with no wrong edit; the TS service misses
+      all 11 non-import path strings (shell, CI, manifest, registry keys, a test fixture path); the built-in
+      engine shows 8 of them only as `loose` and misses 3 (a gate `id:` the path is built from, a path joined
+      from segments, and one past the 4096-character line cut — that one is now named as `file-skipped`,
+      `NX:tests/files-refs.test.ts` "a mention past the 4096-character cut…"). The moved file's own relative
+      imports (a move into a subfolder): TS service 3/3, built-in `files usages` 0/3 (out of its scope by the
+      contract; the move preview of 4.1 has to carry them as its own edits). Memory: built-in 216–376 MiB, 1.2–2.6 s; TS service 1.3–2.8 GiB, 6–26 s, and over the
+      4,593-file test project it did not finish in 570 s (a bare host, no tsserver caches).
 - [ ] **0.2 PhpStorm's MCP server:** reachable from Nexus; does `rename_refactoring` reach a
       second attached project; is there a preview mode.
       verify: one row in the capability map.

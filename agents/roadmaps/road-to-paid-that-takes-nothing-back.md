@@ -139,6 +139,7 @@ each as a decision record with the options named here.
       released capability does not become paid; no account for local use."
       verify: the file cites `ADR-108…md:31` unchanged; independent review
       confirms no AC file was edited from here (T14).
+      blocked: owner — the record states O1's answer (ADR-108's scope), which is open.
 - [x] **1.2 Keep-out rule in `scripts/check-boundaries.mjs`** (T12): an import
       specifier in any product or package that resolves outside the repository
       root, or names a package declared neither in the workspace nor in the
@@ -170,6 +171,7 @@ each as a decision record with the options named here.
       relay under `apps/agent-nexus/relay/` is unrelated to any sync service.
       verify: `grep -n relay` over the record and `apps/agent-nexus/NON-GOALS.md`
       shows no sentence that uses one name for both.
+      blocked: the sentence lives in 1.1's record, which waits on O1.
 - [x] **1.4 Lines in existing roadmaps** (C5), each one sentence:
       `road-to-one-platform-repo.md` § Deferred: "`packages/protocol` gains the
       sync-service shapes — trigger: Phase 3 of
@@ -192,6 +194,7 @@ Starts when O1–O4, O9 and O10 are answered.
 - [ ] **2.1 Baseline**: npm downloads per published package and repository
       stars, with date and source URL, written into this step.
       verify: the row stands here with the command or URL used.
+      blocked: Phase 2 starts when O1–O4, O9 and O10 are answered (owner).
 - [ ] **2.2 One page, "What we might charge for"**, on the docs site built by
       `scripts/build-docs-site.mjs`: M0 at the top, M1 and M2 in a paragraph
       each, the O9 range, and one issue form per item under
@@ -200,15 +203,18 @@ Starts when O1–O4, O9 and O10 are answered.
       verify: the site builds locally with the page; the forms render in a
       throwaway fork. Publishing (merge that deploys) is confirmed by the owner
       in the turn.
+      blocked: Phase 2 gate (O1–O4, O9, O10 open); the page shows O9's range.
 - [ ] **2.3 Floors written before 2.2 merges** (O10). Proposal for the owner:
       M1 met at 25 distinct accounts within 90 days of the page reaching
       `main`; M2 met at 3 organisations not connected to the owner.
       verify: the floors stand in this step with a date earlier than 2.2's
       merge commit.
+      blocked: the floors are O10's answer (owner).
 - [ ] **2.4 Outcome recorded** per item, "met" or "missed", with issue links.
       Missed: not built, not reopened before six months or a fivefold 2.1
       baseline.
       verify: one row per item here.
+      blocked: follows 2.2's page and its window.
 
 ## Phase 3 — M1 hosted sync, only if 2.4 records "met"
 
@@ -218,9 +224,11 @@ Starts when O1–O4, O9 and O10 are answered.
       over a versioned protocol in `packages/protocol`.
       verify: a test proves the server stores ciphertext only; a profile's
       credential store is not in the sync set; 1.2 stays green.
+      blocked: Phase 3 opens only when 2.4 records "met" for M1.
 - [ ] **3.3 Self-hosted first**: a user runs the server on own hardware and
       syncs two devices.
       verify: two-device sync on a self-hosted instance, recorded here.
+      blocked: follows 3.2 (Phase 3 gate).
 - [~] **3.4 Hosted instance** with account (O4) and payment (O8); the server
       refuses an unpaid account, Nexus shows the server's answer and carries no
       licence code (owner: spend, tax).
@@ -229,6 +237,7 @@ Starts when O1–O4, O9 and O10 are answered.
 - [ ] **3.6 Non-goals in the same PR**: `apps/agent-nexus/NON-GOALS.md:93-94`
       names the self-hosted and the hosted way.
       verify: the diff of the 3.4 PR contains the NON-GOALS change.
+      blocked: rides with 3.4 (owner: spend, tax).
 
 ## Phase 4 — M2 organisation contract, only if 2.4 records "met"
 
@@ -237,6 +246,7 @@ Starts when O1–O4, O9 and O10 are answered.
       or packs once one exists; usable without a contract.
       verify: a fixture organisation repository distributes one pack with no
       account.
+      blocked: Phase 4 opens only when 2.4 records "met" for M2; organisation pack and policy distribution has no owning roadmap here (`apps/agent-nexus/agents/roadmaps/road-to-packs-that-carry-only-looks.md` owns look packs only and leaves config, skill and rule packs to Agent Config, `:47`, `:53`).
 - [~] **4.2 Two design partners** under a written contract (owner, O2, O7).
 - [~] **4.3 Contract contents** in the order the partners ask (owner).
 - [~] **4.4 Price** per organisation in sizes, set with the partners (owner).

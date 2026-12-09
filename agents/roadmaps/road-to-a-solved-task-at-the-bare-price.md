@@ -263,6 +263,7 @@ channel) is a vendor-document claim, unverifiable here.
 - [ ] **4.1 Probe which hosts report cost** (F11): one Claude, one Codex, one
       ACP session; record what `turn.end.costUsd` holds for each.
       verify: a note with the three values and the transcript line each came from; no UI change; one ACP agent that sends `usage_update` is captured as a raw fixture, with the fields it carried (m4 I-row: ACP updates 2026-06-05).
+      blocked: needs one real Claude, one Codex and one ACP agent session (real accounts, paid turns); the static half is F11.
 - [x] **4.2 Version handshake probe** (Intent candidate C3): an older GUI
       against a newer engine and the reverse.
       verify: the two observed behaviours with the message each side showed; a defect becomes a step in the roadmap that owns `PL:apps/agent-nexus/src/protocol/`. The defects land in `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md` Phase 1.
@@ -324,9 +325,12 @@ channel) is a vendor-document claim, unverifiable here.
 
 ## Acceptance criteria
 
-- [ ] AC-1: the owner's three questions (what Augment offers, what it can that we cannot, what it charges) are answered in 0.1 with every claim labelled.
+- [x] AC-1: the owner's three questions (what Augment offers, what it can that we cannot, what it charges) are answered in 0.1 with every claim labelled.
+      done (2026-12-09): `agents/evidence/augment-2026-12/gap-table.md` (local, R18) answers all three — 15 offer rows, a "we have / do not have" column citing F1–F15, the pricing and fee rows — and labels every vendor statement vendor claim / verified / unverifiable; the two rows labelled "—" state no vendor claim (an inference and an absence).
 - [ ] AC-2: Intent is nowhere in this roadmap or its evidence filed as an Augment product (E1).
-- [ ] AC-3: the analysis went through three loops and ended in this roadmap; the loops are kept in 0.1.
+      open: holds today (E1; `analysis-v3.md:7` treats Intent as a separate reference, the annex says it originated at Augment and no longer belongs to it); O11 may reword this criterion, so it stays open until O11 is answered.
+- [x] AC-3: the analysis went through three loops and ended in this roadmap; the loops are kept in 0.1.
+      done (2026-12-09): `agents/evidence/augment-2026-12/analysis-v3.md:9-11` (local) names the three revision loops (features and technology; responsibilities and safety boundaries; product and cost critique with gates) and their result; this roadmap is where they ended.
 - [x] AC-4: the augmentcode-org question has an answer per repository (0.2: 30 of 33; 0.3: the remaining three or the owner's acceptance).
       done: 0.2 answers 30, 0.3 the remaining three with licences (2026-12-08).
 - [ ] AC-5: a pre-registered cost reading exists and was read once (1.2/1.3).
