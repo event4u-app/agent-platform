@@ -13,8 +13,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { configDir, die, readBinaryPath, ROOT } from "../profiles.js";
-import { provider as providerOf } from "../providers.js";
-import { chatMode, findTranscript, lastPermissionMode } from "../bridge/permission-mode.js";
+import { provider as providerOf, type ProviderId } from "../providers.js";
+import { chatMode, findTranscript, lastPermissionMode, settingsDefaultMode } from "../bridge/permission-mode.js";
+import { ceilingHere, codexConfigMode, heldBelowOwn, keepModeArgs, type Ceiling } from "../start-mode.js";
+
+const PERSON: Ceiling = { mode: null, why: "started by the person" };
 import { KEY_RE, logDebug } from "../debug-log.js";
 import { alive as pidAlive, InputLeases } from "../host/lease.js";
 import { TmuxHost, type HostedSession } from "../host/tmux-host.js";
@@ -65,6 +68,12 @@ export interface ViewDeps {
   hasConversation: (key: string) => boolean;
   /** The permission mode the session last ran in, when it is one a chat runs in. */
   lastMode?: (key: string) => string | null;
+  /** The ceiling of what switches it back (src/start-mode.ts `ceilingHere`); default: none (the person). */
+  ceiling?: () => Ceiling;
+  /** The mode the account would start it in by itself (Claude's settings, Codex's config.toml). */
+  accountMode?: (provider: string, account: string) => string | null;
+  /** Where the line goes that says it comes back below its own mode; default: stderr. */
+  say?: (line: string) => void;
   /** Ask the chat's bridge holding `key` (only while it is still `writer`) to close and wait until it has gone. True when no writer holds it any more. */
   endChat?: (key: string, writer: string) => boolean;
   /** Hand a parked session over from a chat bridge this app lost track of (a reloaded window):
@@ -127,6 +136,8 @@ export function toChat(d: ViewDeps, key: string): HostedSession {
 export function toTerminal(d: ViewDeps, key: string, opts: { takeOver?: boolean; asHolder?: string } = {}): HostedSession {
   let s = hosted(d, key);
   if (!s.parked) return s;
+  // 4.8: settled before any chat is ended — it comes back no higher than what switches it back.
+  const ceiling = d.ceiling?.() ?? PERSON;
   const w = writerOf(d, s, opts.asHolder);
   if (w) {
     if (!opts.takeOver || !d.endChat) throw new ViewRefused(`the chat still holds ${w.key} (${w.writer}); close the chat first`);
@@ -139,7 +150,14 @@ export function toTerminal(d: ViewDeps, key: string, opts: { takeOver?: boolean;
   // The window comes back in the session that runs now: the newest part with a conversation (a clear moved it on).
   const resumeKey = [...partsOf(d, s.key)].reverse().find((k) => d.hasConversation(k));
   const sessionId = resumeKey ? (resumeKey.split("/")[2] ?? s.sessionId) : s.sessionId;
-  const back = d.host.respawn(s.key, { provider: s.provider, account: s.account, configDir: d.configDir(s.provider, s.account), cwd: s.cwd, bin: d.bin(s.provider), args: resumeArgs(s.provider, sessionId, resumeKey !== undefined, d.lastMode?.(resumeKey ?? s.key) ?? null) });
+  // In its own mode (the chat's last, else what its start pinned), never above the ceiling (src/start-mode.ts `keepModeArgs`).
+  const recorded = d.lastMode?.(resumeKey ?? s.key) ?? null;
+  const started = s.startMode ?? null;
+  const accountMode = () => d.accountMode?.(s.provider, s.account) ?? null;
+  const mode = keepModeArgs(s.provider as ProviderId, recorded, ceiling, accountMode, started);
+  const held = heldBelowOwn(s.key, recorded ?? started ?? accountMode(), ceiling);
+  if (held) (d.say ?? ((l: string) => console.error(l)))(held);
+  const back = d.host.respawn(s.key, { provider: s.provider, account: s.account, configDir: d.configDir(s.provider, s.account), cwd: s.cwd, bin: d.bin(s.provider), args: [...resumeArgs(s.provider, sessionId, resumeKey !== undefined), ...mode] });
   d.host.unparked(back.key);
   return { ...back, parked: undefined };
 }
@@ -173,6 +191,8 @@ export function realViewDeps(): ViewDeps {
       if (provider !== "claude" || !account || !id) return null;
       return chatMode(lastPermissionMode(findTranscript(configDir("claude", account), id)));
     },
+    ceiling: () => ceilingHere(),
+    accountMode: (p, a) => (p === "codex" ? codexConfigMode(configDir("codex", a)) : p === "claude" ? settingsDefaultMode(configDir("claude", a)) : null),
     endChat: (key, writer) => endBridge(leases, key, { expect: writer }),
     partsOf: (key) => {
       const [provider, account] = key.split("/");

@@ -22,6 +22,7 @@ function deps(over: Partial<AdoptDeps> = {}): AdoptDeps & { started: unknown[]; 
     folderExists: () => true,
     liveClaude: () => [],
     codexRunning: () => false,
+    modeArgs: () => [],
     stop: (_id, procs) => void stopped.push(procs.map((p) => p.pid)),
     start: (o) => {
       started.push(o);
@@ -205,4 +206,21 @@ test("take over races: a lock left by a dead process is recovered by exactly one
     fs.writeFileSync(adoptLockFile(dir, `claude/work/${ID}`), "999999");
     exclusive(await race(dir, `claude/work/${ID}`, 6));
   }
+});
+
+test("take over: the program comes back pinned in the mode the starter allows, decided before the source is ended", () => {
+  const live = [{ pid: 77, sessionId: ID, status: "idle", statusUpdatedAt: null }];
+  const asked: string[] = [];
+  const d = deps({ liveClaude: () => live, modeArgs: (p, a, id) => (asked.push(`${p}/${a}/${id}`), ["--permission-mode", "default"]) });
+  adopt(d, `claude/work/${ID}`, { stopSource: true });
+  assert.deepEqual(asked, [`claude/work/${ID}`]);
+  assert.deepEqual((d.started[0] as { args: string[] }).args, ["--resume", ID, "--permission-mode", "default"]);
+  const c = deps({ modeArgs: () => ["--sandbox", "read-only", "--ask-for-approval", "on-request"] });
+  adopt(c, `codex/main/${ID}`, {});
+  assert.deepEqual((c.started[0] as { args: string[] }).args, ["resume", "--sandbox", "read-only", "--ask-for-approval", "on-request", ID]);
+  // A mode that cannot be held is refused before anything is ended or started.
+  const r = deps({ liveClaude: () => live, modeArgs: () => { throw new Error("refused: above default"); } });
+  assert.throws(() => adopt(r, `claude/work/${ID}`, { stopSource: true }), (e: unknown) => e instanceof AdoptRefused && e.reason === "mode" && /above default/.test((e as Error).message));
+  assert.deepEqual(r.stopped, [], "the source keeps running");
+  assert.equal(r.started.length, 0);
 });

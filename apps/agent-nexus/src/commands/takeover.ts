@@ -41,6 +41,8 @@ import { eventFile, readEvents } from "../hooks.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { commandPlan, terminalName } from "../terminals.js";
+import { ceilingHere, codexConfigMode, heldBelowOwn, keepModeArgs, type Ceiling } from "../start-mode.js";
+import { lastPermissionMode, settingsDefaultMode } from "../bridge/permission-mode.js";
 
 /** POSIX single-quote for a printed command line (the prompt may hold spaces). */
 export function shellQuote(a: string): string {
@@ -64,6 +66,27 @@ function spawnNewTerminal(command: string): void {
  *  process's — a session in a tree resumes in that tree (ADR-012 6, W6). Pure. */
 export function windowCwd(rows: readonly { key: string; cwd: string }[], key: string, fallback: string): string {
   return rows.find((r) => r.key === key)?.cwd ?? fallback;
+}
+
+/**
+ * The mode a take-over comes back in, in place or launched (road-to-one-harness
+ * 4.8): the session's own recorded mode, read from its transcript before the
+ * move, else the mode its hosted start pinned (`started`), held to the ceiling
+ * of what restarted it; the account default is the TARGET's, the config the
+ * resumed process starts under. `held` is the stderr line when it comes back
+ * below its own mode. Settled before anything is stopped or moved.
+ */
+export function takeoverModeArgs(providerId: ProviderId, key: string, transcript: string | null, targetCfg: string, ceiling: Ceiling, started: string | null = null): { args: string[]; held: string | null } {
+  const recorded = providerId === "claude" ? lastPermissionMode(transcript) : null;
+  const own = () => (providerId === "codex" ? codexConfigMode(targetCfg) : settingsDefaultMode(targetCfg));
+  return { args: keepModeArgs(providerId, recorded, ceiling, own, started), held: heldBelowOwn(key, recorded ?? started ?? own(), ceiling) };
+}
+
+/** The mode the session's hosted start pinned: its own record, else (in place) the window being replaced. */
+function hostedStart(key: string, inPlace: boolean, hosted: string | undefined): string | null {
+  const host = new TmuxHost(ROOT);
+  const pane = hosted ?? process.env.AGENT_SWITCH_HOST_PANE;
+  return host.record(key)?.startMode ?? (inPlace && pane ? (host.record(pane)?.startMode ?? null) : null);
 }
 
 /**
@@ -255,6 +278,10 @@ export function cmdTakeover(
 
   const srcCfg = configDir("claude", source);
   const tgtCfg = configDir("claude", target);
+  // 4.8: the moved session comes back no higher than what moved it, in place or launched; settled before anything is stopped or moved.
+  const key = `claude/${source}/${sessionId}`;
+  const mode = takeoverModeArgs("claude", key, loc.jsonl, tgtCfg, ceilingHere(), hostedStart(key, inPlace, hosted));
+  if (mode.held) console.error(mode.held);
 
   // Live guard: moving (or forking) under a running session risks interleaving
   // and appends into a file we just moved. Only THIS session matters — a profile
@@ -280,7 +307,7 @@ export function cmdTakeover(
     }
   }
 
-  const resumeArgs = ["--resume", sessionId, ...(keepSource ? ["--fork-session"] : []), ...(prompt ? [prompt] : [])];
+  const resumeArgs = ["--resume", sessionId, ...(keepSource ? ["--fork-session"] : []), ...(prompt ? [prompt] : []), ...mode.args];
   const resumeCommand = `agent-nexus run ${target} -- ${resumeArgs.map(shellQuote).join(" ")}`;
   // The resumed session reports where it came from (docs/lineage-contract.md).
   const continued = { AGENT_SWITCH_PARENT_SESSION: `claude/${source}/${sessionId}`, AGENT_SWITCH_PARENT_KIND: "continued_from" };
@@ -542,7 +569,11 @@ function takeoverCodex(
     );
   }
 
-  const resumeArgs = ["resume", sessionId, ...(opts.prompt ? [opts.prompt] : [])];
+  // 4.8: the moved session comes back no higher than what moved it, in place or launched; settled before it is moved.
+  const key = `codex/${source}/${sessionId}`;
+  const mode = takeoverModeArgs("codex", key, null, configDir("codex", target), ceilingHere(), hostedStart(key, inPlace, opts.hosted));
+  if (mode.held) console.error(mode.held);
+  const resumeArgs = ["resume", sessionId, ...(opts.prompt ? [opts.prompt] : []), ...mode.args];
   const resumeCommand = `agent-nexus run ${target} --provider codex -- ${resumeArgs.map(shellQuote).join(" ")}`;
 
   carryCodexTrust(configDir("codex", source), configDir("codex", target), [codexSessionMeta(loc.rollout)?.cwd ?? null, process.cwd()]);
