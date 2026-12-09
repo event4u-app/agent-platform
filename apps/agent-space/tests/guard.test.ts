@@ -87,7 +87,8 @@ test("the git-object scan finds a token that only a commit holds (positive contr
   const repo = path.join(home, "vaults", "control");
   fs.mkdirSync(repo, { recursive: true });
   const git = (...args: string[]) => {
-    const r = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    // No background maintenance after the commit: its lock file comes and goes while the scan below walks the folder.
+    const r = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", ...args], {
       encoding: "utf8",
       env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(repo, "no-such-config"), GIT_CONFIG_NOSYSTEM: "1" },
     });

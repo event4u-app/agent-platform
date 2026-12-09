@@ -44,6 +44,13 @@ function run(s: ConversationState, ...events: ConversationEvent[]): Run {
     const r = step(s, e, deps);
     s = r.state;
     out.push(...r.effects);
+    // The app plays a self-open's tone to its end at once (OQ-V6; the tone itself: voice-conversation-selfopen.test.ts).
+    for (const fx of r.effects) {
+      if (fx.kind !== "tone") continue;
+      const d = step(s, { t: "tone.done", at: e.at, rid: fx.rid, ok: true }, deps);
+      s = d.state;
+      out.push(...d.effects);
+    }
   }
   return { s, out };
 }
@@ -190,10 +197,11 @@ test("3.4: the owner can open the window by key when autoOpen is off, and it clo
 });
 
 test("self-echo: a final that repeats the announcement is dropped, never an answer", () => {
-  let r = run(on(conv({ autoOpen: true })).s, question());
+  // Talk's window: a self-opened one that hears only itself ends the mode (OQ-V6, voice-conversation-selfopen.test.ts).
+  let r = run(on(conv()).s, question());
   const spokenText = says(r.out).map((c) => c.text).join(" ");
   const id = lastSayId(r.out);
-  r = run(r.s, said(id, T0 + 3000), { t: "tick", at: T0 + 4000 }, final(spokenText, T0 + 5000));
+  r = run(r.s, said(id, T0 + 3000), { t: "key.open", at: T0 + 4000 }, final(spokenText, T0 + 5000));
   assert.deepEqual(r.out.filter((e) => e.kind === "answer" || e.kind === "dictation"), []);
   r = run(r.s, final("which database 1 postgres 2 sqlite", T0 + 6000));
   assert.deepEqual(r.out.filter((e) => e.kind === "answer" || e.kind === "dictation"), []);

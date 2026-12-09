@@ -14,6 +14,10 @@
  *
  * No mode, model, effort, account, permission or force reaches the start: the
  * headless run keeps the tool's default mode and denies what it would ask.
+ *
+ * With the `hint` voice setting on (3.10, OQ-V5, default off), a voice start of
+ * Claude asks `run -p` for the fixed voice hint (`hint.ts`); the prompt is
+ * unchanged. A start over the SSH door is not a voice start and never gets it.
  */
 
 import * as crypto from "node:crypto";
@@ -30,6 +34,8 @@ import type { ProviderId } from "../providers.js";
 import type { Starter } from "../start-mode.js";
 import { callerRefusal, startersHere } from "./deliver.js";
 import { pickTarget, type TargetSession } from "./target.js";
+import { CODEX_NO_HINT, VOICE_HINT, VOICE_HINT_ENV } from "./hint.js";
+import { readVoiceSettings, type VoiceSettings } from "./settings.js";
 
 /** How long an announcement can be confirmed. */
 export const VOICE_START_TTL_MS = 120_000;
@@ -75,9 +81,12 @@ export interface VoiceStartDeps {
   startsFile?: string;
   /** The issued-token store; <root>/voice/start-tokens.json by default. */
   tokensFile?: string;
+  /** The voice settings, read at each step; <root>/voice/settings.json by default. */
+  settings?: () => VoiceSettings;
 }
 
-interface Resolved {
+/** A start's place and agent, resolved from what was said; shared with the SSH door's start (remote-door.ts). */
+export interface Resolved {
   project: Project;
   folder: string;
   agent: VoiceAgent["id"];
@@ -87,11 +96,22 @@ interface Resolved {
 type Candidate = { id: string; name: string };
 const base = { v: 1 as const, op: "voice.start" as const };
 
+/** 3.10: what a voice start says about the voice hint. `hint` is the sentence it gives; `hintSkipped` why none although the setting is on. */
+interface HintFields {
+  hint?: string;
+  hintSkipped?: string;
+}
+
+function hintFor(agent: VoiceAgent["id"], d: VoiceStartDeps): HintFields {
+  if (!(d.settings ?? (() => readVoiceSettings(ROOT)))().hint) return {};
+  return agent === "claude" ? { hint: VOICE_HINT } : { hintSkipped: CODEX_NO_HINT };
+}
+
 export type VoiceStartResult =
-  | (typeof base & { status: "announced"; project: Candidate; folder: string; agent: VoiceAgent["id"]; account: string; token: string; expiresAt: string })
+  | (typeof base & HintFields & { status: "announced"; project: Candidate; folder: string; agent: VoiceAgent["id"]; account: string; token: string; expiresAt: string })
   | (typeof base & { status: "question"; ask: "project" | "agent" | "account"; candidates: Candidate[]; reason: string })
   | (typeof base & { status: "refused"; reason: string })
-  | (typeof base & { status: "started"; key: string | null; replay: boolean; project?: Candidate; folder?: string; agent?: string; account?: string; result: PrintResult | null })
+  | (typeof base & HintFields & { status: "started"; key: string | null; replay: boolean; project?: Candidate; folder?: string; agent?: string; account?: string; result: PrintResult | null })
   | (typeof base & { status: "failed"; key: string | null; reason: string })
   | (typeof base & { status: "pending"; key: string | null; reason: string });
 
@@ -102,7 +122,11 @@ function defaultAccount(provider: VoiceAgent["id"], cwd: string): Promise<Accoun
   return import("../commands/routing.js").then((m) => m.resolveDir(provider, false, cwd));
 }
 
-async function resolve(req: VoiceStartRequest, d: VoiceStartDeps): Promise<Resolved | VoiceStartResult> {
+/**
+ * The spoken project, agent and account, against the known projects only: a
+ * unique match, a question, or a refusal. The SSH door's start reuses it.
+ */
+export async function resolveStart(req: Pick<VoiceStartRequest, "project" | "agent">, d: VoiceStartDeps): Promise<Resolved | VoiceStartResult> {
   const spoken = req.project.trim();
   if (!spoken) return refused("say which project to start in");
   const active = (d.projects ?? loadProjects)().filter((p) => !p.archived);
@@ -223,7 +247,7 @@ function readStartRow(file: string, token: string, now: number) {
 }
 
 /** The first start of a token, as its receipt; null when the token started nothing yet. */
-function replayOf(file: string, token: string, now: number): VoiceStartResult | null {
+export function replayOf(file: string, token: string, now: number): VoiceStartResult | null {
   const row = readStartRow(file, token, now);
   if (!row) return null;
   if (row.status === "failed") return { ...base, status: "failed", key: row.key, reason: `this announcement's start failed at ${row.at}; announce again to try once more` };
@@ -256,14 +280,14 @@ export async function voiceStart(req: VoiceStartRequest, d: VoiceStartDeps = {})
   const now = clock();
 
   if (req.confirm === undefined) {
-    const r = await resolve(req, d);
+    const r = await resolveStart(req, d);
     if ("op" in r) return r;
     const issued = now.toString(36);
     const nonce = crypto.randomBytes(8).toString("hex");
     const token = `vs1.${issued}.${nonce}.${mac(issued, nonce, r, req.prompt)}`;
     const until = now + VOICE_START_TTL_MS;
     updateTokens(d.tokensFile ?? tokensFile(), () => now, (tokens) => tokens.push({ hash: sha(token), bound: boundOf(issued, nonce, r, req.prompt), until }));
-    return { ...base, status: "announced", project: { id: r.project.id, name: r.project.name }, folder: r.folder, agent: r.agent, account: r.account, token, expiresAt: new Date(until).toISOString() };
+    return { ...base, status: "announced", project: { id: r.project.id, name: r.project.name }, folder: r.folder, agent: r.agent, account: r.account, token, expiresAt: new Date(until).toISOString(), ...hintFor(r.agent, d) };
   }
 
   const m = TOKEN.exec(req.confirm);
@@ -278,7 +302,7 @@ export async function voiceStart(req: VoiceStartRequest, d: VoiceStartDeps = {})
   const store = d.tokensFile ?? tokensFile();
   const hash = sha(req.confirm);
   if (!readTokens(store, now).some((t) => t.hash === hash)) return refused("that token was not announced here, or it was already used; announce the start again");
-  const r = await resolve(req, d);
+  const r = await resolveStart(req, d);
   if ("op" in r) return r;
   const bound = boundOf(issued, nonce, r, req.prompt);
   if (bound.slice(0, 32) !== sum) return refused("what would start changed since it was announced (project, folder, agent, account or prompt); announce the start again");
@@ -293,17 +317,30 @@ export async function voiceStart(req: VoiceStartRequest, d: VoiceStartDeps = {})
   if (taken === "expired") return refused("the announcement expired (it holds for 2 minutes); announce the start again");
   if (taken === "gone") return replayOf(file, req.confirm, now) ?? refused("that token was not announced here, or it was already used; announce the start again");
 
+  return runResolvedStart(r, req.prompt, req.confirm, "voice", d, file);
+}
+
+/**
+ * Starts `r` through `run -p` with `key` as its idempotency key and `label` as
+ * the first turn's input (never typed, never seen). A key that already started
+ * answers with the first start. Shared by `voice start --confirm` and the SSH
+ * door's `session.start`.
+ */
+export async function runResolvedStart(r: Resolved, prompt: string, key: string, label: "voice" | "remote", d: VoiceStartDeps, file: string): Promise<VoiceStartResult> {
   const runner = d.runner ?? (await import("../link/act-runner.js")).selfActRunner;
-  const argv = ["run", "-p", "-", r.account, "--provider", r.agent, "--cwd", r.folder, "--idempotency-key", req.confirm, "--output-format", "json"];
+  const argv = ["run", "-p", "-", r.account, "--provider", r.agent, "--cwd", r.folder, "--idempotency-key", key, "--output-format", "json"];
+  // 3.10: only a voice start gets the hint, as a flag without text beside the turn label; the prompt stays the person's own words.
+  const hint: HintFields = label === "voice" ? hintFor(r.agent, d) : {};
   let out: { code: number | null; stdout: string; stderr?: string };
   try {
-    out = await runner.headless(argv, { cwd: r.folder, stdin: req.prompt, env: { [TURN_INPUT_ENV]: "voice" } }).done;
+    out = await runner.headless(argv, { cwd: r.folder, stdin: prompt, env: { [TURN_INPUT_ENV]: label, ...(hint.hint ? { [VOICE_HINT_ENV]: "1" } : {}) } }).done;
   } catch (err) {
     return { ...base, status: "failed", key: null, reason: `the start could not be run: ${(err as Error).message}` };
   }
+  const now = (d.now ?? Date.now)();
   const result = parseResult(out.stdout);
   if (!result) return { ...base, status: "failed", key: null, reason: lastLine(out.stderr) || `the start ended without a result (exit ${out.code ?? "by a signal"})` };
-  if (result.status === "refused" && result.code === "duplicate_start") return replayOf(file, req.confirm, now) ?? { ...base, status: "pending", key: result.key, reason: result.reason ?? "this token is already starting" };
+  if (result.status === "refused" && result.code === "duplicate_start") return replayOf(file, key, now) ?? { ...base, status: "pending", key: result.key, reason: result.reason ?? (label === "voice" ? "this token is already starting" : "this request id is already starting") };
   if (result.status === "refused" || result.status === "failed") return { ...base, status: "failed", key: result.key, reason: result.reason ?? "the start failed" };
-  return { ...base, status: "started", key: result.key, replay: false, project: { id: r.project.id, name: r.project.name }, folder: r.folder, agent: r.agent, account: r.account, result };
+  return { ...base, status: "started", key: result.key, replay: false, project: { id: r.project.id, name: r.project.name }, folder: r.folder, agent: r.agent, account: r.account, result, ...hint };
 }

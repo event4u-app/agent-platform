@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { openClipStore } from "../src/clips/store.js";
 import { openDriverSync } from "../src/store/driver.js";
+import { setClips } from "../src/remote.js";
 import { mustRun, runCli as run, SSH, SSHD, startSshd, why, type Sshd } from "./sshd-fixture.js";
 
 const CORPUS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../tests/fixtures/secrets");
@@ -23,6 +24,7 @@ let fx: Sshd | undefined;
 let near: NodeJS.ProcessEnv = {};
 let far: NodeJS.ProcessEnv = {};
 const HOST = "nexus-devices";
+const clipsOn = (env: NodeJS.ProcessEnv) => setClips(true, path.join(env.AGENT_SWITCH_HOME!, "remote.json"));
 
 before(async () => {
   if (why) return;
@@ -31,7 +33,9 @@ before(async () => {
   near = fx.sendEnv;
   far = fx.recvEnv;
   for (const env of [near, far]) {
-    assert.equal(run(env, ["remote", "clips", "on"]).status, 0);
+    // Turning clips on through the CLI is refused inside an agent session (raising, docs/contracts/remote.md); this
+    // test owns the state root, so it writes the switch itself and keeps the CLI for what it tests.
+    clipsOn(env);
     assert.equal(run(env, ["clip", "on"]).status, 0);
   }
 });
@@ -132,7 +136,7 @@ test("remote clips off on the far side refuses sync and show over ssh; rm unpair
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.equal(r.json().reason, "off");
   assert.equal(run(near, ["clip", "devices", "show", HOST, "--json"]).json().reason, "off");
-  assert.equal(run(far, ["remote", "clips", "on"]).status, 0);
+  clipsOn(far);
   assert.deepEqual(ok(run(near, ["clip", "devices", "rm", HOST, "--json"])).devices, []);
   assert.equal(run(near, ["clip", "devices", "sync", HOST, "--json"]).json().reason, "not-paired");
 });

@@ -29,7 +29,10 @@ import { liveSessions } from "../api.js";
 import { codexSessionCounts } from "../login-keepalive.js";
 import type { UsageSnapshot } from "../usage.js";
 import type { ProviderId } from "../providers.js";
-import { activeSessionsHere, listSessions, openQuestion, readSessionHeader } from "../sessions.js";
+import { activeSessionsHere, listCodexSessions, listSessions, openQuestion, readSessionHeader } from "../sessions.js";
+import { listOwnerQuestions, openOwnerQuestion } from "../owner-questions.js";
+import { openSettingsFile, readOpenSettings } from "../open-in.js";
+import { loadMappings } from "../mappings.js";
 import { proseQuestion } from "../prose-question.js";
 import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
@@ -53,6 +56,7 @@ import { ShotStore, waiting, type Shot } from "../link/shots.js";
 import { chatComposerOpen } from "../link/shot-request.js";
 import { resolveSession } from "./library.js";
 import { deliver } from "./send.js";
+import { readNotes, remoteNotesCandidate } from "../remote-door.js";
 
 /**
  * An account over its protection threshold, as a limit item — only while a session runs on it.
@@ -197,6 +201,9 @@ export function gatherCandidates(opts: { readOnly?: boolean } = {}): Candidate[]
   out.push(...bridgeCandidates(readPending(ROOT, undefined, !opts.readOnly)));
   out.push(...paceCandidates(safeRequests(opts.readOnly)));
   out.push(...proposalCandidates());
+  // Remote requests a door was refused (voice roadmap 6.2): one item until `remote notes clear`.
+  const refusedRemote = remoteNotesCandidate(readNotes());
+  if (refusedRemote) out.push(refusedRemote);
   // Screenshot asks are the person's: never read back over MCP (the read path gathers readOnly).
   if (!opts.readOnly) out.push(...shotCandidates(safeShots(true)));
   return out;
@@ -515,6 +522,9 @@ function hostedKeys(): Set<string> {
 const ATTENTION_NOT_SAVED = "attention: the credential check is not working, so nothing was saved";
 
 export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, verdict?: string): void | Promise<void> {
+  // Owner questions never touch the attention store: they are read, printed and forgotten.
+  if (sub === "questions") return questionsFromCli(flags.json === true);
+  if (sub === "question-open") return questionOpenFromCli(flags);
   if (sub === "accept" || sub === "decline") return decideFromCli(sub, arg, flags.json === true);
   if (sub === "shot") return decideShotFromCli(arg, verdict, flags.json === true);
   const file = attentionFile(ROOT);
@@ -534,7 +544,7 @@ export function cmdNeeds(sub: string | undefined, arg: string | undefined, flags
     else console.log("The away summary is cleared.");
     return;
   }
-  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs accept|decline <proposal> | needs shot <id> answered|dismiss | needs allow|deny <session> <approval>");
+  if (sub !== undefined) die("usage: agent-nexus needs [--json] | needs later <id> | needs fix <id> | needs seen | needs questions [--json] | needs question-open --tree <path> --id <OQ-N> [--nth <n>] [--with vscode|cursor|phpstorm|idea] [--dry-run] [--json] | needs accept|decline <proposal> | needs shot <id> answered|dismiss | needs allow|deny <session> <approval>");
   const now = new Date().toISOString();
   const items = buildQueue(candidates, state);
   const away = digest(state, now, listProfiles("claude").flatMap((p) => readEvents(eventFile(ROOT, "claude", p))), Object.values(readPrCache(prCacheFile(ROOT))).flatMap((r) => r.prs));
@@ -575,4 +585,81 @@ function fixCi(id: string | undefined, candidates: Candidate[]): void {
     die(`${(err as Error).message}.`);
   }
   console.log(`Sent to ${c.session}: ${text}`);
+}
+
+// ---------- owner questions (step 3.4) ----------
+
+const QUESTION_SESSION_LIMIT = 20;
+
+/**
+ * Where to look for an agent-config install: the working folders of the recent
+ * sessions Nexus already lists (at most QUESTION_SESSION_LIMIT per account) and
+ * the folders of the folder→account rules. Bounded, local, no scan of the disk.
+ */
+export function knownFolders(): string[] {
+  const dirs: string[] = [];
+  for (const providerId of ["claude", "codex"] as ProviderId[]) {
+    for (const p of listProfiles(providerId)) {
+      try {
+        const cfg = configDir(providerId, p);
+        const rows = providerId === "codex" ? listCodexSessions(cfg, QUESTION_SESSION_LIMIT) : listSessions(cfg, QUESTION_SESSION_LIMIT);
+        for (const r of rows) if (r.cwd) dirs.push(r.cwd);
+      } catch {
+        // One account that cannot be listed leaves the others.
+      }
+    }
+  }
+  try {
+    dirs.push(...Object.keys(loadMappings()));
+  } catch {
+    // No rules file: nothing more to look at.
+  }
+  return dirs;
+}
+
+// The folder the CLI runs in is a candidate too, ahead of the sessions' folders.
+const questionSources = () => ({ projects: () => loadProjects(), candidateDirs: knownFolders, cwd: () => process.cwd() });
+
+function questionsFromCli(json: boolean): void {
+  const report = listOwnerQuestions(questionSources());
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
+  if (report.count === 0 && report.repos.every((r) => !r.unreadable.length && !r.error)) {
+    console.log("No open owner questions.");
+    return;
+  }
+  const branches = (trees: readonly { branch: string | null }[]) => trees.map((t) => t.branch ?? "detached").join(", ");
+  for (const r of report.repos) {
+    if (r.error) console.log(`${r.name}: its worktrees could not be listed (${r.error}).`);
+    for (const q of r.questions) console.log(`${q.id}  ${q.title}  (${r.name} · ${branches(q.trees)})`);
+    for (const u of r.unreadable) console.log(`${r.name} (${u.branch ?? "detached"}): the question list could not be read (${u.reason}).`);
+  }
+}
+
+const OPEN_ERRORS: Record<string, string> = {
+  "bad-args": "usage: agent-nexus needs question-open --tree <path> --id <OQ-N> [--nth <n>] [--with vscode|cursor|phpstorm|idea] [--dry-run] [--json]",
+  "unknown-tree": "that folder is not a worktree of a repository whose owner questions Agent Nexus reads",
+  gone: "that question is no longer open there",
+  "not-installed": "no editor to open it in is installed",
+  "launch-failed": "the editor did not start (on Windows a .cmd or .bat launcher such as code.cmd is never run, since that would need a shell; choose an editor with an .exe launcher)",
+};
+
+async function questionOpenFromCli(flags: Record<string, string | boolean>): Promise<void> {
+  const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
+  const r = await openOwnerQuestion(
+    {
+      tree: str("tree"),
+      id: str("id"),
+      nth: flags.nth === undefined ? undefined : typeof flags.nth === "string" ? flags.nth : "",
+      with: flags.with === undefined ? undefined : String(flags.with),
+      dryRun: flags["dry-run"] === true,
+    },
+    { ...questionSources(), settings: readOpenSettings(openSettingsFile(ROOT)) },
+  );
+  if (flags.json) console.log(JSON.stringify(r));
+  else if (r.ok) console.log(r.program ? `${r.program} ${r.args!.join(" ")}` : `Opened in ${r.target} at line ${r.line}.`);
+  else console.error(`error: ${OPEN_ERRORS[r.error]}`);
+  if (!r.ok) process.exitCode = 2;
 }

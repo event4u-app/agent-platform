@@ -11,12 +11,14 @@
  *   doctor [--json]                 device, permission, model and owner; exit 1 when voice is blocked
  *   mute [on|off] [--json]          the flag the ear reads every second
  *   models [list|rm <id>|rm --all] [--json]
+ *   settings [--json] · settings set <approvals|hint|selfOpen> <value> [--json] · settings reset [--json]
  */
 
 import { die } from "../profiles.js";
 import { doorExit, type DoorResult } from "./send.js";
 import type { Starter } from "../start-mode.js";
 import type { VoiceStartResult } from "../voice/start.js";
+import { checkSetting, type VoiceSettingKey } from "../voice/settings.js";
 
 export type VoiceArgs =
   | { sub: "send"; key: string; text: string; json: boolean }
@@ -26,7 +28,12 @@ export type VoiceArgs =
   | { sub: "mute"; on: boolean; json: boolean }
   | { sub: "models"; action: "list"; json: boolean }
   | { sub: "models"; action: "rm"; id: string; json: boolean }
-  | { sub: "models"; action: "rm-all"; json: boolean };
+  | { sub: "models"; action: "rm-all"; json: boolean }
+  | { sub: "settings"; action: "show"; json: boolean }
+  | { sub: "settings"; action: "set"; key: VoiceSettingKey; value: string; json: boolean }
+  | { sub: "settings"; action: "reset"; json: boolean };
+
+const SETTINGS_USAGE = "agent-nexus voice settings [--json] | settings set approvals off|key-held|allowed [--json] | settings set hint|selfOpen on|off [--json] | settings reset [--json]";
 
 interface Spec {
   usage: string;
@@ -112,6 +119,29 @@ const SPECS: Record<string, Spec> = {
       throw new Error(usage);
     },
     run: (a) => runModels(a as Extract<VoiceArgs, { sub: "models" }>),
+  },
+  settings: {
+    usage: SETTINGS_USAGE,
+    switches: ["--json"],
+    values: [],
+    positionals: 3,
+    required: 0,
+    build: (pos, sw) => {
+      const [action, key, value] = pos;
+      const json = sw.has("--json");
+      if (action === undefined) return { sub: "settings", action: "show", json };
+      if (action === "reset" && key === undefined) return { sub: "settings", action: "reset", json };
+      if (action === "set" && key !== undefined && value !== undefined) {
+        try {
+          checkSetting(key, value);
+        } catch (err) {
+          throw new Error(`${(err as Error).message}; usage: ${SETTINGS_USAGE}`);
+        }
+        return { sub: "settings", action: "set", key: key as VoiceSettingKey, value, json };
+      }
+      throw new Error(`usage: ${SETTINGS_USAGE}`);
+    },
+    run: (a) => runSettings(a as Extract<VoiceArgs, { sub: "settings" }>),
   },
 };
 
@@ -223,6 +253,10 @@ async function runStart(a: Extract<VoiceArgs, { sub: "start" }>): Promise<void> 
   else if (r.status === "started") console.log(`${r.replay ? "Already started" : "Started"}: ${r.key ?? "a session whose key is not known yet"}.`);
   else if (r.status === "question") console.log(`${r.reason}\n${r.candidates.map((c) => `  ${c.name}`).join("\n")}`);
   else console.error(`${r.status === "pending" ? "Pending" : r.status === "failed" ? "Failed" : "Refused"}: ${r.reason}`);
+  if (!a.json && (r.status === "announced" || r.status === "started")) {
+    if (r.hint) console.log(`Voice hint (voice settings): "${r.hint}" goes in as an instruction; your prompt is unchanged.`);
+    else if (r.hintSkipped) console.log(`${r.hintSkipped}.`);
+  }
   process.exitCode = startExit(r.status);
 }
 
@@ -280,6 +314,48 @@ async function runModels(a: Extract<VoiceArgs, { sub: "models" }>): Promise<void
   if (a.json) console.log(JSON.stringify({ v: 1, removed }));
   else console.log(a.action === "rm-all" ? "Removed the models folder." : removed.length ? `Removed ${a.id}.` : `No model ${a.id} is stored.`);
   if (a.action === "rm" && removed.length === 0) process.exitCode = 1;
+}
+
+export interface VoiceSettingsCliDeps {
+  root?: string;
+  startedBy?: () => Starter[] | null;
+}
+
+/** `voice settings …` as the CLI runs it: the settings after the action, or why the action was refused. */
+export async function voiceSettingsCli(a: Extract<VoiceArgs, { sub: "settings" }>, d: VoiceSettingsCliDeps = {}): Promise<{ ok: true; settings: import("../voice/settings.js").VoiceSettings } | { ok: false; error: string }> {
+  const [settings, root] = await Promise.all([import("../voice/settings.js"), d.root !== undefined ? d.root : import("../profiles.js").then((m) => m.ROOT)]);
+  if (a.action === "reset") {
+    settings.resetVoiceSettings(root);
+    return { ok: true, settings: settings.readVoiceSettings(root) };
+  }
+  if (a.action === "set") {
+    const starters = (d.startedBy ?? (await import("../voice/deliver.js")).startersHere)();
+    const refused = settings.settingRefusal(a.key, a.value, starters);
+    if (refused) return { ok: false, error: refused };
+    return { ok: true, settings: settings.setVoiceSetting(root, a.key, a.value) };
+  }
+  return { ok: true, settings: settings.readVoiceSettings(root) };
+}
+
+async function runSettings(a: Extract<VoiceArgs, { sub: "settings" }>): Promise<void> {
+  let r: Awaited<ReturnType<typeof voiceSettingsCli>>;
+  try {
+    r = await voiceSettingsCli(a);
+  } catch (err) {
+    r = { ok: false, error: (err as Error).message };
+  }
+  if (!r.ok) {
+    if (a.json) console.log(JSON.stringify({ v: 1, ok: false, error: r.error }));
+    else console.error(`Refused: ${r.error}`);
+    process.exitCode = 2;
+    return;
+  }
+  const s = r.settings;
+  if (a.json) return void console.log(JSON.stringify({ ...s, ok: true }));
+  if (a.action === "reset") console.log("Voice settings reset: every setting is off again.");
+  console.log(`Approvals by voice: ${s.approvals}${s.approvals === "off" ? " (only on the screen)" : s.approvals === "key-held" ? " (allow once, only while Talk is held, after it was read out)" : " (allow once, after it was read out)"}`);
+  console.log(`Voice hint:         ${s.hint ? "on (sessions started by voice get one sentence about short questions)" : "off"}`);
+  console.log(`Mic opens itself:   ${s.selfOpen ? "on (after a question in conversation mode, with a tone first)" : "off"}`);
 }
 
 export async function cmdVoice(rest: readonly string[]): Promise<void> {

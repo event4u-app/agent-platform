@@ -1168,11 +1168,64 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "remote-control, SSH and clip send/receive flags; no free text from a person or a session"
+        "reason": "remote-control, SSH and clip send/receive flags, doors (a name in a fixed grammar, a random 16-hex id, scope words, a titles flag, a creation time) and remote-start settings (project ids and three flags); no free text from a person or a session"
       },
       "markers": [
         "remote.json"
-      ]
+      ],
+      "note": "Doors and remote start (road-to-a-voice-that-stops-when-you-do 6.1-6.4, docs/contracts/remote.md). Ways out: `remote door rm <name>` removes a door (its key is refused on the next request; a door added again gets a new id), `remote start deny <project>` removes a registration (the production mark stays; `remote start unmark` takes it off and counts as opening more), `remote start production|unknown|elevated off` and `remote ssh off` close what they opened. Every change that opens more is refused for an agent-session caller and where the process table cannot be read; closing works for every caller. The authorized_keys line `remote door add` prints is pasted by the person; Agent Nexus never writes ~/.ssh."
+    },
+    {
+      "name": "remote-notes",
+      "path": ".agent-switch/remote-notes.json",
+      "root": "home",
+      "format": "json: {v:1, notes:[{at, door, code, project?}]}, at most 50, newest last: one per remote request a door was refused (a refused session.start)",
+      "writer": [
+        "src/remote-door.ts"
+      ],
+      "readers": [
+        "src/remote-door.ts",
+        "src/commands/remote.ts",
+        "src/commands/needs.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "agent-nexus remote notes clear (and the window's Clear under Settings › Remote) removes the file (src/remote-door.ts clearNotes); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds an ISO time, a door name in a fixed grammar, a refusal code from a fixed list and a project id (p-xxxxxxxx); the prompt, the spoken project name and the reason text are never written"
+      },
+      "session_text": false,
+      "markers": [
+        "remote-notes.json"
+      ],
+      "note": "road-to-a-voice-that-stops-when-you-do 6.2: a refused remote start is noted where the owner sees it, as one Needs-you item and in Settings › Remote. Writes run under withFileLockSync and an atomic rename."
+    },
+    {
+      "name": "remote-sends",
+      "path": ".agent-switch/remote-sends.json",
+      "root": "home",
+      "format": "json (0600): {v:1, sends:[{hash, at, status|null}]}, at most 200, newest last; a receipt lasts 24 h, an unfinished one 5 min",
+      "writer": [
+        "src/remote-door.ts"
+      ],
+      "readers": [
+        "src/remote-door.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "expires by itself (24 h per receipt, at most 200 kept); deleting the file is safe and only makes a later retry a new request (src/remote-door.ts clearSends); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "holds a sha-256 prefix of a door and a request id, a time and a send's status word from a fixed list; never the text, the session, a reason sentence or the door's name"
+      },
+      "session_text": false,
+      "markers": [
+        "remote-sends.json"
+      ],
+      "note": "docs/contracts/remote.md § A send, once: a door's send is delivered once per door and request id; a replay answers the first status. Writes run under withFileLockSync and an atomic rename."
     },
     {
       "name": "clip-devices",
@@ -4149,6 +4202,31 @@
         "start-tokens.json"
       ],
       "note": "`agent-nexus voice start --confirm` starts only a token this machine announced and has not used: the announcement records it here, the confirm removes it before the start runs. Writes run under withFileLockSync and an atomic rename, inside a voice/ folder that is not a symlink. A replay after a start is answered from the headless-starts row, not from here. No audio is ever stored under voice/."
+    },
+    {
+      "name": "voice-settings",
+      "path": ".agent-switch/voice/settings.json",
+      "root": "home",
+      "format": "json: {v:1, approvals:\"off\"|\"key-held\"|\"allowed\", hint:boolean, selfOpen:boolean}; anything else reads as off",
+      "writer": [
+        "src/voice/settings.ts"
+      ],
+      "readers": [
+        "src/voice/settings.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-nexus voice settings reset removes it (resetVoiceSettings(root) in src/voice/settings.ts), after which every setting is off; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "three fixed choices from a closed list; no free text from a person or a session"
+      },
+      "session_text": false,
+      "markers": [
+        "settings.json"
+      ],
+      "note": "road-to-a-voice-that-stops-when-you-do 3.7 (OQ-V3), 3.10 (OQ-V5), OQ-V6: approvals by voice, the voice hint and the self-opening mic, each off until the person turns it on in Settings > Voice or with `agent-nexus voice settings set`. Read strictly: a missing, corrupt or linked file, a linked voice/ folder or an unknown value reads as off. Written by temp file and rename inside a voice/ folder that is not a symlink. Raising a setting is refused from inside an agent session. No audio is ever stored under voice/."
     }
   ]
 }

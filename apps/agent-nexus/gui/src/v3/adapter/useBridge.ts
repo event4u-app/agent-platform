@@ -69,7 +69,8 @@ export interface BridgeActions {
   command?: (c: object) => void;
   /** Add to the running turn (Codex steering); the bridge queues it where the agent cannot. */
   steer: (text: string) => void;
-  approve: (id: string, always: boolean) => void;
+  /** Settles true once the command reached the chat, false when it did not (a stand-in chat may return nothing). */
+  approve: (id: string, always: boolean) => void | Promise<boolean>;
   /** `message` tells the agent why (a skipped question says it was skipped). */
   deny: (id: string, message?: string) => void;
   answer: (id: string, answers: Record<string, string>) => void;
@@ -265,7 +266,7 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
         : Promise.resolve(false),
     [],
   );
-  // Every action but a message is fire-and-forget: it returns nothing, so a caller never holds a promise by accident.
+  // Every action but a message and an approve is fire-and-forget: it returns nothing, so a caller never holds a promise by accident.
   const send = useCallback((c: object): void => void post(c), [post]);
   /** A message (or a steer, which the bridge shows as one): waits in line for the user message it becomes. */
   const message = (c: object, shown: (images: number) => void = () => {}): Promise<boolean> => {
@@ -289,7 +290,8 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
     send: (text, attachments, input) => (fresh(), message(sendCmd(text, attachments, input))),
     deliver: (text, attachments, input) => (fresh(), new Promise<number>((shown) => void message(sendCmd(text, attachments, input), shown))),
     steer: (text) => void message({ cmd: "steer", text }),
-    approve: (id, always) => send({ cmd: "approve", id, always }),
+    // Voice reads whether it reached the chat (3.7): an allow-once that did not is never said to be allowed.
+    approve: (id, always) => post({ cmd: "approve", id, always }),
     deny: (id, message) => send({ cmd: "deny", id, ...(message ? { message } : {}) }),
     answer: (id, answers) => send({ cmd: "answer", id, answers }),
     // The bridge empties its queue: the newest waiting messages it held are never shown.

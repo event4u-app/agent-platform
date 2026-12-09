@@ -19,7 +19,7 @@ test("windowsBusy: a lock deleted but not yet closed (EPERM) waits on Windows, a
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "as-remote-")), "remote.json");
 
 test("everything is off until turned on", () => {
-  assert.deepEqual(readRemote(file()), { remoteControlAccounts: [], ssh: false, clips: false });
+  assert.deepEqual(readRemote(file()), { remoteControlAccounts: [], ssh: false, clips: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false } });
 });
 
 test("R1: --remote-control only for Claude, per session or per account, never a permission mode", () => {
@@ -60,8 +60,8 @@ test("rpc: off by default, and nothing answers while off", async () => {
 test("rpc: the method table is the whole surface; nothing escalates", async () => {
   const d = deps();
   const on = { remoteControlAccounts: [], ssh: true, clips: false };
-  assert.deepEqual(Object.keys(RPC_METHODS).sort(), ["approval.allow_once", "approval.deny", "needs.list"]);
-  for (const m of ["settings.set", "session.set_mode", "approval.allow_always", "agents.add", "pairing.create", "__proto__", "toString", "constructor"]) {
+  assert.deepEqual(Object.keys(RPC_METHODS).sort(), ["approval.allow_once", "approval.deny", "needs.later", "needs.list", "needs.summary", "question.answer", "send", "session.start"]);
+  for (const m of ["settings.set", "session.set_mode", "session.end", "approval.allow_always", "agents.add", "pairing.create", "door.add", "__proto__", "toString", "constructor"]) {
     const r = await rpc(JSON.stringify({ id: m, method: m, params: { mode: "bypassPermissions" } }), d, on);
     assert.equal(r.ok, false, m);
     assert.equal(!r.ok && r.error.code, "not_implemented", m);

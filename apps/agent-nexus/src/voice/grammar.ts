@@ -1,4 +1,5 @@
 import {
+  APPROVE_ONCE,
   COMMANDS,
   FILLER_WORDS,
   NEGATIONS,
@@ -19,6 +20,8 @@ export type VoiceCommand =
   | { kind: "conversation"; on: boolean }
   | { kind: "mute"; on: boolean }
   | { kind: "later" }
+  /** Allow once (3.7): an intent only, applied by the conversation to the approval it read out, if the settings allow it. */
+  | { kind: "approve" }
   | { kind: "dictation"; text: string }
   | { kind: "refused"; category: RefusalEntry["category"]; reason: string };
 
@@ -79,6 +82,8 @@ const refusalRes: CompiledRefusal[] = REFUSALS.map((entry) => ({
   res: entry.patterns.map((p) => compilePattern(p, entry.anchored)),
 }));
 
+const approveOnceRes: RegExp[] = APPROVE_ONCE.map((p) => compilePattern(p, true));
+
 const FILLER_RE = new RegExp(`(?<![a-z'])(?:${FILLER_WORDS.join("|")})(?![a-z'])`, "g");
 
 /** Politeness words are blanked in the matching view only; slots are cut from the original text. */
@@ -109,6 +114,8 @@ function slots(m: RegExpExecArray, original: string): Record<string, string> {
 export function parseCommand(text: string, lang: VoiceLang): VoiceCommand {
   const folded = withoutFillers(fold(text));
   if (!folded.trim() || hasNegation(folded)) return { kind: "dictation", text };
+
+  if (approveOnceRes.some((re) => re.test(folded))) return { kind: "approve" };
 
   const words = wordCount(folded);
   for (const { entry, res } of refusalRes) {

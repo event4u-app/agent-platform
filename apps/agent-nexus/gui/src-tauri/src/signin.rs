@@ -258,6 +258,7 @@ mod tests {
         assert!(allowed("https://claude.ai/magic-link#abc").is_ok());
         assert!(allowed("http://claude.ai/login").is_err());
         assert!(allowed("https://claude.ai.evil.example/login").is_err());
+        // secret-allow-next-line db-connection-uri -- test URL with literal user and pw, proving userinfo is refused (owner-confirmed 2026-12-09)
         assert!(allowed("https://user:pw@claude.ai/login").is_err());
         assert!(allowed("https://claude.ai:8443/login").is_err());
         assert!(allowed("file:///etc/passwd").is_err());

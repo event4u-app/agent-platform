@@ -33,6 +33,9 @@ export interface V3Feeds {
   activity: ipc.ActivityEntry[] | null;
   /** `dir --provider <tool> --plain --json`: the account a plain start lands on, per tool (null: none); absent until read. */
   plainStart?: PlainStart;
+  /** `needs questions --json`: the owner questions (road-to-a-memory-that-travels-with-its-owner 3.4). Their titles are
+   *  another party's text, so this feed lives in memory only: never in the snapshot below, never in any store. */
+  ownerQuestions?: ipc.OwnerQuestions | null;
   /** Feed name → epoch ms of its last good read. */
   readAt: Partial<Record<FeedName, number>>;
   /** Stopped-engine readings in a row since it was last seen running, and
@@ -41,7 +44,7 @@ export interface V3Feeds {
   engineMissSince?: number;
 }
 
-export type FeedName = "needs" | "engine" | "host" | "library" | "openTargets" | "agents" | "remote" | "terminalSync" | "codexRows" | "activity" | "plainStart";
+export type FeedName = "needs" | "engine" | "host" | "library" | "openTargets" | "agents" | "remote" | "terminalSync" | "codexRows" | "activity" | "plainStart" | "ownerQuestions";
 
 export type PlainStart = Partial<Record<"claude" | "codex", string | null>>;
 
@@ -73,6 +76,8 @@ export interface FeedDeps {
   codexRows: () => Promise<SessionRow[]>;
   /** Optional: a caller without it simply has no History. */
   activity?: () => Promise<ipc.ActivityEntry[]>;
+  /** Optional: a caller without it shows no owner questions (the tray). */
+  ownerQuestions?: () => Promise<ipc.OwnerQuestions>;
   /** Optional: without it the active profile stands in for the plain-start account. */
   plainStart?: () => Promise<PlainStart>;
 }
@@ -89,9 +94,11 @@ export const realDeps: FeedDeps = {
   codexRows: () => ipc.listSessions(undefined, 20, "codex"),
   activity: () => ipc.listActivity(200),
   plainStart: () => readPlainStart(),
+  ownerQuestions: ipc.listOwnerQuestions,
 };
 
-/** One poll round. `slow` adds the reads that change rarely. */
+/** One poll round. `slow` adds the reads that change rarely. The owner questions are not read here: that read walks git
+ *  in every repository and may take a minute, so it runs on its own ({@link useV3Feeds}) and never holds a round. */
 export async function pollFeeds(prev: V3Feeds, deps: FeedDeps, slow: boolean, now: number): Promise<V3Feeds> {
   const names: FeedName[] = ["needs", "engine", "host", "codexRows", ...(deps.activity ? (["activity"] as FeedName[]) : []), ...(slow ? (["library", "openTargets", "agents", "remote", "terminalSync", ...(deps.plainStart ? (["plainStart"] as FeedName[]) : [])] as FeedName[]) : [])];
   const results = await Promise.allSettled(names.map((n) => deps[n]!()));
@@ -140,7 +147,7 @@ export function engineSuspect(f: V3Feeds): boolean {
  *  state are dropped — nothing may treat an old value as just read, or an old engine state as now. */
 function fromSnapshot(key: string | undefined): V3Feeds {
   const snap = key ? readSnapshot<Partial<V3Feeds>>(key) : null;
-  return snap ? { ...emptyFeeds(), ...snap, engine: null, readAt: {} } : emptyFeeds();
+  return snap ? { ...emptyFeeds(), ...snap, engine: null, ownerQuestions: null, readAt: {} } : emptyFeeds();
 }
 /** A snapshot is written at most this often: the feeds are read every few seconds. */
 const SNAPSHOT_EVERY_MS = 30_000;
@@ -161,17 +168,37 @@ export function useV3Feeds(deps: FeedDeps = realDeps, snapshotKey?: string): { f
       busy = true;
       try {
         const next = await pollFeeds(ref.current, deps, slow, Date.now());
-        if (alive) setFeeds(next);
+        // The owner questions arrive on their own: a round never writes back the value it started from.
+        if (alive) setFeeds((cur) => ({ ...next, ownerQuestions: cur.ownerQuestions, readAt: { ...next.readAt, ...(cur.readAt.ownerQuestions !== undefined ? { ownerQuestions: cur.readAt.ownerQuestions } : {}) } }));
         if (alive && snapshotKey && !feedSnapshotsPaused() && Date.now() - savedAt >= SNAPSHOT_EVERY_MS) {
           savedAt = Date.now();
-          saveSnapshot(snapshotKey, next);
+          saveSnapshot(snapshotKey, { ...next, ownerQuestions: undefined });
         }
       } finally {
         busy = false;
       }
     };
-    kick.current = () => void round(true);
-    void round(true);
+    // The owner questions: their own in-flight guard, started with a slow round and merged when read. A read that is
+    // still running is never joined by a second, and a failed one leaves the last value.
+    let oqBusy = false;
+    const readOwnerQuestions = async () => {
+      if (oqBusy || !deps.ownerQuestions) return;
+      oqBusy = true;
+      try {
+        const value = await deps.ownerQuestions();
+        if (alive) setFeeds((cur) => ({ ...cur, ownerQuestions: value, readAt: { ...cur.readAt, ownerQuestions: Date.now() } }));
+      } catch {
+        // keeps what it last read
+      } finally {
+        oqBusy = false;
+      }
+    };
+    const slowRound = (slow: boolean) => {
+      if (slow) void readOwnerQuestions();
+      return round(slow);
+    };
+    kick.current = () => void slowRound(true);
+    void slowRound(true);
     // Told by the engine (views-that-are-told 2.3): a session or a need changed → one fast round.
     // While the watch holds the timer runs once a minute, each round a full one (the slow feeds
     // were read every 6th tick, once a minute, anyway).
@@ -180,10 +207,10 @@ export function useV3Feeds(deps: FeedDeps = realDeps, snapshotKey?: string): { f
       fastMs: FEEDS_POLL_MS,
       tick: ({ cause, watching }) => {
         if (cause === "notice") return round(false);
-        if (watching) return round(true);
+        if (watching) return slowRound(true);
         tick++;
         if (document.visibilityState === "hidden" && tick % 2 === 1) return;
-        return round(tick % SLOW_EVERY === 0);
+        return slowRound(tick % SLOW_EVERY === 0);
       },
     });
     // A hidden webview's timers are throttled (the tray is hidden most of the

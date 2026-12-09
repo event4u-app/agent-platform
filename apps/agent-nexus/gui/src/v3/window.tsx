@@ -16,7 +16,8 @@ import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 import { tx } from "../i18n/react.js";
 import { v3window as v3windowEn } from "../i18n/en/v3window.js";
-import type { CrowdAsk, ProjectJson } from "../ipc.js";
+import type { CrowdAsk, OwnerQuestions, ProjectJson } from "../ipc.js";
+import { OwnerQuestionsSection } from "./owner-questions.js";
 import type { ProjectsPageNav } from "./projects.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type LeftWindow, type PageId } from "./frame.js";
@@ -43,7 +44,7 @@ import type { ReviewFocus } from "./review.js";
 import { DEFAULT_SORT, SessionsZone, statusGroup, sortLive, childNoun, childOpens, findChild, kindName, type RowSession } from "./sessions.js";
 import { Segmented } from "../ui/Segmented.js";
 import { SubagentView } from "./subagent-view.js";
-import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, SettingsPage, type AgentRowView, type AgentSuggestionView, type OpenTarget, type SettingsSection } from "./settings.js";
+import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, SettingsPage, type AgentRowView, type AgentSuggestionView, type OpenTarget, type RemoteDoorView, type RemoteStartSwitch, type RemoteStartView, type SettingsSection } from "./settings.js";
 import type { Appearance } from "./themes/resolve.js";
 import { allNeeds } from "./tools.js";
 import { useHeldUpdates } from "./update-later.js";
@@ -75,6 +76,8 @@ export interface V3Data {
   needs: NeedItem[];
   away: AwayDigest | null;
   history: DoneItem[];
+  /** `needs questions`: the owner questions, in memory only; shown after the attention zone, never counted as needs. */
+  ownerQuestions?: OwnerQuestions | null;
   /** The CLI's activity log, newest first: the History sheet (as v2). Absent = none read. */
   activity?: ActivityEvent[];
   sessions: RowSession[];
@@ -96,7 +99,8 @@ export interface V3Data {
   /** Settings › Agents (v3.2). */
   agents: { rows: AgentRowView[]; suggestions: AgentSuggestionView[] };
   /** Settings › Remote (v3.2): R1 accounts and the SSH stage. */
-  remote: { remoteControl: string[]; ssh: boolean };
+  /** `doors`/`start`/`refused` absent: a CLI from before the SSH doors (voice roadmap 6.3). */
+  remote: { remoteControl: string[]; ssh: boolean; doors?: RemoteDoorView[]; start?: RemoteStartView; refused?: number };
   newSession: { initial: NewSessionPlan; facts: NewSessionFacts };
   /** The stored projects (`project list --json`, road-to-projects-that-know-their-repositories J1); absent: not read, no switcher. */
   projects?: ProjectJson[];
@@ -194,6 +198,8 @@ export type V3Action =
   | { type: "need-decide"; item: NeedItem; decision: "accept" | "decline" }
   /** A screenshot request closed (road-to-one-bar 9.2): dismissed, or answered by the send from its composer. */
   | { type: "need-shot"; id: string; op: "answered" | "dismiss" }
+  /** An owner question opened in the editor (3.4): the worktree's path and the entry's id, never its title. */
+  | { type: "owner-question-open"; tree: string; id: string; nth?: number }
   | { type: "away" }
   /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
   | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
@@ -239,6 +245,11 @@ export type V3Action =
   | { type: "agent-install"; id: string }
   | { type: "remote-rc"; account: string; value: boolean }
   | { type: "remote-ssh"; value: boolean }
+  | { type: "remote-door-rm"; name: string }
+  | { type: "remote-door-titles"; name: string; value: boolean }
+  | { type: "remote-start-project"; id: string; value: boolean }
+  | { type: "remote-start-switch"; which: RemoteStartSwitch; value: boolean }
+  | { type: "remote-notes-clear" }
   | { type: "terminal-sync"; value: boolean }
   | { type: "restart-engine" };
 
@@ -873,6 +884,8 @@ export function V3Window({
     else if (n.kind === "update" && n.subject === "worktree-default") act({ type: "need", item: n });
     // A stored project's offer to re-link a moved member or import IDE-linked folders (CLI `needs`, projects 1.4/1.5): acts.
     else if (n.kind === "update" && (n.subject.startsWith(PROJECT_RELINK) || n.subject.startsWith(PROJECT_DRIFT))) act({ type: "need", item: n });
+    // Requests a door was refused (CLI `needs`, subject `remote-refused`, voice roadmap 6.2): shown under Settings › Remote.
+    else if (n.kind === "update" && n.subject === "remote-refused") (setSection("Remote"), openPage("settings"));
     else if (n.kind === "update") openPage("tools");
     else if ((n.kind === "approval" || n.kind === "question") && barOf(n.subject)?.hosted) openSession(n.subject);
     // A result that departs from the order (harness 5.8): its session holds the closing card.
@@ -1080,7 +1093,29 @@ export function V3Window({
             {slots.deliberation?.global()}
           </>
         ) : section === "Remote" ? (
-          <RemoteSettings claudeAccounts={data.accounts.filter((a) => a.tool === "claude").map((a) => a.name)} remoteControl={data.remote.remoteControl} ssh={data.remote.ssh} on={{ rc: (account, value) => act({ type: "remote-rc", account, value }), ssh: (value) => act({ type: "remote-ssh", value }) }} />
+          <RemoteSettings
+            claudeAccounts={data.accounts.filter((a) => a.tool === "claude").map((a) => a.name)}
+            remoteControl={data.remote.remoteControl}
+            ssh={data.remote.ssh}
+            on={{ rc: (account, value) => act({ type: "remote-rc", account, value }), ssh: (value) => act({ type: "remote-ssh", value }) }}
+            {...(data.remote.doors && data.remote.start
+              ? {
+                  doors: {
+                    doors: data.remote.doors,
+                    start: data.remote.start,
+                    projects: (data.projects ?? []).filter((p) => !p.archived).map((p) => ({ id: p.id, name: p.name })),
+                    refused: data.remote.refused ?? 0,
+                    on: {
+                      doorRemove: (name) => act({ type: "remote-door-rm", name }),
+                      doorTitles: (name, value) => act({ type: "remote-door-titles", name, value }),
+                      startProject: (id, value) => act({ type: "remote-start-project", id, value }),
+                      startSwitch: (which, value) => act({ type: "remote-start-switch", which, value }),
+                      notesClear: () => act({ type: "remote-notes-clear" }),
+                    },
+                  },
+                }
+              : {})}
+          />
         ) : (
           slots.settings(section, { accountsPools: () => (setAccountsView("pools"), openPage("accounts")) })
         )}
@@ -1521,6 +1556,7 @@ export function V3Window({
         {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
           <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={shotAttachable} labelOf={sessionLabel} onMore={openInbox} onAway={() => act({ type: "away" })} />
         )}
+        {paneTab === "you" && <OwnerQuestionsSection report={data.ownerQuestions} onOpen={(tree, id, nth) => act({ type: "owner-question-open", tree, id, ...(nth !== undefined ? { nth } : {}) })} />}
       </div>
       </div>
       <LimitsStrip accounts={data.limits} loading={data.loading} nowMs={data.nowMs} openKey={limitsOpen} currentKey={bar && activeSession ? (data.limits.find((l) => l.tool === activeSession.split("/")[0] && l.name === bar.account.name)?.key ?? null) : null} onOpen={(key) => setOverlay((o) => (o && typeof o === "object" && "limits" in o && o.limits === key ? null : { limits: key }))} onSignIn={(key) => act({ type: "account", op: "sign-in", key })} />

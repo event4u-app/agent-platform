@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { setClips } from "../src/remote.js";
 import { CLI, mustRun, runCli as run, SSH, SSHD, startSshd, why, type Sshd } from "./sshd-fixture.js";
 
 test("on a Linux or macOS CI runner the sshd fixture is there", { skip: !mustRun }, () => {
@@ -38,10 +39,12 @@ after(() => fx?.stop());
 
 const sender = (args: string[]) => run(sendEnv, args);
 const receiver = (args: string[]) => run(recvEnv, args);
+// Raising clips through the CLI is refused inside an agent session (docs/contracts/remote.md); the test owns both roots.
+const clipsOn = (env: NodeJS.ProcessEnv) => setClips(true, path.join(env.AGENT_SWITCH_HOME!, "remote.json"));
 
 test("a text clip and an image file clip arrive in the receiver's Inbox with identical bytes", gate, () => {
   for (const env of [sendEnv, recvEnv]) {
-    assert.equal(run(env, ["remote", "clips", "on"]).status, 0);
+    clipsOn(env);
     assert.equal(run(env, ["clip", "on"]).status, 0);
   }
   const text = "from the other machine\nsecond line ü";
@@ -80,7 +83,7 @@ test("a text clip and an image file clip arrive in the receiver's Inbox with ide
 
 test("remote clips off on the receiver refuses over ssh and writes nothing there", gate, () => {
   for (const env of [sendEnv, recvEnv]) {
-    run(env, ["remote", "clips", "on"]);
+    clipsOn(env);
     run(env, ["clip", "on"]);
   }
   const added = spawnSync(process.execPath, [CLI, "clip", "add", "--stdin", "--json"], { encoding: "utf8", env: sendEnv, input: "refused on arrival 0815" });

@@ -75,7 +75,9 @@ function cli(args: string[]) {
       const refused = jsonRefusal(out.stdout);
       const failed = out.code !== 0 || refused !== null;
       // A failure always; a success only as the outcome of something the person just did (the rest is polling).
-      if (failed || (!read && recentAction())) recordDebug({ kind: "call", what, key, ok: !failed, ms: Date.now() - t0, ...(failed ? { error: refused || errorLine(out.stderr) || lastLine(out.stdout), detail: { code: out.code ?? -1 } } : {}) });
+      // The owner-question calls carry another party's text (a title) in their output: none of it reaches the log.
+      const error = OWNER_QUESTION_CALL(args) ? ownerQuestionError(refused) : refused || errorLine(out.stderr) || lastLine(out.stdout);
+      if (failed || (!read && recentAction())) recordDebug({ kind: "call", what, key, ok: !failed, ms: Date.now() - t0, ...(failed ? { error, detail: { code: out.code ?? -1 } } : {}) });
       return out;
     } catch (e) {
       recordDebug({ kind: "call", what, key, ok: false, ms: Date.now() - t0, error: e instanceof Error ? e.message : String(e) });
@@ -89,6 +91,12 @@ function cli(args: string[]) {
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },
   });
+}
+
+const OWNER_QUESTION_CALL = (args: string[]): boolean => args[0] === "needs" && (args[1] === "questions" || args[1] === "question-open");
+/** What the log may keep of a failed owner-question call: one of the CLI's own short codes, never its text. */
+function ownerQuestionError(refused: string | null): string {
+  return refused !== null && /^(bad-args|unknown-tree|gone|not-installed|launch-failed|git-failed|missing)$/.test(refused) ? refused : "failed";
 }
 
 /** A `--json` answer that says it did not work (`{"ok": false, "error": ...}`): its message, else null. */
@@ -113,6 +121,54 @@ function lastLine(s: string | undefined): string {
 export async function listNeeds(): Promise<{ items: import("./v3/needs.js").NeedItem[]; away: import("./v3/needs.js").AwayDigest | null; history: HistoryRow[] }> {
   const o = JSON.parse(await runCli(["needs", "--json"]));
   return { items: Array.isArray(o.items) ? o.items : [], away: o.away ?? null, history: parseHistory(o.history) };
+}
+
+/** One owner question as `needs questions --json` gives it (condition 2: the title is untrusted plain text, kept in memory only). */
+export interface OwnerQuestion { id: string; title: string; trees: { path: string; branch: string | null; nth?: number }[] }
+export interface OwnerQuestionRepo {
+  repo: string;
+  name: string;
+  questions: OwnerQuestion[];
+  unreadable: { path: string; branch: string | null; reason: string }[];
+  error?: string;
+}
+export interface OwnerQuestions { count: number; repos: OwnerQuestionRepo[] }
+
+const str = (x: unknown): string => (typeof x === "string" ? x : "");
+const branchOf = (x: unknown): string | null => (typeof x === "string" ? x : null);
+
+/** `needs questions --json`: the open questions in the owner's repositories. A CLI without the command reads as no
+ *  questions (older-cli.ts); any other failure throws, so the feed keeps what it last read. */
+export async function listOwnerQuestions(): Promise<OwnerQuestions> {
+  let raw: string;
+  try {
+    raw = await runCli(["needs", "questions", "--json"]);
+  } catch (e) {
+    if (e instanceof CliLacksCommand) return { count: 0, repos: [] };
+    throw e;
+  }
+  const o = JSON.parse(raw) as { repos?: unknown };
+  const repos: OwnerQuestionRepo[] = (Array.isArray(o.repos) ? o.repos : []).map((r: Record<string, unknown>) => ({
+    repo: str(r.repo),
+    name: str(r.name) || str(r.repo),
+    questions: (Array.isArray(r.questions) ? r.questions : []).map((q: Record<string, unknown>) => ({
+      id: str(q.id),
+      title: str(q.title),
+      trees: (Array.isArray(q.trees) ? q.trees : []).map((w: Record<string, unknown>) => ({ path: str(w.path), branch: branchOf(w.branch), ...(typeof w.nth === "number" && Number.isInteger(w.nth) && w.nth > 0 ? { nth: w.nth } : {}) })),
+    })),
+    unreadable: (Array.isArray(r.unreadable) ? r.unreadable : []).map((u: Record<string, unknown>) => ({ path: str(u.path), branch: branchOf(u.branch), reason: str(u.reason) })),
+    ...(typeof r.error === "string" ? { error: r.error } : {}),
+  }));
+  return { count: repos.reduce((n, r) => n + r.questions.length, 0), repos };
+}
+
+/** `needs question-open --tree <path> --id <OQ-N> [--nth N] --json`: opens the entry in the editor. Only the path, the id
+ *  and the occurrence leave here, never the title. `--nth` goes along only for a second or later occurrence of the id.
+ *  A refusal throws with the CLI's error. */
+export async function openOwnerQuestion(tree: string, id: string, nth?: number): Promise<void> {
+  const out = await cli(["needs", "question-open", "--tree", tree, "--id", id, ...(nth !== undefined && Number.isInteger(nth) && nth > 1 ? ["--nth", String(nth)] : []), "--json"]).execute();
+  const refused = jsonRefusal(out.stdout);
+  if (out.code !== 0 || refused !== null) throw new Error(refused ?? (lastLine(out.stderr) || "agent-nexus needs question-open failed"));
 }
 
 /** `engine status --json`. A CLI that cannot answer reads as a stopped engine. */
@@ -373,6 +429,31 @@ const LATE_OUTPUT_MS = 200;
 /** `remote ssh on|off`. */
 export async function setRemoteSsh(on: boolean): Promise<void> {
   await runCli(["remote", "ssh", on ? "on" : "off"]);
+}
+
+/** `remote door rm <name>`: the door's key is refused from its next request. */
+export async function removeRemoteDoor(name: string): Promise<void> {
+  await runCli(["remote", "door", "rm", name]);
+}
+
+/** `remote door set <name> --titles|--no-titles`: whether session titles may leave through the door (OQ-V4). */
+export async function setRemoteDoorTitles(name: string, on: boolean): Promise<void> {
+  await runCli(["remote", "door", "set", name, on ? "--titles" : "--no-titles"]);
+}
+
+/** `remote start allow|deny <project>`: a project a door with the start scope may start in. */
+export async function setRemoteStartProject(id: string, on: boolean): Promise<void> {
+  await runCli(["remote", "start", on ? "allow" : "deny", id]);
+}
+
+/** `remote start production|unknown|elevated on|off`, each off until turned on (OQ-V1). */
+export async function setRemoteStartSwitch(which: "production" | "unknown" | "elevated", on: boolean): Promise<void> {
+  await runCli(["remote", "start", which, on ? "on" : "off"]);
+}
+
+/** `remote notes clear`: the way out of the refused-request notes. */
+export async function clearRemoteNotes(): Promise<void> {
+  await runCli(["remote", "notes", "clear"]);
 }
 
 /** `agents on|off <id>`. */
@@ -2019,6 +2100,57 @@ export async function voiceStart(o: { project: string; agent?: string; prompt: s
     if (lacksCommand(out, ["voice", "start"]) !== null) throw new CliLacksCommand("voice start");
     throw new Error(out.stderr || "agent-nexus voice start failed");
   }
+}
+
+/** `voice settings --json`: Settings › Voice (OQ-V3, OQ-V5, OQ-V6). Every setting is off until the person turns it on. */
+export interface VoiceSettings {
+  approvals: "off" | "key-held" | "allowed";
+  hint: boolean;
+  selfOpen: boolean;
+}
+export type VoiceSettingKey = "approvals" | "hint" | "selfOpen";
+export type VoiceSettingsResult = { ok: true; settings: VoiceSettings } | { ok: false; error: string };
+
+/** What the CLI answered, read strictly: anything that is not exactly a known value is off. */
+export function parseVoiceSettings(raw: unknown): VoiceSettings {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    approvals: o.approvals === "key-held" || o.approvals === "allowed" ? o.approvals : "off",
+    hint: o.hint === true,
+    selfOpen: o.selfOpen === true,
+  };
+}
+
+async function voiceSettingsCall(args: string[]): Promise<VoiceSettingsResult> {
+  const out = await cli(["voice", "settings", ...args, "--json"]).execute();
+  let body: Record<string, unknown> | null = null;
+  try {
+    body = JSON.parse(out.stdout ?? "");
+  } catch {
+    body = null;
+  }
+  if (out.code === 0 && body && body.ok !== false) return { ok: true, settings: parseVoiceSettings(body) };
+  if (!body && lacksCommand(out, ["voice", "settings"]) !== null) throw new CliLacksCommand("voice settings");
+  return { ok: false, error: typeof body?.error === "string" ? body.error : out.stderr?.trim() || "agent-nexus voice settings failed" };
+}
+
+/** The voice settings; a CLI that cannot answer reads as all off. */
+export async function voiceSettings(): Promise<VoiceSettings> {
+  const r = await voiceSettingsCall([]);
+  if (!r.ok) throw new Error(r.error);
+  return r.settings;
+}
+
+/** `voice settings set <key> <value> --json`; a refusal comes back as `{ok:false}`, not as a throw. */
+export function setVoiceSetting(key: "approvals", value: VoiceSettings["approvals"]): Promise<VoiceSettingsResult>;
+export function setVoiceSetting(key: "hint" | "selfOpen", value: "on" | "off"): Promise<VoiceSettingsResult>;
+export function setVoiceSetting(key: VoiceSettingKey, value: string): Promise<VoiceSettingsResult> {
+  return voiceSettingsCall(["set", key, value]);
+}
+
+/** `voice settings reset --json`: the way out, every setting off again. */
+export function resetVoiceSettings(): Promise<VoiceSettingsResult> {
+  return voiceSettingsCall(["reset"]);
 }
 
 /** Move a hosted session (`provider/account/id`) to `target` in its own window

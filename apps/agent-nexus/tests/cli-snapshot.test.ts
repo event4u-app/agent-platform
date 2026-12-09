@@ -38,6 +38,8 @@ const PKG_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(path.dirname
 
 function exec(home: string, args: string[]): { stdout: string; stderr: string; status: number | null } {
   const res = spawnSync("node", [CLI, ...args], {
+    // The fixture is the working folder too: `needs questions` looks at the folder it runs in.
+    cwd: home,
     // HOME/USERPROFILE point into the fixture too, so nothing reads the real ~/.claude.
     env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1" },
     encoding: "utf8",
@@ -110,6 +112,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["sessions--json", ["sessions", "--json"]],
   ["desktop--json", ["desktop", "--json"]],
   ["notifications--json", ["notifications", "--json"]],
+  // The owner-questions feed the window reads (step 3.4): its shape with no source.
+  ["needs-questions--json", ["needs", "questions", "--json"]],
   ["autoswitch-status--json", ["autoswitch", "status", "--json"]],
   ["share-status--json", ["share", "status", "--json"]],
   ["usage-history--json", ["usage", "history", "--json"]],
@@ -119,6 +123,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["keep-signed-in-status--json", ["keep-signed-in", "status", "--json"]],
   // The shape the app reads for an account's agent seat (road-to-a-browser-the-agent-enters-by-its-own-door 2.2).
   ["browser-agent-seat-show--json", ["browser", "agent-seat", "show", "work", "--json"]],
+  // The shape Settings › Voice reads (road-to-a-voice-that-stops-when-you-do 3.7, 3.10, OQ-V6): every setting off.
+  ["voice-settings--json", ["voice", "settings", "--json"]],
   ["version", ["version"]],
   ["usage-error-add", ["add"]],
   ["usage-error-tooling", ["tooling", "bogus"]],
