@@ -81,4 +81,11 @@ export const sessionList = {
   "sessionList.childTitle.opensTranscript": "opens its transcript, read-only",
   "sessionList.childTitle.worktree": "worktree {name}",
   "sessionList.childTitle.nothingToOpen": "runs inside its session — nothing to open",
+  "sessionList.quietFor": "no update in {age}",
+  "sessionList.pausedNote.interrupted": "Interrupted before it saved",
+  "sessionList.pausedNote.failed": "Didn't start",
+  "sessionList.pausedNote.unknown": "Can't tell if it is running",
+  "sessionList.pausedNote.resumeFailed": "Resume failed",
+  "sessionList.pausedNote.mayRun": "Paused · may still be running",
+  "sessionList.pausedNote.notRunning": "Paused · not running",
 } as const;
