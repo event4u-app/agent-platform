@@ -29,8 +29,6 @@ function setup() {
   fs.writeFileSync(bin, '#!/bin/sh\nwhile printf "> "; IFS= read -r l; do echo "got: $l"; done\n', { mode: 0o755 });
   const host = new TmuxHost(home, { socket });
   const s = host.start({ provider: "codex", account: "work", configDir: cfg, cwd: repo, bin });
-  const ready = waitForScreen(() => host.capture(s.key), (x) => x.includes(">"));
-  assert.ok(ready.includes(">"), `the program never drew its input line: ${ready}`);
   // Codex writes its rollout after the window started, under its own thread id.
   const dir = path.join(cfg, "sessions", "2026", "12", "06");
   fs.mkdirSync(dir, { recursive: true });
@@ -43,6 +41,11 @@ function setup() {
     host.killServer();
     for (const d of [home, repo]) fs.rmSync(d, { recursive: true, force: true });
   };
+  const ready = waitForScreen(() => host.capture(s.key), (x) => x.includes(">"));
+  if (!ready.includes(">")) {
+    done();
+    assert.fail(`the program never drew its input line: ${ready}`);
+  }
   return { host, s, cli, done };
 }
 

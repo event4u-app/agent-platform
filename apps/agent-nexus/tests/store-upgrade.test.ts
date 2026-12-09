@@ -61,7 +61,7 @@ test("raising the schema copies the store first: the copy keeps the old version 
   // The clock passes the copy's stamp first: Windows ticks about every 15.6 ms, so a rewrite inside the
   // copy's own tick would keep the same mtime and this check would pass whatever the open did.
   const before = fs.statSync(bak).mtimeMs;
-  while (Date.now() <= before + 50) {}
+  for (const t0 = Date.now(); Date.now() <= before + 50 && Date.now() - t0 < 1000; ) {}
   (await Store.open(file, { schemaVersion: to })).close();
   assert.equal(fs.statSync(bak).mtimeMs, before);
 });

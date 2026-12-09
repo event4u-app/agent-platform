@@ -51,7 +51,7 @@ test("handover is explicit and only the holder can give the lease away", () => {
   assert.equal(leases.read(KEY), null);
 });
 
-test("racing processes: exactly one of 12 gets the lease", async () => {
+test("racing processes: exactly one of 12 gets the lease", { timeout: 120_000 }, async () => {
   const root = tmp();
   const mod = new URL("../src/host/lease.js", import.meta.url).href;
   const go = path.join(root, "go");
@@ -60,13 +60,13 @@ test("racing processes: exactly one of 12 gets the lease", async () => {
   // Every child says it is ready, then waits at a barrier, so all twelve reach acquire() together.
   // A child stays alive until its stdin closes: a winner that exited would leave a lease from a dead
   // process, which a child still trying would rightly recover, and count as a second winner.
-  const script = `const { InputLeases } = await import(${JSON.stringify(mod)});
+  const script = `const { InputLeases, LeaseHeld } = await import(${JSON.stringify(mod)});
 const fs = await import("node:fs");
 const path = await import("node:path");
 const l = new InputLeases(process.argv[1]);
 fs.writeFileSync(path.join(${JSON.stringify(ready)}, process.argv[2]), "");
 while (!fs.existsSync(${JSON.stringify(go)})) {}
-try { l.acquire("claude/work/s1", { id: "p" + process.argv[2], pid: process.pid, kind: "cli" }); console.log("won"); } catch { console.log("lost"); }
+try { l.acquire("claude/work/s1", { id: "p" + process.argv[2], pid: process.pid, kind: "cli" }); console.log("won"); } catch (e) { console.log(e instanceof LeaseHeld ? "lost" : "error: " + e); }
 process.stdin.resume();
 process.stdin.on("end", () => process.exit(0));`;
   const children = Array.from({ length: 12 }, (_, i) => spawn(process.execPath, ["--input-type=module", "-e", script, root, String(i)], { stdio: ["pipe", "pipe", "inherit"] }));
@@ -78,18 +78,21 @@ process.stdin.on("end", () => process.exit(0));`;
           out += d;
           if (out.includes("\n")) resolve(out.trim());
         });
-        c.on("error", reject);
+        c.on("error", (e) => resolve(`error: ${e.message}`));
         c.on("exit", () => resolve(out.trim()));
       }),
   );
-  const exited = children.map((c) => new Promise((r) => c.once("exit", r)));
+  // A child that could not be started emits `error` and may never emit `exit`.
+  let ended = 0;
+  const exited = children.map((c) => new Promise((r) => { c.once("exit", r); c.once("error", r); }).then(() => void ended++));
   try {
     // A loaded machine starts twelve processes slowly: the barrier opens when all are there, not after a set time.
-    for (const until = Date.now() + 60_000; fs.readdirSync(ready).length < 12 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 20));
+    for (const until = Date.now() + 60_000; fs.readdirSync(ready).length < 12 && !ended && Date.now() < until; ) await new Promise((r) => setTimeout(r, 20));
     assert.equal(fs.readdirSync(ready).length, 12, "every child reached the barrier");
     fs.writeFileSync(go, "");
     const results = await Promise.all(answers);
-    assert.equal(results.filter((r) => r === "won").length, 1, results.join(","));
+    // Every child answered, and every loser lost to the held lease, not to an error.
+    assert.deepEqual([...results].sort(), ["won", ...Array(11).fill("lost")].sort(), results.join(","));
   } finally {
     // A child still spinning at the barrier only reads its stdin once the barrier is open.
     if (!fs.existsSync(go)) fs.writeFileSync(go, "");

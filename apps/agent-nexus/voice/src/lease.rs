@@ -236,15 +236,20 @@ mod tests {
         let d = dir("forked");
         let a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
         let forked = d.join("forked");
-        let marker = forked.clone();
+        let done = d.join("done");
+        let (marker, release) = (forked.clone(), done.clone());
         // `spawn` returns only once the child exec'd, so it runs beside the drop. The child sits
-        // between fork and exec, holding a copy of every fd, while the lease is dropped.
+        // between fork and exec, holding a copy of every fd, until the parent has tried to take
+        // the lease again: never a set time the parent could oversleep.
         let spawner = std::thread::spawn(move || {
             let mut cmd = std::process::Command::new("true");
             unsafe {
                 cmd.pre_exec(move || {
                     plant::bytes(&marker, b"");
-                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                    while !release.exists() && std::time::Instant::now() < end {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
                     Ok(())
                 });
             }
@@ -257,6 +262,7 @@ mod tests {
         assert!(forked.exists(), "the child forked");
         drop(a);
         let b = take_at(Store::new(&d), 22, "cli", 1_000_001).unwrap();
+        plant::bytes(&done, b"");
         spawner.join().unwrap();
         let b = taken(b);
         b.release();

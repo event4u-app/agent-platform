@@ -248,8 +248,10 @@ function timed(home: string, args: string[] | null) {
     fs.writeFileSync(probe, 'import * as fs from "node:fs";\nprocess.on("exit", () => { const u = process.cpuUsage(); fs.writeFileSync(process.env.ASW_TEST_CPU_FILE, JSON.stringify((u.user + u.system) / 1000)); });\n');
   }
   const t0 = performance.now();
-  const r = spawnSync("node", ["--import", pathToFileURL(probe).href, ...(args ? [CLI, ...args] : ["-e", ""])], { env: { ...process.env, AGENT_SWITCH_HOME: home, ASW_TEST_CPU_FILE: out }, encoding: "utf8" });
+  // Each run is ended at the guard, so a hang fails here instead of holding the test.
+  const r = spawnSync("node", ["--import", pathToFileURL(probe).href, ...(args ? [CLI, ...args] : ["-e", ""])], { env: { ...process.env, AGENT_SWITCH_HOME: home, ASW_TEST_CPU_FILE: out }, encoding: "utf8", timeout: WALL_GUARD_MS, killSignal: "SIGKILL" });
   const wall = performance.now() - t0;
+  assert.equal(r.error, undefined, `${args ? args.join(" ") : "bare node"} ran past the ${WALL_GUARD_MS} ms guard (${wall.toFixed(0)} ms)`);
   const cpu = JSON.parse(fs.readFileSync(out, "utf8")) as number;
   fs.rmSync(out, { force: true });
   return { r, cpu, wall };
@@ -259,7 +261,7 @@ test("e2e: `--list --json` and `list --json --format cswap-v1` agree, within the
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-cswap-e2e-"));
   try {
     seedFive(home, Date.now());
-    cli(home, ["--list", "--json"]); // warm the OS file cache once
+    timed(home, ["--list", "--json"]); // warm the OS file cache once
     // Least of five each: a run that shared its CPU caches with a neighbour costs more CPU time too.
     let r!: ReturnType<typeof cli>;
     let cpu = Infinity;

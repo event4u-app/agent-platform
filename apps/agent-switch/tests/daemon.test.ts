@@ -176,6 +176,7 @@ test("D3 (amended 2026-11-04): the daemon redeems only behind the opt-in auto-re
   const body = fn.slice(0, end);
   assert.match(body, /redeemResetCredit\(/, "the one call site lives in maybeAutoRedeem");
   assert.match(body.split("\n")[1] ?? "", /if \(!readCodexAutoReset\(\)\) return snapshot;/, "its first statement bails out unless the user opted in");
+  assert.ok(body.includes("state.autoRedeemed ="), "maybeAutoRedeem records the cycle");
   assert.ok(body.indexOf("state.autoRedeemed =") < body.indexOf("redeemResetCredit("), "the cycle is recorded before the call — a failed redeem is never retried in the same cycle");
 });
 
