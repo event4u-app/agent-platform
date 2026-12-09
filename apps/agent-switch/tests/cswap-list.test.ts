@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // profiles.ts / daemon.ts read AGENT_SWITCH_HOME once at module load — set it
 // before importing (each test file runs in its own process).
@@ -231,38 +231,58 @@ function cli(home: string, args: string[]) {
   return spawnSync("node", [CLI, ...args], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
 }
 
-// Windows runners start processes slowly and unevenly: the same build measured
-// between 146 and 333 ms there, and 85 to 122 ms on macOS and Linux.
+// The budget is agent-switch's own work: the CPU time of a run (every thread, user and
+// system), less that of a bare `node` start. CPU time does not grow while the process waits
+// for a CPU, which is what the wall clock measured on a shared runner beside the other test
+// files (the same build: 146 to 333 ms on Windows, 85 to 122 ms on macOS and Linux, and over
+// the budget on a busy macOS runner). A wait the CPU time cannot see (a hang, a network call)
+// still fails the wall-clock guard.
 const BUDGET_MS = process.platform === "win32" ? 400 : 300;
+const WALL_GUARD_MS = 10 * BUDGET_MS;
+
+/** A run of `args` (none: a bare `node` start), with the process's own CPU time and its wall time. */
+function timed(home: string, args: string[] | null) {
+  const out = path.join(home, `cpu-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+  const probe = path.join(home, "cpu-probe.mjs");
+  if (!fs.existsSync(probe)) {
+    fs.writeFileSync(probe, 'import * as fs from "node:fs";\nprocess.on("exit", () => { const u = process.cpuUsage(); fs.writeFileSync(process.env.ASW_TEST_CPU_FILE, JSON.stringify((u.user + u.system) / 1000)); });\n');
+  }
+  const t0 = performance.now();
+  const r = spawnSync("node", ["--import", pathToFileURL(probe).href, ...(args ? [CLI, ...args] : ["-e", ""])], { env: { ...process.env, AGENT_SWITCH_HOME: home, ASW_TEST_CPU_FILE: out }, encoding: "utf8" });
+  const wall = performance.now() - t0;
+  const cpu = JSON.parse(fs.readFileSync(out, "utf8")) as number;
+  fs.rmSync(out, { force: true });
+  return { r, cpu, wall };
+}
 
 test("e2e: `--list --json` and `list --json --format cswap-v1` agree, within the time budget", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-cswap-e2e-"));
   try {
     seedFive(home, Date.now());
     cli(home, ["--list", "--json"]); // warm the OS file cache once
-    // The budget is for agent-switch's own work, so a bare `node` start on the
-    // same machine is subtracted: on a slow Windows runner the process start
-    // alone takes most of 300 ms, on every attempt. Fastest of five each: the
-    // other test files run beside this one, and on a shared runner one CPU spike
-    // swung the same build between 146 and 323 ms (windows · node 20, 2026-11).
+    // Least of five each: a run that shared its CPU caches with a neighbour costs more CPU time too.
     let r!: ReturnType<typeof cli>;
-    let total = Infinity;
-    let bare = Infinity;
+    let cpu = Infinity;
+    let bareCpu = Infinity;
+    let wall = Infinity;
+    let bareWall = Infinity;
     for (let i = 0; i < 5; i++) {
-      let t0 = performance.now();
-      spawnSync("node", ["-e", ""]);
-      bare = Math.min(bare, performance.now() - t0);
-      t0 = performance.now();
-      r = cli(home, ["--list", "--json"]);
-      total = Math.min(total, performance.now() - t0);
+      const bare = timed(home, null);
+      bareCpu = Math.min(bareCpu, bare.cpu);
+      bareWall = Math.min(bareWall, bare.wall);
+      const run = timed(home, ["--list", "--json"]);
+      r = run.r;
       assert.equal(r.status, 0, r.stderr);
+      cpu = Math.min(cpu, run.cpu);
+      wall = Math.min(wall, run.wall);
     }
-    const ms = total - bare;
+    const ms = cpu - bareCpu;
     const a = JSON.parse(r.stdout);
     assert.equal(a.schemaVersion, 1);
     assert.equal(a.accounts.length, 5);
-    const took = `${ms.toFixed(0)} ms (${total.toFixed(0)} ms total, ${bare.toFixed(0)} ms bare node start)`;
+    const took = `${ms.toFixed(0)} ms CPU (${cpu.toFixed(0)} ms run, ${bareCpu.toFixed(0)} ms bare node start; wall ${wall.toFixed(0)} ms, bare ${bareWall.toFixed(0)} ms)`;
     assert.ok(ms < BUDGET_MS, `took ${took}, budget ${BUDGET_MS} ms`);
+    assert.ok(wall - bareWall < WALL_GUARD_MS, `took ${took}: waited far beyond its own work, guard ${WALL_GUARD_MS} ms`);
     console.log(`# cswap --list --json on five profiles: ${took}`);
     const b = JSON.parse(cli(home, ["list", "--json", "--format", "cswap-v1"]).stdout);
     for (const x of [...a.accounts, ...b.accounts]) delete x.usageAgeSeconds; // seconds tick between runs
