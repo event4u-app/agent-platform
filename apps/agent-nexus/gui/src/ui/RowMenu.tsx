@@ -36,7 +36,7 @@ export function RowMenu({ trigger, items, align = "end" }: { trigger: ReactEleme
                 onSelect={item.onSelect}
                 className={cn(
                   "flex min-h-8 cursor-default select-none items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-[13px] outline-none [&_svg]:size-4 [&_svg]:shrink-0",
-                  "data-[highlighted]:bg-ac-raise data-[disabled]:opacity-45",
+                  "data-[highlighted]:bg-ac-raise data-[disabled]:opacity-70",
                   item.danger ? "text-ac-alert-text" : "text-ac-text",
                 )}
               >

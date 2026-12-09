@@ -64,7 +64,7 @@ export function Choice({ on, title, detail, onPick, disabled }: { on?: boolean; 
       aria-checked={!!on}
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : onPick}
-      className={cn("flex flex-1 items-start gap-2.5 rounded-[10px] border px-3 py-2 text-left", on ? "border-ac-brand-line bg-ac-brand-tint" : "border-ac-line", disabled ? "cursor-default opacity-60" : !on && "hover:border-ac-line2")}
+      className={cn("flex flex-1 items-start gap-2.5 rounded-[10px] border px-3 py-2 text-left", on ? "border-ac-brand-line bg-ac-brand-tint" : "border-ac-line", disabled ? "cursor-default opacity-70" : !on && "hover:border-ac-line2")}
     >
       <span className={cn("mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border", on ? "border-ac-brand bg-ac-brand" : "border-ac-line2")}>{on && <span className="size-1.5 rounded-full bg-ac-on-color" />}</span>
       <span className="min-w-0">

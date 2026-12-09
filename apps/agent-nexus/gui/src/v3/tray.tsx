@@ -167,7 +167,7 @@ export function V3Tray({
             label: (
               <>
                 {TOOL_NAME[t]}
-                <span className="ml-1.5 font-ac-mono text-[10.5px] font-normal text-ac-muted">
+                <span className="ml-1.5 font-ac-mono text-[11px] font-normal text-ac-muted">
                   {all.filter((s) => toolOf(s.key) === t).length}
                 </span>
               </>
