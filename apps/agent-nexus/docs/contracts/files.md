@@ -346,7 +346,10 @@ are left out (so are a file target's own lines).
 Not resolved (stated, not guessed): `import()`/`require()` of a variable; class names from
 container bindings, routes, config keys, serialized jobs and events; `new $var` without a
 namespace string; JS `exports` maps and package self-references; a folder target that git
-ignores is searched for only by its path; the per-file cut at 4096 characters a line.
+ignores is searched for only by its path; the per-file cut at 4096 characters a line — a
+cut line that holds no ref and names the target past the cut (its file name without extension
+as a whole name, or a namespace part; a name straddling the cut counts) is listed as
+`file-skipped` with its line number, so a long generated line is never dropped silently.
 
 ## Error codes
 

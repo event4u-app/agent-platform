@@ -292,6 +292,12 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
   const variants = new Set<string>([targetRel]);
   if (!isDir && targetRel.includes("/") && stripExt(targetRel) !== targetRel) variants.add(stripExt(targetRel));
   const pathNeedle = [...variants].sort((a, b) => a.length - b.length)[0];
+  // A line cut at MAX_LINE is searched past the cut for the target's name without extension (bounded like a path
+  // segment) or a namespace part — one regex, one pass per cut line however many classes a folder holds. The window
+  // starts `cutOverlap` characters before the cut so a name straddling it is seen.
+  const cutTerms = [path.posix.basename(stripExt(targetRel)).toLowerCase(), ...needles].filter(Boolean);
+  const cutOverlap = Math.max(0, ...cutTerms.map((t) => t.length - 1));
+  const cutRe = new RegExp(`(?<![\\w-])${esc(cutTerms[0] ?? "")}(?![\\w-])${cutTerms.slice(1).map((t) => `|${esc(t)}`).join("")}`, "g");
   const pathRe = new RegExp(`(?<![\\w.-])(?:${[...variants].sort((a, b) => b.length - a.length).map(esc).join("|")})(?![\\w-]|\\.\\w)`, "g");
 
   const configs = new Map<string, TsConfig | null>();
@@ -357,7 +363,12 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
       if (!looksText(h.buf.subarray(0, 8192), h.buf.length > 8192)) continue;
       out.scannedFiles++;
       const text = h.buf.toString("utf8");
-      const lines = text.split(/\r\n|\r|\n/).map((l) => (l.length > MAX_LINE ? l.slice(0, MAX_LINE) : l));
+      const cut: { line: number; window: string }[] = [];
+      const lines = text.split(/\r\n|\r|\n/).map((l, k) => {
+        if (l.length <= MAX_LINE) return l;
+        cut.push({ line: k + 1, window: l.slice(MAX_LINE - cutOverlap).toLowerCase() });
+        return l.slice(0, MAX_LINE);
+      });
       const preview = (line: number) => previewOf(lines[line - 1] ?? "", f.rel);
       const lowText = needles.length ? text.toLowerCase() : "";
       const mentions = needles.some((s) => lowText.includes(s));
@@ -421,6 +432,13 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
         if (firm.has(l.line ?? 0) || seenLoose.has(k)) continue;
         seenLoose.add(k);
         put(l);
+      }
+      // A cut line already holding a ref was looked at where it matters; any other whose part past the cut names the
+      // target is named, never dropped.
+      for (const c of cut) {
+        if (firm.has(c.line) || looseHere.some((l) => l.line === c.line)) continue;
+        if ([...c.window.matchAll(cutRe)].some((m) => m.index! + m[0].length > cutOverlap))
+          put({ class: "unresolved", kind: "file-skipped", root: f.root, path: f.rel, line: c.line, needsEdit: false, reason: `line ${c.line} is longer than ${MAX_LINE} characters and names the target past the cut; that part was not looked at` });
       }
     }
   }
