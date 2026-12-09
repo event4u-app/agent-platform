@@ -822,6 +822,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     needs,
     away: feeds.needs?.away ?? null,
     history: doneToday(feeds.needs?.history ?? [], now),
+    ownerQuestions: feeds.ownerQuestions ?? null,
     activity: activityFromEntries(feeds.activity ?? []),
     sessions,
     paused,

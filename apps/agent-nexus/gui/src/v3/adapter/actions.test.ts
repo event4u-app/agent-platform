@@ -13,6 +13,7 @@ import { allNeeds } from "../tools.js";
 import { heldUpdates, resetHeldUpdates } from "../update-later.js";
 import { signInQueue } from "../../sign-in-queue.js";
 import { termOp } from "../../term-op.js";
+import { setLangForTests } from "../../i18n/index.js";
 
 const plan = (over: Partial<PrPlanJson> = {}): PrPlanJson => ({ branch: "feat/x", head: "aaaaaaa1", base: "main", baseRemote: "origin", bases: ["dev/v3", "main"], remote: "origin", ref: "refs/heads/feat/x", pushUrl: "git@github.com:o/r.git", repo: "o/r", upstream: null, setsUpstream: true, ahead: 2, title: "feat: the change", uncommitted: 1, existing: null, problem: null, ...over });
 const PR = { number: 9, url: "https://github.com/o/r/pull/9", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "NONE", ci: "FAILURE", failingChecks: ["lint"] };
@@ -1043,6 +1044,53 @@ describe("an MCP proposal answered from Needs you (road-to-one-session-behind-ev
     expect(d.refresh).toHaveBeenCalledOnce();
     await dispatchV3({ type: "need-decide", item: need({ kind: "approval" }), decision: "accept" }, d);
     expect(d.ipc.needsDecide).toHaveBeenCalledOnce();
+  });
+});
+
+describe("an owner question opened from Needs you (road-to-a-memory-that-travels-with-its-owner 3.4)", () => {
+  it("runs `needs question-open` with the path and the id and changes nothing else", async () => {
+    const d = deps();
+    const open = vi.fn(async () => {});
+    (d.ipc as unknown as Record<string, unknown>).openOwnerQuestion = open;
+    await dispatchV3({ type: "owner-question-open", tree: "/r/app", id: "OQ-7" }, d);
+    expect(open.mock.calls).toEqual([["/r/app", "OQ-7"]]);
+    expect(d.toast).not.toHaveBeenCalled();
+  });
+
+  it("a refusal shows as a toast naming the reason", async () => {
+    const d = deps();
+    (d.ipc as unknown as Record<string, unknown>).openOwnerQuestion = vi.fn(async () => { throw new Error("gone"); });
+    await dispatchV3({ type: "owner-question-open", tree: "/r/app", id: "OQ-7" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Could not open the question: That entry is no longer open." });
+  });
+
+  it("the nth occurrence is passed on only when given", async () => {
+    const d = deps();
+    const open = vi.fn(async () => {});
+    (d.ipc as unknown as Record<string, unknown>).openOwnerQuestion = open;
+    await dispatchV3({ type: "owner-question-open", tree: "/r/app", id: "OQ-7", nth: 2 }, d);
+    expect(open.mock.calls).toEqual([["/r/app", "OQ-7", 2]]);
+  });
+
+  it("in German the refusal reads German, for every known reason and an unknown one", async () => {
+    setLangForTests("de");
+    try {
+      for (const reason of ["bad-args", "unknown-tree", "gone", "not-installed", "launch-failed", "CANARY-e4-7f3a"]) {
+        const d = deps();
+        (d.ipc as unknown as Record<string, unknown>).openOwnerQuestion = vi.fn(async () => { throw new Error(reason); });
+        await dispatchV3({ type: "owner-question-open", tree: "/r/app", id: "OQ-7" }, d);
+        const text = (d.toast.mock.calls[0]![0] as { text: string }).text;
+        expect(text.startsWith("Die Frage ließ sich nicht öffnen: ")).toBe(true);
+        expect(text).not.toContain(reason);
+        expect(text.slice("Die Frage ließ sich nicht öffnen: ".length).length).toBeGreaterThan(5);
+      }
+      const d = deps();
+      (d.ipc as unknown as Record<string, unknown>).openOwnerQuestion = vi.fn(async () => { throw new Error("gone"); });
+      await dispatchV3({ type: "owner-question-open", tree: "/r/app", id: "OQ-7" }, d);
+      expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Die Frage ließ sich nicht öffnen: Der Eintrag ist nicht mehr offen." });
+    } finally {
+      setLangForTests("en");
+    }
   });
 });
 

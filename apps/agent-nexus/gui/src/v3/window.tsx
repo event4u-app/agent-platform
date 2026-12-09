@@ -16,7 +16,8 @@ import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 import { tx } from "../i18n/react.js";
 import { v3window as v3windowEn } from "../i18n/en/v3window.js";
-import type { CrowdAsk, ProjectJson } from "../ipc.js";
+import type { CrowdAsk, OwnerQuestions, ProjectJson } from "../ipc.js";
+import { OwnerQuestionsSection } from "./owner-questions.js";
 import type { ProjectsPageNav } from "./projects.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
 import { Shell, useFrame, type LeftWindow, type PageId } from "./frame.js";
@@ -75,6 +76,8 @@ export interface V3Data {
   needs: NeedItem[];
   away: AwayDigest | null;
   history: DoneItem[];
+  /** `needs questions`: the owner questions, in memory only; shown after the attention zone, never counted as needs. */
+  ownerQuestions?: OwnerQuestions | null;
   /** The CLI's activity log, newest first: the History sheet (as v2). Absent = none read. */
   activity?: ActivityEvent[];
   sessions: RowSession[];
@@ -194,6 +197,8 @@ export type V3Action =
   | { type: "need-decide"; item: NeedItem; decision: "accept" | "decline" }
   /** A screenshot request closed (road-to-one-bar 9.2): dismissed, or answered by the send from its composer. */
   | { type: "need-shot"; id: string; op: "answered" | "dismiss" }
+  /** An owner question opened in the editor (3.4): the worktree's path and the entry's id, never its title. */
+  | { type: "owner-question-open"; tree: string; id: string; nth?: number }
   | { type: "away" }
   /** `updates`: the tool-update items in the queue, held by the app (the CLI does not know them). */
   | { type: "needs-later-all"; updates?: { id: string; version: string }[] }
@@ -1521,6 +1526,7 @@ export function V3Window({
         {paneTab === "you" && needsKind === "sessions" && orphanNeeds.length > 0 && (
           <NeedsZone full items={orphanNeeds} away={null} focusedId={focusedNeed} always={(n) => !!data.chatHere?.(n.subject)} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={shotAttachable} labelOf={sessionLabel} onMore={openInbox} onAway={() => act({ type: "away" })} />
         )}
+        {paneTab === "you" && <OwnerQuestionsSection report={data.ownerQuestions} onOpen={(tree, id, nth) => act({ type: "owner-question-open", tree, id, ...(nth !== undefined ? { nth } : {}) })} />}
       </div>
       </div>
       <LimitsStrip accounts={data.limits} loading={data.loading} nowMs={data.nowMs} openKey={limitsOpen} currentKey={bar && activeSession ? (data.limits.find((l) => l.tool === activeSession.split("/")[0] && l.name === bar.account.name)?.key ?? null) : null} onOpen={(key) => setOverlay((o) => (o && typeof o === "object" && "limits" in o && o.limits === key ? null : { limits: key }))} onSignIn={(key) => act({ type: "account", op: "sign-in", key })} />

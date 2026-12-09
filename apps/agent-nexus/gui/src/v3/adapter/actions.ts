@@ -53,6 +53,8 @@ export interface DispatchIpc {
   needsDecide?(id: string, decision: "accept" | "decline"): Promise<ProposalReceipt>;
   /** `needs shot <id> answered|dismiss --json`: a screenshot request closed (road-to-one-bar 9.2); absent: not closed here. */
   needsShot?(id: string, op: "answered" | "dismiss"): Promise<void>;
+  /** `needs question-open --tree T --id OQ-N --json`: an owner question opened in the editor (3.4). Only a path and an id. */
+  openOwnerQuestion?(tree: string, id: string, nth?: number): Promise<void>;
   /** Resolves to the new session's key when the CLI names it. */
   hostStart(provider: ProviderId, cwd: string, profile?: string, choice?: StartChoice): Promise<string | null | void>;
   /** Starts a session in a new window of the user's terminal (`run … --new-window`). */
@@ -608,6 +610,26 @@ async function onShot(id: string, op: "answered" | "dismiss", deps: DispatchDeps
   }
   deps.refresh();
 }
+/** An owner question opened in the editor: the CLI re-reads the file and finds the entry; a refusal says why. */
+async function onOwnerQuestion(tree: string, id: string, nth: number | undefined, deps: DispatchDeps): Promise<void> {
+  if (!deps.ipc.openOwnerQuestion) return;
+  try {
+    await (nth === undefined ? deps.ipc.openOwnerQuestion(tree, id) : deps.ipc.openOwnerQuestion(tree, id, nth));
+  } catch (e) {
+    deps.toast({ tone: "alert", text: t("ownerQuestions.openError", { reason: ownerQuestionReason(e instanceof Error ? e.message : String(e)) }) });
+  }
+}
+/** The CLI's refusal code as a sentence in the person's language; a code this app does not know reads generically. */
+function ownerQuestionReason(code: string): string {
+  switch (code) {
+    case "bad-args": return t("ownerQuestions.reason.badArgs");
+    case "unknown-tree": return t("ownerQuestions.reason.unknownTree");
+    case "gone": return t("ownerQuestions.reason.gone");
+    case "not-installed": return t("ownerQuestions.reason.notInstalled");
+    case "launch-failed": return t("ownerQuestions.reason.launchFailed");
+    default: return t("ownerQuestions.reason.other");
+  }
+}
 function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Promise<void> | void {
   const row = deps.rows().get(key);
   switch (item) {
@@ -652,6 +674,8 @@ export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | voi
       return onDecide(a.item, a.decision, deps);
     case "need-shot":
       return onShot(a.id, a.op, deps);
+    case "owner-question-open":
+      return onOwnerQuestion(a.tree, a.id, a.nth, deps);
     case "needs-later-all":
       holdUpdates(a.updates ?? []);
       return run(deps, t("actions.what.later"), Promise.all(deps.needs().filter((n) => !isUpdateItem(n.id)).map((n) => deps.ipc.needsLater(n.id))));

@@ -53,6 +53,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "diff", field: "bases", since: "next", absent: "Branch vs main shows no base picker and compares with the CLI's own base" },
   { readout: "diff", field: "baseDefault", since: "next", absent: "the first listed base counts as the default" },
   { readout: "needs", field: "items[].session", since: "next", absent: "a CI item's subject is its session key, as older CLIs wrote it" },
+  { readout: "needs questions", since: "next", absent: "the Needs-you tab shows no Owner questions section" },
   { readout: "auth-status", field: "schema", since: "next", absent: "nothing reads it" },
   { readout: "auth-status", field: "profiles", since: "next", absent: "the answer is the bare list of rows", reshaped: true },
   { readout: "auth-status", field: "profiles[].ending", since: "next", absent: "no reason is given for a login that ended" },
