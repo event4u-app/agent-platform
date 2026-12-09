@@ -553,12 +553,23 @@ test("`sessions resume`: a dirty checkout gets a new worktree at the session's l
 });
 
 /** node's folder and a folder with git but no provider CLI. The preflight reads the checkout with git; without it a
- *  dirty checkout reads as no repo and the plan as same_cwd. On Windows git is not in /usr/bin but in `Git\cmd`. */
-function pathWithGitNoProvider(): string {
+ *  dirty checkout reads as no repo and the plan as same_cwd. The git is the one that made the fixture: on a macOS
+ *  runner /usr/bin/git is Apple's, older than the Homebrew git first on PATH, and did not read its checkout.
+ *  On POSIX that git is linked into a folder of its own; on Windows git is not in /usr/bin but in `Git\cmd`. */
+function pathWithGitNoProvider(scratch: string): string {
   const names = (n: string) => (process.platform === "win32" ? [`${n}.exe`, `${n}.cmd`] : [n]);
   const has = (dir: string, n: string) => names(n).some((f) => fs.existsSync(path.join(dir, f)));
   const dirs = (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
-  const git = ["/usr/bin", ...dirs].find((d) => has(d, "git") && !has(d, "claude") && !has(d, "codex"));
+  let git: string | undefined;
+  if (process.platform === "win32") {
+    git = dirs.find((d) => has(d, "git") && !has(d, "claude") && !has(d, "codex"));
+  } else {
+    const first = dirs.find((d) => has(d, "git"));
+    assert.ok(first, "git is on PATH");
+    git = path.join(scratch, "git-only");
+    fs.mkdirSync(git, { recursive: true });
+    fs.symlinkSync(fs.realpathSync(path.join(first, "git")), path.join(git, "git"));
+  }
   assert.ok(git, "a folder on PATH has git and no provider CLI");
   return [...new Set([path.dirname(process.execPath), git, "/usr/bin", "/bin"])].join(path.delimiter);
 }
@@ -584,7 +595,10 @@ test("`sessions resume --yes --expect-target`: a changed plan is refused before 
   try {
     const repo = dirtyResumeFixture(home);
     // No provider CLI on this PATH: even a plan that wrongly ran could not start a session.
-    const env = { ...process.env, AGENT_SWITCH_HOME: home, PATH: pathWithGitNoProvider() };
+    const env = { ...process.env, AGENT_SWITCH_HOME: home, PATH: pathWithGitNoProvider(home) };
+    // The premise: on this PATH the CLI reads the dirty checkout and plans a new worktree.
+    const plan = JSON.parse(spawnSync("node", [CLI, "sessions", "resume", "7777-expect", "--json"], { env, encoding: "utf8" }).stdout);
+    assert.equal(plan.target, "new_worktree", `the plan's checks on this PATH: ${JSON.stringify(plan.checks.map((c: any) => c.text))}`);
     const r = spawnSync("node", [CLI, "sessions", "resume", "7777-expect", "--yes", "--expect-target", "same_cwd"], { env, encoding: "utf8" });
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /the plan changed since you saw it: .*same_cwd.*new_worktree.* open Resume again/i);

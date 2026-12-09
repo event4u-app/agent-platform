@@ -89,6 +89,7 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
   const { work, env, run } = setup();
   assert.equal(run("agents", "add", "fake", "--binary", process.execPath, "--", FAKE).status, 0);
   const outside: { status: number | null; stdout: string }[] = [];
+  const exits: Promise<void>[] = [];
   let turns = 0;
   const lines = await bridge(env, ["--new", "--agent", "fake", "--cwd", work], (o, write) => {
     if (o.bridge === "ready") write({ cmd: "send", text: "go" });
@@ -97,11 +98,13 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
       const r = spawn(process.execPath, [CLI, "needs", "deny", "acp/fake/fake-1", o.event.id, "--json"], { env });
       let out = "";
       r.stdout.on("data", (d) => (out += d));
-      r.on("exit", (status) => outside.push({ status, stdout: out }));
+      // `close`, not `exit`: stdout is read to its end before the answer is parsed.
+      exits.push(new Promise((done) => r.on("close", (status) => (outside.push({ status, stdout: out }), done()))));
     }
     if (o.event?.t === "turn.end" && ++turns === 1) write({ cmd: "close" });
   });
-  await new Promise((r) => setTimeout(r, 300));
+  // The answering process may still be shutting down after the bridge closed; a slow runner took longer than 300 ms.
+  await Promise.all(exits);
   assert.deepEqual(outside.map((x) => [x.status, JSON.parse(x.stdout)]), [[0, { status: "applied", reason: "denied" }]]);
   assert.equal(lines.find((o) => o.event?.t === "message" && o.event.role === "assistant")?.event.text, "you picked no");
 
