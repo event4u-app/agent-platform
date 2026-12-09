@@ -53,6 +53,14 @@ import { menus } from "./menus.js";
 import { scene } from "./scene.js";
 import { webSeat } from "./webSeat.js";
 import { overlays } from "./overlays.js";
+import { changesView } from "./changesView.js";
+import { chatPane } from "./chatPane.js";
+import { workbench } from "./workbench.js";
+import { sessionList } from "./sessionList.js";
+import { v3window } from "./v3window.js";
+import { live } from "./live.js";
+import { v3tray } from "./v3tray.js";
+import { v3app } from "./v3app.js";
 
 export const en = {
   ...common,
@@ -109,4 +117,12 @@ export const en = {
   ...scene,
   ...webSeat,
   ...overlays,
+  ...changesView,
+  ...chatPane,
+  ...workbench,
+  ...sessionList,
+  ...v3window,
+  ...live,
+  ...v3tray,
+  ...v3app,
 } as const;

@@ -83,10 +83,16 @@ export interface RowSession {
   quiet?: string | null;
   /** A session Agent Nexus started that stopped without being closed (the app quit, a crash): the Paused group. */
   paused?: { status: "paused" | "interrupted" | "failed" | "unknown"; note: string; launchId: string; error?: string };
+  /** The session's last reply, one line, as the CLI read it (redacted, capped); null: none, or hidden with the summaries (6.3). */
+  preview?: string | null;
+  /** The last reply is newer than the last time the session was open here (6.3). */
+  unread?: boolean;
+  /** When that reply was written, epoch ms; null: none. */
+  replyAt?: number | null;
 }
 
 /** The branch as a row says it: its name, "detached HEAD", "no repo", or nothing when not known. Pure. */
-export const branchText = (s: Pick<RowSession, "branch" | "noBranch">): string | null => s.branch ?? (s.noBranch === "detached" ? "detached HEAD" : s.noBranch === "none" ? "no repo" : null);
+export const branchText = (s: Pick<RowSession, "branch" | "noBranch">): string | null => s.branch ?? (s.noBranch === "detached" ? t("sessionList.detached") : s.noBranch === "none" ? t("sessionList.noRepo") : null);
 
 /** A subagent's label: its type and, when known, the first line of its Task description. Pure. */
 export function subagentLabel(c: { type?: unknown; description?: unknown }): string {
@@ -102,7 +108,7 @@ export function childrenFromCli(row: { children?: any[]; childCount?: number; ch
       : { id: c.sessionKey, label: c.label || kindName(c.kind), kind: c.kind, state: c.state === "running" ? "working" : "done", source: c.source === "host" || c.source === "hook" || c.source === "bridge" ? c.source : "lineage" },
   );
   const counted = (row.childCount ?? 0) - out.length;
-  if (counted > 0 && row.childSource?.includes("counted")) out.push({ id: "counted", label: "subagents", kind: "subagent", state: "done", source: "counted", count: counted });
+  if (counted > 0 && row.childSource?.includes("counted")) out.push({ id: "counted", label: t("sessionList.counted.label"), kind: "subagent", state: "done", source: "counted", count: counted });
   return out;
 }
 
@@ -125,8 +131,25 @@ export function childNoun(s: Pick<RowSession, "children">): string {
 
 export type SortBy = "activity" | "name" | "status";
 export type GroupBy = "none" | "status" | "project" | "account" | "tool";
-export const SORT_LABEL: Record<SortBy, string> = { activity: "Activity", name: "Name", status: "Status" };
-export const GROUP_LABEL: Record<GroupBy, string> = { none: "None", status: "Status", project: "Project / folder", account: "Account", tool: "Tool" };
+/** A sort order in words, in the live language. Pure. */
+export const sortLabel = (k: SortBy): string => t(`sessionList.sort.${k}`);
+/** A grouping in words, in the live language. Pure. */
+export const groupLabel = (k: GroupBy): string => t(`sessionList.group.${k}`);
+/** The grouping as the list's head says it, one word. Pure. */
+const groupShort = (k: GroupBy): string => t(`sessionList.groupShort.${k}`);
+/** The orders and groupings by id; each label is read when asked, so it follows the live language. */
+export const SORT_LABEL: Readonly<Record<SortBy, string>> = {
+  get activity() { return sortLabel("activity"); },
+  get name() { return sortLabel("name"); },
+  get status() { return sortLabel("status"); },
+};
+export const GROUP_LABEL: Readonly<Record<GroupBy, string>> = {
+  get none() { return groupLabel("none"); },
+  get status() { return groupLabel("status"); },
+  get project() { return groupLabel("project"); },
+  get account() { return groupLabel("account"); },
+  get tool() { return groupLabel("tool"); },
+};
 
 /** The list's default grouping (proposal B): cut by what you have to do. */
 export const DEFAULT_GROUP: GroupBy = "status";
@@ -134,6 +157,8 @@ export const DEFAULT_GROUP: GroupBy = "status";
 /** The status groups, in their fixed order (proposal B). */
 export const STATUS_GROUPS = ["Needs you", "Running", "Idle"] as const;
 export type StatusGroup = (typeof STATUS_GROUPS)[number];
+/** A status group's header in words, in the live language. Pure. */
+export const statusGroupLabel = (g: StatusGroup): string => t(g === "Needs you" ? "sessionList.status.needsYou" : g === "Running" ? "sessionList.status.running" : "sessionList.status.idle");
 
 /** A live row's status group: waiting for you (or its PR is failing), running, or idle. Pure. */
 export const statusGroup = (s: RowSession): StatusGroup => (statusRank(s) <= 1 ? "Needs you" : s.state === "working" ? "Running" : "Idle");
@@ -194,6 +219,9 @@ export function prProblem(s: RowSession): "CI failing" | "merge conflict" | null
   return s.pr?.ci === "FAILURE" ? "CI failing" : s.pr?.mergeable === "CONFLICTING" ? "merge conflict" : null;
 }
 
+/** A PR problem in the live language. Pure. */
+const problemText = (p: NonNullable<ReturnType<typeof prProblem>>): string => t(p === "CI failing" ? "sessionList.problem.ci" : "sessionList.problem.conflict");
+
 /** The title line's tint (owner, 2026-11-24): the row's title line carries the colour, the words go to its tooltip.
  *  Information gets no tint — only what asks you to act is marked. */
 const TITLE_TINT: Record<AttentionTone, string | null> = {
@@ -213,11 +241,11 @@ export const worst = (asks: readonly { tone: AttentionTone }[]): AttentionTone =
 export function attention(s: RowSession): { text: string; tone: AttentionTone }[] {
   const out: { text: string; tone: AttentionTone }[] = [];
   const waiting = s.state !== "needs-you" ? waitingChild(s.children) : null;
-  if (s.state === "needs-you" || s.needsYou) out.push({ text: "Needs you", tone: "needs" });
-  else if (waiting) out.push({ text: `${waiting.label} needs you`, tone: "needs" });
+  if (s.state === "needs-you" || s.needsYou) out.push({ text: t("sessionList.attn.needsYou"), tone: "needs" });
+  else if (waiting) out.push({ text: t("sessionList.attn.childNeedsYou", { label: waiting.label }), tone: "needs" });
   const problem = prProblem(s);
-  if (problem) out.push({ text: problem === "CI failing" ? `#${s.pr!.number} CI failing` : `#${s.pr!.number} merge conflict`, tone: "alert" });
-  if (s.account.nearLimit) out.push({ text: `${s.account.name} near its limit`, tone: "warn" });
+  if (problem) out.push({ text: t(problem === "CI failing" ? "sessionList.attn.ciFailing" : "sessionList.attn.conflict", { number: String(s.pr!.number) }), tone: "alert" });
+  if (s.account.nearLimit) out.push({ text: t("sessionList.attn.nearLimit", { name: s.account.name }), tone: "warn" });
   if (s.quiet) out.push({ text: s.quiet, tone: "info" });
   return out;
 }
@@ -250,25 +278,25 @@ export function trailing(s: RowSession, { counts = true, second = false }: { cou
   if (second) {
     const running = counts ? runningOf(s.children) : 0;
     return running ? (
-      <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ac-muted" title={`${childNoun(s)} · ${running} running`}>
+      <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ac-muted" title={tp("sessionList.slot.running", running, { noun: childNoun(s) })}>
         <ChildrenIcon kids={s.children} />
         {running}
       </span>
     ) : null;
   }
-  if (s.account.nearLimit) return <span className="shrink-0 text-[11px] text-ac-warn-text" title={`${s.account.name} is near its limit`}>{s.account.name}</span>;
+  if (s.account.nearLimit) return <span className="shrink-0 text-[11px] text-ac-warn-text" title={t("sessionList.slot.nearLimit", { name: s.account.name })}>{s.account.name}</span>;
   const problem = prProblem(s);
-  if (problem && !second) return <span className="shrink-0 text-[11px] text-ac-alert-text">{problem}</span>;
+  if (problem && !second) return <span className="shrink-0 text-[11px] text-ac-alert-text">{problemText(problem)}</span>;
   if (s.state !== "needs-you") {
     const waiting = waitingChild(s.children);
-    if (s.needsYou || waiting) return <span className="size-1.5 shrink-0 rounded-full bg-ac-warn" aria-label="needs you" title={waiting ? `${waiting.label} needs you` : undefined} />;
+    if (s.needsYou || waiting) return <span className="size-1.5 shrink-0 rounded-full bg-ac-warn" aria-label={t("sessionList.slot.needsYou")} title={waiting ? t("sessionList.attn.childNeedsYou", { label: waiting.label }) : undefined} />;
   }
   if (s.paused) return <span className={cn("min-w-0 shrink truncate text-[11px]", s.paused.error || s.paused.status === "failed" ? "text-ac-alert-text" : "text-ac-muted")} title={s.paused.error ?? s.paused.note}>{s.paused.note}</span>;
   if (s.quiet) return <span className="shrink-0 text-[11px] text-ac-muted">{s.quiet}</span>;
   const running = counts ? runningOf(s.children) : 0;
   if (running)
     return (
-      <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ac-muted" title={`${childNoun(s)} · ${running} running`}>
+      <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ac-muted" title={tp("sessionList.slot.running", running, { noun: childNoun(s) })}>
         <ChildrenIcon kids={s.children} />
         {running}
       </span>
@@ -285,9 +313,10 @@ export function childrenSlot(s: RowSession, { second = false }: { second?: boole
   return runningOf(s.children) > 0;
 }
 
-const VIA: Record<Exclude<ChildSource, "bridge">, string> = { hook: "via hook", files: "from Claude Code's files", lineage: "via lineage", host: "via host", counted: "counted", unknown: "relation unknown" };
-/** How a child was learned, in words; the bridge one is translated. */
-const viaOf = (source: ChildSource): string => (source === "bridge" ? t("sessions.via.bridge") : VIA[source]);
+/** How a child was learned, in words, in the live language. */
+const viaOf = (source: ChildSource): string => (source === "bridge" ? t("sessions.via.bridge") : t(`sessionList.via.${source}`));
+/** A child's label with its count: "3 subagents" for a counted entry. Pure. */
+const countedLabel = (c: ChildModel): string => (c.source === "counted" && c.count ? tp("sessionList.counted", c.count) : c.count ? `${c.count} ${c.label}` : c.label);
 const TOOL_NAME: Record<ChildTool, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 /** The same monograms the Open in menu gives the tools' desktop apps. */
 const TOOL_MONO: Record<ChildTool, string> = { claude: "C", codex: "Cx", antigravity: "Ag" };
@@ -309,9 +338,10 @@ export const subagentElapsed = (c: ChildModel, nowMs: number): string | null => 
 /** The row's tooltip: identity and provenance in words (D5). `viewable`: a subagent row here opens its transcript. Pure. */
 export function childTitle(c: ChildModel, viewable = false): string {
   const via = viaOf(c.source);
-  if (boardOpens(c)) return [c.label, c.kind === "arena-board" ? "arena" : c.kind === "council-board" ? "council" : "workflow run", via, "opens the board"].join(" · ");
-  if (viewable && subagentOpens(c)) return [c.label, "subagent", c.doing ?? null, c.worktree ? `worktree ${c.worktree}` : null, via, "opens its transcript, read-only"].filter(Boolean).join(" · ");
-  if (!childOpens(c)) return [c.count ? `${c.count} ${c.label}` : c.label, c.kind === "subagent" ? "subagent" : kindName(c.kind), c.worktree ? `worktree ${c.worktree}` : null, via, "runs inside its session — nothing to open"].filter(Boolean).join(" · ");
+  const wt = c.worktree ? t("sessionList.childTitle.worktree", { name: c.worktree }) : null;
+  if (boardOpens(c)) return [c.label, t(c.kind === "arena-board" ? "sessionList.kind.arena" : c.kind === "council-board" ? "sessionList.kind.council" : "sessionList.kind.workflowRun"), via, t("sessionList.childTitle.opensBoard")].join(" · ");
+  if (viewable && subagentOpens(c)) return [c.label, t("sessionList.kind.subagent"), c.doing ?? null, wt, via, t("sessionList.childTitle.opensTranscript")].filter(Boolean).join(" · ");
+  if (!childOpens(c)) return [countedLabel(c), c.kind === "subagent" ? t("sessionList.kind.subagent") : kindName(c.kind), wt, via, t("sessionList.childTitle.nothingToOpen")].filter(Boolean).join(" · ");
   return [c.label, c.tool ? TOOL_NAME[c.tool] : null, c.account?.name ?? null, via].filter(Boolean).join(" · ");
 }
 
@@ -320,17 +350,17 @@ const asRow = (c: ChildModel): RowSession => ({ key: c.id, title: c.label, state
 
 /** The cells of a child row (2.2): state dot · tool monogram · account tick · label · inline provenance when it matters · the trailing slot. */
 function ChildCells({ c }: { c: ChildModel }) {
-  const label = c.count ? `${c.count} ${c.label}` : c.label;
+  const label = countedLabel(c);
   return (
     <>
       <SessionStateIcon state={c.state} source={c.stateSource} quiet={!!c.quiet} />
       {BOARD_KINDS.has(c.kind) ? (
         <span className={cn("inline-flex size-4 shrink-0 items-center justify-center", c.kind === "arena-board" ? "text-ac-brand-text" : c.kind === "council-board" ? "text-ac-violet-text" : "text-ac-muted")}>
-          {c.kind === "arena-board" ? <Swords className="size-3.5" aria-label="arena" /> : c.kind === "council-board" ? <Users className="size-3.5" aria-label="council" /> : /panel/i.test(c.label) ? <Gavel className="size-3.5" aria-label="panel" /> : <WorkflowIcon className="size-3.5" aria-label="workflow" />}
+          {c.kind === "arena-board" ? <Swords className="size-3.5" aria-label={t("sessionList.kind.arena")} /> : c.kind === "council-board" ? <Users className="size-3.5" aria-label={t("sessionList.kind.council")} /> : /panel/i.test(c.label) ? <Gavel className="size-3.5" aria-label={t("sessionList.kind.panel")} /> : <WorkflowIcon className="size-3.5" aria-label={t("sessionList.kind.workflow")} />}
         </span>
       ) : c.kind === "subagent" || !c.tool ? (
         <span className="inline-flex size-4 shrink-0 items-center justify-center text-ac-muted">
-          <Bot className="size-3.5" aria-label="subagent" />
+          <Bot className="size-3.5" aria-label={t("sessionList.kind.subagent")} />
         </span>
       ) : (
         <AppMono m={TOOL_MONO[c.tool]} />
@@ -338,7 +368,7 @@ function ChildCells({ c }: { c: ChildModel }) {
       {c.account && <AccountMark color={c.account.color} />}
       <span className="min-w-0 flex-1 truncate text-ac-soft">{label}</span>
       {(c.source === "unknown" || c.source === "counted") && (
-        <span className={cn("shrink-0 text-[11px]", c.source === "unknown" ? "text-ac-warn-text" : "text-ac-muted")}>{c.source === "unknown" ? "relation unknown ⓘ" : "counted"}</span>
+        <span className={cn("shrink-0 text-[11px]", c.source === "unknown" ? "text-ac-warn-text" : "text-ac-muted")}>{c.source === "unknown" ? t("sessionList.relationUnknown") : t("sessionList.via.counted")}</span>
       )}
       {trailing(asRow(c), { counts: false })}
     </>
@@ -547,13 +577,13 @@ export function ChildTree({ kids, parent, depth = 1, rails = [], ...h }: { kids:
               <button
                 type="button"
                 aria-expanded={shown}
-                aria-label={`${shown ? "Hide" : "Show"} ${idle.length} idle`}
+                aria-label={t(shown ? "sessionList.idle.hide" : "sessionList.idle.show", { count: idle.length })}
                 onClick={toggleIdle}
                 className="flex h-6 w-full min-w-0 items-center gap-2 rounded-md pr-2 text-[11.5px] text-ac-muted hover:text-ac-text"
               >
                 <span className="-mx-0.5 inline-flex w-3 shrink-0 justify-center">{shown ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}</span>
                 {/* Reads like the group headers: name, then its count (owner, 2026-11-24). */}
-                <span className="font-medium text-ac-soft">Idle</span>
+                <span className="font-medium text-ac-soft">{t("sessionList.status.idle")}</span>
                 {/* Inside the active block (raised) the pill steps a shade deeper, so it stays visible. */}
                 <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-line px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{idle.length}</span>
               </button>
@@ -702,6 +732,8 @@ export function SessionRow({
           <span key={active ? "on" : "off"} ref={titleRef} className={cn("min-w-0 flex-1 truncate text-[13px]", active ? "font-medium text-ac-text" : "text-ac-soft")} title={asks.length ? [s.title, ...asks.map((x) => x.text)].join("\n") : s.title}>
             {s.title}
           </span>
+          {/* 6.3: a reply since the session was last open here; the open row has just been read. */}
+          {s.unread && !active && <span role="img" aria-label={t("sessionList.unread")} title={t("sessionList.unread")} className="size-1.5 shrink-0 rounded-full bg-ac-brand" />}
           {/* One trailing slot per row (spec §5.2, boards "Work" and "Hover a row"): the children
               unfold from the row's own children count; a chevron shows only while they are open. */}
           {/* Compact: the age takes the free trailing slot. */}
@@ -709,7 +741,7 @@ export function SessionRow({
           {s.children.length > 0 && (open || childrenSlot(s, { second }) || !slot) ? (
             <button
               type="button"
-              aria-label={open ? "Hide children" : `Show ${childNoun(s)}`}
+              aria-label={open ? t("sessionList.children.hide") : t("sessionList.children.show", { noun: childNoun(s) })}
               aria-expanded={!!open}
               onClick={(e) => (e.stopPropagation(), onToggleChildren(s.key))}
               // An empty slot shows the chevron on hover only, so a row at rest carries no extra glyph.
@@ -721,6 +753,12 @@ export function SessionRow({
             slot
           )}
         </div>
+        {/* 6.3: the last reply, one line, as text — never markup. */}
+        {s.preview && (
+          <div data-preview="" title={s.preview} className="truncate pl-4 text-[11px] leading-4 text-ac-muted">
+            {s.preview}
+          </div>
+        )}
         {second && (
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 pl-4 text-[11px] text-ac-muted">
             {s.account.color && <AccountMark color={s.account.color} />}
@@ -750,6 +788,9 @@ export function SessionRow({
  * Last 7 days and Older; each opens the All sessions window (owner, 2026-11-27). The data decides
  * the row (`lastWeek` or `older`). Pure.
  */
+/** An ended row's label in the live language. Pure. */
+export const endedLabel = (id: ReturnType<typeof endedRows>[number]["id"]): string => t(id === "Older" ? "sessionList.ended.older" : "sessionList.ended.week");
+
 export function endedRows(sessions: readonly RowSession[]): { id: "Last 7 days" | "Older"; count: number }[] {
   return [
     { id: "Last 7 days", count: sessions.filter((s) => s.lastWeek).length },
@@ -874,6 +915,8 @@ export function SessionsZone({
   const byStatus = group === "status";
   const grouped = byStatus || (group !== "none" && !!groupOf);
   const groupKey = (s: RowSession) => (byStatus ? statusGroup(s) : (groupOf!(s.key) ?? ""));
+  // A status group's id says itself in the live language; a project, account or tool group is a name.
+  const groupText = (g: string) => (byStatus ? statusGroupLabel(g as StatusGroup) : g);
   // Status: a session the Needs-you zone already shows is not listed again; the group keeps the rest.
   const listed = byStatus && inNeeds ? live.filter((s) => statusGroup(s) !== "Needs you" || !inNeeds.has(s.key)) : live;
   // Grouped: one header per group — status groups in their fixed order, others in the order the sorted list first meets them; rows keep the sort inside.
@@ -905,10 +948,10 @@ export function SessionsZone({
   const fold = (g: string) => setFolded((f) => (f.has(g) ? new Set([...f].filter((x) => x !== g)) : new Set([...f, g])));
   return (
     // A column that fills the window, so Last 7 days and Older sit at its foot, right above the limits.
-    <section aria-label="Sessions" className="flex flex-1 flex-col">
+    <section aria-label={t("sessionList.zone")} className="flex flex-1 flex-col">
       {!head ? <div className="h-1.5" /> : divider ? <div className="mx-3.5 my-1.5 h-px bg-ac-line" /> : <div className="h-2" />}
       {head && <div className={cn("flex items-center gap-2 px-3.5", tray ? "mt-0.5 h-6" : "sticky top-0 z-[1] h-8 bg-ac-panel")}>
-        <span className="text-[11px] font-semibold text-ac-soft">Sessions</span>
+        <span className="text-[11px] font-semibold text-ac-soft">{t("sessionList.head")}</span>
         <span className="text-[11px] text-ac-muted">{live.length}</span>
         {onView && (
           <button
@@ -919,12 +962,12 @@ export function SessionsZone({
             onClick={(e) => {
               onView(Math.round(inShell(e.currentTarget).top));
             }}
-            title="Sort and group"
+            title={t("sessionList.sortGroup")}
             className={cn("-mr-1.5 ml-auto inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ac-muted hover:bg-ac-raise hover:text-ac-text", viewOpen && "bg-ac-raise text-ac-text")}
           >
             {/* "Status · Status" says one thing twice: grouped and sorted by status reads "Status". */}
-            {grouped && GROUP_LABEL[group] !== SORT_LABEL[sort] && <>{GROUP_LABEL[group].split(" ")[0]} · </>}
-            {SORT_LABEL[sort]}
+            {grouped && group !== sort && <>{groupShort(group)} · </>}
+            {sortLabel(sort)}
             <ChevronDown className="size-3" />
           </button>
         )}
@@ -938,11 +981,11 @@ export function SessionsZone({
             type="button"
             aria-expanded={pausedOpen}
             onClick={() => setPausedFold(!pausedOpen)}
-            title="Started here and stopped without being closed, as when the app quit. Open one to continue it."
+            title={t("sessionList.pausedTitle")}
             className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise"
           >
             {pausedOpen ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-            <span className="min-w-0 truncate font-medium text-ac-soft">Paused</span>
+            <span className="min-w-0 truncate font-medium text-ac-soft">{t("sessionList.paused")}</span>
             <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{pausedRows.length}</span>
           </button>,
           ...(pausedOpen
@@ -967,8 +1010,8 @@ export function SessionsZone({
                   {onDismiss && s.paused && (
                     <button
                       type="button"
-                      aria-label={`Dismiss ${s.title}`}
-                      title="Dismiss: hide it here. The session stays in All sessions."
+                      aria-label={t("sessionList.dismiss", { title: s.title })}
+                      title={t("sessionList.dismissTitle")}
                       onClick={() => onDismiss(s.paused!.launchId)}
                       className="absolute right-1 top-1 hidden size-5 items-center justify-center rounded text-ac-muted hover:bg-ac-raise hover:text-ac-text focus-visible:inline-flex group-hover/paused:inline-flex"
                     >
@@ -982,7 +1025,7 @@ export function SessionsZone({
         ]}
         {live.length === 0 && loading && (
           // The first read has not settled and there is no data from before: rows' shape, not an empty list.
-          <div role="status" aria-label="Loading sessions" className="flex flex-col gap-1 px-1.5 py-1">
+          <div role="status" aria-label={t("sessionList.loading")} className="flex flex-col gap-1 px-1.5 py-1">
             {[72, 56, 64].map((w) => (
               <div key={w} className="flex h-7 items-center gap-2">
                 <Skeleton className="size-2 shrink-0 rounded-full" />
@@ -993,10 +1036,10 @@ export function SessionsZone({
         )}
         {live.length === 0 && !loading && (
           <p className="px-2 py-1.5 text-[12px] text-ac-muted">
-            No sessions running.{" "}
+            {t("sessionList.empty")}{" "}
             {onStart && (
               <button type="button" onClick={onStart} className="text-ac-brand-text hover:underline">
-                Start one ⌘N
+                {t("sessionList.start")}
               </button>
             )}
           </p>
@@ -1008,12 +1051,12 @@ export function SessionsZone({
               type="button"
               aria-expanded={!isFolded(g)}
               onClick={() => fold(g)}
-              title={g ? `${GROUP_LABEL[group]}: ${g}` : undefined}
+              title={g ? t("sessionList.groupTitle", { group: groupLabel(group), value: groupText(g) }) : undefined}
               className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise"
             >
               {isFolded(g) ? <ChevronRight className="size-3 shrink-0" /> : <ChevronDown className="size-3 shrink-0" />}
               {group === "project" ? <Folder className="size-3.5 shrink-0" /> : group === "tool" ? <SquareTerminal className="size-3.5 shrink-0" /> : null}
-              <span className="min-w-0 truncate font-medium text-ac-soft">{g || (group === "project" ? "No project" : "Other")}</span>
+              <span className="min-w-0 truncate font-medium text-ac-soft">{g ? groupText(g) : t(group === "project" ? "sessionList.noProject" : "sessionList.other")}</span>
               <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{rowsOf(g).length}</span>
             </button>
           ),
@@ -1022,8 +1065,8 @@ export function SessionsZone({
           return [
           wt !== undefined ? (
             <h4 key={`w:${g}:${wt?.id ?? i}`} title={wt?.id} className="flex h-6 items-center gap-1.5 pl-[26px] pr-1.5 text-[11px] font-normal text-ac-muted">
-              <span className={cn("min-w-0 truncate", wt && "font-ac-mono")}>{wt ? (wt.branch ?? "detached HEAD") : "No repository"}</span>
-              {wt?.linked && <Chip>worktree</Chip>}
+              <span className={cn("min-w-0 truncate", wt && "font-ac-mono")}>{wt ? (wt.branch ?? t("sessionList.detached")) : t("sessionList.noRepository")}</span>
+              {wt?.linked && <Chip>{t("sessionList.worktree")}</Chip>}
               <span>{wtRows.length}</span>
             </h4>
           ) : null,
@@ -1061,7 +1104,7 @@ export function SessionsZone({
           }),
           wtRows.length < all.length ? (
             <button key={`m:${g}:${i}`} type="button" onClick={() => setExpanded((x) => new Set([...x, `${g}\0${i}`]))} className="ml-[26px] flex h-6 items-center text-[11px] text-ac-muted hover:text-ac-text">
-              {all.length - wtRows.length} more ›
+              {t("sessionList.more", { count: all.length - wtRows.length })}
             </button>
           ) : null,
           ];
@@ -1073,9 +1116,9 @@ export function SessionsZone({
         <div data-done-groups="" className="sticky bottom-0 z-[1] mt-auto border-t border-ac-line bg-ac-panel px-1.5 py-1">
           {/* Each row is one full-width button; Clean up lives in All sessions for now (owner, 2026-11-24). */}
           {doneRows.map((g) => (
-            <button key={g.id} type="button" onClick={() => onDoneToday(g.id === "Older" ? "older" : "week")} title={`Open All sessions · ${g.id}`} className="flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+            <button key={g.id} type="button" onClick={() => onDoneToday(g.id === "Older" ? "older" : "week")} title={t("sessionList.openAll", { group: endedLabel(g.id) })} className="flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-[11.5px] text-ac-muted hover:bg-ac-raise hover:text-ac-text">
               <ChevronRight className="size-3 shrink-0" />
-              <span className="font-medium text-ac-soft">{g.id}</span>
+              <span className="font-medium text-ac-soft">{endedLabel(g.id)}</span>
               <span data-group-count="" className="ml-auto inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-ac-raise px-1.5 text-[11px] tabular-nums leading-none text-ac-soft">{g.count}</span>
             </button>
           ))}

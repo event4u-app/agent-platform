@@ -6,7 +6,9 @@
  * (road-to-stores-that-leave-with-their-owner 2.2). A cache is never a source
  * of truth: the next read fills it again from what is there now. A signed-out
  * account keeps its profile and transcripts, so the next read still lists its
- * sessions: `snapshotOf` leaves them out of what is saved.
+ * sessions: `snapshotOf` leaves them out of what is saved. A session's last
+ * reply (`lastReply`, 6.3) is never saved: it is reply text, which Settings ›
+ * Hide session summaries may be hiding; the first live list brings it back.
  */
 
 import { clearSlowCache } from "./slow-cache.js";
@@ -44,10 +46,16 @@ export function feedSnapshotsPaused(): boolean {
 export function snapshotOf(vm: ViewModel): ViewModel {
   for (const a of vm.accounts) if (a.auth?.state === "connected") signedOutThisRun.delete(a.id);
   const out = new Set([...signedOutThisRun, ...vm.accounts.filter((a) => a.state === "signed-out").map((a) => a.id)]);
-  if (!out.size) return vm;
+  const replies = !!vm.sessionRows?.some((r) => "lastReply" in r);
+  if (!out.size && !replies) return vm;
+  const rows = vm.sessionRows?.filter((r) => !out.has(`${r.provider}:${r.profile}`)).map((r) => {
+    if (!("lastReply" in r)) return r;
+    const { lastReply: _reply, ...rest } = r;
+    return rest;
+  });
   return {
     ...vm,
-    sessions: vm.sessions.filter((s) => !out.has(s.accountId)),
-    ...(vm.sessionRows ? { sessionRows: vm.sessionRows.filter((r) => !out.has(`${r.provider}:${r.profile}`)) } : {}),
+    sessions: out.size ? vm.sessions.filter((s) => !out.has(s.accountId)) : vm.sessions,
+    ...(rows ? { sessionRows: rows } : {}),
   };
 }

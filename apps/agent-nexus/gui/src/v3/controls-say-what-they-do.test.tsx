@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { NO_SESSION_WHY, V3Window, type V3Data } from "./window.js";
 import { data, slots } from "./window-fixture.js";
 import { paneTab } from "./pane-tabs.test-helper.js";
-import { AFTER_TURN_DOWN_WHY } from "./workbench.js";
+import { afterTurnDownWhy } from "./workbench.js";
 
 afterEach(cleanup);
 
@@ -40,7 +40,7 @@ describe("engine stopped: the session pane is stale; only what needs the backgro
     const sheet = screen.getByRole("dialog");
     const after = within(sheet).getByRole("radio", { name: /After this turn/ });
     expect(after.getAttribute("aria-disabled")).toBe("true");
-    expect(after.textContent).toContain(AFTER_TURN_DOWN_WHY);
+    expect(after.textContent).toContain(afterTurnDownWhy());
     // The sheet starts on what works: a switch now.
     expect(within(sheet).getByRole("radio", { name: /Switch now/ }).getAttribute("aria-checked")).toBe("true");
   });

@@ -164,8 +164,9 @@ const TOOL_NAME = { claude: "Claude", codex: "Codex", antigravity: "Antigravity"
 const FILL = { ok: "bg-ac-ok", warn: "bg-ac-warn", alert: "bg-ac-alert", none: "bg-ac-line2" } as const;
 const TEXT = { ok: "text-ac-soft", warn: "text-ac-warn-text", alert: "text-ac-alert-text", none: "text-ac-muted" } as const;
 const RUN_ICON: Record<RunKind, typeof Swords> = { arena: Swords, council: Users, panel: Gavel };
-const RUN_WORD: Record<RunKind, string> = { arena: "arena", council: "council", panel: "panel" };
-const GROUP_WORD: Record<StatusGroup, string> = { "Needs you": "Needs you", Running: "Working", Idle: "Idle" };
+const groupWord = (g: StatusGroup) => t(g === "Needs you" ? "live.groupNeeds" : g === "Running" ? "live.groupWorking" : "live.groupIdle");
+/** `where` as the card shows it: "Hosted" is this app's own marker, anything else is already the shown name. */
+const whereText = (w: string) => (w === "Hosted" ? t("live.hosted") : w === t("v3app.yourTerminal") ? t("v3app.yourTerminalAlone") : w);
 
 type Show = "all" | StatusGroup;
 
@@ -190,15 +191,15 @@ export function LivePage({ sessions, bar, runs, nowMs, onOpen, read }: { session
               <Activity className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-[14px] font-semibold text-ac-text">Live sessions</h2>
-              <p className="truncate text-[11.5px] text-ac-muted">What runs now, on which account, and how full each context is.</p>
+              <h2 className="text-[14px] font-semibold text-ac-text">{t("live.title")}</h2>
+              <p className="truncate text-[11.5px] text-ac-muted">{t("live.subtitle")}</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-ac-ok-tint px-2 py-0.5 text-ac-ok-text">
                   {working > 0 && <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />}
-                  {working} working
+                  {tp("live.working", working)}
                 </span>
-                {needs > 0 && <span className="rounded-full bg-ac-warn-tint px-2 py-0.5 text-ac-warn-text">{needs} need you</span>}
-                <span className="rounded-full bg-ac-raise px-2 py-0.5 text-ac-soft">{idle} idle</span>
+                {needs > 0 && <span className="rounded-full bg-ac-warn-tint px-2 py-0.5 text-ac-warn-text">{tp("live.needYou", needs)}</span>}
+                <span className="rounded-full bg-ac-raise px-2 py-0.5 text-ac-soft">{t("live.idleCount", { count: idle })}</span>
               </div>
             </div>
             <div className="shrink-0 text-right">
@@ -206,7 +207,7 @@ export function LivePage({ sessions, bar, runs, nowMs, onOpen, read }: { session
                 {working}
                 <span className="text-[13px] font-normal text-ac-muted"> / {cards.length}</span>
               </div>
-              <div className="mt-1 text-[11px] text-ac-muted">working</div>
+              <div className="mt-1 text-[11px] text-ac-muted">{t("live.workingLabel")}</div>
             </div>
           </div>
           {/* One segment per session, in the list's order: what runs at a glance. */}
@@ -219,21 +220,21 @@ export function LivePage({ sessions, bar, runs, nowMs, onOpen, read }: { session
           )}
         </header>
 
-        <section aria-label="Sessions" className="mt-5">
+        <section aria-label={t("live.sessions")} className="mt-5">
           <div className="mb-2 flex items-center gap-2">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">Sessions</h3>
-            <span className="text-[11.5px] text-ac-soft">{cards.length} live</span>
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ac-muted">{t("live.sessions")}</h3>
+            <span className="text-[11.5px] text-ac-soft">{t("live.liveCount", { count: cards.length })}</span>
             <span className="ml-auto">
               <Segmented
                 size="sm"
-                label="Show"
+                label={t("live.show")}
                 value={show}
                 onChange={setShow}
                 options={[
-                  { value: "all", label: `All ${cards.length}` },
-                  { value: "Running", label: `Working ${working}` },
-                  { value: "Needs you", label: `Needs you ${needs}` },
-                  { value: "Idle", label: `Idle ${idle}` },
+                  { value: "all", label: t("live.filterAll", { count: cards.length }) },
+                  { value: "Running", label: t("live.filterWorking", { count: working }) },
+                  { value: "Needs you", label: t("live.filterNeeds", { count: needs }) },
+                  { value: "Idle", label: t("live.filterIdle", { count: idle }) },
                 ]}
               />
             </span>
@@ -243,7 +244,7 @@ export function LivePage({ sessions, bar, runs, nowMs, onOpen, read }: { session
               <SessionCard key={c.key} c={c} nowMs={nowMs} picked={c.key === picked} onPick={() => setPicked((k) => (k === c.key ? null : c.key))} />
             ))}
           </div>
-          {visible.length === 0 && <p className="rounded-[10px] border border-dashed border-ac-line px-3 py-8 text-center text-xs text-ac-muted">{cards.length ? "No session in this state right now." : "No session runs right now."}</p>}
+          {visible.length === 0 && <p className="rounded-[10px] border border-dashed border-ac-line px-3 py-8 text-center text-xs text-ac-muted">{cards.length ? t("live.noneInState") : t("live.noneRunning")}</p>}
         </section>
       </div>
       {open && <SessionInfo key={open.key} c={open} nowMs={nowMs} read={read} onClose={() => setPicked(null)} onOpen={() => onOpen(open.key)} />}
@@ -272,7 +273,7 @@ function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number;
       data-live-session={c.key}
       aria-pressed={picked}
       onClick={onPick}
-      title={`${c.title} — show its details`}
+      title={t("live.cardTitle", { title: c.title })}
       className={cn(
         "relative flex flex-col gap-2 rounded-[10px] border border-ac-line bg-ac-panel p-2.5 text-left outline-none transition-transform hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-ac-brand",
         c.group === "Running" && !c.quiet && "ab-ring",
@@ -294,13 +295,13 @@ function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number;
         {c.account.color && <AccountMark color={c.account.color} />}
         <span className="shrink-0">{c.account.name}</span>
         <span className="min-w-0 flex-1 truncate text-ac-muted">{c.model ? `· ${c.model}${c.thinking ? ` · ${c.thinking}` : ""}` : ""}</span>
-        {c.where && <span className="shrink-0 rounded-full bg-ac-raise px-1.5 text-[11px] text-ac-soft">{c.where}</span>}
+        {c.where && <span className="shrink-0 rounded-full bg-ac-raise px-1.5 text-[11px] text-ac-soft">{whereText(c.where)}</span>}
       </span>
 
       <span className="grid h-5 grid-cols-[52px_1fr_auto] items-center gap-2 whitespace-nowrap">
-        <span className="text-[11px] text-ac-muted">Context</span>
+        <span className="text-[11px] text-ac-muted">{t("live.context")}</span>
         {c.contextPct == null ? (
-          <span className="col-span-2 text-[11px] text-ac-faint">not read yet</span>
+          <span className="col-span-2 text-[11px] text-ac-faint">{t("live.notReadYet")}</span>
         ) : (
           <>
             <span className="relative h-1.5 overflow-hidden rounded-full bg-ac-line">
@@ -315,7 +316,7 @@ function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number;
       </span>
 
       <span className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] text-ac-muted">
-        {c.group === "Needs you" && <span className="shrink-0 rounded-full bg-ac-warn-tint px-1.5 text-ac-warn-text">needs you</span>}
+        {c.group === "Needs you" && <span className="shrink-0 rounded-full bg-ac-warn-tint px-1.5 text-ac-warn-text">{t("live.needsYouBadge")}</span>}
         {c.branch && (
           <span className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-ac-raise px-1.5" title={c.branch}>
             <GitBranch className="size-3 shrink-0" />
@@ -324,7 +325,7 @@ function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number;
         )}
         {c.pr != null && <span className="shrink-0 rounded-full bg-ac-raise px-1.5">#{c.pr.number}</span>}
         {c.subagents.total > 0 && (
-          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5", c.subagents.running ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-raise")} title={`${c.subagents.total} subagents, ${c.subagents.running} running`}>
+          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5", c.subagents.running ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-raise")} title={tp("live.subagentsTitle", c.subagents.total, { running: c.subagents.running })}>
             <Bot className="size-3" />
             {c.subagents.running ? `${c.subagents.running}/${c.subagents.total}` : c.subagents.total}
           </span>
@@ -332,7 +333,7 @@ function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number;
         {runs.map((k) => {
           const Icon = RUN_ICON[k];
           return (
-            <span key={k} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-ac-brand-tint px-1.5 text-ac-brand-text" title={`${c.runs[k]} ${RUN_WORD[k]} running`}>
+            <span key={k} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-ac-brand-tint px-1.5 text-ac-brand-text" title={tp(`live.runRunning.${k}`, c.runs[k]!)}>
               <Icon className="size-3" />
               {c.runs[k]}
             </span>
@@ -366,6 +367,8 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 const n = (v: number) => v.toLocaleString("en-US");
 /** Tokens short: 980, 42.1k, 4.25M. Pure. */
 export const tokensShort = (v: number) => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(2)}M` : v >= 1_000 ? `${+(v / 1_000).toFixed(1)}k` : String(v));
+/** A PR's CI state in words: the three the CLI reports, anything else as it comes. */
+const ciState = (ci: string) => (ci === "FAILURE" ? t("live.ciFailing") : ci === "SUCCESS" ? t("live.ciSuccess") : ci === "PENDING" ? t("live.ciPending") : ci.toLowerCase());
 const usd = (v: number) => `$${v < 1 ? v.toFixed(3) : v.toFixed(2)}`;
 
 /** The session's details, beside the cards; the footer opens it. Esc closes. */
@@ -390,38 +393,38 @@ function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: 
   const runs = (Object.keys(c.runs) as RunKind[]).filter((k) => c.runs[k]);
   return (
     // Beside the cards, not over them: the grid narrows and every card stays in view.
-    <div role="dialog" aria-label={`${c.title} — details`} className="flex w-[380px] shrink-0 flex-col border-l border-ac-line bg-ac-panel">
+    <div role="dialog" aria-label={t("live.detailsLabel", { title: c.title })} className="flex w-[380px] shrink-0 flex-col border-l border-ac-line bg-ac-panel">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-ac-line px-4">
         <SessionStateIcon state={c.state} quiet={!!c.quiet} />
         <AppMono m={TOOL_MONO[c.tool]} />
         <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ac-text" title={c.title}>
           {c.title}
         </span>
-        <button type="button" aria-label="Close" title="Close · Esc" onClick={onClose} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
+        <button type="button" aria-label={t("common.close")} title={t("live.closeTip")} onClick={onClose} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
           <X className="size-3.5" />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <Group title="Session">
-          <Fact label="Status">
-            <span className={c.group === "Needs you" ? "text-ac-warn-text" : c.group === "Running" ? "text-ac-ok-text" : undefined}>{GROUP_WORD[c.group]}</span>
+        <Group title={t("live.groupSession")}>
+          <Fact label={t("live.status")}>
+            <span className={c.group === "Needs you" ? "text-ac-warn-text" : c.group === "Running" ? "text-ac-ok-text" : undefined}>{groupWord(c.group)}</span>
             {c.quiet && <span className="text-ac-muted"> · {c.quiet}</span>}
           </Fact>
-          <Fact label="Account">
+          <Fact label={t("live.account")}>
             <span className="inline-flex items-center gap-1.5">
               {c.account.color && <AccountMark color={c.account.color} />}
               {c.account.name} <span className="text-ac-muted">· {TOOL_NAME[c.tool]}</span>
             </span>
           </Fact>
-          <Fact label="Model">{c.model ? `${c.model}${c.thinking ? ` · ${c.thinking}` : ""}` : <span className="text-ac-muted">not known</span>}</Fact>
-          {c.where && <Fact label="Runs in">{c.where}</Fact>}
-          <Fact label="Running for">{c.startedMs != null ? `${duration(nowMs - c.startedMs)}` : <span className="text-ac-muted">not known</span>}</Fact>
-          <Fact label="Last activity">{c.lastActiveMs != null ? ago(nowMs - c.lastActiveMs) : <span className="text-ac-muted">not known</span>}</Fact>
+          <Fact label={t("live.model")}>{c.model ? `${c.model}${c.thinking ? ` · ${c.thinking}` : ""}` : <span className="text-ac-muted">{t("live.notKnown")}</span>}</Fact>
+          {c.where && <Fact label={t("live.runsIn")}>{whereText(c.where)}</Fact>}
+          <Fact label={t("live.runningFor")}>{c.startedMs != null ? `${duration(nowMs - c.startedMs)}` : <span className="text-ac-muted">{t("live.notKnown")}</span>}</Fact>
+          <Fact label={t("live.lastActivity")}>{c.lastActiveMs != null ? ago(nowMs - c.lastActiveMs) : <span className="text-ac-muted">{t("live.notKnown")}</span>}</Fact>
         </Group>
 
-        <Group title="Context">
+        <Group title={t("live.context")}>
           {c.contextPct == null ? (
-            <p className="py-[3px] text-[12px] text-ac-muted">Not read yet.</p>
+            <p className="py-[3px] text-[12px] text-ac-muted">{t("live.notReadYetSentence")}</p>
           ) : (
             <>
               <div className="mb-1.5 mt-0.5 flex items-center gap-2">
@@ -431,30 +434,30 @@ function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: 
                 <span className={cn("font-ac-mono text-[12px] tabular-nums", TEXT[ct])}>{pct(c.contextPct)}</span>
               </div>
               {c.contextTokens != null && (
-                <Fact label="In use">
-                  {n(c.contextTokens)} tokens{c.windowTokens ? <span className="text-ac-muted"> of {tokensShort(c.windowTokens)}</span> : null}
+                <Fact label={t("live.inUse")}>
+                  {t("live.tokens", { count: n(c.contextTokens) })}{c.windowTokens ? <span className="text-ac-muted"> {t("live.ofWindow", { window: tokensShort(c.windowTokens) })}</span> : null}
                 </Fact>
               )}
             </>
           )}
-          {c.cache && c.cache.state !== "unknown" && <Fact label="Cache">{formatCacheLine(c.cache)}</Fact>}
+          {c.cache && c.cache.state !== "unknown" && <Fact label={t("live.cache")}>{formatCacheLine(c.cache)}</Fact>}
         </Group>
 
         {read && (
-          <Group title="Conversation">
+          <Group title={t("live.conversation")}>
             {stats === "loading" ? (
-              <p className="py-[3px] text-[12px] text-ac-muted">Reading the conversation…</p>
+              <p className="py-[3px] text-[12px] text-ac-muted">{t("live.reading")}</p>
             ) : stats === "failed" ? (
-              <p className="py-[3px] text-[12px] text-ac-muted">The conversation could not be read.</p>
+              <p className="py-[3px] text-[12px] text-ac-muted">{t("live.readFailed")}</p>
             ) : st ? (
               <>
-                <Fact label="Your messages">{n(st.prompts)}</Fact>
-                <Fact label="Replies">{n(st.replies)}</Fact>
-                <Fact label="Tool calls">
+                <Fact label={t("live.yourMessages")}>{n(st.prompts)}</Fact>
+                <Fact label={t("live.replies")}>{n(st.replies)}</Fact>
+                <Fact label={t("live.toolCalls")}>
                   {n(st.tools)}
-                  {st.toolsFailed > 0 && <span className="text-ac-alert-text"> · {n(st.toolsFailed)} failed</span>}
+                  {st.toolsFailed > 0 && <span className="text-ac-alert-text"> · {t("live.failed", { count: n(st.toolsFailed) })}</span>}
                 </Fact>
-                <Fact label="Files edited">
+                <Fact label={t("live.filesEdited")}>
                   {n(st.files)}
                   {st.files > 0 && (
                     <span className="font-ac-mono text-[11px]">
@@ -463,73 +466,73 @@ function SessionInfo({ c, nowMs, read, onClose, onOpen }: { c: LiveCard; nowMs: 
                     </span>
                   )}
                 </Fact>
-                {st.subagents > 0 && <Fact label="Subagents">{n(st.subagents)} started</Fact>}
-                {st.compactions > 0 && <Fact label="Compacted">{st.compactions === 1 ? "once" : `${n(st.compactions)} times`}</Fact>}
+                {st.subagents > 0 && <Fact label={t("live.subagents")}>{t("live.subagentsStarted", { count: n(st.subagents) })}</Fact>}
+                {st.compactions > 0 && <Fact label={t("live.compacted")}>{tp("live.compactedTimes", st.compactions, { count: n(st.compactions) })}</Fact>}
                 {c.clears > 0 && <Fact label={t("conversation.info.label")}>{tp("conversation.info.cleared", c.clears, { count: n(c.clears) })}</Fact>}
-                {st.errors > 0 && <Fact label="Errors"><span className="text-ac-alert-text">{n(st.errors)}</span></Fact>}
-                {st.workMs != null && <Fact label="Agent at work">{duration(st.workMs)}</Fact>}
+                {st.errors > 0 && <Fact label={t("live.errors")}><span className="text-ac-alert-text">{n(st.errors)}</span></Fact>}
+                {st.workMs != null && <Fact label={t("live.agentAtWork")}>{duration(st.workMs)}</Fact>}
               </>
             ) : null}
           </Group>
         )}
 
         {read && st && (
-          <Group title="Tokens so far">
+          <Group title={t("live.tokensSoFar")}>
             {st.tokens ? (
               <>
-                <Fact label="Total" title="Input, output and cache together, as the API reported them per message">
+                <Fact label={t("live.total")} title={t("live.totalTip")}>
                   <span className="font-medium">{tokensShort(st.tokens.input + st.tokens.output + st.tokens.cacheRead + st.tokens.cacheWrite)}</span>
                 </Fact>
-                <Fact label="Output">{n(st.tokens.output)}</Fact>
-                <Fact label="Input">{n(st.tokens.input)}</Fact>
-                <Fact label="Cache read">{n(st.tokens.cacheRead)}</Fact>
-                <Fact label="Cache written">{n(st.tokens.cacheWrite)}</Fact>
-                {st.costUsd != null && <Fact label="Cost">{usd(st.costUsd)}</Fact>}
+                <Fact label={t("live.output")}>{n(st.tokens.output)}</Fact>
+                <Fact label={t("live.input")}>{n(st.tokens.input)}</Fact>
+                <Fact label={t("live.cacheRead")}>{n(st.tokens.cacheRead)}</Fact>
+                <Fact label={t("live.cacheWritten")}>{n(st.tokens.cacheWrite)}</Fact>
+                {st.costUsd != null && <Fact label={t("live.cost")}>{usd(st.costUsd)}</Fact>}
               </>
             ) : (
-              <p className="py-[3px] text-[12px] text-ac-muted">{c.tool === "claude" ? "The transcript reports no token usage." : `${TOOL_NAME[c.tool]} reports no token usage here.`}</p>
+              <p className="py-[3px] text-[12px] text-ac-muted">{c.tool === "claude" ? t("live.noUsageTranscript") : t("live.noUsageTool", { tool: TOOL_NAME[c.tool] })}</p>
             )}
           </Group>
         )}
 
-        <Group title="Work">
-          <Fact label="Branch" title={c.branch ?? undefined}>
-            {c.branch ?? <span className="text-ac-muted">none</span>}
-            {c.worktree && <span className="text-ac-muted"> · worktree</span>}
+        <Group title={t("live.work")}>
+          <Fact label={t("live.branch")} title={c.branch ?? undefined}>
+            {c.branch ?? <span className="text-ac-muted">{t("live.none")}</span>}
+            {c.worktree && <span className="text-ac-muted"> · {t("live.worktree")}</span>}
           </Fact>
-          {c.changed != null && <Fact label="Changed files">{n(c.changed)}</Fact>}
+          {c.changed != null && <Fact label={t("live.changedFiles")}>{n(c.changed)}</Fact>}
           {(c.ahead != null || c.behind != null) && (
-            <Fact label="Ahead / behind">
+            <Fact label={t("live.aheadBehind")}>
               ↑{c.ahead ?? 0} ↓{c.behind ?? 0}
             </Fact>
           )}
           {c.pr && (
-            <Fact label="Pull request">
-              #{c.pr.number} <span className={c.pr.ci === "FAILURE" ? "text-ac-alert-text" : "text-ac-muted"}>· CI {c.pr.ci === "FAILURE" ? "failing" : c.pr.ci.toLowerCase()}</span>
+            <Fact label={t("live.pullRequest")}>
+              #{c.pr.number} <span className={c.pr.ci === "FAILURE" ? "text-ac-alert-text" : "text-ac-muted"}>· {t("live.ci", { state: ciState(c.pr.ci) })}</span>
             </Fact>
           )}
           {c.subagents.total > 0 && (
-            <Fact label="Subagents">
-              {c.subagents.running} running <span className="text-ac-muted">of {c.subagents.total}</span>
+            <Fact label={t("live.subagents")}>
+              {t("live.running", { count: c.subagents.running })} <span className="text-ac-muted">{t("live.ofTotal", { total: c.subagents.total })}</span>
             </Fact>
           )}
-          {runs.length > 0 && <Fact label="Running under it">{runs.map((k) => `${c.runs[k]} ${RUN_WORD[k]}`).join(" · ")}</Fact>}
+          {runs.length > 0 && <Fact label={t("live.runningUnder")}>{runs.map((k) => tp(`live.runUnder.${k}`, c.runs[k]!)).join(" · ")}</Fact>}
           {c.checkouts && (
             <div className="py-1">
               <CheckoutList checkouts={c.checkouts} />
             </div>
           )}
           {c.cwd && (
-            <Fact label="Folder" title={c.cwd}>
+            <Fact label={t("live.folder")} title={c.cwd}>
               <span className="font-ac-mono text-[11px]">{c.cwd}</span>
             </Fact>
           )}
         </Group>
       </div>
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-ac-line px-4 py-2.5">
-        <Act onClick={onClose}>Close</Act>
+        <Act onClick={onClose}>{t("common.close")}</Act>
         <Act kind="accent" onClick={onOpen}>
-          Show session
+          {t("live.showSession")}
         </Act>
       </div>
     </div>

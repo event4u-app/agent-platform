@@ -97,7 +97,7 @@ describe("Rollback in German (proj4 G14)", () => {
     try {
       const onRun = vi.fn();
       render(<ChangesWindow files={files} onRun={onRun} onReview={() => {}} onCommit={() => {}} onHide={() => {}} reviewAvailable commitAvailable stashes={[]} shelves={[]} />);
-      fireEvent.click(screen.getByRole("button", { name: /^Roll back 4 files/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^4 Dateien zurückrollen/ }));
       const form = screen.getByRole("form", { name: "Zurückrollen bestätigen" });
       expect(form.textContent).toContain("4 Dateien auf HEAD zurückrollen? Ihre Änderungen gehen verloren; Zurücklegen behält vorher eine Kopie.");
       expect(within(form).getByRole("button", { name: "Abbrechen" })).toBeTruthy();

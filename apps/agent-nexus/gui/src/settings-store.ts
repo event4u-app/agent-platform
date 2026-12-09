@@ -1130,3 +1130,49 @@ export function setStartChoice(folder: string, choice: RememberedStart): void {
     /* no/blocked localStorage → nothing remembered */
   }
 }
+
+const SESSION_SEEN_KEY = "agent-nexus-session-seen";
+
+/** Per session key, the reply time last seen in the window, and when marking started (6.3 unread state).
+ *  Ids and numbers only. Way out: aged out after 30 days and capped by the caller (v3/adapter/unread.ts ageSeen),
+ *  `clearSeenMarks`, and uninstall --force (the webview storage). */
+export interface StoredSeenMarks {
+  since: number;
+  marks: Record<string, number>;
+}
+
+/** The stored marks; the first load (nothing stored, or unreadable) starts them at `now` and stores that,
+ *  so every reply written before counts as read. */
+export function loadSeenMarks(now: number): StoredSeenMarks {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(SESSION_SEEN_KEY) ?? "null");
+    const o = v && typeof v === "object" && !Array.isArray(v) ? (v as { since?: unknown; marks?: unknown }) : null;
+    if (o && typeof o.since === "number" && Number.isFinite(o.since)) {
+      const raw = o.marks && typeof o.marks === "object" && !Array.isArray(o.marks) ? (o.marks as Record<string, unknown>) : {};
+      const marks: Record<string, number> = {};
+      for (const [k, at] of Object.entries(raw)) if (typeof at === "number" && Number.isFinite(at)) marks[k] = at;
+      return { since: o.since, marks };
+    }
+  } catch {
+    /* unreadable: start over */
+  }
+  const fresh = { since: now, marks: {} };
+  saveSeenMarks(fresh);
+  return fresh;
+}
+
+export function saveSeenMarks(m: { since: number; marks: Readonly<Record<string, number>> }): void {
+  try {
+    localStorage.setItem(SESSION_SEEN_KEY, JSON.stringify({ since: m.since, marks: m.marks }));
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+}
+
+export function clearSeenMarks(): void {
+  try {
+    localStorage.removeItem(SESSION_SEEN_KEY);
+  } catch {
+    /* nothing stored */
+  }
+}
