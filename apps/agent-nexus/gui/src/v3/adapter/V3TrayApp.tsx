@@ -27,6 +27,8 @@ import { useV3Feeds, type FeedDeps } from "./useFeeds.js";
 import { useTheme } from "./V3App.js";
 import { TrayVoice } from "../../voice/status.js";
 
+/** The store key of the shared view-model snapshot; the same value as the window's. */
+const SNAPSHOT_KEY = "vm";
 const notInTray = () => Promise.reject(new Error("not read in the tray"));
 
 /** The reads the tray scope allows; the rest are never attempted. */
@@ -195,7 +197,7 @@ export default function V3TrayApp() {
   const { vars, mode } = useTheme();
   return (
     <AcRoot mode={mode} style={vars as CSSProperties}>
-      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey="vm" actions={trayActions}>
+      <ASProvider initial={emptyViewModel()} load={loadViewModel} snapshotKey={SNAPSHOT_KEY} actions={trayActions}>
         <LangKeyed>
           <V3TrayFrame />
         </LangKeyed>

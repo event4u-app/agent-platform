@@ -51,6 +51,10 @@ import { changesView } from "./changesView.js";
 import { chatPane } from "./chatPane.js";
 import { workbench } from "./workbench.js";
 import { sessionList } from "./sessionList.js";
+import { v3window } from "./v3window.js";
+import { live } from "./live.js";
+import { v3tray } from "./v3tray.js";
+import { v3app } from "./v3app.js";
 
 /** All German namespaces, merged; typed so a missing or extra key fails tsc. */
 export const de: { readonly [K in keyof typeof en]: string } = {
@@ -106,4 +110,8 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...chatPane,
   ...workbench,
   ...sessionList,
+  ...v3window,
+  ...live,
+  ...v3tray,
+  ...v3app,
 };
