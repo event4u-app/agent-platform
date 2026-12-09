@@ -3514,7 +3514,7 @@
       "hosts": "macos (webview data dir elsewhere)",
       "status": "active",
       "guard": {
-        "reason": "no free text: on/off flags, numbers, enum choices, versions, layout and window positions, usage numbers keyed by provider/profile, and ids (limit marks, held update ids, own-view session keys); no writer stores text a person or a session wrote"
+        "reason": "no free text: on/off flags, numbers, enum choices, versions, layout and window positions, usage numbers keyed by provider/profile, and ids (limit marks, held update ids, own-view session keys, unread marks: session keys with the reply time last seen, pruned to listed sessions and capped at 500); no writer stores text a person or a session wrote"
       },
       "markers": [
         "localStorage"

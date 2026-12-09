@@ -83,6 +83,22 @@ describe("snapshotOf: a signed-out account's session text is not kept", () => {
   });
 });
 
+describe("snapshotOf: a session's last reply is never cached (6.3)", () => {
+  const rows = [
+    { provider: "claude", profile: "a", sessionId: "1", summary: "kept", lastReply: { text: "The plan is in notes.md", at: 5 } },
+    { provider: "claude", profile: "a", sessionId: "2", summary: "also kept", lastReply: null },
+  ] as unknown as ViewModel["sessionRows"];
+  it("strips lastReply from every row, also with nothing signed out and with summaries shown", () => {
+    const v: ViewModel = { ...emptyViewModel(1), accounts: [{ id: "claude:a", state: "ready", auth: null } as Account], sessionRows: rows, hideSummaries: false };
+    const out = snapshotOf(v);
+    expect(JSON.stringify(out)).not.toContain("notes.md");
+    expect(out.sessionRows!.every((r) => !("lastReply" in r))).toBe(true);
+    expect(out.sessionRows!.map((r) => r.summary)).toEqual(["kept", "also kept"]);
+    // The live view model keeps it: only the cached copy loses it.
+    expect(v.sessionRows![0]!.lastReply).toEqual({ text: "The plan is in notes.md", at: 5 });
+  });
+});
+
 describe("feed snapshots after a sign-out", () => {
   it("pause while an account signed out in this run has not read connected again", async () => {
     const vc = await import("./view-caches.js");

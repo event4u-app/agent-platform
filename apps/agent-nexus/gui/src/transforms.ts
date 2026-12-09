@@ -107,6 +107,10 @@ export interface SessionRow {
   /** Claude Desktop: written lately, but no running process names it — never "live". */
   recentlyActive?: boolean;
   summary?: string | null;
+  /** The newest assistant text (redacted, capped) and its time, from a bounded transcript tail (ADR-010 use, 6.3).
+   *  Absent from an older engine, null when none: no preview, never unread. `at` null: the reply has no time of
+   *  its own, so it shows but is never unread. Read through v3/adapter/unread.ts lastReplyOf. */
+  lastReply?: { text: string; at: number | null } | null;
   context?: SessionContext | null;
   /** The conversation this row stands for: the parts a /clear chained, oldest first, the tip the window runs.
    *  Absent: the row is its own one-part conversation (src/older-cli.ts). */

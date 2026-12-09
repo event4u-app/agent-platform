@@ -47,6 +47,10 @@ import { review } from "./review.js";
 import { resume } from "./resume.js";
 import { palette } from "./palette.js";
 import { actions } from "./actions.js";
+import { changesView } from "./changesView.js";
+import { chatPane } from "./chatPane.js";
+import { workbench } from "./workbench.js";
+import { sessionList } from "./sessionList.js";
 import { v3window } from "./v3window.js";
 import { live } from "./live.js";
 import { v3tray } from "./v3tray.js";
@@ -102,6 +106,10 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...resume,
   ...palette,
   ...actions,
+  ...changesView,
+  ...chatPane,
+  ...workbench,
+  ...sessionList,
   ...v3window,
   ...live,
   ...v3tray,

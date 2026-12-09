@@ -15,7 +15,8 @@ import { PoolsSection } from "../../redesign/screens/pools-panel.js";
 import { UsageHistory, useUsageHistory } from "../../redesign/screens/usage-history.js";
 import { openExternal, useAgentConfigLatest } from "../../redesign/screens/tools.js";
 import { appRequest, useTrayRequests } from "../../redesign/tray/bridge.js";
-import { getFocusTerminal, getLimitAutoOpen, getLinksAsAccount, getStartChoice, setFocusTerminalFlag, setLinksAsAccountFlag, setNotifLastRead, setStartChoice } from "../../settings-store.js";
+import { getFocusTerminal, getLimitAutoOpen, getLinksAsAccount, getStartChoice, loadSeenMarks, saveSeenMarks, setFocusTerminalFlag, setLinksAsAccountFlag, setNotifLastRead, setStartChoice } from "../../settings-store.js";
+import { ageSeen, markSeen as markSeenIn, type SeenMarks } from "./unread.js";
 import { AcRoot } from "../../ui/AcRoot.js";
 import { useHomeDir } from "../../lib/paths.js";
 import { Toaster } from "../../ui/Toaster.js";
@@ -392,7 +393,29 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     startChat(how.profile, row.cwd, prompt);
   };
 
+  // 6.3 unread state: per session, the reply time last seen open here (settings-store, ids and numbers only).
+  // Way out: marks age out after 30 days and are capped (unread.ts ageSeen) — never pruned on whether the
+  // limited listing shows a session; clearSeenMarks and uninstall's webview sweep take the rest.
+  const [seen, setSeen] = useState<SeenMarks>(() => {
+    const now = Date.now();
+    const loaded = loadSeenMarks(now);
+    const aged = ageSeen(loaded, now);
+    if (aged !== loaded) saveSeenMarks(aged);
+    return aged;
+  });
+  const replyAt = useRef(new Map<string, number>());
+  const markSeen = useCallback((key: string) => {
+    const at = replyAt.current.get(key);
+    if (at == null) return;
+    setSeen((m) => {
+      const next = ageSeen(markSeenIn(m, key, at), Date.now());
+      if (next !== m) saveSeenMarks(next);
+      return next;
+    });
+  }, []);
   const data = toV3Data(s, feeds, {
+    seen,
+    markSeen,
     now: s.now,
     appearance,
     prefersDark,
@@ -421,6 +444,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       return !real || !(s.sessionRows ?? []).some((x) => sessionKey(x) === real);
     }),
   });
+  replyAt.current = new Map([...data.sessions, ...(data.paused ?? [])].flatMap((x) => (x.replyAt != null ? [[x.key, x.replyAt] as const] : [])));
   // Until the first read settles, empty lists are "not read yet" (no empty states).
   // Data from the last run stands in until this run's first read: no empty state, no skeleton then.
   data.loading = !s.loaded && !s.fromSnapshot;

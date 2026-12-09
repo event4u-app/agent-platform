@@ -9,7 +9,7 @@ import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { TextInput } from "../ui/TextInput.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { sessionMarkdown } from "./chat-export.js";
 import { conversationNotice } from "./conversation-notice.js";
 import { OwnerCardView } from "./owner-card.js";
@@ -30,14 +30,14 @@ export function Bubble({ children, images = 0, shots, onOpen, loading = false }:
       {seen.length > 0 && (
         <div className={cn("flex flex-wrap gap-1.5", children ? "mb-1.5" : "")}>
           {seen.map((src, i) => (
-            <button key={i} type="button" aria-label={`Image ${i + 1}: open to look at or mark up`} title="Open to look at or mark up" onClick={() => onOpen?.(src, i + 1)} className="overflow-hidden rounded-md border border-ac-line2 hover:border-ac-brand-line">
+            <button key={i} type="button" aria-label={t("chatPane.image.open", { n: i + 1 })} title={t("chatPane.image.openTitle")} onClick={() => onOpen?.(src, i + 1)} className="overflow-hidden rounded-md border border-ac-line2 hover:border-ac-brand-line">
               <img src={src} alt="" className="block max-h-[140px] max-w-[220px] object-contain" />
             </button>
           ))}
         </div>
       )}
       {children}
-      {!loading && images > seen.length && <span className="mt-1 block text-[11px] text-ac-muted">{images === 1 ? "1 image" : `${images} images`}</span>}
+      {!loading && images > seen.length && <span className="mt-1 block text-[11px] text-ac-muted">{tp("chatPane.images", images)}</span>}
     </div>
   );
 }
@@ -67,7 +67,7 @@ export function DiffLines({ hunks, numbered = true }: { hunks: DiffHunk[]; numbe
 }
 
 const TONE = { running: "bg-ac-info", ok: "bg-ac-ok", failed: "bg-ac-alert" } as const;
-/** The verb a tool card shows for an edit: the design calls it "Update". */
+/** The label a tool card shows for an edit: a tool-operation name like Read or Bash, so it stays English in every language. */
 const shown = (name: string) => (name === "Edit" || name === "MultiEdit" || name === "Write" ? "Update" : name);
 
 export function ToolCard({ row }: { row: Extract<ChatRow, { k: "tool" }> }) {
@@ -79,7 +79,7 @@ export function ToolCard({ row }: { row: Extract<ChatRow, { k: "tool" }> }) {
     <div className="overflow-hidden rounded-[10px] border border-ac-line bg-ac-panel">
       <button type="button" aria-expanded={hasDiff ? open : undefined} disabled={!hasDiff} onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs">
         {open ? <ChevronDown className="size-3.5 text-ac-faint" /> : <ChevronRight className={cn("size-3.5", hasDiff ? "text-ac-faint" : "text-transparent")} />}
-        <span className={cn("size-1.5 shrink-0 rounded-full", TONE[row.state])} aria-label={row.state} />
+        <span className={cn("size-1.5 shrink-0 rounded-full", TONE[row.state])} aria-label={t(`chatPane.tool.state.${row.state}`)} />
         <span className="shrink-0 font-semibold text-ac-text">{shown(row.name)}</span>
         <span className="min-w-0 truncate font-ac-mono text-[11.5px] text-ac-muted">{arg}</span>
       </button>
@@ -98,26 +98,26 @@ export function SubagentRow({ row, worktree }: { row: Extract<ChatRow, { k: "sub
   return (
     <div className="flex items-center gap-2 rounded-[10px] border border-ac-line bg-ac-panel px-3 py-1.5 text-xs">
       <SessionStateIcon state={row.state === "running" ? "working" : "done"} />
-      <span className="font-semibold text-ac-text">Task</span>
+      <span className="font-semibold text-ac-text">{t("chatPane.subagent.task")}</span>
       <span className="min-w-0 truncate text-ac-muted">
         {row.type} · {row.description}
       </span>
-      {row.state === "failed" && <span className="shrink-0 text-[11px] text-ac-alert-text">failed</span>}
+      {row.state === "failed" && <span className="shrink-0 text-[11px] text-ac-alert-text">{t("chatPane.subagent.failed")}</span>}
       {worktree && (
-        <span className="inline-flex shrink-0 items-center gap-1 font-ac-mono text-[11px] text-ac-violet-text" title="The subagent's own worktree">
+        <span className="inline-flex shrink-0 items-center gap-1 font-ac-mono text-[11px] text-ac-violet-text" title={t("chatPane.subagent.worktree")}>
           <FolderGit2 className="size-3" />
           {worktree}
         </span>
       )}
-      <span className="ml-auto shrink-0 text-[10.5px] text-ac-faint">subagent · from transcript</span>
+      <span className="ml-auto shrink-0 text-[10.5px] text-ac-faint">{t("chatPane.subagent.fromTranscript")}</span>
     </div>
   );
 }
 
 /** Where a read-only card is answered, when the caller says nothing else. */
-export const IN_TERMINAL = "Answer it in the terminal.";
+export const inTerminal = (): string => t("chatPane.inTerminal");
 
-export function ApprovalCard({ row, agent = "Claude", unanswerable = IN_TERMINAL, onAllow, onAlways, onDeny }: { row: Extract<ChatRow, { k: "approval" }>; agent?: string; unanswerable?: string; onAllow?: () => void; onAlways?: () => void; onDeny?: () => void }) {
+export function ApprovalCard({ row, agent = "Claude", unanswerable = inTerminal(), onAllow, onAlways, onDeny }: { row: Extract<ChatRow, { k: "approval" }>; agent?: string; unanswerable?: string; onAllow?: () => void; onAlways?: () => void; onDeny?: () => void }) {
   const [focused, setFocused] = useState(false);
   if (row.resolved)
     return (
@@ -173,7 +173,7 @@ export function answerOf(picked: readonly string[] | undefined, other: string | 
   return other?.trim() || (picked ?? []).join(", ");
 }
 
-export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip }: { row: Extract<ChatRow, { k: "question" }>; unanswerable?: string; onAnswer?: (answers: Record<string, string>) => void; onSkip?: () => void }) {
+export function QuestionCard({ row, unanswerable = inTerminal(), onAnswer, onSkip }: { row: Extract<ChatRow, { k: "question" }>; unanswerable?: string; onAnswer?: (answers: Record<string, string>) => void; onSkip?: () => void }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   if (row.resolved)
@@ -183,7 +183,7 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
           <div key={q.question} className="flex items-center gap-2">
             <MessageCircleQuestion className="size-3.5 shrink-0" />
             <span className="min-w-0 truncate">{q.question}</span>
-            {row.resolved?.answers ? <span className="shrink-0 font-medium text-ac-text">{row.resolved.answers[q.question] ?? "—"}</span> : <span className="shrink-0">Not answered</span>}
+            {row.resolved?.answers ? <span className="shrink-0 font-medium text-ac-text">{row.resolved.answers[q.question] ?? "—"}</span> : <span className="shrink-0">{t("chatPane.question.notAnswered")}</span>}
           </div>
         ))}
       </div>
@@ -209,7 +209,7 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
         <div key={q.question} className="mb-2.5 last:mb-0">
           <div className="flex items-center gap-2 font-medium text-ac-info-text">
             <MessageCircleQuestion className="size-4" /> {q.question}
-            {q.multiSelect && <span className="text-[11px] font-normal text-ac-muted">pick any</span>}
+            {q.multiSelect && <span className="text-[11px] font-normal text-ac-muted">{t("chatPane.question.pickAny")}</span>}
           </div>
           <div role={q.multiSelect ? "group" : "radiogroup"} aria-label={q.question} className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {q.options.map((o) => {
@@ -223,8 +223,8 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
             })}
             {onAnswer && (
               <TextInput
-                aria-label={`Other answer to ${q.question}`}
-                placeholder="Other…"
+                aria-label={t("chatPane.question.otherAnswer", { question: q.question })}
+                placeholder={t("chatPane.question.otherPlaceholder")}
                 className="w-[180px]"
                 value={other[q.question] ?? ""}
                 onChange={(e) => setOther({ ...other, [q.question]: e.target.value })}
@@ -237,11 +237,11 @@ export function QuestionCard({ row, unanswerable = IN_TERMINAL, onAnswer, onSkip
       {onAnswer ? (
         <div className="mt-2.5 flex items-center gap-2">
           <Button size="sm" variant="primary" disabled={!complete(all(picked, other))} onClick={() => send()}>
-            Answer
+            {t("chatPane.question.answer")}
           </Button>
           {onSkip && (
-            <Button size="sm" variant="ghost" onClick={onSkip} title="Go on without an answer; the agent is told it was skipped">
-              Skip
+            <Button size="sm" variant="ghost" onClick={onSkip} title={t("chatPane.question.skipTitle")}>
+              {t("chatPane.question.skip")}
             </Button>
           )}
         </div>
@@ -294,16 +294,16 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
     case "subagent":
       return <SubagentRow row={row} worktree={on.worktreeOf?.(row.agentId ?? row.id) ?? null} />;
     case "approval":
-      if (on.stale?.has(row.id)) return <ApprovalCard row={row} agent={agent} unanswerable={STALE_CARD} />;
+      if (on.stale?.has(row.id)) return <ApprovalCard row={row} agent={agent} unanswerable={staleCard()} />;
       return <ApprovalCard row={row} agent={agent} unanswerable={on.unanswerable} onAllow={on.approve && (() => on.approve!(row.id, false))} onAlways={on.approve && (() => on.approve!(row.id, true))} onDeny={on.deny && (() => on.deny!(row.id))} />;
     case "question":
-      if (on.stale?.has(row.id)) return <QuestionCard row={row} unanswerable={STALE_CARD} />;
+      if (on.stale?.has(row.id)) return <QuestionCard row={row} unanswerable={staleCard()} />;
       return <QuestionCard row={row} unanswerable={on.unanswerable} onAnswer={on.answer && ((a) => on.answer!(row.id, a))} onSkip={on.skip && (() => on.skip!(row.id))} />;
     case "plan":
       return (
         <div className="rounded-[10px] border border-ac-line bg-ac-panel px-3 py-2 text-[13px] text-ac-soft">
           <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-ac-text">
-            <ListChecks className="size-3.5" /> Plan
+            <ListChecks className="size-3.5" /> {t("chatPane.plan")}
           </div>
           <Markdown source={row.text} />
         </div>
@@ -330,7 +330,7 @@ function ChatRowView({ row, on, agent }: { row: ChatRow; on: ChatHandlers; agent
           </div>
         );
       return (
-        <div data-row="notice" className="flex items-center gap-2 text-[11px] text-ac-faint" title={row.kind === "task" ? "Added by the agent's program when a background task finished; not a message of yours" : "Added by the agent's program: the earlier conversation was summarized"}>
+        <div data-row="notice" className="flex items-center gap-2 text-[11px] text-ac-faint" title={row.kind === "task" ? t("chatPane.notice.taskTip") : t("chatPane.notice.summaryTip")}>
           <span className="h-px flex-1 bg-ac-line" />
           {row.kind === "task" ? <Check className="size-3" /> : <ListChecks className="size-3" />}
           <span className="max-w-[70%] truncate">{row.text}</span>
@@ -364,11 +364,11 @@ export interface ChatHandlers {
 }
 
 /** What a card from before the chat opened says: the new connection cannot answer it, a message can. */
-export const STALE_CARD = "Asked before this chat opened; the agent no longer waits for this answer. Reply in a message below.";
+export const staleCard = (): string => t("chatPane.stale");
 
 /** "12 earlier prompts — load more". Pure. */
 export function earlierLabel(prompts: number): string {
-  return prompts > 0 ? `${prompts} earlier ${prompts === 1 ? "prompt" : "prompts"} — load more` : "Earlier steps — load more";
+  return prompts > 0 ? tp("chatPane.earlier", prompts) : t("chatPane.earlierSteps");
 }
 
 /** The strip over a conversation that does not start at its beginning: says so and loads the turns before. */
@@ -383,10 +383,10 @@ export function EarlierTurns({ prompts, load }: { prompts: number; load: () => P
   };
   return (
     <div className="flex h-7 shrink-0 items-center gap-2 border-b border-ac-line px-3 text-[11px] text-ac-muted">
-      <span>{state === "failed" ? "The earlier turns could not be read." : "The conversation starts earlier."}</span>
+      <span>{state === "failed" ? t("chatPane.earlierFailed") : t("chatPane.startsEarlier")}</span>
       <button type="button" disabled={state === "loading"} onClick={go} className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-ac-text hover:bg-ac-raise disabled:opacity-50 [&_svg]:size-3.5">
         <ChevronUp />
-        {state === "loading" ? "Reading…" : earlierLabel(prompts)}
+        {state === "loading" ? t("chatPane.reading") : earlierLabel(prompts)}
       </button>
     </div>
   );
@@ -415,12 +415,12 @@ export function CopyConversation({ rows, full }: { rows: readonly ChatRow[]; ful
     const id = setTimeout(() => setDone(false), 1500);
     return () => clearTimeout(id);
   }, [done]);
-  const label = done ? "Copied" : "Copy conversation";
+  const label = done ? t("chatPane.copied") : t("chatPane.copy");
   return (
     <button
       type="button"
       aria-label={label}
-      title={done ? "Copied as Markdown" : full ? "Copy the whole conversation as Markdown — the earlier turns are read first" : "Copy the whole conversation as Markdown"}
+      title={done ? t("chatPane.copiedTitle") : full ? t("chatPane.copyFullTitle") : t("chatPane.copyTitle")}
       disabled={!rows.length}
       onClick={() => void copyRows(rows, full).then(() => setDone(true), () => {})}
       className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] text-ac-muted hover:bg-ac-raise hover:text-ac-text disabled:opacity-50 [&_svg]:size-3.5"
@@ -492,13 +492,13 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
     setOpen((o) => !o);
   };
   return (
-    <div role="status" aria-label={latest ? "Your last message" : "Your earlier message"} className="shrink-0 border-b border-ac-line bg-ac-panel">
+    <div role="status" aria-label={latest ? t("chatPane.prompt.last") : t("chatPane.prompt.earlier")} className="shrink-0 border-b border-ac-line bg-ac-panel">
       <div className="flex items-center gap-3 px-4 py-1.5">
         <MessageSquare className={cn("size-4 shrink-0", latest ? "text-ac-info-text" : "text-ac-muted")} aria-hidden />
         <div className="min-w-0 flex-1">
           {/* Says which message it is (owner, 2026-11-29): the last one you sent, or one further up as the view is scrolled. */}
           <span data-prompt-label="" className="block text-[10px] leading-3 text-ac-faint">
-            {latest ? "Your last message" : "Your earlier message"}
+            {latest ? t("chatPane.prompt.last") : t("chatPane.prompt.earlier")}
             {no && ` (#${no[no.length - 1]})`}
           </span>
           <p data-prompt-text="" className="line-clamp-2 whitespace-pre-wrap text-xs leading-snug text-ac-soft">
@@ -507,21 +507,21 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
         </div>
         {more && (
           <Act kind="accent" expanded={open} onClick={toggle}>
-            {open ? "Hide" : "Show context"}
+            {open ? t("chatPane.prompt.hide") : t("chatPane.prompt.showContext")}
           </Act>
         )}
       </div>
       {open && (
-        <ol aria-label="Context" className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5">
+        <ol aria-label={t("chatPane.prompt.context")} className="max-h-[50vh] overflow-y-auto border-t border-ac-line px-4 py-1.5">
           {[...(head ? [{ k: "first", t: head, n: no ? 1 : null }] : []), ...recent.map((t, i) => ({ k: `r${i}`, t, n: no ? no[i] : null }))].map((m, i) => {
             // Between the first message and the last five: the messages left out (owner, 2026-11-30: "ein … in der Mitte").
             const skipped = i === 1 && head ? (no ? no[0] - 2 : null) : 0;
             return (
               <Fragment key={m.k}>
                 {skipped !== 0 && (
-                  <li role="separator" aria-label={skipped ? `${skipped} ${skipped === 1 ? "message" : "messages"} left out` : "Messages left out"} className="flex items-center gap-2 py-0.5 text-[10px] leading-3 text-ac-faint">
+                  <li role="separator" aria-label={skipped ? tp("chatPane.prompt.skipped", skipped) : t("chatPane.prompt.skippedSome")} className="flex items-center gap-2 py-0.5 text-[10px] leading-3 text-ac-faint">
                     <span className="h-px flex-1 bg-ac-line" />
-                    <span aria-hidden>{skipped ? `⋯ ${skipped} more` : "⋯"}</span>
+                    <span aria-hidden>{skipped ? t("chatPane.prompt.more", { count: skipped }) : "⋯"}</span>
                     <span className="h-px flex-1 bg-ac-line" />
                   </li>
                 )}
@@ -532,7 +532,7 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
               </span>
               <span className="min-w-0 flex-1">
                 {/* The same small, faint label as the strip's "Your last message" (owner, 2026-11-29). */}
-                {m.k === "first" && <span data-prompt-label="" className="mb-0.5 block text-[10px] leading-3 text-ac-faint">First message</span>}
+                {m.k === "first" && <span data-prompt-label="" className="mb-0.5 block text-[10px] leading-3 text-ac-faint">{t("chatPane.prompt.first")}</span>}
                 <span data-prompt-body="" className="block whitespace-pre-wrap text-ac-soft">
                   {m.t}
                 </span>
@@ -570,10 +570,10 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
       {f.rows.length > 0 && pinned && context && <PromptStrip key={pinned.id} recent={context.recent} first={context.first} latest={context.latest} numbers={context.numbers} loadFirst={context.first == null ? loadFirst : undefined} />}
       {earlier && <EarlierTurns prompts={earlier.prompts} load={earlier.load} />}
       {f.rows.length === 0 ? (
-        <p className="m-auto text-[13px] text-ac-muted">Nothing in this session yet.</p>
+        <p className="m-auto text-[13px] text-ac-muted">{t("chatPane.empty")}</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <VirtualList label="Conversation" className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => (
+          <VirtualList label={t("chatPane.conversation")} className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => (
             <Pinnable row={r} pin={on.pin}>
               <ChatRowView row={r} on={on} agent={agent} />
             </Pinnable>
