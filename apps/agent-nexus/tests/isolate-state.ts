@@ -20,6 +20,9 @@ gitConfig.forEach(([k, v], i) => {
 process.env.GIT_CONFIG_COUNT = String(base + gitConfig.length);
 // A run started from a git hook carries these; `git -C <temp>` in a fixture would then act on the caller's repository.
 for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"]) delete process.env[k];
+// A run started inside an agent session or a hosted pane carries these; a test would then be the
+// starter Nexus reads them as (start-mode: a named starter with no readable mode counts as plan).
+for (const k of ["AGENT_SWITCH_HOST_PANE", "CLAUDECODE", "TMUX", "TMUX_PANE"]) delete process.env[k];
 // `login` from a plain terminal would hand its sign-in to a running or installed app (src/sign-in-requests.ts).
 process.env.AGENT_NEXUS_APP_SIGNIN = "off";
 

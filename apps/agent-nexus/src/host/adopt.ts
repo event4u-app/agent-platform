@@ -21,7 +21,7 @@ import * as path from "node:path";
 import type { LiveSession } from "../api.js";
 import type { HostedSession } from "./tmux-host.js";
 
-export type AdoptRefusal = "running" | "unknown-live" | "unsupported" | "invalid";
+export type AdoptRefusal = "running" | "unknown-live" | "unsupported" | "invalid" | "mode";
 
 export class AdoptRefused extends Error {
   constructor(
@@ -49,6 +49,12 @@ export interface AdoptDeps {
   folderExists: (dir: string) => boolean;
   liveClaude: (account: string) => LiveSession[];
   codexRunning: (account: string) => boolean;
+  /**
+   * The permission-mode arguments it comes back with, never above what started
+   * the take-over (road-to-one-harness 4.8, src/start-mode.ts `keepModeArgs`).
+   * Throws when the mode cannot be held: refused before anything is ended.
+   */
+  modeArgs: (provider: "claude" | "codex", account: string, sessionId: string) => string[];
   /** End the source between turns and wait for it (refuses mid-turn). */
   stop: (sessionId: string, procs: LiveSession[]) => void;
   start: (o: AdoptStart) => HostedSession;
@@ -72,6 +78,12 @@ export function adopt(d: AdoptDeps, key: string, o: AdoptOptions): HostedSession
   if (!loc) throw new AdoptRefused(`session ${sessionId} not found on ${provider}/${account}`, "invalid");
   if (!loc.cwd) throw new AdoptRefused(`${key} names no folder to resume it in`, "invalid");
   if (!d.folderExists(loc.cwd)) throw new AdoptRefused(`its folder ${loc.cwd} no longer exists`, "invalid");
+  let mode: string[];
+  try {
+    mode = d.modeArgs(provider, account, sessionId);
+  } catch (e) {
+    throw new AdoptRefused((e as Error).message, "mode");
+  }
 
   if (provider === "claude") {
     const live = d.liveClaude(account);
@@ -95,7 +107,7 @@ export function adopt(d: AdoptDeps, key: string, o: AdoptOptions): HostedSession
         );
       }
     }
-    return d.start({ provider, account, sessionId, cwd: loc.cwd, args: ["--resume", sessionId] });
+    return d.start({ provider, account, sessionId, cwd: loc.cwd, args: ["--resume", sessionId, ...mode] });
   }
 
   if (o.stopSource) {
@@ -108,7 +120,7 @@ export function adopt(d: AdoptDeps, key: string, o: AdoptOptions): HostedSession
       "running",
     );
   }
-  return d.start({ provider, account, sessionId, cwd: loc.cwd, args: ["resume", sessionId] });
+  return d.start({ provider, account, sessionId, cwd: loc.cwd, args: ["resume", ...mode, sessionId] });
 }
 
 /** Who holds a take-over: the process, and when it started (a PID alone can be reused). */

@@ -895,6 +895,7 @@ const COMPOSE_GLOBAL = ['-f', '--file', '-p', '--project-name', '--profile', '--
 const COMPOSE_EXEC = ['-e', '--env', '-u', '--user', '-w', '--workdir', '--index'];
 const COMPOSE_RUN = [...COMPOSE_EXEC, '-v', '--volume', '-p', '--publish', '--name', '--entrypoint', '-l', '--label', '--cap-add', '--cap-drop'];
 const KUBECTL_EXEC = [...KUBECTL_GLOBAL, '-c', '--container', '-f', '--filename', '--pod-running-timeout'];
+const AWS_VAULT_EXEC = ['-d', '--duration', '-t', '--mfa-token', '--region', '--prompt', '--backend', '--keychain'];
 const SSH_VALUED = ['-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-p', '-Q', '-R', '-S', '-W', '-w', '-B'];
 
 /** Runs `inner` inside a container, pod or remote host: every path is outside the project, the target comes from `where`. */
@@ -910,7 +911,19 @@ function runInside(env: Env, where: TargetSignals, inner: string[] | string, inh
  * and `run`, `podman exec`, `kubectl exec`, `ssh`. Null when the line is not one.
  */
 function wrapped(env: Env, base: string, args: string[]): Part[] | null {
-    if (base === 'docker' || base === 'podman' || base === 'docker-compose') {
+    if (base === 'aws-vault' && args[0] === 'exec') {
+        // The inner command runs with PROFILE's credentials: read as that profile's selection, on this machine.
+        const { rest } = scan(args.slice(1), AWS_VAULT_EXEC);
+        const profile = rest[0] ?? '';
+        const inner = rest[1] === '--' ? rest.slice(2) : rest.slice(1);
+        // The profile is the target of every inner part (a script, an interpreter), like a container's;
+        // the files it touches are still this machine's.
+        const where: TargetSignals = { cloud: true, cloudProfile: profile };
+        const profileEnv: Env = { ...env, wrappers: [...(env.wrappers ?? []), where], inherited: { ...(env.inherited ?? {}), AWS_PROFILE: profile } };
+        if (!inner.length) return [{ ...part('C', 'execute', `aws-vault exec ${profile}`, "a shell holding the profile's credentials: an interactive session, unknown shape", { outward: true }), signals: where }];
+        return segment(profileEnv, { env: {}, words: inner, writes: [], piped: false });
+    }
+    if (base === 'docker'|| base === 'podman' || base === 'docker-compose') {
         const global = base === 'docker-compose' ? { opts: [], rest: ['compose', ...args] } : scan(args, DOCKER_GLOBAL);
         const daemon = optValue(global.opts, ['-H', '--host']);
         const hosts = daemon ? (hostSignals([daemon]).hosts ?? []) : [];
@@ -951,10 +964,77 @@ function wrapped(env: Env, base: string, args: string[]): Part[] | null {
     return null;
 }
 
-function segment(env: Env, seg: Segment, stdin?: string): Part[] {
+/** Reserved words that stand before a command and run nothing themselves. */
+const PEELED = new Set(['!', '{', '}', 'then', 'do', 'else', 'elif', 'if', 'while', 'until']);
+const CLOSERS = new Set(['fi', 'done', 'esac', '}']);
+
+/**
+ * The command a compound form runs: reserved words, `time`, `coproc`, `function NAME`
+ * and the assignments after them peeled off its front, the assignments into its env
+ * (later wins). `then AWS_PROFILE=acme aws …` is `aws` with that profile. Only a word
+ * the lexer read unquoted is a reserved word: `"for" i` and an argv `[for, i]` run `for`.
+ */
+function peel(seg: Segment): Segment {
+    const words = [...seg.words];
+    const bare = seg.bare ? [...seg.bare] : undefined;
+    const env = { ...seg.env };
+    const drop = (n: number) => {
+        words.splice(0, n);
+        bare?.splice(0, n);
+    };
+    for (;;) {
+        const w = words[0];
+        if (w === undefined) break;
+        const keyword = Boolean(bare?.[0]);
+        if (keyword && PEELED.has(w)) drop(1);
+        else if (keyword && w === 'time' && (words[1] === undefined || !words[1].startsWith('-') || words[1] === '-p' || words[1] === '--')) drop(words[1] === '-p' || words[1] === '--' ? 2 : 1);
+        else if (keyword && w === 'coproc') drop(words[2] === '{' ? 2 : 1);
+        else if (keyword && w === 'function' && words.length > 1) drop(2);
+        else if (ASSIGNMENT_WORD.test(w)) {
+            const [k, ...v] = w.split('=');
+            drop(1);
+            env[k] = v.join('=');
+        } else break;
+    }
+    return words.length === seg.words.length ? seg : { ...seg, env, words, bare };
+}
+
+/** A compound header or closer that runs nothing: `for NAME in …`, `select NAME in …`, `case W in`, `fi`, `done`, `esac`, `}`. Unquoted only. */
+function header(words: string[], bare: boolean[] | undefined): string | null {
+    if (!bare?.[0]) return null;
+    const [w, name, third] = words;
+    if ((w === 'for' || w === 'select') && (name === undefined ? w === 'for' : /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && (third === undefined || third === 'in'))) return `${w} loop header`;
+    if (w === 'case' && words.length === 3 && third === 'in') return 'case header';
+    if (words.length === 1 && CLOSERS.has(w)) return `${w} closes a compound command`;
+    return null;
+}
+
+/**
+ * The variables a command leaves set for the commands after it in the same shell:
+ * an assignment-only command, `export`, `declare -x`/`typeset -x`, `readonly`, and
+ * granted's `assume PROFILE` (sets AWS_PROFILE). `unset` is ignored: the stricter value stays.
+ */
+function exported(raw: Segment): Record<string, string> | null {
+    const seg = peel(raw);
+    const [cmd, ...args] = seg.words;
+    if (cmd === undefined) return Object.keys(seg.env).length ? seg.env : null;
+    const set = (words: string[]) => assignments(words);
+    if (cmd === 'export' || cmd === 'readonly') return set(args);
+    if ((cmd === 'declare' || cmd === 'typeset') && args.some((a) => /^-[A-Za-z]*x/.test(a))) return set(args);
+    if (cmd === 'assume') {
+        const profile = positionals(args)[0];
+        return profile ? { AWS_PROFILE: profile } : null;
+    }
+    return null;
+}
+
+function segment(env: Env, raw: Segment, stdin?: string): Part[] {
+    const seg = peel(raw);
     const [cmd, ...args] = seg.words;
     const parts: Part[] = writesOf(env, seg.writes, 'write', 'writes by redirection');
     if (!cmd) return parts.length ? parts : [part('A', 'read', '', 'empty command')];
+    const opens = header(seg.words, seg.bare);
+    if (opens) return parts.length ? parts : [part('A', 'read', cmd, opens)];
     const segEnv = { ...(env.inherited ?? {}), ...seg.env };
     const signals: TargetSignals = { env: segEnv, ...flagSignals(args) };
     const add = (p: Part) => parts.push({ ...p, signals: { ...signals, ...p.signals, env: segEnv } });
@@ -1103,8 +1183,30 @@ const hostOf = (s: string) => s.replace(/^[^@]*@/, '');
 function shellParts(env: Env, command: unknown): Part[] {
     if (typeof command !== 'string' || !command.trim()) return [part('C', 'unknown', String(command), 'command missing or not text: unknown shape')];
     const lexed = lex(command);
-    if (lexed.unknown) return [part('C', 'unknown', command, `${lexed.unknown}: unknown shape`)];
-    return lexed.segments.flatMap((s, i) => segment(env, s, s.piped && i > 0 ? lexed.segments[i - 1].words.join(' ') : undefined));
+    // The shell's own state carries from one command to the next: the cwd (`cd`) and what
+    // is exported. A `( … )` subshell gets a copy; when it closes, the state before it returns.
+    const local: Env = { ...env };
+    const saved: { cwd: string; inherited?: Record<string, string> }[] = [];
+    let open: number[] = [];
+    const parts = lexed.segments.flatMap((s, i) => {
+        const frames = s.frames ?? [];
+        let common = 0;
+        while (common < open.length && common < frames.length && open[common] === frames[common]) common++;
+        if (saved.length > common) {
+            local.cwd = saved[common].cwd;
+            local.inherited = saved[common].inherited;
+            saved.length = common;
+        }
+        for (let k = common; k < frames.length; k++) saved.push({ cwd: local.cwd, inherited: local.inherited });
+        open = frames;
+        const out = segment(local, s, s.piped && i > 0 ? lexed.segments[i - 1].words.join(' ') : undefined);
+        const vars = exported(s);
+        if (vars) local.inherited = { ...(local.inherited ?? {}), ...vars };
+        return out;
+    });
+    // An unknown shape still runs what came before it: those commands count, and the unknown part is C.
+    if (lexed.unknown) parts.push(part('C', 'unknown', command, `${lexed.unknown}: unknown shape`));
+    return parts;
 }
 
 // ---- tools ----

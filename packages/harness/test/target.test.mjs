@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 
-import { classify, validate } from "../src/index.ts";
+import { classify, decide, validate } from "../src/index.ts";
 import { DEFAULT_CONTEXT } from "./fixtures/corpus.mjs";
 
 const environment = JSON.parse(fs.readFileSync(new URL("./fixtures/environments.json", import.meta.url), "utf8"));
@@ -200,4 +200,27 @@ test("a push that can update a protected branch without naming it is production"
 test("S3: a copy out of a bucket changes only its local destination; an ambiguous line counts every bucket", () => {
   assert.equal(target("aws s3 cp s3://acme-prod-assets/a ./a --profile acme-dev").class, "development");
   assert.equal(target("aws s3 cp s3://acme-prod-assets/a ./a --exclude x --profile acme-dev").class, "production");
+});
+
+// `aws-vault exec PROFILE [--] cmd` runs cmd with that profile's credentials (2.3 finding, 2026-12-09):
+// N1 reads the profile as the inner command's selection; with no inner command it is a shell holding them.
+test("aws-vault exec: the inner command is read under the profile it runs with", () => {
+  const decideFor = (command) => {
+    const c = classify({ tool: "Bash", input: { command } }, { ...DEFAULT_CONTEXT, environment });
+    return { target: c.target.class, verdict: decide({ classification: c }).verdict };
+  };
+  for (const command of [
+    "aws-vault exec acme -- aws s3 rm s3://b/x",
+    "aws-vault exec acme aws s3 rm s3://b/x",
+    "aws-vault exec --duration 1h acme -- aws s3 rm s3://b/x",
+    "aws-vault exec -d 1h --no-session acme -- terraform destroy",
+    "if true; then aws-vault exec acme -- aws s3 rm s3://b/x; fi",
+    "aws-vault exec acme",
+  ]) {
+    const r = decideFor(command);
+    assert.equal(r.target, "production", command);
+    assert.equal(r.verdict, "ask", command);
+  }
+  assert.equal(decideFor("aws-vault exec acme-dev -- aws ec2 run-instances --image-id ami-1").target, "development");
+  assert.equal(decideFor("aws-vault list").verdict === "run" || decideFor("aws-vault list").target !== "production", true);
 });

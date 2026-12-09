@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { codexConfigMode, codexModeArgs, MODE_ORDER, ModeAboveStarter, modeRank, NO_FACTS, normalMode, processFacts, sessionModeFromDisk, startersFrom, starterCeiling, strictestCeiling, startModeArgs } from "../src/start-mode.js";
+import { ceilingHere, codexConfigMode, codexModeArgs, heldBelowOwn, keepModeArgs, MODE_ORDER, ModeAboveStarter, modeRank, NO_FACTS, normalMode, processFacts, sessionModeFromDisk, startersFrom, starterCeiling, strictestCeiling, startModeArgs } from "../src/start-mode.js";
 import { cmdSwarm, memberStartArgs, type Self } from "../src/commands/swarm.js";
 import { configDir } from "../src/profiles.js";
 import { readSwarms, SWARMS_FILE } from "../src/swarms.js";
@@ -70,12 +70,16 @@ test("processFacts: the pane a process runs in is found by walking its parents t
   assert.deepEqual(processFacts(user, 10, () => "claude/w/x"), { hostedKey: null, inPane: false, underAgent: true });
 });
 
-test("starterCeiling: read from the starter's own record, never from the caller; an unreadable session is `default`", () => {
+test("starterCeiling: read from the starter's own record, never from the caller; a named session whose mode cannot be read is `plan`", () => {
   assert.equal(starterCeiling({ kind: "person" }, () => "bypassPermissions").mode, null);
   assert.equal(starterCeiling({ kind: "session", key: "claude/w/1111-2222" }, () => "acceptEdits").mode, "acceptEdits");
   assert.equal(starterCeiling({ kind: "session", key: "claude/w/1111-2222" }, () => "manual").mode, "default");
-  assert.equal(starterCeiling({ kind: "session", key: "claude/w/1111-2222" }, () => null).mode, "default");
-  assert.equal(starterCeiling({ kind: "session", key: "claude/w/1111-2222" }, () => "something-new").mode, "default");
+  // 2026-12-09 (review item 1): a named starter whose mode is not known may run in plan; it never counts above that.
+  const unread = starterCeiling({ kind: "session", key: "claude/w/1111-2222" }, () => null);
+  assert.equal(unread.mode, "plan");
+  assert.match(unread.why, /claude\/w\/1111-2222/);
+  assert.match(unread.why, /strictest/);
+  assert.equal(starterCeiling({ kind: "session", key: "claude/w/1111-2222" }, () => "something-new").mode, "plan");
   assert.equal(starterCeiling({ kind: "session", key: null }, () => "bypassPermissions").mode, "default");
 });
 
@@ -148,15 +152,59 @@ test("codexConfigMode: the account's config.toml mapped onto the order; anything
   assert.equal(codexConfigMode(dir), null);
 });
 
-test("sessionModeFromDisk: the newest transcript line's mode, else the account's default mode", () => {
+/** Hosted-session records as `host start` writes them (the registry under the state folder). */
+function hostedRecords(rows: Record<string, { startMode?: string }>): void {
+  const file = path.join(process.env.AGENT_SWITCH_HOME!, "host", "sessions.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const reg: Record<string, unknown> = {};
+  for (const [key, over] of Object.entries(rows)) {
+    const [provider, account, sessionId] = key.split("/");
+    reg[key] = { key, provider, account, sessionId, window: "@9", cwd: "/w", startedAt: "t", ...over };
+  }
+  fs.writeFileSync(file, JSON.stringify(reg));
+}
+
+test("sessionModeFromDisk: the newest transcript line's mode, else the mode its hosted start pinned; never the account's default", () => {
   const dir = configDir("claude", "modes");
   fs.mkdirSync(path.join(dir, "projects", "-w"), { recursive: true });
   fs.writeFileSync(path.join(dir, "projects", "-w", "aaaa-1111.jsonl"), [{ permissionMode: "bypassPermissions" }, { permissionMode: "default" }].map((l) => JSON.stringify(l)).join("\n") + "\n");
   assert.equal(sessionModeFromDisk("claude/modes/aaaa-1111"), "default");
+  // 2026-12-09 (review item 1a): the account's default is not what a session runs in; started in plan, it is plan.
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ permissions: { defaultMode: "acceptEdits" } }));
-  assert.equal(sessionModeFromDisk("claude/modes/bbbb-2222"), "acceptEdits");
+  hostedRecords({ "claude/modes/cccc-3333": { startMode: "plan" }, "codex/modes/dddd-4444": { startMode: "plan" } });
+  assert.equal(sessionModeFromDisk("claude/modes/cccc-3333"), "plan");
+  assert.equal(sessionModeFromDisk("claude/modes/bbbb-2222"), null, "nothing recorded: not known");
+  // 1b: a Codex session's mode is the one its start pinned; nothing else says it.
+  assert.equal(sessionModeFromDisk("codex/modes/dddd-4444"), "plan");
   assert.equal(sessionModeFromDisk("codex/modes/aaaa-1111"), null);
   assert.equal(sessionModeFromDisk("not a key"), null);
+  hostedRecords({});
+});
+
+test("4.8 review item 1: a named starter in plan never yields a ceiling above plan, whatever its account defaults to", () => {
+  const claude = configDir("claude", "lift");
+  fs.mkdirSync(claude, { recursive: true });
+  fs.writeFileSync(path.join(claude, "settings.json"), JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }));
+  const codex = configDir("codex", "lift");
+  fs.mkdirSync(codex, { recursive: true });
+  fs.writeFileSync(path.join(codex, "config.toml"), 'approval_policy = "on-request"\nsandbox_mode = "workspace-write"\n');
+  // (a) started in plan, no transcript record yet: its start record says plan.
+  hostedRecords({ "claude/lift/eeee-5555": { startMode: "plan" }, "codex/lift/ffff-6666": { startMode: "plan" } });
+  const a = ceilingHere({ AGENT_SWITCH_HOST_PANE: "claude/lift/eeee-5555" }, NO_FACTS);
+  assert.equal(a.mode, "plan", a.why);
+  assert.deepEqual(startModeArgs("claude", undefined, a, () => "bypassPermissions"), ["--permission-mode", "plan"]);
+  assert.throws(() => startModeArgs("claude", "acceptEdits", a, () => null), ModeAboveStarter);
+  // (b) a Codex starter in read-only / never: no `on-request` child.
+  const b = ceilingHere({ AGENT_SWITCH_HOST_PANE: "codex/lift/ffff-6666" }, NO_FACTS);
+  assert.equal(b.mode, "plan", b.why);
+  assert.deepEqual(startModeArgs("codex", undefined, b, () => "auto"), codexModeArgs("plan"));
+  // No start record at all: the strictest, said so, never the account default.
+  hostedRecords({});
+  for (const key of ["claude/lift/eeee-5555", "codex/lift/ffff-6666"]) {
+    const c = ceilingHere({ AGENT_SWITCH_HOST_PANE: key }, NO_FACTS);
+    assert.equal(c.mode, "plan", c.why);
+    assert.match(c.why, /strictest/);
+  }
 });
 
 test("memberStartArgs: the asked mode reaches the member's own start, where it is checked again", () => {
@@ -205,4 +253,44 @@ test("4.8 verify: a swarm start from a default-mode session asking a member in b
     else process.env.AGENT_SWITCH_HOST_PANE = before.pane;
     if (before.parent !== undefined) process.env.AGENT_SWITCH_PARENT_SESSION = before.parent;
   }
+});
+
+test("keepModeArgs: a respawn or take-over from a default-mode starter never brings a bypassPermissions session back above default", () => {
+  // The session's account defaults to bypassPermissions and its transcript records no mode: held to the ceiling, not refused.
+  assert.deepEqual(keepModeArgs("claude", null, fromDefault, () => "bypassPermissions"), ["--permission-mode", "default"]);
+  // Its own recorded mode above the ceiling is held to the ceiling too; the caller's flags never enter.
+  assert.deepEqual(keepModeArgs("claude", "bypassPermissions", fromDefault, () => null), ["--permission-mode", "default"]);
+  // At or below the ceiling it keeps its own recorded mode, ahead of the account's default.
+  assert.deepEqual(keepModeArgs("claude", "plan", fromDefault, () => "bypassPermissions"), ["--permission-mode", "plan"]);
+  assert.deepEqual(keepModeArgs("claude", "acceptEdits", { mode: "auto", why: "x" }, () => "default"), ["--permission-mode", "acceptEdits"]);
+  // Codex: pinned on the same order from its account's config.
+  assert.deepEqual(keepModeArgs("codex", null, fromDefault, () => "bypassPermissions"), codexModeArgs("default"));
+});
+
+test("keepModeArgs: the person (no ceiling) brings a session back in the mode it last recorded, never lifted to the account default", () => {
+  assert.deepEqual(keepModeArgs("claude", "default", { mode: null, why: "the person" }, () => "bypassPermissions"), ["--permission-mode", "default"]);
+  assert.deepEqual(keepModeArgs("claude", "manual", { mode: null, why: "the person" }, () => null), ["--permission-mode", "default"]);
+  // Nothing recorded: unchanged, the account's own start.
+  assert.deepEqual(keepModeArgs("claude", null, { mode: null, why: "the person" }, () => "bypassPermissions"), []);
+  assert.deepEqual(keepModeArgs("claude", "a-mode-from-the-future", { mode: null, why: "the person" }, () => null), []);
+  assert.deepEqual(keepModeArgs("codex", null, { mode: null, why: "the person" }, () => "bypassPermissions"), []);
+});
+
+test("keepModeArgs: before its first turn a session comes back in the mode its start pinned, ahead of the account default (review item 3)", () => {
+  const person = { mode: null, why: "the person" };
+  assert.deepEqual(keepModeArgs("claude", null, person, () => "bypassPermissions", "plan"), ["--permission-mode", "plan"]);
+  // Its transcript, once it has one, is newer than its start.
+  assert.deepEqual(keepModeArgs("claude", "acceptEdits", person, () => null, "plan"), ["--permission-mode", "acceptEdits"]);
+  assert.deepEqual(keepModeArgs("codex", null, person, () => "bypassPermissions", "plan"), codexModeArgs("plan"));
+  // Under a ceiling the start record is its own mode, held to the ceiling.
+  assert.deepEqual(keepModeArgs("claude", null, { mode: "auto", why: "x" }, () => "bypassPermissions", "plan"), ["--permission-mode", "plan"]);
+  assert.deepEqual(keepModeArgs("claude", null, fromDefault, () => null, "bypassPermissions"), ["--permission-mode", "default"]);
+});
+
+test("heldBelowOwn: says when a session comes back below its own mode, naming both modes", () => {
+  const line = heldBelowOwn("claude/w/1111-2222", "bypassPermissions", fromDefault);
+  assert.ok(line && /bypassPermissions/.test(line) && /\bdefault\b/.test(line) && /claude\/w\/1111-2222/.test(line), String(line));
+  assert.equal(heldBelowOwn("claude/w/1111-2222", "plan", fromDefault), null);
+  assert.equal(heldBelowOwn("claude/w/1111-2222", null, fromDefault), null);
+  assert.equal(heldBelowOwn("claude/w/1111-2222", "bypassPermissions", { mode: null, why: "the person" }), null);
 });
