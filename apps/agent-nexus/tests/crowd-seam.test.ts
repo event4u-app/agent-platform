@@ -85,14 +85,19 @@ test("Edit, MultiEdit of crowd-runs.json and its lock and temp siblings are refu
 });
 
 test("a case-changed path is refused where the file system ignores case (darwin, win32), not on linux", () => {
-  const root = rootDir();
-  const shouted = path.join(root, "Crowd-Confirm", "x.json");
+  // Each case builds its paths with the path module of the platform it names, so the
+  // runner's own platform (a C:\ root on Windows) never decides the answer.
   const noLink = (p: string) => {
     throw Object.assign(new Error(`ENOENT ${p}`), { code: "ENOENT" });
   };
-  denied(pre("Write", { file_path: shouted, content: "{}" }), root, { platform: "darwin", realpath: noLink });
-  denied(pre("Write", { file_path: path.join(root, "CROWD-RUNS.JSON") }), root, { platform: "darwin", realpath: noLink });
-  allowed(pre("Write", { file_path: shouted, content: "{}" }), root, { platform: "linux", realpath: noLink });
+  const posixRoot = "/home/someone/.agent-nexus";
+  const posixShouted = path.posix.join(posixRoot, "Crowd-Confirm", "x.json");
+  denied(pre("Write", { file_path: posixShouted, content: "{}" }), posixRoot, { platform: "darwin", realpath: noLink });
+  denied(pre("Write", { file_path: path.posix.join(posixRoot, "CROWD-RUNS.JSON") }), posixRoot, { platform: "darwin", realpath: noLink });
+  allowed(pre("Write", { file_path: posixShouted, content: "{}" }), posixRoot, { platform: "linux", realpath: noLink });
+  const winRoot = "C:\\Users\\someone\\.agent-nexus";
+  denied(pre("Write", { file_path: path.win32.join(winRoot, "Crowd-Confirm", "x.json"), content: "{}" }), winRoot, { platform: "win32", realpath: noLink });
+  denied(pre("Write", { file_path: path.win32.join(winRoot, "CROWD-RUNS.JSON") }), winRoot, { platform: "win32", realpath: noLink });
 });
 
 test("a Write through a symlinked folder that ends in the confirm folder is refused", () => {

@@ -21,6 +21,10 @@ import { SAMPLE_IMAGE, SAMPLE_MARKS } from "./image-sample.js";
 import { THEME_SHOTS } from "./theme-shots.js";
 import { addTerminalImages, forgetTerminalImages } from "../terminal-images.js";
 import type { TerminalImageIo } from "../workbench.js";
+import { t } from "../../i18n/index.js";
+
+/** Demo data a person or an agent wrote (session titles, paths, commands, branches, product names): shown as it is in every language, so it never goes through t(). */
+const demo = <S extends string>(s: S): S => s;
 
 /** The canvas's terminals read every image as the sample and "save" an edit under a made-up path (no Tauri). */
 const FIXTURE_IMAGE_IO: TerminalImageIo = {
@@ -36,8 +40,8 @@ const LOGIN_MAILBOXES = [
   { id: "imap-old", kind: "imap" as const, address: "old@example.org", signedIn: false, addedAt: "2026-11-02T08:00:00Z", host: "imap.example.org", port: 993, user: "old@example.org" },
 ];
 const LOGIN_MAIL_ON = {
-  add: async () => ({ event: "error" as const, message: "The canvas adds no mailbox." }),
-  test: async () => ({ ok: true as const, detail: "Signed in; the login mail would be read here." }),
+  add: async () => ({ event: "error" as const, message: t("scene.mailNone") }),
+  test: async () => ({ ok: true as const, detail: t("scene.mailSignedIn") }),
   remove: async () => {},
   openUrl: () => {},
 };
@@ -99,47 +103,47 @@ const S = (s: Partial<RowSession> & Pick<RowSession, "key" | "title" | "state">)
 /** The subagents' own transcripts, by agent id: what the subagent board opens. */
 const SUBAGENT_RUNS: Record<string, AsEvent[]> = {
   c2: [
-    { t: "tool.started", id: "t1", name: "Edit", summary: "src/engine/stores.ts", input: { file_path: "src/engine/stores.ts" }, parentToolId: null },
+    { t: "tool.started", id: "t1", name: "Edit", summary: demo("src/engine/stores.ts"), input: { file_path: "src/engine/stores.ts" }, parentToolId: null },
     { t: "tool.finished", id: "t1", ok: true, summary: "" },
-    { t: "message", id: "m1", role: "assistant", text: "Moved sessions.json and arms.json into the event store; the JSON files stay as a read-only fallback. Running the store tests.", images: 0 },
-    { t: "tool.started", id: "t2", name: "Bash", summary: "npm test -- store", input: { command: "npm test -- store" }, parentToolId: null },
+    { t: "message", id: "m1", role: "assistant", text: demo("Moved sessions.json and arms.json into the event store; the JSON files stay as a read-only fallback. Running the store tests."), images: 0 },
+    { t: "tool.started", id: "t2", name: "Bash", summary: demo("npm test -- store"), input: { command: "npm test -- store" }, parentToolId: null },
   ],
 };
 
 const SESSIONS: RowSession[] = [
-  S({ key: "claude/work/s-store", title: "v3 engine: event store + ingest", state: "working", branch: "feat/event-store", pr: { number: 142, ci: "PENDING", mergeable: "MERGEABLE" },
+  S({ key: "claude/work/s-store", title: demo("v3 engine: event store + ingest"), state: "working", branch: "feat/event-store", pr: { number: 142, ci: "PENDING", mergeable: "MERGEABLE" },
     children: [
-      { id: "c1", label: "Explore · schema of sessions.json", kind: "subagent", state: "done", source: "hook" },
-      { id: "c2", label: "general-purpose · migrate JSON stores", kind: "subagent", state: "working", source: "files", doing: "Bash · npm test -- store", startedMs: NOW - 6 * MIN },
-      { id: "c3", label: "code-reviewer · ingest dedupe", kind: "subagent", state: "working", source: "hook", doing: "Read · src/engine/ingest.ts", startedMs: NOW - 2 * MIN },
+      { id: "c1", label: demo("Explore · schema of sessions.json"), kind: "subagent", state: "done", source: "hook" },
+      { id: "c2", label: demo("general-purpose · migrate JSON stores"), kind: "subagent", state: "working", source: "files", doing: "Bash · npm test -- store", startedMs: NOW - 6 * MIN },
+      { id: "c3", label: demo("code-reviewer · ingest dedupe"), kind: "subagent", state: "working", source: "hook", doing: "Read · src/engine/ingest.ts", startedMs: NOW - 2 * MIN },
     ] }),
-  S({ key: "claude/personal/s-themes", title: "Theme system, Darcula default", state: "needs-you", account: { name: "personal", nearLimit: false }, branch: "feat/themes", pr: { number: 145, ci: "SUCCESS", mergeable: "MERGEABLE" }, needsYou: true }),
-  S({ key: "codex/work/s-hook", title: "as-hook p95 benchmark", state: "idle", branch: "perf/as-hook", children: [{ id: "c9", label: "subagent rollouts, content not read", kind: "subagent", state: "done", source: "counted", count: 2 }] }),
-  S({ key: "claude/work/s-council", title: "Release plan agent-config 1.9", state: "working", branch: "main", account: { name: "lab", nearLimit: false },
+  S({ key: "claude/personal/s-themes", title: demo("Theme system, Darcula default"), state: "needs-you", account: { name: "personal", nearLimit: false }, branch: "feat/themes", pr: { number: 145, ci: "SUCCESS", mergeable: "MERGEABLE" }, needsYou: true }),
+  S({ key: "codex/work/s-hook", title: demo("as-hook p95 benchmark"), state: "idle", branch: "perf/as-hook", children: [{ id: "c9", label: t("scene.rollouts"), kind: "subagent", state: "done", source: "counted", count: 2 }] }),
+  S({ key: "claude/work/s-council", title: demo("Release plan agent-config 1.9"), state: "working", branch: "main", account: { name: "lab", nearLimit: false },
     children: [
-      { id: "k1", label: "Council seat · architect", kind: "council-seat", state: "done", source: "lineage" },
-      { id: "k2", label: "Council seat · skeptic", kind: "council-seat", state: "working", source: "lineage" },
-      { id: "k3", label: "Council seat · release manager", kind: "council-seat", state: "working", source: "lineage" },
-      { id: "board:claude/work/s-council|council", label: "Council · live", kind: "council-board", state: "working", source: "files" },
+      { id: "k1", label: t("scene.seatArchitect"), kind: "council-seat", state: "done", source: "lineage" },
+      { id: "k2", label: t("scene.seatSkeptic"), kind: "council-seat", state: "working", source: "lineage" },
+      { id: "k3", label: t("scene.seatRelease"), kind: "council-seat", state: "working", source: "lineage" },
+      { id: "board:claude/work/s-council|council", label: t("scene.councilLive"), kind: "council-board", state: "working", source: "files" },
     ] }),
-  S({ key: "claude/work/s-arena", title: "Signing arena: stable TCC identity", state: "working", branch: "dev/v3",
+  S({ key: "claude/work/s-arena", title: demo("Signing arena: stable TCC identity"), state: "working", branch: "dev/v3",
     children: [
-      { id: "board:claude/work/s-arena|arena:tcc-signing", label: "Arena · tcc-signing · round 3 · 4/10 left", kind: "arena-board", state: "working", source: "files",
+      { id: "board:claude/work/s-arena|arena:tcc-signing", label: t("scene.arenaBoard"), kind: "arena-board", state: "working", source: "files",
         children: [
-          { id: "board:claude/work/s-arena|workflow:wf_r3", label: "tcc-signing-arena-judge · 1/2 · Judge", kind: "workflow", state: "working", source: "files" },
-          { id: "board:claude/work/s-arena|workflow:wf_r2", label: "tcc-signing-arena-judge · 4/4", kind: "workflow", state: "done", source: "files" },
-          { id: "board:claude/work/s-arena|workflow:wf_lines", label: "tcc-signing-arena-lines · 10/10", kind: "workflow", state: "done", source: "files" },
+          { id: "board:claude/work/s-arena|workflow:wf_r3", label: demo("tcc-signing-arena-judge · 1/2 · Judge"), kind: "workflow", state: "working", source: "files" },
+          { id: "board:claude/work/s-arena|workflow:wf_r2", label: demo("tcc-signing-arena-judge · 4/4"), kind: "workflow", state: "done", source: "files" },
+          { id: "board:claude/work/s-arena|workflow:wf_lines", label: demo("tcc-signing-arena-lines · 10/10"), kind: "workflow", state: "done", source: "files" },
         ] },
-      { id: "board:claude/work/s-arena|council", label: "Council", kind: "council-board", state: "done", source: "files" },
+      { id: "board:claude/work/s-arena|council", label: t("scene.council"), kind: "council-board", state: "done", source: "files" },
     ] }),
-  S({ key: "claude/side/s-wedge", title: "Fix wedge on daemon restart", state: "working", account: { name: "side", nearLimit: true }, branch: "fix/wedge-restart", pr: { number: 88, ci: "SUCCESS", mergeable: "MERGEABLE" },
-    children: [{ id: "board:claude/side/s-wedge|workflow:wf_panel_wedge", label: "panel-decide · 2/4 · Lenses", kind: "workflow", state: "working", source: "files" }] }),
-  S({ key: "claude/personal/s-notes", title: "Release notes 2.11", state: "done", account: { name: "personal", nearLimit: false }, branch: "docs/release-2.11", pr: { number: 140, ci: "SUCCESS", mergeable: "MERGEABLE" }, lastWeek: true,
-    children: [{ id: "board:claude/personal/s-notes|workflow:wf_panel_notes", label: "panel-review · 25/25", kind: "workflow", state: "done", source: "files" }] }),
-  S({ key: "claude/personal/s-checkout", title: "Checkout flow accessibility", state: "needs-you", account: { name: "personal", nearLimit: false }, branch: "a11y/checkout", pr: { number: 311, ci: "FAILURE", mergeable: "CONFLICTING" }, needsYou: true,
-    children: [{ id: "u1", label: "claude --print in /tmp/tmp.k2J9", kind: "unknown", state: "done", source: "unknown" }] }),
+  S({ key: "claude/side/s-wedge", title: demo("Fix wedge on daemon restart"), state: "working", account: { name: "side", nearLimit: true }, branch: "fix/wedge-restart", pr: { number: 88, ci: "SUCCESS", mergeable: "MERGEABLE" },
+    children: [{ id: "board:claude/side/s-wedge|workflow:wf_panel_wedge", label: demo("panel-decide · 2/4 · Lenses"), kind: "workflow", state: "working", source: "files" }] }),
+  S({ key: "claude/personal/s-notes", title: demo("Release notes 2.11"), state: "done", account: { name: "personal", nearLimit: false }, branch: "docs/release-2.11", pr: { number: 140, ci: "SUCCESS", mergeable: "MERGEABLE" }, lastWeek: true,
+    children: [{ id: "board:claude/personal/s-notes|workflow:wf_panel_notes", label: demo("panel-review · 25/25"), kind: "workflow", state: "done", source: "files" }] }),
+  S({ key: "claude/personal/s-checkout", title: demo("Checkout flow accessibility"), state: "needs-you", account: { name: "personal", nearLimit: false }, branch: "a11y/checkout", pr: { number: 311, ci: "FAILURE", mergeable: "CONFLICTING" }, needsYou: true,
+    children: [{ id: "u1", label: demo("claude --print in /tmp/tmp.k2J9"), kind: "unknown", state: "done", source: "unknown" }] }),
   // Ended yesterday: the status grouping's "Older" group.
-  S({ key: "claude/work/s-spike", title: "Spike: tmux control mode", state: "done", lastActiveMs: NOW - 26 * 60 * MIN, lastWeek: true }),
+  S({ key: "claude/work/s-spike", title: demo("Spike: tmux control mode"), state: "done", lastActiveMs: NOW - 26 * 60 * MIN, lastWeek: true }),
 ];
 
 const BAR: Record<string, { model: string; thinking: string; ctx: number; hosted: boolean; acct: string; color: "teal" | "pink" | "purple" | "orange"; five: number; protect: number }> = {
@@ -188,16 +192,16 @@ CHANGES_OF["claude/work/s-spike"] = [
 const LOCAL = new Set(["s-spike"]);
 const STASHES_OF: Record<string, StashEntry[]> = {
   "claude/personal/s-themes": [
-    { ref: "stash@{0}", message: "try the warmer Darcula accent", ago: "2h ago", files: 2, branch: "theme/darcula" },
-    { ref: "stash@{1}", message: "WIP contrast check", ago: "1d ago", files: 4, branch: "main" },
+    { ref: "stash@{0}", message: demo("try the warmer Darcula accent"), ago: "2h ago", files: 2, branch: "theme/darcula" },
+    { ref: "stash@{1}", message: demo("WIP contrast check"), ago: "1d ago", files: 4, branch: "main" },
   ],
-  "claude/work/s-store": [{ ref: "stash@{0}", message: "projection rewrite, half done", ago: "3h ago", files: 3, branch: "feat/event-store" }],
+  "claude/work/s-store": [{ ref: "stash@{0}", message: demo("projection rewrite, half done"), ago: "3h ago", files: 3, branch: "feat/event-store" }],
 };
 const SHELF_OF: Record<string, ShelfEntry[]> = {
-  "claude/personal/s-themes": [{ id: "lq2x-a1", message: "Theme picker experiment", ago: "40m ago", files: 3, kind: "git" }],
+  "claude/personal/s-themes": [{ id: "lq2x-a1", message: demo("Theme picker experiment"), ago: "40m ago", files: 3, kind: "git" }],
   "claude/work/s-spike": [
-    { id: "lq1a-b2", message: "Before the second approach", ago: "1h ago", files: 12, kind: "local" },
-    { id: "lq0z-c3", message: "Start", ago: "4h ago", files: 9, kind: "local" },
+    { id: "lq1a-b2", message: demo("Before the second approach"), ago: "1h ago", files: 12, kind: "local" },
+    { id: "lq0z-c3", message: demo("Start"), ago: "4h ago", files: 9, kind: "local" },
   ],
 };
 
@@ -260,11 +264,11 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
   nowMs: NOW,
   health: o.health === "down" ? { state: "down", sinceMs: NOW - 2 * MIN, hostedRunning: 4 } : { state: "ready" },
   needs: [
-    { id: "n1", kind: "approval", subject: "claude/personal/s-themes", who: "Theme system", what: "wants to run", detail: "npx vitest run src/v3", verb: "Allow", since: iso(MIN), version: "1" },
-    { id: "n5", kind: "question", subject: "claude/personal/s-checkout", who: "Checkout flow", what: "asks you", detail: "“Rebase first?”", verb: "Reply", since: iso(12 * MIN), version: "1" },
-    { id: "n2", kind: "limit", subject: "claude/side", who: "side", what: "94% of 5h", detail: "resets in 1h 18m · 1 session on it", verb: "Decide", since: iso(3 * MIN), version: "1" },
-    { id: "n6", kind: "ci", subject: "claude/personal/s-checkout", who: "#311", what: "CI failing", detail: "e2e (chromium) · Checkout flow", verb: "Fix", since: iso(20 * MIN), version: "1" },
-    { id: "n3", kind: "signin", subject: "codex/personal", who: "Codex · personal", what: "sign in", detail: "stored login expired", verb: "Sign in", since: iso(41 * MIN), version: "1" },
+    { id: "n1", kind: "approval", subject: "claude/personal/s-themes", who: "Theme system", what: "wants to run", detail: demo("npx vitest run src/v3"), verb: "Allow", since: iso(MIN), version: "1" },
+    { id: "n5", kind: "question", subject: "claude/personal/s-checkout", who: "Checkout flow", what: "asks you", detail: demo("“Rebase first?”"), verb: "Reply", since: iso(12 * MIN), version: "1" },
+    { id: "n2", kind: "limit", subject: "claude/side", who: "side", what: "94% of 5h", detail: t("scene.limitDetail"), verb: "Decide", since: iso(3 * MIN), version: "1" },
+    { id: "n6", kind: "ci", subject: "claude/personal/s-checkout", who: "#311", what: "CI failing", detail: demo("e2e (chromium) · Checkout flow"), verb: "Fix", since: iso(20 * MIN), version: "1" },
+    { id: "n3", kind: "signin", subject: "codex/personal", who: "Codex · personal", what: "sign in", detail: t("scene.loginExpired"), verb: "Sign in", since: iso(41 * MIN), version: "1" },
   ],
   away: o.away ? { finishedTurns: 3, stoppedOnError: 1, resolved: 2, mergedPrs: 1, ciBreaks: 1 } : null,
   history: [
@@ -274,13 +278,13 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
   ],
   // The CLI's activity log as the History sheet reads it (activityFromEntries), newest first.
   activity: [
-    { id: "a1", at: NOW - 4 * MIN, kind: "start" as const, text: "Theme system, Darcula default: started on personal", detail: "folder rule ~/code/agent-switch → pool day" },
-    { id: "a2", at: NOW - 21 * MIN, kind: "switch" as const, text: "Release plan agent-config 1.9: moved to work", detail: "side reached 94% of 5h" },
-    { id: "a3", at: NOW - 28 * MIN, kind: "limit" as const, text: "side: near its 5h limit", detail: "94% used, resets in 1h 18m" },
-    { id: "a4", at: NOW - H, kind: "refresh" as const, text: "work: sign-in refreshed" },
-    { id: "a5", at: NOW - 2 * H, kind: "login" as const, text: "Codex · personal: sign-in failed", detail: "stored login expired", ok: false },
-    { id: "a6", at: NOW - 5 * H, kind: "update" as const, text: "Agent Nexus updated to 3.0.0-beta.4" },
-    { id: "a7", at: NOW - 26 * H, kind: "guard" as const, text: "Guard policy loaded", detail: "2 rules" },
+    { id: "a1", at: NOW - 4 * MIN, kind: "start" as const, text: t("scene.actStarted"), detail: t("scene.actRule") },
+    { id: "a2", at: NOW - 21 * MIN, kind: "switch" as const, text: t("scene.actMoved"), detail: t("scene.actReached") },
+    { id: "a3", at: NOW - 28 * MIN, kind: "limit" as const, text: t("scene.actNear"), detail: t("scene.actUsed") },
+    { id: "a4", at: NOW - H, kind: "refresh" as const, text: t("scene.actRefreshed") },
+    { id: "a5", at: NOW - 2 * H, kind: "login" as const, text: t("scene.actFailed"), detail: t("scene.loginExpired"), ok: false },
+    { id: "a6", at: NOW - 5 * H, kind: "update" as const, text: t("scene.actUpdated") },
+    { id: "a7", at: NOW - 26 * H, kind: "guard" as const, text: t("scene.actGuard"), detail: t("scene.actRules") },
   ],
   sessions: SESSIONS,
   runs: runRows(SESSIONS),
@@ -288,10 +292,10 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
   accounts: LIMITS.map((a, i) => ({ ...a, email: a.tool === "codex" ? null : `${a.name}@example.com`, label: ["Work", "Personal", "Other", "Work", "Personal"][i], isDefault: a.name === "work", running: [2, 2, 1, 1, 0][i] })),
   table: SESSIONS.map((s, i) => ({ key: s.key, title: s.title, state: s.state, live: s.state !== "done", tool: s.key.startsWith("codex") ? "codex" : "claude", account: { name: s.account.name, color: BAR[s.key].color }, branch: s.branch, pr: s.pr && { number: s.pr.number, ci: s.pr.ci }, model: BAR[s.key].model, thinking: BAR[s.key].thinking, contextPct: BAR[s.key].ctx, lastActiveMs: s.lastActiveMs ?? NOW - i * 7 * MIN, project: "agent-switch" })),
   library: [
-    { key: "l1", name: "Rebind ADR discussion", summary: "Why live rebind stays explicit; provider/version checks; recovery path", tags: ["adr", "rebind"], color: "teal", project: "agent-switch", branch: "docs/adr-003", pr: { number: 120, lifecycle: "merged" }, lastMs: NOW - 6 * 24 * H, pinned: true, archived: false, vault: { state: "saved", bytes: 2_400_000 }, transcript: true },
-    { key: "l2", name: "v3 engine: event store + ingest", summary: "M1 schema, WAL, dedupe per producer", tags: ["v3", "engine"], color: "teal", project: "agent-switch", branch: "feat/event-store", pr: { number: 142, lifecycle: "open" }, lastMs: NOW, pinned: true, archived: false, vault: { state: "saved", bytes: 8_100_000 }, transcript: true },
-    { key: "l3", name: "Release notes 2.11", summary: "Changelog, screenshots, store text", tags: [], color: "pink", project: "agent-switch", branch: "main", pr: null, lastMs: NOW - 29 * 24 * H, pinned: false, archived: false, vault: { state: "none", cleanupInDays: 3 }, transcript: true },
-    { key: "l4", name: "Pools migration spike", summary: "Tags → pools suggestion, never auto-created", tags: ["pools"], color: "purple", project: "agent-switch", branch: "spike/pools", pr: null, lastMs: NOW - 52 * 24 * H, pinned: true, archived: true, vault: { state: "unavailable" }, transcript: false },
+    { key: "l1", name: "Rebind ADR discussion", summary: demo("Why live rebind stays explicit; provider/version checks; recovery path"), tags: ["adr", "rebind"], color: "teal", project: "agent-switch", branch: "docs/adr-003", pr: { number: 120, lifecycle: "merged" }, lastMs: NOW - 6 * 24 * H, pinned: true, archived: false, vault: { state: "saved", bytes: 2_400_000 }, transcript: true },
+    { key: "l2", name: "v3 engine: event store + ingest", summary: demo("M1 schema, WAL, dedupe per producer"), tags: ["v3", "engine"], color: "teal", project: "agent-switch", branch: "feat/event-store", pr: { number: 142, lifecycle: "open" }, lastMs: NOW, pinned: true, archived: false, vault: { state: "saved", bytes: 8_100_000 }, transcript: true },
+    { key: "l3", name: "Release notes 2.11", summary: demo("Changelog, screenshots, store text"), tags: [], color: "pink", project: "agent-switch", branch: "main", pr: null, lastMs: NOW - 29 * 24 * H, pinned: false, archived: false, vault: { state: "none", cleanupInDays: 3 }, transcript: true },
+    { key: "l4", name: "Pools migration spike", summary: demo("Tags → pools suggestion, never auto-created"), tags: ["pools"], color: "purple", project: "agent-switch", branch: "spike/pools", pr: null, lastMs: NOW - 52 * 24 * H, pinned: true, archived: true, vault: { state: "unavailable" }, transcript: false },
   ],
   vaultBytes: 11_600_000,
   autoKeep: true,
@@ -300,21 +304,21 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
     { id: "codex", name: "Codex CLI", role: "agent", present: true, version: "0.148.0", latest: "0.150.0", healthy: true, path: "/opt/homebrew/bin/codex" },
   ],
   palette: [
-    { id: "claude/work/s-store", group: "sessions", title: "v3 engine: event store + ingest", meta: "work · feat/event-store", state: "working" },
-    { id: "lib:l1", group: "sessions", title: "Rebind ADR discussion", meta: "Library · kept · Oct 28", state: "idle", old: true },
-    { id: "pr:claude/work/s-store", group: "branches", title: "#142 engine: SQLite event store (M1)", meta: "open · agent-switch" },
-    { id: "cmd:move", group: "commands", title: "Move session to another account…", meta: "opens the decision sheet", hint: "⌘⇧M" },
+    { id: "claude/work/s-store", group: "sessions", title: demo("v3 engine: event store + ingest"), meta: "work · feat/event-store", state: "working" },
+    { id: "lib:l1", group: "sessions", title: demo("Rebind ADR discussion"), meta: t("scene.metaLibraryKept", { date: demo("Oct 28") }), state: "idle", old: true },
+    { id: "pr:claude/work/s-store", group: "branches", title: demo("#142 engine: SQLite event store (M1)"), meta: "open · agent-switch" },
+    { id: "cmd:move", group: "commands", title: t("scene.cmdMove"), meta: t("scene.metaOpensDecision"), hint: "⌘⇧M" },
   ],
   appearance: { ...DEFAULT_APPEARANCE, ...(themeById(THEME).mode === "dark" ? { dark: THEME } : { light: THEME }), mode: themeById(THEME).mode, accent: ACCENT },
   prefersDark: true,
   openIn: {
     targets: [
       { target: "vscode", label: "VS Code", kind: "editor", installed: true, app: null, launcher: "/usr/local/bin/code" },
-      { target: "phpstorm", label: "PhpStorm", kind: "editor", installed: true, app: "/Applications/PhpStorm.app", launcher: "/usr/local/bin/phpstorm" },
+      { target: "phpstorm", label: demo("PhpStorm"), kind: "editor", installed: true, app: "/Applications/PhpStorm.app", launcher: "/usr/local/bin/phpstorm" },
       { target: "cursor", label: "Cursor", kind: "editor", installed: false },
-      { target: "idea", label: "IntelliJ IDEA", kind: "editor", installed: false },
+      { target: "idea", label: demo("IntelliJ IDEA"), kind: "editor", installed: false },
       { target: "terminal", label: "Terminal", kind: "terminal", installed: true },
-      { target: "finder", label: "Finder", kind: "files", installed: true },
+      { target: "finder", label: demo("Finder"), kind: "files", installed: true },
     ],
     defaultTarget: "phpstorm",
     lastUsed: "vscode",
@@ -322,7 +326,7 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
     focusTerminal: true,
     agentApps: [
       { id: "claude-desktop", label: "Claude Desktop", tool: "claude" },
-      { id: "codex-desktop", label: "Codex Desktop", tool: "codex" },
+      { id: "codex-desktop", label: demo("Codex Desktop"), tool: "codex" },
     ],
   },
   agents: {
@@ -336,7 +340,7 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
   remote: { remoteControl: [], ssh: false },
   newSession: {
     initial: { folder: "~/code/agent-switch", gitState: "main · clean", worktree: false, tool: "claude", model: "Opus 5.5", thinking: "High", where: "terminal", remembered: true },
-    facts: { terminalApp: "Terminal.app", hosting: "persistent", thinkingLevels: { claude: ["Low", "Medium", "High", "Max"], codex: ["low", "medium", "high"], antigravity: ["default"] }, account: { name: "work", color: "teal", reason: "most room in pool “day”", limits: LIMITS[0], why: ["Folder rule: ~/code/agent-switch → pool day", "work has the most room in day"], paceText: "At today's pace: about 3h of Opus · High before the 5h window is full" }, command: "agent-switch run --provider claude --cwd ~/code/agent-switch --model opus --effort high --new-window", nowMs: NOW, models: { claude: [{ id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }, { id: "haiku", label: "Haiku" }], codex: [], antigravity: [] }, folders: ["~/code/agent-switch"], home: null, accounts: { claude: [{ name: "work", color: "teal" }, { name: "personal", color: "pink" }], codex: [], antigravity: [] } },
+    facts: { terminalApp: "Terminal.app", hosting: "persistent", thinkingLevels: { claude: ["Low", "Medium", "High", "Max"], codex: ["low", "medium", "high"], antigravity: ["default"] }, account: { name: "work", color: "teal", reason: t("scene.mostRoomDay"), limits: LIMITS[0], why: ["Folder rule: ~/code/agent-switch → pool day", "work has the most room in day"], paceText: "At today's pace: about 3h of Opus · High before the 5h window is full" }, command: "agent-switch run --provider claude --cwd ~/code/agent-switch --model opus --effort high --new-window", nowMs: NOW, models: { claude: [{ id: "opus", label: demo("Opus") }, { id: "sonnet", label: demo("Sonnet") }, { id: "haiku", label: demo("Haiku") }], codex: [], antigravity: [] }, folders: ["~/code/agent-switch"], home: null, accounts: { claude: [{ name: "work", color: "teal" }, { name: "personal", color: "pink" }], codex: [], antigravity: [] } },
   },
   decision: decisionFor,
   // The adapter's menuFor with this fixture's persistent hosting: Detach never; End and Compact
@@ -347,9 +351,9 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
       ? { models: [], current: null, thinking: ["minimal", "low", "medium", "high"], currentThinking: "medium" }
       : {
           models: [
-            { id: "opus", label: "Opus 5.5", hint: "deepest · uses the most limit" },
-            { id: "sonnet", label: "Sonnet 5.5", hint: "balanced" },
-            { id: "haiku", label: "Haiku 5.5", hint: "fast · light on limits" },
+            { id: "opus", label: demo("Opus 5.5"), hint: t("scene.hintDeepest") },
+            { id: "sonnet", label: demo("Sonnet 5.5"), hint: t("scene.hintBalanced") },
+            { id: "haiku", label: demo("Haiku 5.5"), hint: t("scene.hintFast") },
           ],
           current: BAR[key]?.model.startsWith("Sonnet") ? "sonnet" : "opus",
           thinking: ["low", "medium", "high", "max"],
@@ -363,15 +367,15 @@ export function makeData(o: { theme: string; accent: Accent; health?: string; aw
     !key.endsWith("s-checkout") && !key.endsWith("s-store")
       ? otherSummary(key)
       : key.endsWith("s-checkout")
-      ? { next: { text: "CI fails on e2e and the branch conflicts with main. One prompt: rebase, then fix e2e (log attached).", action: "Send to agent" }, pr: { number: 311, url: "#", ci: "FAILURE", lifecycle: "OPEN", mergeable: "CONFLICTING", review: "CHANGES_REQUESTED", failingChecks: ["e2e (chromium)"] }, git: { branch: "a11y/checkout", worktree: false, changed: changesOf("claude/personal/s-checkout").length, ahead: 5, behind: 9 }, limit: null, more: { id: "claude:personal/7a1c…e02", host: "tmux · as-personal-2", library: "not pinned", children: "1 related session" } }
-      : { next: { text: "#142 needs a review; you'll hear when CI is done.", action: "Request review" }, pr: { number: 142, url: "#", ci: "PENDING", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "REVIEW_REQUIRED", failingChecks: [] }, git: { branch: "feat/event-store", worktree: true, changed: changesOf("claude/work/s-store").length, ahead: 3, behind: 0 }, limit: null, more: { id: "claude:work/9f2c…e41a", host: "tmux · as-work-3", library: "pinned · in vault", children: "3 subagents" } },
+      ? { next: { text: t("scene.nextCheckout"), action: "Send to agent" }, pr: { number: 311, url: "#", ci: "FAILURE", lifecycle: "OPEN", mergeable: "CONFLICTING", review: "CHANGES_REQUESTED", failingChecks: ["e2e (chromium)"] }, git: { branch: "a11y/checkout", worktree: false, changed: changesOf("claude/personal/s-checkout").length, ahead: 5, behind: 9 }, limit: null, more: { id: "claude:personal/7a1c…e02", host: "tmux · as-personal-2", library: "not pinned", children: "1 related session" } }
+      : { next: { text: t("scene.nextReview"), action: "Request review" }, pr: { number: 142, url: "#", ci: "PENDING", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "REVIEW_REQUIRED", failingChecks: [] }, git: { branch: "feat/event-store", worktree: true, changed: changesOf("claude/work/s-store").length, ahead: 3, behind: 0 }, limit: null, more: { id: "claude:work/9f2c…e41a", host: "tmux · as-work-3", library: "pinned · in vault", children: "3 subagents" } },
   changes: (key) => changesOf(key),
   // The arena's session works on dev/v3, pushed without a PR: the Changes button's dot and Create PR.
   withoutPr: (key) => (key.endsWith("s-arena") ? { ahead: 8, branch: "dev/v3" } : null),
   changesSource: (key) => (LOCAL.has(key.split("/").pop()!) ? { kind: "local", snapshot: "1h ago" } : { kind: "git" }),
   stashes: (key) => STASHES_OF[key] ?? [],
   shelves: (key) => SHELF_OF[key] ?? [],
-  next: (key) => (key.endsWith("s-checkout") ? { text: "CI fails on e2e and the branch conflicts with main. One prompt: rebase, then fix e2e (log attached).", action: "Send to agent" } : null),
+  next: (key) => (key.endsWith("s-checkout") ? { text: t("scene.nextCheckout"), action: "Send to agent" } : null),
   };
 }
 
@@ -417,7 +421,7 @@ function otherSummary(key: string): SummaryFacts | null {
   const s = SESSIONS.find((x) => x.key === key);
   if (!s) return null;
   const pr = s.pr && { number: s.pr.number, url: "#", ci: s.pr.ci, lifecycle: "OPEN", mergeable: s.pr.mergeable ?? "MERGEABLE", review: "NONE", failingChecks: [] };
-  const next = s.needsYou ? { text: "It waits for your answer in Needs you.", action: "Focus terminal" } : s.state === "done" ? { text: `#${s.pr?.number} is green; merge when you're ready.`, action: "Open PR" } : null;
+  const next = s.needsYou ? { text: t("scene.nextWaits"), action: "Focus terminal" } : s.state === "done" ? { text: t("scene.nextGreen", { n: s.pr?.number ?? "" }), action: "Open PR" } : null;
   return { next, pr, git: s.branch ? { branch: s.branch, worktree: false, changed: changesOf(key).length, ahead: 1, behind: 0 } : null, limit: null, more: { id: key, host: BAR[key]?.hosted ? "tmux · as-" + BAR[key].acct : "Terminal.app · tab 3", library: "not pinned", children: s.children.length ? `${s.children.length} related` : "none" } };
 }
 
@@ -574,7 +578,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
     review: (key, focus) => (
       <Review
         title={SESSIONS.find((x) => x.key === key)?.title ?? key}
-        scope="worktree"
+        scope={demo("worktree")}
         files={reviewFiles(key)}
         shared={[]}
         running={SESSIONS.find((x) => x.key === key)?.state === "working"}
@@ -590,9 +594,9 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
       BAR[key]?.hosted === false ? (
         key.endsWith("/s-spike") ? (
           // The spike runs in a scratch folder without git, as its status bar and Changes say.
-          <ExternalBody facts={<p>Spike: tmux control mode · ~/scratch/tmux-spike · no repo</p>} lastLine="Control mode keeps one connection per server; notes in spike/notes.md." />
+          <ExternalBody facts={<p>{t("scene.spikeFacts")}</p>} lastLine={demo("Control mode keeps one connection per server; notes in spike/notes.md.")} />
         ) : (
-          <ExternalBody facts={<p>as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook</p>} lastLine="as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms)." />
+          <ExternalBody facts={<p>{demo("as-hook p95 benchmark · ~/code/agent-switch · perf/as-hook")}</p>} lastLine={demo("as-hook is 6.7× faster at p95 (6.2 ms vs 41.8 ms).")} />
         )
       ) : inChat(key) && editing ? (
         <ImageEditor key={editing.src} src={editing.src} name={editing.name} parentTitle={SESSIONS.find((x) => x.key === key)?.title ?? key} seed={editing.seed} showcase={image === "selected" ? { selected: "arrow" } : image === "docked" ? { bars: { tools: { dock: "left" }, options: { attached: true } } } : undefined} onBack={closeEditor} onApply={closeEditor} onSend={closeEditor} />
@@ -605,8 +609,8 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
       ) : (
         <FixtureTerminal key={key} sessionKey={key} vars={vars} events={runOf(key) && HEAD_OF[key] ? runOf(key)!.events : null} />
       ),
-    usageHistory: <p className="text-[13px] text-ac-muted">(2.11 usage history)</p>,
-    pools: <p className="text-[13px] text-ac-muted">(2.11 projects &amp; pools)</p>,
+    usageHistory: <p className="text-[13px] text-ac-muted">{t("scene.usageHistory")}</p>,
+    pools: <p className="text-[13px] text-ac-muted">{t("scene.pools")}</p>,
     poolCount: 4,
     tools: (
       <ToolsPage
@@ -625,7 +629,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
       s === "Login mail" ? (
         <LoginMailView rows={LOGIN_MAILBOXES} mailApp={{ running: true, accounts: ["me@example.com", "team@example.net"], error: null }} apps={{ microsoft: true, google: false }} on={LOGIN_MAIL_ON} />
       ) : (
-        <p className="text-[13px] text-ac-muted">{`(2.11 ${s} section)`}</p>
+        <p className="text-[13px] text-ac-muted">{t("scene.section", { name: s })}</p>
       ),
   };
   if (view === "markdown") {
@@ -633,7 +637,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
     return (
       <AcRoot className="h-full" mode={def.mode} style={vars as CSSProperties}>
         <div className="h-full space-y-4 overflow-y-auto bg-ac-bg px-6 py-4">
-          <Bubble>Zeige mir die letzten 4 Änderungen als Tabelle</Bubble>
+          <Bubble>{demo("Zeige mir die letzten 4 Änderungen als Tabelle")}</Bubble>
           {Object.entries(FIXTURES).map(([k, src]) => (
             <Markdown key={k} source={src} className="max-w-[86%]" />
           ))}
@@ -715,9 +719,9 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
       <AcRoot className="h-full" mode={def.mode} style={vars as CSSProperties}>
         <FirstRun
           tools={[
-            { id: "claude", name: "Claude Code", detail: "~/.claude · signed in as work@example.com", signedIn: true, installed: true },
-            { id: "codex", name: "Codex CLI", detail: "~/.codex · signed in as work@example.com", signedIn: true, installed: true },
-            { id: "antigravity", name: "Antigravity", detail: "not installed", signedIn: false, installed: false },
+            { id: "claude", name: "Claude Code", detail: t("scene.toolSignedIn", { dir: "~/.claude" }), signedIn: true, installed: true },
+            { id: "codex", name: "Codex CLI", detail: t("scene.toolSignedIn", { dir: "~/.codex" }), signedIn: true, installed: true },
+            { id: "antigravity", name: "Antigravity", detail: t("scene.notInstalled"), signedIn: false, installed: false },
           ]}
           shell={{ file: "~/.zshrc", lines: ['eval "$(agent-switch shell-init zsh)"'] }}
           on={{ add: noop, install: noop, addAll: noop, addAnother: noop, applyShell: noop, done: noop }}

@@ -90,7 +90,7 @@ export function RunningOn({
                     aria-disabled={moveWhy?.(s.key) ? true : undefined}
                     onClick={() => !moveWhy?.(s.key) && onMove(s.key)}
                     title={moveWhy?.(s.key) ?? t("transcript.runningOn.moveTip", { name })}
-                    className={cn("-ml-1.5 inline-flex h-6 items-center gap-1 rounded-md border border-transparent px-1.5 text-[11px] text-ac-muted", moveWhy?.(s.key) ? "opacity-60" : "hover:border-ac-line2 hover:text-ac-text")}
+                    className={cn("-ml-1.5 inline-flex h-6 items-center gap-1 rounded-md border border-transparent px-1.5 text-[11px] text-ac-muted", moveWhy?.(s.key) ? "opacity-70" : "hover:border-ac-line2 hover:text-ac-text")}
                   >
                     {s.account.color && <AccountMark color={s.account.color} />}
                     {s.account.name}

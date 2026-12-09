@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import { Camera, CircleX, ClipboardX, Download, FolderGit2, Gauge, Hand, LogIn, MessageCircleQuestion, Plug, TriangleAlert } from "lucide-react";
 import { cn } from "../lib/utils.js";
-import { t } from "../i18n/index.js";
+import { t, tp, type TKey } from "../i18n/index.js";
 import { Act, Marker } from "./kit.js";
 import { OwnerCardView, type OwnerCard } from "./owner-card.js";
 
@@ -65,17 +65,50 @@ const ICON: Record<NeedItem["kind"], ReactNode> = {
 /** Whether an approval's "always" has a typed reach (its owner card's): without one, "always" is never offered (3.2). Pure. */
 export const hasReach = (n: NeedItem): boolean => !!n.card?.reach;
 
+/** The verbs a Needs-you item carries, by the English value dispatch reads; shown translated. */
+const VERB_KEY: Readonly<Record<string, string>> = {
+  "Focus terminal": "focusTerminal",
+  "Decide": "decide",
+  "Open chat": "openChat",
+  "Allow": "allow",
+  "Sign in": "signIn",
+  "Reply": "reply",
+  "Fix": "fix",
+  "Open session": "openSession",
+  "Update": "update",
+  "Turn on": "turnOn",
+  "Show trees": "showTrees",
+  "Re-link": "relink",
+  "Open checks": "openChecks",
+  "Import": "import",
+  "End lease": "endLease",
+  "Approve": "approve",
+  "Go": "go",
+};
+
+/** A verb as a button label; an unknown verb is shown as it came. */
+export function verbLabel(verb: string): string {
+  const k = VERB_KEY[verb];
+  return k ? t(`needs.verb.${k}` as TKey) : verb;
+}
+
+/** A verb inside the keys line ("↵ open chat"). */
+function verbHint(verb: string): string {
+  const k = VERB_KEY[verb];
+  return k ? t(`needs.verbHint.${k}` as TKey) : verb.toLowerCase();
+}
+
 /** The keys a focused item answers to (spec §5.1). `always` false: the
  *  approval can only be answered from outside its chat, where "always" is never
  *  offered; an approval without a reach offers none either. Pure. */
 export function keysFor(n: NeedItem, always = true): string | null {
   if (n.kind === "shot") return t("needs.shot.keys");
-  if (n.verb === "Focus terminal") return "↵ focus terminal · L later";
-  if (n.verb === "Open session") return "↵ open session · L later";
-  if (n.kind === "approval") return [n.verb === "Allow" ? "↵ once" : `↵ ${n.verb.toLowerCase()} · Y once`, always && hasReach(n) ? "⇧↵ always" : null, "⌫ deny", "L later"].filter(Boolean).join(" · ");
-  if (n.kind === "question") return "↵ reply · Y yes · L later";
+  if (n.verb === "Focus terminal") return t("needs.view.keys.focusTerminal");
+  if (n.verb === "Open session") return t("needs.view.keys.openSession");
+  if (n.kind === "approval") return [n.verb === "Allow" ? t("needs.view.keys.once") : t("needs.view.keys.verbOnce", { verb: verbHint(n.verb) }), always && hasReach(n) ? t("needs.view.keys.always") : null, t("needs.view.keys.deny"), t("needs.view.keys.later")].filter(Boolean).join(" · ");
+  if (n.kind === "question") return t("needs.view.keys.reply");
   if (n.kind === "proposal") return t("needs.proposal.keys");
-  return "↵ " + n.verb.toLowerCase() + " · L later";
+  return t("needs.view.keys.verb", { verb: verbHint(n.verb) });
 }
 
 /** An approval or question that is answered where its session runs, never from here. Pure. */
@@ -99,10 +132,10 @@ function ShotBody({ reason, label, client }: { reason: string; label: string; cl
     <div className="pl-[22px] text-[11px]">
       <p className="text-ac-warn-text">{t("needs.shot.warning", { session: label })}</p>
       <div role="group" aria-label={t("needs.shot.foreign", { session: label })} className="mt-1 rounded-md border border-dashed border-ac-line2 bg-ac-bg px-2 py-1">
-        <div className="text-[10.5px] text-ac-muted">{t("needs.shot.foreign", { session: label })}</div>
+        <div className="text-[11px] text-ac-muted">{t("needs.shot.foreign", { session: label })}</div>
         <q className="block break-words text-ac-soft">{shotReason(reason)}</q>
         {client && (
-          <div className="truncate text-[10.5px] text-ac-faint" title={t("needs.proposal.clientHint")}>
+          <div className="truncate text-[11px] text-ac-faint" title={t("needs.proposal.clientHint")}>
             {t("needs.shot.client", { client })}
           </div>
         )}
@@ -133,7 +166,7 @@ function ProposalBody({ n }: { n: NeedItem & { proposal: NonNullable<NeedItem["p
         )}
       </dl>
       <div role="group" aria-label={t("needs.proposal.foreign", { client })} className="mt-1 rounded-md border border-dashed border-ac-line2 bg-ac-bg px-2 py-1">
-        <div className="text-[10.5px] text-ac-warn-text">{t("needs.proposal.foreign", { client })}</div>
+        <div className="text-[11px] text-ac-warn-text">{t("needs.proposal.foreign", { client })}</div>
         <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-ac-soft">{p.text}</div>
       </div>
     </div>
@@ -180,7 +213,7 @@ export function NeedRow({
           {proposal ? (
             <>
               <span className="text-ac-text" title={t("needs.proposal.clientHint")}>{proposal.client ?? proposal.who}</span>{" "}
-              <span className="rounded border border-ac-line2 px-1 text-[10.5px] text-ac-muted">{t("needs.proposal.badge")}</span>{" "}
+              <span className="rounded border border-ac-line2 px-1 text-[11px] text-ac-muted">{t("needs.proposal.badge")}</span>{" "}
               <span className="text-ac-muted">{t(proposal.proposal.kind === "start" ? "needs.proposal.start" : "needs.proposal.message")}</span>
             </>
           ) : shot ? (
@@ -218,7 +251,7 @@ export function NeedRow({
           </>
         ) : (
           <Act kind={open ? "accent" : "ghost"} className={cn("h-6", focused && "bg-ac-brand-tint")} onClick={() => onVerb(n)}>
-            {proposal ? t("needs.proposal.decide") : shot ? t("needs.shot.open") : n.verb}
+            {proposal ? t("needs.proposal.decide") : shot ? t("needs.shot.open") : verbLabel(n.verb)}
           </Act>
         )}
       </div>
@@ -230,7 +263,7 @@ export function NeedRow({
           <OwnerCardView card={n.card} compact />
         </div>
       )}
-      {focused && <div className="mt-0.5 pl-[22px] text-[10.5px] text-ac-muted">{keysFor(n, always)}</div>}
+      {focused && <div className="mt-0.5 pl-[22px] text-[11px] text-ac-muted">{keysFor(n, always)}</div>}
     </div>
   );
 }
@@ -273,21 +306,21 @@ export function NeedsZone({
   onMore: () => void;
   onAway: () => void;
 }) {
-  if (items.length === 0 && !away) return full ? <p className="px-3.5 py-2 text-[12px] text-ac-muted">Nothing needs you right now.</p> : null;
+  if (items.length === 0 && !away) return full ? <p className="px-3.5 py-2 text-[12px] text-ac-muted">{t("needs.view.empty")}</p> : null;
   // A focused item further down the queue is shown in place of the last row, so ⌘J is always visible.
   const shown = full ? items : shownNeeds(items, focusedId);
   const updates = away ? away.finishedTurns + away.stoppedOnError + away.resolved + away.mergedPrs + away.ciBreaks : 0;
   return (
-    <section aria-label="Needs you" className={tray ? "pt-1" : full ? "pt-1" : undefined}>
+    <section data-needs-zone="" aria-label={t("needs.view.title")} className={tray ? "pt-1" : full ? "pt-1" : undefined}>
       {!full && <div className={cn("flex items-center gap-2 bg-ac-panel px-3.5", tray ? "h-6" : "sticky top-0 z-[1] h-8")}>
-        <span className="text-[11px] font-semibold text-ac-soft">Needs you</span>
+        <span className="text-[11px] font-semibold text-ac-soft">{t("needs.view.title")}</span>
         <span className="text-[11px] text-ac-muted">{items.length}</span>
-        {!tray && <span className="ml-auto font-ac-mono text-[10.5px] text-ac-muted">⌘J</span>}
+        {!tray && <span className="ml-auto font-ac-mono text-[11px] text-ac-muted">⌘J</span>}
       </div>}
       <div className={full ? "px-2.5" : "px-1.5"}>
         {away && updates > 0 && (
           <button type="button" onClick={onAway} className="flex h-6 w-full items-center rounded-md px-2 text-left text-[12px] text-ac-soft hover:bg-ac-raise">
-            While you were away · {updates} updates ›
+            {tp("needs.view.away", updates)}
           </button>
         )}
         {shown.map((n, i) => (
@@ -295,7 +328,7 @@ export function NeedsZone({
         ))}
         {!full && items.length > MAX_ROWS && (
           <button type="button" onClick={onMore} className="h-6 px-2 text-[11px] text-ac-muted hover:text-ac-text">
-            {items.length - MAX_ROWS} more ›
+            {t("needs.view.more", { count: items.length - MAX_ROWS })}
           </button>
         )}
       </div>

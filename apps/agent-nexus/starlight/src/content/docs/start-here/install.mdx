@@ -100,7 +100,11 @@ a newer format than this version reads. If a replace is interrupted, both
 products wait until you run `npx @event4u/agent-nexus replace --recover` to finish
 it or `--abort` to undo it (possible until the owner record has changed). It
 keeps copies of the files it changes, never of credentials, and deletes them
-when it is done.
+when it is done. Afterwards it names, without editing them, the shell
+startup files that still load `agent-switch shellenv` and the MCP entries (Claude
+profiles, `~/.claude.json`, `~/.cursor/mcp.json`, and the `.mcp.json` of the
+projects these list) that ran `agent-switch` by the full path it removed; set their
+command to `agent-nexus` and check their arguments.
 
 **macOS permissions after a move.** macOS keeps privacy permissions per app, so
 the ones you gave the old app do not carry over: notifications, and for Agent

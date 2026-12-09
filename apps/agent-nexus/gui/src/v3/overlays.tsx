@@ -16,7 +16,7 @@ import { AccountMark, Chip, Label, Marker, ago } from "./kit.js";
 import { NeedRow, shotLabel, type NeedItem } from "./needs.js";
 import { useModalFocus } from "./focus.js";
 import { MenuSection } from "./menus.js";
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { secondaryOf } from "./palette-commands.js";
 
 /** A modal layer over the window: it takes focus, traps Tab and closes on Esc (focus.ts). */
@@ -225,7 +225,7 @@ export function Palette({ entries, onOpen, onClose, platform = "mac" }: { entrie
             </span>
           )}
           <span className="ml-auto">
-            <Kbd>&gt;</Kbd> {t("palette.footCommands")}
+            <Kbd>{">"}</Kbd> {t("palette.footCommands")}
           </span>
         </div>
       </div>
@@ -250,9 +250,9 @@ export interface RecentSession {
 export function Switcher({ recent, pick, onClose }: { recent: RecentSession[]; pick: number; onClose: () => void }) {
   return (
     <Overlay top={160} onClose={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Recent sessions" className="w-[520px] overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel p-2" style={{ boxShadow: "var(--ac-shadow)" }}>
-        <Label className="px-2 pt-1" aside="hold ⌃, press Tab">
-          Recent sessions
+      <div role="dialog" aria-modal="true" aria-label={t("overlays.recent")} className="w-[520px] overflow-hidden rounded-xl border border-ac-line2 bg-ac-panel p-2" style={{ boxShadow: "var(--ac-shadow)" }}>
+        <Label className="px-2 pt-1" aside={t("overlays.recentAside")}>
+          {t("overlays.recent")}
         </Label>
         {recent.map((s, i) => (
           <div key={s.key} aria-current={i === pick ? "true" : undefined} className={cn("relative flex h-11 items-center gap-2.5 rounded-md px-2.5", i === pick && "bg-ac-raise")}>
@@ -261,15 +261,15 @@ export function Switcher({ recent, pick, onClose }: { recent: RecentSession[]; p
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] text-ac-text">{s.title}</span>
               <span className="flex items-center gap-1.5 text-[11px] text-ac-muted">
-                <AccountMark color={s.color} className="h-2.5" /> {s.account} · <span className="truncate font-ac-mono text-[10.5px]">{s.branch ?? "no repo"}</span>
+                <AccountMark color={s.color} className="h-2.5" /> {s.account} · <span className="truncate font-ac-mono text-[11px]">{s.branch ?? t("overlays.noRepo")}</span>
               </span>
             </span>
             {s.needsYou && (
               <Chip kind="status" tone="warn">
-                needs you
+                {t("overlays.needsYouChip")}
               </Chip>
             )}
-            {s.hint && <span className="font-ac-mono text-[10.5px] text-ac-muted">{s.hint}</span>}
+            {s.hint && <span className="font-ac-mono text-[11px] text-ac-muted">{s.hint}</span>}
           </div>
         ))}
       </div>
@@ -310,9 +310,9 @@ export function PeekCard({ f, nowMs }: { f: PeekFacts; nowMs: number }) {
         <div className="flex min-w-0 items-center gap-1.5">
           <GitBranch className="size-3.5 shrink-0" />
           <span className="truncate">
-            {f.branch ?? "no repo"}
+            {f.branch ?? t("overlays.noRepo")}
             {f.pr ? ` · #${f.pr.number} ${f.pr.state}` : ""}
-            {f.children > 0 ? ` · ${f.children} children` : ""}
+            {f.children > 0 ? ` · ${tp("overlays.children", f.children)}` : ""}
           </span>
         </div>
         {f.lastLine && <div className="truncate font-ac-mono text-[11px]">{f.lastLine}</div>}
@@ -338,25 +338,25 @@ export interface DoneItem {
 export function InboxPopover({ items, history, focusedId, nowMs, onVerb, onDecide, onShot, canAttach, labelOf, onAllLater, always = () => false, sheet }: { items: NeedItem[]; history: DoneItem[]; focusedId: string | null; nowMs: number; onVerb: (n: NeedItem) => void; /** Accept or decline an MCP proposal in its row. */ onDecide?: (n: NeedItem, decision: "accept" | "decline") => void; /** Attach or dismiss a screenshot request in its row (9.2). */ onShot?: (n: NeedItem, op: "attach" | "dismiss") => void; canAttach?: (n: NeedItem) => boolean; labelOf?: (key: string) => string; onAllLater: () => void; always?: (n: NeedItem) => boolean; /** The whole height of the window under the title bar, as v2's notifications sheet (owner, 2026-11-24). */ sheet?: boolean; }) {
   const focus = focusedId ?? items[0]?.id ?? null;
   return (
-    <div role="dialog" aria-label="Needs you" className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
+    <div role="dialog" data-needs-zone="" aria-label={t("overlays.needsYou")} className={cn("w-[420px] bg-ac-panel p-2", sheet ? "h-full overflow-y-auto border-l border-ac-line2" : "rounded-xl border border-ac-line2")} style={{ boxShadow: "var(--ac-shadow)" }}>
       <div className="flex h-8 items-center gap-2 px-2">
-        <span className="ac-caps">Needs you</span>
+        <span className="ac-caps">{t("overlays.needsYou")}</span>
         {items.length > 0 && (
           <>
-            <span className="text-[11px] text-ac-muted">⌘J next · ↵ do it · L later</span>
+            <span className="text-[11px] text-ac-muted">{t("overlays.inboxKeys")}</span>
             <button type="button" onClick={onAllLater} className="ml-auto text-[11px] text-ac-muted hover:text-ac-text">
-              All later
+              {t("overlays.allLater")}
             </button>
           </>
         )}
       </div>
-      {items.length === 0 && <p className="px-2 py-2 text-[12px] text-ac-muted">Nothing needs you right now.</p>}
+      {items.length === 0 && <p className="px-2 py-2 text-[12px] text-ac-muted">{t("overlays.nothing")}</p>}
       {items.map((n) => (
         <NeedRow key={n.id} n={n} focused={n.id === focus} always={always(n)} onVerb={onVerb} onDecide={onDecide} onShot={onShot} canAttach={canAttach?.(n)} sessionLabel={shotLabel(n, labelOf)} />
       ))}
       {history.length > 0 && (
         <>
-          <MenuSection title="Earlier today" className="mt-1">
+          <MenuSection title={t("overlays.earlier")} className="mt-1">
           {history.map((h) => (
             <div key={`${h.id}-${h.doneAt}`} className="flex h-6 items-center gap-2 px-2 text-[12px]">
               <Check className="size-3.5 text-ac-ok" />

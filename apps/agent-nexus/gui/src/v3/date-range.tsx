@@ -191,7 +191,7 @@ function RangePanel({ label, value, nowMs, picks, onChange, onDone }: { label: s
         <div role="grid" aria-label={t("runs.range.days")} className="grid grid-cols-7 gap-y-0.5 text-center">
           {/* Whole-width cells: the days between the two picked ones read as one band. */}
           {weekdays().map((w) => (
-            <span key={w} className="pb-1 text-[10.5px] font-medium text-ac-faint">
+            <span key={w} className="pb-1 text-[11px] font-medium text-ac-faint">
               {w}
             </span>
           ))}
@@ -212,7 +212,7 @@ function RangePanel({ label, value, nowMs, picks, onChange, onDone }: { label: s
                 className={cn(
                   "relative inline-flex h-8 w-full items-center justify-center rounded-md text-xs tabular-nums",
                   edge ? "bg-ac-brand font-semibold text-ac-on-color" : between ? "rounded-none bg-ac-brand-tint text-ac-brand-text" : inMonth ? "text-ac-text hover:bg-ac-raise" : "text-ac-faint hover:bg-ac-raise",
-                  future && "pointer-events-none opacity-35",
+                  future && "pointer-events-none opacity-70",
                   d === today && !edge && "shadow-[inset_0_0_0_1px_var(--ac-line2)]",
                 )}
               >

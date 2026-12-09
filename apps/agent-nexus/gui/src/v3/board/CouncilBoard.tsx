@@ -207,7 +207,7 @@ export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
         <aside className="flex w-[440px] shrink-0 flex-col border-l border-ac-line bg-ac-panel" aria-label={t("council.seat.panel")}>
           <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
             <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{open.role ?? open.id}</span>
-            <span className="truncate font-ac-mono text-[10.5px] text-ac-muted">{[open.provider, open.model].filter(Boolean).join(" · ")}</span>
+            <span className="truncate font-ac-mono text-[11px] text-ac-muted">{[open.provider, open.model].filter(Boolean).join(" · ")}</span>
             <button type="button" aria-label={t("council.seat.close")} onClick={() => setOpen(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
               <X className="size-3.5" />
             </button>
@@ -242,9 +242,9 @@ function Centre({ council, speaking, live }: { council: CouncilView; speaking?: 
     return (
       <div className="max-h-full overflow-hidden text-center">
         <span className="ab-pulse mx-auto mb-2 block size-2 rounded-full bg-ac-brand" />
-        <p className="text-[10.5px] font-semibold uppercase tracking-wide text-ac-muted">{t("council.centre.speaking")}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("council.centre.speaking")}</p>
         <p className="mt-1 text-[14px] font-semibold text-ac-text">{speaking.role ?? speaking.id}</p>
-        <p className="mt-0.5 truncate font-ac-mono text-[10.5px] text-ac-muted">{[speaking.provider, speaking.model].filter(Boolean).join(" · ")}</p>
+        <p className="mt-0.5 truncate font-ac-mono text-[11px] text-ac-muted">{[speaking.provider, speaking.model].filter(Boolean).join(" · ")}</p>
       </div>
     );
   return (
@@ -252,12 +252,12 @@ function Centre({ council, speaking, live }: { council: CouncilView; speaking?: 
       <Scale className="mx-auto mb-1.5 size-5 text-ac-muted" />
       {council.decision ? (
         <>
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-ac-muted">{t("council.centre.decision")}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("council.centre.decision")}</p>
           <p className="mt-1 line-clamp-4 text-[12px] text-ac-text">{council.decision}</p>
         </>
       ) : council.chairman ? (
         <>
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-ac-muted">{t("council.centre.chair")}{council.chairman.member ? ` · ${council.chairman.member}` : ""}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("council.centre.chair")}{council.chairman.member ? ` · ${council.chairman.member}` : ""}</p>
           <p className="mt-1 line-clamp-4 text-[12px] text-ac-text">{council.chairman.text}</p>
         </>
       ) : (
@@ -275,8 +275,8 @@ function SeatCard({ seat, place, width, selected, onOpen }: { seat: TableSeat; p
     return (
       <button type="button" onClick={onOpen} className="ct-seat ct-empty rounded-[10px] border border-ac-line bg-ac-panel p-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-ac-brand" style={style} title={seat.absent}>
         <Armchair className="mx-auto size-4 text-ac-muted" />
-        <p className="mt-1 truncate text-[10.5px] text-ac-muted">{seat.role ?? seat.id}</p>
-        <p className="truncate text-[10px] text-ac-muted">{seat.absent ?? t("council.seat.absent")}</p>
+        <p className="mt-1 truncate text-[11px] text-ac-muted">{seat.role ?? seat.id}</p>
+        <p className="truncate text-[11px] text-ac-muted">{seat.absent ?? t("council.seat.absent")}</p>
       </button>
     );
   return (
@@ -288,22 +288,22 @@ function SeatCard({ seat, place, width, selected, onOpen }: { seat: TableSeat; p
         "ct-seat rounded-[10px] border bg-ac-panel p-2 text-left shadow-sm outline-none transition-opacity hover:border-ac-brand-line focus-visible:ring-2 focus-visible:ring-ac-brand",
         seat.state === "failed" ? "border-ac-alert" : "border-ac-line",
         seat.state === "thinking" && "ab-ring",
-        (seat.state === "waiting" || seat.state === "skipped") && "opacity-60",
+        (seat.state === "waiting" || seat.state === "skipped") && "opacity-70",
         selected && "ring-2 ring-ac-brand",
       )}
       style={style}
     >
       <div className="flex items-center gap-1.5">
-        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ac-raise text-[10px] font-bold text-ac-soft">{mono(seat.provider)}</span>
+        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ac-raise text-[11px] font-bold text-ac-soft">{mono(seat.provider)}</span>
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ac-text">{seat.role ?? seat.model ?? seat.id}</span>
-        {seat.answer?.blindLabel && <span className="shrink-0 rounded bg-ac-raise px-1 text-[9.5px] text-ac-muted">{seat.answer.blindLabel.replace("Response-", "")}</span>}
+        {seat.answer?.blindLabel && <span className="shrink-0 rounded bg-ac-raise px-1 text-[11px] text-ac-muted">{seat.answer.blindLabel.replace("Response-", "")}</span>}
       </div>
-      {seat.role && <p className="truncate font-ac-mono text-[9.5px] text-ac-muted">{seat.model}</p>}
+      {seat.role && <p className="truncate font-ac-mono text-[11px] text-ac-muted">{seat.model}</p>}
       <p className={cn("mt-1 line-clamp-2 text-[11px] leading-snug", seat.state === "failed" ? "text-ac-alert-text" : seat.state === "thinking" ? "text-ac-brand-text" : "text-ac-text")}>
         {seat.state === "thinking" ? (seat.turn ? t("council.seat.thinkingTurn", { n: seat.turn }) : t("council.seat.thinking")) : seat.state === "failed" ? t("council.seat.failed", { error: seat.error ?? t("council.seat.noAnswerShort") }) : seat.state === "skipped" ? t("council.seat.skipped") : seat.state === "waiting" ? t("council.seat.waiting") : (seat.headline ?? "—")}
       </p>
       {(seat.answer || seat.live?.outputTokens !== undefined) && (
-        <p className="mt-1 truncate text-[10px] text-ac-muted">
+        <p className="mt-1 truncate text-[11px] text-ac-muted">
           {[seat.answer?.outputTokens ?? seat.live?.outputTokens, ms(seat.answer?.latencyMs ?? seat.live?.latencyMs), money(seat.answer?.costUsd)]
             .map((x, i) => (i === 0 && typeof x === "number" ? t("council.seat.tokens", { n: x }) : x))
             .filter(Boolean)
@@ -360,7 +360,7 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
       <ol className="max-h-[220px] overflow-y-auto rounded-[10px] border border-ac-line bg-ac-panel">
         {live.feed.map((f, i) => (
           <li key={`${i}:${f.at}`} ref={i === live.feed.length - 1 ? feedEnd : undefined} className={cn("flex gap-2 border-b border-ac-line px-3 py-1.5 text-[11.5px] last:border-b-0", i === live.feed.length - 1 && "ab-enter", f.kind === "human" ? "bg-ac-violet-tint text-ac-violet-text" : f.kind === "table" ? "text-ac-muted" : "text-ac-text")}>
-            <span className="shrink-0 font-ac-mono text-[10.5px] text-ac-muted">{f.at.slice(11, 19)}</span>
+            <span className="shrink-0 font-ac-mono text-[11px] text-ac-muted">{f.at.slice(11, 19)}</span>
             <span className="min-w-0">{f.text}</span>
           </li>
         ))}
@@ -384,17 +384,17 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
             placeholder={t("council.speaker.placeholder")}
           />
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button type="button" disabled={!can || !text.trim()} onClick={() => send({ type: "say", text })} className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ac-brand px-2.5 text-[11.5px] font-medium text-ac-on-color disabled:opacity-50">
+            <button type="button" disabled={!can || !text.trim()} onClick={() => send({ type: "say", text })} className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ac-brand px-2.5 text-[11.5px] font-medium text-ac-on-color disabled:opacity-70">
               <Send className="size-3.5" />
               {t("council.speaker.sayIt")}
             </button>
             {live.status === "paused" ? (
-              <button type="button" disabled={!can} onClick={() => send({ type: "resume" })} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2.5 text-[11.5px] text-ac-text hover:bg-ac-raise disabled:opacity-50">
+              <button type="button" disabled={!can} onClick={() => send({ type: "resume" })} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2.5 text-[11.5px] text-ac-text hover:bg-ac-raise disabled:opacity-70">
                 <Hand className="size-3.5" />
                 {t("council.speaker.lowerHand")}
               </button>
             ) : (
-              <button type="button" disabled={!can} onClick={() => send({ type: "pause" })} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2.5 text-[11.5px] text-ac-text hover:bg-ac-raise disabled:opacity-50" title={t("council.centre.waitsNext")}>
+              <button type="button" disabled={!can} onClick={() => send({ type: "pause" })} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2.5 text-[11.5px] text-ac-text hover:bg-ac-raise disabled:opacity-70" title={t("council.centre.waitsNext")}>
                 <Hand className="size-3.5" />
                 {t("council.speaker.raiseHand")}
               </button>
@@ -403,7 +403,7 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
               {confirmStop ? (
                 <>
                   <span className="text-[11px] text-ac-alert-text">{t("council.speaker.stopConfirm")}</span>
-                  <button type="button" disabled={!can} onClick={() => send({ type: "stop" })} className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ac-alert px-2.5 text-[11.5px] font-medium text-ac-on-color disabled:opacity-50">
+                  <button type="button" disabled={!can} onClick={() => send({ type: "stop" })} className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ac-alert px-2.5 text-[11.5px] font-medium text-ac-on-color disabled:opacity-70">
                     {t("council.speaker.stopNow")}
                   </button>
                   <button type="button" onClick={() => setConfirmStop(false)} className="inline-flex h-7 items-center rounded-md px-2 text-[11.5px] text-ac-soft hover:bg-ac-raise">
@@ -411,7 +411,7 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
                   </button>
                 </>
               ) : (
-                <button type="button" disabled={!can} onClick={() => setConfirmStop(true)} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2.5 text-[11.5px] text-ac-alert-text hover:bg-ac-raise disabled:opacity-50">
+                <button type="button" disabled={!can} onClick={() => setConfirmStop(true)} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-ac-line px-2.5 text-[11.5px] text-ac-alert-text hover:bg-ac-raise disabled:opacity-70">
                   <Square className="size-3" />
                   {t("council.speaker.stop")}
                 </button>

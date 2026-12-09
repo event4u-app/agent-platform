@@ -754,6 +754,12 @@ const ACTIONS: Record<Step, Action> = {
             `run \`${commandOf(SELF)} shellenv install\` and remove that line, or new shells start claude and codex outside their profiles`,
         );
       }
+      for (const { file, servers } of mcpEntriesOfOther(c.m, c.intent.facts)) {
+        c.notes.push(
+          `${file}: the MCP ${servers.length === 1 ? "server" : "servers"} ${servers.map((s) => JSON.stringify(s)).join(", ")} ` +
+            `${servers.length === 1 ? "runs" : "run"} ${OTHER.name} by its full path, which went with it: set the command to \`${commandOf(SELF)}\` and check its arguments, since flags only ${OTHER.name} knows do not carry over`,
+        );
+      }
     },
   },
 };
@@ -780,6 +786,64 @@ function shellLinesOfOther(m: Machine): string[] {
       return false;
     }
   });
+}
+
+/** MCP entries whose command is the other product's command by a full path the
+ *  replace removed: its npm package folder, or its shim in npm's global bin
+ *  folder. A bare command is found on PATH and follows the replace; a wrapper of
+ *  the person's own is still there and is not named. Read: the Claude profiles,
+ *  `~/.claude.json` and Cursor's user file, and the `.mcp.json` /
+ *  `.cursor/mcp.json` of each project folder those files list. Named in the
+ *  outcome, never edited: these files can hold credentials and the replace keeps
+ *  no copy of them. Only the file and server names are reported. */
+function mcpEntriesOfOther(m: Machine, f: Facts): { file: string; servers: string[] }[] {
+  const p = P(m);
+  const name = commandOf(OTHER);
+  const key = (x: string) => (m.platform === "win32" ? p.resolve(x).toLowerCase() : p.resolve(x));
+  // npm's global bin: beside node_modules' parent on Windows, `<prefix>/bin` elsewhere.
+  const bin = f.npmRoot ? (m.platform === "win32" ? p.dirname(f.npmRoot) : p.join(p.dirname(p.dirname(f.npmRoot)), "bin")) : null;
+  const shims = bin ? (m.platform === "win32" ? ["", ".cmd", ".ps1", ".exe"] : [""]).map((ext) => key(p.join(bin, name + ext))) : [];
+  const pkg = f.source.dir ? key(f.source.dir) + p.sep : null;
+  const removed = (command: unknown): boolean => {
+    if (typeof command !== "string" || !p.isAbsolute(command)) return false;
+    const k = key(command);
+    return shims.includes(k) || (!!pkg && k.startsWith(pkg));
+  };
+  const servers = (d: any): string[] =>
+    d && typeof d === "object" && d.mcpServers && typeof d.mcpServers === "object"
+      ? Object.entries(d.mcpServers as Record<string, any>).filter(([, v]) => removed(v?.command)).map(([k]) => k)
+      : [];
+  const out: { file: string; servers: string[] }[] = [];
+  const seen = new Set<string>();
+  const add = (file: string, list: string[]) => {
+    if (list.length) out.push({ file, servers: [...new Set(list)] });
+  };
+  const userFiles = [
+    ...profiles(m).filter((pr) => pr.provider === "claude").map((pr) => p.join(pr.dir, "config", ".claude.json")),
+    p.join(m.home, ".claude.json"),
+    p.join(m.home, ".cursor", "mcp.json"),
+  ];
+  const projects = new Set<string>();
+  for (const cfg of userFiles) {
+    const d = readJson(m, cfg);
+    if (!d || typeof d !== "object") continue;
+    const list = servers(d);
+    if (d.projects && typeof d.projects === "object") {
+      for (const [dir, pr] of Object.entries(d.projects as Record<string, any>)) {
+        list.push(...servers(pr));
+        if (p.isAbsolute(dir)) projects.add(dir);
+      }
+    }
+    add(cfg, list);
+  }
+  for (const dir of projects) {
+    for (const cfg of [p.join(dir, ".mcp.json"), p.join(dir, ".cursor", "mcp.json")]) {
+      if (seen.has(key(cfg))) continue;
+      seen.add(key(cfg));
+      add(cfg, servers(readJson(m, cfg)));
+    }
+  }
+  return out;
 }
 
 export interface Outcome {
