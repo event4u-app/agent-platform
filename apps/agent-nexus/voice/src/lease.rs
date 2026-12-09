@@ -235,8 +235,7 @@ mod tests {
         use std::os::unix::process::CommandExt;
         let d = dir("forked");
         let a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
-        let forked = std::path::PathBuf::from(format!("{}.forked", d.display()));
-        let _ = std::fs::remove_file(&forked);
+        let forked = d.join("forked");
         let marker = forked.clone();
         // `spawn` returns only once the child exec'd, so it runs beside the drop. The child sits
         // between fork and exec, holding a copy of every fd, while the lease is dropped.
@@ -244,7 +243,7 @@ mod tests {
             let mut cmd = std::process::Command::new("true");
             unsafe {
                 cmd.pre_exec(move || {
-                    let _ = std::fs::write(&marker, b"");
+                    plant::bytes(&marker, b"");
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     Ok(())
                 });
@@ -259,7 +258,6 @@ mod tests {
         drop(a);
         let b = take_at(Store::new(&d), 22, "cli", 1_000_001).unwrap();
         spawner.join().unwrap();
-        let _ = std::fs::remove_file(&forked);
         let b = taken(b);
         b.release();
         wipe(&d);
