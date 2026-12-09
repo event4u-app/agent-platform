@@ -46,7 +46,9 @@ test("variables that point at real profiles are removed", () => {
     EVENT4U_CONFIG_HOME: "/real/ac",
   });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim().split("\n")[0], "AGENT_SWITCH_HOME,AGENT_SWITCH_HOST_SOCKET");
+  // What remains is what the runner sets itself, each to its own temporary place
+  // (Agent Space's home since its registry entry, roadmap road-to-a-memory-that-travels-with-its-owner 1.3).
+  assert.equal(r.stdout.trim().split("\n")[0], "AGENT_SWITCH_HOME,AGENT_SWITCH_HOST_SOCKET,EVENT4U_SPACE_HOME");
 });
 
 test("service and keychain tools are blocked and reported", () => {
