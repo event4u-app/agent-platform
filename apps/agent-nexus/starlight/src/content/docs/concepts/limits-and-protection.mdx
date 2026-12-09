@@ -105,11 +105,17 @@ session there, or switch a running session with
   An earlier version rotated accounts automatically; it was removed on purpose.
 </Aside>
 
-## Usage from Claude Code's status line <Badge text="Claude" variant="note" />
+## Where Claude usage comes from <Badge text="Claude" variant="note" />
 
-Agent Nexus reads Claude usage from the provider's usage endpoint, with each
-account's own login. With many accounts that endpoint answers "too many
-requests" (429), and the numbers stop moving.
+Agent Nexus tries three sources for Claude usage, in this order:
+
+1. **The status line numbers**, when `statusline on` is set (below).
+2. **Claude Code's own usage query** (below).
+3. **The provider's usage endpoint**, with each account's own login. With many
+   accounts it answers "too many requests" (429), and the numbers stop moving.
+   It is the last fallback.
+
+## Usage from Claude Code's status line <Badge text="Claude" variant="note" />
 
 ```bash
 agent-nexus statusline on        # every Claude profile
@@ -127,10 +133,10 @@ no login read.
 - **Opt-in.** Nothing turns it on by itself.
 - **Your status line stays yours.** A profile that already has a `statusLine`
   is left alone and keeps being polled. `off` removes only Agent Nexus's entry.
-- **The poll stays as the fallback.** A sample older than five minutes, or an
-  account with no running session, is polled as before. Per-model weekly
-  limits are not in the status line; they still come from the poll, at most
-  every few minutes.
+- **The next source takes over.** A sample older than five minutes, or an
+  account with no running session, falls through to the usage query, then to
+  the poll. Per-model weekly limits are not in the status line; the usage
+  query returns them.
 - **The relief is partial.** Only an account with a live session draws a
   status line. With N accounts and one session, roughly 1/N of the requests go
   away; the per-account backoff stays the main guard against 429s.
@@ -141,6 +147,31 @@ no login read.
 `agent-nexus doctor` reports a status line that another tool replaced (for
 example by re-running its installer). `statusline status` notes when the
 samples come from a Claude Code newer than the newest version checked.
+
+## Usage from Claude Code's own query <Badge text="Claude" variant="note" />
+
+Agent Nexus starts that profile's own Claude Code (`claude -p --input-format
+stream-json`, with the profile's config folder), asks it for usage once, reads
+the answer and stops the process. No prompt is sent and nothing goes to a model.
+Claude Code makes the request with its own login; Agent Nexus does not handle
+the login for this read. The answer also carries the per-model weekly window
+(for example the Fable weekly limit) that the status line does not.
+
+- **It is slow, so it never blocks a screen.** A run takes several seconds
+  (about 6 to 7 seconds measured on Claude Code 2.1.316). The app's own reads
+  (`status --json`, the move dialog and similar) only use a cached answer. The
+  background service and the plain-text `status` command may start it.
+- **Cached for 5 minutes per account**, in `usage-query.json` in that account's
+  folder under `~/.agent-switch/claude/<name>/`. After an answer it could not
+  read, it does not try again for 30 minutes. A run is stopped after 15 seconds.
+  An answer is not reused once one of its windows has reset.
+- **Experimental on Claude Code's side.** Claude Code's own developer kit labels
+  this request experimental. Any answer Agent Nexus cannot read (a changed
+  shape, an error, a timeout, Claude Code not installed) counts as no answer,
+  and the endpoint poll is used as before. The poll stays as the last fallback
+  until the query has held across several Claude Code versions.
+- **Safe to delete.** `usage-query.json` is a cache. It is removed with the
+  account folder.
 
 ## Codex: banked resets <Badge text="Codex" variant="note" />
 
