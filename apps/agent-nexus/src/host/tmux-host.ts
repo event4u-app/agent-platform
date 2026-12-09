@@ -62,6 +62,13 @@ export interface HostedSession {
   remoteControl?: string;
   /** Its launch record's project and reach (projects 2.3, J5): written at the start, kept by a respawn (handoff in place). */
   reach?: { projectId: string | null; projectRevision: number | null; reach: string[] };
+  /**
+   * The permission mode its own command line pinned at its last (re)start
+   * (road-to-one-harness 4.8, {@link TmuxHost.pinnedMode}); absent when the
+   * start pinned none and it runs under its account's settings. Read as the
+   * session's mode until its transcript records one (src/start-mode.ts).
+   */
+  startMode?: string;
 }
 
 export interface HostedRow extends HostedSession {
@@ -133,6 +140,18 @@ export function parseTmuxVersion(out: string): { major: number; minor: number } 
   return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
 }
 
+/**
+ * A Codex sandbox and approval policy on Nexus's permission order (src/start-mode.ts),
+ * or null when the pair says nothing sure (a value missing or unknown). Pure.
+ */
+export function codexPairMode(sandbox: string | null | undefined, approval: string | null | undefined): string | null {
+  if (sandbox === "danger-full-access") return "bypassPermissions";
+  if (approval == null || !["never", "on-request", "untrusted", "on-failure"].includes(approval)) return null;
+  if (sandbox === "read-only") return approval === "never" ? "plan" : "default";
+  if (sandbox === "workspace-write") return approval === "never" ? "dontAsk" : "auto";
+  return null;
+}
+
 export class TmuxHost {
   readonly socket: string;
   private readonly registryFile: string;
@@ -192,9 +211,48 @@ export class TmuxHost {
   /** The `--settings` file that carries AS's hooks into hosted Claude sessions. */
   ensureHookSettings(bin = "agent-nexus"): string {
     const hooks = Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [buildHookEntry(bin, relayPath(this.root))]]));
+    const permissions = { deny: TmuxHost.clipsDenyRules(path.join(this.root, "clips")) };
     fs.mkdirSync(path.dirname(this.settingsFile), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(this.settingsFile, JSON.stringify({ hooks }, null, 2) + "\n", { mode: 0o600 });
+    // A temp file and a rename: a session starting meanwhile reads the old file or the new one, never half of one.
+    const tmp = `${this.settingsFile}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ hooks, permissions }, null, 2) + "\n", { mode: 0o600 });
+    fs.renameSync(tmp, this.settingsFile);
     return this.settingsFile;
+  }
+
+  /**
+   * C8: Read and Edit deny rules for the clips folder, written whether clips
+   * are on or not (the folder may appear while a session runs). Claude's own
+   * file tools only — a shell, an MCP server or another provider still reaches
+   * the folder (docs/contracts/clips.md § Agents). The real path is fenced too
+   * when the root is reached through a link. Pure apart from the realpath.
+   */
+  static clipsDenyRules(clipsDir: string): string[] {
+    let real = clipsDir;
+    try {
+      real = path.join(fs.realpathSync.native(path.dirname(clipsDir)), path.basename(clipsDir));
+    } catch {
+      /* the root does not exist yet: the given path is all there is */
+    }
+    const paths = [...new Set([clipsDir, real].map((p) => TmuxHost.clipsRulePath(p)).filter((p): p is string => p !== null))];
+    return paths.flatMap((p) => [`Read(${p}/**)`, `Edit(${p}/**)`]);
+  }
+
+  /**
+   * An absolute folder in Claude's permission-rule form: `//` marks a path from
+   * the file-system root (`/x` would be relative to the settings file); a
+   * Windows drive path becomes `//c/…`. Null for a relative path or one with a
+   * character that would end the rule or act as a pattern.
+   */
+  static clipsRulePath(dir: string): string | null {
+    let p = dir;
+    // Only a drive path is a Windows path; on POSIX a backslash is part of a name.
+    const drive = /^([A-Za-z]):[\\/]/.exec(p);
+    if (drive) p = `/${drive[1]!.toLowerCase()}/${p.slice(3).replace(/\\/g, "/")}`;
+    // A backslash left over escapes the next character in the rule, so it is refused too.
+    if (!p.startsWith("/") || /[()*?[\]!\\\r\n\u0000]/.test(p)) return null;
+    p = p.replace(/\/+$/, "");
+    return p === "" ? null : `/${p}`;
   }
 
   /** `-e NAME=value` pairs for a window: the account's config dir, the
@@ -205,6 +263,25 @@ export class TmuxHost {
     const env: Record<string, string> = { ...(envVar ? { [envVar]: o.configDir } : {}), AGENT_SWITCH_HOST_PANE: key, ...(o.env ?? {}) };
     for (const k of Object.keys(env)) if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) throw new Error(`bad env name ${k}`);
     return Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  }
+
+  /**
+   * The permission mode a start's own arguments pin, on Nexus's order
+   * (src/start-mode.ts): Claude's `--permission-mode`, Codex's `--sandbox` with
+   * `--ask-for-approval` (or its bypass flag). Text after `--` is a prompt, not
+   * a flag. Null when nothing pins it, or not surely. Pure.
+   */
+  static pinnedMode(provider: string, args: readonly string[]): string | null {
+    const end = args.indexOf("--");
+    const flags = end < 0 ? args : args.slice(0, end);
+    const after = (flag: string) => {
+      const i = flags.lastIndexOf(flag);
+      return i >= 0 ? (flags[i + 1] ?? null) : null;
+    };
+    if (provider === "claude") return after("--permission-mode");
+    if (provider !== "codex") return null;
+    if (flags.includes("--dangerously-bypass-approvals-and-sandbox")) return "bypassPermissions";
+    return codexPairMode(after("--sandbox"), after("--ask-for-approval"));
   }
 
   /** The argv the window runs. Pure. */
@@ -282,6 +359,8 @@ export class TmuxHost {
       ...(o.args?.includes("--remote-control") ? { remoteControl: o.args[o.args.indexOf("--remote-control") + 1] } : {}),
       ...(o.reach ? { reach: o.reach } : {}),
     };
+    const pinned = TmuxHost.pinnedMode(o.provider, o.args ?? []);
+    if (pinned !== null) hosted.startMode = pinned;
     this.changeRegistry((reg) => {
       reg[hosted.key] = hosted;
     });
@@ -333,6 +412,10 @@ export class TmuxHost {
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     this.pipeProgramStatus(cur.provider, cur.window, cur.sessionId, hookBin);
     const next: HostedSession = { ...cur, key: nextKey, account: o.account, cwd: o.cwd };
+    // What this restart pinned is what it runs in now; pinned nothing, it runs under the account.
+    const pinned = TmuxHost.pinnedMode(cur.provider, o.args ?? []);
+    if (pinned !== null) next.startMode = pinned;
+    else delete next.startMode;
     this.changeRegistry((now) => {
       delete now[key];
       now[nextKey] = next;
@@ -440,6 +523,11 @@ export class TmuxHost {
   /** Stop the whole private server (tests, uninstall). */
   killServer(): void {
     this.tmux(["kill-server"]);
+  }
+
+  /** The registry's record of a hosted session, or null; reads the file only, never tmux. */
+  record(key: string): HostedSession | null {
+    return this.readRegistry()[key] ?? null;
   }
 
   /** For callers that need the raw window target (the input lease). */

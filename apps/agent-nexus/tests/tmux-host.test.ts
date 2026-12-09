@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { TmuxHost, HOST_SESSION, hostingMode } from "../src/host/tmux-host.js";
 import { HOOK_EVENTS } from "../src/hooks.js";
@@ -41,6 +42,34 @@ test("programArgv: claude gets a chosen session id and the hook settings; a resu
   assert.deepEqual(TmuxHost.programArgv(o, "u-1", "/h.json"), ["claude", "--session-id", "u-1", "--settings", "/h.json"]);
   assert.deepEqual(TmuxHost.programArgv({ ...o, args: ["--resume", "old"] }, "u-1", "/h.json"), ["claude", "--settings", "/h.json", "--resume", "old"]);
   assert.deepEqual(TmuxHost.programArgv({ ...o, provider: "codex", bin: "codex" }, "u-1", null), ["codex"]);
+});
+
+test("the hosted settings fence the clips folder with deny rules for Read and Edit, next to the hooks (C8)", () => {
+  const root = tmp();
+  const host = new TmuxHost(root);
+  const file = host.ensureHookSettings("agent-nexus");
+  const body = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(Object.keys(body.hooks).sort(), [...HOOK_EVENTS].sort());
+  const clips = TmuxHost.clipsRulePath(path.join(root, "clips")) ?? "";
+  // A root reached through a link (macOS: /var → /private/var) is fenced under its real path too.
+  const real = TmuxHost.clipsRulePath(path.join(fs.realpathSync.native(root), "clips")) ?? "";
+  assert.ok(clips.startsWith("//") && real.startsWith("//"), `${clips} ${real}`);
+  for (const p of [clips, real]) for (const tool of ["Read", "Edit"]) assert.ok(body.permissions.deny.includes(`${tool}(${p}/**)`), `${tool}(${p}) missing: ${body.permissions.deny}`);
+  if (process.platform !== "win32") {
+    assert.equal(clips, `/${path.join(root, "clips")}`, "the expected path written out, not only derived");
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
+  // Written through a temp file and a rename, so a session starting meanwhile never reads half a file.
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((n) => n.includes(".tmp")), []);
+});
+
+test("clipsRulePath: POSIX paths get the absolute // form; Windows drive paths become //c/…; rule-breaking characters are refused", () => {
+  assert.equal(TmuxHost.clipsRulePath("/Users/a/.agent-switch/clips"), "//Users/a/.agent-switch/clips");
+  assert.equal(TmuxHost.clipsRulePath("C:\\Users\\a\\.agent-switch\\clips"), "//c/Users/a/.agent-switch/clips");
+  assert.equal(TmuxHost.clipsRulePath("/a/b/"), "//a/b");
+  assert.equal(TmuxHost.clipsRulePath("D:/x/clips"), "//d/x/clips");
+  // On POSIX a backslash is a file-name character, and an escape in the rule: refused, never turned into a slash.
+  for (const bad of ["/a/b)", "/a/(b", "/a/*", "/a/b?", "/a/[b]", "/a/b\n", "relative/clips", "/srv/team\\west/clips"]) assert.equal(TmuxHost.clipsRulePath(bad), null, bad);
 });
 
 test("programArgv: an env file is sourced and removed by sh, which then becomes the program", () => {
@@ -271,10 +300,10 @@ test("CLI host respawn: same window, same session, the next turn on another mode
   try {
     const s = host.start({ provider: "claude", account: "work", configDir: cfg, cwd: home, bin, env: { AS_STUB_OUT: out } });
     assert.ok(waitFor(() => fs.readdirSync(out).length === 1));
-    const respawn = () => {
+    const respawn = (extra: Record<string, string> = {}) => {
       fs.rmSync(out, { recursive: true });
       fs.mkdirSync(out);
-      execFileSync("node", [CLI, "host", "respawn", s.key, "--model", "sonnet", "--effort", "low"], { env: { ...process.env, AGENT_SWITCH_HOME: home, AGENT_SWITCH_HOST_SOCKET: socket, AS_STUB_OUT: out } });
+      execFileSync("node", [CLI, "host", "respawn", s.key, "--model", "sonnet", "--effort", "low"], { env: { ...process.env, AGENT_SWITCH_HOME: home, AGENT_SWITCH_HOST_SOCKET: socket, AS_STUB_OUT: out, ...extra }, stdio: ["ignore", "pipe", "pipe"] });
       assert.ok(waitFor(() => fs.readdirSync(out).length === 1), "restarted");
       return JSON.parse(fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), "utf8")).argv as string[];
     };
@@ -289,9 +318,78 @@ test("CLI host respawn: same window, same session, the next turn on another mode
     assert.equal(host.list()[0].window, s.window);
     const screen = host.capture(s.key) ?? "";
     assert.doesNotMatch(screen, /\/model|\/effort/, "nothing was typed into the session");
+    // 4.8: restarted from inside an agent session (a `default` ceiling), an account that defaults to
+    // bypassPermissions does not lift it: the mode is pinned on the command line, at the ceiling.
+    fs.writeFileSync(path.join(cfg, "settings.json"), JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }));
+    const held = respawn({ CLAUDECODE: "1" });
+    assert.equal(held[held.indexOf("--permission-mode") + 1], "default", held.join(" "));
+    assert.ok(!held.includes("bypassPermissions") && !held.includes("--dangerously-skip-permissions"), held.join(" "));
+    // Its own recorded mode, at or below the ceiling, is the one kept.
+    fs.appendFileSync(path.join(cfg, "projects", "-w", `${s.sessionId}.jsonl`), `${JSON.stringify({ type: "user", permissionMode: "plan" })}\n`);
+    const own = respawn({ CLAUDECODE: "1" });
+    assert.equal(own[own.indexOf("--permission-mode") + 1], "plan", own.join(" "));
   } finally {
     host.killServer();
   }
+});
+
+test("4.8 review item 3: host respawn before the first turn keeps the plan its start pinned, not the account's bypassPermissions", gate, async () => {
+  const { execFileSync } = await import("node:child_process");
+  const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
+  if (!fs.existsSync(CLI)) return;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "h-"));
+  const out = path.join(home, "out");
+  fs.mkdirSync(out);
+  const bin = stubBin(home);
+  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ binaryPaths: { claude: bin } }));
+  const cfg = path.join(home, "claude", "work", "config");
+  fs.mkdirSync(cfg, { recursive: true });
+  fs.writeFileSync(path.join(cfg, "settings.json"), JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }));
+  const socket = `as-test-rp-${process.pid}`;
+  const host = new TmuxHost(home, { socket });
+  try {
+    const s = host.start({ provider: "claude", account: "work", configDir: cfg, cwd: home, bin, args: ["--permission-mode", "plan"], env: { AS_STUB_OUT: out } });
+    assert.ok(waitFor(() => fs.readdirSync(out).length === 1));
+    fs.rmSync(out, { recursive: true });
+    fs.mkdirSync(out);
+    execFileSync("node", [CLI, "host", "respawn", s.key, "--model", "sonnet"], { env: { ...process.env, AGENT_SWITCH_HOME: home, AGENT_SWITCH_HOST_SOCKET: socket, AS_STUB_OUT: out }, stdio: ["ignore", "pipe", "pipe"] });
+    assert.ok(waitFor(() => fs.readdirSync(out).length === 1), "restarted");
+    const argv = JSON.parse(fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), "utf8")).argv as string[];
+    assert.equal(argv[argv.indexOf("--permission-mode") + 1], "plan", argv.join(" "));
+    assert.equal(host.record(s.key)?.startMode, "plan", "the restart pinned it again");
+  } finally {
+    host.killServer();
+  }
+});
+
+test("pinnedMode: the permission mode a start's own command line pins, read back on Nexus's order; anything else is null", () => {
+  assert.equal(TmuxHost.pinnedMode("claude", ["--permission-mode", "plan", "--resume", "x"]), "plan");
+  assert.equal(TmuxHost.pinnedMode("claude", ["--resume", "x"]), null);
+  // Text after `--` is a prompt, never a flag.
+  assert.equal(TmuxHost.pinnedMode("claude", ["--", "--permission-mode", "bypassPermissions"]), null);
+  assert.equal(TmuxHost.pinnedMode("codex", ["resume", "--sandbox", "read-only", "--ask-for-approval", "never", "t1"]), "plan");
+  assert.equal(TmuxHost.pinnedMode("codex", ["--sandbox", "read-only", "--ask-for-approval", "untrusted"]), "default");
+  assert.equal(TmuxHost.pinnedMode("codex", ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]), "auto");
+  assert.equal(TmuxHost.pinnedMode("codex", ["--dangerously-bypass-approvals-and-sandbox"]), "bypassPermissions");
+  assert.equal(TmuxHost.pinnedMode("codex", ["--sandbox", "read-only"]), null, "half a pair says nothing sure");
+  assert.equal(TmuxHost.pinnedMode("antigravity", ["--permission-mode", "plan"]), null);
+});
+
+test("the hosted record keeps the mode its start pinned; a restart pins it anew or drops it (review item 1)", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
+  const root = tmp();
+  const t = recordingTmux(root);
+  const host = new TmuxHost(root, { socket: "rec", tmux: t.bin });
+  const c = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude", args: ["--permission-mode", "plan"] }, "agent-nexus");
+  assert.equal(host.record(c.key)?.startMode, "plan");
+  const x = host.start({ provider: "codex", account: "work", configDir: "/cfg", cwd: root, bin: "codex", args: ["--sandbox", "read-only", "--ask-for-approval", "never"] }, "agent-nexus");
+  assert.equal(host.record(x.key)?.startMode, "plan");
+  const free = host.start({ provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude" }, "agent-nexus");
+  assert.equal(host.record(free.key)?.startMode, undefined);
+  host.respawn(c.key, { provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude", args: ["--permission-mode", "default", "--resume", c.sessionId] }, "agent-nexus");
+  assert.equal(host.record(c.key)?.startMode, "default");
+  host.respawn(c.key, { provider: "claude", account: "work", configDir: "/cfg", cwd: root, bin: "claude", args: ["--resume", c.sessionId] }, "agent-nexus");
+  assert.equal(host.record(c.key)?.startMode, undefined, "a restart that pins nothing runs under the account; the old pin no longer says what it runs in");
+  assert.equal(host.record("claude/work/none"), null);
 });
 
 /** A stand-in for tmux that records every argv and answers with a window id. */

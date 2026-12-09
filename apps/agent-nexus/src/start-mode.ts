@@ -4,7 +4,9 @@
  * hosted start never runs in a permission mode above the session or person that
  * started it. The check runs inside `host start` itself, where every such start
  * lands, and reads the starter's mode from the starter's own record (its newest
- * transcript record, else its account's default): what a caller passes along is
+ * transcript record, else the mode its hosted start pinned; never its account's
+ * default, which a stricter start runs below). A named starter whose mode
+ * cannot be read counts as `plan`, the strictest. What a caller passes along is
  * never taken as the ceiling.
  *
  * Who started it comes from host facts first: the process's parents are walked
@@ -42,8 +44,8 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { findTranscript, lastPermissionMode, settingsDefaultMode } from "./bridge/permission-mode.js";
-import { TmuxHost } from "./host/tmux-host.js";
+import { findTranscript, lastPermissionMode } from "./bridge/permission-mode.js";
+import { codexPairMode, TmuxHost } from "./host/tmux-host.js";
 import { configDir, ROOT } from "./profiles.js";
 import type { ProviderId } from "./providers.js";
 
@@ -216,14 +218,17 @@ export interface Ceiling {
 
 /**
  * The ceiling for a start by `starter`. A session's mode is read through
- * `readMode` (its own record); when that says nothing usable, the ceiling is
- * `default`, the mode a session starts in when nothing else is set. Pure.
+ * `readMode` (its own record); when a named session's says nothing usable, the
+ * ceiling is `plan`: it may run in plan, and an unknown mode never counts above
+ * what the starter runs in. A starter with no name (inside an agent whose
+ * session is not known) counts as `default`, the mode a session starts in when
+ * nothing else is set. Pure.
  */
 export function starterCeiling(starter: Starter, readMode: (key: string) => string | null): Ceiling {
   if (starter.kind === "person") return { mode: null, why: "started by the person" };
   if (!starter.key) return { mode: "default", why: "started from inside an agent session whose mode cannot be read, so it counts as default" };
   const mode = normalMode(readMode(starter.key));
-  if (!mode) return { mode: "default", why: `the starting session ${starter.key} records no known mode, so it counts as default` };
+  if (!mode) return { mode: "plan", why: `the starting session ${starter.key} records no mode Nexus can read (no transcript record, no pinned start), so it counts as plan, the strictest` };
   return { mode, why: `the starting session ${starter.key} runs in ${mode}` };
 }
 
@@ -279,13 +284,7 @@ export function codexConfigMode(dir: string): StartMode | null {
     if (m) top[m[1]!] = m[2]!;
   }
   if (top.profile !== undefined) return null;
-  const sandbox = top.sandbox_mode;
-  const approval = top.approval_policy;
-  if (sandbox === "danger-full-access") return "bypassPermissions";
-  if (approval === undefined || !["never", "on-request", "untrusted", "on-failure"].includes(approval)) return null;
-  if (sandbox === "read-only") return approval === "never" ? "plan" : "default";
-  if (sandbox === "workspace-write") return approval === "never" ? "dontAsk" : "auto";
-  return null;
+  return normalMode(codexPairMode(top.sandbox_mode, top.approval_policy));
 }
 
 /**
@@ -314,16 +313,55 @@ export function startModeArgs(provider: ProviderId, asked: string | undefined, c
   throw new ModeAboveStarter(`refused: ${provider}'s permission mode can be neither read nor set, and this start must stay at or below ${ceiling.mode}, the mode of what started it (${ceiling.why}).`);
 }
 
-/** A hosted Claude session's mode from disk: its newest transcript line, else its account's default; null for anything else. */
+/** The mode a hosted session's own (re)start pinned, from the host registry; null when it pinned none or Nexus does not host it. */
+export function hostedStartMode(key: string, root: string = ROOT): string | null {
+  return new TmuxHost(root).record(key)?.startMode ?? null;
+}
+
+/**
+ * A session's mode from disk: a Claude session's newest transcript record, else
+ * the mode its hosted start pinned; a Codex session's pinned start. Never the
+ * account's default: a start that pinned a stricter mode runs below it, so the
+ * default says nothing about the session (null: not known).
+ */
 export function sessionModeFromDisk(key: string): string | null {
   if (!SESSION_KEY.test(key)) return null;
   const [provider, account, sessionId] = key.split("/") as [string, string, string];
-  if (provider !== "claude") return null;
-  const dir = configDir("claude", account);
-  return lastPermissionMode(findTranscript(dir, sessionId)) ?? settingsDefaultMode(dir);
+  if (provider === "claude") return lastPermissionMode(findTranscript(configDir("claude", account), sessionId)) ?? hostedStartMode(key);
+  if (provider === "codex") return hostedStartMode(key);
+  return null;
 }
 
 /** The ceiling of this process's starter, read from disk. */
 export function ceilingHere(env: Record<string, string | undefined> = process.env, facts: HostFacts = hostFactsHere()): Ceiling {
   return strictestCeiling(startersFrom(env, facts), sessionModeFromDisk);
+}
+/**
+ * The mode arguments for bringing an existing session back (`host respawn`,
+ * `host adopt`, `takeover`, `view … terminal`). Its own mode is `recorded` (its
+ * transcript), else `started` (what its hosted start pinned, so a session
+ * before its first turn keeps it), else `accountDefault`. Under a ceiling it is
+ * pinned as for a start: its own mode when at or below the ceiling, else the
+ * ceiling; a mode above it is held down, never refused, so a model change still
+ * works and the session never comes back above what restarted it. Without a
+ * ceiling (the person) a recorded or started mode is kept, so a session pinned
+ * when it started is not lifted to its account's default by coming back;
+ * nothing known leaves the account's own start. The caller's flags never
+ * enter. Pure.
+ */
+export function keepModeArgs(provider: ProviderId, recorded: string | null, ceiling: Ceiling, accountDefault: () => string | null, started: string | null = null): string[] {
+  if (ceiling.mode === null) {
+    const own = normalMode(recorded) ?? normalMode(started);
+    if (own === null) return [];
+    if (provider === "claude") return ["--permission-mode", own];
+    return provider === "codex" ? codexModeArgs(own) : [];
+  }
+  return startModeArgs(provider, undefined, ceiling, () => recorded ?? started ?? accountDefault());
+}
+
+/** The line that says session `key` comes back below its own mode `own` because of `ceiling`; null when it does not. Pure. */
+export function heldBelowOwn(key: string, own: string | null, ceiling: Ceiling): string | null {
+  const mode = normalMode(own);
+  if (ceiling.mode === null || mode === null || modeRank(mode) <= modeRank(ceiling.mode)) return null;
+  return `${key} ran in ${mode}; it comes back in ${ceiling.mode}, the mode of what restarted it (${ceiling.why}).`;
 }

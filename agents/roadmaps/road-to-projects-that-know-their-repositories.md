@@ -430,7 +430,21 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 ## Acceptance criteria
 
-- [ ] **AC1** With no project record every screen and `--json` answer is what it is at the pin.
+- [x] **AC1** With no project record every screen and `--json` answer is what it is at the pin.
+      done (2026-12-09), with its scope stated: differential run, pin `aa5e95ffc` built in a throw-away worktree against
+      HEAD, temp homes, no `projects.json`, one dirty repository and a fake `claude`: `sessions`/`changes`/`diff`/`ship`
+      text, `worktrees --json`, `worktree-default status --json`, `host list --json`, `run work` and `run work
+      --no-worktree` (agent cwd, argv, trees made) identical; `changes`/`diff`/`ship --json` differ only by 4.1's one
+      `repositories` entry (other roadmaps added `bases`, `later`, `lastReply`, `conversation`); `project list|resolve`
+      are new commands. Screens: rows, status bar, dialog and header are as at the pin. Two entry points this roadmap
+      added stay with no record — the stripe's Projects button (its page says how to add a project, and opening it is
+      how the window reads the stored projects again) and the search's empty Projects tab — treated as additive like 4.1's
+      field; hiding them was tried and dropped because a first project added from a terminal would then never appear in
+      that window (lane review). Not covered: screens and JSON branches beyond the ones named here. Tests:
+      `NX:tests/no-project-record.test.ts` (5: exact key sets, fixture values, no project field, no record written, a
+      plain start as at the pin; red with a record or a field planted) and `NX:gui/src/v3/no-project-record.test.tsx`
+      (5: rows derived as at the pin for null / none / absent, no switcher, no Project field, the two added entry points
+      present and empty).
 - [x] **AC2** Ten plain starts in a two-repository project land in the main one; the other is
       one click; `--project` does the same; with the main repository missing no start lands
       anywhere else.
@@ -459,7 +473,22 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       done: `NX:tests/approvals-reach.test.ts` ("a member the session does not reach stays C (AC6)", mixed effects →
       C), `PL:packages/harness/test/roots.test.mjs`.
 - [ ] **AC7** agent-config works without Nexus and Nexus without agent-config.
-- [ ] **AC8** No new daemon or database; no test starts a real agent, a push or a PR.
+      progress: 2026-12-09 — Nexus half shown: the project code reads no agent-config file or command;
+      `NX:tests/projects-without-ac.test.ts` (2) runs `project add|add-repo|list|resolve --start|resolve|git` with
+      `agent-config` off PATH (checked unreachable first) and writes no agent-config file; red with PATH not stripped.
+      blocked: the agent-config half needs 5.1 (agent-config reads `projects.json`, else `linked_projects`), an edit in
+      agent-config's repository (writer-frozen here until cutover 6.2).
+- [x] **AC8** No new daemon or database; no test starts a real agent, a push or a PR.
+      done (2026-12-09): audit of this roadmap's source files — no listener, timer, worker or detached process; storage is
+      the `launch_reach` side table in the existing launches store (J5) and the `projects.json` file, no new database.
+      Tests start a generated fake `claude` (`project-start.test.ts`), push only to local bare remotes
+      (`project-git.test.ts`), and reach push and `gh pr create` only through the `PrRunner` fakes (`ship`,
+      `ship-set`). Guard: `NX:tests/projects-no-real-effects.test.ts` (6) reads this roadmap's 20 test files and fails on a
+      spawn of an agent or `gh`, a `run`/`host start` without `binaryPaths`, a push with a network remote, or `pr create`
+      without a fake runner; red with a planted `spawnSync("claude", …)`. It is a text guard over known shapes: it does
+      not see a push URL held in a variable, and any mention of `PrRunner` or `binaryPaths` satisfies it (stated in its
+      header). Tests also drop `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and kin before any fixture runs git
+      (`NX:tests/isolate-state.ts`, `isolate-git-env.test.ts`).
 
 ## Stop rules
 

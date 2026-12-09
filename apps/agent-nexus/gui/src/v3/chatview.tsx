@@ -139,12 +139,13 @@ function useConversationWiring(c: Conversation, b: BridgeState & BridgeActions, 
   const on = !!key && !!snap.state.sessions[key]?.on;
   const mine = snap.note && (snap.note.session === key || (snap.note.session === null && on)) ? snap.note : null;
   const note = mine?.code ?? null;
+  const noteParams = mine?.params ?? null;
   // Shown while the announced start can still be confirmed: until a later note replaces it, or the mode ends.
   const start = on && mine?.code === "start.announced" ? (mine.start ?? null) : null;
   return {
     insertRef,
     control: key
-      ? { on, note, start, onToggle: () => c.setMode(key, latest.current.name, !on), onSpeak: () => c.speak(key) }
+      ? { on, note, noteParams, start, onToggle: () => c.setMode(key, latest.current.name, !on), onSpeak: () => c.speak(key) }
       : undefined,
   };
 }
