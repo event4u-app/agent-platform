@@ -46,9 +46,10 @@ import {
   overrideFromEnv,
   renderGuardMessage,
 } from "../single-load.js";
-import { fetchUsage, liveSessionPids } from "../api.js";
+import { liveSessionPids } from "../api.js";
+import { claudeLoginStamp, readUsageGated } from "../usage-attempt.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
-import { UsageSnapshot, parseUsage } from "../usage.js";
+import { UsageSnapshot } from "../usage.js";
 import { queryThenPoll } from "../usage-query.js";
 import { SessionRow, listSessions, listCodexSessions, markLive } from "../sessions.js";
 import { cacheMaxAgeMs, snapshotFresh, readDaemonState } from "../daemon.js";
@@ -187,10 +188,11 @@ export async function claudeSnapshot(name: string, mayStartQuery = false): Promi
   const cached = state?.profiles?.[`claude/${name}`];
   if (snapshotFresh(cached, Date.now(), cacheMaxAgeMs(state?.pollIntervalMs))) return cached!;
   return queryThenPoll(profileDir("claude", name), configDir("claude", name), mayStartQuery, async () => {
-    const token = usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name));
-    if (!token) return null;
-    const raw = await fetchUsage(token);
-    return raw ? parseUsage(raw) : null;
+    // Through the profile's attempt record: while the daemon (or another read) was
+    // told to wait, this makes no request either. null = no snapshot; the reason
+    // is in the record.
+    const token = () => usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name));
+    return readUsageGated(profileDir("claude", name), token, { stampOf: () => claudeLoginStamp(configDir("claude", name)) });
   });
 }
 

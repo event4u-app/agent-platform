@@ -12,7 +12,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { ROOT, activeFor, configDir, identity, listProfiles, profileExists, readGuard, readLinkAutoConnect, sharesDefaultLogin } from "./profiles.js";
+import { ROOT, activeFor, configDir, identity, listProfiles, profileDir, profileExists, readGuard, readLinkAutoConnect, sharesDefaultLogin } from "./profiles.js";
+import { readAttempt, requestSummary, type AttemptRecord } from "./usage-attempt.js";
 import { Provider, ProviderId, allProviders } from "./providers.js";
 import { credentialStore } from "./credentials.js";
 import { sharedLinkHealth } from "./share.js";
@@ -36,6 +37,24 @@ export interface DoctorReport {
   readiness: "ready" | "attention" | "blocked";
   platform: NodeJS.Platform;
   checks: DoctorCheck[];
+  /** Anthropic usage requests per Claude account, the last 24 h (names and counts only). */
+  usageRequests: UsageRequestRow[];
+}
+
+export interface UsageRequestRow {
+  account: string;
+  last24h: number;
+  perHour: { hour: string; count: number }[];
+}
+
+/** The usage requests each Claude account made in the last 24 h, from its attempt record. */
+export function usageRequestsReport(names: readonly string[], readRecord: (name: string) => AttemptRecord | null, now: number): UsageRequestRow[] {
+  return names.map((n) => ({ account: `claude/${n}`, ...requestSummary(readRecord(n), now) }));
+}
+
+/** One info line per account for the text doctor. */
+export function usageRequestChecks(rows: readonly UsageRequestRow[]): DoctorCheck[] {
+  return rows.map((r) => ({ id: `usage-requests-${r.account}`, status: "info", title: `${r.account}: usage requests, last 24 h: ${r.last24h}`, detail: "" }));
 }
 
 /**
@@ -364,8 +383,11 @@ export async function collectDoctorReport(): Promise<DoctorReport> {
   }
   checks.push(agentConfigLinkCheck(readLinkAutoConnect(), tooling.some((t) => t.id === "agent-config" && t.present)));
 
+  const usageRequests = usageRequestsReport(listProfiles("claude"), (n) => readAttempt(profileDir("claude", n)), Date.now());
+  checks.push(...usageRequestChecks(usageRequests));
+
   const readiness = checks.some((c) => c.status === "error") ? "blocked" : checks.some((c) => c.status === "warn") ? "attention" : "ready";
-  return { readiness, platform: process.platform, checks };
+  return { readiness, platform: process.platform, checks, usageRequests };
 }
 
 const MARK: Record<CheckStatus, string> = { ok: "✅", warn: "⚠️", error: "❌", info: "ℹ️" };

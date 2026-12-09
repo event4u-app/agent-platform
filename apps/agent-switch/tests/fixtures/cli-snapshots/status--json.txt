@@ -3,7 +3,8 @@
   "name": "work",
   "identity": null,
   "usage": null,
-  "context": null
+  "context": null,
+  "usageRead": null
 }
 --- stderr ---
 --- exit 0 ---

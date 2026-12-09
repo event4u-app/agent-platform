@@ -7,6 +7,7 @@ import {
   die,
   identity,
   listProfiles,
+  profileDir,
   profileExists,
   requireProfile,
   activeFor,
@@ -40,6 +41,7 @@ import { appendPick, readPicks, PICKS_MAX_LINES } from "../picks.js";
 import { GUARD_POLICIES, GUARD_REFUSED_EXIT, GuardPolicy, OVERRIDE_ENV, isGuardPolicy } from "../single-load.js";
 import { mappingRows, removeMapping, resolveMapping, setMapping, setPaused, normalizePath } from "../mappings.js";
 import { liveSessionPids } from "../api.js";
+import { readAttempt, readReason } from "../usage-attempt.js";
 import { cachedUsage, checkSingleLoad, launch, logActivity, parseMemberArg, syncClaudeProfile, tildePath } from "./shared.js";
 
 /** Profile names are validated by `profileDir`, which exits on a bad name —
@@ -68,6 +70,7 @@ export function resolveDir(
     sharesDefaultLogin: (n) => profileExistsSafe(providerId, n) && sharesDefaultLogin(providerId, n),
     pool: (id) => findPool(id),
     usage: (n) => cachedUsage(providerId, n),
+    readReason: (n) => readReason(readAttempt(profileDir(providerId, n))),
     // Only providers that write a live-session signal can report one. A start
     // from inside a session on that profile (its env var inherited) is a child,
     // not a second load, so the profile does not count as busy for it.

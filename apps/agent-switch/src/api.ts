@@ -17,6 +17,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { credentialStore } from "./credentials.js";
+import { currentVersion } from "./updates.js";
 
 const BETA_HEADER = "oauth-2025-04-20";
 
@@ -35,49 +36,102 @@ export function accessTokenOf(credentials: string): string | null {
   }
 }
 
-async function oauthGet(pathname: string, token: string): Promise<any | null> {
-  // The usage/profile endpoints rate-limit (429) aggressively — a few near-
-  // simultaneous reads (e.g. the GUI polling every profile) trip it, which
-  // surfaced as a profile's usage intermittently coming back empty. Retry a 429
-  // with a short backoff (honouring Retry-After), capped, so one throttled read
-  // recovers instead of silently degrading to "no data".
+/** The User-Agent every Anthropic request sends: the tool's name and its real version. */
+export function userAgent(): string {
+  return `agent-switch/${currentVersion()} (+https://github.com/event4u-app/agent-platform)`;
+}
+
+function oauthHeaders(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    "anthropic-beta": BETA_HEADER,
+    // Send an honest tool User-Agent. Some clients report the endpoint
+    // rate-limits (429) without one; a real UA is good practice regardless.
+    "User-Agent": userAgent(),
+  };
+}
+
+/** How one usage read ended. Only `ok` carries a body; every other outcome is a
+ *  reason the caller can name, never a bare null. */
+export type UsageRead = (
+  | { outcome: "ok"; body: unknown }
+  | { outcome: "sign-in-needed" }
+  | { outcome: "refused" }
+  | { outcome: "throttled"; retryAfterMs: number | null }
+  | { outcome: "provider-error"; status: number }
+  | { outcome: "offline" }
+  | { outcome: "unreadable" }
+) & {
+  /** When each HTTP request of this read was sent (a retried 429 sends two). */
+  sentAt?: number[];
+};
+
+export type UsageOutcome = UsageRead["outcome"];
+
+/** A `Retry-After` value in ms: delay-seconds or an HTTP date (a past date is 0). null when absent or unreadable. */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | null {
+  if (value === null) return null;
+  const v = value.trim();
+  if (/^\d+$/.test(v)) return Number(v) * 1000;
+  const at = Date.parse(v);
+  if (!/[a-z]/i.test(v) || isNaN(at)) return null;
+  return Math.max(0, at - now);
+}
+
+/** The longest wait a call sits out itself before retrying once; a longer one is returned to the caller. */
+export const IN_CALL_RETRY_MAX_MS = 5_000;
+
+export interface OauthGetOptions {
+  /** Test seam for the one in-call wait. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function oauthGet(pathname: string, token: string, opts: OauthGetOptions = {}): Promise<UsageRead> {
+  // The usage/profile endpoints rate-limit (429). A call retries at most once,
+  // and only when the server asks for IN_CALL_RETRY_MAX_MS or less; any longer
+  // wait goes back to the caller, whose attempt record (usage-attempt.ts) holds
+  // every reader back until then. Retrying on our own clock only adds load.
+  // Every request sent is reported, so the caller counts HTTP requests, not reads.
+  const sentAt: number[] = [];
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
-      res = await fetch(`https://api.anthropic.com${pathname}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "anthropic-beta": BETA_HEADER,
-          // Send an honest tool User-Agent. Some clients report the endpoint
-          // rate-limits (429) without one; a real UA is good practice regardless.
-          "User-Agent": "agent-switch/1.0 (+https://github.com/event4u-app/agent-platform)",
-        },
-        signal: AbortSignal.timeout(10_000),
-      });
+      sentAt.push(Date.now());
+      res = await fetch(`https://api.anthropic.com${pathname}`, { headers: oauthHeaders(token), signal: AbortSignal.timeout(10_000) });
     } catch {
-      return null; // network / timeout — stay snappy, don't retry
+      return { outcome: "offline", sentAt };
     }
-    if (res.status === 429 && attempt < 3) {
-      const retryAfter = Number(res.headers.get("retry-after"));
-      const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5_000) : 800 * (attempt + 1);
-      await new Promise((r) => setTimeout(r, waitMs));
-      continue;
+    if (res.status === 429) {
+      const retryAfterMs = parseRetryAfter(res.headers.get("retry-after"));
+      if (attempt === 0 && retryAfterMs !== null && retryAfterMs <= IN_CALL_RETRY_MAX_MS) {
+        await (opts.sleep ?? realSleep)(retryAfterMs);
+        continue;
+      }
+      return { outcome: "throttled", retryAfterMs, sentAt };
     }
-    if (!res.ok) return null;
+    if (res.status === 401) return { outcome: "sign-in-needed", sentAt };
+    if (res.status === 403) return { outcome: "refused", sentAt };
+    if (!res.ok) return { outcome: "provider-error", status: res.status, sentAt };
     try {
-      return await res.json();
+      const body = await res.json();
+      return body !== null && typeof body === "object" && !Array.isArray(body) ? { outcome: "ok", body, sentAt } : { outcome: "unreadable", sentAt };
     } catch {
-      return null;
+      return { outcome: "unreadable", sentAt };
     }
   }
 }
 
-export function fetchProfile(token: string): Promise<any | null> {
-  return oauthGet("/api/oauth/profile", token);
+/** The account's profile, or null whatever the reason (rebind and status only need the body). */
+export async function fetchProfile(token: string, opts: OauthGetOptions = {}): Promise<any | null> {
+  const read = await oauthGet("/api/oauth/profile", token, opts);
+  return read.outcome === "ok" ? read.body : null;
 }
 
-export function fetchUsage(token: string): Promise<any | null> {
-  return oauthGet("/api/oauth/usage", token);
+/** One usage read, typed. Readers go through `readUsageGated` (usage-attempt.ts), which records it. */
+export function fetchUsage(token: string, opts: OauthGetOptions = {}): Promise<UsageRead> {
+  return oauthGet("/api/oauth/usage", token, opts);
 }
 
 export type AuthState = "ok" | "expired" | "no-credential" | "unknown";
@@ -103,11 +157,7 @@ export async function checkAuth(configDir: string): Promise<AuthState> {
   let status: number | null = null;
   try {
     const res = await fetch("https://api.anthropic.com/api/oauth/profile", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "anthropic-beta": BETA_HEADER,
-        "User-Agent": "agent-switch/1.0 (+https://github.com/event4u-app/agent-platform)",
-      },
+      headers: oauthHeaders(token),
       signal: AbortSignal.timeout(10_000),
     });
     status = res.status;
