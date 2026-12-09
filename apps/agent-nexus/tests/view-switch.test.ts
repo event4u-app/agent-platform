@@ -69,6 +69,27 @@ test("back to the terminal in the mode the chat last ran in (auto stays auto); C
   assert.deepEqual(log, ["respawn claude/work/s1 claude --resume s1 --permission-mode auto"]);
 });
 
+test("4.8 back to the terminal: never above what switched it back; held at the ceiling, said on stderr (review item 2)", () => {
+  const said: string[] = [];
+  const plan = { mode: "plan" as const, why: "the starting session claude/w/aaaa-1111 runs in plan" };
+  const { host, log } = fakeHost([row({ parked: true })]);
+  toTerminal(deps(host, { lastMode: () => "acceptEdits", ceiling: () => plan, say: (l) => void said.push(l) }), "claude/work/s1");
+  assert.deepEqual(log, ["respawn claude/work/s1 claude --resume s1 --permission-mode plan"]);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /acceptEdits/);
+  assert.match(said[0]!, /claude\/w\/aaaa-1111/);
+  // A Codex session is pinned too, on Codex's own flags.
+  const c = fakeHost([row({ key: "codex/work/t1", provider: "codex", sessionId: "t1", parked: true })]);
+  toTerminal(deps(c.host, { ceiling: () => plan, say: () => {} }), "codex/work/t1");
+  assert.deepEqual(c.log, ["respawn codex/work/t1 codex resume t1 --sandbox read-only --ask-for-approval never"]);
+});
+
+test("4.8 back to the terminal before its first turn: the mode its start pinned, not the account default (review item 3)", () => {
+  const { host, log } = fakeHost([row({ parked: true, startMode: "plan" })]);
+  toTerminal(deps(host, { hasConversation: () => false }), "claude/work/s1");
+  assert.deepEqual(log, ["respawn claude/work/s1 claude --permission-mode plan"]);
+});
+
 test("hasClaudeTranscript: a transcript in any project folder; no projects folder is no; an unreadable one counts as yes", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asw-view-tr-"));
   assert.equal(hasClaudeTranscript(dir, "s1"), false, "no projects folder");

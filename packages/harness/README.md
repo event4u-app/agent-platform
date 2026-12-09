@@ -168,6 +168,26 @@ Each is a choice this package makes; change it here, with its test.
   pushes the current branch only). Forced, any of these is R; `--mirror` is R
   (a forced, pruning push of every ref). The lexer joins a backslash-newline as
   bash does, so a wrapped `ma\<newline>in` is `main`.
+- **A compound form is read as the command it runs.** `(` and `)` end a
+  command like `;` (subshells, groups, `f()`); a `)` inside an open `case` ends
+  a pattern, and patterns and the `case W in` header are dropped (patterns
+  never run). Reserved words (`!`, `{`, `}`, `if`, `then`, `elif`, `else`,
+  `while`, `until`, `do`), `time [-p]`, `coproc [NAME]`, `function NAME` and the
+  assignments after them are peeled, so `then AWS_PROFILE=p aws …` reads the
+  profile. Loop and `case` headers and lone closers (`fi`, `done`, `esac`, `}`)
+  read; a closer keeps its redirections. Only an unquoted word at command
+  position is a reserved word: `"for" i`, and an argv or a wrapper's inner
+  words, run an executable of that name. A pattern's optional `(` (after the
+  header's `in` or an arm's `;;`, `;&`, `;;&`) and an array value `x=(a b)` are
+  no subshells. A `)` the lexer cannot place, an unclosed `(` or a pattern that
+  is not one plain word is an unknown shape (C); the commands before any unknown
+  shape still count beside it.
+- **The shell's state carries as bash carries it.** A `cd`, an
+  assignment-only command, `export`, `declare -x`/`typeset -x`, `readonly` and
+  granted's `assume PROFILE` (AWS_PROFILE) reach the commands after them; inside
+  `( … )` they end when it closes, a `{ …; }` group does not isolate. `unset` is
+  ignored (the stricter value stays). `aws-vault exec PROFILE` makes the profile
+  the target of every inner command, on this machine's files.
 - **Every statement on a database line counts**, the strictest wins (several
   `-c` / `--command` / `-e`); a psql script file (`-f`, `--file`) whose text is
   not in the facts is an unknown shape (C). `EXPLAIN ANALYZE` (and `EXPLAIN

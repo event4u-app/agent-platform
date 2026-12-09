@@ -131,6 +131,7 @@ editing, and is checked in CI on every PR, including one that only touches
       URI shape `redact_word` strips), `apps/agent-nexus/gui/src-tauri/src/signin.rs:261`
       (a test URL with literal user and pw). Markers wait for the owner's
       confirmation of these three lines.
+      blocked: a `secret-allow` marker is set only after a human confirms each finding (the step's own condition); the owner has not confirmed the three lines (2026-12-09 screen).
 - [x] **A11 CI:** in the always-running `platform` job: `roadmap-progress --ci`,
       `check-roadmaps`, `check-sources`, `check-secrets`, plus a Node 22.18 leg on
       Ubuntu.
@@ -166,6 +167,8 @@ Scope check for Phase A: `git diff --name-only origin/main...HEAD -- apps/agent-
 - [ ] **B4 Archival sweep without `tsx`** (`archival_sweep.ts`,
       `archive_completed_roadmaps.ts`).
 
+blocked (B1–B4): a pull request in the external repository `event4u-app/agent-config`; AC's sources are not edited from here before cutover 6.2 (F5) (2026-12-09 screen).
+
 Owner: whoever merges Phase A opens the PR the same day; review-by 14 days
 later. On decline or expiry, record one fallback here: (a) wait for cutover 6.2
 and apply B1–B4 under `apps/agent-config/src/` then (recommended), or (b) lift
@@ -182,11 +185,14 @@ the 6.2 exclusion for exactly these files in
 - [ ] **C3** Opt-in `--archive` for platform, Nexus and Switch roots (AC's root
       still refuses until 6.2).
 
+blocked (C1–C3): wait for Phase B to arrive here by catch-up (2026-12-09 screen).
+
 ## Phase D — after cutover 6.5
 
 - [ ] **D1** Re-run the decision per entry; keep Node for `--hook`, `--stop` and
       `--ci`. If `link-crypto.mjs` ever needs a change to stay in parity, replace
       it with an `ac-run` entry instead.
+      blocked: waits for cutover 6.5 (2026-12-09 screen).
 
 ## Risks
 

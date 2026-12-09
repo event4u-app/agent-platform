@@ -62,6 +62,13 @@ export interface HostedSession {
   remoteControl?: string;
   /** Its launch record's project and reach (projects 2.3, J5): written at the start, kept by a respawn (handoff in place). */
   reach?: { projectId: string | null; projectRevision: number | null; reach: string[] };
+  /**
+   * The permission mode its own command line pinned at its last (re)start
+   * (road-to-one-harness 4.8, {@link TmuxHost.pinnedMode}); absent when the
+   * start pinned none and it runs under its account's settings. Read as the
+   * session's mode until its transcript records one (src/start-mode.ts).
+   */
+  startMode?: string;
 }
 
 export interface HostedRow extends HostedSession {
@@ -131,6 +138,18 @@ export function hostingMode(platform: NodeJS.Platform, tmuxPresent: boolean): "p
 export function parseTmuxVersion(out: string): { major: number; minor: number } | null {
   const m = /^(?:tmux )?(?:next-)?(\d+)\.(\d+)[a-z]?$/.exec(out.trim());
   return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+
+/**
+ * A Codex sandbox and approval policy on Nexus's permission order (src/start-mode.ts),
+ * or null when the pair says nothing sure (a value missing or unknown). Pure.
+ */
+export function codexPairMode(sandbox: string | null | undefined, approval: string | null | undefined): string | null {
+  if (sandbox === "danger-full-access") return "bypassPermissions";
+  if (approval == null || !["never", "on-request", "untrusted", "on-failure"].includes(approval)) return null;
+  if (sandbox === "read-only") return approval === "never" ? "plan" : "default";
+  if (sandbox === "workspace-write") return approval === "never" ? "dontAsk" : "auto";
+  return null;
 }
 
 export class TmuxHost {
@@ -246,6 +265,25 @@ export class TmuxHost {
     return Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
   }
 
+  /**
+   * The permission mode a start's own arguments pin, on Nexus's order
+   * (src/start-mode.ts): Claude's `--permission-mode`, Codex's `--sandbox` with
+   * `--ask-for-approval` (or its bypass flag). Text after `--` is a prompt, not
+   * a flag. Null when nothing pins it, or not surely. Pure.
+   */
+  static pinnedMode(provider: string, args: readonly string[]): string | null {
+    const end = args.indexOf("--");
+    const flags = end < 0 ? args : args.slice(0, end);
+    const after = (flag: string) => {
+      const i = flags.lastIndexOf(flag);
+      return i >= 0 ? (flags[i + 1] ?? null) : null;
+    };
+    if (provider === "claude") return after("--permission-mode");
+    if (provider !== "codex") return null;
+    if (flags.includes("--dangerously-bypass-approvals-and-sandbox")) return "bypassPermissions";
+    return codexPairMode(after("--sandbox"), after("--ask-for-approval"));
+  }
+
   /** The argv the window runs. Pure. */
   static programArgv(o: StartOptions, sessionId: string, settingsFile: string | null): string[] {
     const argv = [o.bin];
@@ -321,6 +359,8 @@ export class TmuxHost {
       ...(o.args?.includes("--remote-control") ? { remoteControl: o.args[o.args.indexOf("--remote-control") + 1] } : {}),
       ...(o.reach ? { reach: o.reach } : {}),
     };
+    const pinned = TmuxHost.pinnedMode(o.provider, o.args ?? []);
+    if (pinned !== null) hosted.startMode = pinned;
     this.changeRegistry((reg) => {
       reg[hosted.key] = hosted;
     });
@@ -372,6 +412,10 @@ export class TmuxHost {
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     this.pipeProgramStatus(cur.provider, cur.window, cur.sessionId, hookBin);
     const next: HostedSession = { ...cur, key: nextKey, account: o.account, cwd: o.cwd };
+    // What this restart pinned is what it runs in now; pinned nothing, it runs under the account.
+    const pinned = TmuxHost.pinnedMode(cur.provider, o.args ?? []);
+    if (pinned !== null) next.startMode = pinned;
+    else delete next.startMode;
     this.changeRegistry((now) => {
       delete now[key];
       now[nextKey] = next;
@@ -479,6 +523,11 @@ export class TmuxHost {
   /** Stop the whole private server (tests, uninstall). */
   killServer(): void {
     this.tmux(["kill-server"]);
+  }
+
+  /** The registry's record of a hosted session, or null; reads the file only, never tmux. */
+  record(key: string): HostedSession | null {
+    return this.readRegistry()[key] ?? null;
   }
 
   /** For callers that need the raw window target (the input lease). */

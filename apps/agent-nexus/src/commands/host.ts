@@ -29,8 +29,8 @@ import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
-import { ceilingHere, codexConfigMode, startModeArgs } from "../start-mode.js";
-import { settingsDefaultMode } from "../bridge/permission-mode.js";
+import { ceilingHere, codexConfigMode, heldBelowOwn, keepModeArgs, startModeArgs } from "../start-mode.js";
+import { findTranscript, lastPermissionMode, settingsDefaultMode } from "../bridge/permission-mode.js";
 import { endRefusal } from "../vendor/agent-core/index.js";
 import { resolveStart, startReach } from "../project-resolve.js";
 import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
@@ -260,7 +260,16 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       if (row?.file && !flags.force && turnInFlight(row.file, Date.now(), 15_000)) die(`a turn is running in ${cur.key}; the change applies from the next turn — try again when it ends, or pass --force`);
       // Before its first turn there is nothing to resume: the program starts again under its id.
       // The session's own browser tool file (3.2) comes back with it: TmuxHost.respawn adds it.
-      const args = [...resumeArgs("claude", cur.sessionId, hasClaudeTranscript(cfg, cur.sessionId)), ...(cur.remoteControl ? ["--remote-control", cur.remoteControl] : [])];
+      // 4.8: it comes back in its own recorded mode (before its first turn, the one its start pinned), never above
+      // what restarted it (src/start-mode.ts `keepModeArgs`), pinned on the command line before anything restarts;
+      // the caller's flags carry no mode.
+      const recorded = lastPermissionMode(findTranscript(cfg, cur.sessionId));
+      const started = cur.startMode ?? null;
+      const ceiling = ceilingHere();
+      const modeArgs = keepModeArgs("claude", recorded, ceiling, () => settingsDefaultMode(cfg), started);
+      const held = heldBelowOwn(cur.key, recorded ?? started ?? settingsDefaultMode(cfg), ceiling);
+      if (held) console.error(held);
+      const args = [...modeArgs, ...resumeArgs("claude", cur.sessionId, hasClaudeTranscript(cfg, cur.sessionId)), ...(cur.remoteControl ? ["--remote-control", cur.remoteControl] : [])];
       if (typeof flags.model === "string") args.push("--model", flags.model);
       if (typeof flags.effort === "string") args.push("--effort", flags.effort);
       const moved = host.respawn(cur.key, { provider: "claude", account: cur.account, configDir: cfg, cwd: cur.cwd, bin: readBinaryPath("claude") ?? provider("claude").binary, args }, selfCommand());
@@ -311,6 +320,19 @@ function adoptDeps(host: TmuxHost): AdoptDeps {
     folderExists: (dir) => fs.existsSync(dir),
     liveClaude: (account) => liveSessions(configDir("claude", account)),
     codexRunning: (account) => codexProfilesWithSession([account]).has(account),
+    // 4.8: never above what started the take-over, read from the session's own record (src/start-mode.ts).
+    modeArgs: (p, account, id) => {
+      const cfg = configDir(p, account);
+      const recorded = p === "claude" ? lastPermissionMode(findTranscript(cfg, id)) : null;
+      // A session Nexus started before (and no longer hosts under this key) may still have its pinned start on record.
+      const started = host.record(`${p}/${account}/${id}`)?.startMode ?? null;
+      const own = () => (p === "codex" ? codexConfigMode(cfg) : settingsDefaultMode(cfg));
+      const ceiling = ceilingHere();
+      const args = keepModeArgs(p, recorded, ceiling, own, started);
+      const held = heldBelowOwn(`${p}/${account}/${id}`, recorded ?? started ?? own(), ceiling);
+      if (held) console.error(held);
+      return args;
+    },
     stop: stopBetweenTurns,
     start: (o) => {
       const cfg = configDir(o.provider, o.account);
