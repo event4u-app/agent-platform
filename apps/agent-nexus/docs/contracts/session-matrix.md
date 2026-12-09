@@ -120,6 +120,7 @@ command and no new MCP tool (non-goal; AC9).
 | `needs later\|seen` | — | — | H C | 3 | The owner's queue view; harmless but not the caller's |
 | `needs accept\|decline` | yes | — | H C | never | The owner's decision on a proposal (7.5); over MCP a caller only proposes |
 | `needs allow\|deny` | — | — | H C | never | Approvals |
+| `needs questions`, `needs question-open` | yes | — | — | never | The owner's questions from files agents write: titles stay out of model inputs (step 3.4, E4) |
 | `sessions` | yes | yes | H C T | 0 | |
 | `sessions preview` | yes | yes | H C T | 0 (foreign text) | |
 | `sessions resume` (dry run) | yes | — | H C T | 0 | |

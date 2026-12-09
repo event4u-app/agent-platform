@@ -91,7 +91,20 @@ The top bar has four places on the left (**Overview**, **Sessions**,
 "What's going on?" in three parts:
 
 - **Needs you**: accounts near their limit, sign-ins that expired, updates.
-  Each item has the button that resolves it.
+  Each item has the button that resolves it. Below them, in a section of their
+  own, are the open owner questions: the entries under `## Open` in
+  `agents/owner-questions.md` of every worktree git still lists as live for two
+  kinds of repository: the repositories of your projects (archived projects
+  left out), and checkouts where agent-config is installed, that is, with an
+  `.agent-settings.yml` at the root that git does not track. Nexus looks for
+  those installs in the folder the app's CLI runs in, the folders of your
+  recent sessions and the folders of your folder→account rules, and nowhere
+  else. A worktree whose folder now belongs to another checkout is skipped.
+  Nexus only reads that file and opens it in your editor at the question's
+  heading; a click finds the heading again in the file as it is now. These
+  questions never send a notification, never add to the Needs you count, and
+  cannot be dismissed or snoozed here: you answer one by editing the file. A
+  file that cannot be read shows one row saying so.
 - **Running now**: live sessions and the account each one runs on.
 - **What's left**: every account's usage, grouped by tool, with the time until
   its reset and how old the reading is.

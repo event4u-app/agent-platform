@@ -17,6 +17,10 @@ test("plan: the tool's own launcher with an argv, never a URL scheme", () => {
   assert.deepEqual(plan("vscode", "/w", env("linux", ["code"]), "/w/a.ts", 12), { target: "vscode", program: "/usr/local/bin/code", args: ["/w", "-g", "/w/a.ts:12"] });
   assert.deepEqual(plan("phpstorm", "/w", env("linux", ["phpstorm"]), "/w/a.php", 3), { target: "phpstorm", program: "/usr/local/bin/phpstorm", args: ["/w", "--line", "3", "/w/a.php"] });
   assert.deepEqual(plan("phpstorm", "/w", env("darwin", [], ["PhpStorm"])), { target: "phpstorm", program: "open", args: ["-na", "PhpStorm", "--args", "/w"] });
+  // VS Code or Cursor found only as an app bundle: the file and line go along after --args.
+  assert.deepEqual(plan("vscode", "/w", env("darwin", [], ["Visual Studio Code"]), "/w/a.md", 7), { target: "vscode", program: "open", args: ["-na", "Visual Studio Code", "--args", "/w", "-g", "/w/a.md:7"] });
+  assert.deepEqual(plan("cursor", "/w", env("darwin", [], ["Cursor"]), "/w/a.md"), { target: "cursor", program: "open", args: ["-na", "Cursor", "--args", "/w", "-g", "/w/a.md"] });
+  assert.deepEqual(plan("vscode", "/w", env("darwin", [], ["Visual Studio Code"])), { target: "vscode", program: "open", args: ["-na", "Visual Studio Code", "--args", "/w"] });
   assert.deepEqual(plan("finder", "/w", env("darwin")), { target: "finder", program: "open", args: ["/w"] });
   assert.deepEqual(plan("terminal", "/w", env("darwin")), { target: "terminal", program: "open", args: ["-a", "Terminal", "/w"] });
   assert.equal(plan("cursor", "/w", env("linux")), null, "not installed: not offered");
