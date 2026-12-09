@@ -17,7 +17,7 @@ import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Switch } from "../ui/Switch.js";
 import { TextInput } from "../ui/TextInput.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
-import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedAgo, duration, type BatchActions } from "./kit.js";
+import { Act, AccountMark, BatchBar, CheckBox, Chip, PageHeader, ago, checkedLine, duration, type BatchActions } from "./kit.js";
 import { LeaseNote, LimitBar, isStale, leaseBorrower, leaseTitle, limitWord, staleNext, tightest, tone, type LimitAccount } from "./limits.js";
 import { WebButton } from "./web-seat.js";
 import { t, tp } from "../i18n/index.js";
@@ -122,15 +122,15 @@ function AccountRowFull({ a, i, nowMs, on }: { a: PageAccount; i: number; nowMs:
           </div>
         )}
       </div>
-      <span className="text-xs text-ac-muted">{a.running ? `${a.running} running` : "idle"}</span>
+      <span className="text-xs text-ac-muted">{a.running ? tp("accounts.list.running", a.running) : t("accounts.list.idle")}</span>
       <div className="min-w-0 space-y-1">
         {a.windows.length ? (
           a.windows.map((w) => <LimitBar key={w.label} w={w} protect={a.protect} stale={stale} nowMs={nowMs} />)
         ) : (
-          <span className="text-xs text-ac-muted">{a.tool === "antigravity" ? "Usage is not read for Antigravity" : "No usage before the first sign-in"}</span>
+          <span className="text-xs text-ac-muted">{a.tool === "antigravity" ? t("accounts.list.usageNotRead") : t("accounts.list.noUsageBeforeSignIn")}</span>
         )}
-        {a.routines && <div className="text-[11px] text-ac-soft">{`Routines ${a.routines.used}/${a.routines.limit} today`}</div>}
-        {a.windows.length > 0 && a.checkedMs != null && <div className={cn("text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-faint")}>{checkedAgo(nowMs - a.checkedMs)}{stale ? ` · stale, ${staleNext(a)}` : ""}</div>}
+        {a.routines && <div className="text-[11px] text-ac-soft">{t("accounts.list.routinesToday", { used: String(a.routines.used), limit: String(a.routines.limit) })}</div>}
+        {a.windows.length > 0 && a.checkedMs != null && <div className={cn("text-[10.5px]", stale ? "text-ac-warn-text" : "text-ac-faint")}>{checkedLine(nowMs - a.checkedMs, stale ? staleNext(a) : null)}</div>}
       </div>
       {a.protectOn === false ? (
         <span className="inline-flex items-center gap-1 text-xs text-ac-muted" title="Protection is off: no warning for this account">

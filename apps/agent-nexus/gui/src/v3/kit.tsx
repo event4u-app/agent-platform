@@ -316,7 +316,9 @@ export const resetIn = (ms: number) => `↻ ${duration(ms)}`;
 
 /** "14m old" for stale data; "checked 1m ago" for a fresh reading. */
 export const age = (ms: number) => `${duration(ms)} old`;
-export const checkedAgo = (ms: number) => (ms < 60_000 ? "checked just now" : `checked ${duration(ms)} ago`);
+export const checkedAgo = (ms: number) => (ms < 60_000 ? t("limits.checkedJustNow") : t("limits.checkedAgo", { age: duration(ms) }));
+/** The check age, and when the reading is stale what happens next: "checked 4m ago · stale, refreshing". */
+export const checkedLine = (ms: number, staleNext: string | null) => (staleNext ? t("limits.checkedStale", { checked: checkedAgo(ms), next: staleNext }) : checkedAgo(ms));
 
 /** The box of a checkbox: neutral fill and a check when on, so on and off never read alike at any size. */
 export function CheckMark({ checked, size = 16, className, role }: { checked: boolean; size?: 14 | 16; className?: string; role?: "checkbox" }) {

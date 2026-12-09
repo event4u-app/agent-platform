@@ -203,7 +203,7 @@ const RUNTIME_SOURCES = new Set(["hook", "host", "program", "transcript"]);
 function childState(o: Record<string, unknown>, rowOf?: (key: string) => SessionRow | undefined, now?: number): Pick<ChildModel, "state" | "stateSource" | "quiet"> {
   const rt = o.runtime as { state?: unknown; source?: unknown; observedAt?: unknown; unconfirmed?: unknown } | undefined;
   if (rt && (rt.state === "working" || rt.state === "idle" || rt.state === "needs-you")) {
-    const quiet = rt.unconfirmed === true && typeof rt.observedAt === "number" && now != null ? `no update in ${shortAge(rt.observedAt, now)}` : null;
+    const quiet = rt.unconfirmed === true && typeof rt.observedAt === "number" && now != null ? quietLabel(rt.observedAt, now) : null;
     return { state: rt.state, stateSource: RUNTIME_SOURCES.has(rt.source as string) ? (rt.source as ChildModel["stateSource"]) : null, ...(quiet ? { quiet } : {}) };
   }
   const own = typeof o.sessionKey === "string" ? rowOf?.(o.sessionKey) : undefined;
@@ -538,13 +538,23 @@ export function pausedFacts(r: SessionRow): NonNullable<RowSession["paused"]> {
   const launchId = r.launch?.id ?? r.sessionId;
   const error = r.launch?.resumeError ?? (status === "failed" ? r.launch?.failReason : undefined);
   const note =
-    status === "interrupted" ? "Interrupted before it saved"
-    : status === "failed" ? "Didn't start"
-    : status === "unknown" ? "Can't tell if it is running"
-    : r.launch?.resumeError ? "Resume failed"
-    : r.launch?.uncertain ? "Paused · may still be running"
-    : "Paused · not running";
+    status === "interrupted" ? t("sessionList.pausedNote.interrupted")
+    : status === "failed" ? t("sessionList.pausedNote.failed")
+    : status === "unknown" ? t("sessionList.pausedNote.unknown")
+    : r.launch?.resumeError ? t("sessionList.pausedNote.resumeFailed")
+    : r.launch?.uncertain ? t("sessionList.pausedNote.mayRun")
+    : t("sessionList.pausedNote.notRunning");
   return { status, note, launchId, ...(error ? { error } : {}) };
+}
+
+/** "no update in 34m" for a running child session whose host has gone quiet. Pure. */
+export function quietLabel(observedAt: number, now: number): string {
+  return t("sessionList.quietFor", { age: shortAge(observedAt, now) });
+}
+
+/** "5m ago" for a shelf, stash or snapshot; "now" under a minute (never "now ago"). Pure. */
+export function relativeAge(at: number, now: number): string {
+  return now - at < 60_000 ? t("ui.ago.now") : t("ui.ago.ago", { age: shortAge(at, now) });
 }
 
 /** Ready, and what an older running engine cannot do when it cannot do all (1.6). Pure. */
@@ -651,7 +661,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       title: titleOf(r),
       state: view.state,
       stateSource: view.stateSource ?? null,
-      quiet: view.quietSince != null ? `no update in ${shortAge(view.quietSince, now)}` : null,
+      quiet: view.quietSince != null ? quietLabel(view.quietSince, now) : null,
       account: { name: r.profile, nearLimit: nearLimit(accountOf(r)), color: colorOf(r) },
       tool: toolOf(r.provider),
       lastActiveMs: r.mtimeMs,
@@ -937,10 +947,10 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     },
     changesSource: (key) => {
       const src = env.changesExtra?.get(key)?.source;
-      return src?.kind === "local" ? { kind: "local", snapshot: src.snapshot ? shortAge(src.snapshot, now ?? Date.now()) + " ago" : null } : { kind: "git" };
+      return src?.kind === "local" ? { kind: "local", snapshot: src.snapshot ? relativeAge(src.snapshot, now ?? Date.now()) : null } : { kind: "git" };
     },
-    shelves: (key) => (env.changesExtra?.get(key)?.shelves ?? []).map((e) => ({ id: e.id, message: e.message, ago: `${shortAge(e.created, now ?? Date.now())} ago`, files: e.files, kind: e.kind })),
-    stashes: (key) => (env.changesExtra?.get(key)?.stashes ?? []).map((e) => ({ ref: e.ref, message: e.message, ago: `${shortAge(e.created, now ?? Date.now())} ago`, files: e.files, branch: e.branch })),
+    shelves: (key) => (env.changesExtra?.get(key)?.shelves ?? []).map((e) => ({ id: e.id, message: e.message, ago: relativeAge(e.created, now ?? Date.now()), files: e.files, kind: e.kind })),
+    stashes: (key) => (env.changesExtra?.get(key)?.stashes ?? []).map((e) => ({ ref: e.ref, message: e.message, ago: relativeAge(e.created, now ?? Date.now()), files: e.files, branch: e.branch })),
     ...(env.markSeen ? { markSeen: env.markSeen } : {}),
     next: (key) => {
       const r = byKey.get(key);
