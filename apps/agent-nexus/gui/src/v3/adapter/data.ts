@@ -24,7 +24,7 @@ import { THINKING_LEVELS } from "../workbench.js";
 import type { BarSession, ModelChoices } from "../workbench.js";
 import { modelLabel } from "../model-label.js";
 import { checkoutKey, checkoutsOf } from "../checkouts.js";
-import { t } from "../../i18n/index.js";
+import { t, tp } from "../../i18n/index.js";
 import { shortAge } from "../../ui/format.js";
 import { choiceFlags, type ProjectJson, type StartChoice, type TreeDefaultJson } from "../../ipc.js";
 import { type RememberedStart } from "../../settings-store.js";
@@ -438,7 +438,7 @@ export const codexRespawnWhy = (): string => t("actions.respawnWhyCodex");
 export const canFocus = (r: { provider: string }, hereOrHosted: boolean, focusTerminal: boolean): boolean => focusTerminal && r.provider === "claude" && !hereOrHosted;
 
 /** The label of a step the agent can be asked to do: sent, or copied for the user to paste. Pure. */
-export const promptAction = (canType: boolean) => (canType ? "Send to agent" : "Copy prompt");
+export const promptAction = (canType: boolean) => (canType ? t("v3app.next.sendToAgent") : t("v3app.next.copyPrompt"));
 
 /** The folder's git state as the New-session dialog labels it ("main · clean",
  *  "feat/x · 3 changed"), from the newest session the CLI read there with its git
@@ -447,8 +447,8 @@ export const promptAction = (canType: boolean) => (canType ? "Send to agent" : "
 export function folderGitState(folder: string, rows: readonly SessionRow[]): string | null {
   const here = rows.filter((r) => r.git && (r.cwd === folder || r.git.cwd === folder || r.git.toplevel === folder)).sort((a, b) => b.mtimeMs - a.mtimeMs)[0]?.git;
   if (!here) return null;
-  const changed = here.changed > 0 ? `${here.changed} changed` : here.dirty ? "changed" : "clean";
-  return `${here.branch ?? "detached"} · ${changed}`;
+  const changed = here.changed > 0 ? t("v3app.git.changedCount", { n: here.changed }) : here.dirty ? t("v3app.git.changed") : t("v3app.git.clean");
+  return `${here.branch ?? t("v3app.git.detached")} · ${changed}`;
 }
 
 /** The session a CI item is about: the one it names, or — from a CLI that named
@@ -471,14 +471,14 @@ export function ciSession(n: { subject: string; session?: string }, byKey: Reado
 /** The one next step for a session, by its PR and git state (spec §6.4). Pure. */
 export function nextStep(r: SessionRow, needsYou: boolean): NextStep | null {
   const pr = currentPr(r);
-  if (needsYou) return { text: "Waits for you in its terminal", action: "Focus terminal", does: "focus" };
+  if (needsYou) return { text: t("v3app.next.waits"), action: t("v3app.next.focusTerminal"), does: "focus" };
   if (pr && pr.lifecycle === "OPEN") {
-    if (pr.ci === "FAILURE") return { text: `CI failing: ${pr.failingChecks.join(", ") || "checks"}`, action: "Open checks", does: "open-checks", prompt: ciPrompt(pr) };
+    if (pr.ci === "FAILURE") return { text: t("v3app.next.ciFailing", { checks: pr.failingChecks.join(", ") || t("v3app.next.checks") }), action: t("v3app.next.openChecks"), does: "open-checks", prompt: ciPrompt(pr) };
     if (pr.mergeable === "CONFLICTING")
-      return { text: `PR #${pr.number} has a merge conflict`, action: "Open PR", does: "open-pr", prompt: conflictPrompt(pr) };
+      return { text: t("v3app.next.conflict", { number: String(pr.number) }), action: t("v3app.next.openPr"), does: "open-pr", prompt: conflictPrompt(pr) };
     if (pr.review === "CHANGES_REQUESTED") {
       const page = prPage(pr.url);
-      return { text: `Changes requested on PR #${pr.number}`, action: "Open PR", does: "open-pr", prompt: `Changes were requested on PR #${pr.number}${page ? ` (${page})` : ""}. Please read the review comments and address them.` };
+      return { text: t("v3app.next.changesRequested", { number: String(pr.number) }), action: t("v3app.next.openPr"), does: "open-pr", prompt: `Changes were requested on PR #${pr.number}${page ? ` (${page})` : ""}. Please read the review comments and address them.` };
     }
     return null;
   }
@@ -496,10 +496,10 @@ export function commitsWithoutPr(r: SessionRow): { ahead: number; branch: string
 
 function keptText(r: SessionRow): string {
   const k = r.kept as { state?: string; bytes?: number; daysLeft?: number } | undefined;
-  if (k?.state === "kept") return "Kept in the vault";
-  if (k?.state === "at-risk") return `Claude removes it in ${k.daysLeft} days`;
-  if (k?.state === "lost") return "Transcript gone";
-  return "Not in the library";
+  if (k?.state === "kept") return t("v3app.kept.kept");
+  if (k?.state === "at-risk") return tp("v3app.kept.atRisk", k.daysLeft ?? 0);
+  if (k?.state === "lost") return t("v3app.kept.lost");
+  return t("v3app.kept.none");
 }
 
 function vaultOf(e: { kept: { state: string; bytes?: number; daysLeft?: number } }): LibraryRow["vault"] {
@@ -764,7 +764,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     }),
   ];
 
-  palette.push({ id: NEW_CHAT, group: "commands", title: "New session in chat view", meta: "Claude, in this window" });
+  palette.push({ id: NEW_CHAT, group: "commands", title: t("v3app.palette.newChat"), meta: t("v3app.palette.newChatMeta") });
 
   const targets: OpenTarget[] = (feeds.openTargets?.targets ?? []).map((t) => ({ target: t.target, label: t.label, kind: t.kind, installed: t.installed, app: t.app, launcher: t.launcher }));
 
@@ -903,7 +903,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         current: models.find((m) => id.includes(m.id))?.id ?? null,
         thinking: THINKING_LEVELS[r.provider],
         currentThinking: effort,
-        thinkingWhy: env.chats?.has(key) ? "Set when the chat starts; switch to the terminal view to change it." : undefined,
+        thinkingWhy: env.chats?.has(key) ? t("v3app.thinkingWhy") : undefined,
       };
     },
     summary: (key): SummaryFacts | null => {
@@ -922,10 +922,10 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
         pr: pr ? { number: pr.number, url: pr.url, ci: pr.ci, lifecycle: pr.lifecycle, mergeable: pr.mergeable, review: pr.review, failingChecks: pr.failingChecks } : null,
         git: r.git ? { branch: r.git.branch, worktree: r.git.worktree, changed: files ? files.length + (env.changesMore?.get(key) ?? 0) : r.git.changed, ahead: r.git.ahead, behind: r.git.behind } : null,
         ...withCheckouts(r, key),
-        limit: nearLimit(a) ? `${a!.name} is at ${fiveH(a) ?? "?"}% of its 5-hour window` : null,
+        limit: nearLimit(a) ? t("v3app.nearLimit", { name: a!.name, pct: fiveH(a) ?? "?" }) : null,
         more: {
           id: r.sessionId,
-          host: hosted.has(key) ? "Hosted by Agent Nexus" : r.surface === "desktop-app" ? "Claude Desktop" : "Your terminal",
+          host: hosted.has(key) ? t("v3app.hostedByNexus") : r.surface === "desktop-app" ? "Claude Desktop" : t("v3app.yourTerminalAlone"),
           library: keptText(r),
           // The Children window's count and words, so the two never disagree.
           children: childSummary(sessions.find((x) => x.key === key)?.children ?? childrenOf(r, (k) => byKey.get(k), childCtx)),
