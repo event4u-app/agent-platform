@@ -104,7 +104,9 @@ const UNFENCED = new Set([
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  const { cmd, providerId, providerExplicit, positional, flags } = parseArgs(argv);
+  // For dir, exec, run, resume and launch everything after `--` is the provider's own
+  // command line: our flags are read only before it (a `--json` there is not ours).
+  const { cmd, providerId, providerExplicit, positional, flags, wrapped } = parseArgs(argv);
   const rest = argv.slice(1); // args after the command (share/run parse these themselves)
 
   // One-time layout migration (v1 Claude profiles → provider-scoped). Quiet
@@ -233,7 +235,8 @@ async function main(): Promise<void> {
     case "status": return (await mod.usage()).cmdStatus(providerExplicit ? providerId : undefined, positional[0], !!flags.json);
     case "current": return (await mod.profiles()).cmdCurrent(providerExplicit ? providerId : undefined);
     case "whoami": return (await mod.profiles()).cmdWhoami(providerId, positional[0]);
-    case "dir": return (await mod.routing()).cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], !!flags.launch);
+    case "dir": return (await mod.routing()).cmdDir(providerId, !!flags.guard, !!flags.json, !!flags.plain, typeof flags.exclude === "string" ? flags.exclude.split(",").map((x) => x.trim()).filter(Boolean) : [], !!flags.launch, wrapped);
+    case "resume": return (await mod.routing()).cmdResume({ providerId: providerExplicit ? providerId : null, id: positional.length === 1 ? positional[0] : undefined, args: wrapped ?? [] });
     case "continue": return (await mod.continue()).cmdContinue(await (await mod.sessionRef()).refToKey(positional[0], (c) => c.hosted === true, {}, { window: true }), typeof flags.text === "string" ? flags.text : undefined);
     case "clip": return (await mod.clip()).cmdClip(rest);
     case "send": return (await mod.send()).cmdSend(await (await mod.sessionRef()).refToDoorKey(positional[0]), positional[1], flags);

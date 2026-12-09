@@ -149,7 +149,13 @@ export interface ParsedArgs {
   providerExplicit: boolean;
   positional: string[];
   flags: Record<string, string | boolean>;
+  /** A start's own command line, everything after the first `--` (null without one). */
+  wrapped: string[] | null;
 }
+
+/** Commands whose `--` hands the rest to the provider's binary: their own flags end there,
+ *  so a wrapped `codex exec --json` never reads as agent-nexus's `--json`. */
+const STARTS = new Set(["dir", "exec", "run", "resume", "launch"]);
 
 /** Resolve a `--provider` value to a ProviderId; throws (not exits) on invalid
  *  so callers can test it. Undefined → claude. */
@@ -173,7 +179,10 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
 };
 
 export function parseArgs(argv: string[]): ParsedArgs {
-  const [cmd, ...rest] = argv;
+  const [cmd, ...all] = argv;
+  const sep = cmd !== undefined && STARTS.has(cmd) ? all.indexOf("--") : -1;
+  const rest = sep >= 0 ? all.slice(0, sep) : all;
+  const wrapped = sep >= 0 ? all.slice(sep + 1) : null;
   const own = cmd !== undefined ? COMMAND_VALUE_FLAGS[cmd] : undefined;
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
@@ -197,6 +206,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     providerExplicit: "provider" in flags,
     positional,
     flags,
+    wrapped,
   };
 }
 

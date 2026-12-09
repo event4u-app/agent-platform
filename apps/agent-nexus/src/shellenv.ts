@@ -33,6 +33,29 @@
  * `agent-nexus` would print "command not found" on every single invocation.
  * A side effect worth having: a genuinely broken agent-nexus now surfaces its
  * error instead of silently degrading the shell onto the default config dir.
+ *
+ * THE START'S ARGUMENTS. Each wrapper hands its own arguments to `dir` after
+ * `--`, so a start that names a session (`claude --resume <id>`, `-c`, `codex
+ * resume <id>`) goes to the account that holds it — in the plain start and in
+ * the `--launch` one, which hands that same dir to `launch`. PowerShell drops a
+ * bare `--` from a function call, so its wrapper passes it quoted. A config dir
+ * the caller already set to a profile of ours is kept by `dir` itself, so an
+ * older installed snippet (no `--`) gets that too.
+ *
+ * `dir`'s output is used only when it exited 0, and every wrapper survives a
+ * shell running with `set -e` / zsh `ERR_EXIT`: a failing `dir` or `launch` is
+ * read in an `if`, never left to stop the shell.
+ *
+ * ONLY A PATH IS A PATH. A newer wrapper can reach an older CLI through
+ * active-cli; that one reads a provider's own `--json` after `--` as its own and
+ * prints a JSON object with exit 0. So each wrapper uses `dir`'s answer only when
+ * it is one line that does not start with `{`, and otherwise starts the real
+ * binary on its own default.
+ *
+ * A `launch` that exits 87 (plain start), 126 or 127 (it could not run at all:
+ * not executable, or the CLI vanished since `dir`) started nothing, so the
+ * wrapper starts the binary itself on `dir`'s path. Any other code is the hosted
+ * session's own and is returned as is.
  */
 
 import { spawnSync } from "node:child_process";
@@ -72,10 +95,11 @@ export function detectShell(
 // a missing or vanished path falls back to agent-nexus on PATH.
 const POSIX_BIN = `__agent_switch_bin() {
   local p
-  p="$(cat "\${AGENT_SWITCH_HOME:-$HOME/.agent-switch}/active-cli" 2>/dev/null)"
+  p="$(cat "\${AGENT_SWITCH_HOME:-$HOME/.agent-switch}/active-cli" 2>/dev/null)" || p=""
   if [ -n "$p" ] && [ -x "$p" ]; then printf '%s\\n' "$p"
   elif command -v agent-nexus >/dev/null 2>&1; then printf 'agent-nexus\\n'
   fi
+  return 0
 }
 __agent_switch() {
   local as
@@ -103,8 +127,8 @@ end`;
 
 const POWERSHELL_BIN = `function __agent_switch_bin {
     $home_ = if ($env:AGENT_SWITCH_HOME) { $env:AGENT_SWITCH_HOME } else { Join-Path $HOME '.agent-switch' }
-    $p = Get-Content -Path (Join-Path $home_ 'active-cli') -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($p -and (Test-Path $p)) { return $p }
+    $p = Get-Content -LiteralPath (Join-Path $home_ 'active-cli') -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($p -and (Test-Path -LiteralPath $p)) { return $p }
     if (Get-Command agent-nexus -ErrorAction SilentlyContinue) { return 'agent-nexus' }
     return $null
 }
@@ -124,9 +148,8 @@ function posixLaunch(id: string): string {
   case "$dir" in
     launch:*)
       dir="\${dir#launch:}"
-      command "$as" launch ${id} --config-dir "$dir" -- "$@"
-      rc=$?
-      [ $rc -eq ${LAUNCH_PLAIN_EXIT} ] || return $rc
+      if command "$as" launch ${id} --config-dir "$dir" -- "$@"; then rc=0; else rc=$?; fi
+      case $rc in ${LAUNCH_PLAIN_EXIT}|126|127) ;; *) return $rc ;; esac
       ;;
   esac`;
 }
@@ -137,9 +160,11 @@ function posixWrapper(binary: string, envVar: string, id: string): string {
   local dir rc as
   as="$(__agent_switch_bin)"
   [ -n "$as" ] || { command ${binary} "$@"; return; }
-  dir="$(command "$as" dir --provider ${id} --guard${launch ? " --launch" : ""})"
-  rc=$?
-  if [ $rc -eq ${GUARD_REFUSED_EXIT} ]; then return $rc; fi${launch ? posixLaunch(id) : ""}
+  if dir="$(command "$as" dir --provider ${id} --guard${launch ? " --launch" : ""} -- "$@")"; then rc=0; else rc=$?; fi
+  if [ $rc -eq ${GUARD_REFUSED_EXIT} ]; then return $rc; fi
+  [ $rc -eq 0 ] || dir=""
+  case "$dir" in *"
+"*|"{"*) dir="" ;; esac${launch ? posixLaunch(id) : ""}
   if [ -n "$dir" ]; then
     ${envVar}="$dir" command ${binary} "$@"
   else
@@ -156,16 +181,20 @@ function fishWrapper(binary: string, envVar: string, id: string): string {
         command ${binary} $argv
         return
     end
-    set -l dir (command $as dir --provider ${id} --guard${launch ? " --launch" : ""})
+    set -l dir (command $as dir --provider ${id} --guard${launch ? " --launch" : ""} -- $argv)
     set -l rc $status
     if test $rc -eq ${GUARD_REFUSED_EXIT}
         return $rc
+    end
+    test $rc -eq 0; or set dir ""
+    if test (count $dir) -ne 1; or string match -q -- '{*' "$dir"
+        set dir ""
     end${launch ? `
     if string match -q 'launch:*' -- "$dir"
         set dir (string replace -r '^launch:' '' -- "$dir")
         command $as launch ${id} --config-dir $dir -- $argv
         set rc $status
-        if test $rc -ne ${LAUNCH_PLAIN_EXIT}
+        if not contains -- $rc ${LAUNCH_PLAIN_EXIT} 126 127
             return $rc
         end
     end` : ""}
@@ -183,9 +212,11 @@ function powershellWrapper(binary: string, envVar: string, id: string): string {
     if (-not $exe) { Write-Error '${binary} not found on PATH.'; return }
     $as = __agent_switch_bin
     if (-not $as) { & $exe.Source @args; return }
-    $dir = (__agent_switch dir --provider ${id} --guard)
-    if ($LASTEXITCODE -eq ${GUARD_REFUSED_EXIT}) { return }
-    if ($dir) {
+    $dir = (__agent_switch dir --provider ${id} --guard '--' @args)
+    $rc = $LASTEXITCODE
+    if ($rc -eq ${GUARD_REFUSED_EXIT}) { return }
+    if ($dir -is [array] -or ($dir -and $dir.StartsWith('{'))) { $dir = $null }
+    if ($rc -eq 0 -and $dir) {
         $prev = Get-Item -Path Env:\\${envVar} -ErrorAction SilentlyContinue
         $env:${envVar} = $dir
         try { & $exe.Source @args } finally { if ($prev) { $env:${envVar} = $prev.Value } else { Remove-Item Env:\\${envVar} -ErrorAction SilentlyContinue } }

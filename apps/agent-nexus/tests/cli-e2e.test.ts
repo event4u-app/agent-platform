@@ -3022,9 +3022,9 @@ test("shell wrapper: `claude` asks the activated CLI, and falls back to agent-ne
     fs.writeFileSync(path.join(home, "active-cli"), `${path.join(bin, "deleted-worktree", "index.js")}\n`);
     call();
     assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), [
-      "dev-cli dir --provider claude --guard --launch",
+      "dev-cli dir --provider claude --guard --launch -- hi",
       "claude hi",
-      "agent-nexus dir --provider claude --guard --launch",
+      "agent-nexus dir --provider claude --guard --launch -- hi",
       "claude hi",
     ]);
   } finally {

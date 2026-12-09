@@ -233,3 +233,19 @@ test("parseRun reads `-c` and `-r [ref]` in front of the account name as its own
 test("parseRun: `-c` with --provider is refused, the session decides the provider", () => {
   assert.throws(() => parseRun(["--provider", "codex", "-c"]), /--provider does not apply/);
 });
+
+test("parseArgs: for a start, its own flags end at `--`; the rest is the wrapped command line", () => {
+  for (const cmd of ["dir", "exec", "run", "resume", "launch"]) {
+    const p = parseArgs([cmd, "--provider", "codex", "--guard", "--", "exec", "--json", "--provider", "nope", "x"]);
+    assert.equal(p.providerId, "codex", cmd);
+    assert.equal(p.flags.json, undefined, `${cmd}: a --json after -- is the tool's`);
+    assert.equal(p.flags.guard, true);
+    assert.deepEqual(p.positional, [], cmd);
+    assert.deepEqual(p.wrapped, ["exec", "--json", "--provider", "nope", "x"], cmd);
+  }
+  assert.equal(parseArgs(["dir", "--guard"]).wrapped, null, "no -- , nothing wrapped");
+  // Other commands read the whole line as before.
+  const other = parseArgs(["agents", "--json", "--", "--plain"]);
+  assert.equal(other.flags.plain, true);
+  assert.equal(other.wrapped, null);
+});

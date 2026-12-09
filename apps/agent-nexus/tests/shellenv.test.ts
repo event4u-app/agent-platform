@@ -81,13 +81,13 @@ test("no wrapper swallows stderr — the guard has to be able to speak", () => {
 
 test("wrappers block on the guard's exit code and on nothing else", () => {
   const posix = shellenvScript("zsh");
-  assert.match(posix, /rc=\$\?/);
+  assert.match(posix, /else rc=\$\?; fi/);
   assert.match(posix, /if \[ \$rc -eq 86 \]; then return \$rc; fi/);
   // No generic failure branch — a broken/missing agent-nexus must fall through.
   assert.doesNotMatch(posix, /\$rc -ne 0/);
 
   assert.match(shellenvScript("fish"), /test \$rc -eq 86/);
-  assert.match(shellenvScript("powershell"), /\$LASTEXITCODE -eq 86/);
+  assert.match(shellenvScript("powershell"), /\$rc -eq 86/);
 });
 
 test("an uninstalled agent-nexus falls straight through to the real binary", () => {
@@ -154,7 +154,7 @@ esac
     return fs.readFileSync(log, "utf8").trim().split("\n");
   };
   // Hosted: launch ran the session; the plain binary never starts.
-  assert.deepEqual(run("launch:/as/cfg", 3), ["dir dir --provider claude --guard --launch", "launch launch claude --config-dir /as/cfg -- -p two words", "rc=3"]);
+  assert.deepEqual(run("launch:/as/cfg", 3), ["dir dir --provider claude --guard --launch -- -p two words", "launch launch claude --config-dir /as/cfg -- -p two words", "rc=3"]);
   // Plain plan: the old start, on the same config dir.
   assert.deepEqual(run("launch:/as/cfg", 87).slice(1), ["launch launch claude --config-dir /as/cfg -- -p two words", "claude cfg=/as/cfg args=-p two words", "rc=0"]);
   // An older agent-nexus ignores --launch and prints the bare dir: launch is never called.
@@ -168,8 +168,9 @@ test("only claude and codex go through launch; fish follows the same protocol", 
   assert.match(posix, /codex\(\) \{[\s\S]*?launch codex --config-dir[\s\S]*?\n\}/);
   assert.doesNotMatch(posix.slice(posix.indexOf("agy() {")), /launch/);
   const fish = shellenvScript("fish");
-  assert.match(fish, /dir --provider claude --guard --launch/);
+  assert.match(fish, /dir --provider claude --guard --launch -- \$argv/);
   assert.match(fish, /command \$as launch claude --config-dir \$dir -- \$argv/);
-  assert.match(fish, /if test \$rc -ne 87/);
+  // 87 (plain start), 126 and 127 (launch could not run) all start the binary itself.
+  assert.match(fish, /if not contains -- \$rc 87 126 127/);
   assert.doesNotMatch(shellenvScript("powershell"), /launch/);
 });

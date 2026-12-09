@@ -70,7 +70,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus status [--provider P] [name] [--json]   identity (+ Claude usage); --json = active only
   agent-nexus current [--provider P]          show the active profile(s)
   agent-nexus whoami [--provider P] [name]    show a profile's account identity
-  agent-nexus dir [--provider P] [--guard] [--json] [--plain] [--exclude a,b]   resolve profile for CWD (rule > balanced pick > active); --json adds why
+  agent-nexus dir [--provider P] [--guard] [--json] [--plain] [--exclude a,b] [-- <args…>]   resolve profile for CWD (session named in args > rule > balanced pick > active); --json adds why
   agent-nexus continue <session> [--text "…"]   type one message into a session Agent Nexus hosts (default: "Continue where you left off."); refused while the session waits for you at a prompt or a question
   agent-nexus send <session> <text|-> [--no-wait] [--answer] [--json]   a message from outside the window: a chat takes it between turns (it waits up to 120 s, then expires, never late); a hosted session gets it typed, but one that waits for you at a prompt or a question only with --answer (your own answer); - reads stdin. Marked as sent from outside, never as typed in the window. Exit 0 delivered or queued, 1 refused, 2 expired
   agent-nexus answer <session> <pending-id> allow|deny [--reason TEXT] [--json]   answer an open approval of a chat from outside: allow once or deny (the reason goes to the agent); always-allow stays in the app. Exit 0 applied, 1 refused, 2 expired
@@ -86,6 +86,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus clip marks get|set|clear <ID|ALIAS> [--stdin] [--json]   the image editor's marks kept with an image clip: "set" reads one JSON line from --stdin (guarded like a clip, at most 1 MB), "clear" removes them; they go with the clip on rm, prune and purge
   agent-nexus strategy [balance|fill|default|ask] [--provider P] [--json]   how a start without a folder rule picks: spread (default), fill the preferred account first, always the preferred account, or ask at the terminal
   agent-nexus exec [--provider P] [--exclude a,b] [--plain] -- <args…>   run the provider's CLI on the account \`dir\` picks — for scripts and tools that spawn it as a subprocess
+  agent-nexus resume <session-id> [--provider claude|codex] [-- <args…>]   open a session on the account that holds it (for tools' resume commands)
   agent-nexus guard [block|warn|off]          one profile, one live session (default warn on new installs)
   agent-nexus map [--provider P] <name|pool:<id>> [dir]   map a directory to a profile or a pool
   agent-nexus map --pause|--resume [--provider P] [dir]   pause a folder rule (kept, but skipped) or turn it back on

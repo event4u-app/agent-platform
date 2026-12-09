@@ -79,10 +79,10 @@ test("a POSIX shell is available (or the platform skip says why)", { skip: win ?
   assert.ok(SHELLS.some((s) => s.present), "neither zsh nor bash exists: the wrapper cannot be exercised here");
 });
 
-// Switch's wrapper asks `dir --provider claude --guard`; Nexus's adds `--launch`.
+// Switch's wrapper asks `dir --provider claude --guard -- <the start's args>`; Nexus's adds `--launch`.
 const ORIGINS = [
-  { origin: "switch", fallback: "PATH:agent-switch", dirArgs: "dir --provider claude --guard" },
-  { origin: "nexus", fallback: "PATH:agent-nexus", dirArgs: "dir --provider claude --guard --launch" },
+  { origin: "switch", fallback: "PATH:agent-switch", dirArgs: "dir --provider claude --guard -- --version" },
+  { origin: "nexus", fallback: "PATH:agent-nexus", dirArgs: "dir --provider claude --guard --launch -- --version" },
 ];
 const ACTIVE = [
   { active: "switch", expectCli: () => "ACTIVE:switch-stub" },

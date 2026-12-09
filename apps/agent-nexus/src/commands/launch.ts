@@ -13,7 +13,7 @@ import * as path from "node:path";
 
 import { sessionAgentConfigEnv } from "../agent-config-root.js";
 import { HostUnavailable, TmuxHost, type HostedSession, type StartOptions } from "../host/tmux-host.js";
-import { configDir, listProfiles, readBinaryPath, readTerminalSync, ROOT } from "../profiles.js";
+import { configDir, identity, isDisabled, listProfiles, readBinaryPath, readTerminalSync, ROOT } from "../profiles.js";
 import { provider as providerOf } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { CHAT_SESSION_ENV } from "../chat-session-env.js";
@@ -41,8 +41,8 @@ export interface LaunchDeps {
   env: NodeJS.ProcessEnv;
   /** The account whose config dir `dir --guard` printed; null for one Agent Nexus does not manage. */
   accountOfDir(provider: SyncProvider, dir: string): string | null;
-  /** The account whose config holds this session's transcript. */
-  accountHolding(provider: SyncProvider, sessionId: string): string | null;
+  /** The account whose config holds this session's transcript; `prefer` when it holds it too. */
+  accountHolding(provider: SyncProvider, sessionId: string, prefer?: string): string | null;
   /** The folder's newest session on that account (`-c`). */
   newestInFolder(provider: SyncProvider, account: string, cwd: string): string | null;
   configDir(provider: SyncProvider, account: string): string;
@@ -73,8 +73,9 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
   if (plan.kind === "plain") return LAUNCH_PLAIN_EXIT;
   const routed = d.accountOfDir(provider, dir);
   if (!routed) return LAUNCH_PLAIN_EXIT;
-  // A resume lands on the account that holds the transcript, whatever the folder routes to.
-  const account = (plan.sessionId && d.accountHolding(provider, plan.sessionId)) || routed;
+  // A resume lands on the account that holds the transcript, whatever the folder routes to;
+  // `dir` already picked the holder, so the routed account stays when it holds it.
+  const account = (plan.sessionId && d.accountHolding(provider, plan.sessionId, routed)) || routed;
   let sessionId = plan.sessionId;
   let args = plan.args;
   if (plan.continue) {
@@ -124,6 +125,19 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
   return 0;
 }
 
+/**
+ * The account whose config holds a Claude session's transcript; `prefer` (the
+ * account `dir` chose) when it holds it too. An account that cannot take the
+ * start — disabled or signed out, the check `dir` makes — is no holder: `dir`
+ * already fell back past it, and launch must not undo that.
+ */
+export function accountHoldingSession(p: SyncProvider, id: string, prefer?: string): string | null {
+  if (p !== "claude") return null;
+  const holds = (n: string) => locateSession(configDir(p, n), id) !== null;
+  if (prefer && holds(prefer)) return prefer;
+  return listProfiles(p).find((n) => !isDisabled(p, n) && identity(p, n) !== null && holds(n)) ?? null;
+}
+
 /** The real machine behind {@link launch}. */
 export function realLaunchDeps(): LaunchDeps {
   const host = new TmuxHost(ROOT);
@@ -139,7 +153,7 @@ export function realLaunchDeps(): LaunchDeps {
     cwd: process.cwd(),
     env: process.env,
     accountOfDir: (p, dir) => listProfiles(p).find((n) => path.resolve(configDir(p, n)) === path.resolve(dir)) ?? null,
-    accountHolding: (p, id) => (p === "claude" ? listProfiles(p).find((n) => locateSession(configDir(p, n), id) !== null) ?? null : null),
+    accountHolding: accountHoldingSession,
     newestInFolder: (p, account, cwd) => {
       if (p !== "claude") return null;
       const dirName = encodeProjectDir(cwd);

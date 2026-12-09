@@ -45,6 +45,30 @@ To always use one account, start it by name: `agent-nexus run work`, or pin
 the folder: `agent-nexus map work`. See
 [Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/).
 
+### A resumed session says "No conversation found"
+
+A session lives on the account it was started on; only that account can open
+it. Older shell integration started `claude --resume <id>` like a new session,
+on whatever account the folder rule or the balance picked. The current one
+passes the start's arguments to agent-nexus, which sends the resume to the
+account holding the session.
+
+1. **Reload the shell integration.** Open a new terminal, or run
+   `eval "$(agent-nexus shellenv)"` (fish and PowerShell: the line in the
+   [`shellenv` table](/agent-platform/agent-nexus/reference/cli/#shellenv)).
+2. **Or resume by id, from anywhere:**
+
+   ```bash
+   agent-nexus resume <session-id>
+   ```
+
+   It finds the account and starts the tool's own resume there. If the account
+   is signed out, it says so: sign in with `agent-nexus login <name>`.
+3. **Tools that restore sessions** (tmux-resurrect, herdr and the like) run a
+   stored resume command. Set it to `agent-nexus resume <id>` instead of
+   `claude --resume <id>` or `codex resume <id>`, so it does not depend on the
+   shell integration being loaded.
+
 ### "Sign-in needed"
 
 The account's login ran out or was signed out. Sign it in again:

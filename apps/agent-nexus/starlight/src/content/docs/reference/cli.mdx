@@ -202,8 +202,9 @@ background service stops checking its usage.
 | `run [name] [--cwd DIR \| --project P [--repo R] \| --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh\|here] [--name N] \| --no-worktree] [--tmux] [--force] [--new-window] [-- args…]` | Start the tool on one named account, or without a name on the account a plain start picks for the folder; `--new-window` starts it in a new window of your terminal. `--project P` starts in that [project](#project)'s main repository (or its start folder), `--repo R` in another member; inside a member folder the project is found without `--project`. A folder in several projects (`ambiguous-project`), a main repository that is gone (`missing-main`) or a folder that is not a member (`no-member`) stops the start with that error, and nothing starts. A start in a project records the project, its revision and the checkout it reaches on its launch; a resume keeps them. |
 | `run -c\|-r [<session>] [--cwd DIR] [--model M] [--effort E] [--advisor M] [--tmux] [--force] [-- args…]` | Continue a session of this folder on its own account and tool, across every account and tool: `-c` takes the newest (at the keyboard only, like `last`), `-r` shows a numbered picker of this folder's sessions, or takes the session named. Read only in front of an account name: `run work -c` still hands `-c` to the tool. What does not fit (a changed branch, uncommitted changes, an account that is not ready) is said before the start, as the `sessions resume` dry run says it. Already hosted by Agent Nexus: it joins that window instead of a second start. Running in another terminal: refused, with `host adopt`. Open in the app's chat window: refused, naming that holder; a chat keeps its session, so it continues here between turns, once the chat is closed. Without a keyboard, `-r` with no session lists them and exits 1. |
 | `run -p <prompt\|-> [name] [-c \| -r <session>] [--output-format text\|json\|stream-json] [--idempotency-key K] [--cwd DIR] [--model M] [--effort E] [--advisor M] [--force]` | One headless turn on Claude (`claude -p --output-format stream-json --verbose`) or Codex (`codex exec --json`, with `--provider codex`), on the named account or the one a plain start picks for the folder; `-` reads the prompt from stdin. `text` prints the final answer only, `json` one result object (`v`, `op`, `provider`, `account`, `key`, `status`, `answer`, `denied`, `reason`, `code`, `durationMs`, `costUsd`, `input` — the turn's label, `remote` or `mcp`; the same fields for both tools), `stream-json` the session contract's lines (`docs/contracts/session.md` in the repository), each with `"v":1`. `-r <session>` continues that session headless in its folder (a session is required: no picker without a keyboard); `-c` takes the newest of this folder at the keyboard only. An approval the tool would ask for is denied and reported; the tool keeps its default permission mode and takes no flags after `--`. `--idempotency-key` (a start only): a second start with the same key within 24 hours is refused with the first session's key. Exit codes: 0 done, 1 error, 4 an approval was denied, 86 refused before anything ran (the single-load guard, a folder rule, a lent account, a used key, a session held elsewhere). Read only in front of an account name: `run work -p …` still hands `-p` to Claude. |
-| `dir [--guard] [--json] [--plain] [--exclude a,b]` | Which account a start in this folder would use, and why. |
+| `dir [--guard] [--json] [--plain] [--exclude a,b] [-- <args…>]` | Which account a start in this folder would use, and why. After `--`, the start's own arguments: a session they name decides. |
 | `exec [--exclude a,b] [--plain] -- <args…>` | Start the tool on the account `dir` picks, from a script or another tool. |
+| `resume <session-id> [-- <args…>]` | Open a Claude or Codex session on the account that holds it. See [below](#resume). |
 | `strategy [balance\|fill\|default\|ask]` | How a start with no folder rule picks: `balance` (default) spreads starts, `fill` stays on the preferred account until it reaches its limit, `default` always takes the preferred account, `ask` asks at the terminal. See [below](#which-account-a-start-uses). |
 | `picks [--limit N]` | Which account each start from your terminal chose, and why (newest 500 kept). |
 | `map <name\|pool:<id>> [dir]` | Pin a folder (default: the current one) to an account or a pool. |
@@ -225,10 +226,27 @@ A plain `claude` (or `codex`, `agy`) in a terminal with the shell integration
 goes through these steps, in this order:
 
 1. **The wrapper.** The `claude` function from `shellenv` runs
-   `agent-nexus dir --provider claude --guard` in the current folder. If
-   `agent-nexus` is missing or fails with any exit code other than `86`, the
-   real `claude` starts on its own default login: agent-nexus never stands
-   between you and the tool.
+   `agent-nexus dir --provider claude --guard -- <your arguments>` in the
+   current folder. If `agent-nexus` is missing or fails with any exit code other
+   than `86`, the real `claude` starts on its own default login: agent-nexus
+   never stands between you and the tool. A shell running with `set -e` (or
+   zsh's `ERR_EXIT`) is not stopped by that failure.
+   **A start that opens an existing session** skips steps 2 and 3: `--resume
+   <id>`, `-r <id>`, `--continue` / `-c` (Claude) and `resume <id>` (Codex)
+   go to the account that holds the session (for `--continue`, the account with
+   the folder's newest session), even past a folder rule that would refuse the
+   start, and stderr says so in one line. When that account is signed out or
+   disabled, stderr says that with the fix, and the start is picked as usual;
+   `--exclude` leaves the holder out too when it is signed into the excluded
+   login. A config dir you already set to one of your accounts
+   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is kept when that account is signed in,
+   enabled and not excluded — unless the start names a session another account
+   holds: the session wins. Everything after `--` is the tool's: a `--json`
+   there is never read as `dir --json`, and the shell integration starts the
+   tool on `dir`'s answer only when that is one line and not JSON (an older CLI
+   can answer it); otherwise the tool starts on its own default. When `launch`
+   cannot run at all (exit 126 or 127), the tool starts in this terminal on the
+   account `dir` picked.
 2. **A folder rule** for this folder or the nearest parent folder: that account,
    or the best account in that pool. A **remote binding** counts as a rule on
    the repository's root folder: it matches the `origin` remote (the first
@@ -267,8 +285,10 @@ goes through these steps, in this order:
    again: from there on the pick is advisory.
 
 Every start through the wrapper is recorded in `picks`. `dir --json` prints
-`{profile, configDir, why[], blocked?, note?, ask?}` (`ask` lists the accounts
-to choose from under `strategy ask`) and starts nothing; `--plain` ignores
+`{profile, configDir, why[], blocked?, note?, ask?, session?}` (`ask` lists the
+accounts to choose from under `strategy ask`; `session` is `{id, profile,
+reason, overrides?, problem?}` when the arguments after `--` name a session,
+`id` null for `--continue`) and starts nothing; `--plain` ignores
 folder and remote rules. `exec` runs the same pick, admission and start without a shell (it never asks).
 Details: [Which account a session uses](/agent-platform/agent-nexus/concepts/which-account/).
 
@@ -296,7 +316,8 @@ start to `launch`, so account, folder rules, `ask` and the guard work as above.
   Join it again with `agent-nexus host attach <session>`, or end it in the app.
 - **A resume** (`claude --resume <id>`, `--session-id <id>`) keeps its id and
   runs on the account that holds the session, whatever the folder routes to.
-  `claude -c` resumes the folder's newest session on the routed account.
+  `claude -c` resumes the folder's newest session, on the account that holds it.
+  `codex resume <id>` is not hosted, but starts on the account holding it too.
 - **Typing from both sides at once:** when the app sends something into the
   session, it waits until nobody has typed in an attached terminal for 3
   seconds, at most a minute, and never sends Enter after a key someone typed
@@ -321,7 +342,24 @@ It picks the account like a terminal start (and records it in `picks`), sets
 `CODEX_HOME` / `CLAUDE_CONFIG_DIR` for that account and runs the tool with
 everything after `--`. Input, output and the exit code pass straight through.
 With no usable account the tool runs on its own default login, with one line on
-stderr saying so. A folder rule that cannot be served exits `86`.
+stderr saying so. A folder rule that cannot be served exits `86`. A session
+named in the arguments (`-- --resume <id>`, `-- resume <id>`) runs on the
+account that holds it, as in a terminal.
+
+### `resume`
+
+```bash
+agent-nexus resume 0d6b5a8e-1c2f-4b7a-9e3d-5f6a7b8c9d0e
+```
+
+Finds the account that holds the session (Claude first, then Codex;
+`--provider` narrows it) and starts the tool's own resume there, in this
+terminal: `claude --resume <id>` or `codex resume <id>`. A Claude session
+started elsewhere is resumed in its own folder. Anything after `--` is passed
+on. It takes a full session id and asks nothing, so a tool can store it as a
+session's resume command; `run -r` is the one with a picker. An id no account
+holds, or one whose account is signed out or disabled, is refused with exit
+code `1` and nothing starts.
 
 ### `run`
 
