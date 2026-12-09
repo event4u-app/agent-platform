@@ -168,6 +168,15 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  apps/agent-space:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.13.3
+        version: 24.13.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   apps/agent-switch:
     devDependencies:
       '@types/node':
@@ -6958,7 +6967,7 @@ snapshots:
 
   '@types/sax@1.2.7':
     dependencies:
-      '@types/node': 22.20.1
+      '@types/node': 24.13.3
 
   '@types/trusted-types@2.0.7':
     optional: true

@@ -96,7 +96,7 @@ test("installHooks + uninstallHooks round-trip on disk (idempotent, reversible)"
 
 // ---------- event ring ----------
 
-test("appendEvent rings at the cap and tolerates a malformed file", () => {
+test("readEvents returns the newest cap records and tolerates a malformed file", () => {
   const root = tmp();
   const f = eventFile(root, "claude", "work");
   for (let i = 0; i < EVENT_RING_CAP + 20; i++) appendEvent(f, { event: "SessionStart", at: new Date(0).toISOString(), sessionId: `s${i}` });
@@ -107,7 +107,7 @@ test("appendEvent rings at the cap and tolerates a malformed file", () => {
   fs.writeFileSync(f, "not json at all\n{bad");
   appendEvent(f, { event: "SessionEnd", at: new Date(0).toISOString() });
   const after = readEvents(f);
-  assert.equal(after.length, 1, "malformed file discarded, fresh start");
+  assert.equal(after.length, 1, "malformed lines skipped, the new record kept");
   assert.equal(after[0].event, "SessionEnd");
 });
 
@@ -207,4 +207,26 @@ test("resumeFactsFor: newest resume of that session, survives the event ring rou
   const events = readEvents(f);
   assert.deepEqual(resumeFactsFor(events, "s1"), { at: "2026-11-01T10:00:00.000Z", contextTokens: 3, cacheLikelyExpired: false });
   assert.equal(resumeFactsFor(events, "nope"), null);
+});
+
+test("readEvents keeps a generation that rotated between its two reads", () => {
+  const root = tmp();
+  const f = eventFile(root, "claude", "work");
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  for (let i = 0; i < 3; i++) appendEvent(f, { event: "SessionStart", at: new Date(0).toISOString(), sessionId: `old${i}` });
+  fs.renameSync(f, `${f}.1`);
+  for (let i = 0; i < 3; i++) appendEvent(f, { event: "SessionStart", at: new Date(0).toISOString(), sessionId: `live${i}` });
+  let rotated = false;
+  const evs = readEvents(f, {
+    betweenReads: () => {
+      if (rotated) return;
+      rotated = true;
+      fs.renameSync(f, `${f}.1`); // a writer rotates: the live file becomes .1, a new live file starts
+      appendEvent(f, { event: "Stop", at: new Date(0).toISOString(), sessionId: "new0" });
+    },
+  });
+  assert.deepEqual(
+    evs.map((e) => e.sessionId),
+    ["live0", "live1", "live2", "new0"],
+  );
 });

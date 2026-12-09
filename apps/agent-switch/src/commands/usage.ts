@@ -25,9 +25,11 @@ import {
 import { ProviderId, PROVIDER_IDS, provider } from "../providers.js";
 import { autoContinueState, clearAutoContinue, readProtection, setAutoContinue, setProtection } from "../protection.js";
 import { HistorySample, LATEST_FILE, readHistory, recordHistorySample, writeLatestSnapshot } from "../history.js";
-import { checkAuth, fetchProfile, fetchUsage } from "../api.js";
+import { checkAuth, fetchProfile } from "../api.js";
+import { attemptBlocks, claudeLoginStamp, outcomeReason, readAttempt, readReason, readUsageGated, type AttemptRecord } from "../usage-attempt.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
-import { formatSnapshot, parseUsage } from "../usage.js";
+import { formatSnapshot } from "../usage.js";
+import { queryThenPoll } from "../usage-query.js";
 import { readCodexUsage } from "../codex-usage.js";
 import { redeemResetCredit, resetReflected, usageAfterRedeem } from "../codex-reset.js";
 import {
@@ -39,6 +41,21 @@ import {
   parseMemberArg,
   worstLiveContext,
 } from "./shared.js";
+
+/**
+ * The status line for a Claude profile whose usage read gave nothing, from its
+ * attempt record (null when a snapshot came back but showed no window). null =
+ * the profile read failed too: the caller probes the login instead.
+ */
+export function usageUnavailableLine(rec: AttemptRecord | null, profileRead: boolean, now: number): string | null {
+  const outcome = rec?.outcome;
+  if (outcome === "throttled") return "  (usage unavailable — the provider is throttling usage reads; try again later)";
+  if (outcome === "unreadable") return "  (usage unavailable — API shape changed?)";
+  if (!profileRead) return null;
+  // The login answered, so the usage read failed for its own recorded reason.
+  const reason = readReason(rec, now);
+  return reason ? `  (usage unavailable — ${reason})` : "  (usage unavailable — API shape changed?)";
+}
 
 /**
  * Identity + (Claude only) usage. The default all-profile table is human-only.
@@ -68,7 +85,11 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
     const context = wc
       ? { sessionId: wc.sessionId, pct: wc.pct, contextTokens: wc.contextTokens, windowTokens: wc.windowTokens, model: wc.model, confidence: wc.confidence }
       : null;
-    console.log(JSON.stringify({ provider: pid, name: active, identity: identity(pid, active), usage, context }, null, 2));
+    // Why there is no fresh snapshot (or when the next read may go out), from the
+    // profile's attempt record; null when this profile was never read.
+    const attempt = readAttempt(profileDir(pid, active));
+    const usageRead = attempt ? { outcome: attempt.outcome, at: attempt.at, notBefore: attempt.notBefore } : null;
+    console.log(JSON.stringify({ provider: pid, name: active, identity: identity(pid, active), usage, context, usageRead }, null, 2));
     return;
   }
 
@@ -97,6 +118,9 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
     }
     const token = usageToken(configDir("claude", n), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(n));
     if (!token) {
+      // Claude Code's own query needs no login in this app's hands.
+      const snap = await queryThenPoll(profileDir("claude", n), configDir("claude", n), true, async () => null);
+      if (snap) formatSnapshot(snap).forEach((l) => console.log(l));
       const auth = authStatusFor("claude", n);
       console.log(
         auth.state === "sign-in-needed"
@@ -105,12 +129,24 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
       );
       continue;
     }
-    const [profileInfo, raw] = await Promise.all([fetchProfile(token), fetchUsage(token)]);
+    // Held back by the profile's attempt record: no request at all, not even the profile read.
+    const dir = profileDir("claude", n);
+    const held = readAttempt(dir);
+    const stampOf = () => claudeLoginStamp(configDir("claude", n));
+    if (attemptBlocks(held, Date.now(), held?.notBefore ? stampOf() : undefined)) {
+      console.log(`  (usage reads paused until ${held!.notBefore} — ${outcomeReason(held!.outcome, null, Date.now()) ?? "the last read failed"})`);
+      continue;
+    }
+    const [profileInfo, snap] = await Promise.all([
+      fetchProfile(token),
+      queryThenPoll(dir, configDir("claude", n), true, () => readUsageGated(dir, token, { stampOf })),
+    ]);
     const org = profileInfo?.organization?.name ?? profileInfo?.account?.email ?? null;
     if (org) console.log(`  org: ${org}`);
-    const lines = raw ? formatSnapshot(parseUsage(raw)) : [];
+    const lines = snap ? formatSnapshot(snap) : [];
+    const unavailable = lines.length > 0 ? null : usageUnavailableLine(snap ? null : readAttempt(dir), profileInfo != null, Date.now());
     if (lines.length > 0) lines.forEach((l) => console.log(l));
-    else if (profileInfo) console.log("  (usage unavailable — API shape changed?)");
+    else if (unavailable) console.log(unavailable);
     else {
       // Both profile and usage came back empty — disambiguate a dead login from
       // a transient/offline failure with one read-only probe (no token write).

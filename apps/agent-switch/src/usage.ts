@@ -26,6 +26,20 @@ export interface UsageSnapshot {
   /** Codex only: banked rate-limit reset credits still available ("N available").
    *  Undefined for providers/plans that don't expose it. */
   resetCredits?: number | null;
+  /** Claude only: paid extra usage. Undefined when the body carried no
+   *  recognisable block. Informational — the pick never treats it as room. */
+  extraUsage?: ExtraUsage | null;
+}
+
+export interface ExtraUsage {
+  enabled: boolean;
+  /** Amount in currency units; null when off or unknown. */
+  used: number | null;
+  limit: number | null;
+  currency: string | null;
+  /** 0-100, rounded; null when off or not derivable. */
+  percent: number | null;
+  limitReached: boolean | null;
 }
 
 // The windows Claude's /usage exposes, richest first. seven_day_opus/sonnet are
@@ -58,6 +72,31 @@ function windowFromLimit(l: any): UsageWindow | null {
   return { key: kind || "unknown", label: kind ? kind.replace(/_/g, " ") : "?", utilization, resetsAt };
 }
 
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** One `extra_usage`-shaped object → a block, or undefined for any other shape.
+ *  An off account carries no amounts even when the body keeps a stale limit, so
+ *  it can never look like it has paid room. */
+function extraUsageFrom(o: any): ExtraUsage | undefined {
+  if (!o || typeof o !== "object" || typeof o.is_enabled !== "boolean") return undefined;
+  const currency = typeof o.currency === "string" && o.currency !== "" ? o.currency : null;
+  const limitReached = typeof o.spend_limit_reached === "boolean" ? o.spend_limit_reached : null;
+  if (!o.is_enabled) return { enabled: false, used: null, limit: null, currency, percent: null, limitReached };
+  const dp = o.decimal_places;
+  const scale = typeof dp === "number" && Number.isInteger(dp) && dp >= 0 ? 10 ** dp : 1;
+  const scaled = (v: unknown): number | null => {
+    const n = num(v);
+    return n === null ? null : n / scale;
+  };
+  const used = scaled(o.used_credits);
+  const limit = scaled(o.monthly_limit);
+  const util = num(o.utilization);
+  const percent = util !== null ? Math.round(util) : used !== null && limit !== null && limit > 0 ? Math.round((used / limit) * 100) : null;
+  return { enabled: true, used, limit, currency, percent, limitReached };
+}
+
 /** Defensive parse — unknown shapes degrade to fewer windows, never throw.
  *  Prefers the current `limits[]` array (carries the per-model Fable window);
  *  falls back to the legacy top-level `five_hour`/`seven_day` keys. */
@@ -88,7 +127,12 @@ export function parseUsage(raw: any, capturedAt: string = new Date().toISOString
   if (r && typeof r.used === "number" && typeof r.limit === "number") {
     routines = { used: r.used, limit: r.limit };
   }
-  return { windows, routines, capturedAt };
+  const snapshot: UsageSnapshot = { windows, routines, capturedAt };
+  // `spend` was never recorded, so its shape is unknown: it is read only when it
+  // carries the same fields as extra_usage, and only if extra_usage gave nothing.
+  const extraUsage = extraUsageFrom(raw?.extra_usage) ?? extraUsageFrom(raw?.spend);
+  if (extraUsage) snapshot.extraUsage = extraUsage;
+  return snapshot;
 }
 
 function resetHint(iso: string): string {

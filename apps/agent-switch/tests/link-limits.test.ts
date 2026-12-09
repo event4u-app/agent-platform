@@ -115,3 +115,21 @@ test("without history every window still has the two fields, as null", () => {
   assert.equal(r.accounts[0].windows[0].burnPerHour, null);
   assert.equal(r.accounts[0].windows[0].etaFull, null);
 });
+
+test("a stale account names why its read failed, and carries the failure additively", () => {
+  const r = buildLimits(inputs({
+    snaps: { "claude/work": snap(40, [["five_hour", 10, 120]]), "claude/home": snap(2, [["five_hour", 10, 120]]) },
+    readFailure: (_p, n) => (n === "work" ? { outcome: "throttled", reason: "the provider is throttling usage reads, next try 12:40", notBefore: "2026-11-05T12:40:00.000Z" } : null),
+  }));
+  const work = r.accounts.find((a) => a.name === "work")!;
+  assert.equal(work.why, "stale: last read 40 min ago — the provider is throttling usage reads, next try 12:40");
+  assert.deepEqual(work.readFailure, { outcome: "throttled", reason: "the provider is throttling usage reads, next try 12:40", notBefore: "2026-11-05T12:40:00.000Z" });
+  assert.equal(r.accounts.find((a) => a.name === "home")!.readFailure, null);
+  assert.equal(r.v, 1);
+});
+
+test("without a failure record the stale text and readFailure stay as they were", () => {
+  const r = buildLimits(inputs({ snaps: { "claude/work": snap(40, [["five_hour", 10, 120]]) } }));
+  assert.equal(r.accounts[0].why, "stale: last read 40 min ago");
+  assert.equal(r.accounts[0].readFailure, null);
+});

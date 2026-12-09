@@ -37,6 +37,7 @@ export const IN_PROCESS = Object.freeze([
   "src/scripts/lint_roadmap_blockers.ts",
   "src/scripts/check_no_external_sources.ts",
   "src/scripts/_lib/source_shape.ts",
+  "src/scripts/code_graph/repo_identity.ts",
 ]);
 
 export class AcRunError extends Error {

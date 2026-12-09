@@ -125,12 +125,18 @@ export async function fetchReleases(repo: string = UPDATE_REPO, perPage = 20): P
 /** The running CLI's version, from the package's own package.json (one level up
  *  from the compiled dist/). "0.0.0" if unreadable so callers never crash. */
 export function currentVersion(): string {
-  try {
-    const pkg = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json");
-    return JSON.parse(fs.readFileSync(pkg, "utf8")).version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
+  // dist/updates.js sits one level below the package; the compiled tests
+  // (dist-test/src/) two. The nearest package.json carrying this name wins.
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 3; i++, dir = path.dirname(dir)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+      if (pkg?.name === PACKAGE_NAME) return pkg.version ?? "0.0.0";
+    } catch {
+      // not here; one level up
+    }
   }
+  return "0.0.0";
 }
 
 /** Latest published release, or null when the repo has none yet (404). Throws

@@ -139,7 +139,7 @@ stay in AC, which since 2026-12-01 lives in this repository
 | D11 | Text from one person's sessions, mail or chat | Lands only in that person's `items/` with `taint`; the mark is shown at release, hand and publish. |
 | D12 | Stated limits | In the contract and every guide: an agent with a shell in the owner's account reads that account's files; a detector misses a password without format and without a keyword nearby; what was pushed cannot be recalled, the credential is rotated; a Git host's push protection depends on the plan and can be bypassed by a member. |
 | D13 | Project knowledge in Space | Space holds project knowledge that has no repository home: projects spanning several repositories, repositories without `agents/`, projects before their first repository, the owner's own notes about a project. Knowledge with a repository home stays there and reaches Space only as a reference (`links:`). A project is keyed by a stable id chosen once; its origins are the `repos:` of its `project` entry (D3). AC's `repoId` is machine-keyed (F15) and is never the key. Whether origins travel to a remote is E14. |
-| E1 | May Space be created as a further product (O5)? | [~] **Owner.** Proposal: yes, CLI first, as `apps/agent-space/`. |
+| E1 | May Space be created as a further product (O5)? | **Answered, owner 2026-12-09: yes.** Space is created as a further product, CLI first, as `apps/agent-space/`. |
 | E2 | The platform says "No Agent Memory, in any form" (2026-11-24); the owner now says Space "kann dann das Gedächnis sein, was man mit AN oder auch AC nutzt" (chat.txt:2089). May AC read `shared/` as its weakest layer? | **Answered, owner 2026-12-02: yes** (option 1: "No Agent Memory" is lifted; Space may be the memory Nexus and AC use). The ban is read as the retired product; `shared/` holds only what the owner released one by one, and AC reads it as its weakest layer. |
 | E3 | What may agents read from `items/`? | [~] **Owner.** Proposal: only what the owner handed to them. |
 | E4 | Owner questions from repositories in "Needs you"? | **Owner 2026-12-09: yes.** Built in 3.4 under the council conditions below. Proposal was: yes, read-only. Council 2026-12-09 (2 of 2 present, subscription seats; local record `agents/runtime/council/responses/e4-needs-you.md`). One member: yes with conditions, reversible, no privacy floor lowered. The other: ready for a bounded prototype, shipping only after the read boundary, title handling and the effect on approvals are verified. Both leave owner sign-off open. Conditions named for a build: read only in repositories the owner opted in or where AC is installed (any cloned repository can ship the file, and agents write it); titles are untrusted bounded plain text kept in memory only, with a canary title absent from persisted webview state, logs, crash reports, telemetry, notifications, model inputs and the store; the read runs in the CLI, outside the webview, confined and capped (missing, unreadable, oversized, non-regular and symlinked files); worktrees keyed by real path and labelled by branch, identical id-and-title pairs collapsed within a repository; the heading re-resolved at click time and the editor launched without a shell; a separate counted section with no notification and no urgent badge, approvals still easy to find; no dismiss or snooze in the first version; a present file that cannot be read or parsed shows one neutral row, never an empty list; one repository's failure leaves the rest usable. Owner-only: whether a standing backlog belongs in "Needs you" at all, which is product meaning. |
@@ -147,7 +147,7 @@ stay in AC, which since 2026-12-01 lives in this repository
 | E6 | The name "Agent Space" | [~] **Owner.** Register check before the first public version, as for Nexus. |
 | E7 | Private versus work items when Space travels | **Answered, council 2026-12-02: vaults per audience** (D4, D7) replace the `scope:` field, decided before any Space code (F16). The Space home is never pushed whole; each remote gets its own Git repository holding only entries released to it. Scope of the claim: a vault decides which entries go to which repository; it does not protect against the remote's members, its host or a same-account agent (F17). Revoking a remote stops future pushes; it cannot erase existing clones. Moving an entry between vaults needs its own rule. Both members agreed; two providers, local council record of 2026-12-02. |
 | E8 | May AC's generator render released Space entries as one more layer (local file, path-triggered, capped, with origin)? | **Answered, owner 2026-12-03: yes, gated on evidence** (after an arena of ten designs and a council round, AC ADR-306). The 2026-11-21 rule targeted hand copies of machine facts, not person text; the owner withdrew "no owner-written context". Confirmed, released entries may render into a local, never committed, triggered, capped file beside a topic, with origin and the same staleness and dispute rules as repository cards. The rendering, titles included, starts only when 0.2c clears its pre-set threshold (5.3b); the command nudge waits for 0.2d. Not chosen: query only for good (loses the path trigger), ship before measuring (council: permission to test, not to ship). |
-| E9 | What decides whether Space Phases 1-4 are built: the 14-day count of 0.2 or a gap table (AC gaps with no machine source)? Does 0.2's "no place" = 0 close project and team work too? | [~] **Owner.** Proposal: the gap table (0.2b); the note count stays a second reading and closes nothing the owner ordered; if the count is chosen, "no place" = 0 closes only the personal-notes part, never project or team work. Council 2026-12-02 agrees: the gap table orders the work, the count only reads demand for personal notes, and the Phase 1 header still says "0.2" and must follow. Owner-only: is the order for project and team work unconditional, or tied to a minimum of evidence? |
+| E9 | What decides whether Space Phases 1-4 are built: the 14-day count of 0.2 or a gap table (AC gaps with no machine source)? Does 0.2's "no place" = 0 close project and team work too? | **Answered, owner 2026-12-09: the gap table (0.2b) decides and orders Phases 1-4.** Project and team work are built unconditionally, with no minimum of evidence. The 14-day note count stays a second reading for the personal-notes part only and closes nothing. (Council 2026-12-02 had proposed the same order.) |
 | E10 | A note contains a detected credential: refuse, or store a placeholder? | **Answered, owner 2026-12-02: refuse** (option 1, same answer as D7 of `road-to-privacy-that-holds-in-every-product.md`). Space refuses the write, shows the masked hit and suggests a name and a place for the secret; D9 stands as written. |
 | E11 | One active project per checkout when an origin is in several projects (D10)? | **Answered, council 2026-12-02: yes.** An explicit "none" state; an ambiguous origin delivers nothing until a project is chosen. The stored choice is keyed on the origin and the set of projects claiming it, and is asked again when that set changes. Both members agreed; two providers, local council record of 2026-12-02. |
 | E12 | Is a team vault (separate Git repository, review on the Git host, read-only for agents) the "filesystem-shipped" shape AC's team-context stub leaves open, beside route A (2.1); with one named pilot team; which host and plan, with push protection for private repositories? | [~] **Owner.** Proposal: yes, route A first; pilot named before Phase 7, which also waits for 0.2b showing items shared by two repositories. Deferred "team Space" means a hosted, writable shared service, not this Git vault. Council 2026-12-02: yes to the shape, route A first; "read-only for agents" is a delivery rule, not enforcement (F17). Owner-only: pilot team, host, plan and cost, and whether members keeping clones is acceptable. |
@@ -160,8 +160,8 @@ No product code.
 
 - [~] **0.1 E1 and E3-E14 answered by the owner.**
       verify: date and wording per row in the Decisions table.
-      blocked: owner answers; E1 and E3-E6, E9, E12-E14 still open, and E7 and E11 carry
-      council answers, not the owner's (2026-12-07).
+      blocked: owner answers; E3-E6 and E12-E14 still open, and E7 and E11 carry
+      council answers, not the owner's (2026-12-09; E1 and E9 answered 2026-12-09).
 - [ ] **0.2 Capture demand:** for 14 days count own notes and to-dos, how
       many end up with no place (no repository, no tool), project facts with
       no repository home, items meant for the team, and sessions where Nexus
@@ -172,6 +172,8 @@ No product code.
       closes or orders Phases 1-4 is the one E9 names; with E9 = gap table,
       "no place" = 0 orders the phases and closes nothing; with E9 = count,
       "no place" = 0 closes only the personal-notes part of Phases 1-4.
+      E9 answered 2026-12-09: the gap table orders Phases 1-4; this count is a second
+      reading for personal notes only and gates nothing.
       blocked: 14 days of the owner's own counting; only the owner can do it.
 - [x] **0.2b The first gap table.** From the retro's holes for AC's seven
       target repositories, mark per item: machine source exists, or only a
@@ -293,37 +295,58 @@ No product code.
 
 ## Phase 1 — Space: format and CLI
 
-Requires E1 = yes and 0.2 showing demand.
-blocked: E1 (a further product, O5) is an open owner decision; which evidence then
-gates the build (0.2's count, or the 0.2b gap table, now done) is the open owner
-question E9. No Space code is written before E1 and E9 are answered (2026-12-07).
+Requires E1 = yes (owner 2026-12-09) and the 0.2b gap table (E9, owner 2026-12-09;
+done 2026-12-07). Project and team work are built unconditionally; 0.2's count is a
+second reading for personal notes only and gates nothing here.
 
-- [ ] **1.1 Contract file** `apps/agent-space/docs/contracts/space-items.md`
+- [x] **1.1 Contract file** `apps/agent-space/docs/contracts/space-items.md`
       with D3, both zones and fixtures.
       verify: every fixture is written back byte-identical, also with an
       unknown field; the ssh, scp and https forms of one origin give one value
       and pass AC's `canonicalOrigin` fixture file; a URL with userinfo or a
       token is stored without it; a local path or a 12-hex id in `repos:` is
       refused; an entry with two bindings is refused.
-- [ ] **1.2 CLI without runtime dependencies:** `add`, `list`, `show`, `edit`,
+      done 2026-12-09: `apps/agent-space/docs/contracts/space-items.md`; `tests/entry.test.ts` (five fixtures
+      incl. unknown fields and CRLF write back byte-identical; an edit changes only its line),
+      `tests/origin.test.ts`. AC keeps no `canonicalOrigin` fixture file (its cases are inline),
+      so the root test `tests/space-origin-parity.test.mjs` runs Space's and AC's function (via
+      `loadAc()`) over one case list, and checks that what `add --repos` stores reads back
+      unchanged; userinfo and tokens are stripped, a local path, a 12-hex id or a value with a
+      space after decoding is refused, two bindings are refused.
+- [x] **1.2 CLI without runtime dependencies:** `add`, `list`, `show`, `edit`,
       `done`, `drop`, all with `--json`; edits per D3.
       verify: the writer test loses 0 entries; the 0.5 same-entry test runs in
       CI and goes red when the hash check is removed; a write to `shared/`
       without the owner flag is refused.
-- [ ] **1.3 Register the product:** one entry in `scripts/products.mjs`
+      done 2026-12-09: `tests/writers.test.ts` (8 OS processes, 2,000 adds, 0 lost; the same-entry
+      race 50 of 50, red with the hash re-compare removed), `tests/hardening.test.ts` (lock
+      owner token, takeover of a stale lock, a paused writer aborts; red with the lock made a
+      no-op); `shared/` without `--owner` refused for add, edit, done and drop.
+- [x] **1.3 Register the product:** one entry in `scripts/products.mjs`
       (`kind: cli`, tag prefix `space-v`).
       verify: `check-boundaries`, `check-identity` and `test-isolated` pick it
       up; a planted import from `apps/agent-space` into `apps/agent-nexus`
       fails the boundary check.
-- [ ] **1.4 No service, no port, no write outside the Space folder.**
+      done 2026-12-09: `scripts/products.mjs` entry (`notReleased` until E6, refused by
+      `release-target` and `release-gate`, `tests/release-scripts.test.mjs`); `check-boundaries`,
+      `check-identity`, `test-isolated` (sets `EVENT4U_SPACE_HOME`) and the CI job `space` pick
+      it up; `tests/boundaries.test.mjs` "… from Space into Nexus is refused" (three forms).
+- [x] **1.4 No service, no port, no write outside the Space folder.**
       verify: a test with the network blocked passes every CLI command; a path
       with `..` or a symlink out of the folder is refused.
-- [ ] **1.5 Vaults.** `agent-space vault add|list`; one repository per vault
+      done 2026-12-09: `tests/confinement.test.ts` runs every command under a preload that makes
+      net, dns, tls, http and https throw (0 attempts); `..` ids and a symlinked zone, vault,
+      `vaults/` or `vault.json` are refused (`tests/hardening.test.ts`).
+- [x] **1.5 Vaults.** `agent-space vault add|list`; one repository per vault
       (D4, D7).
       verify: an entry created in one vault and deleted again is in no Git
       object of another vault (`git cat-file --batch-all-objects`); the Space
       home has no `.git`; a copy between vaults outside 7.2 is refused; `stat`
       shows 0700/0600 on Linux and macOS.
+      done 2026-12-09: `tests/vaults.test.ts` (no object of vault A in vault B, no `.git` in the
+      home, `copy` refused, 0700/0600 on darwin and linux, the win32 branch asserted as skipped);
+      `git init` takes no branch, template or setting from the person's git config, and a
+      restored home with 0755 folders is tightened on the next write (`tests/hardening.test.ts`).
 - [ ] **1.6 Projects that travel and the active project.** `agent-space
       project add|list|show|use`, `project of --origin <url> --json`, and
       `--project` on `add`/`list` (D3, D10, D13); a repository maps to a
@@ -333,24 +356,39 @@ question E9. No Space code is written before E1 and E9 are answered (2026-12-07)
       5.1 on the second; an origin in two projects without a choice gives
       `active: none`; the choice changes nothing in `git status` of the
       checkout.
-- [ ] **1.7 The guard on every write** (D9).
+      blocked: E14 (owner) decides whether `repos:` may travel in a vault, which decides
+      whether origins live in the `project` entry (D3) or in a local map; the verify also
+      needs 5.1 (sync) on a second machine (2026-12-09).
+- [x] **1.7 The guard on every write** (D9).
       verify: Space's test reads the fixture file AC's detector test reads; a
       planted token is in no vault file and no Git object, with a positive
       control that the test would have found it; guard removed or throwing →
       write refused; the MCP catalog has no override parameter.
-- [ ] **1.8 `agent-space doctor`**, mechanical, writes nothing: unparsable
+      done 2026-12-09: `tests/guard.test.ts` reads the shared corpus `tests/fixtures/secrets/`
+      (the file set AC's detector parity test reads); every `found` fixture is refused with exit 4
+      and is in no vault file and no git object, with positive controls for both scans; a missing
+      or throwing guard refuses; `--false-positive <line>` lets only that line through, never a
+      missing guard; `vault.json` passes the guard too. No MCP catalog exists yet: its
+      no-override clause moves into 4.1's verify.
+- [x] **1.8 `agent-space doctor`**, mechanical, writes nothing: unparsable
       header, missing link target, project without `repos:`, knowledge entry
       without `paths:`, entry past `review_after`, two entries with one
       `answers` value, a file mode wider than D4.
       verify: one fixture per check; no file changes; 5,000 entries within
       the 0.5 limit.
-- [ ] **1.9 A start that asks before it files** (round `-h`): `agent-space init
+      done 2026-12-09: `tests/doctor.test.ts`, one fixture per check plus `invalid-entry` and
+      `invalid-vault`; every file hashed before and after (unchanged); 5,000 entries in about
+      0.3-0.5 s on this machine.
+- [x] **1.9 A start that asks before it files** (round `-h`): `agent-space init
       --interview` prints the questions an agent asks before it proposes zones and an
       index file for a new Space (who, what work, which projects), and writes nothing
       until the person confirms the proposal; the index file is the first thing an agent
       reads, so it does not search the whole Space.
       verify: a fixture interview yields the proposed tree and index as text; nothing is
       written before the confirmation; `doctor` (1.8) passes on the result.
+      done 2026-12-09: `tests/interview.test.ts` (questions only, then a proposal from an answers
+      file, nothing written before `--confirm`; `doctor` passes after it; a second confirm adds no
+      duplicate). The index file sits at the home root, outside every vault.
 
 ## Phase 2 — Handoff that keeps the original
 
@@ -425,6 +463,7 @@ Requires E3 answered and 0.6 read.
       exist in the catalog; `space_add` passes the guard (D9) and sets `taint`
       when the session read mail, chat or untrusted text; a planted token in
       an agent note is refused and the agent is told once, without the value.
+      The MCP catalog has no parameter that overrides a guard hit (carried from 1.7).
 - [ ] **4.2 AC side:** a contract file and an absence rule in AC ("Space not
       installed → no tool, no error"), after F9's link pattern. Lands in the AC
       repository until AC's 6.2, here after.

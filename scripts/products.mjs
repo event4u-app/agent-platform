@@ -15,6 +15,8 @@
 //                product without it must have its folder.
 //   releasedFrom  set while another repository still releases the product: a
 //                release tag here is refused (release-target) until the cutover.
+//   notReleased  set while the product may not be released at all, with the
+//                reason: a release tag and a real release run are refused.
 //   mayNameOthers  files (relative to dir) that may name another product's
 //                package as data, never import it (check-boundaries).
 //   isolation    what scripts/test-isolated.mjs keeps from the installed product:
@@ -59,6 +61,23 @@ export const PRODUCTS = {
     isolation: {
       stripEnv: ["EVENT4U"],
       stateEnv: {},
+      socketEnv: [],
+      services: { launchd: [], systemd: [] },
+    },
+  },
+  "agent-space": {
+    name: "Agent Space",
+    kind: "cli",
+    dir: "apps/agent-space",
+    tagPrefix: "space-v",
+    npm: "@event4u/agent-space",
+    // The name is checked before the first public version (E6, owner-open).
+    notReleased: "no public version before the name check (road-to-a-memory-that-travels-with-its-owner, E6)",
+    // The owner's memory: a headless CLI whose files live in the Space home
+    // (roadmap road-to-a-memory-that-travels-with-its-owner, E1 and D4).
+    isolation: {
+      stripEnv: ["EVENT4U_SPACE"],
+      stateEnv: { EVENT4U_SPACE_HOME: ".event4u-space" },
       socketEnv: [],
       services: { launchd: [], systemd: [] },
     },

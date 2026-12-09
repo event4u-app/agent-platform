@@ -25,7 +25,7 @@
  */
 
 import type { UsageSnapshot } from "./usage.js";
-import { describe, level, weigh, type Weighed } from "./balance.js";
+import { describe, level, passedNote, weigh, type Weighed } from "./balance.js";
 import { ProviderId } from "./providers.js";
 import { isPoolRef, poolIdOf, parseMember, type Pool } from "./pools.js";
 import type { GuardPolicy } from "./single-load.js";
@@ -60,6 +60,9 @@ export interface ResolveInputs {
   threshold?: (name: string) => number;
   pool: (id: string) => Pool | null;
   usage: (name: string) => CachedUsage;
+  /** Why the profile's last usage read failed (e.g. "sign in again"), or null;
+   *  named in the why line next to "too old" / "unknown". */
+  readReason?: (name: string) => string | null;
   /** True when the profile already holds a live session (default: never). */
   live?: (name: string) => boolean;
   /** The single-load guard policy (default `off` → live sessions only break ties). */
@@ -228,14 +231,16 @@ function fillPreferred(i: ResolveInputs, why: string[]): Resolution | null {
     return null;
   }
   const u = i.usage(a);
+  let weighedNote = "";
   if (u.snapshot && u.capturedMs !== null && i.now - u.capturedMs <= FRESH_USAGE_MS) {
     const w = weigh(u.snapshot, i.now, i.threshold?.(a) ?? DEFAULT_LIMIT_PCT);
     if (!w.usable) {
       why.push(`Strategy fill — ${key} is at its limit (${w.why}), balancing across the rest`);
       return null;
     }
+    weighedNote = passedNote(w, ago);
   }
-  why.push(`Strategy fill — staying on ${key} until it reaches its limit`);
+  why.push(`Strategy fill — staying on ${key} until it reaches its limit${weighedNote}`);
   return { name: a, why };
 }
 
@@ -275,12 +280,14 @@ function pickBalanced(i: ResolveInputs, names: string[], why: string[], prefer: 
     }
     const u = i.usage(name);
     if (u.capturedMs === null || !u.snapshot) {
-      why.push(`Skipped ${key}: usage unknown`);
+      const reason = i.readReason?.(name);
+      why.push(`Skipped ${key}: usage unknown${reason ? ` — ${reason}` : ""}`);
       continue;
     }
     const ageMs = i.now - u.capturedMs;
     if (ageMs > FRESH_USAGE_MS) {
-      why.push(`Skipped ${key}: usage checked ${ago(ageMs)} (too old to trust)`);
+      const reason = i.readReason?.(name);
+      why.push(`Skipped ${key}: usage checked ${ago(ageMs)}${reason ? ` — ${reason}` : " (too old to trust)"}`);
       continue;
     }
     const w = weigh(u.snapshot, i.now, i.threshold?.(name) ?? DEFAULT_LIMIT_PCT);
@@ -312,7 +319,7 @@ function pickBalanced(i: ResolveInputs, names: string[], why: string[], prefer: 
   const runnerUp = picks.filter((p) => p !== chosen).reduce<(typeof picks)[number] | null>((a, b) => (!a || b.w.need > a.w.need ? b : a), null);
   if (chosen.live) why.push(`Note: ${i.providerId}/${chosen.name} already has a live session (guard: ${guard})`);
   why.push(
-    `Picked ${describe(`${i.providerId}/${chosen.name}`, chosen.w)} · usage checked ${ago(chosen.ageMs)}` +
+    `Picked ${describe(`${i.providerId}/${chosen.name}`, chosen.w)} · usage checked ${ago(chosen.ageMs)}${passedNote(chosen.w, ago)}` +
       (runnerUp && tied.length === 1 ? ` — ahead of ${i.providerId}/${runnerUp.name} (${runnerUp.w.need.toFixed(1)} %/h)` : ""),
   );
   return chosen.name;

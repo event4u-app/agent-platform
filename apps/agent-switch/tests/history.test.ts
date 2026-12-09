@@ -69,3 +69,12 @@ test("latest snapshot: every read is kept unthrottled, atomically, and read back
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(dir), ["usage-latest.json"], "no temp file left behind");
 });
+
+test("recordHistorySample: two recorders racing past the spacing check still add one sample", () => {
+  const f = tmpFile();
+  const at = (iso: string) => parseUsage({ five_hour: { utilization: 10, resets_at: "R" } }, iso);
+  recordHistorySample(f, at("2026-07-13T00:00:00Z"));
+  // Recorder 1 has seen the old ring; recorder 2 records in between, before 1 takes the lock.
+  recordHistorySample(f, at("2026-07-13T01:00:00Z"), { beforeLock: () => void recordHistorySample(f, at("2026-07-13T01:00:05Z")) });
+  assert.deepEqual(readHistory(f).map((s) => s.at), ["2026-07-13T00:00:00Z", "2026-07-13T01:00:05Z"]);
+});

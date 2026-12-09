@@ -1,0 +1,2 @@
+# Byte-exact fixtures: the round-trip test compares bytes, and note-crlf.md must keep CRLF.
+* -text

@@ -1,0 +1,14 @@
+{
+  "profile": "claude/work",
+  "configDir": "<HOME>/claude/work/config",
+  "why": [
+    "No folder rule — balancing across 3 claude accounts by what each would lose at its reset",
+    "Skipped claude/home: usage unknown — sign in again",
+    "Skipped claude/travel: usage unknown — offline",
+    "Skipped claude/work: usage unknown — the provider is throttling usage reads, next try 12:40",
+    "No account has fresh usage to weigh — using the plain-start account",
+    "Using the active profile claude/work"
+  ]
+}
+--- stderr ---
+--- exit 0 ---
