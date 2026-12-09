@@ -134,6 +134,7 @@ jobs:
       - run: node scripts/roadmap-progress.mjs --ci --all
       - run: node scripts/check-roadmaps.mjs
       - run: node scripts/check-sources.mjs
+      - run: node scripts/check-secrets.mjs
 
   switch:
     needs: changes
