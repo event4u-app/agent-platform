@@ -19,7 +19,7 @@ starts a process and only `src/record.ts` writes a file.
 | `src/texts.ts` | `TEXTS`, the frozen registry of byte-pinned texts (`seat-v1`, `seat-v2`, `brief-v1`, `brief-v2`), `CURRENT_TEXT` (`seat-v2`, `brief-v2`), `textFor` | 4.3, 6.4, m4 I6 |
 | `src/verdict.ts` | `parseSeatVerdict`: exactly `{"verdict":"run"\|"ask-owner","reason":"..."}`, no key twice (`duplicateKey`) | 4.3 |
 | `src/runner.ts` | `SeatRunner` (injectable), `commandRunner` (argv, no shell, allowlisted environment, prompt on stdin, timeout, capped output; a timeout settles at once and kills the seat's process group on POSIX), `SEAT_COMMANDS` (unverified, disabled) | 4.3 |
-| `src/converge.ts` | `convene` (D5), `SeatBreaker`, `SEAT_BREAKER_CONSECUTIVE`, `THIRD_SEAT_BREAKS_TIES` | 4.3 |
+| `src/converge.ts` | `convene` (D5), `SeatBreaker`, `SEAT_BREAKER_CONSECUTIVE`, `THIRD_SEAT_BREAKS_TIES` (the defaults of the harness setting) | 4.3 |
 | `src/record.ts` | `createRecorder` (append-only, schema-checked), `fileSink`, `readRecords`; the status per net (D18) | 4.3 |
 | `src/closer.ts` | `meaningOfLine`, `resultStateHash`, `ReviewBook` (fresh closer, no verdict shopping; a close names the finding) | 6.4, D17 |
 | `src/canonical.ts` | `canonicalJson`, `sha256Hex`: every hash is over canonical JSON | |
@@ -52,7 +52,7 @@ so.
 | breaker tripped | ask owner, no seat called (`unavailable`) |
 | normal risk, strong authorization | seat one decides |
 | high risk or weak authorization | seat two of another vendor must agree; none configured: ask owner |
-| seat one runs, seat two asks | ask owner: the independent seat's dissent is final; no third seat is called |
+| seat one runs, seat two asks | third seat off (default): ask owner, no third seat is called. On: a seat of a third vendor decides; its failure or none configured: ask owner |
 | error, timeout, malformed output (a duplicate key included), runner throws | ask owner (`unavailable`) |
 
 `convene` takes the session the owner turns came from; it is required, and every
@@ -67,12 +67,14 @@ the one that raised it; ran on a result state other than the finding's; was
 requested after the finding was raised; names the finding in its `closes`; and
 does not raise it again (a finding with `repeats` naming it, or the same text).
 
-## Proposals applied here (owner-reserved)
+## Settings (owner, 2026-12-09)
 
-| Id | Applied |
-|---|---|
-| O2 | `SEAT_BREAKER_CONSECUTIVE = 3`: three consecutive seat failures stop seats for the session |
-| D5 | `THIRD_SEAT_BREAKS_TIES = false`: every split asks the owner. The only split is seat one's run against the second vendor's ask, so a third seat could only overrule the independent seat; none is called |
+Both come from the harness setting (`packages/harness/src/settings.ts`):
+
+| Key | Default | Effect |
+|---|---|---|
+| `seats.breakerConsecutive` | 3 | `SEAT_BREAKER_CONSECUTIVE`; `new SeatBreaker(limit)`: consecutive seat failures that stop seats for the session |
+| `seats.thirdSeatBreaksTies` | false | `convene({ thirdSeatBreaksTies })`. Off: every split (seat one runs, the second vendor asks) asks the owner. On: a seat whose vendor differs from both decides the split; its failure, or no such seat, asks the owner. Production, unknown and class R reach no seat either way |
 
 ## Not verified yet
 

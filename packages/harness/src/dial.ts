@@ -61,7 +61,7 @@ export const HARNESS_SURFACES = ['packages/harness/**', 'packages/harness-seats/
  * page-code minimum) and the brief. Evaluator surfaces for the dial; a comment
  * in the classifier is ordinary work there.
  */
-export const HARNESS_EVALUATOR_SURFACES = ['dial.ts', 'gate.ts', 'quote.ts', 'load.ts', 'browser.ts'].flatMap((f) => [`packages/harness/src/${f}`, `**/vendor/harness/${f}`, `**/_lib/harness/${f}`]).concat(['packages/harness/test/fixtures/**', 'packages/harness-seats/src/texts.ts', 'packages/harness-seats/src/converge.ts']);
+export const HARNESS_EVALUATOR_SURFACES = ['dial.ts', 'gate.ts', 'quote.ts', 'load.ts', 'browser.ts', 'settings.ts'].flatMap((f) => [`packages/harness/src/${f}`, `**/vendor/harness/${f}`, `**/_lib/harness/${f}`]).concat(['packages/harness/test/fixtures/**', 'packages/harness-seats/src/texts.ts', 'packages/harness-seats/src/converge.ts']);
 
 export type HintKind =
     | 'size'

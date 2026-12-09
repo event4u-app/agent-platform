@@ -16,6 +16,7 @@ import { readProtection } from "../protection.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers.js";
 import { candidatesFor } from "./candidates.js";
 import { buildLimits, type LimitsReport } from "./limits.js";
+import { readAttempt, readFailureOf } from "../usage-attempt.js";
 import type { Decision, MoveHow, Raiser, RequestStore, SwitchRequest } from "./requests.js";
 
 export function readLimits(provider?: ProviderId, now: number = Date.now()): LimitsReport {
@@ -29,6 +30,7 @@ export function readLimits(provider?: ProviderId, now: number = Date.now()): Lim
     threshold: (p, n) => readProtection(p, n).thresholdPct,
     freshMs: FRESH_USAGE_MS,
     history: (p, n) => readHistory(path.join(profileDir(p, n), "usage-history.json")),
+    readFailure: (p, n) => readFailureOf(readAttempt(profileDir(p, n)), now),
   });
 }
 

@@ -199,6 +199,11 @@ starting anything:
 | `blocked` | Present when a pin refuses the start; the command then exits with code 86. |
 | `note` | Present when the start moved off a busy account or shares one. |
 
+When an account was skipped because its usage could not be read, the line names
+the reason instead of "too old to trust": `Skipped claude/side: usage checked 25
+min ago — sign in again`, `… — the provider is throttling usage reads, next try
+12:40`, or `… — offline`.
+
 Add `--provider codex` for Codex. `agent-switch picks` shows the same reasons
 for starts that already happened.
 

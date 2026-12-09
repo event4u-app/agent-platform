@@ -122,7 +122,7 @@ test("status --json: with no control-query answer, the login is read and polled 
 test("daemon tick: the control query answers, so the login is never read", async () => {
   seedProfile("d-query");
   const started = stubClaude("ok");
-  const w = await watched(() => snapshotFor("claude", "d-query", () => {}));
+  const w = await watched(() => snapshotFor("claude", "d-query", 60_000, () => {}));
   assert.equal(w.credentialReads, 0);
   assert.equal(w.usageRequests, 0);
   assert.equal(started(), 1);
@@ -132,7 +132,7 @@ test("daemon tick: the control query answers, so the login is never read", async
 test("daemon tick: the control query fails, so the token poll is the last fallback", async () => {
   seedProfile("d-fallback");
   const started = stubClaude("error");
-  const w = await watched(() => snapshotFor("claude", "d-fallback", () => {}));
+  const w = await watched(() => snapshotFor("claude", "d-fallback", 60_000, () => {}));
   assert.equal(started(), 1);
   assert.ok(w.credentialReads >= 1);
   assert.equal(w.usageRequests, 1);
