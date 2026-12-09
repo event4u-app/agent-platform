@@ -79,6 +79,14 @@ pub struct Lease {
     _lock: File,
 }
 
+impl Drop for Lease {
+    /// Closing the file alone does not release the lock while a process forked
+    /// meanwhile still holds a copy of it (until that child execs); unlocking does.
+    fn drop(&mut self) {
+        let _ = self._lock.unlock();
+    }
+}
+
 impl std::fmt::Debug for Lease {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Lease").field("owner", &self.owner).finish()
@@ -214,6 +222,45 @@ mod tests {
             .unwrap();
         let b = taken(take_at(Store::new(&d), 22, "cli", 1_000_001).unwrap());
         assert_eq!(Owner::parse(&std::fs::read_to_string(d.join(FILE)).unwrap()).unwrap().pid, 22);
+        b.release();
+        wipe(&d);
+    }
+
+    /// A process forked while the lease is held shares the lock's open file
+    /// description until it execs (another test spawning `mkfifo`, say, or the
+    /// app starting a child). Dropping the lease still releases the lock.
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_lease_is_released_while_a_forked_child_still_shares_the_lock() {
+        use std::os::unix::process::CommandExt;
+        let d = dir("forked");
+        let a = taken(take_at(Store::new(&d), 11, "app", 1_000_000).unwrap());
+        let forked = std::path::PathBuf::from(format!("{}.forked", d.display()));
+        let _ = std::fs::remove_file(&forked);
+        let marker = forked.clone();
+        // `spawn` returns only once the child exec'd, so it runs beside the drop. The child sits
+        // between fork and exec, holding a copy of every fd, while the lease is dropped.
+        let spawner = std::thread::spawn(move || {
+            let mut cmd = std::process::Command::new("true");
+            unsafe {
+                cmd.pre_exec(move || {
+                    let _ = std::fs::write(&marker, b"");
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    Ok(())
+                });
+            }
+            cmd.status().unwrap();
+        });
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !forked.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(forked.exists(), "the child forked");
+        drop(a);
+        let b = take_at(Store::new(&d), 22, "cli", 1_000_001).unwrap();
+        spawner.join().unwrap();
+        let _ = std::fs::remove_file(&forked);
+        let b = taken(b);
         b.release();
         wipe(&d);
     }
