@@ -112,6 +112,8 @@ function useConversationWiring(c: Conversation, b: BridgeState & BridgeActions, 
       answer: (id, answers) => latest.current.b.answer(id, answers),
       interrupt: () => latest.current.b.interrupt(),
       insert: (text, from) => insertRef.current?.(text, from) ?? false,
+      // 3.7: allow once only, through this chat's own bridge; "always" is never sent from voice.
+      approve: (id) => latest.current.b.approve(id, false),
     });
     return () => {
       detach();
@@ -145,7 +147,7 @@ function useConversationWiring(c: Conversation, b: BridgeState & BridgeActions, 
   return {
     insertRef,
     control: key
-      ? { on, note, noteParams, start, onToggle: () => c.setMode(key, latest.current.name, !on), onSpeak: () => c.speak(key) }
+      ? { on, note, noteParams, start, onToggle: () => c.setMode(key, latest.current.name, !on), onSpeak: () => c.speak(key), onHold: (held: boolean) => c.hold(held) }
       : undefined,
   };
 }

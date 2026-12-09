@@ -18,6 +18,7 @@ import { ProvidersSettings } from "../../redesign/screens/settings/providers.js"
 import { SignInSettings } from "../../redesign/screens/settings/sign-ins.js";
 import { LoginMailSettings } from "../login-mail.js";
 import { ClipsSettings } from "../settings-clips.js";
+import { VoiceSettingsPage } from "../settings-voice.js";
 import { UpdatesSettings } from "../../redesign/screens/settings/updates.js";
 import type { SettingsSection } from "../settings.js";
 import { LinkScope } from "../markdown/link-menu.js";
@@ -71,6 +72,8 @@ function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
       return <PetSettings />;
     case "Clips":
       return <ClipsSettings />;
+    case "Voice":
+      return <VoiceSettingsPage />;
     case "Providers":
       return <ProvidersSettings />;
     case "Claude Code":

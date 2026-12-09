@@ -84,6 +84,7 @@ const MAIN = [
   "voice_start",
   "voice_state",
   "voice_stop",
+  "voice_tone",
 ];
 const TRAY = ["cli_execute", "show_window", "tray_hide", "tray_resize", "voice_mute", "voice_state"];
 const PET = ["pet_hide", "pet_reset_position", "show_window", "voice_state"];
@@ -182,11 +183,13 @@ describe("Nexus capabilities", () => {
 });
 
 describe("voice: who may drive the ear", () => {
-  const VOICE = ["voice_command", "voice_mute", "voice_start", "voice_state", "voice_stop"];
+  const VOICE = ["voice_command", "voice_mute", "voice_start", "voice_state", "voice_stop", "voice_tone"];
   const voiceIn = (window: string) => appCommands(window).filter((c) => c.startsWith("voice_"));
   const voiceRs = import.meta.glob<string>("../src-tauri/src/voice.rs", { query: "?raw", import: "default", eager: true })["../src-tauri/src/voice.rs"]!;
   const signature = (name: string) => {
-    const at = voiceRs.indexOf(`pub fn ${name}(`);
+    // A command that waits (the tone plays to its end) is an `async fn`; its signature is read the same way.
+    const plain = voiceRs.indexOf(`pub fn ${name}(`);
+    const at = plain > -1 ? plain : voiceRs.indexOf(`pub async fn ${name}(`);
     expect(at, name).toBeGreaterThan(-1);
     return voiceRs.slice(at, voiceRs.indexOf("{", at));
   };
@@ -195,6 +198,11 @@ describe("voice: who may drive the ear", () => {
     expect(voiceIn("main")).toEqual(VOICE);
     expect(voiceIn("tray")).toEqual(["voice_mute", "voice_state"]);
     expect(voiceIn("pet")).toEqual(["voice_state"]);
+  });
+
+  it("the tone before a self-opening mic takes no value and plays only a fixed system sound (OQ-V6)", () => {
+    expect(signature("voice_tone")).toMatch(/fn voice_tone\(\)/);
+    expect(voiceRs).toMatch(/TONE_SOUND: &str = "\/System\/Library\/Sounds\/Tink\.aiff"/);
   });
 
   it("what the tray may call can only close the mic: voice_mute takes no value, and unmuting is a voice_command", () => {

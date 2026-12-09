@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHub } from "./hub.js";
-import { createConversation, lineOf, pageHidden, provideWindowSessions, statusSession, windowSessions, type OpenChat } from "./conversation-store.js";
+import { createConversation, lineOf, pageHidden, SLEEP_GAP_MS, provideWindowSessions, statusSession, windowSessions, type OpenChat } from "./conversation-store.js";
 import type { StatusSession } from "../../../src/voice/conversation.js";
 import type { VoiceEvent, VoiceLang } from "./protocol.js";
-import type { VoiceStartResult } from "../ipc.js";
+import type { VoiceSettings, VoiceStartResult } from "../ipc.js";
 
 // Noon, local time: quiet hours are read in local time.
 const NOON = new Date(2026, 0, 5, 12, 0, 0).getTime();
@@ -22,7 +22,7 @@ function fakeEar() {
   return ear;
 }
 
-function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void } = {}) {
+function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void; voiceSettings?: () => Promise<VoiceSettings>; tone?: () => Promise<void> } = {}) {
   const ear = fakeEar();
   const hub = createHub(ear);
   let now = NOON;
@@ -35,14 +35,17 @@ function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang;
     lang: () => o.lang ?? "en",
     ...(o.lockSignals ? { lockSignals: o.lockSignals } : {}),
     ...(o.sessions ? { sessions: o.sessions } : {}),
+    ...(o.voiceSettings ? { voiceSettings: o.voiceSettings } : {}),
+    ...(o.tone ? { tone: o.tone } : {}),
   });
   made.push(c);
-  const chat: OpenChat & { answer: ReturnType<typeof vi.fn>; interrupt: ReturnType<typeof vi.fn>; insert: ReturnType<typeof vi.fn> } = {
+  const chat: OpenChat & { answer: ReturnType<typeof vi.fn>; interrupt: ReturnType<typeof vi.fn>; insert: ReturnType<typeof vi.fn>; approve: ReturnType<typeof vi.fn> } = {
     key: "claude/w/s1",
     name: "Alpha",
     answer: vi.fn(),
     interrupt: vi.fn(),
     insert: vi.fn(() => true),
+    approve: vi.fn(async () => true),
   };
   const detach = c.attach(chat);
   const sayIds = () => ear.command.mock.calls.map((x) => x[0] as { cmd: string; id?: string }).filter((x) => x.cmd === "say").map((x) => x.id!);
@@ -271,7 +274,9 @@ describe("the conversation controller over the real reducer and grammar", () => 
     s.final("allow");
     expect(s.chat.answer).not.toHaveBeenCalled();
     expect(s.chat.insert).not.toHaveBeenCalled();
-    expect(s.c.snapshot().note?.code).toMatch(/^(approval\.screen_only|refused\.approval)$/);
+    expect(s.chat.approve).not.toHaveBeenCalled();
+    // Off is the default (OQ-V3): the person learns why nothing changed.
+    expect(s.c.snapshot().note?.code).toBe("approval.off");
   });
 
   it("an answer for a chat that is not the open one only leaves a note", async () => {
@@ -613,9 +618,243 @@ describe("lineOf", () => {
   it("maps the session events the reducer reads and nothing else", () => {
     expect(lineOf({ t: "turn.end", ok: false, durationMs: 3, costUsd: null })).toEqual({ t: "turn.end", ok: false, durationMs: 3, costUsd: null });
     expect(lineOf({ t: "approval.requested", id: "a", tool: "Bash", summary: "ls", input: {} })).toEqual({ t: "approval.requested", id: "a", tool: "Bash", summary: "ls" });
-    expect(lineOf({ t: "approval.resolved", id: "a", decision: "allow" })).toEqual({ t: "approval.resolved", id: "a" });
+    expect(lineOf({ t: "approval.resolved", id: "a", decision: "allow" })).toEqual({ t: "approval.resolved", id: "a", decision: "allow" });
     expect(lineOf({ t: "error", message: "x" })).toEqual({ t: "error", message: "x" });
     expect(lineOf({ t: "turn", id: "t1", at: null })).toEqual({ t: "turn", id: "t1" });
     expect(lineOf({ t: "thinking", id: "x" })).toBeNull();
+  });
+});
+
+describe("3.7 approvals by voice and OQ-V6 self-open, over the voice settings", () => {
+  const K = "claude/w/s1";
+  const S = (o: Partial<VoiceSettings>): VoiceSettings => ({ approvals: "off", hint: false, selfOpen: false, ...o });
+  const approval = (id = "a1") => ({ t: "approval.requested" as const, id, tool: "Bash" });
+
+  async function on(s: ReturnType<typeof setup>) {
+    s.c.setMode(K, "Alpha", true);
+    await s.flush();
+    await s.flush();
+  }
+  /** The approval is read out and heard to its last sentence. */
+  async function heard(s: ReturnType<typeof setup>, id = "a1") {
+    const before = s.sayIds().length;
+    s.c.line(K, approval(id));
+    await s.flush();
+    for (const x of s.sayIds().slice(before)) s.ear.line({ v: 1, t: "voice.said", id: x });
+  }
+
+  it("threat (e): a window with no settings reader, or one that fails, treats every setting as off", async () => {
+    for (const voiceSettings of [undefined, () => Promise.reject(new Error("no cli"))]) {
+      const s = setup(voiceSettings ? { voiceSettings } : {});
+      await on(s);
+      await heard(s);
+      s.c.hold(true);
+      s.c.speak(K);
+      s.final("allow");
+      expect(s.chat.approve).not.toHaveBeenCalled();
+      expect(s.c.snapshot().note?.code).toBe("approval.off");
+    }
+  });
+
+  it("allowed: allow once through the open chat's bridge, bound to the approval read out", async () => {
+    const s = setup({ voiceSettings: async () => S({ approvals: "allowed" }) });
+    await on(s);
+    await heard(s, "a9");
+    s.c.speak(K);
+    s.final("allow");
+    expect(s.chat.approve).toHaveBeenCalledTimes(1);
+    expect(s.chat.approve).toHaveBeenCalledWith("a9");
+    await s.flush();
+    expect(s.c.snapshot().note?.code).not.toBe("approval.allowed");
+    expect(s.says().join(" ")).not.toMatch(/Allowed once/);
+    // The bridge applied it: only now is it confirmed.
+    s.c.line(K, { t: "approval.resolved", id: "a9", decision: "allow" });
+    expect(s.c.snapshot().note?.code).toBe("approval.allowed");
+    expect(s.says().join(" ")).toMatch(/Allowed once/);
+  });
+
+  it("allowed: a command the bridge did not take is said as not applied, and the approval stays open", async () => {
+    const s = setup({ voiceSettings: async () => S({ approvals: "allowed" }) });
+    s.chat.approve.mockImplementation(async () => false);
+    await on(s);
+    await heard(s, "a9");
+    s.c.speak(K);
+    s.final("allow");
+    await s.flush();
+    expect(s.c.snapshot().note?.code).toBe("approval.not_applied");
+    expect(s.says().join(" ")).not.toMatch(/Allowed once/);
+    expect(s.c.snapshot().state.sessions[K]?.approvals).toEqual(["a9"]);
+  });
+
+  it("key-held: only while Talk is held when the words arrive", async () => {
+    const s = setup({ voiceSettings: async () => S({ approvals: "key-held" }) });
+    await on(s);
+    await heard(s);
+    s.c.speak(K);
+    s.final("allow");
+    expect(s.chat.approve).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("approval.not_held");
+    s.c.hold(true);
+    s.c.speak(K);
+    s.final("allow");
+    s.c.hold(false);
+    expect(s.chat.approve).toHaveBeenCalledWith("a1");
+  });
+
+  it("the setting is read fresh: a change counts from the next approval on", async () => {
+    let now: VoiceSettings = S({ approvals: "allowed" });
+    const s = setup({ voiceSettings: async () => now });
+    await on(s);
+    now = S({ approvals: "off" });
+    await heard(s);
+    await s.flush();
+    s.c.speak(K);
+    s.final("allow");
+    expect(s.chat.approve).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("approval.off");
+  });
+
+  it("a change made in Settings › Voice reaches the controller at once", async () => {
+    const s = setup({ voiceSettings: async () => S({}) });
+    await on(s);
+    s.c.voiceSettings(S({ approvals: "allowed" }));
+    await heard(s);
+    s.c.voiceSettings(S({ approvals: "allowed" }));
+    s.c.speak(K);
+    s.final("allow");
+    expect(s.chat.approve).toHaveBeenCalledWith("a1");
+  });
+
+  it("an approval for a chat that is not the open one is never carried out", async () => {
+    const s = setup({ voiceSettings: async () => S({ approvals: "allowed" }) });
+    await on(s);
+    await heard(s);
+    s.detach();
+    s.c.speak(K);
+    s.final("allow");
+    expect(s.chat.approve).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("voice.not_open");
+  });
+
+  it("OQ-V6 off (default): a read-out question opens no mic and plays no tone", async () => {
+    const tone = vi.fn(async () => {});
+    const s = setup({ voiceSettings: async () => S({}), tone });
+    await on(s);
+    s.c.line(K, question);
+    for (const x of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id: x });
+    s.advance(2000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    expect(tone).not.toHaveBeenCalled();
+    expect(s.cmds("listen")).toEqual([]);
+  });
+
+  it("OQ-V6 on: a tone, the mic opens by itself, and the first unanswered window ends the mode", async () => {
+    const tone = vi.fn(async () => {});
+    const s = setup({ voiceSettings: async () => S({ selfOpen: true }), tone });
+    await on(s);
+    s.c.line(K, question);
+    for (const x of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id: x });
+    s.advance(1000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    expect(tone).toHaveBeenCalledTimes(1);
+    await s.flush();
+    expect(s.cmds("listen").length).toBe(1);
+    s.advance(8000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    s.final("");
+    expect(s.c.isOn(K)).toBe(false);
+    expect(s.c.snapshot().note?.code).toBe("mode.unanswered");
+  });
+
+  /** A question read out and heard with selfOpen on: the self-open is scheduled 1 s later. */
+  async function scheduled(s: ReturnType<typeof setup>) {
+    await on(s);
+    s.c.line(K, question);
+    for (const x of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id: x });
+  }
+
+  it("OQ-V6 on: the mic opens only once the tone played to its end; a tone that failed opens nothing, with one note", async () => {
+    let played!: () => void;
+    let failed!: (e: unknown) => void;
+    const tones = [new Promise<void>((r) => (played = r)), new Promise<void>((_, rej) => (failed = rej))];
+    const tone = vi.fn(() => tones.shift()!);
+    const s = setup({ voiceSettings: async () => S({ selfOpen: true }), tone });
+    await scheduled(s);
+    s.advance(1000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    expect(tone).toHaveBeenCalledTimes(1);
+    await s.flush();
+    expect(s.cmds("listen")).toEqual([]);
+    played();
+    await s.flush();
+    expect(s.cmds("listen").length).toBe(1);
+    // The next question: its tone fails, so the mic stays closed and one note says why.
+    s.final("two");
+    s.c.line(K, { ...question, id: "q2" });
+    for (const x of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id: x });
+    s.advance(1000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    expect(tone).toHaveBeenCalledTimes(2);
+    failed(new Error("no tone"));
+    await s.flush();
+    await s.flush();
+    expect(s.cmds("listen").length).toBe(1);
+    expect(s.c.snapshot().note?.code).toBe("selfopen.no_tone");
+    expect(s.c.isOn(K)).toBe(true);
+  });
+
+  it("OQ-V6: turning selfOpen off in Settings › Voice cancels the scheduled self-open and stops a self-opened recording", async () => {
+    const tone = vi.fn(async () => {});
+    const s = setup({ voiceSettings: async () => S({ selfOpen: true }), tone });
+    await scheduled(s);
+    s.c.voiceSettings(S({ selfOpen: false }));
+    s.advance(1000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    await s.flush();
+    expect(tone).not.toHaveBeenCalled();
+    expect(s.cmds("listen")).toEqual([]);
+    // On again, and the next question opens the mic by itself; turning it off now cancels the recording.
+    s.c.voiceSettings(S({ selfOpen: true }));
+    s.c.line(K, { ...question, id: "q2" });
+    for (const x of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id: x });
+    s.advance(1000);
+    s.c.dispatch({ t: "tick", at: s.at() });
+    await s.flush();
+    expect(s.cmds("listen").length).toBe(1);
+    s.c.voiceSettings(S({ selfOpen: false }));
+    await s.flush();
+    expect(s.cmds("cancel").length).toBe(1);
+    expect(s.c.snapshot().state.window).toBeNull();
+  });
+
+  it("a gap in the ticks longer than SLEEP_GAP_MS counts as sleep: the mode ends and a scheduled self-open never fires", async () => {
+    vi.useFakeTimers();
+    const tone = vi.fn(async () => {});
+    const s = setup({ voiceSettings: async () => S({ selfOpen: true }), tone });
+    s.c.setMode(K, "Alpha", true);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    s.c.line(K, question);
+    for (const x of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id: x });
+    // The computer slept: the wall clock moved on while no tick ran.
+    s.advance(SLEEP_GAP_MS + 1000);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(s.c.isOn(K)).toBe(false);
+    expect(s.c.snapshot().note?.code).toBe("mode.locked");
+    expect(tone).not.toHaveBeenCalled();
+    expect(s.cmds("listen")).toEqual([]);
+  });
+
+  it("ticks that keep coming, however long the mode lasts, are no sleep", async () => {
+    vi.useFakeTimers();
+    const s = setup({ voiceSettings: async () => S({ selfOpen: true }) });
+    s.c.setMode(K, "Alpha", true);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 200; i++) {
+      s.advance(1000);
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    expect(s.c.isOn(K)).toBe(true);
   });
 });

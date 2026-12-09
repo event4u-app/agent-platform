@@ -1,7 +1,9 @@
 /**
  * The per-session conversation-mode switch beside the mic (3.2, D8): on and off
  * are visible, "Talk" opens the mic by key while the mode is on, and the
- * controller's latest note for this session is one short line. Presentational.
+ * controller's latest note for this session is one short line. Talk opens the
+ * mic when it is pressed and reports while it is held (3.7 `key-held`: allow
+ * once only while it is down). Presentational.
  */
 import { MessagesSquare } from "lucide-react";
 import { t, type TKey } from "../i18n/index.js";
@@ -12,6 +14,16 @@ const NOTES: Record<string, TKey> = {
   "mode.off": "voice.note.mode.off",
   "mode.idle": "voice.note.mode.idle",
   "mode.locked": "voice.note.mode.locked",
+  "mode.unanswered": "voice.note.mode.unanswered",
+  "approval.off": "voice.note.approval.off",
+  "approval.not_held": "voice.note.approval.not_held",
+  "approval.not_heard": "voice.note.approval.not_heard",
+  "approval.none": "voice.note.approval.none",
+  "approval.allowed": "voice.note.approval.allowed",
+  "approval.settled": "voice.note.approval.settled",
+  "approval.not_applied": "voice.note.approval.not_applied",
+  "approval.applying": "voice.note.approval.applying",
+  "selfopen.no_tone": "voice.note.selfopen.no_tone",
   "answer.settled": "voice.note.answer.settled",
   "approval.screen_only": "voice.note.approval.screen_only",
   "interrupt.cancelled": "voice.note.interrupt.cancelled",
@@ -73,6 +85,8 @@ export interface ConversationControl {
   start?: StartDetail | null;
   onToggle: () => void;
   onSpeak: () => void;
+  /** Talk went down (true) or up (false). */
+  onHold?: (held: boolean) => void;
 }
 
 const START_FIELDS = [
@@ -82,8 +96,11 @@ const START_FIELDS = [
   ["account", "voice.start.card.account"],
 ] as const satisfies readonly (readonly [keyof StartDetail, TKey])[];
 
-export function ConversationToggle({ on, note, noteParams = null, start = null, onToggle, onSpeak }: ConversationControl) {
+const TALK_KEYS = new Set([" ", "Enter"]);
+
+export function ConversationToggle({ on, note, noteParams = null, start = null, onToggle, onSpeak, onHold }: ConversationControl) {
   const noteLine = note ? noteText(note, noteParams) : null;
+  const release = () => onHold?.(false);
   return (
     <span className="inline-flex items-center gap-1.5" data-conversation={on ? "on" : "off"}>
       {start && (
@@ -112,7 +129,34 @@ export function ConversationToggle({ on, note, noteParams = null, start = null, 
         <span aria-hidden="true">{t(on ? "voice.conversation.on" : "voice.conversation.off")}</span>
       </button>
       {on && (
-        <button type="button" title={t("voice.conversation.talk.title")} onClick={onSpeak} className="h-8 rounded-lg border border-ac-line2 px-2 text-xs text-ac-soft">
+        <button
+          type="button"
+          title={t("voice.conversation.talk.title")}
+          onPointerDown={() => {
+            onHold?.(true);
+            onSpeak();
+          }}
+          onPointerUp={release}
+          onPointerLeave={release}
+          onPointerCancel={release}
+          onBlur={release}
+          onKeyDown={(e) => {
+            if (!TALK_KEYS.has(e.key)) return;
+            // The press is the key going down; the button's own click on the key is not a second press.
+            e.preventDefault();
+            if (e.repeat) return;
+            onHold?.(true);
+            onSpeak();
+          }}
+          onKeyUp={(e) => {
+            if (!TALK_KEYS.has(e.key)) return;
+            e.preventDefault();
+            release();
+          }}
+          // A click without a press before it (assistive technology) still opens the mic; one after a pointer press does not.
+          onClick={(e) => e.detail === 0 && onSpeak()}
+          className="h-8 rounded-lg border border-ac-line2 px-2 text-xs text-ac-soft"
+        >
           {t("voice.conversation.talk")}
         </button>
       )}

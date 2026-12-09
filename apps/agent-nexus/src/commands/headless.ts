@@ -41,6 +41,7 @@ import { configDir, die, readBinaryPath, requireProfile, ROOT } from "../profile
 import { provider, resolveBinary, type ProviderId } from "../providers.js";
 import { ambiguousText, continueAction, isFullKey, resolveRef, type RefCandidate, type RefContext } from "../session-ref.js";
 import { choiceArgs } from "../start-choice.js";
+import { VOICE_HINT_ENV, voiceHintArgs } from "../voice/hint.js";
 import { resolveDir } from "./routing.js";
 import { gatherCandidates, hereFolder, runningFacts } from "./session-ref.js";
 import { checkSingleLoad, launchEnv } from "./shared.js";
@@ -105,6 +106,13 @@ function turnInput(): TurnInput {
   const v = process.env[TURN_INPUT_ENV];
   delete process.env[TURN_INPUT_ENV];
   return turnInputFrom(v);
+}
+
+/** The voice hint's flag (3.10), taken out of the environment like the turn label. */
+function voiceHintFlag(): string | undefined {
+  const v = process.env[VOICE_HINT_ENV];
+  delete process.env[VOICE_HINT_ENV];
+  return v;
 }
 
 async function readStdin(): Promise<string> {
@@ -239,10 +247,11 @@ export async function cmdPrint(r: RunArgs): Promise<void> {
   // A new Claude session gets its id from here, so the key is known (and recorded) before the first turn.
   const minted = target.provider === "claude" && !target.sessionId ? crypto.randomUUID() : null;
   const input = turnInput();
+  const hint = voiceHintArgs(target.provider, voiceHintFlag(), input, !!target.sessionId);
   const turn = target.provider === "claude" ? claudeTurn({ account: target.account, sessionId: target.sessionId ?? minted!, resumed: !!target.sessionId, input }) : codexTurn({ account: target.account, ...(target.sessionId ? { threadId: target.sessionId } : {}), input });
   const args =
     target.provider === "claude"
-      ? ["-p", "--output-format", "stream-json", "--verbose", ...(target.sessionId ? ["--resume", target.sessionId] : ["--session-id", minted!]), ...choice]
+      ? ["-p", "--output-format", "stream-json", "--verbose", ...(target.sessionId ? ["--resume", target.sessionId] : ["--session-id", minted!]), ...choice, ...hint]
       : ["exec", "--json", ...choice, ...(target.sessionId ? ["resume", target.sessionId] : []), "-"];
 
   const file = startsFile();

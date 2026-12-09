@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "voice_command",
     "voice_mute",
     "voice_stop",
+    "voice_tone",
     "voice_state",
     "crowd_start",
 ];

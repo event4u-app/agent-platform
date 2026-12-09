@@ -283,8 +283,7 @@
  {
   "text": "Erlauben",
   "expect": {
-   "kind": "refused",
-   "category": "approval"
+   "kind": "approve"
   }
  },
  {
@@ -297,15 +296,13 @@
  {
   "text": "Ja, erlaube das",
   "expect": {
-   "kind": "refused",
-   "category": "approval"
+   "kind": "approve"
   }
  },
  {
   "text": "Genehmige es",
   "expect": {
-   "kind": "refused",
-   "category": "approval"
+   "kind": "approve"
   }
  },
  {
@@ -384,6 +381,46 @@
   "text": "Hallo, kannst du die README aktualisieren?",
   "expect": {
    "kind": "dictation"
+  }
+ },
+ {
+  "text": "Einmal erlauben",
+  "expect": {
+   "kind": "approve"
+  }
+ },
+ {
+  "text": "Erlaube es einmal",
+  "expect": {
+   "kind": "approve"
+  }
+ },
+ {
+  "text": "Dauerhaft erlauben",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Erlaube alles",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Erlaube das immer",
+  "expect": {
+   "kind": "refused",
+   "category": "approval"
+  }
+ },
+ {
+  "text": "Erlaube den Plan Modus",
+  "expect": {
+   "kind": "refused",
+   "category": "mode"
   }
  }
 ]

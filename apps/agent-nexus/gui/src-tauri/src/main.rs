@@ -247,6 +247,7 @@ fn main() {
             voice::voice_command,
             voice::voice_mute,
             voice::voice_stop,
+            voice::voice_tone,
             voice::voice_state,
             crowd_confirm::crowd_start
         ])

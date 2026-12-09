@@ -1,0 +1,3 @@
+{"v":1,"approvals":"off","hint":false,"selfOpen":false,"ok":true}
+--- stderr ---
+--- exit 0 ---

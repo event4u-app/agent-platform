@@ -63,6 +63,11 @@ export async function voiceState(): Promise<VoiceState | null> {
   return typeof s === "string" && (VOICE_STATES as readonly string[]).includes(s) ? (s as VoiceState) : null;
 }
 
+/** The tone before the mic opens by itself (OQ-V6), played by the app to its end: the webview has no audio API. Rejects when no tone played (no sound, no player, not macOS). */
+export async function voiceTone(): Promise<void> {
+  await invoke("voice_tone");
+}
+
 export async function voiceStop(): Promise<void> {
   await invoke("voice_stop");
 }

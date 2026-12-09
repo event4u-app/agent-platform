@@ -24,6 +24,12 @@ describe("2.11 settings screens inside the v3 settings page", () => {
     expect(el.props.children.props.appearance).toBe(false);
   });
 
+  it("Voice is a settings section of its own, after Clips (3.7, 3.10, OQ-V6)", () => {
+    expect(SETTINGS_NAV.indexOf("Voice")).toBe(SETTINGS_NAV.indexOf("Clips") + 1);
+    const el = settingsSection("Voice") as ReactElement<{ children: ReactElement }>;
+    expect((el.props.children.type as { name?: string }).name).toBe("VoiceSettingsPage");
+  });
+
   it("v3's own sections stay out of it", () => {
     expect(settingsSection("Appearance")).toBeNull();
   });

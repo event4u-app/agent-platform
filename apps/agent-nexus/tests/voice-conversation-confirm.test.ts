@@ -41,6 +41,13 @@ function run(s: ConversationState, ...events: ConversationEvent[]): Run {
     const r = step(s, e, deps);
     s = r.state;
     out.push(...r.effects);
+    // The app plays a self-open's tone to its end at once (OQ-V6; the tone itself: voice-conversation-selfopen.test.ts).
+    for (const fx of r.effects) {
+      if (fx.kind !== "tone") continue;
+      const d = step(s, { t: "tone.done", at: e.at, rid: fx.rid, ok: true }, deps);
+      s = d.state;
+      out.push(...d.effects);
+    }
   }
   return { s, out };
 }
