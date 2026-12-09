@@ -44,6 +44,34 @@ test("programArgv: claude gets a chosen session id and the hook settings; a resu
   assert.deepEqual(TmuxHost.programArgv({ ...o, provider: "codex", bin: "codex" }, "u-1", null), ["codex"]);
 });
 
+test("the hosted settings fence the clips folder with deny rules for Read and Edit, next to the hooks (C8)", () => {
+  const root = tmp();
+  const host = new TmuxHost(root);
+  const file = host.ensureHookSettings("agent-nexus");
+  const body = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(Object.keys(body.hooks).sort(), [...HOOK_EVENTS].sort());
+  const clips = TmuxHost.clipsRulePath(path.join(root, "clips")) ?? "";
+  // A root reached through a link (macOS: /var → /private/var) is fenced under its real path too.
+  const real = TmuxHost.clipsRulePath(path.join(fs.realpathSync.native(root), "clips")) ?? "";
+  assert.ok(clips.startsWith("//") && real.startsWith("//"), `${clips} ${real}`);
+  for (const p of [clips, real]) for (const tool of ["Read", "Edit"]) assert.ok(body.permissions.deny.includes(`${tool}(${p}/**)`), `${tool}(${p}) missing: ${body.permissions.deny}`);
+  if (process.platform !== "win32") {
+    assert.equal(clips, `/${path.join(root, "clips")}`, "the expected path written out, not only derived");
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
+  // Written through a temp file and a rename, so a session starting meanwhile never reads half a file.
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((n) => n.includes(".tmp")), []);
+});
+
+test("clipsRulePath: POSIX paths get the absolute // form; Windows drive paths become //c/…; rule-breaking characters are refused", () => {
+  assert.equal(TmuxHost.clipsRulePath("/Users/a/.agent-switch/clips"), "//Users/a/.agent-switch/clips");
+  assert.equal(TmuxHost.clipsRulePath("C:\\Users\\a\\.agent-switch\\clips"), "//c/Users/a/.agent-switch/clips");
+  assert.equal(TmuxHost.clipsRulePath("/a/b/"), "//a/b");
+  assert.equal(TmuxHost.clipsRulePath("D:/x/clips"), "//d/x/clips");
+  // On POSIX a backslash is a file-name character, and an escape in the rule: refused, never turned into a slash.
+  for (const bad of ["/a/b)", "/a/(b", "/a/*", "/a/b?", "/a/[b]", "/a/b\n", "relative/clips", "/srv/team\\west/clips"]) assert.equal(TmuxHost.clipsRulePath(bad), null, bad);
+});
+
 test("programArgv: an env file is sourced and removed by sh, which then becomes the program", () => {
   const o = { provider: "claude", account: "work", configDir: "/c", cwd: "/w", bin: "claude", args: ["hi"], envFile: "/as/host/env/x.sh" };
   const argv = TmuxHost.programArgv(o, "u-1", "/h.json");

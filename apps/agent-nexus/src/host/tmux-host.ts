@@ -211,9 +211,48 @@ export class TmuxHost {
   /** The `--settings` file that carries AS's hooks into hosted Claude sessions. */
   ensureHookSettings(bin = "agent-nexus"): string {
     const hooks = Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [buildHookEntry(bin, relayPath(this.root))]]));
+    const permissions = { deny: TmuxHost.clipsDenyRules(path.join(this.root, "clips")) };
     fs.mkdirSync(path.dirname(this.settingsFile), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(this.settingsFile, JSON.stringify({ hooks }, null, 2) + "\n", { mode: 0o600 });
+    // A temp file and a rename: a session starting meanwhile reads the old file or the new one, never half of one.
+    const tmp = `${this.settingsFile}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ hooks, permissions }, null, 2) + "\n", { mode: 0o600 });
+    fs.renameSync(tmp, this.settingsFile);
     return this.settingsFile;
+  }
+
+  /**
+   * C8: Read and Edit deny rules for the clips folder, written whether clips
+   * are on or not (the folder may appear while a session runs). Claude's own
+   * file tools only — a shell, an MCP server or another provider still reaches
+   * the folder (docs/contracts/clips.md § Agents). The real path is fenced too
+   * when the root is reached through a link. Pure apart from the realpath.
+   */
+  static clipsDenyRules(clipsDir: string): string[] {
+    let real = clipsDir;
+    try {
+      real = path.join(fs.realpathSync.native(path.dirname(clipsDir)), path.basename(clipsDir));
+    } catch {
+      /* the root does not exist yet: the given path is all there is */
+    }
+    const paths = [...new Set([clipsDir, real].map((p) => TmuxHost.clipsRulePath(p)).filter((p): p is string => p !== null))];
+    return paths.flatMap((p) => [`Read(${p}/**)`, `Edit(${p}/**)`]);
+  }
+
+  /**
+   * An absolute folder in Claude's permission-rule form: `//` marks a path from
+   * the file-system root (`/x` would be relative to the settings file); a
+   * Windows drive path becomes `//c/…`. Null for a relative path or one with a
+   * character that would end the rule or act as a pattern.
+   */
+  static clipsRulePath(dir: string): string | null {
+    let p = dir;
+    // Only a drive path is a Windows path; on POSIX a backslash is part of a name.
+    const drive = /^([A-Za-z]):[\\/]/.exec(p);
+    if (drive) p = `/${drive[1]!.toLowerCase()}/${p.slice(3).replace(/\\/g, "/")}`;
+    // A backslash left over escapes the next character in the rule, so it is refused too.
+    if (!p.startsWith("/") || /[()*?[\]!\\\r\n\u0000]/.test(p)) return null;
+    p = p.replace(/\/+$/, "");
+    return p === "" ? null : `/${p}`;
   }
 
   /** `-e NAME=value` pairs for a window: the account's config dir, the

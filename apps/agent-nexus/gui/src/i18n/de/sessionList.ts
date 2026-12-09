@@ -83,4 +83,11 @@ export const sessionList: { readonly [K in keyof typeof en]: string } = {
   "sessionList.childTitle.opensTranscript": "öffnet sein Transkript, nur lesend",
   "sessionList.childTitle.worktree": "Worktree {name}",
   "sessionList.childTitle.nothingToOpen": "läuft in seiner Sitzung — nichts zu öffnen",
+  "sessionList.quietFor": "seit {age} keine Meldung",
+  "sessionList.pausedNote.interrupted": "Unterbrochen, bevor es gespeichert hat",
+  "sessionList.pausedNote.failed": "Nicht gestartet",
+  "sessionList.pausedNote.unknown": "Unklar, ob es läuft",
+  "sessionList.pausedNote.resumeFailed": "Fortsetzen fehlgeschlagen",
+  "sessionList.pausedNote.mayRun": "Pausiert · läuft vielleicht noch",
+  "sessionList.pausedNote.notRunning": "Pausiert · läuft nicht",
 };

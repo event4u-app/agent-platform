@@ -1615,7 +1615,7 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "hook commands the product generates for hosted Claude; no free text from a person or a session"
+        "reason": "hook commands and the clips-folder deny rules (C8) the product generates for hosted Claude; no free text from a person or a session"
       },
       "markers": [
         "hooks-settings.json"

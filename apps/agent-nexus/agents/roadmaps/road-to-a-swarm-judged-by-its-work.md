@@ -141,6 +141,13 @@ measurement says a swarm buys a solved task a single session did not.
       blocked: after 0.2a (a hosted Codex SessionStart spike on a real account).
 - [x] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start, through the one removal function of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` 4.3 (no rule of its own); lists the rest. verify: a worktree with one uncommitted file survives and is named.
       done: `endSwarm` removes trees only through `removeTree` (no rule of its own, never `--force`, never a branch); `--yes` also removes the bundle and sets `endedAt`. Tests: `swarm.test.ts` "endSwarm (swarm 2.6)" (the tree with one uncommitted file survives and is named), `swarm-command.test.ts` "swarm end".
+- [ ] **2.7 Member `waiting` on a machine hold** (inbox-2026-12-ra): a member the machine
+      verdict holds is `waiting` with the reason, members start one per tick, "start anyway"
+      lifts the machine hold for that member only. Built in
+      `PL:agents/roadmaps/road-to-a-spawn-the-machine-can-carry.md` 3.2–3.6. No stored
+      reservation or lease here (non-goal unchanged); that roadmap's 3.4 counts a just-admitted
+      start in memory only, until its measured weight replaces it. verify: there.
+      blocked: that roadmap's Phase 1 (readers, verdict) and Phase 0 (thresholds).
 
 ## Phase 3 — The result is the work
 
@@ -168,6 +175,10 @@ measurement says a swarm buys a solved task a single session did not.
 - [ ] **4.5 Judge cannot write; not a contestant where avoidable** (after 0.2b). verify: a write attempt is refused; Claude+Codex swarm shows "every family competed".
       blocked: after 0.2b (real hosted sessions in plan mode / read-only sandbox).
 - [ ] **4.6 Pick on the card** through the existing bracket/council readers. verify: same run looks the same on Swarms and Arenas/Councils pages.
+      Note (inbox-2026-12-vz): the match exchange (attacks, answers, revision, checks) arrives in
+      those readers with `road-to-boards-that-show-what-the-run-recorded` Phase 2; the card reads
+      it through the same reader, never its own. The exchange part of the card waits for that
+      Phase 2 (itself gated by its probe 0.1; if 0.1 fails, the card shows file presence only).
       blocked: needs runs from 4.2–4.4 to read.
 - [x] **4.7 "Take this one"**: stored as member index + time; offers 2.6 for the rest. verify: nothing else stored.
       done: `swarm take <id> <n>` stores only `taken: {member (1-based), at}` and prints the plan of ending the others — the same `planEnd` the confirmed end runs, bundle included, also as structured `steps`; `swarm end <id> --keep <n> [--yes]` ends the rest and refuses (ending nothing) when n is not the stored taken member, so a stale confirmation cannot end the member a window shows as taken. GUI: Take this one per started member, the member marked, a confirmation listing what ends ("Not now" calls nothing), End the others later from the card; en, de. Tests: `swarm-command.test.ts` take (record = before + `taken` with exactly `member`, `at`), take refusals, `end --keep` (stale refused), `swarm.test.ts` taken parse; `swarm.test.tsx` 4.7 cases; allowlist `swarm-take`, `swarm-end --keep SWARM_N`.
