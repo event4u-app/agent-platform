@@ -276,6 +276,16 @@ function inputs(over: Partial<Parameters<typeof R.resolveForDir>[0]> = {}): Para
   };
 }
 
+test("dir: a failed usage read is named in the why line, the old text stays without one", () => {
+  const reasons: Record<string, string> = { stale: "sign in again", unknown: "the provider is throttling usage reads, next try 12:40" };
+  const r = R.resolveForDir(inputs({ readReason: (n: string) => reasons[n] ?? null }));
+  assert.ok(r.why.includes("Skipped claude/stale: usage checked 30 min ago — sign in again"));
+  assert.ok(r.why.includes("Skipped claude/unknown: usage unknown — the provider is throttling usage reads, next try 12:40"));
+  const plain = R.resolveForDir(inputs({ readReason: () => null }));
+  assert.ok(plain.why.includes("Skipped claude/stale: usage checked 30 min ago (too old to trust)"));
+  assert.ok(plain.why.includes("Skipped claude/unknown: usage unknown"));
+});
+
 test("dir: a pool rule picks the member that would lose the most at its reset (FRESH usage only) and explains why", () => {
   const r = R.resolveForDir(inputs());
   assert.equal(r.name, "b");
@@ -688,4 +698,22 @@ test("plain start, strategy fill without a preferred account balances, and says 
   const r = plain({ star: weekSnap(10, 0, 144), soon: weekSnap(10, 40, 10) }, { strategy: "fill", active: null });
   assert.equal(r.name, "soon");
   assert.ok(r.why.some((w) => w.startsWith("Strategy fill needs a preferred account")), r.why.join("\n"));
+});
+
+test("doctor: usage requests per Claude account over the last 24 h, names and counts only", () => {
+  const now = Date.parse("2026-12-09T10:20:00Z");
+  const recs: Record<string, any> = {
+    work: { requests: { "2026-12-08T09": 50, "2026-12-09T09": 3, "2026-12-09T10": 4 }, stamp: "abcd" },
+    home: null,
+  };
+  const rows = DR.usageRequestsReport(["work", "home"], (n: string) => recs[n], now);
+  assert.deepEqual(rows, [
+    { account: "claude/work", last24h: 7, perHour: [{ hour: "2026-12-09T09", count: 3 }, { hour: "2026-12-09T10", count: 4 }] },
+    { account: "claude/home", last24h: 0, perHour: [] },
+  ]);
+  const checks = DR.usageRequestChecks(rows);
+  assert.deepEqual(checks.map((c: any) => [c.status, c.title]), [
+    ["info", "claude/work: usage requests, last 24 h: 7"],
+    ["info", "claude/home: usage requests, last 24 h: 0"],
+  ]);
 });

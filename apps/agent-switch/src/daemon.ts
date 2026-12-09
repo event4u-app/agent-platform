@@ -27,7 +27,6 @@
  * `runDaemon` is the loop.
  */
 
-import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -35,10 +34,27 @@ import { StringDecoder } from "node:string_decoder";
 import { ROOT, activeFor, configDir, isDisabled, labelFor, listProfiles, readAutoSwitch, readBinaryPath, readCodexAutoReset } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 import { listAllProfiles, profileDir } from "./profiles.js";
-import { fetchUsage, liveSessionPids, liveSessions, readProfileCredential } from "./api.js";
+import { liveSessionPids, liveSessions, type UsageOutcome } from "./api.js";
+import {
+  MAX_BACKOFF_MS,
+  MIN_INTERVAL_MS,
+  attemptBlocks,
+  claudeLoginStamp,
+  loginStamp,
+  nextIntervalMs,
+  readAttempt,
+  readFailureOf,
+  outcomeReason,
+  readUsageGated,
+  recordAttempt,
+  requestLogLine,
+  type AttemptRecord,
+} from "./usage-attempt.js";
+
+export { MAX_BACKOFF_MS, MIN_INTERVAL_MS, loginStamp, nextIntervalMs };
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "./token-freshen.js";
 import { codexProfilesWithSession, keepAliveSweep } from "./login-keepalive.js";
-import { parseUsage, detectCrossings, pickSwitchTarget, maxUtilization, freedAfterReset, resetPassed, SwitchCandidate, ThresholdState, UsageSnapshot, type Crossing } from "./usage.js";
+import { detectCrossings, pickSwitchTarget, maxUtilization, freedAfterReset, resetPassed, SwitchCandidate, ThresholdState, UsageSnapshot, type Crossing } from "./usage.js";
 import { readCodexUsage, rolloutUsage } from "./codex-usage.js";
 import { autoRedeemDue, redeemResetCredit, resetReflected, usageAfterRedeem } from "./codex-reset.js";
 import { LATEST_FILE, readHistory, recordHistorySample, writeLatestSnapshot } from "./history.js";
@@ -70,6 +86,7 @@ import { projectedAtReset } from "./link/pace.js";
 import { raiseAsks } from "./link/raise.js";
 import { FRESH_USAGE_MS } from "./dir-resolve.js";
 import { fenceRefusal } from "./ownership.js";
+import { writeJsonAtomic } from "./shared-json.js";
 
 const FENCE_CHECK_MS = 2_000;
 
@@ -97,12 +114,14 @@ export function fetchFailureNotice(
   key: string,
   sinceMs: number,
   now: number,
+  outcome?: UsageOutcome | null,
 ): { kind: "warning"; title: string; message: string; os: false } | null {
   if (now - sinceMs < FETCH_OUTAGE_MS) return null;
+  const why = outcome ? (outcomeReason(outcome, null, now) ?? "") : "";
   return {
     kind: "warning",
     title: "Usage fetch failed",
-    message: `Could not fetch usage limits for ${key} for ${Math.round((now - sinceMs) / 60_000)} min. Keeping the last known values.`,
+    message: `Could not fetch usage limits for ${key} for ${Math.round((now - sinceMs) / 60_000)} min${why ? ` (${why})` : ""}. Keeping the last known values.`,
     os: false,
   };
 }
@@ -133,8 +152,6 @@ const AUTO_PROVIDERS = ["claude", "codex"] as const;
 
 export const PIDFILE = path.join(ROOT, "daemon.pid");
 export const STATE_FILE = path.join(ROOT, "daemon-state.json");
-export const MIN_INTERVAL_MS = 60_000; // never poll faster than once a minute
-export const MAX_BACKOFF_MS = 30 * 60_000; // cap backoff at 30 min
 
 /** A live session's context snapshot for the GUI/status (schema-versioned via
  *  the enclosing DaemonState). Own-session only. */
@@ -183,8 +200,7 @@ export function readDaemonState(file: string = STATE_FILE): DaemonState | null {
 }
 
 export function writeDaemonState(state: DaemonState, file: string = STATE_FILE): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
+  writeJsonAtomic(file, state, { mode: 0o600, dirMode: 0o700 });
 }
 
 // ---------- single instance (pidfile) ----------
@@ -272,67 +288,25 @@ export function selectPollTargets(
   return [...targets];
 }
 
-/** Exponential backoff on consecutive failures, floored at the base interval
- *  and capped at MAX_BACKOFF_MS. */
-export function nextIntervalMs(baseMs: number, consecutiveFailures: number, capMs = MAX_BACKOFF_MS): number {
-  const base = Math.max(baseMs, MIN_INTERVAL_MS);
-  if (consecutiveFailures <= 0) return base;
-  return Math.min(base * 2 ** consecutiveFailures, capMs);
-}
-
-/** One profile's own backoff: a dead login must not slow the healthy ones. */
-export interface ProfileBackoff {
-  failures: number;
-  /** Epoch ms before which this profile is not read again. */
-  nextAt: number;
-  /** {@link loginStamp} of the stored login at the failure; a different one
-   *  (signed in again, refreshed) lifts the backoff. Absent = time only. */
-  stamp?: string | null;
-}
-
-/** The profile's backoff after a read — undefined once a read succeeds. */
-export function nextProfileBackoff(
-  prev: ProfileBackoff | undefined,
-  ok: boolean,
-  baseMs: number,
-  now: number,
-  stamp?: string | null,
-): ProfileBackoff | undefined {
-  if (ok) return undefined;
-  const failures = (prev?.failures ?? 0) + 1;
-  return { failures, nextAt: now + nextIntervalMs(baseMs, failures), ...(stamp !== undefined ? { stamp } : {}) };
-}
-
-export function backoffBlocks(b: ProfileBackoff | undefined, now: number, stamp?: string | null): boolean {
-  if (b === undefined) return false;
-  if (b.stamp !== undefined && stamp !== b.stamp) return false;
-  return now < b.nextAt;
-}
-
-/** A fingerprint of a stored login, so a change can be noticed without the
- *  service holding on to the credential. */
-export function loginStamp(raw: string | null): string | null {
-  return raw === null ? null : crypto.createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 16);
-}
-
-/** The targets a cycle reads: those not held back by their own backoff. The
- *  login is read only for a profile that has a backoff entry. */
+/** The targets a cycle reads: those not held back by their attempt record on
+ *  disk (usage-attempt.ts). The login is read only for a profile whose record
+ *  holds it back, so a new login lifts the wait at once. */
 export function dueTargets(
   provider: ProviderId,
   targets: readonly string[],
-  backoff: ReadonlyMap<string, ProfileBackoff>,
+  readRecord: (name: string) => AttemptRecord | null,
   now: number,
   stampOf: (name: string) => string | null,
 ): string[] {
   return targets.filter((n) => {
-    const b = backoff.get(`${provider}/${n}`);
-    return !b || !backoffBlocks(b, now, b.stamp !== undefined ? stampOf(n) : undefined);
+    const rec = readRecord(n);
+    return !attemptBlocks(rec, now, rec?.notBefore ? stampOf(n) : undefined);
   });
 }
 
 /** The loop-wide failure count after a cycle: it grows only when every read
- *  failed (offline, API down) — single failures are handled by
- *  {@link nextProfileBackoff}. A cycle that read nothing leaves it unchanged. */
+ *  failed (offline, API down) — single failures are held back by each
+ *  profile's attempt record. A cycle that read nothing leaves it unchanged. */
 export function nextConsecutiveFailures(prev: number, failures: number, attempted: number): number {
   if (attempted === 0) return prev;
   return failures >= attempted ? prev + 1 : 0;
@@ -602,6 +576,8 @@ interface RunOptions {
   /** Beside Agent Nexus this daemon steps down: checked at start and every
    *  `everyMs`; `then` removes the service registration. */
   stepDown?: { when: () => boolean; then: () => void; everyMs?: number; exit?: () => void };
+  /** Test seam: how the state cache is written (default writeDaemonState). */
+  writeState?: (state: DaemonState) => void;
 }
 
 const STEP_DOWN_EVERY_MS = 15_000;
@@ -610,26 +586,31 @@ const STEP_DOWN_EVERY_MS = 15_000;
  *  the number of failures this cycle (for backoff). */
 /** One profile's own usage snapshot: Claude via its OAuth endpoint, Codex via
  *  the live `wham/usage` read. null when unreadable (counts as a poll failure). */
-async function snapshotFor(provider: ProviderId, name: string, log: (l: string) => void): Promise<UsageSnapshot | null> {
-  if (provider === "codex") return readCodexUsage(configDir("codex", name));
+async function snapshotFor(provider: ProviderId, name: string, baseMs: number, log: (l: string) => void): Promise<UsageSnapshot | null> {
+  if (provider === "codex") {
+    // Not an Anthropic request: recorded for the backoff, not counted.
+    const snap = await readCodexUsage(configDir("codex", name));
+    recordAttempt(profileDir("codex", name), { outcome: snap ? "ok" : "unreadable" }, { baseMs, stamp: loginStampFor("codex", name), countRequest: false });
+    return snap;
+  }
   // An expired access token is the daemon's most common "usage stopped moving"
   // cause — a profile nobody is running never refreshes itself. Let Claude Code
   // refresh it first (cooldown-guarded, no-op while the token is still good) —
   // only while "Keep accounts signed in" allows it (token-freshen.ts).
-  const token = usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name), (outcome, reason) => {
-    if (outcome === "unavailable") log(`freshen: claude/${name} — could not start \`claude doctor\` (${reason}; if Claude Code is installed elsewhere, link it in the app)`);
-    else if (outcome === "still-expired") log(`freshen: claude/${name} — Claude Code could not refresh the login (sign in again)`);
-  });
-  if (!token) return null;
-  const raw = await fetchUsage(token);
-  return raw ? parseUsage(raw) : null;
+  const token = () =>
+    usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name), (outcome, reason) => {
+      if (outcome === "unavailable") log(`freshen: claude/${name} — could not start \`claude doctor\` (${reason}; if Claude Code is installed elsewhere, link it in the app)`);
+      else if (outcome === "still-expired") log(`freshen: claude/${name} — Claude Code could not refresh the login (sign in again)`);
+    });
+  return readUsageGated(profileDir("claude", name), token, { baseMs, stampOf: () => loginStampFor("claude", name), recordMissingLogin: true });
 }
 
 /** The stored login behind a profile, fingerprinted: Claude's credential
- *  store, Codex's auth.json. Read after a failure, so a refresh the failed
- *  read already triggered counts as the baseline, not as a change. */
+ *  store, Codex's auth.json. Claude's is read once the token is in hand and
+ *  before the request goes out (readUsageGated); Codex's after its read, so a
+ *  refresh that read made counts as the baseline, not as a change. */
 function loginStampFor(provider: ProviderId, name: string): string | null {
-  if (provider === "claude") return loginStamp(readProfileCredential(configDir("claude", name)));
+  if (provider === "claude") return claudeLoginStamp(configDir("claude", name));
   try {
     return loginStamp(fs.readFileSync(path.join(configDir(provider, name), "auth.json"), "utf8"));
   } catch {
@@ -716,6 +697,7 @@ function raiseSwitchRequests(provider: ProviderId, name: string, snapshot: Usage
         },
         threshold: (p, n) => readProtection(p, n).thresholdPct,
         freshMs: FRESH_USAGE_MS,
+        readFailure: (p, n) => readFailureOf(readAttempt(profileDir(p, n)), now),
       });
       return candidatesFor(`${provider}/${name}`, report, busy);
     };
@@ -755,7 +737,7 @@ async function pollProvider(
   state: DaemonState,
   thresholds: Map<string, ThresholdState>,
   notifiedReset: Map<string, string>,
-  backoff: Map<string, ProfileBackoff>,
+  requestHours: Map<string, string>,
   baseMs: number,
   log: (l: string) => void,
 ): Promise<CycleResult> {
@@ -778,9 +760,18 @@ async function pollProvider(
   const selected = selectPollTargets(names, active, isLive, autoSwitch.enabled, pooled, lastCaptured);
   // An account that sat at its limit until a reset that has now passed is read
   // at once — "free again" should not wait for the 5-minute pool cadence.
-  // Backoff still applies: a failing read is not retried every cycle.
+  // The attempt record still applies: a failing or throttled read is not retried every cycle.
   const afterReset = names.filter((n) => !selected.includes(n) && resetPassed(state.profiles[`${provider}/${n}`], thresholdOf(n), Date.now()));
-  const targets = dueTargets(provider, [...selected, ...afterReset], backoff, Date.now(), (n) => loginStampFor(provider, n));
+  const targets = dueTargets(provider, [...selected, ...afterReset], (n) => readAttempt(profileDir(provider, n)), Date.now(), (n) => loginStampFor(provider, n));
+  // One line per Claude account per hour with the usage requests every process made in it.
+  if (provider === "claude") {
+    for (const n of names) {
+      const key = `claude/${n}`;
+      const { line, hour } = requestLogLine(key, readAttempt(profileDir("claude", n)), requestHours.get(key), Date.now());
+      requestHours.set(key, hour);
+      if (line) log(line);
+    }
+  }
   let failures = 0;
   const polled: SwitchCandidate[] = [];
 
@@ -788,16 +779,13 @@ async function pollProvider(
   state.fetchFailingSince = state.fetchFailingSince ?? {};
   for (const name of targets) {
     const key = `${provider}/${name}`;
-    let snapshot = await snapshotFor(provider, name, log);
-    const nextBackoff = snapshot ? undefined : nextProfileBackoff(backoff.get(key), false, baseMs, Date.now(), loginStampFor(provider, name));
-    if (nextBackoff) backoff.set(key, nextBackoff);
-    else backoff.delete(key);
+    let snapshot = await snapshotFor(provider, name, baseMs, log);
     if (!snapshot) {
       failures++;
       // Fail-safe: the last-known snapshot in state.profiles[key] is left intact
       // (never overwritten with null). Only an outage is reported, once.
       const since = state.fetchFailingSince[key] ?? (state.fetchFailingSince[key] = new Date().toISOString());
-      const notice = state.notifiedFetchFail[key] ? null : fetchFailureNotice(key, Date.parse(since), Date.now());
+      const notice = state.notifiedFetchFail[key] ? null : fetchFailureNotice(key, Date.parse(since), Date.now(), readAttempt(profileDir(provider, name))?.outcome);
       if (notice) {
         state.notifiedFetchFail[key] = true;
         notify({ ...notice, key: `fetch-failed:${key}` }, { os: notice.os });
@@ -905,7 +893,7 @@ async function pollOnce(
   state: DaemonState,
   thresholds: Map<string, ThresholdState>,
   notifiedReset: Map<string, string>,
-  backoff: Map<string, ProfileBackoff>,
+  requestHours: Map<string, string>,
   baseMs: number,
   log: (l: string) => void,
 ): Promise<CycleResult> {
@@ -917,7 +905,7 @@ async function pollOnce(
     log(`keep-signed-in: sweep failed (${(e as Error).message})`);
   }
   for (const provider of AUTO_PROVIDERS) {
-    const r = await pollProvider(provider, state, thresholds, notifiedReset, backoff, baseMs, log);
+    const r = await pollProvider(provider, state, thresholds, notifiedReset, requestHours, baseMs, log);
     total.failures += r.failures;
     total.attempted += r.attempted;
   }
@@ -1082,7 +1070,8 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   // `<provider>/<name>` → the window resets_at we last announced a banked reset
   // for, so the "reset available" notice fires once per cycle, not every poll.
   const notifiedReset = new Map<string, string>();
-  const backoff = new Map<string, ProfileBackoff>();
+  // `claude/<name>` → the hour its request count was last looked at (the log's pace, not a backoff).
+  const requestHours = new Map<string, string>();
   let consecutiveFailures = 0;
   let cycles = 0;
 
@@ -1112,7 +1101,7 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
     : null;
   while (running) {
     try {
-      const { failures, attempted } = await pollOnce(state, thresholds, notifiedReset, backoff, baseInterval, log);
+      const { failures, attempted } = await pollOnce(state, thresholds, notifiedReset, requestHours, baseInterval, log);
       consecutiveFailures = nextConsecutiveFailures(consecutiveFailures, failures, attempted);
     } catch (err: any) {
       consecutiveFailures++;
@@ -1122,7 +1111,13 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
     const wait = nextIntervalMs(baseInterval, consecutiveFailures);
     state.pollIntervalMs = wait;
     state.usageThresholds = Object.fromEntries(thresholds); // persist for restart
-    writeDaemonState(state);
+    // A failed write (Windows answers EPERM while another process holds the
+    // file) costs this cycle's cache, never the daemon: the next cycle writes again.
+    try {
+      (opts.writeState ?? writeDaemonState)(state);
+    } catch (err: any) {
+      log(`state write failed: ${String(err?.message ?? err)}`);
+    }
 
     if (opts.maxCycles !== undefined && ++cycles >= opts.maxCycles) break;
     // Jitter ±10% so many machines don't poll in lockstep.
