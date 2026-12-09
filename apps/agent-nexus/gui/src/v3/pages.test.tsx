@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { setLangForTests } from "../i18n/index.js";
 import { AccountsPage, AllSessionsPage, LibraryPage, byProject, filterSessions, inListOrder, nextDeadline, type LibraryRow, type PageAccount, type TableSession } from "./pages.js";
 
 afterEach(cleanup);
@@ -100,6 +101,21 @@ describe("Accounts page › copy e-mail", () => {
     await new Promise((r) => setTimeout(r, 20));
     process.off("unhandledRejection", unhandled);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+});
+
+describe("Accounts page in German", () => {
+  afterEach(() => setLangForTests("en"));
+  it("a row's running count, routines, usage fallback and stale check age are German, never mixed", () => {
+    setLangForTests("de");
+    render(<AccountsPage nowMs={NOW} nextRefreshMs={null} view="accounts" onView={vi.fn()} history={null} pools={null} poolCount={0} on={actions()} accounts={[acct({ running: 1, routines: { used: 1, limit: 5 }, checkedMs: NOW - 4 * 3_600_000 }), acct({ key: "claude/side", name: "side", isDefault: false, running: 0, windows: [] }), acct({ key: "antigravity/a", tool: "antigravity", name: "a", isDefault: false, running: 0, windows: [] })]} />);
+    expect(screen.getByText("1 läuft")).toBeTruthy();
+    expect(screen.getAllByText("ruhig").length).toBeGreaterThan(0);
+    expect(screen.getByText("Routinen 1/5 heute")).toBeTruthy();
+    expect(screen.getByText("Keine Nutzung vor der ersten Anmeldung")).toBeTruthy();
+    expect(screen.getByText("Für Antigravity wird die Nutzung nicht gelesen")).toBeTruthy();
+    expect(screen.getByText(/^geprüft vor 4h.* · veraltet, (wird aktualisiert|zum Aktualisieren anmelden)$/)).toBeTruthy();
+    expect(screen.queryByText(/running|Routines|stale|idle/)).toBeNull();
   });
 });
 
