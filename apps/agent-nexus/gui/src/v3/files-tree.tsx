@@ -533,7 +533,7 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-ac-line px-3">
         <span className="text-[12px] font-semibold text-ac-text">{t("files.window")}</span>
         <span className="ml-auto flex items-center">
-          <IconButton label={last ? t("files.undoWhat", { what: last.label }) : t("files.undo")} className="size-7 disabled:opacity-40" disabled={!last} onClick={() => last && void undo(last.entry)}>
+          <IconButton label={last ? t("files.undoWhat", { what: last.label }) : t("files.undo")} className="size-7 disabled:opacity-70" disabled={!last} onClick={() => last && void undo(last.entry)}>
             <Undo2 />
           </IconButton>
           <IconButton label={t("files.find.toggle")} aria-pressed={findOpen} active={findOpen} className="size-7" onClick={() => setFindOpen((v) => !v)}>
@@ -678,7 +678,7 @@ function Row({ depth, entry: e, open, selected, onClick, onMenu, drag }: { depth
       onKeyDown={rowKeys(onClick, onMenu)}
       onContextMenu={(ev) => (ev.preventDefault(), onMenu(ev.clientX, ev.clientY))}
       {...drag}
-      className={cn("mx-1 flex h-6 cursor-default items-center gap-1 rounded-md px-1.5 text-[12.5px] outline-none focus-visible:ring-1 focus-visible:ring-ac-brand-line", selected ? "bg-ac-raise" : "hover:bg-ac-raise", outside && "opacity-60")}
+      className={cn("mx-1 flex h-6 cursor-default items-center gap-1 rounded-md px-1.5 text-[12.5px] outline-none focus-visible:ring-1 focus-visible:ring-ac-brand-line", selected ? "bg-ac-raise" : "hover:bg-ac-raise", outside && "opacity-70")}
     >
       <Indent depth={depth - 1} />
       {dir ? open ? <ChevronDown className="size-3.5 shrink-0 text-ac-muted" /> : <ChevronRight className="size-3.5 shrink-0 text-ac-muted" /> : <span aria-hidden className="w-3.5 shrink-0" />}

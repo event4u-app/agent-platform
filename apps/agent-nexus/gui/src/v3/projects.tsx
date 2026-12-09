@@ -239,9 +239,9 @@ function ReposTab({ members, onStart }: { members: ProjectMemberJson[]; onStart:
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span className={cn("truncate font-medium", m.present ? "text-ac-text" : "text-ac-muted line-through")}>{baseName(m.path)}</span>
-              {m.main && <span className="rounded-full bg-ac-brand-tint px-1.5 text-[10.5px] text-ac-brand-text">{t("projects.repos.main")}</span>}
-              {m.kind === "folder" && <span className="text-[10.5px] text-ac-muted">{t("projects.repos.folder")}</span>}
-              {!m.present && <span className="text-[10.5px] text-ac-alert-text">{t("projects.repos.missing")}</span>}
+              {m.main && <span className="rounded-full bg-ac-brand-tint px-1.5 text-[11px] text-ac-brand-text">{t("projects.repos.main")}</span>}
+              {m.kind === "folder" && <span className="text-[11px] text-ac-muted">{t("projects.repos.folder")}</span>}
+              {!m.present && <span className="text-[11px] text-ac-alert-text">{t("projects.repos.missing")}</span>}
             </div>
             <div className="truncate font-ac-mono text-[11px] text-ac-muted" title={m.path}>
               {m.path}
@@ -297,7 +297,7 @@ function GitTab({ p, git, fetching, nowMs, on }: { p: ProjectJson; git: GitState
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate font-medium text-ac-text">{m.name}</span>
-                  {m.main && <span className="rounded-full bg-ac-brand-tint px-1.5 text-[10.5px] text-ac-brand-text">{t("projects.repos.main")}</span>}
+                  {m.main && <span className="rounded-full bg-ac-brand-tint px-1.5 text-[11px] text-ac-brand-text">{t("projects.repos.main")}</span>}
                   {m.state === "ok" && <span className="truncate font-ac-mono text-[11px] text-ac-muted">{m.branch ?? `${t("projects.git.detached")} ${m.headSha?.slice(0, 7) ?? ""}`}</span>}
                 </div>
                 {m.state === "ok" && (
@@ -364,7 +364,7 @@ function RepoSettingsRow({ m, settings, accounts, on }: { m: ProjectMemberJson; 
       <div className="font-medium text-ac-text">{name}</div>
       <div className="mt-1.5 grid grid-cols-[140px_1fr] gap-x-3 gap-y-1">
         <span className="text-ac-muted">
-          {t("projects.settings.account")} <span className="font-ac-mono text-[10.5px] text-ac-faint">{t("projects.settings.accountFile")}</span>
+          {t("projects.settings.account")} <span className="font-ac-mono text-[11px] text-ac-faint">{t("projects.settings.accountFile")}</span>
         </span>
         <div className="flex flex-col gap-1">
           {settings.rules === null ? (
@@ -402,7 +402,7 @@ function RepoSettingsRow({ m, settings, accounts, on }: { m: ProjectMemberJson; 
             ))}
         </div>
         <span className="text-ac-muted">
-          {t("projects.settings.tree")} <span className="font-ac-mono text-[10.5px] text-ac-faint">{t("projects.settings.treeFile")}</span>
+          {t("projects.settings.tree")} <span className="font-ac-mono text-[11px] text-ac-faint">{t("projects.settings.treeFile")}</span>
         </span>
         <span className="text-ac-soft">{treeText}</span>
       </div>

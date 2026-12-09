@@ -295,7 +295,7 @@ function SessionCard({ c, nowMs, picked, onPick }: { c: LiveCard; nowMs: number;
         {c.account.color && <AccountMark color={c.account.color} />}
         <span className="shrink-0">{c.account.name}</span>
         <span className="min-w-0 flex-1 truncate text-ac-muted">{c.model ? `· ${c.model}${c.thinking ? ` · ${c.thinking}` : ""}` : ""}</span>
-        {c.where && <span className="shrink-0 rounded-full bg-ac-raise px-1.5 text-[10.5px] text-ac-soft">{whereText(c.where)}</span>}
+        {c.where && <span className="shrink-0 rounded-full bg-ac-raise px-1.5 text-[11px] text-ac-soft">{whereText(c.where)}</span>}
       </span>
 
       <span className="grid h-5 grid-cols-[52px_1fr_auto] items-center gap-2 whitespace-nowrap">
