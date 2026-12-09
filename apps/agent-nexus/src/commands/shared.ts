@@ -50,6 +50,7 @@ import {
   renderGuardMessage,
 } from "../single-load.js";
 import { fetchUsage, liveSessionPids } from "../api.js";
+import { queryThenPoll } from "../usage-query.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
 import { UsageSnapshot, mergeUsage, parseUsage, resolveClaudeUsage, windowLabel } from "../usage.js";
 import { servedStatuslineSnapshot, statuslineFresh } from "../statusline.js";
@@ -206,10 +207,12 @@ export function launchEnv(p: Provider, home: string, extraEnv: NodeJS.ProcessEnv
 }
 
 /** A Claude profile's usage snapshot: a fresh statusline sample (no request),
- *  else the daemon's fresh cache, else the OAuth endpoint. When that read fails
- *  the last real snapshot is served — its `capturedAt` says how old it is.
- *  Codex/Antigravity have no usage readout here; this is Claude-only. */
-export async function claudeSnapshot(name: string): Promise<UsageSnapshot | null> {
+ *  else the daemon's fresh cache, else Claude Code's control query, else the
+ *  OAuth endpoint. When that read fails the last real snapshot is served — its
+ *  `capturedAt` says how old it is. Only a caller with `mayStartQuery` (the
+ *  plain-text `status`) starts the query; every other caller reads its cached
+ *  answer, since one query takes seconds. Claude-only. */
+export async function claudeSnapshot(name: string, mayStartQuery = false): Promise<UsageSnapshot | null> {
   // The age of the last poll says nothing about a profile whose reads have been
   // failing, so the daemon's entry is judged by its own capture time.
   const state = readDaemonState();
@@ -224,11 +227,11 @@ export async function claudeSnapshot(name: string): Promise<UsageSnapshot | null
     now: Date.now(),
     fresh: (s) => statuslineFresh(s),
     pollOnlyMaxAgeMs: cacheMaxAgeMs(state?.pollIntervalMs),
-    poll: async () => {
+    poll: () => queryThenPoll(profileDir("claude", name), configDir("claude", name), mayStartQuery, async () => {
       const token = usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name));
       const raw = token ? await fetchUsage(token) : null;
       return raw ? parseUsage(raw) : null;
-    },
+    }),
   });
   return r.snapshot ?? r.fallback;
 }

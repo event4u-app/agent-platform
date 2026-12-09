@@ -98,6 +98,9 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
     }
     const token = usageToken(configDir("claude", n), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(n));
     if (!token) {
+      // The status line and Claude Code's own query need no login in this app's hands.
+      const snap = await claudeSnapshot(n, true);
+      if (snap) formatSnapshot(snap).forEach((l) => console.log(l));
       const auth = authStatusFor("claude", n);
       console.log(
         auth.state === "sign-in-needed"
@@ -107,7 +110,7 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
       continue;
     }
     // Same source as `--json`: a fresh statusline sample, the daemon's cache, then the endpoint.
-    const [profileInfo, snap] = await Promise.all([fetchProfile(token), claudeSnapshot(n)]);
+    const [profileInfo, snap] = await Promise.all([fetchProfile(token), claudeSnapshot(n, true)]);
     const org = profileInfo?.organization?.name ?? profileInfo?.account?.email ?? null;
     if (org) console.log(`  org: ${org}`);
     const lines = snap ? formatSnapshot(snap) : [];
