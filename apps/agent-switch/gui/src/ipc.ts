@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { enable as autostartEnable, disable as autostartDisable, isEnabled as autostartIsEnabled } from "@tauri-apps/plugin-autostart";
-import type { ProfileRow, StatusJson, ProviderId, ProfileLabel, AutoSwitchTag, UsageSnapshot, ProvidersStatus, ProviderSurface, SessionRow, SessionPreview } from "./transforms.js";
+import type { ProfileRow, StatusJson, UsageReadInfo, ProviderId, ProfileLabel, AutoSwitchTag, UsageSnapshot, ProvidersStatus, ProviderSurface, SessionRow, SessionPreview } from "./transforms.js";
 import type { AppNotification, NotificationKind } from "./notifications.js";
 import { parseAgentConfigVersion } from "./agent-config.js";
 import type { BubbleAction } from "./pet/model.js";
@@ -347,12 +347,20 @@ export async function openWeb(name: string): Promise<void> {
 /** A single profile's own usage snapshot (Claude only; null for others or when
  *  no credential/usage is available). Per-profile — the GUI composes the view. */
 export async function profileUsage(provider: ProviderId, name: string): Promise<UsageSnapshot | null> {
+  return (await profileUsageRead(provider, name)).usage;
+}
+
+/** A profile's usage snapshot together with why it could not be read (the
+ *  `usageRead` of the status JSON; null from an older CLI or a failed call). */
+export async function profileUsageRead(provider: ProviderId, name: string): Promise<{ usage: UsageSnapshot | null; usageRead: UsageReadInfo | null }> {
+  const none = { usage: null, usageRead: null };
   const out = await cli(["status", "--provider", provider, name, "--json"]).execute();
-  if (out.code !== 0) return null;
+  if (out.code !== 0) return none;
   try {
-    return (JSON.parse(out.stdout) as StatusJson).usage;
+    const j = JSON.parse(out.stdout) as StatusJson;
+    return { usage: j.usage ?? null, usageRead: j.usageRead ?? null };
   } catch {
-    return null;
+    return none;
   }
 }
 

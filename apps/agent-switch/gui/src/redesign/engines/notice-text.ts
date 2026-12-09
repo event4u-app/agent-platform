@@ -50,7 +50,17 @@ const TEMPLATES: readonly NoticeKey[] = [
   "engines.notice.waitingBody",
   "engines.notice.usageFetchFailedTitle",
   "engines.notice.usageFetchFailedOutage",
+  "engines.notice.usageFetchFailedOutageReason",
+  "engines.notice.usageReadSignIn",
+  "engines.notice.usageReadThrottled",
+  "engines.notice.usageReadOffline",
   "engines.notice.usageFetchFailedBody",
+  "engines.notice.reasonSignIn",
+  "engines.notice.reasonRefused",
+  "engines.notice.reasonThrottled",
+  "engines.notice.reasonProviderError",
+  "engines.notice.reasonOffline",
+  "engines.notice.reasonUnreadable",
 ];
 
 interface Parser {
@@ -83,7 +93,8 @@ export function localizeNoticeText(text: string): string {
     const m = p.re.exec(text);
     if (!m) continue;
     const params: Params = {};
-    p.names.forEach((name, i) => (params[name] = m[i + 1]));
+    // The daemon's reason is itself English text from the shared log.
+    p.names.forEach((name, i) => (params[name] = name === "reason" ? localizeNoticeText(m[i + 1]) : m[i + 1]));
     return t(p.key, params);
   }
   return text;

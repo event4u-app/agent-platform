@@ -41,6 +41,7 @@ import {
   quitApp,
   restartApp,
   profileUsage,
+  profileUsageRead,
   setProfileLabel,
   getAutoSwitch,
   setAutoSwitch,
@@ -191,6 +192,16 @@ describe("ipc", () => {
     const u = await profileUsage("claude", "work");
     expect(create).toHaveBeenCalledWith("agent-switch", ["status", "--provider", "claude", "work", "--json"]);
     expect(u).toEqual({ windows: [], routines: null, capturedAt: "x" });
+  });
+
+  it("profileUsageRead also returns why the usage could not be read (usageRead), null for an older CLI", async () => {
+    const read = { outcome: "throttled", at: "2026-12-09T10:00:00.000Z", notBefore: "2026-12-09T10:40:00.000Z" };
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ provider: "claude", name: "work", identity: null, usage: null, usageRead: read }), stderr: "" });
+    expect(await profileUsageRead("claude", "work")).toEqual({ usage: null, usageRead: read });
+    execute.mockResolvedValue({ code: 0, stdout: '{"provider":"claude","name":"work","identity":null,"usage":null}', stderr: "" });
+    expect(await profileUsageRead("claude", "work")).toEqual({ usage: null, usageRead: null });
+    execute.mockResolvedValue({ code: 1, stdout: "", stderr: "x" });
+    expect(await profileUsageRead("claude", "work")).toEqual({ usage: null, usageRead: null });
   });
 
   it("setProfileLabel sets a label, and clears with `none`", async () => {

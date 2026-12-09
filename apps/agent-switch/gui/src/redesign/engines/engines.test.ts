@@ -134,6 +134,18 @@ describe("usage loading (cache + cooldown)", () => {
     return { d, calls, failures };
   }
 
+  it("hands the failed read's reason to onFailure, only for an account whose fetch came back empty", async () => {
+    const reads: Record<string, { outcome: "sign-in-needed" | "ok"; at: string; notBefore: string | null }> = {
+      "claude/a": { outcome: "sign-in-needed", at: "2026-12-09T10:00:00.000Z", notBefore: null },
+    };
+    const seen: Record<string, unknown> = {};
+    const { d } = deps((_p, name) => (name === "b" ? snap(10) : null));
+    d.failureRead = (p, name) => reads[`${p}/${name}`] ?? null;
+    d.onFailure = async (p, name, read) => void (seen[`${p}/${name}`] = read);
+    await loadUsage([{ provider: "claude", name: "a" }, { provider: "claude", name: "b" }], { force: true, cooldownMs: 600_000 }, d);
+    expect(seen).toEqual({ "claude/a": reads["claude/a"] });
+  });
+
   it("polls a disabled account only when it is refreshed by hand, and keeps its last readout otherwise", async () => {
     saveUsageSnapshot("claude/off", snap(70));
     const { d, calls } = deps(() => snap(10));
