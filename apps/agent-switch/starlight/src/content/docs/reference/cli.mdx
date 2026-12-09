@@ -142,7 +142,11 @@ after `--`; `--resume <id>`, `-r <id>`, `--continue` / `-c` (Claude) and
 one that would refuse the start, and stderr says so in one line. When the
 account that holds it is signed out or disabled, stderr says that with the fix,
 and the start is picked as usual. A config dir you already set to one of your
-accounts (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is kept.
+accounts (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is kept when that account is signed
+in, enabled and not excluded — unless the start names a session another account
+holds: the session wins. The shell integration starts the tool on `dir`'s answer
+only when that is one line and not JSON (an older `agent-switch` can answer a
+tool's own `--json`); otherwise the tool starts on its own default.
 
 `dir --json` prints `{profile, configDir, why[], blocked?, note?, session?}`;
 `session` is `{id, profile, reason, overrides?, problem?}` when the arguments

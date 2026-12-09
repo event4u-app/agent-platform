@@ -40,6 +40,12 @@
  * from a function call, so its wrapper passes it quoted. A config dir the
  * caller already set to a profile of ours is kept by `dir` itself, so an older
  * installed snippet (no `--`) gets that too.
+ *
+ * ONLY A PATH IS A PATH. A newer wrapper can reach an older CLI through
+ * active-cli; that one reads a provider's own `--json` after `--` as its own and
+ * prints a JSON object with exit 0. So each wrapper uses `dir`'s answer only when
+ * it is one line that does not start with `{`, and otherwise starts the real
+ * binary on its own default.
  */
 
 import { spawnSync } from "node:child_process";
@@ -110,8 +116,8 @@ end`;
 
 const POWERSHELL_BIN = `function __agent_switch_bin {
     $home_ = if ($env:AGENT_SWITCH_HOME) { $env:AGENT_SWITCH_HOME } else { Join-Path $HOME '.agent-switch' }
-    $p = Get-Content -Path (Join-Path $home_ 'active-cli') -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($p -and (Test-Path $p)) { return $p }
+    $p = Get-Content -LiteralPath (Join-Path $home_ 'active-cli') -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($p -and (Test-Path -LiteralPath $p)) { return $p }
     if (Get-Command agent-switch -ErrorAction SilentlyContinue) { return 'agent-switch' }
     return $null
 }
@@ -128,6 +134,8 @@ function posixWrapper(binary: string, envVar: string, id: string): string {
   [ -n "$as" ] || { command ${binary} "$@"; return; }
   if dir="$(command "$as" dir --provider ${id} --guard -- "$@")"; then rc=0; else rc=$?; fi
   if [ $rc -eq ${GUARD_REFUSED_EXIT} ]; then return $rc; fi
+  case "$dir" in *"
+"*|"{"*) dir="" ;; esac
   if [ $rc -eq 0 ] && [ -n "$dir" ]; then
     ${envVar}="$dir" command ${binary} "$@"
   else
@@ -148,6 +156,9 @@ function fishWrapper(binary: string, envVar: string, id: string): string {
     if test $rc -eq ${GUARD_REFUSED_EXIT}
         return $rc
     end
+    if test (count $dir) -ne 1; or string match -q -- '{*' "$dir"
+        set dir ""
+    end
     if test $rc -eq 0; and test -n "$dir"
         ${envVar}=$dir command ${binary} $argv
     else
@@ -165,6 +176,7 @@ function powershellWrapper(binary: string, envVar: string, id: string): string {
     $dir = (__agent_switch dir --provider ${id} --guard '--' @args)
     $rc = $LASTEXITCODE
     if ($rc -eq ${GUARD_REFUSED_EXIT}) { return }
+    if ($dir -is [array] -or ($dir -and $dir.StartsWith('{'))) { $dir = $null }
     if ($rc -eq 0 -and $dir) {
         $prev = Get-Item -Path Env:\\${envVar} -ErrorAction SilentlyContinue
         $env:${envVar} = $dir

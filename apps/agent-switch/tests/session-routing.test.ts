@@ -249,6 +249,42 @@ test("a config dir the caller set to a registered profile is kept (also for an o
   }
 });
 
+test("a named session wins over a config dir the caller kept (Claude and Codex)", gate, () => {
+  const f = ruledToA();
+  try {
+    const r = f.run(["dir", "--provider", "claude", "--guard", "--", "--resume", ID], { CLAUDE_CONFIG_DIR: f.cfg("claude", "a") });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), f.cfg("claude", "b"));
+    assert.match(r.stderr, new RegExp(`${ID}.*claude/b.*overrides .*CLAUDE_CONFIG_DIR`));
+    // The kept dir stays when it holds the session itself.
+    claudeTranscript(f, "a", ID);
+    assert.equal(f.run(["dir", "--provider", "claude", "--guard", "--", "--resume", ID], { CLAUDE_CONFIG_DIR: f.cfg("claude", "a") }).stdout.trim(), f.cfg("claude", "a"));
+    profile(f, "codex", "a");
+    profile(f, "codex", "b");
+    codexRollout(f, "b", ID);
+    const c = f.run(["dir", "--provider", "codex", "--guard", "--", "resume", ID], { CODEX_HOME: f.cfg("codex", "a") });
+    assert.equal(c.status, 0, c.stderr);
+    assert.equal(c.stdout.trim(), f.cfg("codex", "b"));
+  } finally {
+    f.done();
+  }
+});
+
+test("a caller's config dir of a signed-out or disabled profile is not kept: the folder rule routes", gate, () => {
+  const f = ruledToA();
+  try {
+    profile(f, "claude", "b", false);
+    const out = f.run(["dir", "--provider", "claude", "--guard"], { CLAUDE_CONFIG_DIR: f.cfg("claude", "b") });
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout.trim(), f.cfg("claude", "a"), "signed out");
+    profile(f, "claude", "b");
+    assert.equal(f.run(["disable", "b"]).status, 0);
+    assert.equal(f.run(["dir", "--provider", "claude", "--guard"], { CLAUDE_CONFIG_DIR: f.cfg("claude", "b") }).stdout.trim(), f.cfg("claude", "a"), "disabled");
+  } finally {
+    f.done();
+  }
+});
+
 test("`exec -- --resume <id>` runs the binary on the session's account", posixGate, () => {
   const f = ruledToA();
   try {
@@ -369,7 +405,34 @@ for (const [label, exe, args, prelude] of EXIT_SHELLS) {
     assert.equal(res.status, 0, res.stderr);
     assert.deepEqual(calls, ["claude|/some/cfg"]);
   });
+
+  // An older CLI behind active-cli reads a provider's `--json` after `--` as its own and
+  // prints JSON with exit 0: that is never a config dir.
+  test(`${label}: exit 0 with JSON or several lines starts the binary on its default`, opts, (t) => {
+    if (!have(t)) return;
+    for (const out of ['{\n  "profile": "claude/a",\n  "configDir": "/x"\n}', '{"profile":null}', "/some/cfg\n/other/cfg"]) {
+      const { res, calls } = runExitCase(exe, args, prelude, 0, out);
+      assert.equal(res.status, 0, res.stderr);
+      assert.deepEqual(calls, ["claude|"], JSON.stringify(out));
+    }
+  });
 }
+
+test("the fish and PowerShell wrappers use only a one-line, non-JSON answer from `dir`", () => {
+  const fish = shellenvScript("fish");
+  assert.match(fish, /count \$dir/);
+  assert.match(fish, /string match -q -- '\{\*' "\$dir"/);
+  const ps = shellenvScript("powershell");
+  assert.match(ps, /\$dir -is \[array\]/);
+  assert.match(ps, /\$dir\.StartsWith\('\{'\)/);
+});
+
+test("the PowerShell snippet reads active-cli by literal path (`[` and `]` in an install path)", () => {
+  const ps = shellenvScript("powershell");
+  assert.match(ps, /Get-Content -LiteralPath \(Join-Path \$home_ 'active-cli'\)/);
+  assert.match(ps, /Test-Path -LiteralPath \$p/);
+  assert.doesNotMatch(ps, /Test-Path \$p|Get-Content -Path/);
+});
 
 // ---------- P1.4: `agent-switch resume <id>` -----------------------------------------
 

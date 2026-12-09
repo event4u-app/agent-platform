@@ -137,36 +137,35 @@ function samePath(a: string, b: string): boolean {
 /**
  * The profile whose config dir the caller already put in the provider's env var
  * (`CLAUDE_CONFIG_DIR=… claude`, a managed tmux pane), or null. Only a dir of a
- * usable profile of ours counts — anything else is routed over, as before.
- * Antigravity's lever is HOME, which is always set, so it is never a choice.
+ * profile of ours that can take the start (signed in, not disabled, not
+ * excluded) counts — anything else is routed over, as before. Antigravity's
+ * lever is HOME, which is always set, so it is never a choice.
  */
-function keptByCaller(providerId: ProviderId): string | null {
+function keptByCaller(providerId: ProviderId, exclude: readonly string[]): string | null {
   const p = provider(providerId);
   const set = process.env[p.envVar];
   if (p.envVar === "HOME" || !set) return null;
-  return listProfiles(providerId).find((n) => !isDisabled(providerId, n) && samePath(set, configDir(providerId, n))) ?? null;
+  const n = listProfiles(providerId).find((x) => samePath(set, configDir(providerId, x)));
+  return n && holderProblem(providerId, n, exclude) === null ? n : null;
 }
 
 /**
  * {@link resolveDir} for a start whose command line is known. A session the
  * command line names (`--resume <id>`, `--continue`, `codex resume <id>`) wins
- * over a folder rule — even one that would refuse — and over balance, since no
- * other account can open it. A holder that cannot take the start is reported in
- * `session.problem` and the start routes as before. `keepCaller`: a config dir
- * the caller set to one of our profiles stays (the shell wrapper's path).
+ * over a config dir the caller kept, over a folder rule — even one that would
+ * refuse — and over balance, since no other account can open it. A holder that
+ * cannot take the start is reported in `session.problem` and the start routes
+ * as before. `keepCaller`: a config dir the caller set to one of our usable
+ * profiles stays (the shell wrapper's path) when no session says otherwise.
  */
 export function resolveStart(
   providerId: ProviderId,
   opts: { plain?: boolean; exclude?: readonly string[]; wrapped?: readonly string[] | null; keepCaller?: boolean } = {},
 ): StartResolution {
   const exclude = opts.exclude ?? [];
-  if (opts.keepCaller) {
-    const kept = keptByCaller(providerId);
-    if (kept && !exclude.includes(kept)) {
-      return { name: kept, why: [`Kept ${provider(providerId).envVar}=${tildePath(configDir(providerId, kept))}, set by the caller (${providerId}/${kept})`] };
-    }
-  }
-  const r = resolveDir(providerId, !!opts.plain, process.cwd(), exclude);
+  const kept = opts.keepCaller ? keptByCaller(providerId, exclude) : null;
+  const keptLine = kept ? `${provider(providerId).envVar}=${tildePath(configDir(providerId, kept))}, set by the caller (${providerId}/${kept})` : null;
+  const r: ReturnType<typeof resolveDir> = kept ? { name: kept, why: [`Kept ${keptLine}`] } : resolveDir(providerId, !!opts.plain, process.cwd(), exclude);
   const req = opts.wrapped ? sessionRequest(providerId, opts.wrapped) : null;
   if (!req) return r;
   const pin = pinSession(providerId, req, {
@@ -182,14 +181,16 @@ export function resolveStart(
     const problem = `${pin.reason}, which is ${pin.problem}${fix ? ` — ${fix}, then start it again` : ""}; starting as usual for now`;
     return { ...r, why: [cap(problem), ...r.why], session: { id, profile: `${providerId}/${pin.unusable}`, reason: pin.reason, problem } };
   }
-  const mapping = opts.plain ? null : resolveMapping(process.cwd(), providerId);
+  const mapping = opts.plain || kept ? null : resolveMapping(process.cwd(), providerId);
   const target = (name: string) => (isPoolRef(name) ? name : `${providerId}/${name}`);
   const overrides =
-    mapping && (r.blocked || r.name !== pin.holder)
-      ? `the folder rule ${tildePath(mapping.path)} → ${target(mapping.name)}`
-      : r.name && r.name !== pin.holder
-        ? `the pick ${providerId}/${r.name}`
-        : undefined;
+    kept && kept !== pin.holder
+      ? `the caller's ${keptLine}`
+      : mapping && (r.blocked || r.name !== pin.holder)
+        ? `the folder rule ${tildePath(mapping.path)} → ${target(mapping.name)}`
+        : r.name && r.name !== pin.holder
+          ? `the pick ${providerId}/${r.name}`
+          : undefined;
   const line = `${pin.reason}${overrides ? ` (overrides ${overrides})` : ""}`;
   return { name: pin.holder, why: [cap(line)], session: { id, profile: `${providerId}/${pin.holder}`, reason: pin.reason, ...(overrides ? { overrides } : {}) } };
 }

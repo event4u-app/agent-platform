@@ -75,3 +75,12 @@ test("pinSession: nobody holds the session → null (routing as today)", () => {
   assert.equal(pinSession("claude", { kind: "id", id: ID }, { names: ["a", "b"], holds: held({}), problem: () => null, preferred: "a" }), null);
   assert.equal(pinSession("claude", { kind: "continue" }, { names: ["a"], holds: held({}), problem: () => null, preferred: "a" }), null);
 });
+
+test("sessionRequest skips options after `resume` (and after `exec`) before the id", () => {
+  assert.deepEqual(sessionRequest("codex", ["resume", "--model", "m", ID]), { kind: "id", id: ID });
+  assert.deepEqual(sessionRequest("codex", ["exec", "resume", "-m", "m", ID, "next"]), { kind: "id", id: ID });
+  assert.deepEqual(sessionRequest("codex", ["exec", "--json", "-m", "m", "resume", "--full-auto", ID]), { kind: "id", id: ID });
+  assert.deepEqual(sessionRequest("codex", ["resume", "--model=m", "-c", "a=b", ID]), { kind: "id", id: ID });
+  assert.equal(sessionRequest("codex", ["resume", "--last"]), null, "`--last` names no id");
+  assert.equal(sessionRequest("codex", ["resume", "-m", ID]), null, "the id here is the value of -m");
+});

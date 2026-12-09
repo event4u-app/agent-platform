@@ -36,12 +36,22 @@ export function sessionRequest(providerId: ProviderId, args: readonly string[]):
     return null;
   }
   if (providerId === "codex") {
-    // `codex resume <id>` and `codex exec resume <id>`, after any global options
-    // (`codex -C /repo resume <id>`). A value-taking option swallows the next word.
+    // `codex resume <id>` and `codex exec resume <id>`, with options before and
+    // after each word (`codex -C /repo exec -m o3 resume --full-auto <id>`). A
+    // value-taking option swallows the next word.
     let at = 0;
-    while (at < own.length && own[at].startsWith("-")) at += CODEX_VALUE_FLAGS.has(own[at]) ? 2 : 1;
-    if (own[at] === "exec") at++;
-    const id = own[at] === "resume" ? own[at + 1] : undefined;
+    const skipOptions = () => {
+      while (at < own.length && own[at].startsWith("-")) at += CODEX_VALUE_FLAGS.has(own[at]) ? 2 : 1;
+    };
+    skipOptions();
+    if (own[at] === "exec") {
+      at++;
+      skipOptions();
+    }
+    if (own[at] !== "resume") return null;
+    at++;
+    skipOptions();
+    const id = own[at];
     return id !== undefined && SESSION_ID.test(id) ? { kind: "id", id } : null;
   }
   return null;
