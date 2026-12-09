@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { TmuxHost } from "../src/host/tmux-host.js";
+import { waitForScreen } from "./tmux-wait.js";
 
 // A hosted Codex window is keyed by the host's id; Codex writes its rollout under
 // its own thread id. Named by the rollout's id or key, the window-taking commands
@@ -28,7 +29,8 @@ function setup() {
   fs.writeFileSync(bin, '#!/bin/sh\nwhile printf "> "; IFS= read -r l; do echo "got: $l"; done\n', { mode: 0o755 });
   const host = new TmuxHost(home, { socket });
   const s = host.start({ provider: "codex", account: "work", configDir: cfg, cwd: repo, bin });
-  for (let i = 0; i < 40 && !(host.capture(s.key) ?? "").includes(">"); i++) spawnSync("sleep", ["0.05"]);
+  const ready = waitForScreen(() => host.capture(s.key), (x) => x.includes(">"));
+  assert.ok(ready.includes(">"), `the program never drew its input line: ${ready}`);
   // Codex writes its rollout after the window started, under its own thread id.
   const dir = path.join(cfg, "sessions", "2026", "12", "06");
   fs.mkdirSync(dir, { recursive: true });
@@ -50,7 +52,8 @@ test("`continue` by the rollout's key and by its id types into the hosted Codex 
     assert.notEqual(t.s.sessionId, THREAD, "the host chose its own id");
     for (const ref of [`codex/work/${THREAD}`, THREAD]) {
       // The echoer draws its input line again after each answer; type only once it is there.
-      for (let i = 0; i < 60 && !/> ?$/.test((t.host.capture(t.s.key) ?? "").trimEnd() + " "); i++) spawnSync("sleep", ["0.05"]);
+      const line = waitForScreen(() => t.host.capture(t.s.key), (x) => /> ?$/.test(x.trimEnd() + " "));
+      assert.match(line.trimEnd() + " ", /> ?$/, "the input line is drawn again");
       const r = t.cli(["continue", ref, "--text", "hello"]);
       assert.equal(r.status, 0, `${ref}: ${r.err}`);
       assert.match(r.out, new RegExp(`Sent to ${t.s.key}`));

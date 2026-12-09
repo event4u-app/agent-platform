@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { TmuxHost, HOST_SESSION, hostingMode } from "../src/host/tmux-host.js";
 import { HOOK_EVENTS } from "../src/hooks.js";
 import { programStatusFile } from "../src/program-status.js";
+import { waitForScreen } from "./tmux-wait.js";
 
 const gate = { skip: TmuxHost.available() ? false : "tmux is not installed here" };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "asw-host-"));
@@ -244,15 +245,12 @@ test("CLI: compact reaches a hosted session through the lease; host end asks fir
   const host = new TmuxHost(home, { socket });
   const s = host.start({ provider: "codex", account: "work", configDir: cfg, cwd: home, bin });
   // compact types only into an empty input line: wait until the program draws it.
-  for (let i = 0; i < 40 && !(host.capture(s.key) ?? "").includes(">"); i++) run("sleep", ["0.05"]);
+  const ready = waitForScreen(() => host.capture(s.key), (x) => x.includes(">"));
+  assert.ok(ready.includes(">"), `the program never drew its input line: ${ready}`);
   try {
     const env = { ...process.env, AGENT_SWITCH_HOME: home, AGENT_SWITCH_HOST_SOCKET: socket };
     execFileSync("node", [CLI, "compact", s.key], { env, encoding: "utf8" });
-    let screen = "";
-    for (let i = 0; i < 40 && !screen.includes("got: /compact"); i++) {
-      run("sleep", ["0.05"]);
-      screen = host.capture(s.key) ?? "";
-    }
+    const screen = waitForScreen(() => host.capture(s.key), (x) => x.includes("got: /compact"));
     assert.match(screen, /got: \/compact/);
 
     const { InputLeases } = await import("../src/host/lease.js");
