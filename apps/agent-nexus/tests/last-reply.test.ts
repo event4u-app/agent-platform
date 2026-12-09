@@ -149,8 +149,13 @@ test("the per-file cache notices a replaced file of the same size and restored m
     assert.equal(after.size, before.size);
     assert.equal(after.mtimeMs, before.mtimeMs);
     assert.equal(readLastReply("claude", file)!.text, "Other answer BBBB.");
-    // Rewritten in place, same size, mtime restored: ctime still moves.
+    // Rewritten in place, same size, mtime restored: ctime still moves. The rewrite waits for the clock
+    // to pass the last change: Windows stamps ctime from a clock that ticks about every 15.6 ms, so a
+    // rewrite inside the same tick keeps the old ctime and the case would test nothing.
+    const changedAt = fs.statSync(file).ctimeMs;
+    while (Date.now() <= changedAt + 50) {}
     fs.writeFileSync(file, said("Third answer CCCC."));
+    assert.notEqual(fs.statSync(file).ctimeMs, changedAt, "ctime moved, so the case is real");
     fs.utimesSync(file, T, T);
     assert.equal(readLastReply("claude", file)!.text, "Third answer CCCC.");
   } finally {

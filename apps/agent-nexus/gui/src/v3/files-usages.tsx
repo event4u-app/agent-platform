@@ -34,7 +34,7 @@ export function groupByRoot(refs: readonly ipc.UsageRef[]): { root: string; refs
 
 export function ClassBadge({ cls }: { cls: ipc.RefClass }) {
   return (
-    <span data-ref-class={cls} className={cn("shrink-0 rounded-full border px-1.5 text-[10.5px]", CLASS_TONE[cls])}>
+    <span data-ref-class={cls} className={cn("shrink-0 rounded-full border px-1.5 text-[11px]", CLASS_TONE[cls])}>
       {t(CLASS_WORD[cls])}
     </span>
   );

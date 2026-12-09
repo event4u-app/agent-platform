@@ -901,6 +901,47 @@ test("a shell startup file that loads the integration through the other product'
   assert.equal(w.files.get("/home/u/.zshrc"), `export A=1\n${line}`, "the file is untouched");
 });
 
+for (const platform of ["darwin", "linux", "win32"] as const) {
+  test(`${platform}: an MCP entry that names the other product's command by full path is named afterwards, never edited`, () => {
+    const L = LAYOUT[platform];
+    const P = platform === "win32" ? path.win32 : path.posix;
+    const w = installedOther(platform);
+    const full = platform === "win32" ? P.join(L.bin, `${cmdOf(OTHER)}.cmd`) : P.join(L.bin, cmdOf(OTHER));
+    const entry = (command: string) => ({ command, args: ["mcp", "serve"], env: { TOKEN: "secret-env" } });
+    const profileFile = P.join(ROOTS[platform], "claude", "work", "config", ".claude.json");
+    const homeFile = P.join(L.home, ".claude.json");
+    const cursorFile = P.join(L.home, ".cursor", "mcp.json");
+    const project = P.join(L.home, "code", "a");
+    const projectFile = P.join(project, ".mcp.json");
+    const wrapper = P.join(L.home, "bin", platform === "win32" ? `${cmdOf(OTHER)}.cmd` : cmdOf(OTHER));
+    const profileText = JSON.stringify({ oauthAccount: "secret-oauth", mcpServers: { switchByPath: entry(full), bare: entry(cmdOf(OTHER)), other: entry(P.join(L.bin, "something-else")), wrapper: entry(wrapper) } });
+    const homeText = JSON.stringify({ projects: { [project]: { mcpServers: { projectByPath: entry(full) } } } });
+    const projectText = JSON.stringify({ mcpServers: { inProject: entry(full) } });
+    const cursorText = JSON.stringify({ mcpServers: { cursorByPath: entry(full) } });
+    w.files.set(profileFile, profileText);
+    w.files.set(homeFile, homeText);
+    w.files.set(cursorFile, cursorText);
+    w.files.set(projectFile, projectText);
+    w.files.set(wrapper, "#!/bin/sh\n");
+    const m = machine(platform, w);
+    const out = R.runReplace(m, R.planReplace(m));
+    assert.equal(out.ok, true, out.error);
+    const notes = out.notes.filter((n) => n.includes("MCP"));
+    const all = notes.join("\n");
+    for (const [file, server] of [[profileFile, "switchByPath"], [homeFile, "projectByPath"], [cursorFile, "cursorByPath"], [projectFile, "inProject"]]) {
+      assert.ok(notes.some((n) => n.includes(file) && n.includes(`"${server}"`)), `${file} ${server} named:\n${all}`);
+    }
+    assert.ok(!/"bare"|"other"|"wrapper"/.test(all), `a bare command, another program or the person's own wrapper is not named:\n${all}`);
+    assert.ok(notes.every((n) => n.includes("check its arguments")), `each note warns about the arguments:\n${all}`);
+    assert.ok(notes.every((n) => n.includes(cmdOf(SELF))), `each note says what to use instead:\n${all}`);
+    assert.ok(!/secret/.test(out.notes.join("\n")), "no value of the files is repeated in any note");
+    assert.equal(w.files.get(profileFile), profileText, "the profile file is untouched");
+    assert.equal(w.files.get(homeFile), homeText, "the home file is untouched");
+    assert.equal(w.files.get(cursorFile), cursorText, "the Cursor file is untouched");
+    assert.equal(w.files.get(projectFile), projectText, "the project file is untouched");
+  });
+}
+
 test("the intent record's rename retries a Windows sharing refusal, and only that", async () => {
   const { renameRetrying } = await import("../src/replace.js");
   const refuse = (code: string) => Object.assign(new Error(code), { code });

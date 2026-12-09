@@ -95,7 +95,7 @@ function StatusLetter({ s }: { s: ChangedFile["status"] }) {
 function Tool({ label, why, onClick, children, pressed }: { label: string; why?: string | null; onClick: () => void; children: ReactNode; pressed?: boolean }) {
   return (
     <Tip text={why ? `${label} · ${why}` : label}>
-      <IconButton label={label} aria-pressed={pressed} className={cn("size-7 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent", pressed && "bg-ac-raise text-ac-text")} disabled={!!why} onClick={onClick}>
+      <IconButton label={label} aria-pressed={pressed} className={cn("size-7 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-transparent", pressed && "bg-ac-raise text-ac-text")} disabled={!!why} onClick={onClick}>
         {children}
       </IconButton>
     </Tip>
@@ -238,7 +238,7 @@ export function ChangesPane({
           >
             {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           </button>
-          <span className={cn(some && "opacity-60")}>
+          <span className={cn(some && "opacity-70")}>
             <CheckBox size={14} checked={on || some} onChange={() => toggle(under, !on)} label={t("changesView.includeFile", { path: d.path })} />
           </span>
           <Folder aria-hidden className="size-3.5 shrink-0 text-ac-muted" />

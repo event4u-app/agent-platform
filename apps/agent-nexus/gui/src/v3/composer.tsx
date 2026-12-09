@@ -460,7 +460,7 @@ export function Composer({
             {conversation && <ConversationToggle {...conversation} />}
             <Mic state={voice.state} level={voice.level} seconds={voice.seconds} onPress={voice.press} onRelease={voice.release} onKey={(k) => void voice.key(k)} onDone={voice.done} />
             <Act onClick={onStop} disabled={!running}>
-              <Square /> {t("sessions.composer.stop")} <span className="font-ac-mono text-[10px] opacity-70">{stopKbd}</span>
+              <Square /> {t("sessions.composer.stop")} <span className="font-ac-mono text-[11px] opacity-70">{stopKbd}</span>
             </Act>
             <Act kind="accent" kbd="↵" onClick={() => submit()} disabled={disabled || (!text.trim() && !chips.length)}>
               <Send /> {t(running ? "sessions.composer.queue" : "sessions.composer.send")}
