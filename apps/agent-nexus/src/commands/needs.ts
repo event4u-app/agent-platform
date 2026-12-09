@@ -42,7 +42,7 @@ import { loadProjects, relinkCandidates, type Project } from "../projects.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { TmuxHost } from "../host/tmux-host.js";
 import { InputLeases } from "../host/lease.js";
-import { typeIntoHosted } from "./continue.js";
+import { continueInto } from "./continue.js";
 import { readPending } from "../bridge/pending.js";
 import { requestKind, type SwitchRequest } from "../link/requests.js";
 import { requestStore } from "../link/store.js";
@@ -569,7 +569,8 @@ function fixCi(id: string | undefined, candidates: Candidate[]): void {
   if (!c.session || !c.ci) die("the session for this PR is gone");
   const text = ciRequest(repo, Number(num), c.ci);
   try {
-    typeIntoHosted(new TmuxHost(ROOT), new InputLeases(ROOT), c.session, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
+    // An automated request, never the person's answer: refused while the session waits for them (G2).
+    continueInto(new TmuxHost(ROOT), new InputLeases(ROOT), c.session, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
   } catch (err) {
     die(`${(err as Error).message}.`);
   }

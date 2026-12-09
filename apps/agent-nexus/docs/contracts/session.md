@@ -395,6 +395,10 @@ itself on interrupt until this is one behaviour.
 proof either way yet), `paused` (stopped with a transcript), `interrupted`
 (stopped before a transcript), `failed` (did not start: `failReason`), `ended`
 (closed on purpose). A hosted session also has `alive` in `host list --json`.
+`host list --json` is `{mode, hosted, legacy, unregistered}`: `unregistered`
+lists windows on the private tmux server the registry has no record of
+(`{window, name, cwd, command, alive, end}`, `end` the command that stops one);
+a reader of `hosted` never meets them.
 
 ## Errors
 
@@ -439,6 +443,12 @@ turn runs it waits in the inbox, and at 120 s it expires. No field asks for
 allow|deny [--reason T]` route by who holds the session: a chat window (its
 bridge's input lease) → the inbox; else a hosted session → `send` types through
 the input lease, `answer` is refused (approvals are answered in its terminal);
+a hosted session that waits for the person at a prompt or a question takes
+`send` only with `--answer` (the person's own answer); without it, and from
+any other sender, it is refused with `not_offered` and nothing is typed. The
+state is read again right before Enter, after the lease's wait for quiet, so
+a prompt that opens meanwhile is never answered. `continue` and `compact`
+never type into such a session, `compact --force` neither;
 else refused with the command that hosts it. `--json` prints one line:
 
 ```ts

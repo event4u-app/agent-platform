@@ -72,6 +72,7 @@ import { TmuxHost, type HostedRow } from "../host/tmux-host.js";
 import { matchHostedRows, programStatusFile, readProgramStatus } from "../program-status.js";
 import { rolloutOfWindow } from "../host/codex-window.js";
 import { InputLeases, LeaseHeld, TypeFailed } from "../host/lease.js";
+import { SessionWaits, waitGate } from "./continue.js";
 import { cacheForRow, contextForRow, desktopScan, formatContext } from "./shared.js";
 import { compactCacheLine, formatCache } from "../cache-words.js";
 import { loadProjects } from "../projects.js";
@@ -484,6 +485,15 @@ function compactHosted(asked: string, flags: Record<string, string | boolean>): 
   if (target?.file && !force && turnInFlight(target.file, Date.now(), IDLE_GUARD_MS[providerId] ?? 15_000)) {
     die(`a turn looks in-flight in ${key}. Wait for it, or pass --force.`);
   }
+  // G2: Enter at a prompt or a question picks an option; --force overrides the idle guard, never this.
+  // A Codex window reports its state under the window's own id, a Claude session under the one that runs now.
+  const waits = waitGate(host, providerId === "codex" ? found.window : key);
+  try {
+    waits();
+  } catch (err) {
+    if (err instanceof SessionWaits) die(err.message);
+    throw err;
+  }
   if (!clear && target) {
     const line = compactCacheLine(cacheForRow(providerId, target, readEvents(eventFile(ROOT, providerId, account))), Date.now());
     if (line) console.log(line);
@@ -507,9 +517,9 @@ function compactHosted(asked: string, flags: Record<string, string | boolean>): 
     throw err;
   }
   try {
-    leases.type(host, found.window, me, literal, { enter: true });
+    leases.type(host, found.window, me, literal, { enter: true, check: waits });
   } catch (err) {
-    if (err instanceof TypeFailed) die(err.message);
+    if (err instanceof TypeFailed || err instanceof SessionWaits) die(err.message);
     throw err;
   } finally {
     for (const k of held) leases.release(k, me);

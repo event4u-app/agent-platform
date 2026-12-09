@@ -22,7 +22,7 @@ import { readPending } from "../bridge/pending.js";
 import { InputLeases, LeaseHeld, type Holder } from "../host/lease.js";
 import { HostUnavailable, TmuxHost } from "../host/tmux-host.js";
 import { die, ROOT } from "../profiles.js";
-import { typeIntoHosted } from "./continue.js";
+import { SessionWaits, typeIntoHosted, type RuntimeOf } from "./continue.js";
 import { answerApproval } from "./remote.js";
 import { answerRefusal, doorExit, fromAck, holdsChat, messageInput, routeOf, unreachable, type DoorResult } from "../vendor/agent-core/index.js";
 
@@ -69,7 +69,11 @@ async function readStdin(): Promise<string> {
  * session has it typed through the input lease (spoken text is put into the input line without Enter), anything else is refused.
  * `labelOnly` refuses the hosted route; `facts` and `host` replace the lookup and the tmux host (tests).
  */
-export async function deliver(key: string, text: string, o: { source: string; mode?: "remote" | "mcp" | "voice"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean }; host?: TmuxHost }): Promise<DoorResult> {
+export async function deliver(
+  key: string,
+  text: string,
+  o: { source: string; mode?: "remote" | "mcp" | "voice"; wait: boolean; waitMs?: number; labelOnly?: boolean; facts?: { chat: boolean; hosted: boolean }; host?: TmuxHost; answer?: true; runtimeOf?: RuntimeOf },
+): Promise<DoorResult> {
   const route = routeOf(o.facts ?? facts(key));
   if (route === "refuse") return unreachable("send", key);
   // The label-only route (an MCP caller, 8.3): keystrokes carry no label, so a hosted terminal is refused, never typed into.
@@ -85,8 +89,16 @@ export async function deliver(key: string, text: string, o: { source: string; mo
   }
   if (route === "host") {
     try {
-      typeIntoHosted(o.host ?? new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text);
+      typeIntoHosted(o.host ?? new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" }, text, {
+        ...(o.answer ? { answer: true as const } : {}),
+        ...(o.runtimeOf ? { runtimeOf: o.runtimeOf } : {}),
+      });
     } catch (err) {
+      // Typing at a prompt is offered only to a person answering it; the codes are the contract's closed set.
+      if (err instanceof SessionWaits) {
+        const how = o.source === "cli" ? `, or with: agent-nexus send ${key} <answer> --answer` : "";
+        return { v: 1, op: "send", key, via: "host", status: "refused", code: "not_offered", reason: `${err.message}${how}` };
+      }
       return { v: 1, op: "send", key, via: "host", status: "refused", code: "lease_held", reason: (err as Error).message };
     }
     // A terminal program takes keystrokes, not a turn's label: nothing marks this text as sent from outside.
@@ -144,9 +156,10 @@ function insertIntoHosted(host: TmuxHost, leases: InputLeases, key: string, hold
 }
 
 export async function cmdSend(key: string | undefined, textArg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
-  if (!key || textArg === undefined) die("usage: agent-nexus send <session> <text|-> [--no-wait] [--json]");
+  if (!key || textArg === undefined) die("usage: agent-nexus send <session> <text|-> [--no-wait] [--answer] [--json]");
   const text = textArg === "-" ? await readStdin() : textArg;
-  report(await deliver(key, text, { source: "cli", wait: flags["no-wait"] !== true }), flags.json === true);
+  // Any program can run `send` (the SDK does, with `-`): only `--answer`, a person's own choice, may type at a waiting prompt.
+  report(await deliver(key, text, { source: "cli", wait: flags["no-wait"] !== true, ...(flags.answer === true ? { answer: true as const } : {}) }), flags.json === true);
 }
 
 export async function cmdAnswer(key: string | undefined, id: string | undefined, decision: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
