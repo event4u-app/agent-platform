@@ -29,15 +29,36 @@ const NOTES: Record<string, TKey> = {
   "start.cancelled": "voice.note.start.cancelled",
   "start.no_prompt": "voice.note.start.no_prompt",
   "voice.not_open": "voice.note.voice.not_open",
-  "voice.not_wired": "voice.note.voice.not_wired",
+  "status.summary": "voice.note.status.summary",
+  "status.session": "voice.note.status.session",
+  "status.ambiguous": "voice.note.status.ambiguous",
+  "status.unknown": "voice.note.status.unknown",
+  "later.kept": "voice.note.later.kept",
+  "later.none": "voice.note.later.none",
   "ear.unavailable": "voice.note.ear.unavailable",
   "quiet.unknown": "voice.note.quiet.unknown",
   "voice.busy": "voice.note.voice.busy",
 };
 
+const STATES: Record<string, TKey> = {
+  working: "voice.note.status.state.working",
+  waiting: "voice.note.status.state.waiting",
+  idle: "voice.note.status.state.idle",
+};
+
+/** The note's names and states as the sentence shows them: an empty list reads as "none", a state in words. */
+function shown(params: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (k === "state") out[k] = Object.hasOwn(STATES, v) ? t(STATES[v]!) : v;
+    else out[k] = v === "" && (k === "running" || k === "waiting") ? t("voice.note.status.none") : v;
+  }
+  return out;
+}
+
 /** A controller note code as one sentence in the window's language; an unknown code reads as a generic line. */
-export function noteText(code: string): string {
-  if (Object.hasOwn(NOTES, code)) return t(NOTES[code]!);
+export function noteText(code: string, params?: Record<string, string> | null): string {
+  if (Object.hasOwn(NOTES, code)) return t(NOTES[code]!, params ? shown(params) : undefined);
   return t(code.startsWith("refused.") ? "voice.note.refused" : "voice.note.unknown");
 }
 
@@ -45,6 +66,8 @@ export interface ConversationControl {
   on: boolean;
   /** The latest note code for this session, or null. */
   note: string | null;
+  /** What the note names beside its code (session names for a status answer). */
+  noteParams?: Record<string, string> | null;
   /** An announced start waiting for "yes": what it would start, shown because a speaker leaves the folder out. */
   start?: StartDetail | null;
   onToggle: () => void;
@@ -58,7 +81,8 @@ const START_FIELDS = [
   ["account", "voice.start.card.account"],
 ] as const satisfies readonly (readonly [keyof StartDetail, TKey])[];
 
-export function ConversationToggle({ on, note, start = null, onToggle, onSpeak }: ConversationControl) {
+export function ConversationToggle({ on, note, noteParams = null, start = null, onToggle, onSpeak }: ConversationControl) {
+  const noteLine = note ? noteText(note, noteParams) : null;
   return (
     <span className="inline-flex items-center gap-1.5" data-conversation={on ? "on" : "off"}>
       {start && (
@@ -71,8 +95,8 @@ export function ConversationToggle({ on, note, start = null, onToggle, onSpeak }
         </span>
       )}
       {note && (
-        <span role="status" aria-live="polite" data-conversation-note="" className="max-w-[260px] truncate text-[11px] text-ac-muted" title={noteText(note)}>
-          {noteText(note)}
+        <span role="status" aria-live="polite" data-conversation-note="" className="max-w-[260px] truncate text-[11px] text-ac-muted" title={noteLine ?? undefined}>
+          {noteLine}
         </span>
       )}
       <button

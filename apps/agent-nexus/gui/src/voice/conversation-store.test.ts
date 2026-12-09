@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHub } from "./hub.js";
-import { createConversation, lineOf, pageHidden, type OpenChat } from "./conversation-store.js";
+import { createConversation, lineOf, pageHidden, provideWindowSessions, statusSession, windowSessions, type OpenChat } from "./conversation-store.js";
+import type { StatusSession } from "../../../src/voice/conversation.js";
 import type { VoiceEvent, VoiceLang } from "./protocol.js";
 import type { VoiceStartResult } from "../ipc.js";
 
@@ -21,7 +22,7 @@ function fakeEar() {
   return ear;
 }
 
-function setup(o: { lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void } = {}) {
+function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void } = {}) {
   const ear = fakeEar();
   const hub = createHub(ear);
   let now = NOON;
@@ -33,6 +34,7 @@ function setup(o: { lang?: VoiceLang; quiet?: string | null; quietHours?: () => 
     now: () => now,
     lang: () => o.lang ?? "en",
     ...(o.lockSignals ? { lockSignals: o.lockSignals } : {}),
+    ...(o.sessions ? { sessions: o.sessions } : {}),
   });
   made.push(c);
   const chat: OpenChat & { answer: ReturnType<typeof vi.fn>; interrupt: ReturnType<typeof vi.fn>; insert: ReturnType<typeof vi.fn> } = {
@@ -502,6 +504,106 @@ describe("Talk with an ear that died", () => {
     await s.flush();
     await s.flush();
     expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "ear.unavailable" });
+  });
+});
+
+describe("status and later (D5, AC9): answered in the window, never by a model or the agent", () => {
+  const LIST: StatusSession[] = [
+    { key: "claude/w/s1", name: "Alpha refactor", state: "working" },
+    { key: "claude/w/s2", name: "Beta billing", state: "working" },
+    { key: "claude/w/s3", name: "Gamma docs", state: "waiting" },
+  ];
+  const untouched = (s: ReturnType<typeof setup>) => {
+    expect(s.chat.answer).not.toHaveBeenCalled();
+    expect(s.chat.interrupt).not.toHaveBeenCalled();
+    expect(s.chat.insert).not.toHaveBeenCalled();
+    expect(s.voiceStart).not.toHaveBeenCalled();
+  };
+
+  it("on a speaker a status question speaks numbers only; the names are a note in the window", async () => {
+    const read = vi.fn(() => LIST);
+    const s = setup({ sessions: read });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    const listens = s.cmds("listen").length;
+    const before = s.says().length;
+    s.final("what's running");
+    const said = s.says().slice(before).join(" ");
+    expect(said).toMatch(/2 sessions are running, one is waiting for you/);
+    for (const x of LIST) expect(said).not.toContain(x.name);
+    expect(read).toHaveBeenCalled();
+    expect(s.cmds("listen")).toHaveLength(listens);
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "status.summary", params: { running: "Alpha refactor, Beta billing", waiting: "Gamma docs" } });
+    untouched(s);
+  });
+
+  it("de: a named status with two similar names asks which one, names on screen only", async () => {
+    const s = setup({ lang: "de", sessions: () => [
+      { key: "a", name: "Web login", state: "working" },
+      { key: "b", name: "Web logout", state: "idle" },
+    ] });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    const before = s.says().length;
+    s.final("status von web");
+    expect(s.says().slice(before).join(" ")).toMatch(/Welche meinst du/);
+    expect(s.says().slice(before).join(" ")).not.toContain("Web login");
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "status.ambiguous", params: { names: "Web login, Web logout" } });
+    untouched(s);
+  });
+
+  it("D8: outside conversation mode a status question reads nothing and says nothing", async () => {
+    const read = vi.fn(() => LIST);
+    const s = setup({ sessions: read });
+    s.c.speak("claude/w/s1");
+    s.final("what's running");
+    await s.flush();
+    expect(read).not.toHaveBeenCalled();
+    expect(s.ear.command).not.toHaveBeenCalled();
+    untouched(s);
+  });
+
+  it("later sets the open question aside without answering it, and it is not read out again", async () => {
+    const s = setup({ lang: "de" });
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.line("claude/w/s1", question);
+    s.c.speak("claude/w/s1");
+    s.final("später");
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "later.kept" });
+    const before = s.says().length;
+    s.c.line("claude/w/s1", question);
+    s.c.setMode("claude/w/s1", "Alpha", false);
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    await s.flush();
+    expect(s.says().slice(before).some((x) => x.startsWith("Frage in"))).toBe(false);
+    untouched(s);
+  });
+
+  it("later with nothing open says that nothing is waiting", async () => {
+    const s = setup();
+    s.c.setMode("claude/w/s1", "Alpha", true);
+    await s.flush();
+    s.c.speak("claude/w/s1");
+    const before = s.says().length;
+    s.final("later");
+    expect(s.says().slice(before).join(" ")).toMatch(/Nothing is waiting/);
+    expect(s.c.snapshot().note).toEqual({ session: "claude/w/s1", code: "later.none" });
+    untouched(s);
+  });
+
+  it("the window's session list: a row waiting for the person counts as waiting; the source has a way out", () => {
+    expect(statusSession({ key: "a", title: "A", state: "needs-you", needsYou: false })).toEqual({ key: "a", name: "A", state: "waiting" });
+    expect(statusSession({ key: "b", title: "B", state: "idle", needsYou: true })).toEqual({ key: "b", name: "B", state: "waiting" });
+    expect(statusSession({ key: "c", title: "C", state: "working", needsYou: false })).toEqual({ key: "c", name: "C", state: "working" });
+    expect(statusSession({ key: "d", title: "D", state: "done", needsYou: false })).toEqual({ key: "d", name: "D", state: "idle" });
+    const off = provideWindowSessions(() => LIST);
+    expect(windowSessions()).toBe(LIST);
+    off();
+    expect(windowSessions()).toEqual([]);
   });
 });
 
