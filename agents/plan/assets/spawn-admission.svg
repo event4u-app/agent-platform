@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>A spawn the machine can carry: one sampler, one verdict, two readers</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="440" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">A spawn the machine can carry</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-ra · verified at main@085ea0bb8 · plan, not implemented</text>
+
+  <!-- sampler -->
+  <rect x="40" y="110" width="200" height="110" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="140" y="136" text-anchor="middle" font-weight="600" fill="#1f2937">Sampler (one writer)</text>
+  <text x="140" y="158" text-anchor="middle" font-size="11" fill="#374151">Nexus service, 2 s</text>
+  <text x="140" y="174" text-anchor="middle" font-size="11" fill="#374151">else AC status-line tap</text>
+  <text x="140" y="196" text-anchor="middle" font-size="11" fill="#374151">PSI · vm_stat · MemAvailable</text>
+  <text x="140" y="211" text-anchor="middle" font-size="11" fill="#374151">cgroup quota · Windows memory</text>
+
+  <!-- verdict -->
+  <rect x="320" y="110" width="200" height="110" rx="10" fill="#fff7e6" stroke="#d97706" stroke-width="1.5"/>
+  <text x="420" y="136" text-anchor="middle" font-weight="600" fill="#1f2937">Verdict file</text>
+  <text x="420" y="160" text-anchor="middle" font-size="12" fill="#374151">go · hold · unknown</text>
+  <text x="420" y="178" text-anchor="middle" font-size="11" fill="#374151">+ reason + age</text>
+  <text x="420" y="200" text-anchor="middle" font-size="11" fill="#92400e">unknown / stale never holds</text>
+
+  <line x1="240" y1="165" x2="316" y2="165" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- readers -->
+  <rect x="600" y="80" width="320" height="70" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="760" y="106" text-anchor="middle" font-weight="600" fill="#1f2937">Agent Nexus start paths</text>
+  <text x="760" y="126" text-anchor="middle" font-size="11" fill="#374151">swarm member · session · harness seat</text>
+  <text x="760" y="141" text-anchor="middle" font-size="11" fill="#374151">holds its own starts (Phase 3)</text>
+
+  <rect x="600" y="180" width="320" height="70" rx="10" fill="#ffffff" stroke="#2e7d32" stroke-width="1.5"/>
+  <text x="760" y="206" text-anchor="middle" font-weight="600" fill="#1f2937">Agent Config spawn line</text>
+  <text x="760" y="226" text-anchor="middle" font-size="11" fill="#374151">shadow first (Phase 2), hold only after the</text>
+  <text x="760" y="241" text-anchor="middle" font-size="11" fill="#374151">owner's ruling (Phase 4) · after writer freeze 6.2</text>
+
+  <line x1="520" y1="150" x2="596" y2="118" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="520" y1="180" x2="596" y2="212" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- tiers -->
+  <text x="40" y="296" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">WHAT A HOLD MAY DELAY</text>
+  <g font-size="12" text-anchor="middle">
+    <rect x="40" y="310" width="200" height="56" rx="8" fill="#e8f5e9" stroke="#2e7d32"/>
+    <text x="140" y="333" font-weight="600" fill="#1b5e20">interactive</text>
+    <text x="140" y="352" font-size="11" fill="#1b5e20">never waits</text>
+    <rect x="260" y="310" width="200" height="56" rx="8" fill="#fff7e6" stroke="#d97706"/>
+    <text x="360" y="333" font-weight="600" fill="#92400e">verify</text>
+    <text x="360" y="352" font-size="11" fill="#92400e">waits, never dropped, reads "held"</text>
+    <rect x="480" y="310" width="200" height="56" rx="8" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="580" y="333" font-weight="600" fill="#1e3a8a">batch</text>
+    <text x="580" y="352" font-size="11" fill="#1e3a8a">waits, one start per tick</text>
+    <rect x="700" y="310" width="220" height="56" rx="8" fill="#f3f4f6" stroke="#6b7280"/>
+    <text x="810" y="333" font-weight="600" fill="#374151">background</text>
+    <text x="810" y="352" font-size="11" fill="#374151">waits; "start anyway" lifts it</text>
+  </g>
+  <text x="480" y="404" text-anchor="middle" font-size="12" fill="#374151">Thresholds come from Phase 0 (5 sessions × 4 subagents); the owner's 80 % and 90 % run as shadow candidates.</text>
+</svg>
