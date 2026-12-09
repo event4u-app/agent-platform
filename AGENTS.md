@@ -98,6 +98,10 @@ Every roadmap root has its own dashboard, `agents/roadmaps-progress.md`
   import agent-config modules only with `loadAc()` from that file, and only the
   files on its allowlist; `tests/ac-tooling.test.mjs` checks their import
   closure.
+- **Secret gate:** `pnpm secrets:check` (CI's `platform` job) fails on a
+  secret-shaped value in a tracked file; a confirmed false positive gets
+  `secret-allow-next-line <rule-id> -- <reason>` in a comment above it, never a
+  bare `secret-allow` (grammar: `packages/secret-guard/README.md`).
 
 ## Git
 
