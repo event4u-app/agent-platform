@@ -27,6 +27,8 @@ function corpus() {
   const at = (name: string) => path.join(base, name);
   return { base, at };
 }
+/** A fixture file's own line ending: git checks the corpus out with CRLF on Windows, and an inserted line keeps the file's ending. */
+const eolOf = (file: string) => (fs.readFileSync(file, "utf8").includes("\r\n") ? "\r\n" : "\n");
 
 const nameOf = (base: string, root: string) => path.relative(base, root).split(path.sep).join("/");
 const edits = (p: MovePlan): MoveEdit[] => p.groups.flatMap((g) => g.edits);
@@ -44,6 +46,17 @@ const one = (t: Map<string, string[]>, k: string) => {
   assert.ok(t.has(k), `no edit at ${k}; have ${[...t.keys()].join(", ")}`);
   return t.get(k)!;
 };
+
+test("an inserted use line keeps the file's own line ending: CRLF stays CRLF, LF stays LF", () => {
+  for (const eol of ["\r\n", "\n"]) {
+    const c = corpus();
+    fs.mkdirSync(c.at("php-app/app/Content"));
+    const file = c.at("php-app/app/Models/Comment.php");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/\r\n|\n/g, eol));
+    const t = table(c.base, movePlan([c.at("php-app"), c.at("php-lib")], "app/Models/Post.php", "app/Content/Post.php"));
+    assert.deepEqual(one(t, "php-app:app/Models/Comment.php:3"), [`+${eol}${eol}use App\\Content\\Post;`]);
+  }
+});
 
 test("PHP class to another namespace: every exact ref gets its after, own namespace line, use inserts, persisted locked", () => {
   const c = corpus();
@@ -65,13 +78,14 @@ test("PHP class to another namespace: every exact ref gets its after, own namesp
     assert.ok(![...t.keys()].some((x) => x.endsWith(k)), `no edit expected at ${k}`);
   }
   // same namespace, no import: one `use` line inserted after the namespace line, the short names stay
-  assert.deepEqual(one(t, "php-app:app/Models/Comment.php:3"), ["+\n\nuse App\\Content\\Post;"]);
+  const commentEol = eolOf(c.at("php-app/app/Models/Comment.php"));
+  assert.deepEqual(one(t, "php-app:app/Models/Comment.php:3"), [`+${commentEol}${commentEol}use App\\Content\\Post;`]);
   assert.ok(!t.has("php-app:app/Models/Comment.php:10"));
   // the moved file: its namespace line, and a `use` for the sibling it named by short name
   const own = edits(p).filter((e) => e.path === "app/Models/Post.php");
   assert.deepEqual(own.map((e) => `${e.kind}:${e.line}:${e.insert ? "+" : ""}${e.before}=>${e.after}`).sort(), [
     "php-namespace:3:App\\Models=>App\\Content",
-    "php-use:3:+=>\n\nuse App\\Models\\Model;",
+    `php-use:3:+=>${eolOf(c.at("php-app/app/Models/Post.php")).repeat(2)}use App\\Models\\Model;`,
   ]);
   assert.ok(own.every((e) => e.newPath === "app/Content/Post.php"));
   // persisted: shown, after null, locked, never selected
