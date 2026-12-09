@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "count": 0,
+  "repos": []
+}
+--- stderr ---
+--- exit 0 ---

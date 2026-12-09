@@ -107,6 +107,40 @@ describe("v3 IPC calls", () => {
     ]);
   });
 
+  it("owner questions: the list reads `needs questions --json`; opening sends the path and the id only", async () => {
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ schema: 1, count: 1, repos: [{ repo: "/r", name: "r", questions: [{ id: "OQ-1", title: "T", trees: [{ path: "/r", branch: null }] }], unreadable: [{ path: "/r", branch: "x", reason: "symlink" }], error: "git-failed" }] }), stderr: "" });
+    const got = await ipc.listOwnerQuestions();
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["needs", "questions", "--json"]);
+    expect(got.count).toBe(1);
+    expect(got.repos[0]).toMatchObject({ name: "r", error: "git-failed", unreadable: [{ reason: "symlink" }] });
+    expect(got.repos[0]!.questions[0]!.trees[0]!.branch).toBeNull();
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ok: true, target: "vscode", line: 3 }), stderr: "" });
+    await ipc.openOwnerQuestion("/r", "OQ-1");
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["needs", "question-open", "--tree", "/r", "--id", "OQ-1", "--json"]);
+  });
+
+  it("--nth goes along only for a second or later occurrence", async () => {
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ok: true, target: "vscode", line: 3 }), stderr: "" });
+    await ipc.openOwnerQuestion("/r", "OQ-1", 2);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["needs", "question-open", "--tree", "/r", "--id", "OQ-1", "--nth", "2", "--json"]);
+    await ipc.openOwnerQuestion("/r", "OQ-1", 1);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["needs", "question-open", "--tree", "/r", "--id", "OQ-1", "--json"]);
+    await ipc.openOwnerQuestion("/r", "OQ-1", undefined);
+    expect(create).toHaveBeenLastCalledWith("agent-nexus", ["needs", "question-open", "--tree", "/r", "--id", "OQ-1", "--json"]);
+  });
+
+  it("nth on a tree entry is read as an optional positive integer", async () => {
+    const tree = (nth: unknown) => ({ path: "/r", branch: "b", nth });
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ schema: 1, count: 1, repos: [{ repo: "/r", name: "r", questions: [{ id: "OQ-1", title: "T", trees: [tree(2), tree(0), tree("3"), tree(1.5), tree(undefined)] }], unreadable: [] }] }), stderr: "" });
+    const w = (await ipc.listOwnerQuestions()).repos[0]!.questions[0]!.trees;
+    expect(w.map((x) => x.nth)).toEqual([2, undefined, undefined, undefined, undefined]);
+  });
+
+  it("a refused open throws the CLI's error", async () => {
+    execute.mockResolvedValue({ code: 2, stdout: JSON.stringify({ ok: false, error: "gone" }), stderr: "" });
+    await expect(ipc.openOwnerQuestion("/r", "OQ-1")).rejects.toThrow("gone");
+  });
+
   it("needs carries its history", async () => {
     execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ items: [], away: null, history: [{ id: "1", kind: "ci", who: "w", what: "x", doneAt: "t" }] }), stderr: "" });
     expect((await ipc.listNeeds()).history).toHaveLength(1);

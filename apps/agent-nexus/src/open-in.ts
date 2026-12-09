@@ -105,8 +105,11 @@ export function plan(target: TargetId, dir: string, env: Env, file?: string, lin
     return { target, program: cli, args: file && line ? [dir, "--line", String(line), file] : file ? [dir, file] : [dir] };
   }
   if (env.platform === "darwin") {
+    const vsLike = target === "vscode" || target === "cursor";
+    // VS Code and Cursor take `dir -g file:line` after --args, as their CLI does; the JetBrains apps `--line N file`.
+    const tail = vsLike ? (at ? [dir, "-g", at] : [dir]) : file && line ? ["--line", String(line), file] : [dir];
     for (const name of l.macApps ?? []) {
-      if (env.macApp(name)) return { target, program: "open", args: ["-na", name, "--args", ...(file && line && target !== "vscode" && target !== "cursor" ? ["--line", String(line), file] : [dir])] };
+      if (env.macApp(name)) return { target, program: "open", args: ["-na", name, "--args", ...tail] };
     }
   }
   return null;

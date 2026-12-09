@@ -55,6 +55,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "remote", field: "doors", since: "next", absent: "no door is listed; Settings › Remote shows the paired-devices placeholder" },
   { readout: "remote", field: "start", since: "next", absent: "remote starts read as off with no registered project" },
   { readout: "needs", field: "items[].session", since: "next", absent: "a CI item's subject is its session key, as older CLIs wrote it" },
+  { readout: "needs questions", since: "next", absent: "the Needs-you tab shows no Owner questions section" },
   { readout: "auth-status", field: "schema", since: "next", absent: "nothing reads it" },
   { readout: "auth-status", field: "profiles", since: "next", absent: "the answer is the bare list of rows", reshaped: true },
   { readout: "auth-status", field: "profiles[].ending", since: "next", absent: "no reason is given for a login that ended" },

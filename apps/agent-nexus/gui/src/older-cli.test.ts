@@ -453,6 +453,16 @@ async function mailOfOldCli() {
 
 /** What the GUI shows for each command the 2.12.0 CLI lacks: its row's `absent`, and no error. */
 const LACKS: Record<string, () => Promise<void>> = {
+  // A parent's usage line is the refusal (the CLI has `needs`, not `needs questions`): no questions, no error.
+  "needs questions": async () => {
+    shell.answers = new Map(Object.entries(OLD));
+    // As the 2.12.0 CLI answers (src/commands/needs.ts at 1582c34b9: `die` on an unknown subcommand).
+    shell.raws.set("needs questions", { code: 1, stdout: "", stderr: "error: usage: agent-switch needs [--json] | needs later <id> | needs fix <id> | needs allow|deny <session> <approval>\n" });
+    // The feed reads it on its own, outside the polled round (useV3Feeds): the read itself is what must stay quiet.
+    const read = await feedDeps.ownerQuestions!();
+    shell.raws.delete("needs questions");
+    expect(read).toEqual({ count: 0, repos: [] });
+  },
   "terminal-sync status": async () => {
     shell.answers = new Map(Object.entries(OLD));
     const feeds = await pollFeeds(emptyFeeds(), feedDeps, true, NOW);

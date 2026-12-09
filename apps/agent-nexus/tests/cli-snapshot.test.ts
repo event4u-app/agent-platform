@@ -38,6 +38,8 @@ const PKG_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(path.dirname
 
 function exec(home: string, args: string[]): { stdout: string; stderr: string; status: number | null } {
   const res = spawnSync("node", [CLI, ...args], {
+    // The fixture is the working folder too: `needs questions` looks at the folder it runs in.
+    cwd: home,
     // HOME/USERPROFILE point into the fixture too, so nothing reads the real ~/.claude.
     env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1" },
     encoding: "utf8",
@@ -110,6 +112,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["sessions--json", ["sessions", "--json"]],
   ["desktop--json", ["desktop", "--json"]],
   ["notifications--json", ["notifications", "--json"]],
+  // The owner-questions feed the window reads (step 3.4): its shape with no source.
+  ["needs-questions--json", ["needs", "questions", "--json"]],
   ["autoswitch-status--json", ["autoswitch", "status", "--json"]],
   ["share-status--json", ["share", "status", "--json"]],
   ["usage-history--json", ["usage", "history", "--json"]],

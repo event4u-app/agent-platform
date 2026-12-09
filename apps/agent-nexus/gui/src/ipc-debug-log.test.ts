@@ -50,4 +50,16 @@ describe("CLI calls in the debug log", () => {
     await expect(ipc.viewSwitch("claude/w/abcd1234", "terminal")).rejects.toThrow(/switch after this turn/);
     expect(recordDebug).toHaveBeenCalledWith(expect.objectContaining({ what: "view", key: "claude/w/abcd1234", ok: false, error: "a turn is running in the chat — switch after this turn" }));
   });
+
+  it("an owner-question call never writes its output into the log", async () => {
+    const CANARY = "CANARY-e4-7f3a";
+    execute.mockResolvedValue({ code: 1, stdout: `{"count":1,"repos":[{"questions":[{"title":"${CANARY}"}]}]\n${CANARY}`, stderr: `error: ${CANARY}` });
+    await ipc.listOwnerQuestions().catch(() => {});
+    execute.mockResolvedValue({ code: 2, stdout: JSON.stringify({ ok: false, error: CANARY }), stderr: "" });
+    await expect(ipc.openOwnerQuestion("/r", "OQ-1")).rejects.toBeTruthy();
+    execute.mockResolvedValue({ code: 2, stdout: JSON.stringify({ ok: false, error: "gone" }), stderr: "" });
+    await ipc.openOwnerQuestion("/r", "OQ-1").catch(() => {});
+    expect(recordDebug).toHaveBeenCalled();
+    expect(JSON.stringify(recordDebug.mock.calls)).not.toContain(CANARY);
+  });
 });

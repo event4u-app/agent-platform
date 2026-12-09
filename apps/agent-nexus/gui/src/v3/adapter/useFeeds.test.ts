@@ -134,6 +134,74 @@ describe("the activity feed (owner, 2026-11-24)", () => {
   });
 });
 
+describe("owner questions are a slow feed, held in memory only", () => {
+  beforeEach(() => installMemoryStorage());
+  const rep = { count: 1, repos: [{ repo: "/r", name: "r", questions: [{ id: "OQ-1", title: "CANARY-e4-7f3a", trees: [{ path: "/r", branch: "main" }] }], unreadable: [] }] };
+
+  it("is never part of the awaited poll round", async () => {
+    const oq = ok(rep);
+    await pollFeeds(emptyFeeds(), deps({ ownerQuestions: oq }), true, 1);
+    expect(oq).not.toHaveBeenCalled();
+  });
+
+  it("a read that never answers delays no approval: the needs feed lands and refreshes on its own", async () => {
+    const oq = vi.fn(() => new Promise<never>(() => {}));
+    const needs = vi.fn(async () => ({ items: [] as never[], away: null, history: [] }));
+    const d = deps({ ownerQuestions: oq, needs });
+    const { result, unmount } = renderHook(() => useV3Feeds(d));
+    await waitFor(() => expect(result.current.feeds.readAt.needs).toBeDefined());
+    expect(oq).toHaveBeenCalledTimes(1);
+    needs.mockResolvedValue({ items: [{ id: "appr-new", kind: "approval" }] as never[], away: null, history: [] });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(result.current.feeds.needs?.items.map((i) => i.id)).toEqual(["appr-new"]));
+    // Still one read in flight: a slow round does not start a second.
+    await act(async () => {
+      result.current.refresh();
+    });
+    expect(oq).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("the result is merged when it arrives, and a failing read keeps the last value", async () => {
+    let release!: (v: typeof rep) => void;
+    const oq = vi.fn(() => new Promise<typeof rep>((r) => (release = r)));
+    const d = deps({ ownerQuestions: oq });
+    const { result, unmount } = renderHook(() => useV3Feeds(d));
+    await waitFor(() => expect(result.current.feeds.readAt.needs).toBeDefined());
+    expect(result.current.feeds.ownerQuestions ?? null).toBeNull();
+    await act(async () => release(rep));
+    await waitFor(() => expect(result.current.feeds.ownerQuestions).toEqual(rep));
+    // A later needs round does not overwrite it with the stale value it started from.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(d.needs).toHaveBeenCalledTimes(2));
+    expect(result.current.feeds.ownerQuestions).toEqual(rep);
+    oq.mockRejectedValue(new Error("boom"));
+    await act(async () => {
+      result.current.refresh();
+    });
+    await waitFor(() => expect(oq).toHaveBeenCalledTimes(2));
+    expect(result.current.feeds.ownerQuestions).toEqual(rep);
+    unmount();
+  });
+
+  it("never written to the snapshot, and one found there is dropped", async () => {
+    saveSnapshot("feeds.oq", { ...emptyFeeds(), ownerQuestions: rep });
+    const d = deps({ ownerQuestions: ok(rep) });
+    const { result, unmount } = renderHook(() => useV3Feeds(d, "feeds.oq"));
+    expect(result.current.feeds.ownerQuestions ?? null).toBeNull();
+    await waitFor(() => expect(result.current.feeds.ownerQuestions).toEqual(rep));
+    // The round that read it also saved the snapshot: the title is in neither the saved value nor the store.
+    expect(readSnapshot<{ ownerQuestions?: unknown }>("feeds.oq")?.ownerQuestions).toBeUndefined();
+    expect(readSnapshot("feeds.oq")).not.toBeNull();
+    expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i)!)).join("\n")).not.toContain("CANARY-e4-7f3a");
+    unmount();
+  });
+});
+
 describe("feeds open with the last values read (no empty start)", () => {
   beforeEach(() => installMemoryStorage());
   it("shows the snapshot until the first read lands, without its read times or engine state, then saves the fresh one", async () => {

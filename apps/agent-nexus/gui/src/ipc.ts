@@ -75,7 +75,9 @@ function cli(args: string[]) {
       const refused = jsonRefusal(out.stdout);
       const failed = out.code !== 0 || refused !== null;
       // A failure always; a success only as the outcome of something the person just did (the rest is polling).
-      if (failed || (!read && recentAction())) recordDebug({ kind: "call", what, key, ok: !failed, ms: Date.now() - t0, ...(failed ? { error: refused || errorLine(out.stderr) || lastLine(out.stdout), detail: { code: out.code ?? -1 } } : {}) });
+      // The owner-question calls carry another party's text (a title) in their output: none of it reaches the log.
+      const error = OWNER_QUESTION_CALL(args) ? ownerQuestionError(refused) : refused || errorLine(out.stderr) || lastLine(out.stdout);
+      if (failed || (!read && recentAction())) recordDebug({ kind: "call", what, key, ok: !failed, ms: Date.now() - t0, ...(failed ? { error, detail: { code: out.code ?? -1 } } : {}) });
       return out;
     } catch (e) {
       recordDebug({ kind: "call", what, key, ok: false, ms: Date.now() - t0, error: e instanceof Error ? e.message : String(e) });
@@ -89,6 +91,12 @@ function cli(args: string[]) {
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },
   });
+}
+
+const OWNER_QUESTION_CALL = (args: string[]): boolean => args[0] === "needs" && (args[1] === "questions" || args[1] === "question-open");
+/** What the log may keep of a failed owner-question call: one of the CLI's own short codes, never its text. */
+function ownerQuestionError(refused: string | null): string {
+  return refused !== null && /^(bad-args|unknown-tree|gone|not-installed|launch-failed|git-failed|missing)$/.test(refused) ? refused : "failed";
 }
 
 /** A `--json` answer that says it did not work (`{"ok": false, "error": ...}`): its message, else null. */
@@ -113,6 +121,54 @@ function lastLine(s: string | undefined): string {
 export async function listNeeds(): Promise<{ items: import("./v3/needs.js").NeedItem[]; away: import("./v3/needs.js").AwayDigest | null; history: HistoryRow[] }> {
   const o = JSON.parse(await runCli(["needs", "--json"]));
   return { items: Array.isArray(o.items) ? o.items : [], away: o.away ?? null, history: parseHistory(o.history) };
+}
+
+/** One owner question as `needs questions --json` gives it (condition 2: the title is untrusted plain text, kept in memory only). */
+export interface OwnerQuestion { id: string; title: string; trees: { path: string; branch: string | null; nth?: number }[] }
+export interface OwnerQuestionRepo {
+  repo: string;
+  name: string;
+  questions: OwnerQuestion[];
+  unreadable: { path: string; branch: string | null; reason: string }[];
+  error?: string;
+}
+export interface OwnerQuestions { count: number; repos: OwnerQuestionRepo[] }
+
+const str = (x: unknown): string => (typeof x === "string" ? x : "");
+const branchOf = (x: unknown): string | null => (typeof x === "string" ? x : null);
+
+/** `needs questions --json`: the open questions in the owner's repositories. A CLI without the command reads as no
+ *  questions (older-cli.ts); any other failure throws, so the feed keeps what it last read. */
+export async function listOwnerQuestions(): Promise<OwnerQuestions> {
+  let raw: string;
+  try {
+    raw = await runCli(["needs", "questions", "--json"]);
+  } catch (e) {
+    if (e instanceof CliLacksCommand) return { count: 0, repos: [] };
+    throw e;
+  }
+  const o = JSON.parse(raw) as { repos?: unknown };
+  const repos: OwnerQuestionRepo[] = (Array.isArray(o.repos) ? o.repos : []).map((r: Record<string, unknown>) => ({
+    repo: str(r.repo),
+    name: str(r.name) || str(r.repo),
+    questions: (Array.isArray(r.questions) ? r.questions : []).map((q: Record<string, unknown>) => ({
+      id: str(q.id),
+      title: str(q.title),
+      trees: (Array.isArray(q.trees) ? q.trees : []).map((w: Record<string, unknown>) => ({ path: str(w.path), branch: branchOf(w.branch), ...(typeof w.nth === "number" && Number.isInteger(w.nth) && w.nth > 0 ? { nth: w.nth } : {}) })),
+    })),
+    unreadable: (Array.isArray(r.unreadable) ? r.unreadable : []).map((u: Record<string, unknown>) => ({ path: str(u.path), branch: branchOf(u.branch), reason: str(u.reason) })),
+    ...(typeof r.error === "string" ? { error: r.error } : {}),
+  }));
+  return { count: repos.reduce((n, r) => n + r.questions.length, 0), repos };
+}
+
+/** `needs question-open --tree <path> --id <OQ-N> [--nth N] --json`: opens the entry in the editor. Only the path, the id
+ *  and the occurrence leave here, never the title. `--nth` goes along only for a second or later occurrence of the id.
+ *  A refusal throws with the CLI's error. */
+export async function openOwnerQuestion(tree: string, id: string, nth?: number): Promise<void> {
+  const out = await cli(["needs", "question-open", "--tree", tree, "--id", id, ...(nth !== undefined && Number.isInteger(nth) && nth > 1 ? ["--nth", String(nth)] : []), "--json"]).execute();
+  const refused = jsonRefusal(out.stdout);
+  if (out.code !== 0 || refused !== null) throw new Error(refused ?? (lastLine(out.stderr) || "agent-nexus needs question-open failed"));
 }
 
 /** `engine status --json`. A CLI that cannot answer reads as a stopped engine. */
