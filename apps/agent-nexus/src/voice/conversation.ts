@@ -1,6 +1,7 @@
 import type { QuietHours } from "../quiet-hours.js";
 import type { VoiceCommand as EarCommand, VoiceEvent, VoiceLang } from "../protocol/voice.js";
 import { spoken, type SpeechOutput } from "./speech-filter.js";
+import { pickTarget } from "./target.js";
 
 /** The result of the fixed grammar for one utterance (the shape `grammar.ts` returns). */
 export type GrammarResult =
@@ -20,6 +21,16 @@ export interface ConversationDeps {
   select: (spoken: string, lang: VoiceLang, options: string[]) => number | null;
   /** Resolves a spoken session name (null: none given) to one session; null when it is not exactly one. */
   resolveTarget: (spoken: string | null, session: string) => { key: string; name: string } | null;
+  /** The sessions the window already lists, for a status answer (D5: no model, no new process). Absent: none known. */
+  sessions?: () => readonly StatusSession[];
+}
+
+/** One session as a status answer reads it: what the window already shows, nothing fetched for it. */
+export interface StatusSession {
+  key: string;
+  name: string;
+  /** `waiting`: waits for the person (a question, an approval). */
+  state: "working" | "waiting" | "idle";
 }
 
 /** The session-line events this reducer reads; the rest of a session's lines are ignored. */
@@ -66,7 +77,8 @@ export type ConversationEvent =
 
 export type Effect =
   | { kind: "ear"; cmd: EarCommand }
-  | { kind: "note"; session: string | null; level: "info" | "refused"; code: string; text: string }
+  /** `params`: what the window shows beside the code (names a speaker leaves out). */
+  | { kind: "note"; session: string | null; level: "info" | "refused"; code: string; text: string; params?: Record<string, string> }
   | { kind: "answer"; session: string; questionId: string; question: string; index: number; option: string }
   | { kind: "interrupt"; session: string }
   | { kind: "dictation"; session: string; text: string }
@@ -75,7 +87,8 @@ export type Effect =
    * `rid` is unique per request; the app hands it back on the `start.result` it produces.
    */
   | { kind: "start"; session: string; rid: string; project: string; agent: string | null; prompt: string; confirm: string | null }
-  | { kind: "command"; session: string; command: GrammarResult };
+  /** Only the mute command is carried out outside the reducer: it belongs to the ear. */
+  | { kind: "command"; session: string; command: Extract<GrammarResult, { kind: "mute" }> };
 
 export interface ConversationConfig {
   lang: VoiceLang;
@@ -188,6 +201,22 @@ const TEXT = {
     startFailed: "Could not start the session. The start failed.",
     startRefused: "Could not start that session. The reason is on the screen.",
     startPending: "Still starting.",
+    statusCounts: (running: number, waiting: number) =>
+      `${running === 0 ? "No session is running" : running === 1 ? "One session is running" : `${running} sessions are running`}, ${
+        waiting === 0 ? "none is waiting for you" : waiting === 1 ? "one is waiting for you" : `${waiting} are waiting for you`
+      }.`,
+    statusWaiting: (waiting: number) =>
+      waiting === 0 ? "No session is waiting for you." : waiting === 1 ? "One session is waiting for you." : `${waiting} sessions are waiting for you.`,
+    statusNames: (running: string, waiting: string) => `Running: ${running}. Waiting for you: ${waiting}.`,
+    none: "none",
+    statusState: { working: "is working", waiting: "is waiting for you", idle: "is idle" },
+    statusOne: (state: string) => `That session ${state}.`,
+    statusNamed: (name: string, state: string) => `${name} ${state}.`,
+    statusUnknown: "I don't know a session by that name.",
+    statusWhich: (n: number) => `${n} sessions match that name. Which one? The names are on the screen.`,
+    statusWhichNamed: (list: string) => `Which session: ${list}?`,
+    laterKept: "Okay, later. The question stays on the screen.",
+    laterNone: "Nothing is waiting for an answer.",
   },
   de: {
     question: (name: string, q: string) => `Frage in ${name}: ${q}`,
@@ -216,6 +245,22 @@ const TEXT = {
     startFailed: "Die Sitzung konnte nicht starten. Der Start ist fehlgeschlagen.",
     startRefused: "Diese Sitzung konnte ich nicht starten. Den Grund siehst du am Bildschirm.",
     startPending: "Startet noch.",
+    statusCounts: (running: number, waiting: number) =>
+      `${running === 0 ? "Keine Sitzung läuft" : running === 1 ? "Eine Sitzung läuft" : `${running} Sitzungen laufen`}, ${
+        waiting === 0 ? "keine wartet auf dich" : waiting === 1 ? "eine wartet auf dich" : `${waiting} warten auf dich`
+      }.`,
+    statusWaiting: (waiting: number) =>
+      waiting === 0 ? "Keine Sitzung wartet auf dich." : waiting === 1 ? "Eine Sitzung wartet auf dich." : `${waiting} Sitzungen warten auf dich.`,
+    statusNames: (running: string, waiting: string) => `Läuft: ${running}. Wartet auf dich: ${waiting}.`,
+    none: "keine",
+    statusState: { working: "arbeitet", waiting: "wartet auf dich", idle: "ist ruhig" },
+    statusOne: (state: string) => `Diese Sitzung ${state}.`,
+    statusNamed: (name: string, state: string) => `${name} ${state}.`,
+    statusUnknown: "Eine Sitzung mit diesem Namen kenne ich nicht.",
+    statusWhich: (n: number) => `${n} Sitzungen passen zu dem Namen. Welche meinst du? Die Namen stehen am Bildschirm.`,
+    statusWhichNamed: (list: string) => `Welche Sitzung: ${list}?`,
+    laterKept: "Gut, später. Die Frage bleibt am Bildschirm.",
+    laterNone: "Es wartet nichts auf eine Antwort.",
   },
 } as const;
 
@@ -260,7 +305,8 @@ function similar(heard: string, said: string): number {
   return contained >= 0.8 ? Math.max(dice, contained) : dice;
 }
 
-const note = (session: string | null, level: "info" | "refused", code: string, text: string): Effect => ({ kind: "note", session, level, code, text });
+const note = (session: string | null, level: "info" | "refused", code: string, text: string, params?: Record<string, string>): Effect =>
+  params ? { kind: "note", session, level, code, text, params } : { kind: "note", session, level, code, text };
 
 interface Ctx {
   s: ConversationState;
@@ -549,11 +595,17 @@ function onFinal(c: Ctx, at: number, text: string): void {
       c.out.push({ kind: "start", session: key, rid, project: cmd.project, agent: cmd.agent, prompt, confirm: null });
       return;
     }
-    case "dictation":
-      break;
-    default:
+    case "status":
+      answerStatus(c, key, at, cmd.scope, cmd.session);
+      return;
+    case "later":
+      later(c, key, at, bound);
+      return;
+    case "mute":
       c.out.push({ kind: "command", session: key, command: cmd });
       return;
+    case "dictation":
+      break;
   }
 
   const id = bound;
@@ -579,6 +631,63 @@ function onFinal(c: Ctx, at: number, text: string): void {
     return;
   }
   c.out.push({ kind: "dictation", session: key, text: cmd.text });
+}
+
+/**
+ * A status question (D5, AC9): answered from the sessions the window already lists, never a model, never a turn,
+ * never a send. On a speaker only numbers and states are spoken (D11); the names go to the window as a note.
+ * It speaks as information only, so it never opens the mic.
+ */
+function answerStatus(c: Ctx, key: string, at: number, scope: "running" | "waiting" | "session", name: string | null): void {
+  const t = TEXT[c.s.config.lang];
+  const ears = c.s.config.output === "headphones";
+  const list = c.deps.sessions?.() ?? [];
+  const names = (xs: readonly StatusSession[]) => xs.map((x) => x.name).join(", ");
+  if (scope === "session" && name !== null) {
+    const pick = pickTarget(name, { sessions: list.map((x) => ({ key: x.key, name: x.name, project: "", waiting: x.state === "waiting" })) });
+    if ("target" in pick) {
+      const hit = list.find((x) => x.key === pick.target)!;
+      const state = t.statusState[hit.state];
+      c.out.push(note(key, "info", "status.session", t.statusNamed(hit.name, state), { name: hit.name, state: hit.state }));
+      say(c, key, "info", ears ? t.statusNamed(hit.name, state) : t.statusOne(state), at);
+      return;
+    }
+    if ("ask" in pick) {
+      const hits = pick.ask.map((k) => list.find((x) => x.key === k)!);
+      const spokenList = hits.length > 1 ? `${names(hits.slice(0, -1))} ${t.or} ${hits.at(-1)!.name}` : names(hits);
+      c.out.push(note(key, "info", "status.ambiguous", t.statusWhichNamed(spokenList), { names: names(hits) }));
+      say(c, key, "info", ears ? t.statusWhichNamed(spokenList) : t.statusWhich(hits.length), at);
+      return;
+    }
+    c.out.push(note(key, "info", "status.unknown", t.statusUnknown, { name }));
+    say(c, key, "info", t.statusUnknown, at);
+    return;
+  }
+  const running = list.filter((x) => x.state === "working");
+  const waiting = list.filter((x) => x.state === "waiting");
+  const detail = t.statusNames(names(running) || t.none, names(waiting) || t.none);
+  c.out.push(note(key, "info", "status.summary", detail, { running: names(running), waiting: names(waiting) }));
+  const counts = scope === "waiting" ? t.statusWaiting(waiting.length) : t.statusCounts(running.length, waiting.length);
+  say(c, key, "info", ears ? `${counts} ${detail}` : counts, at);
+}
+
+/**
+ * "Later": the open question is set aside here only. It is not answered and nothing reaches the agent or the CLI;
+ * it stays on screen, is not announced again, and the follow-up window is closed.
+ */
+function later(c: Ctx, key: string, at: number, bound: string | null): void {
+  const t = TEXT[c.s.config.lang];
+  const v = c.s.sessions[key]!;
+  const q = v.open.find((x) => x.id === bound) ?? v.open.at(-1);
+  c.s = { ...c.s, openAt: null };
+  if (!q) {
+    c.out.push(note(key, "info", "later.none", t.laterNone));
+    say(c, key, "info", t.laterNone, at);
+    return;
+  }
+  settle(c, key, q.id, at);
+  c.out.push(note(key, "info", "later.kept", t.laterKept));
+  say(c, key, "info", t.laterKept, at);
 }
 
 function isYes(text: string, at: number, until: number): boolean {
