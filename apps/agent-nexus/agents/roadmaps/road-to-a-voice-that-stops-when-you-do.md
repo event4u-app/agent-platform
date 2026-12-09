@@ -78,10 +78,11 @@ here makes an action possible that needs a confirmation today.
 
 ## Phase 0 — Answers, baselines, spikes (no product code)
 
-- [ ] **0.1 Owner answers** OQ-V1 to OQ-V6; each open one blocks only its steps.
+- [x] **0.1 Owner answers** OQ-V1 to OQ-V6; each open one blocks only its steps.
       verify: the Decisions table records answer and date.
       council 2026-12-08 (two seats, anthropic/fable and openai/codex-default, subscription; neutral prompt with the options verbatim, no recommendation shown; the api run got no seat): OQ-V2 → option 1 by both seats, read as "both phrases gated on 0.6; 'default' is the phrase preselected after the per-machine opt-in, never wake on by default". OQ-V5 → split (fable: 1 behind a flag; codex: 2 until a with/without-hint comparison exists) → escalated to the owner, 3.10 stays blocked. OQ-V6 → split (fable: 1, ending on the first unanswered window or on lock/sleep rather than a 10-min clock; codex: 2 for delayed questions) → escalated to the owner; until then the conversation controller ships with delayed self-opening off. Both seats name one open point for the owner: how captured speech may become a submitted turn without an owner action (bystander speech as prompt injection into a session with permissive approvals); this lane's answer is insert-by-default and `seen:false` on every automatic send.
-      blocked: OQ-V1, OQ-V3 and OQ-V4 are the owner's (OQ-V4 names the owner's devices and whether vendor clouds hear titles, a privacy floor); OQ-V5 and OQ-V6 came back split from the council.
+      owner 2026-12-09 ("everything configurable, default off; it is the user's call what they allow"): OQ-V1 → own devices (Siri, Home Assistant, over the SSH door) may start sessions in projects registered for it; production targets, unknown targets and elevated modes are each their own setting, default off; a door key stays scoped and revocable (6.3). OQ-V3 → a three-state setting `off` (default) · `key-held` (allow-once only while the key is held, after the announcement) · `allowed`. OQ-V4 → Home Assistant hub with fixed phrases; vendor clouds get numbers only; titles an opt-in setting, default off. OQ-V5 → a setting, default off; when on, only for sessions started by voice. OQ-V6 → a setting, default off; when on, a tone first, and the mode ends on the first unanswered window or on lock/sleep.
+      done: every OQ has its answer and date here and at its block below.
 - [ ] **0.2 Test corpus** outside the repo, with consent: (a) 60 German work
       sentences with English terms and real project names, (b) 30 with pauses
       of 1–5 s, (c) 20 with negation, (d) ≥72 h without the wake word,
@@ -208,7 +209,7 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
       done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); a live `question.requested` is read out once with numbered options, none once settled on screen; a prose question is read out but its choice only goes into the composer (`conversation-store.test.ts` 3.3, `chatview-conversation.test.tsx`, `tests/voice-conversation*.test.ts`).
 - [x] **3.4 Follow-up window** with self-echo comparison.
       verify: its own replayed announcement yields no answer.
-      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); its own replayed announcement heard back yields no answer (`conversation-store.test.ts` 3.4). The window opens the mic only on Talk: the self-opening window ships off until OQ-V6.
+      done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); its own replayed announcement heard back yields no answer (`conversation-store.test.ts` 3.4). The window opens the mic only on Talk unless `voice.selfOpen` is on (OQ-V6, default off): then a tone played to its end first, the first unanswered self-opened window ends the mode, and so do a hidden window and a gap in the ticks over 30 s (sleep); a lock without sleep is not seen yet (1.5) (`tests/voice-conversation-selfopen.test.ts`, `conversation-store.test.ts`).
 - [x] **3.5 Answer bound to its question id**; a number, ordinal or wording selects an option in code.
       verify: "die zweite", "zwei" and the wording hit the same option; an answer
       to a settled question returns refused.
@@ -216,9 +217,9 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
 - [x] **3.6 Two stops** (D6).
       verify: "stopp" ends output and the agent keeps running; "brich … ab" names the target and waits.
       done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); "stopp" only hushes; "brich ab" names the target, "ja" interrupts only after the confirmation was heard and only the turn it named (`conversation-store.test.ts` 3.6, `tests/voice-conversation-confirm.test.ts`, `voice-conversation-review2.test.ts`).
-- [ ] **3.7 Approvals by voice** per OQ-V3.
+- [x] **3.7 Approvals by voice** per OQ-V3.
       verify: "erlauben" without the held key changes nothing and says why.
-      blocked: OQ-V3 is the owner's; until then every approval by voice is refused in code (grammar `refused`, the conversation reducer never emits an answer for an approval, `voice send` has no answer path).
+      done: `voice.approvals` in `NX:src/voice/settings.ts` (`off` default · `key-held` · `allowed`; strict read, one key set under a lock, `voice settings reset` as the way out; raising refused from an agent session or an unreadable process table), Settings › Voice (`gui/src/v3/settings-voice.tsx`, en and de). The grammar parses only an anchored allow-once as `approve`; "always", "everything" and mode/model/account stay refused. The window allows once only the approval its Talk window was opened for, only after that approval's announcement was heard in full, with `key-held` only while Talk is held, and says "allowed once" only after the bridge applied it; `voice send` and the inbox never answer (`tests/voice-conversation-approvals.test.ts` incl. "3.7 verify: with the default (off), erlauben changes nothing and says why", "3.7 key-held verify: …", "3.7 a delayed allow approves only the approval its window was opened for …", "3.7 'Allowed once' is said only after the bridge applied it …"; `voice-grammar.test.ts` "3.7 threat (d)"; `voice-send.test.ts` "3.7 threat (c)"; `voice-settings.test.ts`; `conversation-store.test.ts`; `settings-voice.test.tsx`).
 - [ ] **3.8 Harness rule** (harness step 8.4) once accepted there.
       verify: corpus (c): no lost negation reaches class C without read-back.
       progress: no voice turn reaches class C as the owner's words unless sent from the window's own bridge after it was on screen; the CLI and the inbox can only write `seen:false` (`tests/voice-send.test.ts`, `packages/agent-core` `act.test.mjs`).
@@ -226,9 +227,9 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
 - [x] **3.9 Progress:** a short announcement at the end of a turn; never "done" without its event.
       verify: a failed turn is announced as failed.
       done: the window's controller `NX:gui/src/voice/conversation-store.ts` drives the reducer `NX:src/voice/conversation.ts` with the open chat's live lines (`useBridge` `live`, history and replay never) and the shared ear (`gui/src/voice/hub.ts`); mode switch, Talk and note in the composer (`gui/src/voice/conversation-toggle.tsx`); a failed turn is announced as failed, a good one as done, only from its `turn.end` (`conversation-store.test.ts` 3.9).
-- [ ] **3.10 Voice hint to the agent** per OQ-V5.
+- [x] **3.10 Voice hint to the agent** per OQ-V5.
       verify: the owner's text is unchanged; the hint is in the start log; no hint without "yes".
-      blocked: OQ-V5 came back split from the council (see 0.1); the owner decides.
+      done: `voice.hint` (default off, `NX:src/voice/hint.ts`): a session started by `voice start` gets one fixed sentence through `--append-system-prompt` (Claude, new sessions only); the prompt on stdin stays byte-identical and the hint is in the start's result and output; Codex gets none and says why (`-c developer_instructions` would replace the account's own); starts over the SSH door, MCP and plain `run -p` never get it (`tests/voice-start.test.ts` "3.10 verify: …", "3.10 default", "a start over the SSH door … never gets the hint"; `headless.test.ts`).
 
 ## Phase 4 — Reach Nexus without finding a window
 
@@ -270,29 +271,40 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
 
 ## Phase 6 — The door outward: Siri (opens with OQ-V1 and platform O6 held)
 
-- [ ] **6.1 Methods on `remote rpc`**, each with a scope: `needs.summary`,
+- [x] **6.1 Methods on `remote rpc`**, each with a scope: `needs.summary`,
       `needs.later`, `question.answer`, `send`, and `session.start` only per OQ-V1.
       verify: any other method answers `not_implemented`; a key without the
       "start" scope is refused on `session.start`.
-- [ ] **6.2 Start from outside** per OQ-V1 (registered projects only; never
+      done: `NX:src/remote.ts` `RPC_METHODS` (eight methods: `needs.list`/`needs.summary` view, `needs.later` later, `question.answer`/`approval.deny` answer, `approval.allow_once` approve, `send` send, `session.start` start); plain `remote rpc` keeps the three old methods; an agent caller is refused, and where the process table cannot be read only viewing answers (`tests/remote.test.ts` "the method table is the whole surface; nothing escalates", `tests/remote-doors.test.ts`). `question.answer` is validated and bound to the question id but refused with a sentence: the bridge inbox carries no question answers yet (a session-core inbox kind).
+- [x] **6.2 Start from outside** per OQ-V1 (registered projects only; never
       production or unknown targets; never an elevated mode). The invariant in
       `NX:src/remote.ts:12-15` and `NX:NON-GOALS.md` is rewritten in the same step, not bypassed.
       verify: an unlisted project, a production target and a mode wish are each refused and noted in the chat.
-- [ ] **6.3 One key per door**, forced command, no shell or forwarding; name, scope and revocation in `remote.json`.
+      done: per the owner's OQ-V1 answer: `remote start allow|deny|unmark <project> [--production]` and `remote start production|unknown|elevated on|off`, all off by default; production is a kept owner mark or a marker in the project name or any folder of the start path, its real path included; voice start's resolution and `run -p` path, labelled `remote`. Every refusal is a sentence and a note in `<root>/remote-notes.json`, shown as one Needs-you item in en and de (`remote notes clear`). `NON-GOALS.md`, the `remote.ts` header and `docs/contracts/remote.md` rewritten (`tests/remote-doors.test.ts`: one test per switch for the default off, the refusal and the switch on; "deny keeps the production mark …"; "production is read from every folder of the start path …"). A mode wish is refused even with `elevated` on: `run -p` carries no mode yet, so the switch has nothing to open (named in remote.md).
+- [x] **6.3 One key per door**, forced command, no shell or forwarding; name, scope and revocation in `remote.json`.
       verify: the Siri key can do nothing but `remote rpc`; revoked → refused on the next call.
-- [ ] **6.4 Marked as remote:** `start:"remote"`, `seen:false`; replays with the same id act once.
+      done: `remote door add|list|set|rm`; a door has a random id, the printed `authorized_keys` line forces `agent-nexus remote rpc --door <name>.<id>` with no pty, forwarding or rc; Nexus never writes `~/.ssh`; the door is read on every request, so `door rm` or a narrowed scope refuses the next call on an open connection, and a door added again under the same name refuses the old key; a new door is view-only; raising a door from an agent session is refused (`tests/remote-doors.test.ts` threats (a)–(f), "a door removed and added again under the same name has a new id …", "raising a remote setting from inside an agent session …"; Settings › Remote, `settings-remote-doors.test.tsx`).
+- [x] **6.4 Marked as remote:** `start:"remote"`, `seen:false`; replays with the same id act once.
       verify: the same call twice starts one session.
+      done: door (name and id) plus request id is the idempotency key of `session.start` and of `send` (`<root>/remote-sends.json`, 24 h, at most 200, no text stored); the first prompt is the existing `{mode:"remote",seen:false}` turn and the answer carries `start:"remote"`; the same call twice starts one session and the replay answers the first receipt (`tests/remote-doors.test.ts` threat (c)).
 - [ ] **6.5 Shortcut templates** (iPhone, Watch, Mac; the HomePod limit documented).
       verify: each runs against a test machine; locked phone → numbers only.
+      progress: templates in `NX:starlight/src/content/docs/guides/remote-doors.mdx` (Shortcuts "Run Script over SSH" with a door key; one JSON request as the SSH command; HomePod not claimed).
+      blocked: running them needs the owner's iPhone, Watch and a test machine.
 
 ## Phase 7 — Home Assistant as hub; Alexa and Google by fixed phrases (opens with OQ-V4)
 
 - [ ] **7.1 HA conversation agent** passing text over the SSH door.
       verify: works with the internet cut; the origin is shown in the chat.
+      progress: the Nexus side: a door's `send` labelled `remote`, never seen, a hosted session without Enter; the HA YAML template in `remote-doors.mdx`.
+      blocked: needs the owner's Home Assistant with the internet cut.
 - [ ] **7.2 Fixed phrases** as HA scripts for Alexa and Google (status, later, deny, named flows).
       verify: the phrase carries a name only; the reply contains numbers, no titles.
+      progress: `needs.summary` answers counts only, titles only for a door with `titles` on (OQ-V4, default off; `tests/remote-doors.test.ts` threat (e)); HA scripts per fixed phrase (status, later, deny) in `remote-doors.mdx`.
+      blocked: the phrases run on the owner's HA with Alexa/Google.
 - [ ] **7.3 Device table** in the docs, every row with a dated source.
       verify: no row without a source and date.
+      blocked: each row's vendor capability is re-checked on the day with 0.8, which waits for 0.5 and 0.6.
 
 ## Acceptance criteria
 
@@ -313,7 +325,8 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
       a fresh install does not listen; muted = mic closed.
 - [ ] **AC7** Every message from voice or from outside carries and shows its origin.
 - [x] **AC8** Until OQ-V1 says otherwise, nothing starts or ends from outside.
-      done: `remote rpc` has three methods (`needs.list`, `approval.allow_once`, `approval.deny`); every other one, `session.*` included, answers `not_implemented` (`tests/remote.test.ts` "the method table is the whole surface; nothing escalates"). Phase 6 reopens it with OQ-V1.
+      owner 2026-12-09 (OQ-V1): starts from a door are allowed in registered projects, everything beyond behind a switch, default off (6.1–6.4); nothing ends a session from outside.
+      before: `remote rpc` has three methods (`needs.list`, `approval.allow_once`, `approval.deny`); every other one, `session.*` included, answers `not_implemented` (`tests/remote.test.ts` "the method table is the whole surface; nothing escalates"). Phase 6 reopens it with OQ-V1.
 - [x] **AC9** Status questions call no model.
       done: in conversation mode a spoken status question ("was läuft gerade", "wer wartet auf mich", "was macht ‹Sitzung›") is answered from the session rows the window already lists (`V3App` hands them over, `provideWindowSessions`): no model, no turn, no send, no process; a speaker hears numbers and states only (D11), the names are a note in the window; two similar names lead to a question. "Später"/"later" sets the open question aside in the window without answering it (`tests/voice-conversation-status.test.ts`, `conversation-store.test.ts` "status and later", `conversation-toggle.test.tsx`).
 - [x] **AC10** The mic element looks the same everywhere, and all its texts exist in de and en.
@@ -370,6 +383,7 @@ changes `NX:src/remote.ts:14-15`, which two roadmaps cite.
 2. No: from outside, a start is only a *request* under "Needs you" (v4).
 3. No starts and no text from outside at all; status and answers only.
 Recommendation: 2. It keeps the invariant and still makes "start in ‹project›" from Siri one tap away.
+Owner 2026-12-09: option 1, with everything beyond it a setting, default off: production targets, unknown targets and elevated modes each have their own switch. A stolen door key stays scoped and revocable (6.3).
 
 **OQ-V2 — Wake phrase.**
 1. "Hey Nexus" by default; bare "Nexus" only if 0.6 passes for it.
@@ -382,22 +396,26 @@ Council 2026-12-08: option 1, both seats (see 0.1); both phrases still pass 0.6 
 1. Allow-once while a key is held, after the announcement.
 2. No positive approval by voice in v1 (deny and later only).
 Recommendation: 2. A held key proves presence, not that the sentence was heard right.
+Owner 2026-12-09: a three-state setting, `off` (default) · `key-held` (option 1) · `allowed`. Allow-once only; never "always allow".
 
 **OQ-V4 — Alexa / Google: which devices do you run, and may vendor clouds hear titles?**
 1. Home Assistant hub with fixed phrases; vendor clouds get numbers only.
 2. Same, but titles are allowed as an opt-in setting.
 3. Skip Alexa/Google; Siri and HA only.
 Recommendation: 1.
+Owner 2026-12-09: option 1; titles as an opt-in setting (option 2's switch), default off.
 
 **OQ-V5 — Give the agent a one-sentence voice hint at start** (short questions, numbered options)?
 1. Yes, only for sessions started by voice.
 2. No.
 Recommendation: 1.
+Owner 2026-12-09: option 1 as a setting, default off.
 
 **OQ-V6 — In conversation mode, may Nexus open the mic by itself when an agent asks minutes later?**
 1. Yes, with a tone first; the mode ends after 10 min of quiet.
 2. No; announce only, listen on key or wake.
 Recommendation: 1.
+Owner 2026-12-09: option 1 as a setting, default off; a tone first; the mode ends on the first unanswered window or on lock/sleep, not on a 10-minute clock.
 
 ## Risk register
 
@@ -410,7 +428,7 @@ Recommendation: 1.
 | Colleagues are overheard (criminal law, GDPR) | D10, 5.2, 5.3, 5.5; legal review before company use |
 | Nexus hears itself | 3.4, 5.7 |
 | A command from a video or an inaudible signal | D14; anything consequential only with the key or on screen |
-| A stolen door key starts sessions | OQ-V1 option 2 default; 6.3 scope and revocation |
+| A stolen door key starts sessions | a door is view-only until scoped; `start` only in registered projects; 6.3 per-door id, scope and revocation |
 | The wrong project starts | 2.7 announcement and question |
 | The package cannot be signed or is too big | 0.4 as the gate |
 | Vendors change their assistants again | 7.3 dated; Phase 7 builds only on HA |
