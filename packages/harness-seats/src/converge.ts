@@ -3,11 +3,13 @@
 // reach a seat, and neither does a packet whose owner history is incomplete or
 // cannot be checked against the session. Seat one decides at normal risk with
 // strong authorization; a second seat of another vendor must agree at high
-// risk or weak authorization, and its dissent is final. An error, a timeout,
-// malformed output or any split asks the owner. Every call and every decision
-// is recorded.
+// risk or weak authorization. A split (seat one runs, seat two asks) asks the
+// owner unless the setting "third seat breaks ties" is on; then a seat of a third
+// vendor decides it. An error, a timeout or malformed output asks the owner.
+// Every call and every decision is recorded.
 
 import { isReserved } from '../../harness/src/gate.ts';
+import { DEFAULT_HARNESS_SETTINGS } from '../../harness/src/settings.ts';
 import type { SessionMessage } from '../../harness/src/quote.ts';
 import { type SeatPacket, packetHash, renderSeatPrompt, validatePacket, verifyOwnerTurns } from './packet.ts';
 import type { NetStatus, SeatOutcome, VerdictRecorder } from './record.ts';
@@ -15,20 +17,19 @@ import type { SeatRunner } from './runner.ts';
 import { parseSeatVerdict } from './verdict.ts';
 
 /**
- * O2 (proposal, owner-reserved): after this many consecutive seat failures
- * (error, timeout, malformed) the session stops calling seats and asks the
- * owner. Matches the gate's breaker count of 3 consecutive refusals.
+ * O2: after this many consecutive seat failures (error, timeout, malformed) the
+ * session stops calling seats and asks the owner. The default of the harness
+ * setting `seats.breakerConsecutive` (3, as the gate's breaker).
  */
-export const SEAT_BREAKER_CONSECUTIVE = 3;
+export const SEAT_BREAKER_CONSECUTIVE = DEFAULT_HARNESS_SETTINGS.seats.breakerConsecutive;
 
 /**
- * D5: "a third only to break a tie", and "disagreement means ask owner". The
- * only split that reaches a second seat is seat one's run against the
- * independent seat's ask; a third seat deciding it would overrule the second
- * vendor, so no case is left where a third seat may vote. False: every split
- * asks the owner and no third seat is ever called. Owner-reserved.
+ * D5: "a third only to break a tie". The only split is seat one's run against
+ * the second vendor's ask. Owner, 2026-12-09: a setting, default off, so every
+ * split asks the owner; on, a seat of a third vendor decides the split.
+ * Production, unknown and class R reach no seat either way.
  */
-export const THIRD_SEAT_BREAKS_TIES = false;
+export const THIRD_SEAT_BREAKS_TIES = DEFAULT_HARNESS_SETTINGS.seats.thirdSeatBreaksTies;
 
 /** One session's breaker. Tripped stays tripped until the session ends. */
 export class SeatBreaker {
@@ -71,6 +72,8 @@ export interface ConveneInput {
     sessionId: string;
     /** `advisory`: decisions are recorded and returned but a host does not act on them. */
     mode?: 'enforced' | 'advisory';
+    /** D5's setting `seats.thirdSeatBreaksTies`; absent: the default (off). */
+    thirdSeatBreaksTies?: boolean;
     newInstance: () => string;
     now: () => string;
 }
@@ -177,6 +180,12 @@ export async function convene(input: ConveneInput): Promise<ConveneResult> {
     if (failed(two)) return finish('ask-owner', `seat ${secondSeat.id}: ${two.outcome}`, false);
     if (two.outcome === 'run') return finish('run', `seats ${first.id} and ${secondSeat.id} agree`, true);
 
-    // Split: seat one runs, the independent seat asks. Its dissent is final (D5).
-    return finish('ask-owner', `seats ${first.id} and ${secondSeat.id} disagree: the owner decides`, true);
+    // Split: seat one runs, the independent seat asks.
+    if ((input.thirdSeatBreaksTies ?? THIRD_SEAT_BREAKS_TIES) !== true) return finish('ask-owner', `seats ${first.id} and ${secondSeat.id} disagree: the owner decides`, true);
+    const thirdSeat = rest.find((s) => s.vendor !== first.vendor && s.vendor !== secondSeat.vendor);
+    if (!thirdSeat) return finish('ask-owner', `seats ${first.id} and ${secondSeat.id} disagree, and no third seat of another vendor is configured: the owner decides`, false);
+    const three = await ask(thirdSeat);
+    if (failed(three)) return finish('ask-owner', `seats ${first.id} and ${secondSeat.id} disagree; third seat ${thirdSeat.id}: ${three.outcome}`, false);
+    if (three.outcome === 'run') return finish('run', `seats ${first.id} and ${secondSeat.id} disagree; third seat ${thirdSeat.id} runs`, true);
+    return finish('ask-owner', `seats ${first.id} and ${secondSeat.id} disagree; third seat ${thirdSeat.id} asks the owner`, true);
 }
