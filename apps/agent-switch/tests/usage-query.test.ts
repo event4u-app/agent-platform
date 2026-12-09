@@ -44,7 +44,7 @@ let logged = false;
 const env = Object.fromEntries(["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "DISABLE_AUTOUPDATER", "CLAUDECODE"].map((k) => [k, process.env[k] ?? null]));
 const log = (stdin) => { if (logged) return; logged = true; fs.appendFileSync(logFile, JSON.stringify({ argv, configDir: process.env.CLAUDE_CONFIG_DIR ?? null, stdin, env, cwd: process.cwd(), pid: process.pid }) + "\\n"); };
 if (mode === "exit") { log(""); process.exit(1); }
-if (mode === "stubborn") process.on("SIGTERM", () => {});
+if (mode === "stubborn") { process.on("SIGTERM", () => {}); log(""); }
 process.stdin.on("data", (d) => {
   buf += d;
   const nl = buf.indexOf("\\n");
@@ -241,7 +241,8 @@ test("runUsageQuery: a Claude Code that ignores the stop request is ended anyway
   const s = stub("stubborn");
   const { configDir } = profile();
   const before = usageQueryDeps.timeoutMs;
-  usageQueryDeps.timeoutMs = 400;
+  // Long enough for the stub to start and record its pid first: a Windows process start alone can take that long.
+  usageQueryDeps.timeoutMs = process.platform === "win32" ? 3_000 : 400;
   try {
     assert.equal(await runUsageQuery(configDir), null);
   } finally {
