@@ -30,6 +30,7 @@ export const FILES_API: FilesApi = {
   undo: ipc.filesUndo,
   open: ipc.filesOpen,
   usages: ipc.filesUsages,
+  movePlan: ipc.filesMovePlan,
 };
 
 const name = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1).toLowerCase();

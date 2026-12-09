@@ -3646,6 +3646,8 @@ export interface FileRefusal {
   message: string;
   sessions?: string[];
   path?: string;
+  /** `stale-plan` (files move-plan --binding): what changed since the preview was made. */
+  changed?: { root: string; path: string; what: "content" | "head" }[];
 }
 
 export type FileGit = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
@@ -3753,6 +3755,42 @@ export interface UsagesResult {
   scannedFiles: number;
 }
 
+/** One edit of `files move-plan --json` (contract § Move preview). */
+export interface MoveEdit {
+  class: Exclude<RefClass, "unresolved">;
+  kind: string;
+  root: string;
+  path: string;
+  newPath?: string;
+  line: number;
+  column: number;
+  before: string;
+  after: string | null;
+  selected: boolean;
+  locked: boolean;
+  insert?: true;
+  preview: string;
+  target?: string;
+  via?: string;
+  reason?: string;
+}
+
+/** `files move-plan --json` (schema 1): what a move would have to change; apply is closed (`gate.apply` false). */
+export interface MovePlan {
+  schema: 1;
+  from: { root: string; path: string; kind: "file" | "dir" };
+  to: { root: string; path: string };
+  fqcns: { from: string; to: string | null; reason?: string }[];
+  groups: { root: string; head: string | null; edits: MoveEdit[] }[];
+  unresolved: UsageRef[];
+  counts: { exact: number; loose: number; persisted: number; unresolved: number };
+  truncated: number;
+  complete: boolean;
+  timedOut: boolean;
+  binding: { hash: string; token: string; files: { root: string; path: string; sha256: string }[]; heads: { root: string; head: string | null }[] };
+  gate: { apply: false; reason: string };
+}
+
 export type FileOpenTarget = "vscode" | "cursor" | "phpstorm" | "idea" | "finder" | "terminal";
 
 export const isFileRefusal = (x: unknown): x is FileRefusal => !!x && typeof x === "object" && (x as { ok?: unknown }).ok === false && typeof (x as { error?: unknown }).error === "string";
@@ -3825,6 +3863,10 @@ export const filesOpen = (root: string, path: string, target: FileOpenTarget) =>
 /** `files usages --root R --path P [--members] --json`: every reference to a file or folder, read-only. */
 export const filesUsages = (root: string, path: string, o: { members?: boolean } = {}) =>
   filesCall<UsagesResult>(["files", "usages", "--root", root, "--path", path, ...(o.members ? ["--members"] : []), "--json"]);
+
+/** `files move-plan --root R [--to-root R2] --members FROM TO [--binding TOKEN] --json`: the edits a move would need, read-only; nothing is written. */
+export const filesMovePlan = (root: string, from: string, to: string, o: { toRoot?: string; binding?: string } = {}) =>
+  filesCall<MovePlan>(["files", "move-plan", "--root", root, ...(o.toRoot && o.toRoot !== root ? ["--to-root", o.toRoot] : []), "--members", from, to, ...(o.binding ? ["--binding", o.binding] : []), "--json"]);
 
 // ---- The agent's own browser (road-to-a-browser-the-agent-enters-by-its-own-door) ----
 

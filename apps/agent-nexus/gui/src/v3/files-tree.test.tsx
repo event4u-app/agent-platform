@@ -39,6 +39,7 @@ function fakeApi(tree: Record<string, FileEntry[]>, over: Partial<FilesApi> = {}
     undo: vi.fn(async (): Promise<FileUndoJson> => ({ ok: true, entry: "e", op: "delete", state: "undone", restored: [{ root: ROOT, path: "a.txt" }], conflicts: [] })),
     open: vi.fn(async (_r: string, path: string, target: string) => ({ ok: true as const, target, path })),
     usages: vi.fn(async (root: string, path: string): Promise<UsagesResult> => ({ schema: 1, target: { root, path, kind: "file", files: 1, fqcns: [] }, roots: [{ root, state: "searched" }], refs: [], unresolved: [], counts: { exact: 0, loose: 0, persisted: 0, unresolved: 0 }, truncated: 0, complete: true, timedOut: false, scannedFiles: 3 })),
+    movePlan: vi.fn(async () => ({ ok: false, error: "failed", message: "not used here" }) satisfies FileRefusal),
     ...over,
   };
   return api;
