@@ -330,9 +330,10 @@ test("the mode ends after the idle time without an exchange", () => {
   assert.equal(k.s.sessions.s1!.on, false);
 });
 
-test("a grammar 'conversation off' ends the mode; other commands pass through", () => {
+test("a grammar 'conversation off' ends the mode; a status question is answered here, not passed on", () => {
   let r = run(on(conv()).s, { t: "key.open", at: T0 + 10 }, final("status", T0 + 20));
-  assert.equal(r.out.filter((e) => e.kind === "command").length, 1);
+  assert.deepEqual(r.out.filter((e) => e.kind === "command"), []);
+  assert.ok(notes(r.out).some((n) => n.kind === "note" && n.code === "status.summary"));
   r = run(r.s, { t: "key.open", at: T0 + 30 }, final("gespräch beenden", T0 + 40));
   assert.equal(r.s.sessions.s1!.on, false);
 });
