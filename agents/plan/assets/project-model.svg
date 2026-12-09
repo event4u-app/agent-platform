@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>A project, its repositories, a session's reach and the three Git scopes</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+    <marker id="arrb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3b6fd8"/>
+    </marker>
+  </defs>
+  <rect width="960" height="520" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">A project knows its repositories — a session knows what it reaches</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-g · verified at main@aa5e95ffc · plan, not implemented</text>
+
+  <!-- column labels -->
+  <g font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">
+    <text x="40" y="90">PROJECT (projects.json)</text>
+    <text x="330" y="90">CHECKOUTS ON DISK</text>
+    <text x="690" y="90">ONE SESSION (launch record)</text>
+  </g>
+
+  <!-- project card -->
+  <rect x="40" y="100" width="240" height="230" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="56" y="124" font-size="14" font-weight="600" fill="#1f2937">galawork</text>
+  <text x="56" y="142" font-size="11" fill="#6b7280">id · revision 7 · pinned</text>
+  <g font-size="12">
+    <rect x="56" y="156" width="208" height="30" rx="6" fill="#fff7e0" stroke="#d4a017"/>
+    <text x="68" y="176" fill="#7a5a00">★ galawork-api   main</text>
+    <rect x="56" y="194" width="208" height="30" rx="6" fill="#ffffff" stroke="#d1d5db"/>
+    <text x="68" y="214" fill="#374151">galawork-web</text>
+    <rect x="56" y="232" width="208" height="30" rx="6" fill="#ffffff" stroke="#d1d5db"/>
+    <text x="68" y="252" fill="#374151">javascript   (shared? J-Q1)</text>
+    <rect x="56" y="270" width="208" height="30" rx="6" fill="#ffffff" stroke="#d1d5db"/>
+    <text x="68" y="290" fill="#374151">infrastructure</text>
+  </g>
+  <text x="56" y="320" font-size="11" fill="#6b7280">membership grants nothing</text>
+
+  <!-- checkouts -->
+  <g font-size="12">
+    <rect x="330" y="100" width="300" height="76" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+    <text x="344" y="122" font-weight="600" fill="#1f2937">galawork-api</text>
+    <rect x="344" y="132" width="128" height="32" rx="6" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="356" y="152" fill="#374151">main checkout</text>
+    <rect x="484" y="132" width="134" height="32" rx="6" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="494" y="152" fill="#1e3a8a">.worktrees/gw-4821</text>
+
+    <rect x="330" y="188" width="300" height="76" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+    <text x="344" y="210" font-weight="600" fill="#1f2937">galawork-web</text>
+    <rect x="344" y="220" width="128" height="32" rx="6" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="356" y="240" fill="#374151">main checkout</text>
+    <rect x="484" y="220" width="134" height="32" rx="6" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="494" y="240" fill="#1e3a8a">.worktrees/gw-4821</text>
+
+    <rect x="330" y="276" width="300" height="54" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+    <text x="344" y="298" font-weight="600" fill="#1f2937">javascript · infrastructure</text>
+    <text x="344" y="318" font-size="11" fill="#6b7280">main checkouts only — not reached, no tree</text>
+  </g>
+  <line x1="264" y1="171" x2="328" y2="138" stroke="#6b7280" marker-end="url(#arr)"/>
+  <line x1="264" y1="209" x2="328" y2="226" stroke="#6b7280" marker-end="url(#arr)"/>
+  <line x1="264" y1="262" x2="328" y2="300" stroke="#6b7280" marker-end="url(#arr)"/>
+
+  <!-- session -->
+  <rect x="690" y="100" width="230" height="230" rx="10" fill="#ffffff" stroke="#3b6fd8"/>
+  <g font-size="12">
+    <text x="706" y="124" font-weight="600" fill="#1e3a8a">claude · GW-4821</text>
+    <text x="706" y="148" fill="#374151">cwd: api/.worktrees/gw-4821</text>
+    <text x="706" y="168" fill="#374151">project: galawork @ rev 7</text>
+    <text x="706" y="188" fill="#374151">reach: api tree, web tree</text>
+    <text x="706" y="208" fill="#374151">(--add-dir web tree)</text>
+    <line x1="706" y1="222" x2="904" y2="222" stroke="#e5e7eb"/>
+    <text x="706" y="244" fill="#374151">harness: inside = reach</text>
+    <text x="706" y="264" fill="#374151">javascript write → class C</text>
+    <text x="706" y="290" font-size="11" fill="#6b7280">written once at the start;</text>
+    <text x="706" y="306" font-size="11" fill="#6b7280">clear · handoff · resume keep it</text>
+  </g>
+  <line x1="688" y1="150" x2="620" y2="150" stroke="#3b6fd8" stroke-width="1.6" marker-end="url(#arrb)"/>
+  <line x1="688" y1="186" x2="620" y2="236" stroke="#3b6fd8" stroke-width="1.6" marker-end="url(#arrb)"/>
+
+  <!-- git scopes band -->
+  <text x="40" y="370" font-size="11" font-weight="600" fill="#6b7280" letter-spacing="1">GIT — TWO SURFACES, THREE SCOPES</text>
+  <g font-size="12">
+    <rect x="40" y="382" width="270" height="110" rx="10" fill="#e8f5e9" stroke="#2e7d32"/>
+    <text x="56" y="406" font-weight="600" fill="#1b5e20">Project › Git (read view)</text>
+    <text x="56" y="428" fill="#1b5e20">all 4 members: branch, changed,</text>
+    <text x="56" y="446" fill="#1b5e20">ahead/behind, PRs, trees, who works</text>
+    <text x="56" y="470" fill="#1b5e20">acts: Fetch selected · nothing else</text>
+
+    <rect x="330" y="382" width="590" height="110" rx="10" fill="#e0ecff" stroke="#3b6fd8"/>
+    <text x="346" y="406" font-weight="600" fill="#1e3a8a">Session › bar button · flyout · Changes · Ship (the task's checkouts)</text>
+    <rect x="346" y="418" width="276" height="60" rx="6" fill="#ffffff" stroke="#3b6fd8"/>
+    <text x="358" y="438" font-weight="600" fill="#1e3a8a">galawork-api · worktree-gw-4821</text>
+    <text x="358" y="458" fill="#374151">8 files · stage · commit · stash (repo's)</text>
+    <rect x="632" y="418" width="276" height="60" rx="6" fill="#ffffff" stroke="#3b6fd8"/>
+    <text x="644" y="438" font-weight="600" fill="#1e3a8a">galawork-web · worktree-gw-4821</text>
+    <text x="644" y="458" fill="#374151">3 files · stage · commit · stash (repo's)</text>
+  </g>
+  <text x="480" y="508" text-anchor="middle" font-size="11" fill="#6b7280">each section is the repository scope · Ship: one sheet, one bound preview per repository, one confirmation naming the count</text>
+</svg>

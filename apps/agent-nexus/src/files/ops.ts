@@ -25,7 +25,7 @@ import * as path from "node:path";
 
 import { changedBelow, EMPTY_DIR, EMPTY_FILE, manifest, treeHash, type TreeHash } from "./hash.js";
 import { type Conflict, type Item, Journal, type JournalEntry, type Step } from "./journal.js";
-import { checkName, FileRefused, foldsCase, type Ident, identOf, isInside, isSecretName, parentUnchanged, resolveIn, sameIdent, stillInside } from "./paths.js";
+import { checkName, FileRefused, foldsCase, type Ident, identOf, isInside, isSecretName, parentUnchanged, type Resolved, resolveIn, sameIdent, stillInside } from "./paths.js";
 import { moveNoReplace, present, removePlaceholder, tmpBeside } from "./prim.js";
 import type { Trash } from "./trash.js";
 
@@ -609,7 +609,8 @@ export function nestedCheckout(abs: string, rel = ""): string | null {
   return null;
 }
 
-function source(root: string, rel: string) {
+/** A move or rename source (R4), and never a folder that holds another checkout. */
+export function source(root: string, rel: string) {
   const r = resolveIn(root, rel, { mustExist: true });
   if (r.lst!.isDirectory()) {
     const nested = nestedCheckout(r.abs);
@@ -618,7 +619,8 @@ function source(root: string, rel: string) {
   return r;
 }
 
-function destination(root: string, rel: string) {
+/** A new name for a move or rename: a valid name, nothing there (R4, R6). */
+export function destination(root: string, rel: string) {
   const leaf = rel.slice(rel.lastIndexOf("/") + 1);
   checkName(leaf);
   return resolveIn(root, rel, { mustBeAbsent: true });
@@ -719,6 +721,16 @@ export function duplicate(d: OpsDeps, root: string, rel: string, opts: { to?: st
   });
 }
 
+/** Two names that differ only in case (and Unicode normalisation). Pure. */
+export const caseOnly = (a: string, b: string) => a !== b && a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
+
+/** The case-only new spelling of `s`: refused when another entry (not `s` itself, as a case-folding volume reports it) holds that name. */
+export function caseOnlyTarget(root: string, s: Resolved, toRel: string): Resolved {
+  const t = resolveIn(root, toRel);
+  if (t.lst && !(t.lst.ino === s.lst!.ino && t.lst.dev === s.lst!.dev)) throw new FileRefused("exists", `${t.rel} exists; nothing is overwritten`);
+  return t;
+}
+
 export function rename(d: OpsDeps, root: string, rel: string, name: string, opts: { anyway?: boolean } = {}): OpResult {
   return run(d, [root], !!opts.anyway, () => {
     checkName(name);
@@ -730,10 +742,9 @@ export function rename(d: OpsDeps, root: string, rel: string, name: string, opts
     const h = treeHash(s.abs);
     const m = manifestOf(s.abs);
     if (name === old) throw new FileRefused("exists", `${s.rel} already has that name`);
-    if (name.normalize("NFC").toLowerCase() === old.normalize("NFC").toLowerCase()) {
+    if (caseOnly(old, name)) {
       // Case only: two steps through a unique temporary name (R6), so a case-insensitive volume renames too.
-      const t = resolveIn(root, toRel);
-      if (t.lst && !(t.lst.ino === s.lst!.ino && t.lst.dev === s.lst!.dev)) throw new FileRefused("exists", `${t.rel} exists; nothing is overwritten`);
+      const t = caseOnlyTarget(root, s, toRel);
       const tmp = tmpBeside(s.abs, `case-${process.pid}-${Date.now().toString(36)}`);
       const check = [{ abs: t.abs, hash: h }];
       // On a case-sensitive volume the old spelling must be free again for an undo (finding 19).

@@ -351,6 +351,95 @@ cut line that holds no ref and names the target past the cut (its file name with
 as a whole name, or a namespace part; a name straddling the cut counts) is listed as
 `file-skipped` with its line number, so a long generated line is never dropped silently.
 
+## Move preview (4.1, preview half)
+
+`files move-plan --root DIR [--root DIR…] [--members] [--to-root DIR] FROM TO [--binding TOKEN] [--limit N] [--deadline-ms N] [--json]`
+
+What a move of a file or folder would have to change, as edits, with no model and no write
+(`src/files/move-plan.ts`, types `src/files/move-plan-types.ts`). **Apply is closed:** R9 says
+below the gate an engine offers find and preview only, and the gate's table (0.1's replay of
+real rename commits) does not exist yet. There is no apply flag; every answer carries
+`gate: { apply: false, reason }`.
+
+- `FROM` is a file or folder below the **first** `--root`, `TO` the new path below `--to-root`
+  (default: the first root). A rename is a move within one folder. Both are checked as every
+  file operation checks a path (R4, A1–A5: resolved, inside the root, not `.git`, not the root
+  itself, not another checkout's folder); `TO` must not exist (R6, `exists`); its folder must
+  exist (`missing`); a folder cannot move into itself (`bad-path`). The source and the new name
+  go through the very functions `move`/`rename` use (`src/files/ops.ts` `source`, `destination`,
+  `caseOnlyTarget`): a folder that holds another checkout is `other-checkout`, the new name must
+  be a valid name (`bad-name`), and a case-only rename in the same folder (`Post.php` →
+  `post.php`) is accepted where the volume reports the old entry under the new spelling.
+- It runs find usages (above) over every root (`--members` and `--limit`/`--deadline-ms` as
+  there; `--to-root` is searched too) and turns each ref into an edit, reading each touched
+  file once more, confined like every read; credentials files are never read.
+- Read-only: no journal entry, no write, no child process other than git's file listing and
+  `git rev-parse --verify HEAD` per group.
+
+```ts
+{ schema: 1,
+  from: { root, path, kind: "file" | "dir" }, to: { root, path },
+  fqcns: { from: string, to: string | null, reason? }[],   // PHP: each moved class, now and after
+  groups: { root, head: string | null /* HEAD, null outside git */, edits: MoveEdit[] }[],
+                      // the from root, the to root, then every root with an edit
+  unresolved: Ref[],  // find usages' unresolved plus what the preview cannot compute, each with a reason
+  counts: { exact, loose, persisted, unresolved },
+  truncated: number,  // refs the limit left out: their edits are missing
+  complete: boolean,  // every file looked at and nothing cut by a limit; never "every usage was found"
+  timedOut: boolean,
+  binding: { hash /* sha256 */, token /* what --binding takes */, files: { root, path, sha256, identity?: true }[], heads: { root, head }[] },
+  gate: { apply: false, reason } }
+
+MoveEdit = { class: "exact" | "loose" | "persisted", kind, root, path /* as it is now */,
+  newPath? /* the file moves with it */, line, column /* 1-based, UTF-16 units */,
+  before /* the exact text there now; "" for an insert */, after: string | null,
+  selected /* exact true, loose false, persisted false */, locked /* persisted */,
+  insert?: true /* a new line added at the end of `line` */, preview, target?, via?, reason? }
+```
+
+Edits by kind (old name `O`, new name `N`; nothing is guessed — what has no deterministic
+answer is `unresolved` with the reason):
+
+| kind | before → after |
+|---|---|
+| PHP class name | `N` from the destination's `composer.json` PSR-4 (the same three levels as find usages); a destination outside every prefix, a file that declares several classes, or one whose declaration does not match its PSR-4 name → `to: null`, every PHP edit of it `unresolved` |
+| `php-use` | `use O` → `use N` (a leading `\` kept); a grouped `use A\{Post, …}`: the member when `N` stays in the group's namespace, the group's prefix when every member moves to one new prefix, else `unresolved` |
+| `php-fqcn`, qualified `php-name` | `\O` / `O` (global namespace) / `Models\Post` (relative) → `\N` (or `N` where it was written without `\` in the global namespace) |
+| `php-name`, `php-phpdoc` through an import | no edit (the `use` line is the edit), unless the short name changes, it is written as the class's own short name and the import has no explicit `as`: `use App\Models\Post as Post;` becomes `use App\Models\Entry as Post;` and `new Post()` stays |
+| `php-same-namespace`, short `php-phpdoc` | the short name stays (or becomes `N`'s short name); when the file's namespace after the move is not `N`'s, one insert per file adds the `use` lines after the last top-level `use` (or after the single `namespace` line, a blank line between); a file with no or several `namespace` lines, or a clash with a name it already has, → `unresolved` |
+| `php-namespace` (the moved file) | its single `namespace X;` → the new namespace |
+| `php-declaration` (the moved file) | `class Post` → `class Entry` when the short name changes; found not exactly once → `unresolved` |
+| moved file's names of its old neighbours | a class of the old folder named by short name gets a `use` insert; relative names to classes elsewhere are not rewritten |
+| `php-class-string` (loose) | the same text style: `App\\Models\\Post` in a double-quoted string stays doubled |
+| `php-morph-map` (persisted) | `after: null`, `locked: true`: stored data is shown, never edited |
+| `ts-import`, `ts-reexport`, `ts-require`, `ts-dynamic-import`, `ts-mock` | a relative specifier recomputed from the importer to the new place, in its written form: extension or none, `.js` for a `.ts`, a folder's `index` elided; `./` kept for the same folder. An alias (`paths`) is rewritten only when a pattern of the importer's tsconfig covers the new place (the same pattern first, TypeScript's precedence checked), a `baseUrl` specifier when the new place is below it; else `unresolved` ("no tsconfig paths alias covers the new place"). A relative import that would cross into another repository, or an importer that gets another tsconfig, → `unresolved`. A new relative specifier always starts with `./` or `../` (a dot folder: `./.internal/post`). Every new specifier is resolved again as it would be after the move (TypeScript's probe order: as written, the `.js`→`.ts` swap, each extension, then `/index.*`): one that lands on another file first — `./legacy` reaching an existing `legacy.ts` before the moved `legacy.js` — is `unresolved`, never `exact` |
+| importers of a file the moved one would shadow | when the moved file lands beside a file the resolver probes for the same stem (`post.js` beside the new `post.ts`, `post/index.ts`), find usages runs for that file, and each import whose resolution the move would change is `unresolved` ("after the move ../content/post resolves to src/content/post.ts instead of src/content/post.js") |
+| the moved script's own imports | relative ones recomputed from its new place (ones into a moved folder's own files stay); a run-time `import()` → `unresolved` |
+| `ts-barrel` (loose) | `after: null`: the barrel's re-export is the edit, the import through it stays |
+| `path-string` (loose) | the old path (with or without its extension) → the new one |
+
+**Binding (R12, AC4).** `binding.files` holds every file under a moved folder (git-ignored
+ones included; `.git` never entered; at most 100 000, beyond that a `limit` entry), the moved
+file, every file with an edit, and every manifest read (`composer.json`, `tsconfig*.json`,
+`jsconfig*.json`, extends chains included). Each is hashed over all its bytes, streamed (a large
+binary too), confined like every read; a link by what it says; a credentials file by its
+identity only (size, mtime, inode: `identity: true`), its bytes never read. `binding.hash` is a
+sha256 over those hashes, each group's HEAD, `from`, `to`, the PHP class names (`fqcns`) and the
+edit list. `binding.token` is the hash, a dot, then per item a kind (`f` a file, `d` the moved
+folder as one item, `h` a HEAD), a 6-hex tag of what it is and a 6-hex tag of its state.
+
+Passing `--binding TOKEN` recomputes the plan; if anything differs it is refused with
+`stale-plan` (exit 2), and `changed: { root, path, what: "content" | "head" | "added" | "dropped" }[]`
+compares item by item against the old token: a changed file (or the moved folder), a moved
+HEAD, a file new in the plan, a file that dropped out of it (named when find usages read it this
+time; otherwise counted in the message). A bare `hash` is refused just as well, without the
+names. Anything that is neither the hash nor a well-formed token is `bad-binding` (exit 2).
+This is the check the later apply runs.
+
+Not resolved (stated): everything find usages does not resolve; PHP names of classes outside
+the moved file's old folder written relative to its namespace; class names in container
+bindings, routes and config keys; a tsconfig `extends` from a package.
+
 ## Error codes
 
 | Code | Meaning |
@@ -373,6 +462,8 @@ as a whole name, or a namespace part; a name straddling the cut counts) is liste
 | `no-entry` | no such journal entry, or nothing to undo |
 | `bad-regex` | `--mode regex` with an invalid expression |
 | `stale` | (writeFiles) a file changed since it was shown |
+| `stale-plan` | (move-plan `--binding`) a touched file, a manifest or a HEAD changed since the preview, or a file joined or left the plan; `changed` names them |
+| `bad-binding` | (move-plan `--binding`) not a `binding.hash` or a well-formed `binding.token` |
 | `conflict` | a copy did not match its source (the operation was rolled back) |
 | `not-installed` | (open) the target is not installed here |
 
@@ -408,6 +499,6 @@ a move or delete is one item, one journal entry. The CLI accepts both. `files st
 ## Not here
 
 Watching folders (the GUI watches open folders; 0.3 measured ~2 KiB per watched
-folder), git status colours beyond `--git`, the viewer, editing references (Phase 4:
-move and rename apply a plan only where R9's gate passed), `remote rpc` and MCP (a person's file change is not offered to a remote
+folder), git status colours beyond `--git`, the viewer, applying a move plan (Phase 4:
+`move-plan` previews; apply exists only where R9's gate passed, and no adapter has passed it yet), `remote rpc` and MCP (a person's file change is not offered to a remote
 or an agent: the agent check of Phase 5 reads, it never writes).
