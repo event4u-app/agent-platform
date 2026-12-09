@@ -113,11 +113,11 @@ test("bridge: a second writer is refused while the lease is held; the holder's b
 test("bridge: SIGTERM mid-turn lets the turn finish, then closes and releases the lease", { skip: process.platform === "win32" ? "POSIX signals, and the fake agent is a script with a shebang" : false }, async () => {
   const h = home();
   const key = "claude/work/9f640d3b-0a51-47b5-944c-934d3148a098";
-  // An agent whose turn takes a while: it answers the user's message after 1.5 s.
+  // An agent whose turn takes a while: it answers the user's message after 4 s, well past the 600 ms window below.
   const slow = path.join(h, "slow-claude.mjs");
   fs.writeFileSync(
     slow,
-    `#!${process.execPath}\nlet done=false;process.stdin.on('data',(d)=>{if(done||!String(d).includes('"type":"user"'))return;done=true;setTimeout(()=>process.stdout.write(JSON.stringify({type:'result',subtype:'success',is_error:false,duration_ms:1,total_cost_usd:0})+'\\n'),1500)});process.stdin.on('end',()=>process.exit(0));\n`,
+    `#!${process.execPath}\nlet done=false;process.stdin.on('data',(d)=>{if(done||!String(d).includes('"type":"user"'))return;done=true;setTimeout(()=>process.stdout.write(JSON.stringify({type:'result',subtype:'success',is_error:false,duration_ms:1,total_cost_usd:0})+'\\n'),4000)});process.stdin.on('end',()=>process.exit(0));\n`,
     { mode: 0o755 },
   );
   fs.writeFileSync(path.join(h, "state.json"), JSON.stringify({ active: {}, binaryPaths: { claude: slow } }));
@@ -136,9 +136,12 @@ test("bridge: SIGTERM mid-turn lets the turn finish, then closes and releases th
   };
   try {
     assert.ok(await until(() => out.includes('"bridge":"ready"'), 10_000), out);
+    const sentAt = out.length;
     child.stdin.write(JSON.stringify({ cmd: "send", text: "hi" }) + "\n");
-    await new Promise((r) => setTimeout(r, 300));
+    // The SIGTERM must land inside the turn: wait for the turn to begin, not for a set time.
+    assert.ok(await until(() => out.slice(sentAt).includes('"t":"turn"'), 10_000), out);
     child.kill("SIGTERM");
+    // A window in which the bridge must NOT exit; the wait is the measurement.
     await new Promise((r) => setTimeout(r, 600));
     assert.equal(child.exitCode, null, "still running: the turn is not cut off");
     assert.equal(await exited, 0);

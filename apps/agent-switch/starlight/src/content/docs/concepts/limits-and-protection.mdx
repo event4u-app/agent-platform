@@ -85,6 +85,38 @@ session there, or switch a running session with
   An earlier version rotated accounts automatically; it was removed on purpose.
 </Aside>
 
+## Where Claude usage comes from <Badge text="Claude" variant="note" />
+
+Agent Switch tries two sources for Claude usage, in this order:
+
+1. **Claude Code's own usage query.** Agent Switch starts that account's own
+   Claude Code (`claude -p --input-format stream-json`, with the account's
+   config folder), asks it for usage once, reads the answer and stops the
+   process. No prompt is sent and nothing goes to a model. Claude Code makes the
+   request with its own login; Agent Switch does not handle the login for this
+   read. The answer also carries the per-model weekly window (for example the
+   Fable weekly limit).
+2. **The provider's usage endpoint**, with the account's own login. This is the
+   last fallback.
+
+About the usage query:
+
+- **It is slow, so it never blocks a screen.** A run takes several seconds
+  (about 6 to 7 seconds measured on Claude Code 2.1.316). The app's own reads
+  (`status --json`, the move dialog and similar) only use a cached answer. The
+  background service and the plain-text `status` command may start it.
+- **Cached for 5 minutes per account**, in `usage-query.json` in that account's
+  folder under `~/.agent-switch/claude/<name>/`. After an answer it could not
+  read, it does not try again for 30 minutes. A run is stopped after 15 seconds.
+  An answer is not reused once one of its windows has reset.
+- **Experimental on Claude Code's side.** Claude Code's own developer kit labels
+  this request experimental. Any answer Agent Switch cannot read (a changed
+  shape, an error, a timeout, Claude Code not installed) counts as no answer,
+  and the endpoint poll is used as before. The poll stays as the last fallback
+  until the query has held across several Claude Code versions.
+- **Safe to delete.** `usage-query.json` is a cache. It is removed with the
+  account folder.
+
 ## Codex: banked resets <Badge text="Codex" variant="note" />
 
 Codex plans can bank a limited number of rate-limit resets. With limit

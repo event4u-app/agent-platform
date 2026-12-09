@@ -50,6 +50,7 @@ import { liveSessionPids } from "../api.js";
 import { claudeLoginStamp, readUsageGated } from "../usage-attempt.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
 import { UsageSnapshot } from "../usage.js";
+import { queryThenPoll } from "../usage-query.js";
 import { SessionRow, listSessions, listCodexSessions, markLive } from "../sessions.js";
 import { cacheMaxAgeMs, snapshotFresh, readDaemonState } from "../daemon.js";
 import { serviceTarget } from "../service.js";
@@ -173,21 +174,26 @@ export function launch(p: Provider, name: string, args: string[], extraEnv: Node
   return res.status ?? 1;
 }
 
-/** A Claude profile's usage snapshot via the OAuth endpoint; null if the
- *  credential is unreadable or the API shape is unknown. Codex/Antigravity have no
- *  usage readout (verified), so this is Claude-only. */
-export async function claudeSnapshot(name: string): Promise<UsageSnapshot | null> {
+/** A Claude profile's usage snapshot: the daemon's fresh cache, then Claude
+ *  Code's own control query, then the OAuth endpoint as the last fallback; null
+ *  if none answers. Only callers with `mayStartQuery` (the plain-text status)
+ *  start the query, since one query takes seconds; everyone else reads the
+ *  cached answer. Codex/Antigravity have no usage readout (verified), so this
+ *  is Claude-only. */
+export async function claudeSnapshot(name: string, mayStartQuery = false): Promise<UsageSnapshot | null> {
   // Prefer the daemon's cache while THIS profile's snapshot is fresh — the
   // daemon is a cache, and the CLI works with or without it. The age of the
   // last poll says nothing about a profile whose reads have been failing.
   const state = readDaemonState();
   const cached = state?.profiles?.[`claude/${name}`];
   if (snapshotFresh(cached, Date.now(), cacheMaxAgeMs(state?.pollIntervalMs))) return cached!;
-  // Through the profile's attempt record: while the daemon (or another read) was
-  // told to wait, this makes no request either. null = no snapshot; the reason
-  // is in the record.
-  const token = () => usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name));
-  return readUsageGated(profileDir("claude", name), token, { stampOf: () => claudeLoginStamp(configDir("claude", name)) });
+  return queryThenPoll(profileDir("claude", name), configDir("claude", name), mayStartQuery, async () => {
+    // Through the profile's attempt record: while the daemon (or another read) was
+    // told to wait, this makes no request either. null = no snapshot; the reason
+    // is in the record.
+    const token = () => usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name));
+    return readUsageGated(profileDir("claude", name), token, { stampOf: () => claudeLoginStamp(configDir("claude", name)) });
+  });
 }
 
 /** Cached usage for one profile: the daemon's snapshot or the newest history

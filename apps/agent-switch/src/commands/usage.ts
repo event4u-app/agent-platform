@@ -29,6 +29,7 @@ import { checkAuth, fetchProfile } from "../api.js";
 import { attemptBlocks, claudeLoginStamp, outcomeReason, readAttempt, readReason, readUsageGated, type AttemptRecord } from "../usage-attempt.js";
 import { claudeLoginRefreshAllowed, defaultFreshenDeps, usageToken } from "../token-freshen.js";
 import { formatSnapshot } from "../usage.js";
+import { queryThenPoll } from "../usage-query.js";
 import { readCodexUsage } from "../codex-usage.js";
 import { redeemResetCredit, resetReflected, usageAfterRedeem } from "../codex-reset.js";
 import {
@@ -117,6 +118,9 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
     }
     const token = usageToken(configDir("claude", n), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(n));
     if (!token) {
+      // Claude Code's own query needs no login in this app's hands.
+      const snap = await queryThenPoll(profileDir("claude", n), configDir("claude", n), true, async () => null);
+      if (snap) formatSnapshot(snap).forEach((l) => console.log(l));
       const auth = authStatusFor("claude", n);
       console.log(
         auth.state === "sign-in-needed"
@@ -133,7 +137,10 @@ export async function cmdStatus(providerId?: ProviderId, name?: string, json = f
       console.log(`  (usage reads paused until ${held!.notBefore} — ${outcomeReason(held!.outcome, null, Date.now()) ?? "the last read failed"})`);
       continue;
     }
-    const [profileInfo, snap] = await Promise.all([fetchProfile(token), readUsageGated(dir, token, { stampOf })]);
+    const [profileInfo, snap] = await Promise.all([
+      fetchProfile(token),
+      queryThenPoll(dir, configDir("claude", n), true, () => readUsageGated(dir, token, { stampOf })),
+    ]);
     const org = profileInfo?.organization?.name ?? profileInfo?.account?.email ?? null;
     if (org) console.log(`  org: ${org}`);
     const lines = snap ? formatSnapshot(snap) : [];

@@ -34,6 +34,7 @@ import { StringDecoder } from "node:string_decoder";
 import { ROOT, activeFor, configDir, isDisabled, labelFor, listProfiles, readAutoSwitch, readBinaryPath, readCodexAutoReset } from "./profiles.js";
 import { ProviderId } from "./providers.js";
 import { listAllProfiles, profileDir } from "./profiles.js";
+import { queryThenPoll } from "./usage-query.js";
 import { liveSessionPids, liveSessions, type UsageOutcome } from "./api.js";
 import {
   MAX_BACKOFF_MS,
@@ -584,25 +585,27 @@ const STEP_DOWN_EVERY_MS = 15_000;
 
 /** One poll cycle: refresh the state cache for the selected profiles. Returns
  *  the number of failures this cycle (for backoff). */
-/** One profile's own usage snapshot: Claude via its OAuth endpoint, Codex via
+/** One profile's own usage snapshot: Claude via its control query, else its OAuth endpoint, Codex via
  *  the live `wham/usage` read. null when unreadable (counts as a poll failure). */
-async function snapshotFor(provider: ProviderId, name: string, baseMs: number, log: (l: string) => void): Promise<UsageSnapshot | null> {
+export async function snapshotFor(provider: ProviderId, name: string, baseMs: number, log: (l: string) => void): Promise<UsageSnapshot | null> {
   if (provider === "codex") {
     // Not an Anthropic request: recorded for the backoff, not counted.
     const snap = await readCodexUsage(configDir("codex", name));
     recordAttempt(profileDir("codex", name), { outcome: snap ? "ok" : "unreadable" }, { baseMs, stamp: loginStampFor("codex", name), countRequest: false });
     return snap;
   }
-  // An expired access token is the daemon's most common "usage stopped moving"
-  // cause — a profile nobody is running never refreshes itself. Let Claude Code
-  // refresh it first (cooldown-guarded, no-op while the token is still good) —
-  // only while "Keep accounts signed in" allows it (token-freshen.ts).
-  const token = () =>
-    usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name), (outcome, reason) => {
-      if (outcome === "unavailable") log(`freshen: claude/${name} — could not start \`claude doctor\` (${reason}; if Claude Code is installed elsewhere, link it in the app)`);
-      else if (outcome === "still-expired") log(`freshen: claude/${name} — Claude Code could not refresh the login (sign in again)`);
-    });
-  return readUsageGated(profileDir("claude", name), token, { baseMs, stampOf: () => loginStampFor("claude", name), recordMissingLogin: true });
+  return queryThenPoll(profileDir("claude", name), configDir("claude", name), true, () => {
+    // An expired access token is the daemon's most common "usage stopped moving"
+    // cause — a profile nobody is running never refreshes itself. Let Claude Code
+    // refresh it first (cooldown-guarded, no-op while the token is still good) —
+    // only while "Keep accounts signed in" allows it (token-freshen.ts).
+    const token = () =>
+      usageToken(configDir("claude", name), defaultFreshenDeps(readBinaryPath("claude")), claudeLoginRefreshAllowed(name), (outcome, reason) => {
+        if (outcome === "unavailable") log(`freshen: claude/${name} — could not start \`claude doctor\` (${reason}; if Claude Code is installed elsewhere, link it in the app)`);
+        else if (outcome === "still-expired") log(`freshen: claude/${name} — Claude Code could not refresh the login (sign in again)`);
+      });
+    return readUsageGated(profileDir("claude", name), token, { baseMs, stampOf: () => loginStampFor("claude", name), recordMissingLogin: true });
+  });
 }
 
 /** The stored login behind a profile, fingerprinted: Claude's credential
