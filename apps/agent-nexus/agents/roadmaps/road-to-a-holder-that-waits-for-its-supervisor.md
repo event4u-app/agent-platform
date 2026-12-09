@@ -29,27 +29,48 @@ goes on without its supervisor until someone stops it, which F2 says cannot happ
 
 ## Phase 1 — A start the supervisor confirms
 
-- [ ] **1.1** A third ordered crash point in the F3-4 tests: the holder is stopped right after its
+- [x] **1.1** A third ordered crash point in the F3-4 tests: the holder is stopped right after its
       check, then the supervisor dies. The test expects no runner. It is seen red against today's
       code before 1.2 lands.
       verify: the new test fails on `NX:src/crowd-supervise.ts` at 3c91cbe92 with "a runner started".
-- [ ] **1.2** The holder starts the runner only after the supervisor writes `go` to the holder's
+      done: no third test was needed. The point "holder past its check, group not published" is the
+      first F3-4 test's own crash point (`runner`, now `unpublished`): the supervisor waits for
+      `holder.json`, gives a runner 3 s to appear, stops the holder and dies. That test now expects
+      no runner and keeps its stop assertions (stop finds the holder through `holder.json`, the host
+      stays taken until then). Seen red against 3c91cbe92's code: "a runner started before its group
+      was published".
+- [x] **1.2** The holder starts the runner only after the supervisor writes `go` to the holder's
       stdin, which it does after it published the group. EOF or anything else on stdin before `go`
       → the holder exits without a runner. F1's check stays as a second guard.
       verify: the test from 1.1 and both existing F3-4 tests pass 50 runs in a row under
       `--experimental-test-coverage` on Linux and on macOS.
-- [ ] **1.3** The comment at F2 describes the handshake: `go`, EOF, and the ppid check as the second
+      done: holder stdin is a pipe; `go\n` is written after the group's publication, EOF on the
+      not-claimed and store-failure paths. An independent review (Codex, other provider) found the
+      pre-`go` wait unbounded: the holder now gives up after the planned run time. Two tests added
+      from that review: a holder past its check ends by itself on EOF; a hung supervisor's holder
+      gives up on its deadline. Each seen red against the code without its guard. The F3-4 tests
+      (4) passed 50 runs in a row under coverage on macOS; Linux under coverage is CI's coverage job.
+- [x] **1.3** The comment at F2 describes the handshake: `go`, EOF, and the ppid check as the second
       guard. No crowd contract exists under `NX:docs/contracts/`, so the comment is where it is
       written down.
       verify: the comment names all three.
+      done: the holder's comment, the HOLDER docblock and the module note name `go`, EOF, the ppid
+      check and the wait's deadline.
 
 ## Phase 2 — Other fixed waits on a child's result
 
-- [ ] **2.1** Look at the tests that still wait a fixed time and then assert on a child process's
+- [x] **2.1** Look at the tests that still wait a fixed time and then assert on a child process's
       result: `NX:tests/bridge-command.test.ts:140,142`, `NX:tests/service.test.ts:146-160`. None was
       seen red in the runs read for this file. A wait that stands for an event becomes a wait on
       that event; a wait that is the point of the test stays.
       verify: each site is changed or carries a one-line reason it stays.
+      done: bridge 140 waits for the turn's start; service 146 waits for the spawn and 160 polls
+      until the daemon is gone. Bridge 142 and service 155 stay, each with a comment: they are the
+      window in which something must NOT happen. The fake agent's turn grew from 1.5 s to 4 s so
+      the 600 ms window stays inside it under load; the daemon fixtures moved into the `try`.
+      Found on the way: `NX:src/host/lease.ts` created a lease file empty and then wrote it, so a
+      racing reader could see no lease and give up with an error instead of LeaseHeld (full suite,
+      host-lease "racing processes"). The exclusive write now links a complete file into place.
 
 ## Acceptance criteria
 
