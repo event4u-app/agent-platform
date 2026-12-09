@@ -234,12 +234,13 @@ relay/target/
 
 # Agent artefacts — local-only (agent-config hygiene).
 # Shared: ADRs/decisions, config (overrides, settings, knowledge, curated
-# memory) and active roadmaps in agents/roadmaps/. Everything else agents
-# write under agents/ — evidence, council/arena runs, reviews, analysis,
-# maps, drafts, plans, archived/parked roadmaps, the roadmap dashboard —
-# stays on the machine and is never committed.
+# memory), active roadmaps in agents/roadmaps/ and the platform plan in
+# agents/plan/. Everything else agents write under agents/ — evidence,
+# council/arena runs, reviews, analysis, maps, drafts, archived/parked
+# roadmaps, the roadmap dashboard — stays on the machine and is never committed.
 /agents/*
 !/agents/.gitkeep
+!/agents/plan/
 !/agents/adrs/
 !/agents/decisions/
 !/agents/overrides/
