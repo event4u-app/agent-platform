@@ -135,3 +135,11 @@ test("a brief carrying worker reasoning fails its schema", () => {
   const essay = "I looked at the code and decided that, since the owner probably wanted ".repeat(10);
   assert.ok(validate("Brief", { ...brief, result: { ...brief.result, claims: [essay] } }).length > 0, "a claim is a statement, not an essay");
 });
+
+test("the harness setting's defaults are an evaluator surface of the harness itself (D17), never D1", () => {
+  for (const path of ["packages/harness/src/settings.ts", "apps/agent-nexus/src/vendor/harness/settings.ts"]) {
+    const d = dial({ diff: [mod(path, ["    seats: { thirdSeatBreaksTies: false },"], ["    seats: { thirdSeatBreaksTies: true },"])] });
+    assert.notEqual(d.depth, "D1", path);
+    assert.ok(d.hints.some((h) => h.kind === "evaluator-surface" && h.path === path), path);
+  }
+});

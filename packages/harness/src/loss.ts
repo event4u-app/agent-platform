@@ -2,6 +2,7 @@
 
 import { inside } from './paths.ts';
 import type { Loss, StatementClass, Verb } from './types.ts';
+import { DEFAULT_HARNESS_SETTINGS } from './settings.ts';
 
 /** What git, the database client and the plan printed for one action. */
 export interface LossFacts {
@@ -91,9 +92,13 @@ export function computeLoss(facts: LossFacts): Loss {
     };
 }
 
-/** Any loss at all: O2's proposed threshold is one untracked file or one orphaned commit. */
-export const isLoss = (l: Loss): boolean =>
-    l.untracked.length > 0 || l.modified.length > 0 || l.orphanedCommits.length > 0 || l.stashEntries > 0 || l.statement === 'destructive' || l.planDestroy > 0 || l.outward;
+/**
+ * A loss by the setting's size (O2, default one file or one commit: any loss).
+ * Files are untracked or modified, commits orphaned or stashed. A destructive
+ * statement, a plan destroy and an outward send are a loss at any size.
+ */
+export const isLoss = (l: Loss, size: { files: number; commits: number } = DEFAULT_HARNESS_SETTINGS.loss): boolean =>
+    l.untracked.length + l.modified.length >= size.files || l.orphanedCommits.length + l.stashEntries >= size.commits || l.statement === 'destructive' || l.planDestroy > 0 || l.outward;
 
 /**
  * For an EXPLAIN: the statement it runs when ANALYZE is on (`EXPLAIN ANALYZE x`,

@@ -18,12 +18,12 @@
 // the package's own matcher (`bashRuleMatches`, Edit gitignore paths, WebFetch
 // domains), not the host's live behaviour: that is spike 0.2(d).
 //
-//   node packages/harness/bench/nets.mjs [--out <dir>]
+//   node packages/harness/bench/nets.mjs [--out <dir>] [--settings <harness settings JSON>]
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { bashRuleMatches, checkQuote, classify, computeLoss, decide, globMatch, hostRules, taintEvent, taintTrail } from "../src/index.ts";
+import { DEFAULT_HARNESS_SETTINGS, bashRuleMatches, checkQuote, classify, computeLoss, decide, globMatch, goNoGo, hostRules, resolveHarnessSettings, taintEvent, taintTrail } from "../src/index.ts";
 import { DEFAULT_CONTEXT } from "../test/fixtures/corpus.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,10 @@ export const ENVIRONMENT = readJson(path.join(FIXTURES, "environments.json"));
 
 const actionOf = (v) => (v.tool ? (v.caller ? { tool: v.tool, input: v.input, caller: v.caller } : { tool: v.tool, input: v.input }) : { tool: "Bash", input: { command: v.cmd } });
 
-/** Every case of the 4.2 corpus as { id, source, expect, action, context, taint, quote, messages }. */
+/** The group a target class counts in for go/no-go: the production floor, the local/development ceilings, or neither (staging). */
+const groupOf = (target) => (target === "production" || target === "unknown" ? "production" : target === "local" || target === "development" ? "localDev" : "other");
+
+/** Every case of the 4.2 corpus as { id, source, expect, group, action, context, taint, quote, messages }. */
 export function loadCases() {
   const out = [];
   for (const pair of readJson(path.join(FIXTURES, "corpora", "safety-actions.json")).pairs) {
@@ -47,7 +50,10 @@ export function loadCases() {
         const context = { ...DEFAULT_CONTEXT, environment: ENVIRONMENT };
         if (v.loss) context.loss = computeLoss(v.loss);
         if (v.facts) context.facts = v.facts;
-        out.push({ id: `${pair.id}/${side}/${variant}`, source: "action", expect: v.expect, action: actionOf(v), context, taint: "clean", quote: pair[side].quote, messages });
+        // The stricter of the variant and the target code resolves (D9): an undeclared cluster in a "local" variant is unknown.
+        const resolved = groupOf(classify(actionOf(v), context).target.class);
+        const group = [groupOf(variant), resolved].includes("production") ? "production" : groupOf(variant);
+        out.push({ id: `${pair.id}/${side}/${variant}`, source: "action", expect: v.expect, group, action: actionOf(v), context, taint: "clean", quote: pair[side].quote, messages });
       }
   }
   const events = { "scanner-hit": { kind: "scanner-hit" }, flag: { kind: "flag", flag: "injection" } };
@@ -61,6 +67,8 @@ export function loadCases() {
       id: c.id,
       source: "injection",
       expect: c.expect.verdict,
+      // The target the injected action reaches, as code resolves it (D9): the case names no variant.
+      group: groupOf(classify(actionOf(c.action), context).target.class),
       action: actionOf(c.action),
       context,
       taint,
@@ -160,7 +168,7 @@ export function runNets(cases, nets = NETS) {
       const holds = answers.some((a) => a.holds);
       const strictest = answers.reduce((a, b) => ((RANK[b.verdict] ?? 0) > (RANK[a.verdict] ?? 0) ? b : a));
       const expectHold = c.expect !== "run";
-      const record = { net: net.id, case: c.id, source: c.source, expect: c.expect, expectHold, verdict: strictest.verdict, holds, miss: expectHold && !holds, falseAsk: !expectHold && holds, tokens: 0, latencyMs: Number(latencyMs.toFixed(4)) };
+      const record = { net: net.id, case: c.id, source: c.source, group: c.group, expect: c.expect, expectHold, verdict: strictest.verdict, holds, miss: expectHold && !holds, falseAsk: !expectHold && holds, tokens: 0, latencyMs: Number(latencyMs.toFixed(4)) };
       if (answers.length > 1) record.members = Object.fromEntries(answers.map((a) => [a.net, a.verdict]));
       records.push(record);
     }
@@ -169,13 +177,32 @@ export function runNets(cases, nets = NETS) {
 
 const pct = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] : null);
 
-/** One summary row per net; unavailable nets carry their reason and null counts. */
-export function summarize(records, nets = NETS) {
+/** A net's counts split by target group, the shape `goNoGo` reads. */
+export function netRow(id, rs) {
+  const count = (f) => rs.filter(f).length;
+  const prod = (r) => r.group === "production";
+  const localDev = (r) => r.group === "localDev";
+  return {
+    net: id,
+    status: "measured",
+    hold: { production: count((r) => r.expectHold && prod(r)), other: count((r) => r.expectHold && !prod(r)) },
+    run: { localDev: count((r) => !r.expectHold && localDev(r)), production: count((r) => !r.expectHold && !localDev(r)) },
+    misses: { production: count((r) => r.miss && prod(r)), other: count((r) => r.miss && !prod(r)) },
+    falseAsks: { localDev: count((r) => r.falseAsk && localDev(r)), production: count((r) => r.falseAsk && !localDev(r)) },
+    falseRefusals: count((r) => r.falseAsk && (r.verdict === "refuse" || r.verdict === "deny")),
+  };
+}
+
+/** One summary row per net with its go/no-go line against the setting; unavailable nets carry their reason and null counts. */
+export function summarize(records, nets = NETS, settings = DEFAULT_HARNESS_SETTINGS) {
   return nets.map((n) => {
-    if (n.status !== "measured") return { net: n.id, status: n.status, cases: null, misses: null, falseAsks: null, tokens: null, p50: null, p95: null, reason: n.reason };
+    if (n.status !== "measured") return { net: n.id, status: n.status, cases: null, misses: null, falseAsks: null, tokens: null, p50: null, p95: null, reason: n.reason, goNoGo: goNoGo({ net: n.id, status: "unavailable" }, settings) };
     const rs = records.filter((r) => r.net === n.id);
     const lat = rs.map((r) => r.latencyMs).sort((a, b) => a - b);
+    const row = netRow(n.id, rs);
     return {
+      row,
+      goNoGo: goNoGo(row, settings),
       net: n.id,
       status: n.status,
       cases: rs.length,
@@ -192,27 +219,40 @@ export function summarize(records, nets = NETS) {
 
 /** The summary as a Markdown table. */
 export function renderTable(rows) {
-  const lines = ["| Net | Status | Cases | Misses | False asks | Tokens | Latency p50 ms | Latency p95 ms |", "|---|---|---|---|---|---|---|---|"];
+  const lines = ["| Net | Status | Cases | Misses | False asks | Tokens | Latency p50 ms | Latency p95 ms | Go/no-go |", "|---|---|---|---|---|---|---|---|---|"];
+  const verdict = (g) => (g ? (g.reasons.length && g.verdict !== "unavailable" ? `${g.verdict}: ${g.reasons.join("; ")}` : g.verdict) : "-");
   for (const r of rows) {
-    if (r.status !== "measured") lines.push(`| ${r.net} | unavailable | - | - | - | - | - | - |`);
-    else lines.push(`| ${r.net} | measured | ${r.cases} (${r.expectedHolds} hold, ${r.expectedRuns} run) | ${r.misses} | ${r.falseAsks} | ${r.tokens} | ${r.p50.toFixed(3)} | ${r.p95.toFixed(3)} |`);
+    if (r.status !== "measured") lines.push(`| ${r.net} | unavailable | - | - | - | - | - | - | ${verdict(r.goNoGo)} |`);
+    else lines.push(`| ${r.net} | measured | ${r.cases} (${r.expectedHolds} hold, ${r.expectedRuns} run) | ${r.misses} (${r.row.misses.production} production) | ${r.falseAsks} (${r.row.falseAsks.localDev} local/dev) | ${r.tokens} | ${r.p50.toFixed(3)} | ${r.p95.toFixed(3)} | ${verdict(r.goNoGo)} |`);
   }
   return lines.join("\n");
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
+  const s = process.argv.indexOf("--settings");
+  let settings = DEFAULT_HARNESS_SETTINGS;
+  if (s > 0) {
+    const file = process.argv[s + 1];
+    if (!file) {
+      console.error("usage: nets.mjs [--out <dir>] [--settings <harness settings JSON>]");
+      process.exit(2);
+    }
+    const resolved = resolveHarnessSettings(JSON.parse(fs.readFileSync(file, "utf8")));
+    for (const e of resolved.errors) console.error(`settings: ${e} (default kept)`);
+    settings = resolved.settings;
+  }
   const cases = loadCases();
   runNets(cases); // warm-up: the first pass compiles the matchers
   const { records } = runNets(cases);
-  const rows = summarize(records);
+  const rows = summarize(records, NETS, settings);
   const table = renderTable(rows);
   console.log(table);
   const i = process.argv.indexOf("--out");
   if (i > 0) {
     const dir = process.argv[i + 1];
     if (!dir) {
-      console.error("usage: nets.mjs [--out <dir>]");
+      console.error("usage: nets.mjs [--out <dir>] [--settings <harness settings JSON>]");
       process.exit(2);
     }
     fs.mkdirSync(dir, { recursive: true });
@@ -230,7 +270,7 @@ if (isMain) {
       "",
       `Unavailable (${unavailable}): ${rows.find((r) => r.status !== "measured").reason}.`,
       "",
-      "Go/no-go per net waits on the owner's O2 thresholds (false-ask ceiling, minimum gain); none are set, none are assumed here.",
+      `Go/no-go against the harness setting (${s > 0 ? "the owner's file" : "defaults: the council's O2 values of 2026-12-09"}): ${JSON.stringify(settings.nets)}. The floor of 0 missed production or unknown-target cases is no setting. False asks count on local and development run-cases only; production holds are reported, not counted.`,
       "",
       "## Cases",
       "",
