@@ -81,13 +81,13 @@ test("no wrapper swallows stderr — the guard has to be able to speak", () => {
 
 test("wrappers block on the guard's exit code and on nothing else", () => {
   const posix = shellenvScript("zsh");
-  assert.match(posix, /rc=\$\?/);
+  assert.match(posix, /else rc=\$\?; fi/);
   assert.match(posix, /if \[ \$rc -eq 86 \]; then return \$rc; fi/);
   // No generic failure branch — a broken/missing agent-switch must fall through.
   assert.doesNotMatch(posix, /\$rc -ne 0/);
 
   assert.match(shellenvScript("fish"), /test \$rc -eq 86/);
-  assert.match(shellenvScript("powershell"), /\$LASTEXITCODE -eq 86/);
+  assert.match(shellenvScript("powershell"), /\$rc -eq 86/);
 });
 
 test("an uninstalled agent-switch falls straight through to the real binary", () => {

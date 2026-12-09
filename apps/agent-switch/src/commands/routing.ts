@@ -20,6 +20,7 @@ import {
   setGuard,
 } from "../profiles.js";
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 
 import { ProviderId, PROVIDER_IDS, provider, resolveBinary } from "../providers.js";
 import { readProtection } from "../protection.js";
@@ -41,6 +42,8 @@ import { appendPick, readPicks, PICKS_MAX_LINES } from "../picks.js";
 import { GUARD_POLICIES, GUARD_REFUSED_EXIT, GuardPolicy, OVERRIDE_ENV, isGuardPolicy } from "../single-load.js";
 import { mappingRows, removeMapping, resolveMapping, setMapping, setPaused, normalizePath } from "../mappings.js";
 import { liveSessionPids } from "../api.js";
+import { assertValidSessionId, encodeProjectDir, locateCodexSession, locateSession, newestTranscriptMs, readSessionHeader } from "../sessions.js";
+import { pinSession, sessionRequest, type SessionRequest } from "../session-pin.js";
 import { readAttempt, readReason } from "../usage-attempt.js";
 import { cachedUsage, checkSingleLoad, launch, logActivity, parseMemberArg, syncClaudeProfile, tildePath } from "./shared.js";
 
@@ -89,6 +92,119 @@ export function resolveDir(
   return exclude.length === 0 ? r : { ...r, why: r.why.map((w) => w.replace(/^Skipped (\S+?\/(\S+)): disabled$/, (m, key, n) => (exclude.includes(n) && !isDisabled(providerId, n) ? `Skipped ${key}: excluded by the caller` : m))) };
 }
 
+/** What a start that names a session got: where it lives, and what that overrode. */
+export interface SessionPick {
+  /** The session id, or null for `--continue` (the newest one in this folder). */
+  id: string | null;
+  profile: string;
+  reason: string;
+  /** The folder rule or pick the session overrode, when it differs. */
+  overrides?: string;
+  /** Set when the holder cannot take the start: the sentence that says why and how to fix it. */
+  problem?: string;
+}
+
+type StartResolution = ReturnType<typeof resolveDir> & { session?: SessionPick };
+
+/** Does `name` hold the requested session: its transcript's mtime, or null. */
+function holdsSession(providerId: ProviderId, name: string, req: SessionRequest): number | null {
+  const dir = configDir(providerId, name);
+  if (req.kind === "continue") return providerId === "claude" ? newestTranscriptMs(dir, process.cwd()) : null;
+  if (providerId === "claude") return locateSession(dir, req.id) ? 1 : null;
+  if (providerId === "codex") return locateCodexSession(dir, req.id) ? 1 : null;
+  return null;
+}
+
+/** Why a holder cannot take the start, with the command that fixes it; null when it can. */
+function holderProblem(providerId: ProviderId, name: string, exclude: readonly string[]): { word: string; fix: string | null } | null {
+  const flag = providerId === "claude" ? "" : ` --provider ${providerId}`;
+  if (isDisabled(providerId, name)) return { word: "disabled", fix: `turn it back on with \`agent-switch enable${flag} ${name}\`` };
+  if (exclude.includes(name)) return { word: "excluded from this start", fix: null };
+  if (identity(providerId, name) === null) return { word: "signed out", fix: `sign it in with \`agent-switch login${flag} ${name}\`` };
+  return null;
+}
+
+/** Same folder, compared the way the file system does (symlinks resolved; case-blind on Windows). */
+function samePath(a: string, b: string): boolean {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      return p.replace(/[\\/]+$/, "");
+    }
+  };
+  const [x, y] = [real(a), real(b)];
+  return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+/**
+ * The profile whose config dir the caller already put in the provider's env var
+ * (`CLAUDE_CONFIG_DIR=… claude`, a managed tmux pane), or null. Only a dir of a
+ * profile of ours that can take the start (signed in, not disabled, not
+ * excluded) counts — anything else is routed over, as before. Antigravity's
+ * lever is HOME, which is always set, so it is never a choice.
+ */
+function keptByCaller(providerId: ProviderId, exclude: readonly string[]): string | null {
+  const p = provider(providerId);
+  const set = process.env[p.envVar];
+  if (p.envVar === "HOME" || !set) return null;
+  const n = listProfiles(providerId).find((x) => samePath(set, configDir(providerId, x)));
+  return n && holderProblem(providerId, n, exclude) === null ? n : null;
+}
+
+/**
+ * {@link resolveDir} for a start whose command line is known. A session the
+ * command line names (`--resume <id>`, `--continue`, `codex resume <id>`) wins
+ * over a config dir the caller kept, over a folder rule — even one that would
+ * refuse — and over balance, since no other account can open it. A holder that
+ * cannot take the start is reported in `session.problem` and the start routes
+ * as before. `keepCaller`: a config dir the caller set to one of our usable
+ * profiles stays (the shell wrapper's path) when no session says otherwise.
+ */
+export function resolveStart(
+  providerId: ProviderId,
+  opts: { plain?: boolean; exclude?: readonly string[]; wrapped?: readonly string[] | null; keepCaller?: boolean } = {},
+): StartResolution {
+  const exclude = opts.exclude ?? [];
+  const kept = opts.keepCaller ? keptByCaller(providerId, exclude) : null;
+  const keptLine = kept ? `${provider(providerId).envVar}=${tildePath(configDir(providerId, kept))}, set by the caller (${providerId}/${kept})` : null;
+  const r: ReturnType<typeof resolveDir> = kept ? { name: kept, why: [`Kept ${keptLine}`] } : resolveDir(providerId, !!opts.plain, process.cwd(), exclude);
+  const req = opts.wrapped ? sessionRequest(providerId, opts.wrapped) : null;
+  if (!req) return r;
+  const pin = pinSession(providerId, req, {
+    names: listProfiles(providerId),
+    holds: (n) => holdsSession(providerId, n, req),
+    problem: (n) => holderProblem(providerId, n, exclude)?.word ?? null,
+    preferred: r.name,
+  });
+  if (!pin) return r;
+  const id = req.kind === "id" ? req.id : null;
+  if ("unusable" in pin) {
+    const fix = holderProblem(providerId, pin.unusable, exclude)?.fix;
+    const problem = `${pin.reason}, which is ${pin.problem}${fix ? ` — ${fix}, then start it again` : ""}; starting as usual for now`;
+    return { ...r, why: [cap(problem), ...r.why], session: { id, profile: `${providerId}/${pin.unusable}`, reason: pin.reason, problem } };
+  }
+  const mapping = opts.plain || kept ? null : resolveMapping(process.cwd(), providerId);
+  const target = (name: string) => (isPoolRef(name) ? name : `${providerId}/${name}`);
+  const overrides =
+    kept && kept !== pin.holder
+      ? `the caller's ${keptLine}`
+      : mapping && (r.blocked || r.name !== pin.holder)
+        ? `the folder rule ${tildePath(mapping.path)} → ${target(mapping.name)}`
+        : r.name && r.name !== pin.holder
+          ? `the pick ${providerId}/${r.name}`
+          : undefined;
+  const line = `${pin.reason}${overrides ? ` (overrides ${overrides})` : ""}`;
+  return { name: pin.holder, why: [cap(line)], session: { id, profile: `${providerId}/${pin.holder}`, reason: pin.reason, ...(overrides ? { overrides } : {}) } };
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The one stderr line a session-named start gets. */
+function sessionLine(s: SessionPick): string {
+  return s.problem ?? `${s.reason}${s.overrides ? ` (overrides ${s.overrides})` : ""}`;
+}
+
 /**
  * Resolve which profile a shell wrapper should load: directory mapping (nearest
  * ancestor of CWD) > active-for-provider. Empty output → the wrapper falls back
@@ -99,9 +215,21 @@ export function resolveDir(
  * {@link GUARD_REFUSED_EXIT}; a busy account never does — the resolver moves to
  * a free one or shares the best. The distinct exit code lets the wrapper block
  * on that refusal without ever blocking on a missing or older `agent-switch`.
+ *
+ * `wrapped` is the start's own command line (everything after `--`): a session
+ * it names takes the start to the account holding it (see {@link resolveStart}).
+ * A config dir the caller already set to one of our profiles is kept — also for
+ * an older snippet that passes no arguments.
  */
-export function cmdDir(providerId: ProviderId, guarded = false, json = false, plain = false, exclude: readonly string[] = []): void {
-  const r = resolveDir(providerId, plain, process.cwd(), exclude);
+export function cmdDir(
+  providerId: ProviderId,
+  guarded = false,
+  json = false,
+  plain = false,
+  exclude: readonly string[] = [],
+  wrapped: readonly string[] | null = null,
+): void {
+  const r = resolveStart(providerId, { plain, exclude, wrapped, keepCaller: true });
   if (json) {
     console.log(
       JSON.stringify(
@@ -111,6 +239,7 @@ export function cmdDir(providerId: ProviderId, guarded = false, json = false, pl
           why: r.why,
           ...(r.blocked ? { blocked: r.blocked } : {}),
           ...(r.note ? { note: r.note } : {}),
+          ...(r.session ? { session: r.session } : {}),
         },
         null,
         2,
@@ -119,8 +248,10 @@ export function cmdDir(providerId: ProviderId, guarded = false, json = false, pl
     if (r.blocked) process.exit(GUARD_REFUSED_EXIT);
     return;
   }
-  // A wrapped start is a real pick — record it for `agent-switch picks`.
-  if (guarded) appendPick({ provider: providerId, chosen: r.name ? `${providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note });
+  // A wrapped start is a real pick — record it for `agent-switch picks`. A start
+  // that names a session is one too, and says where the session took it.
+  if (guarded || r.session) appendPick({ provider: providerId, chosen: r.name ? `${providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note ?? (r.session ? sessionLine(r.session) : undefined) });
+  if (r.session) console.error(`agent-switch: ${sessionLine(r.session)}.`);
   // A folder rule that cannot be served refuses — starting on an account
   // outside the rule is the one outcome the rule exists to prevent.
   if (r.blocked) {
@@ -359,8 +490,9 @@ export function cmdPool(sub: string | undefined, args: string[], flags: Record<s
  * refuses with {@link GUARD_REFUSED_EXIT}.
  */
 export function cmdExec(a: { providerId: ProviderId; exclude: string[]; plain: boolean; args: string[] }): void {
-  const r = resolveDir(a.providerId, a.plain, process.cwd(), a.exclude);
-  appendPick({ provider: a.providerId, chosen: r.name ? `${a.providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note });
+  const r = resolveStart(a.providerId, { plain: a.plain, exclude: a.exclude, wrapped: a.args });
+  appendPick({ provider: a.providerId, chosen: r.name ? `${a.providerId}/${r.name}` : null, why: r.why, blocked: r.blocked, note: r.note ?? (r.session ? sessionLine(r.session) : undefined) });
+  if (r.session) console.error(`agent-switch: ${sessionLine(r.session)}.`);
   if (r.blocked) {
     console.error(`agent-switch: not starting here — ${r.blocked}.`);
     process.exit(GUARD_REFUSED_EXIT);
@@ -373,6 +505,69 @@ export function cmdExec(a: { providerId: ProviderId; exclude: string[]; plain: b
   }
   if (r.note) console.error(`agent-switch: ${r.note}.`);
   process.exit(launch(p, r.name, a.args));
+}
+
+const RESUME_USAGE = "usage: agent-switch resume <session-id> [--provider claude|codex] [-- <args…>]";
+
+/**
+ * `agent-switch resume <session-id> [--provider P] [-- <args…>]` — open a session
+ * on the account that holds it, with the provider's own resume (`claude --resume
+ * <id>`, `codex resume <id>`). One plain command a tool can store as a session's
+ * resume command; it asks nothing. An id no profile holds, or one whose account
+ * cannot take it (signed out, disabled), refuses and starts nothing — any other
+ * account would only say "No conversation found". Claude resumes a session in
+ * the folder it belongs to, so a start from elsewhere moves there first.
+ */
+export function cmdResume(a: { providerId: ProviderId | null; id?: string; args: string[] }): void {
+  const id = a.id;
+  if (!id) die(RESUME_USAGE);
+  try {
+    assertValidSessionId(id);
+  } catch (e) {
+    die((e as Error).message);
+  }
+  if (a.providerId === "antigravity") die("antigravity has no resume by session id — resume works for claude and codex");
+  const order: ProviderId[] = a.providerId ? [a.providerId] : ["claude", "codex"];
+  for (const pid of order) {
+    const req: SessionRequest = { kind: "id", id };
+    const pin = pinSession(pid, req, {
+      names: listProfiles(pid),
+      holds: (n) => holdsSession(pid, n, req),
+      problem: (n) => holderProblem(pid, n, [])?.word ?? null,
+      preferred: activeFor(pid),
+    });
+    if (!pin) continue;
+    if ("unusable" in pin) {
+      const fix = holderProblem(pid, pin.unusable, [])?.fix;
+      die(`${pin.reason}, which is ${pin.problem}${fix ? ` — ${fix}, then run this again` : ""}.`);
+    }
+    const name = pin.holder;
+    if (pid === "claude") moveToSessionFolder(configDir(pid, name), id);
+    console.error(`agent-switch: ${pin.reason}.`);
+    const guard = checkSingleLoad(pid, name);
+    if (guard.verdict !== "allow") {
+      const n = guard.inspection.sessions.length;
+      console.error(`agent-switch: ${pid}/${name} already has ${n} live session${n === 1 ? "" : "s"} — starting another one on it.`);
+    }
+    const resumeArgs = pid === "claude" ? ["--resume", id, ...a.args] : ["resume", id, ...a.args];
+    process.exit(launch(provider(pid), name, resumeArgs));
+  }
+  die(`no ${a.providerId ?? "claude or codex"} profile holds session ${id} — see what each holds with \`agent-switch sessions\``);
+}
+
+/** Claude finds a session by id only in the project folder it was started in. */
+function moveToSessionFolder(dir: string, id: string): void {
+  const loc = locateSession(dir, id);
+  if (!loc || encodeProjectDir(process.cwd()) === loc.projectDir) return;
+  const folder = readSessionHeader(loc.jsonl).cwd;
+  if (!folder || encodeProjectDir(folder) !== loc.projectDir) return;
+  try {
+    if (!fs.statSync(folder).isDirectory()) return;
+    process.chdir(folder);
+    console.error(`agent-switch: starting in ${tildePath(folder)}, the folder the session belongs to.`);
+  } catch {
+    /* the folder is gone: Claude says so itself */
+  }
 }
 
 /** `agent-switch strategy [balance|fill] [--provider P] [--json]` — how a start

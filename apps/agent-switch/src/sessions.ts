@@ -344,6 +344,29 @@ export function locateSession(configDir: string, sessionId: string): SessionLoca
   return null;
 }
 
+/** The mtime of the newest transcript ONE profile holds for `cwd` — the session
+ *  `claude --continue` would open there — or null when it holds none. */
+export function newestTranscriptMs(configDir: string, cwd: string): number | null {
+  const dir = path.join(configDir, "projects", encodeProjectDir(cwd));
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  let newest: number | null = null;
+  for (const e of entries) {
+    if (!e.endsWith(".jsonl")) continue;
+    try {
+      const st = fs.statSync(path.join(dir, e));
+      if (st.isFile() && (newest === null || st.mtimeMs > newest)) newest = st.mtimeMs;
+    } catch {
+      /* gone between the listing and the stat */
+    }
+  }
+  return newest;
+}
+
 /** Do two profiles share one history tree (`share on --history`)? Then the
  *  transcript is already visible on the target and file ops would be self-moves
  *  — the takeover degrades to just the resume command. */

@@ -126,11 +126,19 @@ export function nexusTakesOver(e: BridgeEnv = machineBridgeEnv()): string | null
  *  terminal group, so Nexus gets SIGINT itself and this process only waits. */
 const RELAYED: NodeJS.Signals[] = ["SIGTERM", "SIGHUP"];
 
+/** What goes on to Nexus. A wrapped start's own arguments (`dir … -- <args>`) stay here:
+ *  Nexus reads every `--flag` as its own, also after `--`, so `codex exec --json` would make
+ *  its `dir` print JSON where the shell wrapper reads a path. Pure. */
+export function forwardedArgv(argv: string[]): string[] {
+  const end = argv[0] === "dir" ? argv.indexOf("--") : -1;
+  return end === -1 ? argv : argv.slice(0, end);
+}
+
 /** Run the command in Agent Nexus with this terminal, and exit with its code
  *  or its signal. A signal sent to this process goes on to Nexus. */
 export function passOn(entry: string, argv: string[]): Promise<never> {
   return new Promise<never>(() => {
-    const child = spawn(process.execPath, [entry, ...argv], { stdio: "inherit" });
+    const child = spawn(process.execPath, [entry, ...forwardedArgv(argv)], { stdio: "inherit" });
     const relay = (sig: NodeJS.Signals) => child.kill(sig);
     for (const sig of RELAYED) process.on(sig, relay);
     process.on("SIGINT", () => {});

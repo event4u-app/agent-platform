@@ -76,6 +76,76 @@ export interface HostedRow extends HostedSession {
   alive: boolean;
 }
 
+interface TmuxWindow {
+  /** tmux window id (`@12`). */
+  window: string;
+  alive: boolean;
+  name: string;
+  /** Where its program started. */
+  cwd: string;
+  /** Its start command, as tmux quotes it. */
+  command: string;
+}
+
+/** A window on the private server the registry does not know, and the command that ends it. */
+export interface UnregisteredWindow extends TmuxWindow {
+  end: string;
+}
+
+/** How many kept-aside copies of an unreadable registry stay. */
+export const KEEP_UNREADABLE = 3;
+
+/** What tmux says when there is no server or no host session: no window runs, which is an answer. */
+const NO_WINDOWS = /no server running|error connecting to|can't find session|session not found/i;
+
+/** The name a window gets at its start and after a respawn onto another account (rebuildRegistry reads it). */
+export function windowName(account: string, sessionId: string): string {
+  return `${account}:${sessionId.slice(0, 8)}`;
+}
+
+/**
+ * One field per window from `list-windows -F "#{window_id}\t<field>"`. The field is free text
+ * (a folder, a start command): a tab or a line feed in it stays in it, since a record starts
+ * only where a line starts with a window id and a tab. Pure.
+ */
+export function parseWindowField(out: string): Map<string, string> {
+  const fields = new Map<string, string>();
+  const starts = [...out.matchAll(/(?:^|\n)(@\d+)\t/g)];
+  starts.forEach((m, i) => {
+    const from = m.index! + m[0].length;
+    const to = i + 1 < starts.length ? starts[i + 1]!.index! : out.length;
+    fields.set(m[1]!, out.slice(from, to).replace(/\n$/, ""));
+  });
+  return fields;
+}
+
+/** A registry entry as written by a start, a respawn or a rebuild; anything else makes the file unreadable. */
+function isSession(v: unknown): v is HostedSession {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return ["key", "provider", "account", "sessionId", "window", "cwd"].every((k) => typeof o[k] === "string");
+}
+
+/**
+ * The registry entries a set of windows names on its own (G4): a Claude window
+ * started here is named `<account>:<first 8 of the id>` and its argv carries the
+ * id (`--session-id`, or `--resume` after a respawn), so its key is
+ * `claude/<account>/<id>`. Codex and Antigravity argv name no session: those
+ * windows are left out (and listed as unregistered). Pure.
+ */
+export function rebuildRegistry(windows: readonly Pick<TmuxWindow, "window" | "name" | "cwd" | "command">[], now = new Date()): Record<string, HostedSession> {
+  const out: Record<string, HostedSession> = {};
+  for (const w of windows) {
+    const named = /^([^/:\s]+):([0-9a-f]{8})$/i.exec(w.name);
+    if (!named) continue;
+    const id = /(?:^|\s)--(?:session-id|resume)\s+([0-9a-f][0-9a-f-]{7,63})(?=\s|$)/i.exec(w.command)?.[1];
+    if (!id || !id.toLowerCase().startsWith(named[2]!.toLowerCase())) continue;
+    const key = `claude/${named[1]}/${id}`;
+    out[key] = { key, provider: "claude", account: named[1]!, sessionId: id, window: w.window, cwd: w.cwd, startedAt: now.toISOString() };
+  }
+  return out;
+}
+
 export interface LegacyRow {
   name: string;
   provider: string;
@@ -111,6 +181,9 @@ const WITH_ENV_FILE = '. "$1" && rm -f "$1" && shift && exec "$@"';
 const ENV_FOR: Record<string, string> = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME", antigravity: "HOME" };
 
 export class HostUnavailable extends Error {}
+
+/** The registry file exists but cannot be opened: never read as empty by a write. */
+export class RegistryUnreadable extends Error {}
 
 /** A start that failed after its window was up: the program runs, so what it works in must stay. */
 export class ProgramStarted extends Error {
@@ -157,7 +230,11 @@ export class TmuxHost {
   private readonly registryFile: string;
   readonly settingsFile: string;
 
-  constructor(readonly root: string, opts: { socket?: string; tmux?: string } = {}) {
+  /** Says a recovered registry once (stderr unless a caller listens). */
+  private readonly notice: (line: string) => void;
+
+  constructor(readonly root: string, opts: { socket?: string; tmux?: string; notice?: (line: string) => void } = {}) {
+    this.notice = opts.notice ?? ((line) => void process.stderr.write(`${line}\n`));
     // AGENT_SWITCH_HOST_SOCKET: tests and side-by-side installs use their own server.
     this.socket = opts.socket ?? process.env.AGENT_SWITCH_HOST_SOCKET ?? `as-${typeof process.getuid === "function" ? process.getuid() : "user"}`;
     this.tmuxBin = opts.tmux ?? "tmux";
@@ -178,13 +255,130 @@ export class TmuxHost {
     return spawnSync(tmux, ["-V"], { stdio: "ignore" }).status === 0;
   }
 
-  private readRegistry(): Record<string, HostedSession> {
+  /**
+   * The registry as written; `{}` when there is none yet; null when its bytes are
+   * not a registry (recovered by {@link recoverRegistry}). A file that cannot be
+   * opened at all (a folder in its place, no permission) throws {@link RegistryUnreadable}:
+   * there are no bytes to keep, and nothing may be written over it.
+   */
+  private loadRegistry(): Record<string, HostedSession> | null {
+    let raw: string;
     try {
-      const o = JSON.parse(fs.readFileSync(this.registryFile, "utf8"));
-      return o && typeof o === "object" ? o : {};
-    } catch {
-      return {};
+      raw = fs.readFileSync(this.registryFile, "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw new RegistryUnreadable(`${this.registryFile} cannot be opened (${(err as NodeJS.ErrnoException).code ?? (err as Error).message}); nothing is written over it`);
     }
+    try {
+      const o = JSON.parse(raw);
+      // A parseable file with one entry that is not a session (null, no window) is not a registry either.
+      return o && typeof o === "object" && !Array.isArray(o) && Object.values(o).every(isSession) ? o : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The registry. An unreadable one is never read as empty (defect G4: the next
+   * write would forget every window still running): it is recovered first,
+   * under the registry's lock.
+   */
+  private readRegistry(): Record<string, HostedSession> {
+    let reg: Record<string, HostedSession> | null;
+    try {
+      reg = this.loadRegistry();
+    } catch (err) {
+      // Reading only: as before, nothing is known. A write refuses (changeRegistry).
+      if (err instanceof RegistryUnreadable) return {};
+      throw err;
+    }
+    if (reg) return reg;
+    fs.mkdirSync(path.dirname(this.registryFile), { recursive: true, mode: 0o700 });
+    // Not recovered (the windows could not be listed): nothing is known, and the file stays for a later call.
+    return withFileLockSync(this.registryFile, () => this.loadRegistry() ?? this.recoverRegistry()) ?? {};
+  }
+
+  /** Said once per host: the registry could not be recovered yet. */
+  private saidUnlisted = false;
+
+  /**
+   * Under the lock: list the windows on the tmux server first; only if that worked, keep a
+   * copy of the unreadable file's bytes as `sessions.json.unreadable-<time>` (0600, the
+   * {@link KEEP_UNREADABLE} newest), rebuild the registry from the windows, write it over the
+   * file (a temp file and a rename, so there is no moment without either), and say so once.
+   * Null when the windows cannot be listed: the file is left as it is, so a later call
+   * retries, and a write refuses. A window whose own argv does not name its session stays out
+   * of the registry and shows as unregistered ({@link unregistered}).
+   */
+  private recoverRegistry(): Record<string, HostedSession> | null {
+    const windows = this.listWindows();
+    if (!windows) {
+      if (!this.saidUnlisted)
+        this.notice(
+          `Agent Nexus: ${this.registryFile} could not be read, and the tmux server could not be read either, so the file is left as it is; ` +
+            "hosted sessions are not shown and none is started until the windows can be listed again (agent-nexus host list).",
+        );
+      this.saidUnlisted = true;
+      return null;
+    }
+    const dir = path.dirname(this.registryFile);
+    const kept = `${path.basename(this.registryFile)}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    fs.copyFileSync(this.registryFile, path.join(dir, kept));
+    try {
+      fs.chmodSync(path.join(dir, kept), 0o600);
+    } catch {
+      /* Windows: no mode bits to set */
+    }
+    const prefix = `${path.basename(this.registryFile)}.unreadable-`;
+    const old = fs.readdirSync(dir).filter((n) => n.startsWith(prefix)).sort();
+    for (const n of old.slice(0, Math.max(0, old.length - KEEP_UNREADABLE))) fs.rmSync(path.join(dir, n), { force: true });
+    const reg = rebuildRegistry(windows);
+    this.writeRegistry(reg);
+    const left = windows.length - Object.keys(reg).length;
+    this.notice(
+      `Agent Nexus: ${this.registryFile} could not be read; it is kept as ${path.join(dir, kept)}. ` +
+        `Rebuilt from the tmux server: ${Object.keys(reg).length} session(s) found again${left ? `, ${left} window(s) listed as unregistered (agent-nexus host list)` : ""}.`,
+    );
+    return reg;
+  }
+
+  /** Every window in the host session, as tmux reports it; [] where none can be read. */
+  private windows(): TmuxWindow[] {
+    try {
+      return this.listWindows() ?? [];
+    } catch (err) {
+      if (err instanceof HostUnavailable) return [];
+      throw err;
+    }
+  }
+
+  /**
+   * Every window in the host session; [] when no server or no host session runs; null when
+   * tmux could not be asked or answered with another error. One call per free-text field, so
+   * a tab or a line feed in a folder or a command never shifts another field.
+   */
+  private listWindows(): TmuxWindow[] | null {
+    const field = (format: string): Map<string, string> | null => {
+      let r: ReturnType<TmuxHost["tmux"]>;
+      try {
+        r = this.tmux(["list-windows", "-t", `=${HOST_SESSION}`, "-F", `#{window_id}\t${format}`]);
+      } catch (err) {
+        if (err instanceof HostUnavailable) return null;
+        throw err;
+      }
+      if (!r.ok) return NO_WINDOWS.test(r.err) ? new Map() : null;
+      return parseWindowField(r.out);
+    };
+    const dead = field("#{pane_dead}");
+    if (!dead || dead.size === 0) return dead ? [] : null;
+    const names = field("#{window_name}");
+    const cwds = field("#{pane_start_path}");
+    const commands = field("#{pane_start_command}");
+    if (!names || !cwds || !commands) return null;
+    // A window that closed between the calls is left out; one that opened is not in `dead`.
+    return [...dead].flatMap(([window, d]) =>
+      names.has(window) && cwds.has(window) && commands.has(window) ? [{ window, alive: d !== "1", name: names.get(window)!, cwd: cwds.get(window)!, command: commands.get(window)! }] : [],
+    );
   }
 
   /**
@@ -194,7 +388,8 @@ export class TmuxHost {
   private changeRegistry<T>(change: (reg: Record<string, HostedSession>) => T): T {
     fs.mkdirSync(path.dirname(this.registryFile), { recursive: true, mode: 0o700 });
     return withFileLockSync(this.registryFile, () => {
-      const reg = this.readRegistry();
+      const reg = this.loadRegistry() ?? this.recoverRegistry();
+      if (!reg) throw new RegistryUnreadable(`${this.registryFile} could not be read and the tmux server could not be listed; nothing is written over it`);
       const out = change(reg);
       this.writeRegistry(reg);
       return out;
@@ -326,7 +521,7 @@ export class TmuxHost {
     const envArgs = TmuxHost.envArgs(o, key);
     const settings = o.provider === "claude" ? this.ensureHookSettings(hookBin) : null;
     const argv = TmuxHost.programArgv(o, sessionId, settings);
-    const name = `${o.account}:${sessionId.slice(0, 8)}`;
+    const name = windowName(o.account, sessionId);
     // Stamped before the window exists, so its first report is never older than its start.
     const startedAt = new Date().toISOString();
     const exists = this.tmux(["has-session", "-t", `=${HOST_SESSION}`]).ok;
@@ -410,6 +605,11 @@ export class TmuxHost {
     const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, args: [...browser, ...(o.args ?? [])] }, cur.sessionId, settings);
     const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs({ ...o, provider: cur.provider }, nextKey), "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
+    // The window's name says its account: a rebuilt registry reads it, and must not file this window under the old one.
+    if (o.account !== cur.account) {
+      const renamed = this.tmux(["rename-window", "-t", cur.window, windowName(o.account, cur.sessionId)]);
+      if (!renamed.ok) this.notice(`Agent Nexus: the window of ${nextKey} keeps its old name (${renamed.err || "tmux refused"}); a rebuilt registry would not find it under ${o.account}.`);
+    }
     this.pipeProgramStatus(cur.provider, cur.window, cur.sessionId, hookBin);
     const next: HostedSession = { ...cur, key: nextKey, account: o.account, cwd: o.cwd };
     // What this restart pinned is what it runs in now; pinned nothing, it runs under the account.
@@ -528,6 +728,24 @@ export class TmuxHost {
   /** The registry's record of a hosted session, or null; reads the file only, never tmux. */
   record(key: string): HostedSession | null {
     return this.readRegistry()[key] ?? null;
+  }
+
+  /**
+   * Windows of the host session the registry does not know (one started behind its
+   * back, or one a rebuilt registry could not name): listed, never dropped, with the
+   * command that ends them.
+   */
+  unregistered(): UnregisteredWindow[] {
+    const known = new Set(Object.values(this.readRegistry()).map((s) => s.window));
+    return this.windows()
+      .filter((w) => !known.has(w.window))
+      .map((w) => ({ ...w, end: `agent-nexus host end ${w.window}` }));
+  }
+
+  /** End a window the registry does not know; false when it is a registered one or gone. */
+  endUnregistered(window: string): boolean {
+    if (!/^@\d+$/.test(window) || !this.unregistered().some((w) => w.window === window)) return false;
+    return this.tmux(["kill-window", "-t", window]).ok;
   }
 
   /** For callers that need the raw window target (the input lease). */

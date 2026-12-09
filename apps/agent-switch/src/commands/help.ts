@@ -23,9 +23,10 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch status [--provider P] [name] [--json]   identity (+ Claude usage); --json = active only
   agent-switch current [--provider P]          show the active profile(s)
   agent-switch whoami [--provider P] [name]    show a profile's account identity
-  agent-switch dir [--provider P] [--guard] [--json] [--plain] [--exclude a,b]   resolve profile for CWD (rule > balanced pick > active); --json adds why
+  agent-switch dir [--provider P] [--guard] [--json] [--plain] [--exclude a,b] [-- <args…>]   resolve profile for CWD (session named in args > rule > balanced pick > active); --json adds why
   agent-switch strategy [balance|fill] [--provider P] [--json]   how a start without a folder rule picks: spread (default) or fill the preferred account first
   agent-switch exec [--provider P] [--exclude a,b] [--plain] -- <args…>   run the provider's CLI on the account \`dir\` picks — for scripts and tools that spawn it as a subprocess
+  agent-switch resume <session-id> [--provider claude|codex] [-- <args…>]   open a session on the account that holds it (for tools' resume commands)
   agent-switch guard [block|warn|off]          one profile, one live session (default warn on new installs)
   agent-switch map [--provider P] <name|pool:<id>> [dir]   map a directory to a profile or a pool
   agent-switch map --pause|--resume [--provider P] [dir]   pause a folder rule (kept, but skipped) or turn it back on

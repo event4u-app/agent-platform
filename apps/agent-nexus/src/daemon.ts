@@ -72,7 +72,7 @@ import { queueResume, resumeCandidates, resumeOne, type ResumeAction } from "./a
 import { readSettings } from "./hooks.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { appendActivity } from "./activity.js";
-import { CONTINUE_TEXT, typeIntoHosted } from "./commands/continue.js";
+import { CONTINUE_TEXT, continueInto, type RuntimeOf } from "./commands/continue.js";
 import { InputLeases } from "./host/lease.js";
 import { TmuxHost } from "./host/tmux-host.js";
 import { rebind } from "./rebind.js";
@@ -533,10 +533,11 @@ export const ARM_WATCH_MS = 2_000;
 
 /** Type the continuation into a session Agent Nexus hosts, through the input
  *  lease: true, or why it could not (it is then left for the user to type). */
-export function continueHosted(key: string): true | string {
-  if (!TmuxHost.available()) return "no hosted sessions here";
+export function continueHosted(key: string, deps: { host?: TmuxHost; leases?: InputLeases; runtimeOf?: RuntimeOf } = {}): true | string {
+  if (!deps.host && !TmuxHost.available()) return "no hosted sessions here";
   try {
-    typeIntoHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `daemon-${process.pid}`, pid: process.pid, kind: "daemon" }, CONTINUE_TEXT);
+    // continueInto: the daemon never answers a prompt the session waits at (G2).
+    continueInto(deps.host ?? new TmuxHost(ROOT), deps.leases ?? new InputLeases(ROOT), key, { id: `daemon-${process.pid}`, pid: process.pid, kind: "daemon" }, CONTINUE_TEXT, deps.runtimeOf ? { runtimeOf: deps.runtimeOf } : {});
     return true;
   } catch (err) {
     return (err as Error).message;
@@ -562,7 +563,7 @@ export function resumeAfterReset(name: string, now: number = Date.now()): Record
     const action = resumeOne(key, { live: live.has(id), working: working.has(id) }, {
       type: (k, text) => {
         if (!host) throw new Error("no hosted sessions here");
-        typeIntoHosted(host, new InputLeases(ROOT), k, { id: `daemon-${process.pid}`, pid: process.pid, kind: "daemon" }, text);
+        continueInto(host, new InputLeases(ROOT), k, { id: `daemon-${process.pid}`, pid: process.pid, kind: "daemon" }, text);
       },
       queue: (k, text) => void queueResume(k, text, now),
     });

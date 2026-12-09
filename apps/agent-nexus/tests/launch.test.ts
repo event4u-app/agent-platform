@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { LAUNCH_PLAIN_EXIT, envScript, launch, type LaunchDeps } from "../src/commands/launch.js";
+import { LAUNCH_PLAIN_EXIT, accountHoldingSession, envScript, launch, type LaunchDeps } from "../src/commands/launch.js";
+import { ROOT, setDisabled } from "../src/profiles.js";
 import type { HostedSession, StartOptions } from "../src/host/tmux-host.js";
 
 const ID = "0755915b-4a83-438b-8ca5-0cffe5a5993d";
@@ -93,6 +94,44 @@ test("a resume keeps its id and goes to the account that holds the transcript; -
   await launch("claude", "/as/claude/work/config", ["--continue"], c.deps);
   assert.equal(c.calls.started[0].sessionId, undefined, "nothing to continue: a new session");
   assert.deepEqual(c.calls.started[0].args, []);
+});
+
+test("a resume stays on the routed account when that one holds the session too (one history shared by two profiles)", async () => {
+  const both = new Set(["work", "side"]);
+  const a = fake({ accountHolding: (_p, id, prefer) => (id !== ID ? null : prefer && both.has(prefer) ? prefer : "side") });
+  await launch("claude", "/as/claude/work/config", ["--resume", ID], a.deps);
+  assert.equal(a.calls.started[0].account, "work");
+});
+
+// The real holder lookup, over profiles in the test's own state folder: a holder that cannot
+// take the start (disabled, signed out) is no holder, so launch keeps the account `dir` chose.
+test("the real holder lookup skips a disabled or signed-out holder; launch then stays on dir's account", async () => {
+  const cfg = (n: string) => path.join(ROOT, "claude", n, "config");
+  const signIn = (n: string, on: boolean) => {
+    fs.mkdirSync(cfg(n), { recursive: true });
+    fs.writeFileSync(path.join(cfg(n), ".claude.json"), JSON.stringify(on ? { oauthAccount: { emailAddress: `${n}@example.com` } } : {}));
+  };
+  signIn("hold-a", true);
+  signIn("hold-b", true);
+  const project = path.join(cfg("hold-b"), "projects", "-w-app");
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, `${ID}.jsonl`), "{}\n");
+  assert.equal(accountHoldingSession("claude", ID, "hold-a"), "hold-b", "a usable holder is found");
+
+  setDisabled("claude", "hold-b", true);
+  assert.equal(accountHoldingSession("claude", ID, "hold-a"), null, "disabled");
+  const { deps, calls } = fake({ accountOfDir: () => "hold-a", accountHolding: accountHoldingSession });
+  await launch("claude", cfg("hold-a"), ["--resume", ID], deps);
+  assert.equal(calls.started[0].account, "hold-a");
+
+  setDisabled("claude", "hold-b", false);
+  signIn("hold-b", false);
+  assert.equal(accountHoldingSession("claude", ID, "hold-a"), null, "signed out");
+  signIn("hold-b", true);
+  fs.mkdirSync(path.join(cfg("hold-a"), "projects", "-w-app"), { recursive: true });
+  fs.writeFileSync(path.join(cfg("hold-a"), "projects", "-w-app", `${ID}.jsonl`), "{}\n");
+  assert.equal(accountHoldingSession("claude", ID, "hold-a"), "hold-a", "the preferred account stays when it holds the session too");
+  assert.equal(accountHoldingSession("codex", ID, "hold-a"), null, "only Claude is looked up");
 });
 
 test("a plain plan, an unknown config dir or a failed start fall back to the plain start and leave nothing behind", async () => {

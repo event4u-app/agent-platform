@@ -20,6 +20,12 @@ flowchart TD
   F -- no --> D["Your preferred account"]
 ```
 
+Two starts skip this order. A start that opens an existing session
+(`claude --resume <id>`, `claude -c`, `codex resume <id>`) goes to the account
+that holds the session, whatever the folder rule says — no other account can
+open it. And a config dir you set yourself (`CLAUDE_CONFIG_DIR=… claude`) is
+kept when it belongs to one of your accounts.
+
 1. **Folder rule.** If the folder, or the nearest parent folder, is pinned to
    an account, that account is used. A rule can also point at a pool, a group
    of accounts; then the member with the most headroom is used.

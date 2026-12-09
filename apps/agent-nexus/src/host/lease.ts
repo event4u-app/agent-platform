@@ -254,10 +254,13 @@ export class InputLeases {
    * Type `text` into a hosted session — only as the lease holder, only literally.
    * With Enter, only into an empty input line: Enter submits whatever is there,
    * so a draft the user left is never sent along. Every tmux call that fails is
-   * reported (TypeFailed), and nothing follows it.
+   * reported (TypeFailed), and nothing follows it. `check` throws to stop: it runs after the
+   * wait for quiet (nothing typed yet) and again right before Enter, where what was typed
+   * here is taken back first (G2: a prompt that opened meanwhile would take Enter as a choice).
    */
-  type(host: TmuxHost, key: string, holder: Holder, text: string, opts: { enter?: boolean } = {}): void {
+  type(host: TmuxHost, key: string, holder: Holder, text: string, opts: { enter?: boolean; check?: () => void } = {}): void {
     const { window, tmux, lastKey, seen } = this.takeFloor(host, key, holder);
+    opts.check?.();
     if (opts.enter) {
       // -e keeps the styling, which tells a dimmed placeholder from typed text.
       const input = promptDraft(tmux(["capture-pane", "-p", "-e", "-J", "-t", window]));
@@ -272,9 +275,18 @@ export class InputLeases {
     for (let i = body.length; i < text.length; i++) tmux(["send-keys", "-t", window, "-l", "\\;"]);
     if (opts.enter) {
       // A key between the text and Enter would be submitted with it: take back only what was typed here.
-      if (lastKey() > seen) {
+      const takeBack = () => {
         if (text) tmux(["send-keys", "-t", window, "-N", String([...text].length), "BSpace"]);
+      };
+      if (lastKey() > seen) {
+        takeBack();
         throw new TypeFailed(`nothing was sent: someone typed in it while it was being sent (${key}); it is left for you`);
+      }
+      try {
+        opts.check?.();
+      } catch (err) {
+        takeBack();
+        throw err;
       }
       tmux(["send-keys", "-t", window, "Enter"]);
     }

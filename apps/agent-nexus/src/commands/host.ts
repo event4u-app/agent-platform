@@ -37,7 +37,7 @@ import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 import { PUBLIC_LEG_SETTING, readPublicLeg, removeSessionBrowser, sessionBrowserArgs, STALE_SESSION_BROWSER_MS, sweepSessionBrowsers } from "../agent-seat-session.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session|@window> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -60,14 +60,15 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
                               A process that strips its environment and runs outside every pane and agent process
                               cannot be told from the person, and gets no limit
       --remote-control        Claude Remote Control for this session; --title T names it
-  agent-nexus host list [--json]              the hosted sessions
+  agent-nexus host list [--json]              the hosted sessions, and windows it has no record of (unregistered)
   agent-nexus host attach <session>           join it in this terminal; detaching leaves it running
   agent-nexus host attach <session> --new-window   join it in a new window of the terminal set with open-terminal (Warp cannot run a command, so Terminal opens instead)
   agent-nexus host adopt <session> [--stop-source] [--force]   take over a Claude or Codex session from your own terminal, on the same account; one take-over per session at a time
       --stop-source           end a Claude source between turns first
       --force                 go past a running program that may be another session; never one that names this session
   agent-nexus host respawn <session> [--model M] [--effort E]   restart it in place on another model or thinking level, between turns (Claude)
-  agent-nexus host end <session> [--yes]      stop it, after asking; its transcript stays`;
+  agent-nexus host end <session> [--yes]      stop it, after asking; its transcript stays
+  agent-nexus host end <@window> [--yes]      stop an unregistered window`;
 
 export async function cmdHost(providerId: ProviderId, sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   if (flags.help === true || sub === "-h" || sub === "help") {
@@ -84,7 +85,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
   if (!["start", "list", "end", "attach", "respawn", "adopt"].includes(action)) die(`usage: ${HOST_USAGE}`);
   const mode = hostingMode(process.platform, TmuxHost.available());
   if (action === "list" && flags.json && mode === "ephemeral") {
-    console.log(JSON.stringify({ mode, hosted: [], legacy: [] }));
+    console.log(JSON.stringify({ mode, hosted: [], legacy: [], unregistered: [] }));
     return;
   }
   if (mode === "ephemeral") {
@@ -278,6 +279,19 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     }
     if (action === "end") {
       if (!arg) die("usage: agent-nexus host end <session> [--yes]");
+      // A window the registry does not know (host list: unregistered) is ended by its window id.
+      if (/^@\d+$/.test(arg)) {
+        const known = host.list().find((s) => s.window === arg);
+        if (known) die(`${arg} is the window of ${known.key}; end it with: agent-nexus host end ${known.key}`);
+        if (!host.unregistered().some((w) => w.window === arg)) die(`no unregistered window ${arg} (see agent-nexus host list)`);
+        if (!flags.yes && !(await confirm(`End window ${arg}? The program in it stops. [y/N] `))) {
+          console.log("Not ended.");
+          return;
+        }
+        if (!host.endUnregistered(arg)) die(`tmux could not end window ${arg}`);
+        console.log(`Ended window ${arg}.`);
+        return;
+      }
       const refused = endRefusal(arg, host.list().map((s) => s.key));
       if (refused) die(refused);
       if (!flags.yes && !(await confirm(`End ${arg}? The program in it stops; its transcript stays. [y/N] `))) {
@@ -290,12 +304,15 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     }
     const rows = host.list();
     const legacy = host.legacy();
+    // Separate from `hosted`: a reader of hosted sessions never meets a row without a key.
+    const unregistered = host.unregistered();
     if (flags.json) {
-      console.log(JSON.stringify({ mode, hosted: rows, legacy }));
+      console.log(JSON.stringify({ mode, hosted: rows, legacy, unregistered }));
       return;
     }
-    if (rows.length === 0 && legacy.length === 0) console.log("No hosted sessions.");
+    if (rows.length === 0 && legacy.length === 0 && unregistered.length === 0) console.log("No hosted sessions.");
     for (const r of rows) console.log(`${r.alive ? "*" : " "} ${r.key}  ${r.cwd}  since ${r.startedAt}`);
+    for (const u of unregistered) console.log(`${u.alive ? "*" : " "} ${u.window} ${u.name}  ${u.cwd}  (unregistered: Agent Nexus has no record of it; end it with: ${u.end})`);
     for (const l of legacy) console.log(`  ${l.name}  (2.x tmux session of ${l.provider}/${l.profile}, read-only)`);
   } catch (err) {
     if (err instanceof HostUnavailable) die(err.message);
