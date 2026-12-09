@@ -227,13 +227,12 @@ _old-site/
 
 # Agent artefacts — local-only (agent-config hygiene).
 # Shared: ADRs/decisions, config (overrides, settings, knowledge, curated
-# memory), active roadmaps in agents/roadmaps/ and the platform plan in
-# agents/plan/. Everything else agents write under agents/ — evidence,
-# council/arena runs, reviews, analysis, maps, drafts, archived/parked
-# roadmaps, the roadmap dashboard — stays on the machine and is never committed.
+# memory) and active roadmaps in agents/roadmaps/. Everything else agents
+# write under agents/ — evidence, council/arena runs, reviews, analysis,
+# maps, drafts, plans, archived/parked roadmaps, the roadmap dashboard —
+# stays on the machine and is never committed.
 /agents/*
 !/agents/.gitkeep
-!/agents/plan/
 !/agents/adrs/
 !/agents/decisions/
 !/agents/overrides/
@@ -256,6 +255,11 @@ _old-site/
 /apps/*/agents/settings/.agent-user.yml
 
 # event4u/agent-config — END
+
+# The platform plan (agents/plan/) is shared, unlike the rest of agents/ above.
+# It stays outside the managed block, which every app carries verbatim and the
+# agent-config installer may rewrite.
+!/agents/plan/
 
 # apps/agent-config is the event4u/agent-config repository, imported with its
 # history (road-to-agent-config-in-the-platform 4.2, D5). That repository tracks
