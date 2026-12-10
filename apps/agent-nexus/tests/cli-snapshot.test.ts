@@ -106,6 +106,7 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["pool--json", ["pool", "--json"]],
   // The shape the Agent Nexus window reads for crowd runs (crowd 2.3): off, runs, cards.
   ["crowd-list--json", ["crowd", "list", "--json"]],
+  ["swarm-explorers--json", ["swarm", "explorers", "--json"]],
   ["protection--json", ["protection", "--json"]],
   ["picks--json", ["picks", "--json"]],
   ["guard--json", ["guard", "--json"]],

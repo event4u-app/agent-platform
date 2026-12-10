@@ -135,7 +135,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus protection wait on|off|default <claude/name>   Claude Code's own auto-continue at the limit (wait, stop, or Claude's default)
   agent-nexus protection wait on|off|default --all [--yes]  The same for every Claude profile: previews each settings file (shared links once), writes only with --yes
   agent-nexus pool [list|create|rename|delete|add|remove|suggest] [--json]    optional groups a folder rule can point at
-  agent-nexus swarm [start|list|status|start-member|bundle|results|evaluate|end|take|lineup|remove]   one task to several hosted agents, then a council, arena or panel over what they changed
+  agent-nexus swarm [start|list|status|start-member|bundle|results|evaluate|end|take|lineup|explorers|remove]   one task to several hosted agents, then a council, arena or panel over what they changed; --target URL starts explorers on one area of your own site
   agent-nexus capacity status|settings [--json] | hold on|off|status | set <key> <value|default> | clear   whether this machine has room for another agent (go, hold, unknown and why); the hold is off by default: readout only
   agent-nexus crowd ask|list|show|answer|stop|remove|off|on   replayed visits by up to 20 visitors for up to 300 s on loopback or a declared dev/staging host; asked first, started only by you
   agent-nexus auth-status [--provider P] [--json]   per-profile login state from the provider's store (no tokens)

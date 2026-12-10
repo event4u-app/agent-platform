@@ -28,6 +28,13 @@
  * `--permission-mode` (Claude members): never above the mode of what started
  * the swarm (src/start-mode.ts). Checked here before anything starts, and again
  * by each member's own `host start`, which does not take this check on trust.
+ *
+ * Explorers (road-to-a-crowd-that-asks-before-it-arrives Phase 4, src/swarm-target.ts):
+ *   swarm start … --target URL [--roles "a,b"] [--confirm-host HOST:PORT]
+ *   swarm explorers [--json] | explorers set [--max-per-host N] [--roles "a,b"] [--json] | explorers reset
+ * The target's class is resolved before anything starts; production and unknown
+ * are asked on every start; members per host stay under the explorer ceiling;
+ * each member's first message names its role and the area.
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -51,8 +58,10 @@ import { CEILING_ENV, ceilingHere, startModeArgs, type Ceiling } from "../start-
 import { pidAlive, processStart, supervisorGone } from "../crowd-runs.js";
 import { evaluatingProfile, probeModes, type ModeCheck, type ModeMissing } from "../swarm-modes.js";
 import { lineupName, readLineups, removeLineup, saveLineup } from "../swarm-lineups.js";
+import { answererFactsHere, type AnswererFacts } from "../crowd-answerer.js";
+import { assignRoles, ceilingRefusal, EXPLORER_CEILING_MAX, EXPLORER_NOUN, explorerPreamble, hostMembers, parseRoles, readExplorerSettings, resetExplorerSettings, resolveSwarmTarget, stripPreamble, writeExplorerSettings, type SwarmTarget } from "../swarm-target.js";
 
-const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--compare council|arena|panel] [--dry-run] --json | list --json | status <id> [--json] | bundle <id> [--seed S] [--json] | results <id> [--blind] [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json | end <id> [--yes] [--keep N] [--json] | take <id> <n> [--json] | start-member <id> <n> [--json] | lineup list [--json] | lineup save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | lineup remove <name> | remove <id>";
+const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--compare council|arena|panel] [--target URL [--roles a,b] [--confirm-host HOST:PORT]] [--dry-run] --json | explorers [--json] | explorers set [--max-per-host N] [--roles a,b] [--json] | explorers reset | list --json | status <id> [--json] | bundle <id> [--seed S] [--json] | results <id> [--blind] [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json | end <id> [--yes] [--keep N] [--json] | take <id> <n> [--json] | start-member <id> <n> [--json] | lineup list [--json] | lineup save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | lineup remove <name> | remove <id>";
 
 /** One batch member start per tick (spawn roadmap 3.2): the next reading sees the weight of the last start. */
 export const START_TICK_MS = 2_000;
@@ -212,13 +221,19 @@ export function memberStartEnv(s: Swarm): Record<string, string> {
   return c === "none" ? {} : { [CEILING_ENV]: c };
 }
 
+/** What member `i` gets as its first message: for an explorer, its preamble (role and area, crowd roadmap 4.4), then the task. Pure. */
+export function memberTask(s: Swarm, i: number, task: string): string {
+  const role = s.members[i]?.role;
+  return s.target && role ? `${explorerPreamble(s.target, role, s.members.length)}\n\n${task}` : task;
+}
+
 /** Starts member `i` of a stored swarm with `task`, the way the swarm's own start did. */
 function launch(s: Swarm, i: number, task: string, deps: { self: Self; head?: (cwd: string) => string | null; timeoutMs?: number }): Partial<SwarmMemberRecord> {
   const m = s.members[i]!;
   const st = s.start ?? {};
   const tree = { ...(st.base ? { base: st.base } : {}), ...(st.name !== undefined ? { name: st.name } : {}) };
   const lineage = { swarm: s.id, label: `member ${i + 1} of ${s.members.length}` };
-  const r = deps.self(memberStartArgs(m, m.account!, s.folder, task, s.worktree, tree, st.mode, lineage), { timeoutMs: deps.timeoutMs ?? MEMBER_START_TIMEOUT_MS, env: memberStartEnv(s) });
+  const r = deps.self(memberStartArgs(m, m.account!, s.folder, memberTask(s, i, task), s.worktree, tree, st.mode, lineage), { timeoutMs: deps.timeoutMs ?? MEMBER_START_TIMEOUT_MS, env: memberStartEnv(s) });
   return landed(r, s.folder, deps.head ?? headOf);
 }
 
@@ -259,18 +274,27 @@ export function starterRuns(s: Swarm, alive: (pid: number) => boolean = pidAlive
  * {@link HOLD_BOUND_MS} returns with them waiting, for the service (or the next
  * `swarm status`) to start once the machine has room.
  */
-export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string; compare?: EvaluationMode; ceiling?: Ceiling }, deps: StartDeps): Promise<Swarm> {
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string; compare?: EvaluationMode; ceiling?: Ceiling; explorers?: { target: SwarmTarget; roles: readonly string[]; maxPerHost: number | (() => number) } }, deps: StartDeps): Promise<Swarm> {
   // The limit this start is under, kept for a member that starts later (finding 1): never none unless the person started it.
   const ceiling = o.ceiling ?? ceilingHere();
   const me = (deps.identity ?? selfIdentity)();
   const placed = placeMembers(o.members, (tool, exclude) => deps.resolve(tool, false, o.folder, exclude));
+  const roles = o.explorers ? assignRoles(o.members.length, o.explorers.roles) : [];
   const records: SwarmMemberRecord[] = o.members.map((m, i) => {
     const p = placed[i]!;
-    return { tool: m.tool, model: m.model, effort: m.effort, account: p.account, state: p.account ? "planned" : "failed", ...(p.error ? { error: p.error } : {}) };
+    return { tool: m.tool, model: m.model, effort: m.effort, account: p.account, state: p.account ? "planned" : "failed", ...(roles[i] ? { role: roles[i] } : {}), ...(p.error ? { error: p.error } : {}) };
   });
   const start = { ...(o.mode !== undefined ? { mode: o.mode } : {}), ...(o.tree?.base ? { base: o.tree.base } : {}), ...(o.tree?.name !== undefined ? { name: o.tree.name } : {}), ceiling: ceiling.mode ?? "none" };
   // Hashed as the members get it: `promptArgs` trims the first prompt. This process owns the swarm's starts while it ticks (finding 3).
-  const swarm = addSwarm({ folder: o.folder, task: o.prompt.trim(), worktree: o.worktree, members: records, ...(o.compare ? { compare: o.compare } : {}), start, starter: me }, deps.file);
+  const ex = o.explorers;
+  // 4.1: the ceiling is checked against the stored swarms under the store's lock, so two starts cannot both pass it.
+  const check = ex ? (stored: readonly Swarm[]) => {
+    // Read here, under the lock: a `swarm explorers set` that landed before this start's write counts (review).
+    const max = typeof ex.maxPerHost === "function" ? ex.maxPerHost() : ex.maxPerHost;
+    const why = ceilingRefusal(stored, ex.target.host, records.filter((r) => r.state === "planned").length, max);
+    if (why) throw new ExplorerCeilingReached(why);
+  } : undefined;
+  const swarm = addSwarm({ folder: o.folder, task: o.prompt.trim(), worktree: o.worktree, members: records, ...(o.compare ? { compare: o.compare } : {}), start, starter: me, ...(ex ? { target: ex.target } : {}) }, deps.file, undefined, check);
   try {
     return await startMembers(swarm, records, o.prompt, deps);
   } finally {
@@ -325,6 +349,14 @@ async function startMembers(swarm: Swarm, records: readonly SwarmMemberRecord[],
     startOne(order.shift()!);
   }
   return findSwarm(swarm.id, deps.file) ?? swarm;
+}
+
+/** An explorer start the ceiling per host refused (crowd roadmap 4.1): nothing was written or started. */
+export class ExplorerCeilingReached extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ExplorerCeilingReached";
+  }
 }
 
 /** The task as member 1's transcript (or another member's) holds it, or why it is not there. */
@@ -790,6 +822,14 @@ export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, re
  */
 type TaskRead = { task: string } | { mismatch: true } | { unread: true };
 
+/** The message as it is, and without each member's preamble. Pure. */
+function taskCandidates(s: Swarm, text: string): string[] {
+  const t = s.target;
+  if (!t) return [text];
+  const roles = [...new Set(s.members.flatMap((m) => (m.role ? [m.role] : [])))];
+  return [text, ...roles.map((r) => stripPreamble(text, t, r, s.members.length).trim()).filter((x) => x !== text)];
+}
+
 function taskRead(s: Swarm, self: Self, reads: readonly MemberRead[]): TaskRead {
   let other = false;
   for (const r of reads) {
@@ -798,7 +838,8 @@ function taskRead(s: Swarm, self: Self, reads: readonly MemberRead[]): TaskRead 
     if (!("events" in head)) continue;
     for (const e of head.events) {
       if (e.t !== "message" || e.role !== "user" || typeof e.text !== "string") continue;
-      if (taskSha(e.text.trim()) === s.taskSha) return { task: e.text.trim() };
+      // An explorer's first message carries its preamble before the task (crowd roadmap 4.4).
+      for (const text of taskCandidates(s, e.text.trim())) if (taskSha(text) === s.taskSha) return { task: text };
       other = true;
     }
   }
@@ -1075,7 +1116,7 @@ export function endSwarmNow(id: string, keep: number | undefined, deps: { end: (
   return res;
 }
 
-export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = [], capacity: SwarmCapacity = defaultCapacity()): void | Promise<void> {
+export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = [], capacity: SwarmCapacity = defaultCapacity(), facts: () => AnswererFacts = answererFactsHere): void | Promise<void> {
   // A schema-1 file still holds the prompt and the notes; any swarm command strips them first (1.1).
   try {
     migrateSwarms();
@@ -1119,6 +1160,24 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     } catch (e) {
       die((e as Error).message);
     }
+    // Explorers (crowd roadmap 4.2): the target's class is resolved before anything is written or started.
+    let explorers: { target: SwarmTarget; roles: string[]; maxPerHost: number | (() => number) } | undefined;
+    if (flags.target === undefined && (flags.roles !== undefined || flags["confirm-host"] !== undefined)) die("--roles and --confirm-host go with --target URL");
+    const settingsNow = () => readExplorerSettings();
+    if (flags.target !== undefined) {
+      const settings = settingsNow();
+      let roles = settings.roles;
+      if (flags.roles !== undefined) {
+        try {
+          roles = parseRoles(typeof flags.roles === "string" ? flags.roles : "");
+        } catch (e) {
+          die((e as Error).message);
+        }
+      }
+      const r = resolveSwarmTarget(flags.target, folder, { members: members.length, ...(typeof flags["confirm-host"] === "string" ? { confirmHost: flags["confirm-host"] } : flags["confirm-host"] !== undefined ? { confirmHost: "" } : {}), facts });
+      if ("refused" in r) die(r.refused);
+      explorers = { target: r.target, roles, maxPerHost: () => readExplorerSettings().maxPerHost };
+    }
     // The comparison mode to open the card on (a saved line-up's): one of three words, refused before anything starts.
     const compare = flags.compare;
     if (compare !== undefined && compare !== "council" && compare !== "arena" && compare !== "panel") die("--compare is council, arena or panel");
@@ -1137,7 +1196,9 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     }
     if (flags["dry-run"]) {
       const placed = placeMembers(members, (tool, exclude) => resolveDir(tool, false, folder, exclude));
-      return void console.log(JSON.stringify({ members: members.map((m, i) => ({ ...m, account: placed[i]!.account, ...(placed[i]!.placed ? { placed: placed[i]!.placed } : {}), ...(placed[i]!.candidates ? { candidates: placed[i]!.candidates } : {}), ...(placed[i]!.error ? { error: placed[i]!.error } : {}) })) }));
+      const roles = explorers ? assignRoles(members.length, explorers.roles) : [];
+      const target = explorers ? { target: explorers.target, hostMembers: hostMembers(readSwarms(), explorers.target.host), maxPerHost: settingsNow().maxPerHost } : {};
+      return void console.log(JSON.stringify({ members: members.map((m, i) => ({ ...m, account: placed[i]!.account, ...(roles[i] ? { role: roles[i] } : {}), ...(placed[i]!.placed ? { placed: placed[i]!.placed } : {}), ...(placed[i]!.candidates ? { candidates: placed[i]!.candidates } : {}), ...(placed[i]!.error ? { error: placed[i]!.error } : {}) })), ...target }));
     }
     let tree: { base?: TreeBase; name?: string } = {};
     let wanted: boolean | undefined;
@@ -1150,9 +1211,16 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
     // Where the members work (ADR-012 3): as asked, else the repository default.
     return (async () => {
-      const s = await startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}), ...(compare ? { compare } : {}), ...(ceiling ? { ceiling } : {}) }, { self, resolve: resolveDir, capacity });
+      let s: Swarm;
+      try {
+        s = await startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}), ...(compare ? { compare } : {}), ...(ceiling ? { ceiling } : {}), ...(explorers ? { explorers } : {}) }, { self, resolve: resolveDir, capacity });
+      } catch (e) {
+        if (e instanceof ExplorerCeilingReached) die(e.message);
+        throw e;
+      }
       if (flags.json) return void console.log(JSON.stringify(s));
-      for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.state === "waiting" ? `waiting for room on this machine (${m.waitReason ?? "hold"})` : m.error}`);
+      if (s.target) console.log(`${EXPLORER_NOUN} on ${s.target.origin}${s.target.path} (${s.target.class}${s.target.confirmed ? ", confirmed by you" : ""})`);
+      for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""}${m.role ? ` as ${m.role}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.state === "waiting" ? `waiting for room on this machine (${m.waitReason ?? "hold"})` : m.error}`);
     })();
   }
   if (sub === "status") {
@@ -1333,6 +1401,31 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
       return void console.log(`Removed line-up ${name.trim()}.`);
     }
     die("usage: agent-nexus swarm lineup list [--json] | save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | remove <name>");
+  }
+  if (sub === "explorers") {
+    const show = (x: { maxPerHost: number; roles: string[] }) => {
+      if (flags.json) return void console.log(JSON.stringify({ noun: EXPLORER_NOUN, maxPerHost: x.maxPerHost, maxPerHostLimit: EXPLORER_CEILING_MAX, roles: x.roles }));
+      console.log(`${EXPLORER_NOUN}: at most ${x.maxPerHost} members per host (1 to ${EXPLORER_CEILING_MAX})`);
+      console.log(`roles: ${x.roles.join(", ")}`);
+    };
+    if (arg === undefined) return show(readExplorerSettings());
+    if (arg === "set") {
+      if (flags["max-per-host"] === undefined && flags.roles === undefined) die("usage: agent-nexus swarm explorers set [--max-per-host N] [--roles a,b] [--json]");
+      const cur = readExplorerSettings();
+      try {
+        const raw = flags["max-per-host"];
+        const max = raw === undefined ? cur.maxPerHost : typeof raw === "string" && /^[0-9]{1,3}$/.test(raw) ? Number(raw) : NaN;
+        const roles = flags.roles === undefined ? cur.roles : parseRoles(typeof flags.roles === "string" ? flags.roles : "");
+        return show(writeExplorerSettings({ maxPerHost: max, roles }));
+      } catch (e) {
+        die((e as Error).message);
+      }
+    }
+    if (arg === "reset") {
+      const had = resetExplorerSettings();
+      return void console.log(had ? `Removed the ${EXPLORER_NOUN} settings; the defaults apply again.` : `No ${EXPLORER_NOUN} settings were stored; the defaults apply.`);
+    }
+    die("usage: agent-nexus swarm explorers [--json] | explorers set [--max-per-host N] [--roles a,b] [--json] | explorers reset");
   }
   if (sub === "remove") {
     if (!arg) die(USAGE);
