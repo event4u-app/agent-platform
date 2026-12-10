@@ -1,0 +1,7 @@
+{
+  "contract": 1,
+  "installed": false,
+  "install": "npm install -g @event4u/agent-space"
+}
+--- stderr ---
+--- exit 0 ---
