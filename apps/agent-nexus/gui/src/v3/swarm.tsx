@@ -615,6 +615,14 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
           <Trash2 />
         </IconButton>
       </header>
+      {s.target ? (
+        <p data-swarm-target={s.target.class} className="border-b border-ac-line px-4 py-2 text-[11px] text-ac-soft">
+          {t("swarm.target.line", { target: s.target.origin + s.target.path })}
+          {" · "}
+          <span className={s.target.class === "production" || s.target.class === "unknown" ? "text-ac-warn-text" : undefined}>{t(`swarm.target.class.${s.target.class}`)}</span>
+          {s.target.confirmed ? ` · ${t("swarm.target.confirmed")}` : ""}
+        </p>
+      ) : null}
       <ul className="divide-y divide-ac-line">
         {s.members.map((m, i) => {
           const can = m.state === "started" && !!m.key && exists(m.key);
@@ -629,6 +637,11 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
                 {TOOL_NAME[m.tool]} · {m.model || t("swarm.page.default")}
                 {m.effort ? <span className="text-ac-muted"> · {m.effort}</span> : null}
               </span>
+              {m.role ? (
+                <span data-member-role="true" className="max-w-[160px] shrink-0 truncate text-[11px] text-ac-soft" title={t("swarm.target.role", { role: m.role })}>
+                  {m.role}
+                </span>
+              ) : null}
               <span className="w-[120px] shrink-0 truncate text-ac-soft">{m.account ?? t("swarm.page.noAccount")}</span>
               <span className={cn("min-w-0 flex-1 truncate", m.state === "failed" || now?.state === "turn-failed" ? "text-ac-alert-text" : now?.state === "needs-you" || held ? "text-ac-warn-text" : "text-ac-muted")} title={now?.why ?? m.error ?? m.cwd}>
                 {held && m.state !== "failed" ? waitLine(held, nowMs) : now && m.state !== "failed" ? LIVE_LABEL[now.state]() : stateLabel(m.state)}
