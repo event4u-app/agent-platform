@@ -16,7 +16,7 @@ import { Select } from "../ui/Select.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Switch } from "../ui/Switch.js";
 import type { PetMotion } from "../pet/model.js";
-import { getArenaExchange, getMotion, onArenaExchangeChange, onMotionChange, setArenaExchange, setMotionFlag, type ArenaExchange } from "../settings-store.js";
+import { getArenaExchange, getBoardFigures, getMotion, onArenaExchangeChange, onBoardFiguresChange, onMotionChange, setArenaExchange, setBoardFigures, setMotionFlag, type ArenaExchange, type BoardFigures } from "../settings-store.js";
 import { Chip, Marker, PageHeader } from "./kit.js";
 import { Anchored, monogram } from "./menus.js";
 import { WebSeatsContext } from "./web-seat.js";
@@ -213,6 +213,29 @@ function ArenaExchangeRow() {
   );
 }
 
+/** The pet on council seat and arena line cards (roadmap 4.1, an experiment); off draws nothing. */
+function BoardFiguresRow() {
+  const [mode, setMode] = useState<BoardFigures>(getBoardFigures);
+  useEffect(() => onBoardFiguresChange(() => setMode(getBoardFigures())), []);
+  return (
+    <Row title={t("settings.v3.appearance.boardFigures")} detail={t("settings.v3.appearance.boardFiguresDetail")}>
+      <Segmented<BoardFigures>
+        size="sm"
+        label={t("settings.v3.appearance.boardFigures")}
+        value={mode}
+        onChange={(m) => {
+          setMode(m);
+          setBoardFigures(m);
+        }}
+        options={[
+          { value: "off", label: t("common.off") },
+          { value: "on", label: t("common.on") },
+        ]}
+      />
+    </Row>
+  );
+}
+
 export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance; prefersDark: boolean; onChange: (a: Appearance) => void }) {
   const currentId = a.mode === "light" || (a.mode === "system" && !prefersDark) ? a.light : a.dark;
   const current = themeById(currentId);
@@ -271,6 +294,7 @@ export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance
           </Row>
           <MotionRow />
           <ArenaExchangeRow />
+          <BoardFiguresRow />
           <Row title={t("settings.v3.appearance.contrast")} detail={t("settings.v3.appearance.contrastDetail")}>
             <span className="text-xs text-ac-muted">{t("settings.v3.appearance.alwaysOn")}</span>
           </Row>

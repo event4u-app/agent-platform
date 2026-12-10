@@ -489,6 +489,8 @@ export const settings = {
   "settings.v3.appearance.arenaExchangeDetail": "What an arena board shows of the attacks, answers, revision and checks the run wrote down. Off keeps the board as it was; After verdict shows matches that have a verdict; Live shows open matches too.",
   "settings.v3.appearance.arenaExchangeAfter": "After verdict",
   "settings.v3.appearance.arenaExchangeLive": "Live",
+  "settings.v3.appearance.boardFigures": "Figures on boards",
+  "settings.v3.appearance.boardFiguresDetail": "Your pet on each council seat and arena line card, in the pose of the card's state. Off draws no figure and loads no image.",
   "settings.v3.appearance.motionDetail": "For the boards and the desktop pet. Auto follows the system's reduce-motion preference; Off shows first frames only.",
   "settings.v3.appearance.about": "About {name}",
   "settings.v3.appearance.source": "source",
