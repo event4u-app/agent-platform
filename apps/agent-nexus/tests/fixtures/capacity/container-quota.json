@@ -1,0 +1,29 @@
+{
+  "$comment": "A container under a cgroup v2 quota: 2 GiB memory.max with 1.8 GiB in use and two CPUs (cpu.max 200000 100000) on a roomy host. Available is the quota's room, total the quota; memory PSI is the cgroup's own.",
+  "platform": "linux",
+  "files": {
+    "/proc/version": "Linux version 6.8.0-49-generic (buildd@lcy02-amd64-103) (x86_64-linux-gnu-gcc-13) #49-Ubuntu SMP\n",
+    "/proc/meminfo": "MemTotal:       65771592 kB\nMemFree:        50331648 kB\nMemAvailable:   60817408 kB\n",
+    "/proc/pressure/memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "/proc/pressure/cpu": "some avg10=1.10 avg60=0.80 avg300=0.50 total=99\n",
+    "/proc/self/cgroup": "0::/\n",
+    "/sys/fs/cgroup/memory.max": "2147483648\n",
+    "/sys/fs/cgroup/memory.current": "1932735283\n",
+    "/sys/fs/cgroup/memory.pressure": "some avg10=12.50 avg60=8.00 avg300=2.00 total=5000\nfull avg10=3.00 avg60=1.00 avg300=0.20 total=900\n",
+    "/sys/fs/cgroup/cpu.max": "200000 100000\n"
+  },
+  "run": {},
+  "totalmem": 67350110208,
+  "freemem": 51539607552,
+  "loadavg": [1.2, 1.0, 0.9],
+  "cores": 16,
+  "expect": {
+    "host": "linux",
+    "memory": { "availableBytes": 214748365, "totalBytes": 2147483648, "source": "cgroup" },
+    "macPressure": null,
+    "psi": { "memorySome10": 12.5, "cpuSome10": 1.1, "source": "cgroup" },
+    "cgroup": { "memoryMaxBytes": 2147483648, "memoryCurrentBytes": 1932735283, "cpuQuotaCores": 2 },
+    "load": { "avg1": 1.2, "cores": 2 },
+    "cpu": "known"
+  }
+}

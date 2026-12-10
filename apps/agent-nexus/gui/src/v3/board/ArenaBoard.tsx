@@ -8,14 +8,19 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Crown, Eye, EyeOff, FileText, Gavel, Loader2, Pencil, Swords, X } from "lucide-react";
+import { Ban, Crown, Eye, EyeOff, FileText, Gavel, Loader2, Pencil, Skull, Swords, X } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { duration } from "../kit.js";
 import { Markdown } from "../markdown/Markdown.js";
-import { arenaModel, arenaPace, changed, judgeOf, matchCard, matchPace, phaseLabel, reasonLabel, type ArenaModel, type ArenaPace, type LineCard, type MatchCard, type Standing } from "./arena-model.js";
+import { arenaModel, arenaPace, changed, judgeOf, matchCard, matchPace, phaseLabel, reasonLabel, type ArenaModel, type ArenaPace, type LineCard, type MatchCard, type Standing, workLabel } from "./arena-model.js";
 import { RUBRIC, total, type BracketMatch, type BracketView, type Criterion, type Verdict, type WorkflowAgent } from "./types.js";
+import { exchangeEffects, exchangeVisible, stripOf, type ExchangeEffect } from "./exchange.js";
+import { answerWords, attackWords, LineMatchText, MatchExchangePanel, type ReadExchange } from "./ExchangePanel.js";
+import type { ArenaExchange } from "../../settings-store.js";
+import { useArenaExchange } from "./use-arena-exchange.js";
+import { useMotion } from "./use-motion.js";
 import "./board.css";
 
 export interface ArenaBoardProps {
@@ -24,6 +29,8 @@ export interface ArenaBoardProps {
   onAgent?: (agentId: string, title: string) => void;
   /** A line's full output file, for its detail. */
   readLine?: (line: string) => Promise<string>;
+  /** One file of a match's recorded exchange, read when a flyout opens (run and session bound by the page). Absent: no exchange text. */
+  readExchange?: ReadExchange;
   /** The session's workflow agents: when each judge ran, for the match flyout's progress. */
   agents?: readonly WorkflowAgent[];
   /** One agent's transcript, live and read-only: a match's judge shows in its flyout. */
@@ -61,7 +68,9 @@ const STANDING: Record<Standing, { className: string }> = {
 const standingLabel = (standing: Standing) => t(`arena.standing.${standing}` as TKey);
 const criterionLabel = (k: Criterion) => t(`arena.criterion.${k}` as TKey);
 
-export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename }: ArenaBoardProps) {
+export function ArenaBoard({ view, onAgent, readLine, readExchange, agents, transcript, rename }: ArenaBoardProps) {
+  const motion = useMotion();
+  const exchange = useArenaExchange();
   const model = useMemo(() => arenaModel(view), [view]);
   const prev = useRef<ArenaModel | null>(null);
   const [fx, setFx] = useState<{ knockedOut: Set<string>; decided: Set<string> }>({ knockedOut: new Set(), decided: new Set() });
@@ -91,7 +100,7 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
   const hidden = model.lines.length - field.length;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    <div className="ab-board flex min-h-0 min-w-0 flex-1" data-motion={motion}>
       <div className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
         <Header view={view} model={model} rename={rename} />
 
@@ -138,6 +147,7 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
                       key={m.match.id}
                       card={m}
                       flash={fx.decided.has(m.match.id)}
+                      exchange={exchange}
                       trace={trace}
                       selected={selected?.kind === "match" && selected.id === m.match.id}
                       onHover={setTrace}
@@ -181,9 +191,9 @@ export function ArenaBoard({ view, onAgent, readLine, agents, transcript, rename
           {selectedMatch && <MatchProgress match={selectedMatch} pace={pace} agents={agents ?? []} nowMs={now} />}
           <div className={cn("overflow-y-auto p-3", box ? "max-h-[40%] shrink-0" : "min-h-0 flex-1")}>
             {selected.kind === "match" ? (
-              <MatchDetail view={view} id={selected.id} onLine={(id) => setSelected({ kind: "line", id })} onAgent={liveJudge ? undefined : openAgent} />
+              <MatchDetail view={view} id={selected.id} exchange={exchange} readExchange={readExchange} onLine={(id) => setSelected({ kind: "line", id })} onAgent={liveJudge ? undefined : openAgent} />
             ) : (
-              <LineDetail view={view} model={model} id={selected.id} onMatch={(id) => setSelected({ kind: "match", id })} onAgent={openAgent} readLine={readLine} />
+              <LineDetail view={view} model={model} id={selected.id} exchange={exchange} readExchange={readExchange} onMatch={(id) => setSelected({ kind: "match", id })} onAgent={openAgent} readLine={readLine} />
             )}
           </div>
           {box && transcript && (
@@ -395,6 +405,7 @@ function Record({ card }: { card: LineCard }) {
 const STATE_CHIP: Record<MatchCard["state"], { className: string }> = {
   waiting: { className: "bg-ac-raise text-ac-muted" },
   judging: { className: "bg-ac-brand-tint text-ac-brand-text" },
+  working: { className: "bg-ac-brand-tint text-ac-brand-text" },
   provisional: { className: "bg-ac-violet-tint text-ac-violet-text" },
   decided: { className: "bg-ac-ok-tint text-ac-ok-text" },
   bye: { className: "bg-ac-raise text-ac-muted" },
@@ -402,19 +413,22 @@ const STATE_CHIP: Record<MatchCard["state"], { className: string }> = {
 
 const APPEAL = ["open", "card", "declined", "corrected"];
 const appealLabel = (a: string) => (APPEAL.includes(a) ? t(`arena.appeal.${a}` as TKey) : a);
-const stateLabel = (state: MatchCard["state"]) => t(`arena.state.${state}` as TKey);
+const stateLabel = (card: MatchCard) => (card.state === "working" && card.match.working ? workLabel(card.match.working) : t(`arena.state.${card.state}` as TKey));
 
-function MatchTile({ card, flash, trace, selected, onHover, onOpen }: { card: MatchCard; flash: boolean; trace: string | null; selected: boolean; onHover: (id: string | null) => void; onOpen: () => void }) {
+function MatchTile({ card, flash, exchange, trace, selected, onHover, onOpen }: { card: MatchCard; flash: boolean; exchange: ArenaExchange; trace: string | null; selected: boolean; onHover: (id: string | null) => void; onOpen: () => void }) {
   const m = card.match;
   const involved = !trace || m.a === trace || m.b === trace;
   const chip = STATE_CHIP[card.state];
+  const shown = exchangeVisible(exchange, m);
+  const effects = shown ? exchangeEffects(m) : [];
+  const strip = shown ? stripOf(m) : null;
   return (
     <button
       type="button"
       onClick={onOpen}
       className={cn(
         "relative w-full rounded-[10px] border border-ac-line bg-ac-panel p-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ac-brand",
-        card.state === "judging" && "ab-ring",
+        (card.state === "judging" || card.state === "working") && "ab-ring",
         card.state === "provisional" && "ab-provisional",
         card.state === "waiting" && "border-dashed",
         flash && "ab-flash",
@@ -426,14 +440,15 @@ function MatchTile({ card, flash, trace, selected, onHover, onOpen }: { card: Ma
       <div className="mb-1.5 flex items-center gap-1.5">
         <span className="font-ac-mono text-[11px] text-ac-muted">{m.id}</span>
         <span className={cn("inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-medium", chip.className)}>
-          {card.state === "judging" && <Loader2 className="size-2.5 animate-spin" />}
-          {stateLabel(card.state)}
+          {(card.state === "judging" || card.state === "working") && <Loader2 className="size-2.5 animate-spin" />}
+          {stateLabel(card)}
         </span>
         {m.appeal && <span className="ml-auto truncate text-[11px] text-ac-violet-text">{appealLabel(m.appeal)}</span>}
       </div>
-      <Side id={m.a} total={card.totals?.a} winner={card.winner} fatal={card.verdict?.fatal.a} onHover={onHover} />
-      <Side id={m.b} total={card.totals?.b} winner={card.winner} fatal={card.verdict?.fatal.b} onHover={onHover} />
-      {card.state === "judging" && m.judging?.doing && <p className="mt-1 truncate text-[11px] text-ac-soft">{m.judging.doing}</p>}
+      <Side id={m.a} total={card.totals?.a} winner={card.winner} fatal={card.verdict?.fatal.a} effects={effects.filter((e) => e.side === "a")} onHover={onHover} />
+      <Side id={m.b} total={card.totals?.b} winner={card.winner} fatal={card.verdict?.fatal.b} effects={effects.filter((e) => e.side === "b")} onHover={onHover} />
+      {strip && <StepStrip strip={strip} />}
+      {(card.state === "judging" ? m.judging?.doing : card.state === "working" ? m.working?.doing : undefined) && <p className="mt-1 truncate text-[11px] text-ac-soft">{card.state === "judging" ? m.judging?.doing : m.working?.doing}</p>}
       {!!m.signals.length && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {m.signals.map((s) => (
@@ -447,7 +462,7 @@ function MatchTile({ card, flash, trace, selected, onHover, onOpen }: { card: Ma
   );
 }
 
-function Side({ id, total: points, winner, fatal, onHover }: { id: string | null; total?: number; winner: string | null; fatal?: string; onHover: (id: string | null) => void }) {
+function Side({ id, total: points, winner, fatal, effects = [], onHover }: { id: string | null; total?: number; winner: string | null; fatal?: string; effects?: ExchangeEffect[]; onHover: (id: string | null) => void }) {
   if (!id) return <div className="flex h-6 items-center text-[11px] italic text-ac-muted">{t("arena.bye")}</div>;
   const won = winner === id;
   const lost = !!winner && !won;
@@ -461,6 +476,9 @@ function Side({ id, total: points, winner, fatal, onHover }: { id: string | null
       <span className={cn("w-9 shrink-0 text-right text-[11px] tabular-nums", won ? "font-semibold text-ac-ok-text" : "text-ac-soft")}>{points ?? "–"}</span>
       {fatal === "upheld" && <span className="rounded bg-ac-alert px-1 text-[11px] font-bold text-ac-on-color">{t("arena.fatal")}</span>}
       {fatal === "rebutted" && <span className="rounded border border-ac-line px-1 text-[11px] text-ac-muted line-through">{t("arena.fatal")}</span>}
+      {effects.map((e) => (
+        <EffectMark key={`${e.kind}:${e.file}`} effect={e} />
+      ))}
     </div>
   );
 }
@@ -515,6 +533,42 @@ function Mini({ value, better }: { value: number; better: boolean }) {
   );
 }
 
+const FX_ICON = { hit: Swords, struck: Ban, knockout: Skull } as const;
+const FX_TONE = { hit: "text-ac-warn-text", struck: "text-ac-muted", knockout: "text-ac-alert-text" } as const;
+
+/** What a recorded file called for, named by the file or field that caused it (nothing is drawn from timing). */
+export const effectCause = (e: ExchangeEffect): string => (e.kind === "hit" ? tp("arena.fx.hit", e.count ?? 0, { file: e.file }) : t(e.kind === "struck" ? "arena.fx.struck" : "arena.fx.knockout", { file: e.file, field: e.field ?? "" }));
+
+function EffectMark({ effect }: { effect: ExchangeEffect }) {
+  const Icon = FX_ICON[effect.kind];
+  const cause = effectCause(effect);
+  return (
+    <span role="img" aria-label={cause} title={cause} data-effect={effect.kind} data-cause={effect.field ? `${effect.file}#${effect.field}` : effect.file} className={cn("ab-fx inline-flex shrink-0 items-center", `ab-fx-${effect.kind}`, FX_TONE[effect.kind])}>
+      <Icon className="size-3.5" aria-hidden />
+    </span>
+  );
+}
+
+/** Attack → Defence → Verdict, with what each file counted. A step whose file the run did not write shows its name only. */
+function StepStrip({ strip }: { strip: NonNullable<ReturnType<typeof stripOf>> }) {
+  const steps = [
+    { id: "attack", label: t("arena.strip.attack"), words: attackWords(strip.attack) },
+    { id: "defence", label: t("arena.strip.defence"), words: answerWords(strip.defence) },
+    { id: "verdict", label: t("arena.strip.verdict"), words: null as string | null, done: strip.verdict },
+  ];
+  return (
+    <div role="group" aria-label={t("arena.strip.aria")} data-strip="" className="mt-1.5 flex flex-wrap items-baseline gap-x-1 gap-y-0.5 text-[11px] text-ac-soft">
+      {steps.map((st, i) => (
+        <span key={st.id} data-step={st.id} data-done={st.words !== null || ("done" in st && st.done) ? "true" : "false"} className="inline-flex items-baseline gap-1">
+          {i > 0 && <span aria-hidden className="text-ac-faint">→</span>}
+          <span className="font-medium text-ac-text">{st.label}</span>
+          {st.words && <span data-count={st.id}>{st.words}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function AgentButton({ id, title, onAgent, children }: { id?: string; title: string; onAgent?: (agentId: string, title: string) => void; children: ReactNode }) {
   if (!id || !onAgent) return null;
   return (
@@ -524,7 +578,7 @@ function AgentButton({ id, title, onAgent, children }: { id?: string; title: str
   );
 }
 
-function MatchDetail({ view, id, onLine, onAgent }: { view: BracketView; id: string; onLine: (id: string) => void; onAgent?: (agentId: string, title: string) => void }) {
+function MatchDetail({ view, id, exchange, readExchange, onLine, onAgent }: { view: BracketView; id: string; exchange: ArenaExchange; readExchange?: ReadExchange; onLine: (id: string) => void; onAgent?: (agentId: string, title: string) => void }) {
   const m = view.matches.find((x) => x.id === id);
   if (!m) return <p className="text-[12px] text-ac-muted">{t("arena.match.gone")}</p>;
   const c = matchCard(m);
@@ -545,10 +599,11 @@ function MatchDetail({ view, id, onLine, onAgent }: { view: BracketView; id: str
         {lineChip(m.a)}
         <span className="text-ac-muted">{t("arena.match.vs")}</span>
         {lineChip(m.b)}
-        <span className={cn("ml-auto rounded-full px-1.5 py-px text-[11px] font-medium", STATE_CHIP[c.state].className)}>{stateLabel(c.state)}</span>
+        <span className={cn("ml-auto rounded-full px-1.5 py-px text-[11px] font-medium", STATE_CHIP[c.state].className)}>{stateLabel(c)}</span>
       </div>
       {c.provisional && <p className="rounded-md bg-ac-violet-tint px-2 py-1.5 text-[11.5px] text-ac-violet-text">{t("arena.match.provisionalNote")}</p>}
-      {c.verdict && m.a && m.b ? <Rubric v={c.verdict} a={m.a} b={m.b} /> : <p className="text-[12px] text-ac-muted">{c.state === "judging" ? (m.judging?.doing ? t("arena.match.judgingNow", { doing: m.judging.doing }) : t("arena.match.judgingPlain")) : t("arena.match.notJudged")}</p>}
+      {exchangeVisible(exchange, m) && <MatchExchangePanel match={m} read={readExchange} />}
+      {c.verdict && m.a && m.b ? <Rubric v={c.verdict} a={m.a} b={m.b} /> : <p className="text-[12px] text-ac-muted">{c.state === "judging" ? (m.judging?.doing ? t("arena.match.judgingNow", { doing: m.judging.doing }) : t("arena.match.judgingPlain")) : c.state === "working" && m.working ? (m.working.doing ? t("arena.match.workingNow", { what: workLabel(m.working), doing: m.working.doing }) : `${workLabel(m.working)}.`) : t("arena.match.notJudged")}</p>}
       <Facts
         rows={[
           ...(c.winner ? ([[t("arena.match.winner"), <span className="font-ac-mono font-semibold text-ac-ok-text">{c.winner}</span>]] as [string, ReactNode][]) : []),
@@ -599,7 +654,7 @@ function MatchDetail({ view, id, onLine, onAgent }: { view: BracketView; id: str
   );
 }
 
-function LineDetail({ view, model, id, onMatch, onAgent, readLine }: { view: BracketView; model: ArenaModel; id: string; onMatch: (id: string) => void; onAgent?: (agentId: string, title: string) => void; readLine?: (line: string) => Promise<string> }) {
+function LineDetail({ view, model, id, exchange, readExchange, onMatch, onAgent, readLine }: { view: BracketView; model: ArenaModel; id: string; exchange: ArenaExchange; readExchange?: ReadExchange; onMatch: (id: string) => void; onAgent?: (agentId: string, title: string) => void; readLine?: (line: string) => Promise<string> }) {
   const card = model.lines.find((l) => l.line.id === id);
   const [output, setOutput] = useState<{ text?: string; error?: string; loading?: boolean } | null>(null);
   useEffect(() => setOutput(null), [id]);
@@ -639,13 +694,19 @@ function LineDetail({ view, model, id, onMatch, onAgent, readLine }: { view: Bra
       />
       {!!card.record.length && (
         <div className="flex flex-col gap-1">
-          {card.record.map((r) => (
-            <button key={r.match} type="button" onClick={() => onMatch(r.match)} className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-[11.5px] hover:bg-ac-raise">
-              <span className="font-ac-mono text-ac-muted">{r.match}</span>
-              <span className={cn("rounded px-1 text-[11px] font-bold", r.won === null ? "bg-ac-raise text-ac-muted" : r.won ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-alert-tint text-ac-alert-text")}>{resultWord(r.won)}</span>
-              <span className="text-ac-soft">{t("arena.match.vs")} {r.vs ?? t("arena.bye")}</span>
-            </button>
-          ))}
+          {card.record.map((r) => {
+            const m = view.matches.find((x) => x.id === r.match);
+            return (
+              <div key={r.match} className="flex flex-col">
+                <button type="button" onClick={() => onMatch(r.match)} className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-[11.5px] hover:bg-ac-raise">
+                  <span className="font-ac-mono text-ac-muted">{r.match}</span>
+                  <span className={cn("rounded px-1 text-[11px] font-bold", r.won === null ? "bg-ac-raise text-ac-muted" : r.won ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-alert-tint text-ac-alert-text")}>{resultWord(r.won)}</span>
+                  <span className="text-ac-soft">{t("arena.match.vs")} {r.vs ?? t("arena.bye")}</span>
+                </button>
+                {m && exchangeVisible(exchange, m) && <LineMatchText key={`${line.id}:${m.id}`} match={m} side={m.a === line.id ? "a" : "b"} read={readExchange} />}
+              </div>
+            );
+          })}
         </div>
       )}
       {line.rationale && (

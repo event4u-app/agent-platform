@@ -59,6 +59,7 @@ export const rpcDeps: RpcDeps = {
   answerQuestion: async () => ({ status: "rejected", reason: "a question's options are chosen in its chat; from outside it can only be skipped (approval.deny with its id)" }),
   send: (key, text, ctx) => doorSendOnce(key, text, ctx),
   start: (req, ctx) => remoteStart(req, ctx, readRemote().start!),
+  capacity: async () => (await import("../capacity/index.js")).capacityStatus(),
   note: (n) => {
     try {
       addNote(n);

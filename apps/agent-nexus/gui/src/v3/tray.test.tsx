@@ -211,3 +211,17 @@ describe("a screenshot request in the tray (road-to-one-bar 9.2)", () => {
     expect(handlers.verb).toHaveBeenCalledWith(shot);
   });
 });
+
+describe("tray › machine pressure", () => {
+  const press = (over: Partial<import("../ipc.js").CapacityStatusJson> = {}): import("../ipc.js").CapacityStatusJson => ({ verdict: "hold", reason: "load-high", sampledAt: null, ageMs: 0, stale: false, writer: null, hold: true, sample: {}, candidates: { r10: "go", r15: "go", r20: "go" }, active: "r15", waiting: 2, ...over });
+  it("shows the state and how many wait while the machine holds", () => {
+    render(<V3Tray nowMs={0} needs={[]} away={null} sessions={[]} accounts={[]} pressure={press()} on={on()} />);
+    expect(screen.getByRole("status").textContent).toBe("Machine busy · 2 waiting");
+  });
+  it("shows nothing on go with nothing waiting, and the count alone when something waits on go", () => {
+    const { rerender } = render(<V3Tray nowMs={0} needs={[]} away={null} sessions={[]} accounts={[]} pressure={press({ verdict: "go", waiting: 0 })} on={on()} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<V3Tray nowMs={0} needs={[]} away={null} sessions={[]} accounts={[]} pressure={press({ verdict: "go", waiting: 1 })} on={on()} />);
+    expect(screen.getByRole("status").textContent).toBe("1 waiting");
+  });
+});

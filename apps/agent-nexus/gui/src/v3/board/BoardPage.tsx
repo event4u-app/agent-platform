@@ -12,12 +12,12 @@ import { cn } from "../../lib/utils.js";
 import { t, tp } from "../../i18n/index.js";
 import { CliLacksCommand } from "../../ipc.js";
 import { ago } from "../kit.js";
-import { pollTopic } from "../adapter/engine-notices.js";
+import { pollTopic, type PollTick } from "../adapter/engine-notices.js";
 import { Anchored } from "../menus.js";
 import { ArenaBoard } from "./ArenaBoard.js";
 import { CouncilBoard } from "./CouncilBoard.js";
 import { WorkflowBoard } from "./WorkflowBoard.js";
-import type { CouncilMessage, Orchestration } from "./types.js";
+import type { CouncilMessage, ExchangeFileName, Orchestration } from "./types.js";
 
 /** How often an open board reads again. */
 export const BOARD_POLL_MS = 3000;
@@ -81,6 +81,11 @@ export interface BoardPageProps {
   focus?: string;
   read: (key: string, live: boolean) => Promise<Orchestration>;
   readLine?: (key: string, run: string, line: string) => Promise<string>;
+  /**
+   * One file of a match's recorded exchange, read when a flyout opens (the app command, never the CLI). `cwd`: the
+   * folder the CLI found the run in (src/older-cli.ts lists when it is absent).
+   */
+  readExchange?: (key: string, run: string, matchId: string, name: ExchangeFileName, cwd?: string) => Promise<string | null>;
   /** One agent's transcript, read-only. */
   transcript?: (agentId: string) => ReactNode;
   /** Speak at a live council table. */
@@ -91,7 +96,7 @@ export interface BoardPageProps {
   rename?: (key: string, run: string, field: "name" | "decision", text: string) => Promise<void>;
 }
 
-export function BoardPage({ sessionKey, title, live, focus, read, readLine, transcript, speak, onSession, rename }: BoardPageProps) {
+export function BoardPage({ sessionKey, title, live, focus, read, readLine, readExchange, transcript, speak, onSession, rename }: BoardPageProps) {
   const [data, setData] = useState<Orchestration | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** The CLI has no `workflows` (older-cli.ts): the board says so instead of a read error. */
@@ -101,27 +106,57 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
   const liveRef = useRef(live);
   liveRef.current = live;
 
-  useEffect(() => {
-    let alive = true;
-    const tick = () =>
-      read(sessionKey, liveRef.current).then(
+  /** Every read gets the next number; only the newest started one may set the board (an older poll never undoes a rename's refresh). */
+  const seq = useRef(0);
+  const readNow = useCallback(
+    (quiet = false) => {
+      const n = ++seq.current;
+      return read(sessionKey, liveRef.current).then(
         (o) => {
-          if (!alive) return;
+          if (n !== seq.current) return;
           setData(o);
           setError(null);
           setLacking(false);
         },
-        (e: unknown) => alive && (setLacking(e instanceof CliLacksCommand), setError(e instanceof Error ? e.message : String(e))),
+        (e: unknown) => {
+          if (n !== seq.current || quiet) return;
+          setLacking(e instanceof CliLacksCommand);
+          setError(e instanceof Error ? e.message : String(e));
+        },
       );
-    void tick();
-    // Hidden window: read four times less often. A session event (views-that-are-told 2.3) reads at
-    // once; with the engine's watch held the timer runs once a minute.
-    const stop = pollTopic({ topics: ["sessions"], fastMs: () => (typeof document !== "undefined" && document.hidden ? BOARD_POLL_MS * 4 : BOARD_POLL_MS), tick });
+    },
+    [sessionKey, read],
+  );
+
+  useEffect(() => {
+    const hidden = () => typeof document !== "undefined" && document.hidden;
+    // A notice while the window is hidden reads nothing (AC-1): the board is stale and reads once when shown again.
+    let stale = false;
+    const tick = ({ cause }: PollTick) => {
+      if (cause === "notice" && hidden()) {
+        stale = true;
+        return;
+      }
+      stale = false;
+      return readNow();
+    };
+    const wake = (now: () => void) => {
+      if (typeof document === "undefined") return () => {};
+      const shown = () => {
+        if (!hidden() && stale) now();
+      };
+      document.addEventListener("visibilitychange", shown);
+      return () => document.removeEventListener("visibilitychange", shown);
+    };
+    // Hidden window: the timer reads four times less often. A session event (views-that-are-told 2.3) or a
+    // changed run file (`runs`, asked for only while this board is open) reads at once; with the
+    // engine's watch held the timer runs once a minute. One read at a time, the first at once.
+    const stop = pollTopic({ topics: ["sessions", "runs"], fastMs: () => (hidden() ? BOARD_POLL_MS * 4 : BOARD_POLL_MS), tick, wake, immediate: true });
     return () => {
-      alive = false;
+      seq.current++;
       stop();
     };
-  }, [sessionKey, read]);
+  }, [readNow]);
 
   const tabs = data ? boardTabs(data) : [];
   const [moreOpen, setMoreOpen] = useState(false);
@@ -151,12 +186,13 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, tran
       <ArenaBoard
         view={bracket}
         readLine={readLine ? (line) => readLine(sessionKey, bracket.run, line) : undefined}
+        readExchange={readExchange ? (matchId, name) => readExchange(sessionKey, bracket.run, matchId, name, bracket.cwd) : undefined}
         agents={data.workflows.flatMap((w) => w.agents)}
         transcript={transcript}
-        rename={rename ? (field, text) => rename(sessionKey, bracket.run, field, text).then(() => void read(sessionKey, liveRef.current).then(setData, () => undefined)) : undefined}
+        rename={rename ? (field, text) => rename(sessionKey, bracket.run, field, text).then(() => void readNow(true)) : undefined}
       />
     );
-  else if (tab === "council:live" || council) body = <CouncilBoard council={council} running={tab === "council:live" ? data.councilRunning : undefined} speak={speak ? (run, msg) => speak(sessionKey, run, msg).then(() => void read(sessionKey, liveRef.current).then(setData, () => undefined)) : undefined} />;
+  else if (tab === "council:live" || council) body = <CouncilBoard council={council} running={tab === "council:live" ? data.councilRunning : undefined} speak={speak ? (run, msg) => speak(sessionKey, run, msg).then(() => void readNow(true)) : undefined} />;
   else body = <WorkflowBoard runs={data.workflows} onAgent={transcript ? onAgent : undefined} />;
 
   return (

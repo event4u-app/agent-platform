@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 
-import { CAPABILITIES, MAX_LINE_BYTES, PROTOCOL_VERSION, ProtocolError, WATCH_TOPICS, parseRequest, requestIdOf, type Capability, type Request, type Response, type WatchTopic } from "../protocol/messages.js";
+import { CAPABILITIES, DEFAULT_WATCH_TOPICS, MAX_LINE_BYTES, PROTOCOL_VERSION, ProtocolError, WATCH_TOPICS, parseRequest, requestIdOf, type Capability, type Request, type Response, type WatchTopic } from "../protocol/messages.js";
 import { HOOK_ENV_KEYS, takeInHook } from "../hook-intake.js";
 import { IngestRejected, ringProducer, ringSeq, sessionKey, type Store } from "../store/store.js";
 import { notificationAsks } from "../hooks.js";
@@ -126,7 +126,6 @@ function canConnect(address: string): Promise<boolean> {
   });
 }
 
-/** The topics a `watch` request asks for: all when it names none; a name outside the list is refused. Pure. */
 /**
  * What a `timeline` request asks for: an absolute path to a Claude transcript (`.jsonl`) and the page.
  * `reader` must be this engine's timeline reader (src/timeline/reader-id.ts); another build's is
@@ -148,9 +147,10 @@ export function timelineParams(params: Record<string, unknown> | undefined, read
   return { file: p.file, limit, ...(before !== undefined ? { before } : {}), ...(from !== undefined ? { from } : {}) };
 }
 
+/** The topics a `watch` request asks for: DEFAULT_WATCH_TOPICS when it names none; a name outside the list is refused. Pure. */
 export function watchTopics(params: Record<string, unknown> | undefined): WatchTopic[] {
   const asked = params?.topics;
-  if (asked === undefined) return [...WATCH_TOPICS];
+  if (asked === undefined) return [...DEFAULT_WATCH_TOPICS];
   if (!Array.isArray(asked) || asked.length === 0 || asked.some((t) => !(WATCH_TOPICS as readonly unknown[]).includes(t))) {
     throw new ProtocolError("bad_request", `topics must be a non-empty list of ${WATCH_TOPICS.join(", ")}`);
   }

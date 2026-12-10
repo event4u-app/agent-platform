@@ -32,11 +32,13 @@ import { PLATFORM, V3Window, type V3Action, type V3Slots } from "../window.js";
 import { localLayout } from "../layout.js";
 import { KEYS_STORAGE, label as keyLabel, withRebinds } from "../keys.js";
 import { dispatchV3, type DispatchDeps } from "./actions.js";
+import { boardExchangeReader } from "./board-exchange.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
 import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, noTerminalWhy, projectChoice, sessionKey, startKey, startProjectFor, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { ProjectsSlot, useStoredProjects } from "./projects.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
+import { useCapacityStatus } from "../capacity.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdProbe } from "./crowds.js";
 import { WorktreesSlot } from "./worktrees.js";
 import { SPACE_API, SpaceSlot, fileFromMessage, spaceRepos } from "./space.js";
@@ -198,6 +200,7 @@ export function routeTrayOverlay(o: Overlay, h: { start: () => void; session: (k
 
 export function V3Frame({ theme }: { theme: ThemeState }) {
   const s = useAS();
+  const pressure = useCapacityStatus();
   // agent-config's latest comes from its releases, not the load: looked up whatever page is open,
   // so Needs you, the badge and the tray count its update (a reload would drop a Tools-page-only patch).
   useAgentConfigLatest(s);
@@ -691,6 +694,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           focus={focus}
           read={ipc.sessionBoard}
           readLine={ipc.bracketLineOutput}
+          readExchange={boardExchangeReader(row?.cwd ?? undefined)}
           speak={ipc.councilSay}
           onSession={onSession}
           rename={ipc.arenaRename}
@@ -748,7 +752,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     <ClaimGate engines={<V3Engines chatsHere={() => chatsRunning.current} />}>
     <WebSeatsContext.Provider value={web.seats}>
       <LinkScope investigate={investigateLink}>
-        <V3Window data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
+        <V3Window data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} pressure={pressure} />
       </LinkScope>
       {chats.runners}
       <OverlayHost />

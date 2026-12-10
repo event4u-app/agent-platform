@@ -106,6 +106,10 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "sign-in-request take", since: "next", absent: "no sign-in request arrives" },
   { readout: "sign-in-request finish", since: "next", absent: "never asked: it answers a request `sign-in-request take` handed over, and none arrives" },
   { readout: "pace status", since: "next", absent: "the pace switch stays disabled" },
+  // The machine's capacity readout (road-to-a-spawn-the-machine-can-carry 3.8).
+  { readout: "capacity status", since: "next", absent: "no machine-load chip, tray line or Settings switch: the window reads the machine as not known" },
+  { readout: "capacity hold", since: "next", absent: "not offered: its switch sits in Settings beside the readout `capacity status` gives, which is not drawn" },
+  { readout: "swarm start-member", since: "next", absent: "not offered: a waiting member's Start anyway button needs a CLI that holds members, and an older one never shows a member as waiting" },
   { readout: "privacy status", since: "next", absent: "Stored data says the list of stores could not be read" },
   { readout: "privacy rearm", since: "next", absent: "not offered: its button sits on the quarantine row of the list `privacy status` draws" },
   { readout: "prompt-suggestions status", since: "next", absent: "the prompt-suggestions switch stays disabled" },
@@ -154,6 +158,8 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "launches", since: "next", absent: "no session reads as paused (no launch record), so no Dismiss is drawn" },
   { readout: "worktree-default", since: "next", absent: "New session shows no repository default line; no one-time offer arrives (its `needs` item is the CLI's); the project settings sit on the Projects page, hidden by `project list`" },
   { readout: "ship", since: "next", absent: "Ship says this CLI cannot ship yet and to update it; no sheet opens, nothing is sent" },
+  { readout: "workflows", field: "brackets[].cwd", since: "next", absent: "a match's exchange text is read from the session row's folder" },
+  { readout: "workflows", field: "brackets[].matches[].exchange", since: "next", absent: "a match shows no step strip, no exchange in its flyout and no exchange marks" },
   { readout: "workflows", since: "next", absent: "the session board says this CLI cannot read what a session orchestrates yet and to update it; no tab, no council say, no arena rename and no line output is offered" },
   { readout: "deliberation", since: "next", absent: "Settings › Agents says this CLI cannot set the council, arena and panel offer yet and to update it, with the choice disabled; a chat's status bar shows no chip" },
 ];

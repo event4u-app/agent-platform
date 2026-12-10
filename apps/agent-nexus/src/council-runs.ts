@@ -234,7 +234,7 @@ export function parseDebate(rounds: readonly string[], name: string): CouncilVie
 /** `<cwd>/agents/runtime/council/responses`, links resolved; null when there is none. */
 export function councilRoot(cwd: string): string | null {
   try {
-    const root = fs.realpathSync(path.join(cwd, "agents", "runtime", "council", "responses"));
+    const root = fs.realpathSync.native(path.join(cwd, "agents", "runtime", "council", "responses"));
     return fs.statSync(root).isDirectory() ? root : null;
   } catch {
     return null;
@@ -311,7 +311,7 @@ export const SAY_MAX = 2000;
 /** `<cwd>/agents/runtime/council/live`, links resolved; null when there is none. */
 export function liveRoot(cwd: string): string | null {
   try {
-    const root = fs.realpathSync(path.join(cwd, "agents", "runtime", "council", "live"));
+    const root = fs.realpathSync.native(path.join(cwd, "agents", "runtime", "council", "live"));
     return fs.statSync(root).isDirectory() ? root : null;
   } catch {
     return null;
@@ -483,7 +483,7 @@ export function writeInbox(cwd: string, stem: string, msg: InboxMessage, session
   } catch {
     throw new Error(`the council ${stem} has no inbox`);
   }
-  if (!st.isFile() || st.isSymbolicLink() || !fs.realpathSync(inbox).startsWith(root + path.sep)) throw new Error(`the inbox of ${stem} is not the council's own file`);
+  if (!st.isFile() || st.isSymbolicLink() || !fs.realpathSync.native(inbox).startsWith(root + path.sep)) throw new Error(`the inbox of ${stem} is not the council's own file`);
   const line = msg.type === "say" ? { type: "say", text: msg.text.trim().slice(0, SAY_MAX), at: new Date().toISOString() } : { type: msg.type, at: new Date().toISOString() };
   if (msg.type === "say" && !line.text) throw new Error("nothing to say");
   // What a person says goes into a file in the repository the council reads: a credential refuses it.

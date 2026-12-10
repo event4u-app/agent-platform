@@ -10,8 +10,15 @@
 
 import * as ipc from "../../ipc.js";
 
-export type NoticeTopic = "sessions" | "needs" | "limits";
-export const NOTICE_TOPICS: readonly NoticeTopic[] = ["sessions", "needs", "limits"];
+export type NoticeTopic = "sessions" | "needs" | "limits" | "runs";
+export const NOTICE_TOPICS: readonly NoticeTopic[] = ["sessions", "needs", "limits", "runs"];
+/**
+ * Topics the engine sends only when named, because they cost it folder watches:
+ * `runs` (a run file changed, road-to-boards-that-show-what-the-run-recorded 1.5).
+ * The window asks for one through its own `engine watch --topics …` while a loop
+ * listens and the window is shown ({@link holdOptInTopic}).
+ */
+export const OPT_IN_TOPICS: readonly NoticeTopic[] = ["runs"];
 
 /** A loop's interval while the watch holds; a lost notice costs at most this long. */
 export const NOTICE_SLOW_MS = 60_000;
@@ -20,6 +27,14 @@ export const WATCH_RETRY_MAX_MS = 5 * 60_000;
 
 export interface NoticeSource {
   watching(): boolean;
+  /**
+   * Whether every one of `topics` reaches the loops now: the window's watch holds and no opt-in topic among them
+   * has a gap (its own watch was asked for and ended or was refused). A loop runs slow only while this holds.
+   * Absent on a source without opt-in topics: {@link watching} stands for it.
+   */
+  delivering?(topics: readonly NoticeTopic[]): boolean;
+  /** `cb` on every change of {@link delivering} for any topic (the window's watch or an opt-in topic's gap). */
+  onDelivery?(cb: () => void): () => void;
   /** `cb` once per burst of notices of any of `topics`: several before it runs are one call. */
   subscribe(topics: readonly NoticeTopic[], cb: () => void): () => void;
   /** `cb` on every change of {@link watching}. */
@@ -30,6 +45,10 @@ export class NoticeHub implements NoticeSource {
   private live = false;
   private readonly subs = new Set<{ topics: readonly NoticeTopic[]; fire: () => void }>();
   private readonly statusSubs = new Set<(watching: boolean) => void>();
+  private readonly demand = new Set<{ topic: NoticeTopic; on: boolean; cb: (on: boolean) => void }>();
+  /** Opt-in topics whose own watch was asked for and is not delivering: refused by an older engine, or ended. */
+  private readonly gaps = new Set<NoticeTopic>();
+  private readonly deliverySubs = new Set<() => void>();
 
   watching(): boolean {
     return this.live;
@@ -48,16 +67,58 @@ export class NoticeHub implements NoticeSource {
       },
     };
     this.subs.add(sub);
+    this.demandChanged();
     return () => {
       this.subs.delete(sub);
       if (due) clearTimeout(due);
       due = null;
+      this.demandChanged();
     };
+  }
+
+  /** Whether a loop listens for `topic`. */
+  wanted(topic: NoticeTopic): boolean {
+    for (const s of this.subs) if (s.topics.includes(topic)) return true;
+    return false;
+  }
+
+  /** `cb(true)` when the first loop of `topic` subscribes, `cb(false)` when the last one leaves. Returns the stop. */
+  onDemand(topic: NoticeTopic, cb: (on: boolean) => void): () => void {
+    const d = { topic, on: this.wanted(topic), cb };
+    this.demand.add(d);
+    if (d.on) cb(true);
+    return () => void this.demand.delete(d);
+  }
+
+  private demandChanged(): void {
+    for (const d of [...this.demand]) {
+      const on = this.wanted(d.topic);
+      if (on === d.on) continue;
+      d.on = on;
+      d.cb(on);
+    }
   }
 
   onStatus(cb: (watching: boolean) => void): () => void {
     this.statusSubs.add(cb);
     return () => void this.statusSubs.delete(cb);
+  }
+
+  delivering(topics: readonly NoticeTopic[]): boolean {
+    return this.live && !topics.some((t) => this.gaps.has(t));
+  }
+
+  onDelivery(cb: () => void): () => void {
+    this.deliverySubs.add(cb);
+    return () => void this.deliverySubs.delete(cb);
+  }
+
+  /** An opt-in topic's watch: `true` while it is wanted but not delivering, `false` once it watches or is withheld on purpose. */
+  setTopicGap(topic: NoticeTopic, gap: boolean): void {
+    if (gap === this.gaps.has(topic)) return;
+    if (gap) this.gaps.add(topic);
+    else this.gaps.delete(topic);
+    for (const cb of [...this.deliverySubs]) cb();
   }
 
   emit(topic: NoticeTopic): void {
@@ -68,13 +129,18 @@ export class NoticeHub implements NoticeSource {
     if (watching === this.live) return;
     this.live = watching;
     for (const cb of [...this.statusSubs]) cb(watching);
+    for (const cb of [...this.deliverySubs]) cb();
   }
 }
 
-/** Starts `engine watch`: every stdout line to `onLine`, `onClose` when the process ends. */
-export type WatchSpawn = (onLine: (line: string) => void, onClose: () => void) => Promise<{ kill(): Promise<void> }>;
+/** Starts `engine watch` (with `--topics` when `topics` is given): every stdout line to `onLine`, `onClose` when the process ends. */
+export type WatchSpawn = (onLine: (line: string) => void, onClose: () => void, topics?: readonly NoticeTopic[]) => Promise<{ kill(): Promise<void> }>;
 
-/** One watch per window, started again with backoff whenever it ends. */
+/**
+ * One watch, started again with backoff whenever it ends. Without `topics` it is the
+ * window's watch: its status is the hub's {@link NoticeHub.watching}. With `topics`
+ * (an opt-in topic) it only forwards those notices and leaves `watching` alone.
+ */
 export class EngineWatcher {
   private started = false;
   private child: { kill(): Promise<void> } | null = null;
@@ -87,6 +153,7 @@ export class EngineWatcher {
     private readonly hub: NoticeHub,
     private readonly spawn: WatchSpawn,
     private readonly backoff: { minMs: number; maxMs: number } = { minMs: NOTICE_SLOW_MS, maxMs: WATCH_RETRY_MAX_MS },
+    private readonly topics?: readonly NoticeTopic[],
   ) {}
 
   start(): void {
@@ -102,18 +169,27 @@ export class EngineWatcher {
     this.retry = null;
     void this.child?.kill().catch(() => {});
     this.child = null;
-    this.hub.setWatching(false);
+    if (!this.topics) this.hub.setWatching(false);
+    // Withheld on purpose (no loop wants it, or the window is hidden): no gap.
+    else this.gap(false);
+  }
+
+  private gap(on: boolean): void {
+    for (const t of this.topics ?? []) this.hub.setTopicGap(t, on);
   }
 
   private attempt(): void {
     const gen = ++this.generation;
     let reached = false;
     let ended = false;
+    let live = false;
     const end = () => {
       if (ended || gen !== this.generation) return;
       ended = true;
       this.child = null;
-      this.hub.setWatching(false);
+      if (!this.topics) this.hub.setWatching(false);
+      // An opt-in watch that ended (or never watched: an older engine refusing the topic) leaves its loops a gap.
+      else this.gap(true);
       this.misses = reached ? 0 : this.misses + 1;
       const wait = Math.min(this.backoff.minMs * 2 ** this.misses, this.backoff.maxMs);
       this.retry = setTimeout(() => {
@@ -126,11 +202,13 @@ export class EngineWatcher {
       const msg = parseNoticeLine(line);
       if (!msg) return;
       if ("status" in msg) {
-        reached ||= msg.status === "watching";
-        this.hub.setWatching(msg.status === "watching");
-      } else if (this.hub.watching()) this.hub.emit(msg.topic);
+        live = msg.status === "watching";
+        reached ||= live;
+        if (!this.topics) this.hub.setWatching(live);
+        else this.gap(!live);
+      } else if (this.topics ? live && this.topics.includes(msg.topic) : this.hub.watching()) this.hub.emit(msg.topic);
     };
-    this.spawn(onLine, end).then(
+    (this.topics ? this.spawn(onLine, end, this.topics) : this.spawn(onLine, end)).then(
       (child) => {
         if (gen === this.generation && !ended) this.child = child;
         else void child.kill().catch(() => {});
@@ -171,24 +249,74 @@ export function setNoticeSource(source: NoticeSource): () => void {
   return () => void (current = before);
 }
 
+/** Whether the window is shown, and a way to hear when that changes. */
+export interface WindowView {
+  hidden(): boolean;
+  onChange(cb: () => void): () => void;
+}
+
+function documentView(): WindowView {
+  return {
+    hidden: () => typeof document !== "undefined" && document.hidden,
+    onChange: (cb) => {
+      if (typeof document === "undefined") return () => {};
+      document.addEventListener("visibilitychange", cb);
+      return () => document.removeEventListener("visibilitychange", cb);
+    },
+  };
+}
+
+/**
+ * A watch of `engine watch --topics <topic>` held only while a loop of `hub` listens
+ * for `topic` and the window is shown (AC-1: nothing for a closed board or a hidden
+ * window). An engine that does not know the topic ends the watch; its loops keep
+ * their timers. Returns the stop, which ends the watch.
+ */
+export function holdOptInTopic(hub: NoticeHub, topic: NoticeTopic, spawn: WatchSpawn, view: WindowView = documentView()): () => void {
+  const w = new EngineWatcher(hub, spawn, undefined, [topic]);
+  let wanted = false;
+  const sync = () => (wanted && !view.hidden() ? w.start() : w.stop());
+  const stopDemand = hub.onDemand(topic, (on) => ((wanted = on), sync()));
+  const stopView = view.onChange(sync);
+  return () => {
+    stopDemand();
+    stopView();
+    w.stop();
+  };
+}
+
 /** Hold this window's watch (the main window only: the allow-list gives `engine watch` to no other). */
 export function startEngineNotices(spawn: WatchSpawn = ipc.watchEngineNotices): void {
-  watcher ??= new EngineWatcher(windowHub, spawn);
+  if (watcher) return watcher.start();
+  watcher = new EngineWatcher(windowHub, spawn);
   watcher.start();
+  for (const topic of OPT_IN_TOPICS) holdOptInTopic(windowHub, topic, spawn);
 }
 
 export interface PollTick {
-  cause: "timer" | "notice";
+  /** `start`: the read an `immediate` loop makes when it starts. */
+  cause: "start" | "timer" | "notice";
   watching: boolean;
 }
 
 /**
  * A loop's timer and its notices. `tick` runs every `fastMs` without a watch and
- * every `max(fastMs, slowMs)` with one (`fastMs` as a function is asked at each scheduling), and once after each burst of notices of
- * `topics`. A notice during a read (a `tick` whose promise has not settled) is
- * read once after it. Returns the stop.
+ * every `max(fastMs, slowMs)` while every one of `topics` is delivered ({@link NoticeSource.delivering}) (`fastMs` as a function is asked at each scheduling), and once after each burst of notices of
+ * `topics`; with `immediate`, once at once. One read at a time: a timer or a notice
+ * during a read (a `tick` whose promise has not settled) is read once after it.
+ * `wake` lets the caller ask for such a read itself (the board, shown again).
+ * Returns the stop.
  */
-export function pollTopic(o: { topics: readonly NoticeTopic[]; fastMs: number | (() => number); slowMs?: number; tick: (t: PollTick) => unknown; source?: NoticeSource }): () => void {
+export function pollTopic(o: {
+  topics: readonly NoticeTopic[];
+  fastMs: number | (() => number);
+  slowMs?: number;
+  tick: (t: PollTick) => unknown;
+  source?: NoticeSource;
+  immediate?: boolean;
+  /** Given `now`, which reads once as a notice does (after a read in flight); returns its stop. */
+  wake?: (now: () => void) => () => void;
+}): () => void {
   const source = o.source ?? noticeSource();
   const fast = typeof o.fastMs === "function" ? o.fastMs : () => o.fastMs as number;
   let alive = true;
@@ -197,7 +325,9 @@ export function pollTopic(o: { topics: readonly NoticeTopic[]; fastMs: number | 
   let every = 0;
   let inflight = false;
   let again = false;
-  const delay = () => (source.watching() ? Math.max(fast(), o.slowMs ?? NOTICE_SLOW_MS) : fast());
+  // Slow only while every topic of this loop is delivered: a refused opt-in topic keeps the loop's own interval.
+  const delivered = () => (source.delivering ? source.delivering(o.topics) : source.watching());
+  const delay = () => (delivered() ? Math.max(fast(), o.slowMs ?? NOTICE_SLOW_MS) : fast());
   const schedule = () => {
     if (timer) clearInterval(timer);
     every = delay();
@@ -220,6 +350,10 @@ export function pollTopic(o: { topics: readonly NoticeTopic[]; fastMs: number | 
   };
   function onTimer() {
     if (delay() !== every) schedule();
+    if (inflight) {
+      again = true;
+      return;
+    }
     run("timer");
   }
   function onNotice() {
@@ -232,12 +366,15 @@ export function pollTopic(o: { topics: readonly NoticeTopic[]; fastMs: number | 
     run("notice");
   }
   const unsub = source.subscribe(o.topics, onNotice);
-  const unstatus = source.onStatus(() => schedule());
+  const unstatus = source.onDelivery ? source.onDelivery(() => schedule()) : source.onStatus(() => schedule());
+  const unwake = o.wake?.(() => onNotice());
   schedule();
+  if (o.immediate) run("start");
   return () => {
     alive = false;
     if (timer) clearInterval(timer);
     unsub();
     unstatus();
+    unwake?.();
   };
 }

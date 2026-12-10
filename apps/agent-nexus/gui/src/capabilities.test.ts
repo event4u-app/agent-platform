@@ -69,6 +69,7 @@ const MAIN = [
   "pet_reset_position",
   "pet_show",
   "quit",
+  "read_exchange_file",
   "restart_app",
   "set_minimize_to_dock",
   "set_tray_popover",
@@ -169,6 +170,14 @@ describe("Nexus capabilities", () => {
     expect(holders.map((c) => c.identifier)).toEqual(["default"]);
     expect(holders[0]!.windows).toEqual(["main"]);
     for (const c of capabilities) expect(ids(c).filter((p) => p.startsWith("dialog:")), c.identifier).toEqual([]);
+  });
+
+  it("only the main window may read a match exchange file; the tray, the pet and any other window may not (boards 2.2)", () => {
+    const holders = capabilities.filter((c) => ids(c).includes("allow-read-exchange-file"));
+    expect(holders.map((c) => c.identifier)).toEqual(["default"]);
+    expect(holders[0]!.windows).toEqual(["main"]);
+    expect(TRAY).not.toContain("read_exchange_file");
+    expect(PET).not.toContain("read_exchange_file");
   });
 
   it("every command the GUI invokes is registered and granted to some window", () => {

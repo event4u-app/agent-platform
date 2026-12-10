@@ -4,7 +4,7 @@
  */
 
 import type { CSSProperties, ReactNode } from "react";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Check, Cpu, ExternalLink, Globe, KeyRound, Lock, Monitor, Moon, Plus, Server, Sun, Wifi } from "lucide-react";
 import { t, tp, type TKey } from "../i18n/index.js";
 import { tx } from "../i18n/react.js";
@@ -15,6 +15,8 @@ import { Segmented } from "../ui/Segmented.js";
 import { Select } from "../ui/Select.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import { Switch } from "../ui/Switch.js";
+import type { PetMotion } from "../pet/model.js";
+import { getArenaExchange, getMotion, onArenaExchangeChange, onMotionChange, setArenaExchange, setMotionFlag, type ArenaExchange } from "../settings-store.js";
 import { Chip, Marker, PageHeader } from "./kit.js";
 import { Anchored, monogram } from "./menus.js";
 import { WebSeatsContext } from "./web-seat.js";
@@ -163,6 +165,54 @@ export function pickTheme(a: Appearance, def: ThemeDef): Appearance {
   return { ...a, ...slot, mode: a.mode === "system" ? "system" : def.mode };
 }
 
+/** The one motion setting (boards and pet), the same key the pet's settings screen writes. */
+function MotionRow() {
+  const [motion, setMotion] = useState<PetMotion>(getMotion);
+  useEffect(() => onMotionChange(() => setMotion(getMotion())), []);
+  return (
+    <Row title={t("settings.v3.appearance.motion")} detail={t("settings.v3.appearance.motionDetail")}>
+      <Segmented<PetMotion>
+        size="sm"
+        label={t("settings.v3.appearance.motion")}
+        value={motion}
+        onChange={(m) => {
+          setMotion(m);
+          setMotionFlag(m);
+        }}
+        options={[
+          { value: "auto", label: t("settings.pet.motionAuto") },
+          { value: "on", label: t("common.on") },
+          { value: "off", label: t("common.off") },
+        ]}
+      />
+    </Row>
+  );
+}
+
+/** What the arena boards show of the exchange a run recorded; off keeps them as they were. */
+function ArenaExchangeRow() {
+  const [mode, setMode] = useState<ArenaExchange>(getArenaExchange);
+  useEffect(() => onArenaExchangeChange(() => setMode(getArenaExchange())), []);
+  return (
+    <Row title={t("settings.v3.appearance.arenaExchange")} detail={t("settings.v3.appearance.arenaExchangeDetail")}>
+      <Segmented<ArenaExchange>
+        size="sm"
+        label={t("settings.v3.appearance.arenaExchange")}
+        value={mode}
+        onChange={(m) => {
+          setMode(m);
+          setArenaExchange(m);
+        }}
+        options={[
+          { value: "off", label: t("common.off") },
+          { value: "after-verdict", label: t("settings.v3.appearance.arenaExchangeAfter") },
+          { value: "live", label: t("settings.v3.appearance.arenaExchangeLive") },
+        ]}
+      />
+    </Row>
+  );
+}
+
 export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance; prefersDark: boolean; onChange: (a: Appearance) => void }) {
   const currentId = a.mode === "light" || (a.mode === "system" && !prefersDark) ? a.light : a.dark;
   const current = themeById(currentId);
@@ -219,6 +269,8 @@ export function AppearanceSettings({ a, prefersDark, onChange }: { a: Appearance
           <Row title={t("settings.v3.appearance.terminalFollows")} detail={t("settings.v3.appearance.terminalFollowsDetail")}>
             <Switch checked={a.terminalFollows} onChange={(terminalFollows) => onChange({ ...a, terminalFollows })} label={t("settings.v3.appearance.terminalFollows")} />
           </Row>
+          <MotionRow />
+          <ArenaExchangeRow />
           <Row title={t("settings.v3.appearance.contrast")} detail={t("settings.v3.appearance.contrastDetail")}>
             <span className="text-xs text-ac-muted">{t("settings.v3.appearance.alwaysOn")}</span>
           </Row>

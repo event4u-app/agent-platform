@@ -42,6 +42,7 @@ const COMMANDS: &[&str] = &[
     "voice_tone",
     "voice_state",
     "crowd_start",
+    "read_exchange_file",
 ];
 
 fn main() {

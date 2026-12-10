@@ -41,7 +41,7 @@ const env: AdapterEnv = {
 };
 
 const OLDER = '{"running":true,"reason":null,"protocol":1,"pid":56066,"driver":"node:sqlite","capabilities":null,"hostedRunning":0,"service":"not-installed"}';
-const TODAY = '{"running":true,"reason":null,"protocol":1,"pid":56066,"driver":"node:sqlite","capabilities":{"ingest":1,"hook":1,"sessions":1,"children":1,"watch":1,"timeline":1},"hostedRunning":0,"service":"not-installed"}';
+const TODAY = '{"running":true,"reason":null,"protocol":1,"pid":56066,"driver":"node:sqlite","capabilities":{"ingest":1,"hook":1,"sessions":1,"children":1,"watch":2,"timeline":1},"hostedRunning":0,"service":"not-installed"}';
 const DOWN = '{"running":false,"reason":"no engine","hostedRunning":0,"service":"not-installed"}';
 
 const on = () => ({ verb: vi.fn(), moreNeeds: vi.fn(), away: vi.fn(), session: vi.fn(), moreSessions: vi.fn(), account: vi.fn(), signIn: vi.fn(), start: vi.fn(), open: vi.fn() });

@@ -27,6 +27,7 @@ const mod = {
   appVisibility: () => import("./app-visibility.js"),
   apps: () => import("./apps.js"),
   bridge: () => import("./commands/bridge.js"),
+  capacity: () => import("./commands/capacity.js"),
   carry: () => import("./commands/carry.js"),
   browser: () => import("./commands/browser.js"),
   changes: () => import("./commands/changes.js"),
@@ -363,6 +364,7 @@ async function main(): Promise<void> {
     case "pace": return (await mod.link()).cmdPace(positional[0], !!flags.json);
     case "protection": return (await mod.usage()).cmdProtection(positional[0], positional.slice(1), flags);
     case "pool": case "pools": return (await mod.routing()).cmdPool(positional[0], positional.slice(1), flags);
+    case "capacity": return (await mod.capacity()).cmdCapacity(positional[0], positional.slice(1), flags);
     case "swarm": case "swarms": return (await mod.swarm()).cmdSwarm(positional[0], positional[1], flags, undefined, undefined, undefined, positional.slice(2));
     case "crowd": return (await mod.crowd()).cmdCrowd(positional[0], positional[1], flags, rest);
     case "gui-settings": return (await mod.settings()).cmdGuiSettings(positional[0], positional.slice(1), flags);

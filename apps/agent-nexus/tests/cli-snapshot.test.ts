@@ -121,6 +121,11 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["hooks-status", ["hooks", "status"]],
   ["os-notify-status--json", ["os-notify", "status", "--json"]],
   ["keep-signed-in-status--json", ["keep-signed-in", "status", "--json"]],
+  // The machine-capacity hold and its settings (road-to-a-spawn-the-machine-can-carry 3.6): off by default, the council's numbers.
+  ["capacity-hold-status--json", ["capacity", "hold", "status", "--json"]],
+  ["capacity-hold-status", ["capacity", "hold", "status"]],
+  ["capacity-settings--json", ["capacity", "settings", "--json"]],
+  ["capacity-settings", ["capacity", "settings"]],
   // The shape the app reads for an account's agent seat (road-to-a-browser-the-agent-enters-by-its-own-door 2.2).
   ["browser-agent-seat-show--json", ["browser", "agent-seat", "show", "work", "--json"]],
   // The shape Settings › Voice reads (road-to-a-voice-that-stops-when-you-do 3.7, 3.10, OQ-V6): every setting off.
@@ -130,6 +135,7 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["usage-error-tooling", ["tooling", "bogus"]],
   // Every `browser` subcommand is named, the agent's own ones too.
   ["usage-error-browser", ["browser"]],
+  ["usage-error-capacity", ["capacity", "bogus"]],
 ];
 
 for (const [name, args] of HELP_CASES) {

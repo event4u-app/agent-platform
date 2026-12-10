@@ -738,6 +738,63 @@ export function startRequestExecutor(log: (l: string) => void, everyMs = REQUEST
   return () => clearInterval(timer);
 }
 
+// ---------- machine capacity (road-to-a-spawn-the-machine-can-carry 3.1, 3.5) ----------
+
+/** How often the service samples the machine, writes the verdict file and resumes one held start. */
+export const CAPACITY_TICK_MS = 2_000;
+
+export interface CapacityTickDeps {
+  /** Samples once and writes the verdict file: only the service that owns daemon.pid calls this (3.1). */
+  record: () => Promise<void>;
+  /** Starts at most one held swarm member (3.5). */
+  resume: () => Promise<unknown>;
+  log: (l: string) => void;
+}
+
+/** One capacity tick: the verdict file first, so the resume reads this tick's verdict. Never throws. */
+export async function capacityTickOnce(d: CapacityTickDeps): Promise<void> {
+  try {
+    await d.record();
+  } catch (err: any) {
+    d.log(`capacity sample error: ${String(err?.message ?? err)}`);
+  }
+  try {
+    await d.resume();
+  } catch (err: any) {
+    d.log(`held start error: ${String(err?.message ?? err)}`);
+  }
+}
+
+/** The real tick: the capacity module and the swarm command, loaded on first use. */
+function capacityTickDeps(log: (l: string) => void): CapacityTickDeps {
+  let cap: import("./swarm-capacity.js").ServiceCapacity | null = null;
+  const capacity = async () => (cap ??= (await import("./swarm-capacity.js")).defaultCapacity());
+  let launcher: import("./commands/swarm.js").Launcher | null = null;
+  return {
+    record: async () => (await capacity()).record(),
+    resume: async () => {
+      // The verdict is asked here (this process's reservations and debounce); the start itself runs in a child,
+      // so a start or a transcript read that hangs never stops this loop (review finding 10).
+      const [{ childLauncher, resumeWaiting, runSelf }, c] = await Promise.all([import("./commands/swarm.js"), capacity()]);
+      launcher ??= childLauncher({ log });
+      await resumeWaiting({ self: runSelf, capacity: c, launcher });
+    },
+    log,
+  };
+}
+
+/** Run the capacity tick on its own interval, one tick at a time. Returns a stop function. */
+export function startCapacityTick(deps: CapacityTickDeps, everyMs = CAPACITY_TICK_MS): () => void {
+  let busy = false;
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    void capacityTickOnce(deps).finally(() => (busy = false));
+  }, everyMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
 // ---------- the loop ----------
 
 interface RunOptions {
@@ -1402,6 +1459,8 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const stopArmWatcher = startArmWatcher(armWatchDeps(log));
   const stopRequestExecutor = startRequestExecutor(log);
   const stopFollowSync = startFollowSync(log);
+  // The verdict file's only writer is this process, which owns daemon.pid (spawn roadmap 3.1).
+  const stopCapacityTick = startCapacityTick(capacityTickDeps(log));
   if (opts.prs !== false) {
     // The first round needs facts too: list the sessions once (each folder a
     // miss, no git) and read their folders before the loop starts.
@@ -1452,5 +1511,6 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   await engine?.stop();
   stopRequestExecutor();
   stopFollowSync();
+  stopCapacityTick();
   releaseSingleInstance(process.pid);
 }

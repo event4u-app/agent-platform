@@ -18,7 +18,7 @@ export type Op = (typeof OPS)[number];
  * to refuse. Changing a contract's shape is a new number here, not a new
  * protocol. Pinned by tests/protocol-catalog.test.ts.
  */
-export const CAPABILITIES = { ingest: 1, hook: 1, sessions: 1, children: 1, watch: 1, timeline: 1 } as const;
+export const CAPABILITIES = { ingest: 1, hook: 1, sessions: 1, children: 1, watch: 2, timeline: 1 } as const;
 export type Capability = keyof typeof CAPABILITIES;
 /** A `hello`'s map as read: keys this client may not know are kept, not refused. */
 export type Capabilities = Readonly<Record<string, number>>;
@@ -48,8 +48,17 @@ export function supports(caps: Capabilities | null | undefined, key: Capability)
  * through the read path it already has. A closed list — a new topic is a
  * protocol change, not a free string.
  */
-export const WATCH_TOPICS = ["sessions", "needs", "limits"] as const;
+export const WATCH_TOPICS = ["sessions", "needs", "limits", "runs"] as const;
 export type WatchTopic = (typeof WATCH_TOPICS)[number];
+
+/**
+ * What a `watch` that names no topic is told: every topic but `runs`. `runs` (a
+ * file changed in a session folder's `agents/runtime/bracket` or
+ * `agents/runtime/council`, road-to-boards-that-show-what-the-run-recorded 1.5)
+ * costs the engine folder watches, so it is sent only to a watcher that names it,
+ * and the engine watches those folders only while one does.
+ */
+export const DEFAULT_WATCH_TOPICS: readonly WatchTopic[] = ["sessions", "needs", "limits"];
 
 /** One line the engine writes on a watch connection. It carries no `id`, which is how a client tells it from an answer. */
 export interface WatchNotice {

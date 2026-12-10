@@ -29,7 +29,8 @@ export const SWARMS_KEPT = 50;
 /** Running swarms are kept past {@link SWARMS_KEPT}; beyond this many the oldest go anyway, so the file stays bounded. */
 export const SWARMS_CEILING = 200;
 
-export type MemberState = "planned" | "started" | "failed";
+/** `waiting`: held by the machine verdict (road-to-a-spawn-the-machine-can-carry 3.2); it starts later, once. */
+export type MemberState = "planned" | "started" | "failed" | "waiting";
 export type EvaluationMode = "council" | "arena" | "panel";
 
 export interface SwarmMemberRecord {
@@ -49,6 +50,12 @@ export interface SwarmMemberRecord {
   /** The commit its folder was on when it started (3.1): its change is the patch against this. */
   startSha?: string;
   error?: string;
+  /** `waiting` only: the verdict's reason code (memory-low, load-high, …), never text. */
+  waitReason?: string;
+  /** `waiting` only: since when (ISO). */
+  waitingSince?: string;
+  /** The process starting it now (3.5): set under the store's lock before its start, so no second process starts it. */
+  claim?: { pid: number; at: string };
 }
 
 export interface SwarmEvaluation {
@@ -68,6 +75,25 @@ export interface SwarmBundleKey {
   at: string;
 }
 
+/** The start choices a held member needs to start the way the others did. */
+export interface SwarmStartChoices {
+  mode?: string;
+  base?: "fresh" | "here";
+  name?: string;
+  /**
+   * The permission limit the swarm's own start was under (src/start-mode.ts), as
+   * one mode name; `none` when the person started it. A member started later is
+   * pinned at or below it. Absent (an older record): read as `plan`, never none.
+   */
+  ceiling?: string;
+}
+
+/** The process that runs a swarm's start now (`swarm start`), by pid and its start time, so a reused pid is not taken for it. */
+export interface SwarmStarter {
+  pid: number;
+  startedAt: string;
+}
+
 export interface Swarm {
   id: string;
   createdAt: string;
@@ -82,8 +108,12 @@ export interface Swarm {
   compare?: EvaluationMode;
   /** The member the owner took (4.7): its 1-based number, the same as `missing` and `swarm status`'s `n`, and when. Nothing else is learned from it. */
   taken?: { member: number; at: string };
+  /** How the members were started, for a member that starts later (3.5): one word each, never text. */
+  start?: SwarmStartChoices;
   /** Set by `swarm end --yes`: the swarm no longer runs, so retention may trim it. */
   endedAt?: string;
+  /** While `swarm start` ticks (3.5): that process owns the swarm's starts; the service and `swarm status` leave it alone. */
+  starter?: SwarmStarter;
 }
 
 /** The sha-256 of a task, as stored. Pure. */
@@ -91,8 +121,18 @@ export const taskSha = (task: string): string => crypto.createHash("sha256").upd
 
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
 const MODES: readonly EvaluationMode[] = ["council", "arena", "panel"];
-const STATES: readonly MemberState[] = ["planned", "started", "failed"];
+const STATES: readonly MemberState[] = ["planned", "started", "failed", "waiting"];
+/** A verdict reason code: one lower-case word with dashes. */
+const REASON = /^[a-z][a-z0-9-]{0,39}$/;
 const SHA = /^[0-9a-f]{7,64}$/;
+
+/** A stored permission limit: a mode name (src/start-mode.ts `MODE_ORDER`), or `none`. */
+const CEILINGS: readonly string[] = ["none", "plan", "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions"];
+
+function starterOf(v: any): SwarmStarter | undefined {
+  if (!v || typeof v !== "object" || !Number.isInteger(v.pid) || v.pid <= 0 || typeof v.startedAt !== "string" || v.startedAt.length > 80) return undefined;
+  return { pid: v.pid, startedAt: v.startedAt };
+}
 
 const choice = (v: unknown): string => (typeof v === "string" && PLAIN_CHOICE.test(v) ? v : "");
 
@@ -111,7 +151,21 @@ function memberOf(v: any): SwarmMemberRecord | null {
     ...(typeof v.thread === "string" ? { thread: v.thread } : {}),
     ...(typeof v.startSha === "string" && SHA.test(v.startSha) ? { startSha: v.startSha } : {}),
     ...(typeof v.error === "string" ? { error: v.error } : {}),
+    ...(typeof v.waitReason === "string" && REASON.test(v.waitReason) ? { waitReason: v.waitReason } : {}),
+    ...(typeof v.waitingSince === "string" && !Number.isNaN(Date.parse(v.waitingSince)) ? { waitingSince: v.waitingSince } : {}),
+    ...(v.claim && Number.isInteger(v.claim.pid) && v.claim.pid > 0 && typeof v.claim.at === "string" ? { claim: { pid: v.claim.pid, at: v.claim.at } } : {}),
   };
+}
+
+function startOf(v: any): SwarmStartChoices | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const out: SwarmStartChoices = {
+    ...(choice(v.mode) ? { mode: v.mode } : {}),
+    ...(v.base === "fresh" || v.base === "here" ? { base: v.base } : {}),
+    ...(typeof v.name === "string" && v.name.length <= 100 ? { name: v.name } : {}),
+    ...(typeof v.ceiling === "string" && CEILINGS.includes(v.ceiling) ? { ceiling: v.ceiling } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
 }
 
 function evaluationOf(v: any): SwarmEvaluation | null {
@@ -136,6 +190,8 @@ function swarmOf(v: any): Swarm | null {
   const members = (Array.isArray(v.members) ? v.members : []).map(memberOf).filter((m: SwarmMemberRecord | null): m is SwarmMemberRecord => m !== null);
   const bundle = bundleOf(v.bundle, members.length);
   const taken = takenOf(v.taken, members.length);
+  const start = startOf(v.start);
+  const starter = starterOf(v.starter);
   const compare = v.compare === "council" || v.compare === "arena" || v.compare === "panel" ? (v.compare as EvaluationMode) : undefined;
   return {
     id: v.id,
@@ -149,7 +205,9 @@ function swarmOf(v: any): Swarm | null {
     ...(bundle ? { bundle } : {}),
     ...(compare ? { compare } : {}),
     ...(taken ? { taken } : {}),
+    ...(start ? { start } : {}),
     ...(typeof v.endedAt === "string" ? { endedAt: v.endedAt } : {}),
+    ...(starter ? { starter } : {}),
   };
 }
 
@@ -206,7 +264,12 @@ export class SwarmNotSaved extends Error {
 }
 
 /** Runs while a member started and `swarm end` has not been run. Pure. */
-export const swarmRuns = (s: Swarm): boolean => !s.endedAt && s.members.some((m) => m.state === "started");
+export const swarmRuns = (s: Swarm): boolean => !s.endedAt && s.members.some((m) => m.state === "started" || m.state === "waiting");
+
+/** Members the machine holds, across every swarm that has not ended (capacity status `waiting`). */
+export function countWaitingMembers(file: string = SWARMS_FILE): number {
+  return readSwarms(file).reduce((n, s) => n + (s.endedAt ? 0 : s.members.filter((m) => m.state === "waiting").length), 0);
+}
 
 /**
  * What retention keeps (1.3), newest first: every running swarm, and the
@@ -282,7 +345,115 @@ export function updateSwarm(id: string, change: (s: Swarm) => Swarm, file: strin
  * ended and is refused. Null when the swarm is gone.
  */
 export function claimEnd(id: string, check: (s: Swarm) => void, file: string = SWARMS_FILE, now: Date = new Date()): Swarm | null {
-  return updateSwarm(id, (x) => (check(x), { ...x, endedAt: now.toISOString() }), file);
+  // A held or not-yet-started member never starts after its swarm ended (3.5); a claimed one is its starter's to land.
+  const ended = (m: SwarmMemberRecord): SwarmMemberRecord => {
+    if ((m.state !== "waiting" && m.state !== "planned") || m.claim) return m;
+    const { waitReason: _r, waitingSince: _w, ...rest } = m;
+    return { ...rest, state: "failed", error: "the swarm ended before it started" };
+  };
+  return updateSwarm(id, (x) => (check(x), { ...x, endedAt: now.toISOString(), members: x.members.map(ended) }), file);
+}
+
+/**
+ * Claims a held or planned member for one start (3.5), under the store's lock:
+ * null when the swarm is gone or ended, or the member is not `waiting`/`planned`
+ * or already claimed. Whoever gets the claim starts it; nobody else does.
+ */
+export function claimMember(id: string, index: number, pid: number, file: string = SWARMS_FILE, now: Date = new Date()): Swarm | null {
+  let got = false;
+  const s = updateSwarm(id, (x) => {
+    const m = x.members[index];
+    if (x.endedAt || !m || m.claim || (m.state !== "waiting" && m.state !== "planned")) return x;
+    got = true;
+    return { ...x, members: x.members.map((y, j) => (j === index ? { ...y, claim: { pid, at: now.toISOString() } } : y)) };
+  }, file);
+  return got ? s : null;
+}
+
+/** Why a member that started after its swarm ended is failed; the caller ends its session (review of 3.5). */
+export const ENDED_WHILE_STARTING = "the swarm ended while it was starting, so its session was ended";
+
+/**
+ * Records how a claimed member's start landed; its claim and wait are cleared.
+ * A start that lands in a swarm `swarm end --yes` marked ended meanwhile is
+ * recorded failed ({@link ENDED_WHILE_STARTING}), keeping its key: `swarm end`
+ * did not see it, so the caller ends that session at once.
+ */
+export function landMember(id: string, index: number, landed: Partial<SwarmMemberRecord>, file: string = SWARMS_FILE): Swarm | null {
+  return updateSwarm(id, (x) => ({
+    ...x,
+    members: x.members.map((m, j) => {
+      if (j !== index) return m;
+      const { claim: _c, waitReason: _r, waitingSince: _w, ...rest } = { ...m, ...landed };
+      if (x.endedAt && rest.state === "started") return { ...rest, state: "failed" as const, error: ENDED_WHILE_STARTING };
+      if (rest.error === undefined) delete rest.error;
+      return rest;
+    }),
+  }), file);
+}
+
+/**
+ * Gives a claimed member back unstarted (3.5): its claim is cleared and it waits
+ * again on `reason`, keeping since when it waits (set now when it had none).
+ */
+export function releaseMember(id: string, index: number, reason: string, file: string = SWARMS_FILE, now: Date = new Date()): Swarm | null {
+  const code = REASON.test(reason) ? reason : "hold";
+  return updateSwarm(id, (x) => ({
+    ...x,
+    members: x.members.map((m, j) => {
+      if (j !== index || !m.claim) return m;
+      const { claim: _c, ...rest } = m;
+      return { ...rest, state: "waiting", waitReason: code, waitingSince: m.waitingSince ?? now.toISOString() };
+    }),
+  }), file);
+}
+
+/**
+ * A `swarm start` that stopped before its last member (3.5): in a swarm that
+ * has not ended and whose starter is gone (`owned` false), every planned,
+ * unclaimed member with an account waits (`interrupted`), so it is started
+ * like any held member. A swarm whose starter still runs keeps its own.
+ */
+export function adoptInterrupted(owned: (s: Swarm) => boolean, file: string = SWARMS_FILE, now: Date = new Date()): void {
+  const planned = (s: Swarm) => s.members.flatMap((m, i) => (m.state === "planned" && !m.claim && m.account ? [i] : []));
+  for (const s of readSwarms(file)) {
+    if (s.endedAt || !planned(s).length || owned(s)) continue;
+    updateSwarm(s.id, (x) => {
+      if (x.endedAt || owned(x)) return x;
+      const idx = planned(x);
+      return { ...x, members: x.members.map((m, j) => (idx.includes(j) ? { ...m, state: "waiting", waitReason: "interrupted", waitingSince: m.waitingSince ?? now.toISOString() } : m)) };
+    }, file);
+  }
+}
+
+/**
+ * Marks the given members `waiting` on `reason` (3.2): a planned or waiting
+ * member, unclaimed; `waitingSince` keeps the first time it was held.
+ */
+export function holdMembers(id: string, indices: readonly number[], reason: string, file: string = SWARMS_FILE, now: Date = new Date()): Swarm | null {
+  const code = REASON.test(reason) ? reason : "hold";
+  return updateSwarm(id, (x) => ({
+    ...x,
+    members: x.members.map((m, j) => (indices.includes(j) && !m.claim && (m.state === "planned" || m.state === "waiting") ? { ...m, state: "waiting", waitReason: code, waitingSince: m.waitingSince ?? now.toISOString() } : m)),
+  }), file);
+}
+
+/**
+ * A claim whose process is gone (3.5): that start may have run, so it is never
+ * run again — the member is failed and says so.
+ */
+export function failDeadClaims(alive: (pid: number) => boolean, file: string = SWARMS_FILE): void {
+  const dead = readSwarms(file).filter((s) => s.members.some((m) => m.claim && !alive(m.claim.pid)));
+  for (const s of dead) {
+    updateSwarm(s.id, (x) => ({
+      ...x,
+      members: x.members.map((m) => {
+        if (!m.claim || alive(m.claim.pid)) return m;
+        const { claim: _c, waitReason: _r, waitingSince: _w, ...rest } = m;
+        return { ...rest, state: "failed", error: "its start was interrupted; it may have started — see host list" };
+      }),
+    }), file);
+  }
 }
 
 export function removeSwarm(id: string, file: string = SWARMS_FILE): boolean {

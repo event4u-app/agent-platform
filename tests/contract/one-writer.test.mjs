@@ -135,3 +135,43 @@ test("started at the same moment, exactly one service stays", { timeout: 180_000
     both.forEach((r) => r.child.kill("SIGKILL"));
   }
 });
+
+// The machine-capacity verdict file (road-to-a-spawn-the-machine-can-carry 3.1, D1):
+// one writer, the service that owns daemon.pid. A service that steps aside, or
+// waits beside Agent Switch, never writes it; the file names its writer's pid.
+const verdictWriter = (state) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(state, "capacity", "verdict.json"), "utf8")).writer?.pid ?? null;
+  } catch {
+    return null;
+  }
+};
+
+for (const second of ["agent-nexus", "agent-switch"]) {
+  test(`only the agent-nexus service that owns daemon.pid writes the verdict file; ${second} beside it never does`, { timeout: 60_000 }, async (t) => {
+    const { state, env } = emptyState();
+    const a = start(t, "agent-nexus", env);
+    assert.ok(await until(() => fs.existsSync(path.join(state, "daemon.pid")) && owner(state) === a.child.pid && verdictWriter(state) === a.child.pid), a.output);
+    const b = start(t, second, env);
+    assert.ok(await until(() => stepsAside(b)), `${second} kept running:\n${b.output}`);
+    // Over several of its 2 s ticks the file is written by the owner alone.
+    const seen = new Set();
+    for (let i = 0; i < 25; i++) {
+      const w = verdictWriter(state);
+      if (w !== null) seen.add(w);
+      await sleep(200);
+    }
+    assert.deepEqual([...seen], [a.child.pid]);
+  });
+}
+
+test("an agent-nexus service waiting beside agent-switch writes no verdict file", { timeout: 60_000, skip: process.platform === "win32" ? "on Windows Nexus does not wait beside a build of Switch" : false }, async (t) => {
+  const { state, env } = emptyState();
+  const sw = start(t, "agent-switch", env);
+  assert.ok(await until(() => fs.existsSync(path.join(state, "daemon.pid")) && owner(state) === sw.child.pid), sw.output);
+  const nexus = start(t, "agent-nexus", env);
+  assert.ok(await until(() => WAITING.test(nexus.output)), nexus.output);
+  await sleep(5_000);
+  assert.ok(stepsAside(nexus), nexus.output);
+  assert.equal(fs.existsSync(path.join(state, "capacity", "verdict.json")), false, "the waiting service wrote the verdict file");
+});

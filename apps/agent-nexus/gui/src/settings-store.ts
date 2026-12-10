@@ -760,27 +760,92 @@ export function setPetSizeFlag(s: PetSize): void {
   }
 }
 
-const PET_MOTION_KEY = "agent-switch-pet-motion";
-const PET_MOTIONS = ["auto", "on", "off"] as const;
+export const MOTION_KEY = "agent-nexus-motion";
+const LEGACY_PET_MOTION_KEY = "agent-switch-pet-motion";
+const MOTIONS = ["auto", "on", "off"] as const;
+const MOTION_EVENT = "agent-nexus:motion";
 
-/** Animation mode: auto (default — animate unless the OS prefers reduced
- *  motion), on (always animate), off (static sprite, reactions still switch
- *  the shown row). */
-export function getPetMotion(): PetMotion {
+const asMotion = (raw: string | null): PetMotion | null => ((MOTIONS as readonly string[]).includes(raw ?? "") ? (raw as PetMotion) : null);
+
+/** The one animation setting, for the pet and the boards: auto (default —
+ *  animate unless the OS prefers reduced motion), on (always animate), off
+ *  (first frames only; the pet's reactions still switch the shown row).
+ *  Removing the key returns auto. A value the pet-only setting held under
+ *  `agent-switch-pet-motion` is copied here once and that key is removed, so
+ *  removing the new key is a real way back to auto. */
+export function getMotion(): PetMotion {
   try {
-    const raw = localStorage.getItem(PET_MOTION_KEY) ?? "";
-    return (PET_MOTIONS as readonly string[]).includes(raw) ? (raw as PetMotion) : "auto";
+    const own = asMotion(localStorage.getItem(MOTION_KEY));
+    if (own) return own;
+    const old = asMotion(localStorage.getItem(LEGACY_PET_MOTION_KEY));
+    if (!old) return "auto";
+    localStorage.setItem(MOTION_KEY, old);
+    localStorage.removeItem(LEGACY_PET_MOTION_KEY);
+    return old;
   } catch {
     return "auto";
   }
 }
 
-export function setPetMotionFlag(m: PetMotion): void {
+/** Whether animation plays: off never, on always, auto unless the system asks for reduced motion. Pure. */
+export function motionAnimates(motion: PetMotion, systemReduces: boolean): boolean {
+  return motion === "off" ? false : motion === "on" ? true : !systemReduces;
+}
+
+export function setMotionFlag(m: PetMotion): void {
   try {
-    localStorage.setItem(PET_MOTION_KEY, m);
+    localStorage.setItem(MOTION_KEY, m);
   } catch {
     /* no/blocked localStorage → in-memory only for this session */
   }
+  // The storage event reaches other windows only; tell this one's open boards.
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(MOTION_EVENT));
+}
+
+/** Calls `fn` when the motion setting changes, in this window or another. Returns the unsubscribe. */
+export function onMotionChange(fn: () => void): () => void {
+  window.addEventListener("storage", fn);
+  window.addEventListener(MOTION_EVENT, fn);
+  return () => {
+    window.removeEventListener("storage", fn);
+    window.removeEventListener(MOTION_EVENT, fn);
+  };
+}
+
+export const ARENA_EXCHANGE_KEY = "agent-nexus-arena-exchange";
+const ARENA_EXCHANGES = ["off", "after-verdict", "live"] as const;
+export type ArenaExchange = (typeof ARENA_EXCHANGES)[number];
+const ARENA_EXCHANGE_EVENT = "agent-nexus:arena-exchange";
+
+/** What an arena board shows of the exchange the run recorded (attacks, answers, revision, checks):
+ *  off (default — the board as it was), after-verdict (only matches with a recorded verdict), live
+ *  (open matches too). Removing the key returns off; an unknown value is off. */
+export function getArenaExchange(): ArenaExchange {
+  try {
+    const raw = localStorage.getItem(ARENA_EXCHANGE_KEY) ?? "";
+    return (ARENA_EXCHANGES as readonly string[]).includes(raw) ? (raw as ArenaExchange) : "off";
+  } catch {
+    return "off";
+  }
+}
+
+export function setArenaExchange(v: ArenaExchange): void {
+  try {
+    localStorage.setItem(ARENA_EXCHANGE_KEY, v);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(ARENA_EXCHANGE_EVENT));
+}
+
+/** Calls `fn` when the setting changes, in this window or another. Returns the unsubscribe. */
+export function onArenaExchangeChange(fn: () => void): () => void {
+  window.addEventListener("storage", fn);
+  window.addEventListener(ARENA_EXCHANGE_EVENT, fn);
+  return () => {
+    window.removeEventListener("storage", fn);
+    window.removeEventListener(ARENA_EXCHANGE_EVENT, fn);
+  };
 }
 
 const PET_LABEL_KEY = "agent-switch-pet-label";

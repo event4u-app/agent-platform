@@ -196,6 +196,10 @@
     { "window": "main", "args": ["swarm", "take", "sw-20261202-a1b2c3", "0", "--json"], "allowed": false },
     { "window": "main", "args": ["swarm", "take", "sw-20261202-a1b2c3", "2x", "--json"], "allowed": false },
     { "window": "tray", "args": ["swarm", "take", "sw-20261202-a1b2c3", "2", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "2", "--json"], "allowed": true },
+    { "window": "main", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "0", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "2"], "allowed": false },
+    { "window": "tray", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "2", "--json"], "allowed": false },
     { "window": "main", "args": ["swarm", "lineup", "list", "--json"], "allowed": true },
     { "window": "tray", "args": ["swarm", "lineup", "list", "--json"], "allowed": false },
     { "window": "main", "args": ["swarm", "lineup", "save", "--name", "Fast pair, 2026", "--members", "claude:opus@high,codex", "--mode", "council", "--json"], "allowed": true },
@@ -476,6 +480,9 @@
     { "window": "tray", "args": ["engine", "restart"], "allowed": false },
     { "window": "tray", "args": ["engine", "watch"], "allowed": false },
     { "window": "main", "spawn": true, "args": ["engine", "watch", "--topics", "needs"], "allowed": false },
+    { "window": "main", "spawn": true, "args": ["engine", "watch", "--topics", "runs"], "allowed": true },
+    { "window": "main", "spawn": true, "args": ["engine", "watch", "--topics", "runs,sessions"], "allowed": false },
+    { "window": "tray", "spawn": true, "args": ["engine", "watch", "--topics", "runs"], "allowed": false },
     { "window": "main", "spawn": true, "args": ["bridge", "claude/work/9f640d3b-0a51-47b5-944c-934d3148a098", "--mode", "inherit"], "allowed": true },
     { "window": "main", "spawn": true, "args": ["bridge", "codex/Matze1/01a19e25-3b5a-71d0-a44b-f4aca10cc111", "--mode", "plan", "--model", "gpt-5.5"], "allowed": true },
     { "window": "main", "spawn": true, "args": ["bridge", "--new", "work", "--provider", "claude", "--cwd", "/Users/you/code/my app", "--mode", "acceptEdits"], "allowed": true },
@@ -502,6 +509,16 @@
     { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "teleport", "--json"], "allowed": false },
     { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "fork", "--yes", "--json"], "allowed": false },
     { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--yes"], "allowed": false },
-    { "window": "tray", "args": ["sessions", "resume", "claude/work/s-1", "--json"], "allowed": false }
+    { "window": "tray", "args": ["sessions", "resume", "claude/work/s-1", "--json"], "allowed": false },
+    { "window": "main", "args": ["capacity", "status", "--json"], "allowed": true },
+    { "window": "tray", "args": ["capacity", "status", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "status"], "allowed": false },
+    { "window": "main", "args": ["capacity", "hold", "on", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "hold", "off", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "hold", "status", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "hold", "maybe", "--json"], "allowed": false },
+    { "window": "tray", "args": ["capacity", "hold", "on", "--json"], "allowed": false },
+    { "window": "main", "args": ["capacity", "set", "reservePercent", "10", "--json"], "allowed": false },
+    { "window": "main", "args": ["capacity", "clear"], "allowed": false }
   ]
 }

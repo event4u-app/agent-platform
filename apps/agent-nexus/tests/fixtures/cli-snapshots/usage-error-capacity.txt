@@ -1,0 +1,3 @@
+--- stderr ---
+error: usage: agent-nexus capacity status [--json] | capacity hold on|off|status [--json] | capacity set <key> <value|default> [--json] | capacity settings [--json] | capacity clear [--json]
+--- exit 1 ---

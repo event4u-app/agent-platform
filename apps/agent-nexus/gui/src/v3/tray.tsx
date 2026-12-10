@@ -19,6 +19,8 @@ import { LimitSkeleton, TrayAccount, type LimitAccount } from "./limits.js";
 import { NeedsZone, type AwayDigest, type NeedItem } from "./needs.js";
 import { DEFAULT_SORT, SessionsZone, sortLive, type RowSession } from "./sessions.js";
 import { useEngaged, useHeldOrder } from "./held-order.js";
+import { PressureLine } from "./capacity.js";
+import type { CapacityStatusJson } from "../ipc.js";
 import { trayMaxHeight } from "../redesign/tray/tray-height.js";
 
 export const TRAY_SESSIONS = 5;
@@ -60,8 +62,11 @@ export function V3Tray({
   appFor,
   picks,
   maxHeight = trayMaxHeight(),
+  pressure,
   on,
 }: {
+  /** `capacity status`: a line under the head while the machine holds starts or anything waits. */
+  pressure?: CapacityStatusJson | null;
   /** The card's tallest height: the window follows the card and stops there, so the card stops first and its
    *  sessions box scrolls — the footer is never cut off (owner, 2026-11-29). */
   maxHeight?: number;
@@ -146,6 +151,7 @@ export function V3Tray({
           </span>
         )}
       </button>
+      <PressureLine status={pressure ?? null} />
       <NeedsZone
         tray
         items={needs}

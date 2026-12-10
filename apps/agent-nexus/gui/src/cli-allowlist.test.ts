@@ -54,6 +54,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.engineStatus(),
   () => ipc.engineRestart(),
   () => ipc.watchEngineNotices(() => {}, () => {}),
+  () => ipc.watchEngineNotices(() => {}, () => {}, ["runs"]),
   () => ipc.hostList(),
   () => ipc.prStatus(),
   () => ipc.agentsList(),
@@ -365,6 +366,9 @@ const MAIN: (() => unknown)[] = [
   () => ipc.clearNotifications(),
   () => ipc.getOsNotify(),
   () => ipc.setOsNotify(true),
+  () => ipc.capacityStatus(),
+  () => ipc.setCapacityHold(true),
+  () => ipc.setCapacityHold(false),
   () => ipc.getQuietHours(),
   () => ipc.setQuietHours("22:00-07:00"),
   () => ipc.setQuietHours(null),
@@ -423,6 +427,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.endSwarm("sw-20261202-abc123", true, 2),
   () => ipc.startSwarm({ folder: "/repo", prompt: "plan", worktree: true, compare: "arena", members: [{ tool: "claude", model: "", effort: "" }] }),
   () => ipc.takeSwarm("sw-20261202-abc123", 2),
+  () => ipc.startSwarmMember("sw-20261202-abc123", 2),
   () => ipc.listLineups(),
   () => ipc.saveLineup({ name: "Cheap trio", members: [{ tool: "claude", model: "opus", effort: "max" }, { tool: "codex", model: "", effort: "" }], mode: "arena" }),
   () => ipc.removeLineup("Cheap trio"),
@@ -532,6 +537,7 @@ const TRAY: (() => unknown)[] = [
   () => ipc.resolvePlainStart("claude"),
   () => ipc.resolvePlainStart("codex"),
   () => ipc.browserList(),
+  () => ipc.capacityStatus(),
 ];
 
 // The last answer is an install whose launch-at-login is unset; the OS then does not confirm it (isEnabled: false).
@@ -641,8 +647,8 @@ describe("the CLI allowlist", () => {
     expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "clip-marks-set", "engine-watch", "mail-add", "space-add", "web"]);
     // The Space capture takes its body on stdin, never on argv: kind, a one-line title and the session taint only.
     expect(spawned.find((s) => s.id === "space-add")!.args).toEqual(["space", "add", "--kind", { one: ["note", "todo"] }, "--title", { v: "SPACE_TITLE" }, { opt: ["--taint", "session"] }, "--body-file", "-", "--json"]);
-    // The engine watch is held as it is: every topic, no value from the window.
-    expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch"]);
+    // The engine watch takes no value from the window: the default topics, or the one opt-in topic `runs` (an open board).
+    expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch", { opt: ["--topics", "runs"] }]);
     expect(spawned.every((s) => s.windows.join() === "main")).toBe(true);
     // The login-mail add takes everything on stdin: one fixed command line.
     expect(spawned.find((s) => s.id === "mail-add")!.args).toEqual(["mail", "add", "--spec-stdin", "--json"]);

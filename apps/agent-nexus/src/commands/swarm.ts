@@ -10,6 +10,7 @@
  *   swarm evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json
  *   swarm end <id> [--yes] [--keep N] [--json]
  *   swarm take <id> <n> [--json]
+ *   swarm start-member <id> <n> [--json]
  *   swarm lineup list [--json] | save --name N --members tool[:model][@effort],… --mode M [--json] | remove <name>
  *   swarm remove <id>
  *
@@ -29,7 +30,7 @@
  * by each member's own `host start`, which does not take this check on trust.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -37,7 +38,8 @@ import { die, ROOT } from "../profiles.js";
 import { isProviderId, type ProviderId } from "../providers.js";
 import { TmuxHost, hostingMode } from "../host/tmux-host.js";
 import { parseMembers, placeMembers, type SwarmMember } from "../swarm-plan.js";
-import { addSwarm, claimEnd, findSwarm, migrateSwarms, readSwarms, removeSwarm, SwarmNotSaved, taskSha, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord } from "../swarms.js";
+import { addSwarm, adoptInterrupted, claimEnd, claimMember, ENDED_WHILE_STARTING, failDeadClaims, findSwarm, holdMembers, landMember, migrateSwarms, releaseMember, readSwarms, removeSwarm, SwarmNotSaved, taskSha, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord, type SwarmStarter } from "../swarms.js";
+import { defaultCapacity, type SwarmCapacity } from "../swarm-capacity.js";
 import { bundleRoot, labelOf, memberPatch, newSeed, patchSize, readBundle, removeBundle, scrub, shuffleOrder, writeBundle, type BundleEntry, type GitRun, git as gitRun } from "../swarm-bundle.js";
 import { programStatusFile, readProgramStatus, type ProgramState } from "../program-status.js";
 import { resolveDir } from "./routing.js";
@@ -45,11 +47,17 @@ import { selfCommand } from "./shared.js";
 import { askedTree, placeStart, treeOptions, TREE_BRANCH_PREFIX, type TreeBase } from "../start-choice.js";
 import { removeTree, type RemoveResult } from "../worktrees.js";
 import { removeDeps } from "./worktrees.js";
-import { ceilingHere, startModeArgs } from "../start-mode.js";
+import { CEILING_ENV, ceilingHere, startModeArgs, type Ceiling } from "../start-mode.js";
+import { pidAlive, processStart, supervisorGone } from "../crowd-runs.js";
 import { evaluatingProfile, probeModes, type ModeCheck, type ModeMissing } from "../swarm-modes.js";
 import { lineupName, readLineups, removeLineup, saveLineup } from "../swarm-lineups.js";
 
-const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--compare council|arena|panel] [--dry-run] --json | list --json | status <id> [--json] | bundle <id> [--seed S] [--json] | results <id> [--blind] [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json | end <id> [--yes] [--keep N] [--json] | take <id> <n> [--json] | lineup list [--json] | lineup save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | lineup remove <name> | remove <id>";
+const USAGE = "usage: agent-nexus swarm start --cwd DIR --members tool[:model][@effort],… --prompt TEXT [--worktree [--base fresh|here] [--name N]] [--permission-mode M] [--compare council|arena|panel] [--dry-run] --json | list --json | status <id> [--json] | bundle <id> [--seed S] [--json] | results <id> [--blind] [--json] | evaluate <id> --mode council|arena|panel [--message TEXT] [--provider claude|codex] [--partial] --json | end <id> [--yes] [--keep N] [--json] | take <id> <n> [--json] | start-member <id> <n> [--json] | lineup list [--json] | lineup save --name N --members tool[:model][@effort],… --mode council|arena|panel [--json] | lineup remove <name> | remove <id>";
+
+/** One batch member start per tick (spawn roadmap 3.2): the next reading sees the weight of the last start. */
+export const START_TICK_MS = 2_000;
+/** How long `swarm start` keeps ticking under a hold before it returns with members `waiting`; the service takes them on. */
+export const HOLD_BOUND_MS = 30_000;
 
 /** How long one member's `host start` may take before it is stopped and the member counted failed (1.5). */
 export const MEMBER_START_TIMEOUT_MS = 120_000;
@@ -62,12 +70,20 @@ export const MEMBER_START_TIMEOUT_MS = 120_000;
  */
 export const MODE_STATUS: Record<EvaluationMode, "enforced" | "advisory" | "unavailable"> = { council: "advisory", arena: "advisory", panel: "advisory" };
 
-/** Runs this CLI again with `args`; stdout on success, the first error line otherwise. */
-export type Self = (args: string[], o?: { timeoutMs?: number }) => { ok: boolean; out: string; err: string };
+/** How long one read of a member (host list, sessions, timeline) may take before it is stopped and counted unreadable. */
+export const READ_TIMEOUT_MS = 30_000;
+/** How long a held member may wait for its task to be readable from the transcripts before it is failed (3.5). */
+export const TASK_READ_BOUND_MS = 10 * 60_000;
+/** The service's bound on one held start in a child (`swarm start-member`): the member's own start bound plus its reads. */
+export const RESUME_CHILD_TIMEOUT_MS = 180_000;
+
+/** Runs this CLI again with `args`; stdout on success, the first error line otherwise. `env` is added to this process's environment. */
+export type Self = (args: string[], o?: { timeoutMs?: number; env?: Record<string, string> }) => { ok: boolean; out: string; err: string };
 
 export const runSelf: Self = (args, o = {}) => {
   const bound = o.timeoutMs && o.timeoutMs > 0 ? { timeout: o.timeoutMs, killSignal: "SIGKILL" as const } : {};
-  const r = spawnSync(process.execPath, [process.argv[1]!, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...bound });
+  const env = o.env ? { env: { ...process.env, ...o.env } } : {};
+  const r = spawnSync(process.execPath, [process.argv[1]!, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...bound, ...env });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") return { ok: false, out: r.stdout ?? "", err: `it did not finish within ${Math.round(o.timeoutMs! / 1000)} s and was stopped` };
   const err = (r.stderr || r.error?.message || "").split("\n").map((l) => l.replace(/^error:\s*/, "").trim()).find(Boolean) ?? "";
   return { ok: r.status === 0, out: r.stdout ?? "", err: err || `exit ${r.status}` };
@@ -153,53 +169,358 @@ export function headOf(cwd: string): string | null {
 
 export interface StartDeps {
   self: Self;
+  /** This process as the swarm's starter (3.5); default its pid and start time. */
+  identity?: () => SwarmStarter;
+  /** Ends a hosted session by key, for a start that lands after `swarm end` (default: through the host). */
+  end?: (key: string) => void;
   resolve: typeof resolveDir;
   file?: string;
   /** The commit a member's folder is on when it started (3.1). */
   head?: (cwd: string) => string | null;
   /** The bound on each member's `host start` (1.5). */
   timeoutMs?: number;
+  /** The machine verdict (spawn roadmap 3.2); absent: every member starts at once, as before. */
+  capacity?: SwarmCapacity;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 }
 
-/** Places and starts every member, writing the swarm before the first start and after each one. */
-export function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string; compare?: EvaluationMode }, deps: StartDeps): Swarm {
+const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** What one member's `host start` landed as. */
+function landed(r: ReturnType<Self>, folder: string, head: (cwd: string) => string | null): Partial<SwarmMemberRecord> {
+  if (!r.ok) return { state: "failed", error: r.err };
+  try {
+    const s = JSON.parse(r.out) as { key?: unknown; cwd?: unknown; startedAt?: unknown };
+    if (typeof s.key !== "string") return { state: "failed", error: "the start named no session" };
+    const cwd = typeof s.cwd === "string" ? s.cwd : folder;
+    const startSha = head(cwd);
+    return { state: "started", key: s.key, ...(typeof s.cwd === "string" ? { cwd: s.cwd } : {}), ...(typeof s.startedAt === "string" ? { startedAt: s.startedAt } : {}), ...(startSha ? { startSha } : {}), error: undefined };
+  } catch {
+    return { state: "failed", error: "the start named no session" };
+  }
+}
+
+/**
+ * The environment a member's `host start` gets: the permission limit the
+ * swarm's own start was under (finding 1), so a member started later by the
+ * service, `swarm status` or "start anyway" is pinned at or below it. `none`
+ * (the person started it) passes nothing; a record without it passes `plan`.
+ */
+export function memberStartEnv(s: Swarm): Record<string, string> {
+  const c = s.start?.ceiling ?? "plan";
+  return c === "none" ? {} : { [CEILING_ENV]: c };
+}
+
+/** Starts member `i` of a stored swarm with `task`, the way the swarm's own start did. */
+function launch(s: Swarm, i: number, task: string, deps: { self: Self; head?: (cwd: string) => string | null; timeoutMs?: number }): Partial<SwarmMemberRecord> {
+  const m = s.members[i]!;
+  const st = s.start ?? {};
+  const tree = { ...(st.base ? { base: st.base } : {}), ...(st.name !== undefined ? { name: st.name } : {}) };
+  const lineage = { swarm: s.id, label: `member ${i + 1} of ${s.members.length}` };
+  const r = deps.self(memberStartArgs(m, m.account!, s.folder, task, s.worktree, tree, st.mode, lineage), { timeoutMs: deps.timeoutMs ?? MEMBER_START_TIMEOUT_MS, env: memberStartEnv(s) });
+  return landed(r, s.folder, deps.head ?? headOf);
+}
+
+/** Ends a hosted session through the host by key, the way `swarm end` ends a member. */
+const hostEnd = (key: string): void => endDeps(hostable).end(key);
+
+/**
+ * Records a claimed member's start; when `swarm end --yes` marked the swarm
+ * ended while it was starting, `swarm end` did not see it, so its session is
+ * ended here at once and the member is recorded failed (finding 2).
+ */
+function landStart(id: string, i: number, l: Partial<SwarmMemberRecord>, deps: { file?: string; end?: (key: string) => void }): Partial<SwarmMemberRecord> {
+  const after = landMember(id, i, l, deps.file);
+  if (!after?.endedAt || l.state !== "started" || !l.key) return l;
+  try {
+    (deps.end ?? hostEnd)(l.key);
+  } catch {
+    // Already gone: nothing to end.
+  }
+  return { ...l, state: "failed", error: ENDED_WHILE_STARTING };
+}
+
+/** This process as a swarm's starter: its pid and the start time the OS reports for it. */
+const selfIdentity = (): SwarmStarter => ({ pid: process.pid, startedAt: processStart(process.pid) ?? "" });
+
+/** Whether a swarm's recorded starter still runs: its pid lives and, where it can be read, has the start time recorded. */
+export function starterRuns(s: Swarm, alive: (pid: number) => boolean = pidAlive): boolean {
+  if (!s.starter) return false;
+  return !supervisorGone({ pid: s.starter.pid, ...(s.starter.startedAt ? { pidStart: s.starter.startedAt } : {}) }, alive);
+}
+
+/**
+ * Places and starts every member, writing the swarm before the first start and
+ * after each one. With `capacity` (spawn roadmap 3.2): the first placed member
+ * is the person's own start (`interactive`, never waits); each other one is a
+ * `batch` start, at most one per {@link START_TICK_MS} tick, asked first. On
+ * `hold` they are recorded `waiting` with the reason; a hold that lasts
+ * {@link HOLD_BOUND_MS} returns with them waiting, for the service (or the next
+ * `swarm status`) to start once the machine has room.
+ */
+export async function startSwarm(o: { folder: string; prompt: string; worktree: boolean; members: SwarmMember[]; tree?: { base?: TreeBase; name?: string }; mode?: string; compare?: EvaluationMode; ceiling?: Ceiling }, deps: StartDeps): Promise<Swarm> {
+  // The limit this start is under, kept for a member that starts later (finding 1): never none unless the person started it.
+  const ceiling = o.ceiling ?? ceilingHere();
+  const me = (deps.identity ?? selfIdentity)();
   const placed = placeMembers(o.members, (tool, exclude) => deps.resolve(tool, false, o.folder, exclude));
   const records: SwarmMemberRecord[] = o.members.map((m, i) => {
     const p = placed[i]!;
     return { tool: m.tool, model: m.model, effort: m.effort, account: p.account, state: p.account ? "planned" : "failed", ...(p.error ? { error: p.error } : {}) };
   });
-  // Hashed as the members get it: `promptArgs` trims the first prompt.
-  const swarm = addSwarm({ folder: o.folder, task: o.prompt.trim(), worktree: o.worktree, members: records, ...(o.compare ? { compare: o.compare } : {}) }, deps.file);
-  const head = deps.head ?? headOf;
-  const timeoutMs = deps.timeoutMs ?? MEMBER_START_TIMEOUT_MS;
-  o.members.forEach((m, i) => {
-    const account = placed[i]!.account;
-    if (!account) return;
-    const lineage = { swarm: swarm.id, label: `member ${i + 1} of ${o.members.length}` };
-    const r = deps.self(memberStartArgs(m, account, o.folder, o.prompt, o.worktree, o.tree, o.mode, lineage), { timeoutMs });
-    let landed: Partial<SwarmMemberRecord> = { state: "failed", error: r.err };
-    if (r.ok) {
-      try {
-        const s = JSON.parse(r.out) as { key?: unknown; cwd?: unknown; startedAt?: unknown };
-        if (typeof s.key === "string") {
-          const cwd = typeof s.cwd === "string" ? s.cwd : o.folder;
-          const startSha = head(cwd);
-          landed = { state: "started", key: s.key, ...(typeof s.cwd === "string" ? { cwd: s.cwd } : {}), ...(typeof s.startedAt === "string" ? { startedAt: s.startedAt } : {}), ...(startSha ? { startSha } : {}), error: undefined };
-        } else landed = { state: "failed", error: "the start named no session" };
-      } catch {
-        landed = { state: "failed", error: "the start named no session" };
-      }
+  const start = { ...(o.mode !== undefined ? { mode: o.mode } : {}), ...(o.tree?.base ? { base: o.tree.base } : {}), ...(o.tree?.name !== undefined ? { name: o.tree.name } : {}), ceiling: ceiling.mode ?? "none" };
+  // Hashed as the members get it: `promptArgs` trims the first prompt. This process owns the swarm's starts while it ticks (finding 3).
+  const swarm = addSwarm({ folder: o.folder, task: o.prompt.trim(), worktree: o.worktree, members: records, ...(o.compare ? { compare: o.compare } : {}), start, starter: me }, deps.file);
+  try {
+    return await startMembers(swarm, records, o.prompt, deps);
+  } finally {
+    try {
+      updateSwarm(swarm.id, (x) => {
+        if (x.starter?.pid !== me.pid || x.starter.startedAt !== me.startedAt) return x;
+        const { starter: _s, ...rest } = x;
+        return rest;
+      }, deps.file);
+    } catch (e) {
+      // The guard is down: the record stays, and the starter counts as gone once this process is.
+      if (!(e instanceof SwarmNotSaved)) throw e;
     }
-    updateSwarm(swarm.id, (s) => ({ ...s, members: s.members.map((x, j) => (j === i ? clean({ ...x, ...landed }) : x)) }), deps.file);
-  });
+  }
+}
+
+async function startMembers(swarm: Swarm, records: readonly SwarmMemberRecord[], prompt: string, deps: StartDeps): Promise<Swarm> {
+  const order = records.flatMap((r, i) => (r.account ? [i] : []));
+  const startOne = (i: number): void => {
+    // Claimed first: the service may be starting a held member of this swarm at the same moment.
+    const s = claimMember(swarm.id, i, process.pid, deps.file);
+    if (s) landStart(swarm.id, i, launch(s, i, prompt, deps), deps);
+  };
+  const cap = deps.capacity;
+  const first = order.shift();
+  if (first !== undefined) {
+    if (cap) await cap.admit("interactive");
+    startOne(first);
+  }
+  if (!cap) {
+    for (const i of order) startOne(i);
+    return findSwarm(swarm.id, deps.file) ?? swarm;
+  }
+  const sleep = deps.sleep ?? realSleep;
+  const now = deps.now ?? Date.now;
+  let heldSince: number | null = null;
+  while (order.length) {
+    await sleep(START_TICK_MS);
+    const cur = findSwarm(swarm.id, deps.file);
+    if (!cur || cur.endedAt) break;
+    // Started (or failed) elsewhere since the last tick: not this loop's any more.
+    order.splice(0, order.length, ...order.filter((i) => (cur.members[i]!.state === "planned" || cur.members[i]!.state === "waiting") && !cur.members[i]!.claim));
+    if (!order.length) break;
+    const a = await cap.admit("batch");
+    if (a.verdict === "hold") {
+      holdMembers(swarm.id, order, a.reason, deps.file);
+      heldSince ??= now();
+      if (now() - heldSince >= HOLD_BOUND_MS) break;
+      continue;
+    }
+    heldSince = null;
+    startOne(order.shift()!);
+  }
   return findSwarm(swarm.id, deps.file) ?? swarm;
 }
 
-const clean = (m: SwarmMemberRecord): SwarmMemberRecord => {
-  const out = { ...m };
-  if (out.error === undefined) delete out.error;
-  return out;
-};
+/** The task as member 1's transcript (or another member's) holds it, or why it is not there. */
+function taskBack(s: Swarm, self: Self): TaskRead {
+  return taskRead(s, self, readMembers(s, { self }));
+}
+
+/** Starts a held member outside this process (the service, finding 10): at most one at a time. */
+export interface Launcher {
+  busy(): boolean;
+  /** Starts member `n` (1-based) of swarm `id`; returns at once. */
+  start(id: string, n: number): void;
+}
+
+export interface ResumeDeps {
+  self: Self;
+  capacity: SwarmCapacity;
+  file?: string;
+  head?: (cwd: string) => string | null;
+  timeoutMs?: number;
+  /** Whether a claiming process still runs. */
+  alive?: (pid: number) => boolean;
+  /** Whether a swarm's own `swarm start` still runs (finding 3); default {@link starterRuns}. */
+  starterAlive?: (s: Swarm) => boolean;
+  /** Ends a hosted session by key, for a start that lands after `swarm end` (default: through the host). */
+  end?: (key: string) => void;
+  now?: () => number;
+  /** Where the start runs; absent: in this process (`swarm status`). The service passes a child launcher. */
+  launcher?: Launcher;
+  /** Only this swarm (the `swarm status` of one swarm). */
+  only?: string;
+}
+
+export interface ResumeResult {
+  /** The verdict held: the reason, and nothing started. */
+  held?: string;
+  started?: { id: string; n: number };
+  failed?: { id: string; n: number };
+  /** Its task is not readable yet: it waits, and is tried again (finding 5). */
+  retry?: { id: string; n: number };
+  /** Handed to the launcher, which runs it in a child (finding 10). */
+  spawned?: { id: string; n: number };
+}
+
+/** Claims member `i`, reads the task back, starts it and records how it landed. */
+function resumeMember(s: Swarm, i: number, deps: Omit<ResumeDeps, "capacity">): { started: boolean } | { retry: true } | null {
+  const claimed = claimMember(s.id, i, process.pid, deps.file);
+  if (!claimed) return null;
+  const read = taskBack(claimed, deps.self);
+  if (!("task" in read)) {
+    // Not written yet (a member just started, a read that failed) is tried again; another task, or nothing for too long, fails it.
+    const since = Date.parse(claimed.members[i]!.waitingSince ?? "");
+    const now = deps.now?.() ?? Date.now();
+    if ("unread" in read && !(Number.isFinite(since) && now - since > TASK_READ_BOUND_MS)) {
+      releaseMember(s.id, i, "task-unread", deps.file, new Date(now));
+      return { retry: true };
+    }
+    const why = "mismatch" in read ? "none holds the task the swarm started with" : `none could be read for ${Math.round(TASK_READ_BOUND_MS / 60_000)} min`;
+    landMember(s.id, i, { state: "failed", error: `its task could not be read back from the members' transcripts (${why}), so it was not started` }, deps.file);
+    return { started: false };
+  }
+  const l = landStart(s.id, i, launch(claimed, i, read.task, deps), deps);
+  return { started: l.state === "started" };
+}
+
+/**
+ * One resume tick (spawn roadmap 3.5): with a `go` or `unknown` verdict, ONE
+ * held member is started, of the oldest swarm first, its task read back from
+ * the members' transcripts and checked against the stored sha. Idempotent by
+ * swarm id + member index: the member is claimed under the store's lock before
+ * its start, so a second tick, a second process or a restarted service never
+ * starts it twice; a claim left by a process that is gone is failed, never run
+ * again. An ended swarm's members are never started.
+ */
+export async function resumeWaiting(deps: ResumeDeps): Promise<ResumeResult> {
+  // One start in flight at a time: nothing is asked or reserved while it runs.
+  if (deps.launcher?.busy()) return {};
+  const alive = deps.alive ?? pidAlive;
+  const owned = deps.starterAlive ?? ((s: Swarm) => starterRuns(s, alive));
+  failDeadClaims(alive, deps.file);
+  // A `swarm start` that stopped half-way: its planned members wait like held ones (finding 6).
+  adoptInterrupted(owned, deps.file, new Date(deps.now?.() ?? Date.now()));
+  const held = (s: Swarm) => s.members.flatMap((m, i) => (m.state === "waiting" && !m.claim ? [i] : []));
+  // A swarm whose own start still ticks is that process's to start (finding 3).
+  const swarms = readSwarms(deps.file).filter((s) => !s.endedAt && (!deps.only || s.id === deps.only) && held(s).length && !owned(s)).reverse();
+  if (!swarms.length) return {};
+  const a = await deps.capacity.admit("batch");
+  if (a.verdict === "hold") {
+    for (const s of swarms) holdMembers(s.id, held(s), a.reason, deps.file);
+    return { held: a.reason };
+  }
+  let retry: ResumeResult["retry"];
+  for (const s of swarms) {
+    for (const i of held(s)) {
+      if (deps.launcher) {
+        deps.launcher.start(s.id, i + 1);
+        return { spawned: { id: s.id, n: i + 1 } };
+      }
+      const r = resumeMember(s, i, deps);
+      if (!r) continue;
+      // Its task is not readable yet, and so for the others of this swarm: the next swarm may start.
+      if ("retry" in r) {
+        retry ??= { id: s.id, n: i + 1 };
+        break;
+      }
+      return r.started ? { started: { id: s.id, n: i + 1 } } : { failed: { id: s.id, n: i + 1 } };
+    }
+  }
+  return retry ? { retry } : {};
+}
+
+/** What the service's launcher spawns: this CLI with `args`. */
+export interface ChildLike {
+  on(event: "exit", fn: (code: number | null, signal: string | null) => void): unknown;
+  on(event: "error", fn: (e: Error) => void): unknown;
+  kill(signal?: NodeJS.Signals | number): unknown;
+  stdout?: { on(event: "data", fn: (d: unknown) => void): unknown } | null;
+  stderr?: { on(event: "data", fn: (d: unknown) => void): unknown } | null;
+}
+
+/**
+ * The service's launcher (finding 10): each held start runs as `swarm
+ * start-member <id> <n> --json` in a child of its own, never in the service's
+ * process, whose ticks (the verdict file) go on meanwhile. At most one child at a
+ * time; one that outlives `timeoutMs` is killed (its claim then reads as
+ * interrupted, so it is never started twice).
+ */
+export function childLauncher(o: { log: (l: string) => void; spawn?: (args: string[]) => ChildLike; timeoutMs?: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (t: unknown) => void }): Launcher {
+  const run = o.spawn ?? ((args: string[]) => spawn(process.execPath, [process.argv[1]!, ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }));
+  const setTimer = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms).unref());
+  const clearTimer = o.clearTimer ?? ((t: unknown) => clearTimeout(t as NodeJS.Timeout));
+  const timeoutMs = o.timeoutMs ?? RESUME_CHILD_TIMEOUT_MS;
+  let child: ChildLike | null = null;
+  return {
+    busy: () => child !== null,
+    start: (id, n) => {
+      let c: ChildLike;
+      try {
+        c = run(["swarm", "start-member", id, String(n), "--json"]);
+      } catch (e) {
+        return void o.log(`held member ${n} of ${id} could not be started: ${(e as Error).message}`);
+      }
+      child = c;
+      let out = "";
+      let err = "";
+      c.stdout?.on("data", (d) => void (out = (out + String(d)).slice(-64_000)));
+      c.stderr?.on("data", (d) => void (err = (err + String(d)).slice(-8_000)));
+      const timer = setTimer(() => {
+        o.log(`held member ${n} of ${id}: its start did not finish within ${Math.round(timeoutMs / 1000)} s and was stopped`);
+        c.kill("SIGKILL");
+      }, timeoutMs);
+      const done = (code: number | null) => {
+        if (child !== c) return;
+        child = null;
+        clearTimer(timer);
+        let state: unknown = null;
+        try {
+          state = (JSON.parse(out) as { state?: unknown }).state;
+        } catch {
+          state = null;
+        }
+        if (code === 0 && state === "started") o.log(`started held member ${n} of ${id}`);
+        else o.log(`held member ${n} of ${id} did not start: ${err.split("\n").map((l) => l.replace(/^error:\s*/, "").trim()).find(Boolean) ?? `exit ${code}`}`);
+      };
+      c.on("exit", (code) => done(code));
+      c.on("error", () => done(null));
+    },
+  };
+}
+
+/**
+ * `swarm start-member <id> <n>` — "start anyway" (spawn roadmap 3.3, D3): starts
+ * that waiting member now as the person's own start, which lifts the machine
+ * hold for this member only; it is still counted (3.4). Throws when it is not waiting.
+ */
+export async function startWaitingMember(id: string, n: number, deps: Omit<ResumeDeps, "only" | "launcher">): Promise<SwarmMemberRecord> {
+  // A planned member of a start that stopped half-way waits too (finding 6).
+  adoptInterrupted(deps.starterAlive ?? ((x: Swarm) => starterRuns(x, deps.alive ?? pidAlive)), deps.file, new Date(deps.now?.() ?? Date.now()));
+  const s = findSwarm(id, deps.file);
+  if (!s) throw new Error(`no swarm ${id}`);
+  const m = s.members[n - 1];
+  if (!m) throw new Error(`no member ${n} in ${id}`);
+  if (s.endedAt) throw new Error(`${id} has ended, so no member starts`);
+  if (m.state !== "waiting" || m.claim) throw new Error(`member ${n} is not waiting${m.claim ? " (it is being started now)" : ""}`);
+  await deps.capacity.admit("interactive");
+  const r = resumeMember(s, n - 1, deps);
+  if (!r) throw new Error(`member ${n} is not waiting (it is being started now)`);
+  if ("retry" in r) throw new Error(`member ${n} could not start yet: its task is not readable from the members' transcripts yet, so it waits and is tried again`);
+  return findSwarm(id, deps.file)!.members[n - 1]!;
+}
+
+/** Whether the Nexus service runs for this state folder: its pid file names a live process that is Nexus's, not Agent Switch's (finding 4). */
+async function serviceRuns(): Promise<boolean> {
+  const { daemonIsNexus } = await import("../service.js");
+  return daemonIsNexus();
+}
 
 type Ev = { t: string; role?: string; text?: string; id?: string; ok?: boolean };
 
@@ -252,7 +573,7 @@ export function memberConversations(s: Swarm, self: Self, remember: (index: numb
   const codexRows = new Map<string, CodexRow[]>();
   const rowsOf = (account: string): CodexRow[] => {
     if (!codexRows.has(account)) {
-      const r = self(["sessions", account, "--provider", "codex", "--json", "--recent", "50"]);
+      const r = self(["sessions", account, "--provider", "codex", "--json", "--recent", "50"], { timeoutMs: READ_TIMEOUT_MS });
       let rows: CodexRow[] = [];
       try {
         if (r.ok) rows = (JSON.parse(r.out) as CodexRow[]).filter((x) => x && typeof x.sessionId === "string");
@@ -279,7 +600,7 @@ export function memberConversations(s: Swarm, self: Self, remember: (index: numb
 }
 
 function timelineEvents(self: Self, conversation: string, args: string[]): { events: Ev[] } | { error: string } {
-  const r = self(["timeline", conversation, "--json", ...args]);
+  const r = self(["timeline", conversation, "--json", ...args], { timeoutMs: READ_TIMEOUT_MS });
   if (!r.ok) return { error: `its conversation could not be read: ${r.err}` };
   try {
     return { events: (JSON.parse(r.out) as { events?: Ev[] }).events ?? [] };
@@ -289,7 +610,7 @@ function timelineEvents(self: Self, conversation: string, args: string[]): { eve
 }
 
 /** A member's state as read, never stored (2.1). */
-export type LiveState = "working" | "needs-you" | "done" | "turn-failed" | "gone";
+export type LiveState = "working" | "needs-you" | "done" | "turn-failed" | "gone" | "waiting";
 
 /**
  * One member's state from three facts (2.1): its row in the host list (null: no
@@ -297,6 +618,7 @@ export type LiveState = "working" | "needs-you" | "done" | "turn-failed" | "gone
  * `why` names the fact that decided it. Pure.
  */
 export function liveState(m: SwarmMemberRecord, host: { alive: boolean } | null, report: ProgramState | null, tail: readonly Ev[] | null): { state: LiveState; why: string } {
+  if (m.state === "waiting") return { state: "waiting", why: `the machine holds its start${m.waitReason ? ` (${m.waitReason})` : ""}` };
   if (m.state !== "started" || !m.key) return { state: "gone", why: `did not start${m.error ? `: ${m.error}` : ""}` };
   const t = tail ?? [];
   const open = new Set<string>();
@@ -323,7 +645,7 @@ export function liveState(m: SwarmMemberRecord, host: { alive: boolean } | null,
 
 /** Whether a comparison may start (2.3): every started member done or gone; the rest named. Pure. */
 export function comparisonGate(s: Swarm, states: readonly { state: LiveState }[]): { ready: boolean; waiting: { n: number; state: LiveState }[] } {
-  const waiting = s.members.flatMap((m, i) => (m.state === "started" && states[i] && states[i]!.state !== "done" && states[i]!.state !== "gone" ? [{ n: i + 1, state: states[i]!.state }] : []));
+  const waiting = s.members.flatMap((m, i) => ((m.state === "started" || m.state === "waiting") && states[i] && states[i]!.state !== "done" && states[i]!.state !== "gone" ? [{ n: i + 1, state: states[i]!.state }] : []));
   return { ready: waiting.length === 0, waiting };
 }
 
@@ -352,7 +674,7 @@ interface MemberRead {
 
 function readMembers(s: Swarm, deps: ReadDeps): MemberRead[] {
   const report = deps.report ?? programReport;
-  const listed = deps.self(["host", "list", "--json"]);
+  const listed = deps.self(["host", "list", "--json"], { timeoutMs: READ_TIMEOUT_MS });
   let rows: { key: string; alive: boolean }[] | null = null;
   try {
     if (listed.ok) rows = ((JSON.parse(listed.out) as { hosted?: { key: string; alive: boolean }[] }).hosted ?? []).filter((r) => r && typeof r.key === "string");
@@ -390,6 +712,9 @@ export interface MemberStatus {
   change: "patch" | "unavailable";
   /** Its label in the current bundle, when it has one. */
   label: string | null;
+  /** `waiting` only (spawn roadmap 3.3): the verdict's reason code and since when (ISO). */
+  waitReason?: string;
+  waitingSince?: string;
 }
 
 export interface SwarmStatus {
@@ -446,6 +771,7 @@ export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, re
       why: reads[i]!.live.why,
       change: only || !m.startSha ? "unavailable" : "patch",
       label: labels.get(i) ?? null,
+      ...(m.state === "waiting" ? { ...(m.waitReason ? { waitReason: m.waitReason } : {}), ...(m.waitingSince ? { waitingSince: m.waitingSince } : {}) } : {}),
     })),
     gate: comparisonGate(s, reads.map((r) => r.live)),
     modes: { ...modes.modes },
@@ -456,15 +782,33 @@ export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, re
   };
 }
 
-/** The task as a member's transcript holds it: the first user message whose sha is the stored one. */
-function taskFrom(s: Swarm, self: Self, reads: readonly MemberRead[]): string | null {
+/**
+ * The task as a member's transcript holds it (the first user message whose sha
+ * is the stored one); `mismatch` when a transcript was read and its user
+ * messages hold another task; `unread` when none could be read or none holds a
+ * user message yet (finding 5: not written yet is not a different task).
+ */
+type TaskRead = { task: string } | { mismatch: true } | { unread: true };
+
+function taskRead(s: Swarm, self: Self, reads: readonly MemberRead[]): TaskRead {
+  let other = false;
   for (const r of reads) {
     if (!r.conversation) continue;
     const head = timelineEvents(self, r.conversation, ["--from", "0", "--before", "40"]);
     if (!("events" in head)) continue;
-    for (const e of head.events) if (e.t === "message" && e.role === "user" && typeof e.text === "string" && taskSha(e.text.trim()) === s.taskSha) return e.text.trim();
+    for (const e of head.events) {
+      if (e.t !== "message" || e.role !== "user" || typeof e.text !== "string") continue;
+      if (taskSha(e.text.trim()) === s.taskSha) return { task: e.text.trim() };
+      other = true;
+    }
   }
-  return null;
+  return other ? { mismatch: true } : { unread: true };
+}
+
+/** The task as a member's transcript holds it; null when none holds the stored one. */
+function taskFrom(s: Swarm, self: Self, reads: readonly MemberRead[]): string | null {
+  const r = taskRead(s, self, reads);
+  return "task" in r ? r.task : null;
 }
 
 function branchOf(cwd: string | undefined): string | null {
@@ -659,7 +1003,7 @@ function hostable(): boolean {
   return hostingMode(process.platform, TmuxHost.available()) === "persistent";
 }
 
-const STATE_WORDS: Record<LiveState, string> = { working: "working", "needs-you": "needs you", done: "done", "turn-failed": "turn failed", gone: "gone" };
+const STATE_WORDS: Record<LiveState, string> = { working: "working", "needs-you": "needs you", done: "done", "turn-failed": "turn failed", gone: "gone", waiting: "waiting for room on this machine" };
 
 /** What ending a swarm does, the members' hosted sessions through the host by key and their trees through the one removal. */
 function endDeps(canHost: () => boolean): { end: (key: string) => void; remove: (dir: string, o: { yes: boolean }) => RemoveResult } {
@@ -731,7 +1075,7 @@ export function endSwarmNow(id: string, keep: number | undefined, deps: { end: (
   return res;
 }
 
-export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = []): void {
+export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = [], capacity: SwarmCapacity = defaultCapacity()): void | Promise<void> {
   // A schema-1 file still holds the prompt and the notes; any swarm command strips them first (1.1).
   try {
     migrateSwarms();
@@ -779,9 +1123,10 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     const compare = flags.compare;
     if (compare !== undefined && compare !== "council" && compare !== "arena" && compare !== "panel") die("--compare is council, arena or panel");
     const mode = typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined;
-    if (mode !== undefined) {
+    // The limit this start is under: checked here, kept on the swarm for members that start later (finding 1).
+    const ceiling = mode !== undefined || !flags["dry-run"] ? ceilingHere() : null;
+    if (mode !== undefined && ceiling) {
       // Refused before anything is written or started; each member's own start checks again.
-      const ceiling = ceilingHere();
       for (const m of members) {
         try {
           startModeArgs(m.tool, mode, ceiling, () => null);
@@ -804,18 +1149,48 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     }
     if (!canHost()) die("a swarm runs hosted in Agent Nexus, which needs tmux (macOS: brew install tmux · Debian/Ubuntu: apt install tmux)");
     // Where the members work (ADR-012 3): as asked, else the repository default.
-    const s = startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}), ...(compare ? { compare } : {}) }, { self, resolve: resolveDir });
-    if (flags.json) return void console.log(JSON.stringify(s));
-    for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.error}`);
-    return;
+    return (async () => {
+      const s = await startSwarm({ folder, prompt, worktree: placeStart(folder, wanted).tree, members, tree, ...(mode !== undefined ? { mode } : {}), ...(compare ? { compare } : {}), ...(ceiling ? { ceiling } : {}) }, { self, resolve: resolveDir, capacity });
+      if (flags.json) return void console.log(JSON.stringify(s));
+      for (const m of s.members) console.log(`${m.tool}${m.model ? `:${m.model}` : ""} on ${m.account ?? "—"}: ${m.state === "started" ? m.key : m.state === "waiting" ? `waiting for room on this machine (${m.waitReason ?? "hold"})` : m.error}`);
+    })();
   }
   if (sub === "status") {
-    const s = one();
-    const st = swarmStatus(s, { self, remember: rememberIn(s.id), modes: modesFor(s.folder, undefined, probe) });
-    if (flags.json) return void console.log(JSON.stringify(st));
-    for (const m of st.members) console.log(`${m.n}  ${m.tool}${m.model ? `:${m.model}` : ""}  ${STATE_WORDS[m.state]}  (${m.why})`);
-    console.log(st.gate.ready ? "\nEvery member is done or gone: ready to compare." : `\nWaiting for ${st.gate.waiting.map((w) => `${w.n} (${STATE_WORDS[w.state]})`).join(", ")}.`);
-    return;
+    const found = one();
+    return (async () => {
+      // Without the service, reading the swarm starts at most one held member, the way its tick would (3.5).
+      if (found.members.some((m) => m.state === "waiting" || m.state === "planned") && !(await serviceRuns())) {
+        try {
+          await resumeWaiting({ self, capacity, only: found.id });
+        } catch (e) {
+          if (!(e instanceof SwarmNotSaved)) throw e;
+        }
+      }
+      const s = findSwarm(found.id) ?? found;
+      const st = swarmStatus(s, { self, remember: rememberIn(s.id), modes: modesFor(s.folder, undefined, probe) });
+      if (flags.json) return void console.log(JSON.stringify(st));
+      for (const m of st.members) console.log(`${m.n}  ${m.tool}${m.model ? `:${m.model}` : ""}  ${STATE_WORDS[m.state]}  (${m.why})`);
+      console.log(st.gate.ready ? "\nEvery member is done or gone: ready to compare." : `\nWaiting for ${st.gate.waiting.map((w) => `${w.n} (${STATE_WORDS[w.state]})`).join(", ")}.`);
+    })();
+  }
+  if (sub === "start-member") {
+    // "Start anyway" (spawn roadmap 3.3): the machine hold is lifted for this member only.
+    const n = rest[0];
+    if (!arg || n === undefined) die("usage: agent-nexus swarm start-member <id> <n> [--json]");
+    const member = /^[0-9]+$/.test(n) ? Number(n) : 0;
+    if (member < 1) die("the member number is a whole number from 1");
+    return (async () => {
+      let m: SwarmMemberRecord;
+      try {
+        m = await startWaitingMember(arg, member, { self, capacity });
+      } catch (e) {
+        if (e instanceof SwarmNotSaved) throw e;
+        return die((e as Error).message);
+      }
+      if (flags.json) console.log(JSON.stringify({ id: arg, n: member, state: m.state, key: m.key ?? null, ...(m.error ? { error: m.error } : {}) }));
+      if (m.state !== "started") die(`member ${member} did not start: ${m.error ?? "unknown reason"}`);
+      if (!flags.json) console.log(`Started member ${member} of ${arg}: ${m.key}.`);
+    })();
   }
   if (sub === "bundle") {
     const s = one();

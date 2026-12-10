@@ -56,6 +56,7 @@ export const swarm = {
   "swarm.live.done": "Done",
   "swarm.live.turnFailed": "Turn failed",
   "swarm.live.gone": "Gone",
+  "swarm.live.waiting": "Waiting",
   "swarm.page.open": "Open",
   "swarm.page.openTip": "Open this agent's session",
   "swarm.page.compare": "Compare the results",

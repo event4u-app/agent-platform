@@ -9,8 +9,8 @@ import { CAPABILITIES, OPS, WATCH_TOPICS } from "../src/protocol/messages.js";
 
 const CATALOG = {
   ops: ["hello", "ingest", "hook", "sessions", "children", "watch", "timeline"],
-  capabilities: { ingest: 1, hook: 1, sessions: 1, children: 1, watch: 1, timeline: 1 },
-  watchTopics: ["sessions", "needs", "limits"],
+  capabilities: { ingest: 1, hook: 1, sessions: 1, children: 1, watch: 2, timeline: 1 },
+  watchTopics: ["sessions", "needs", "limits", "runs"],
 };
 
 const WHERE =

@@ -98,6 +98,7 @@ export default defineConfig({
 						{ slug: 'guides/desktop-app' },
 						{ slug: 'guides/updates-and-releases' },
 						{ slug: 'guides/notifications-and-pet' },
+						{ slug: 'guides/machine-capacity' },
 						{ slug: 'guides/share-settings' },
 						{ slug: 'guides/codex' },
 						{ slug: 'guides/antigravity' },

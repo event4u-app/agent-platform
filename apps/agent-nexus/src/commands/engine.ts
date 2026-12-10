@@ -80,7 +80,7 @@ export async function cmdEngine(sub: string | undefined, flags: Record<string, s
     process.exitCode = await engineWatch(engineAddress(ROOT), topics, (line) => process.stdout.write(line + "\n"));
     return;
   }
-  if (action !== "status") die("usage: agent-nexus engine status|restart [--json] | engine watch [--topics sessions,needs,limits]");
+  if (action !== "status") die("usage: agent-nexus engine status|restart [--json] | engine watch [--topics sessions,needs,limits,runs]");
   const s = await engineStatus();
   if (flags.json) {
     console.log(JSON.stringify(s));

@@ -1,0 +1,10 @@
+hold off (default)
+reservePercent 15 (default)
+reservationMiB 1024 (default)
+reservationTtlSeconds 90 (default)
+psiMemoryHold 10 (default)
+psiCpuHold off (default)
+macPressureHold warn (default)
+loadPerCoreHold 2 (default)
+--- stderr ---
+--- exit 0 ---

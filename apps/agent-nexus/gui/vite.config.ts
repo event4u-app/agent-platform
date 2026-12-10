@@ -26,7 +26,7 @@ export default defineConfig({
     // Tests assert English copy: pin en regardless of the machine's language.
     setupFiles: ["src/i18n/test-setup.ts"],
     // The theme test reads index.css as text (?raw); vitest empties CSS it does not include.
-    css: { include: [/index\.css/] },
+    css: { include: [/index\.css/, /board\.css/] },
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],

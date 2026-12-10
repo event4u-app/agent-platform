@@ -18,7 +18,7 @@ import { PRINT_FORMATS, type PrintFormat } from "./headless.js";
  *  leaks into the positionals and the flag reads back as boolean `true`
  *  (the bug behind `notify`/`providers --surface` silently losing their args). */
 const VALUE_FLAGS = new Set([
-  // `engine watch --topics sessions,needs,limits`: the notices to print.
+  // `engine watch --topics sessions,needs,limits,runs`: the notices to print.
   "topics",
   // `workflows --council RUN --say TEXT`: the live council table's run and the remark.
   "council",
@@ -26,6 +26,8 @@ const VALUE_FLAGS = new Set([
   // `workflows --arena RUN --name TEXT|--decision TEXT`: name an arena run or its decision (the GUI, as the user).
   "arena",
   "decision",
+  // `workflows --exchange RUN/MATCH/FILE`: one file of a finished match's exchange.
+  "exchange",
   "provider",
   // `uninstall --force --keep shell,claude`: the parts outside the state folder that stay.
   "keep",

@@ -29,13 +29,13 @@ import { findStart, keyHash, readStarts, TURN_INPUT_ENV, type PrintResult } from
 import { projectStart } from "../project-resolve.js";
 import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
+import { makePlainDir } from "../plain-dir.js";
 import { loadProjects, ProjectError, type Project } from "../projects.js";
 import type { ProviderId } from "../providers.js";
 import type { Starter } from "../start-mode.js";
 import { callerRefusal, startersHere } from "./deliver.js";
 import { pickTarget, type TargetSession } from "./target.js";
 import { CODEX_NO_HINT, VOICE_HINT, VOICE_HINT_ENV } from "./hint.js";
-import { lstatMade } from "./made-dir.js";
 import { readVoiceSettings, type VoiceSettings } from "./settings.js";
 
 /** How long an announcement can be confirmed. */
@@ -191,9 +191,7 @@ interface IssuedToken {
 function tokensDir(file: string): string {
   const dir = path.dirname(file);
   fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
-  const st = lstatMade(dir);
-  if (st.isSymbolicLink()) throw new Error(`${dir} is a symlink; the voice start store stays inside the root`);
-  if (!st.isDirectory()) throw new Error(`${dir} is not a folder`);
+  makePlainDir(dir, `${dir} is a symlink; the voice start store stays inside the root`);
   return dir;
 }
 

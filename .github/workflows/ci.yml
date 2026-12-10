@@ -184,7 +184,7 @@ jobs:
       - name: Install the workspace
         run: pnpm install --frozen-lockfile
         working-directory: .
-      - run: npx tsc --noEmit -p .
+      - run: pnpm exec tsc --noEmit -p .
       - run: npm run build
       - run: npm test
       - name: The vendored guard matches packages/secret-guard

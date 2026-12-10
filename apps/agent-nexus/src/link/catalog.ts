@@ -32,6 +32,8 @@ export interface CatalogDeps {
   proposals?: () => ProposalStore;
   mcpStatus?: () => unknown;
   read?: ReadDeps;
+  /** The machine-capacity readout (spawn roadmap 3.8); absent: `capacity_status` is not offered. */
+  capacity?: () => Promise<unknown>;
 }
 
 /** The catalog's own tools; `others` are the server's main tools, the source of the dispatch table. */
@@ -65,6 +67,21 @@ export function catalogTools(others: Tool[], d: CatalogDeps): Tool[] {
         }),
       ]
     : [];
+  // Machine capacity (spawn roadmap 3.8): read through the catalog only, in the link group; no session text.
+  if (d.capacity) {
+    const capacity = d.capacity;
+    catalogOnly.push({
+      ...own({
+        name: "capacity_status",
+        title: "Machine capacity",
+        description:
+          "Whether this machine has room for another agent now: verdict go, hold or unknown with a reason code (memory-low, memory-pressure, mac-pressure-warn, load-high, stale, …), the reading it was made from, the 10/15/20 % candidates, whether Agent Nexus holds starts on it and how many starts wait. unknown never holds.",
+        inputSchema: obj(),
+        call: () => capacity(),
+      }),
+      group: "link",
+    });
+  }
   // Projects (3.5): read through the catalog only, in the sessions group; the members' paths and nothing outside them.
   if (d.read?.projects) {
     const projects = d.read.projects;
@@ -119,7 +136,9 @@ export function catalogTools(others: Tool[], d: CatalogDeps): Tool[] {
         if (!t) throw new Error(`${JSON.stringify(a.name.slice(0, 64))} is not a read verb in the catalog (nexus_find lists them)`);
         if (!served(t)) throw new Error(`${t.name} is in group ${t.group}, which this server does not serve (mcp serve --groups).`);
         const args = a.arguments && typeof a.arguments === "object" && !Array.isArray(a.arguments) ? (a.arguments as Json) : {};
-        return { name: t.name, result: t.call(args, client) };
+        const result = t.call(args, client);
+        // A read that answers later (capacity_status takes a reading) is answered once it has.
+        return result instanceof Promise ? result.then((r) => ({ name: t.name, result: r })) : { name: t.name, result };
       },
     }),
     own({

@@ -1,0 +1,3 @@
+Capacity hold OFF — Agent Nexus only reports what it would hold (`agent-nexus capacity hold on` lets it hold starts).
+--- stderr ---
+--- exit 0 ---

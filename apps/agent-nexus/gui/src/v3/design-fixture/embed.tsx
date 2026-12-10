@@ -58,6 +58,8 @@ export const BOARDS: Record<string, Board> = {
   // The same arena won: the champion's card and the header shine.
   "arena-win": { scene: { board: "won" }, steps: [{ click: "Show 2 runs" }, { click: "Arena · tcc-signing" }, { wait: 300 }] },
   "arena-match": { steps: [{ click: "Show 2 runs" }, { click: "Arena · tcc-signing" }, { wait: 300 }, { click: "R3M1" }] },
+  // The exchange of a finished match (boards-that-show-what-the-run-recorded 2.4), with the arena exchange setting on.
+  "arena-exchange": { steps: [{ click: "Show 2 runs" }, { click: "Arena · tcc-signing" }, { wait: 300 }, { click: "R1M5" }, { wait: 400 }] },
   "arena-line": { steps: [{ click: "Show 2 runs" }, { click: "Arena · tcc-signing" }, { wait: 300 }, { click: "L005" }] },
   council: { steps: [{ click: "Show 2 runs" }, { click: "Arena · tcc-signing" }, { wait: 300 }, { click: "Council · 20261124T1300Z-tcc" }] },
   "council-live": { steps: [{ click: "Show 2 runs" }, { click: "Arena · tcc-signing" }, { wait: 300 }, { click: "Council · 20261124T1735Z-board" }] },
