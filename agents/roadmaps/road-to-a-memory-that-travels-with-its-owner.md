@@ -141,7 +141,7 @@ stay in AC, which since 2026-12-01 lives in this repository
 | D13 | Project knowledge in Space | Space holds project knowledge that has no repository home: projects spanning several repositories, repositories without `agents/`, projects before their first repository, the owner's own notes about a project. Knowledge with a repository home stays there and reaches Space only as a reference (`links:`). A project is keyed by a stable id chosen once; its origins are the `repos:` of its `project` entry (D3). AC's `repoId` is machine-keyed (F15) and is never the key. Whether origins travel to a remote is E14. |
 | E1 | May Space be created as a further product (O5)? | **Answered, owner 2026-12-09: yes.** Space is created as a further product, CLI first, as `apps/agent-space/`. |
 | E2 | The platform says "No Agent Memory, in any form" (2026-11-24); the owner now says Space "kann dann das Gedächnis sein, was man mit AN oder auch AC nutzt" (chat.txt:2089). May AC read `shared/` as its weakest layer? | **Answered, owner 2026-12-02: yes** (option 1: "No Agent Memory" is lifted; Space may be the memory Nexus and AC use). The ban is read as the retired product; `shared/` holds only what the owner released one by one, and AC reads it as its weakest layer. |
-| E3 | What may agents read from `items/`? | [~] **Owner.** Proposal: only what the owner handed to them. |
+| E3 | What may agents read from `items/`? | [~] **Owner.** Proposal: only what the owner handed to them. Council 2026-12-10 (2 of 2 present, subscription seats; local record `agents/runtime/council/responses/e3-items-read.md`, prompt `agents/runtime/council/e3-prompt.md`): option 1 as the shipped default, served **as handed** — only entries handed to the repository the server runs in, with a receipt on this machine, and only while the entry still has the hash recorded at hand time ("changed since hand, re-hand to update"); fail closed when the server's folder is no repository; list and read obey one filter, and an unknown id and a not-handed id give the same answer; an un-hand command revokes. Built that way in 2.1 and 4.1. Owner-only, not built: live reads of a handed entry, agents reading back their own notes (option 2), every open entry of the project (option 3, lowers the floor). |
 | E4 | Owner questions from repositories in "Needs you"? | **Owner 2026-12-09: yes.** Built in 3.4 under the council conditions below. Proposal was: yes, read-only. Council 2026-12-09 (2 of 2 present, subscription seats; local record `agents/runtime/council/responses/e4-needs-you.md`). One member: yes with conditions, reversible, no privacy floor lowered. The other: ready for a bounded prototype, shipping only after the read boundary, title handling and the effect on approvals are verified. Both leave owner sign-off open. Conditions named for a build: read only in repositories the owner opted in or where AC is installed (any cloned repository can ship the file, and agents write it); titles are untrusted bounded plain text kept in memory only, with a canary title absent from persisted webview state, logs, crash reports, telemetry, notifications, model inputs and the store; the read runs in the CLI, outside the webview, confined and capped (missing, unreadable, oversized, non-regular and symlinked files); worktrees keyed by real path and labelled by branch, identical id-and-title pairs collapsed within a repository; the heading re-resolved at click time and the editor launched without a shell; a separate counted section with no notification and no urgent badge, approvals still easy to find; no dismiss or snooze in the first version; a present file that cannot be read or parsed shows one neutral row, never an empty list; one repository's failure leaves the rest usable. Owner-only: whether a standing backlog belongs in "Needs you" at all, which is product meaning. |
 | E5 | Does the external `agent-ide-plugin` join the platform's contract checks with one layout fixture? | [~] **Owner.** *Unverified here* (repository not in this tree). |
 | E6 | The name "Agent Space" | [~] **Owner.** Register check before the first public version, as for Nexus. |
@@ -392,7 +392,7 @@ second reading for personal notes only and gates nothing here.
 
 ## Phase 2 — Handoff that keeps the original
 
-- [ ] **2.1 `agent-space hand <id> --repo <path> --as note|knowledge|todo`**
+- [x] **2.1 `agent-space hand <id> --repo <path> --as note|knowledge|todo`**
       writes a copy to `<repo>/agents/tmp/` with a handoff id, the intent and
       a receipt (D6); refuses a target that is not ignored or that is tracked.
       The intent tells AC's inbox flow what the copy should become; a page
@@ -401,10 +401,23 @@ second reading for personal notes only and gates nothing here.
       verify: the same command twice → one copy, one receipt; a target without
       an ignore entry → exit ≠ 0, no file; an entry with a guard hit or a
       `taint` mark is shown with it in the preview; a hit refuses the hand.
-- [ ] **2.2 Filters and the way back:** `list --unhanded`, `--handed-to`, and
+      done 2026-12-10: `apps/agent-space/src/hand.ts`; without `--confirm` a preview that writes
+      nothing; the receipt lives in `<home>/handoffs/<id>.json` (this machine, outside every
+      vault, with `entry_hash` and `copy_hash` per the E3 council) and the entry's `handed:`
+      holds ids only; `hand --undo` is the way out (removes an unchanged copy, the id and the
+      receipt). `tests/hand.test.ts` (twice → one copy, one receipt; not ignored, tracked, an
+      existing file, a symlinked `agents/` or `agents/tmp/`, a subfolder or no work tree →
+      refused, no file; a planted token masked in the preview and refused with exit 4, with a
+      positive control, also when it sits only in a header field the copy leaves out; taint
+      and binding shown), `tests/confinement.test.ts` (network blocked; the copy is the one
+      write outside the home, undone by `--undo`); store rows `space-handoffs`, `space-hand-copy`.
+- [x] **2.2 Filters and the way back:** `list --unhanded`, `--handed-to`, and
       `list --json` reports whether the copy is still there, consumed
       (`tmp.old/`) or gone.
       verify: three fixtures, three states.
+      done 2026-12-10: `tests/hand.test.ts` "list reports each handoff present, consumed, gone or
+      elsewhere; --unhanded and --handed-to filter" (a fourth state, `elsewhere`, for a handed
+      id with no receipt on this machine).
 
 ## Phase 3 — Nexus as the one surface
 
@@ -413,15 +426,36 @@ second reading for personal notes only and gates nothing here.
       through `t()` in every language (F13).
       verify: component test; i18n lint green with no new `lint-pending`
       entry; design-canvas comparison with Library and Accounts.
-- [ ] **3.2 Nexus stores none of it; absence shows an install card.** All data
+      partial 2026-12-10: page id `space` (`gui/src/v3/space.tsx`, `frame.tsx`, `window.tsx`)
+      with the four tabs from the page parts; every text in `i18n/{en,de}/space.ts`;
+      `gui/src/v3/space.test.tsx` (four tabs from fixture JSON), i18n lint green with
+      `lint-pending.ts` still empty, readability floor green.
+      blocked: the design-canvas comparison needs the app rendered beside Library and Accounts
+      on a display; this headless lane has none (2026-12-10).
+- [x] **3.2 Nexus stores none of it; absence shows an install card.** All data
       comes from `agent-space … --json`.
       verify: store schema unchanged (no new column); with no `agent-space` on
       PATH the page shows the card and nothing else fails.
-- [ ] **3.3 Quick capture, "File in Space", "Give to session", "Give to
+      done 2026-12-10: `agent-nexus space <sub> --json` (`src/space.ts`, `src/commands/space.ts`)
+      runs `agent-space … --json` fresh per call (no shell, 10 s, output cap, body on stdin);
+      `tests/space-cli.test.ts` (no Space table or column, no file write, exit 5 with the
+      install line when absent, timeout / failed / not-json / contract → "not available");
+      cli-snapshot `space-status--json`; `gui/src/v3/space.test.tsx` (install card and no other
+      call; one neutral row per not-available reason); Nexus' store manifest unchanged.
+- [x] **3.3 Quick capture, "File in Space", "Give to session", "Give to
       repo":** a preview of the text before every handoff; "Give to session"
       fills the input field, the owner sends.
       verify: one CLI call per action; cancel makes none; Nexus sends nothing
       by itself; the preview shows `taint` and the binding.
+      done 2026-12-10: `gui/src/v3/space.tsx`, `space-file-button.tsx`, `adapter/space.tsx`;
+      "File in Space" on a chat message adds a note with `--taint session` (D11); "Give to
+      session" sits behind the setting "Give Space entries to a session" (Settings › General,
+      ships off) and only fills the chosen chat's composer; "Give to repo" previews with
+      `space hand` and writes only on Confirm. The body reaches the CLI on stdin through the
+      new Tauri command `cli_end_input` (main window only). Tests: `v3/space.test.tsx`,
+      `v3/space-wiring.test.tsx`, `ipc-space.test.ts`, `space-bridge.test.ts`,
+      `cli-allowlist.test.ts` + 25 allowlist cases (cargo), `useBridge.test.tsx`,
+      `settings-store.test.ts`, `ipc-debug-log.test.ts` (no entry text in the log).
 - [x] **3.4 Owner questions in "Needs you"** (E4): Nexus reads `## Open` of
       `agents/owner-questions.md` in known repositories; a click opens the
       file at the question; Nexus answers nothing.
@@ -447,16 +481,24 @@ second reading for personal notes only and gates nothing here.
       unchanged; stubs that sleep 10 s, exit 1 or print an unknown contract
       give "not available" within the budget; a planted `fs` read of an AC or
       vault path in `NX:src` fails a test.
+      blocked: the Space part needs the active project of 1.6 (blocked on E14); AC has no
+      `gap:` JSON output yet (its knowledge generator is the AC handover; a grep of
+      `AC:src/scripts` finds no gap line), and E13 (auto-start or refresh, latency budget)
+      is open (2026-12-10).
 - [ ] **3.6 Delivered here:** the Space ids a session received, with vault
       and binding, and "no active project" where D10 applies.
       verify: component test with none, project, product and team; no entry
       text stored.
+      blocked: delivery per D10 is AC's 5.3a (handed to AC) and needs 1.6's active project
+      (blocked on E14); with no delivery there are no received ids to show (2026-12-10).
 
 ## Phase 4 — Agents note things for the owner
 
-Requires E3 answered and 0.6 read.
+Requires E3 answered and 0.6 read. E3 carries the council's default of 2026-12-10
+(handed entries only, as handed); 0.6's partial findings are read (the `add` verb is in
+`docs/contracts/mcp.md` since, the register gets `space` rows with 4.1).
 
-- [ ] **4.1 `agent-space mcp serve`:** `space_add` into `items/` (marked
+- [x] **4.1 `agent-space mcp serve`:** `space_add` into `items/` (marked
       non-read-only, `by: agent` plus session reference); reads only what was
       handed; no delete, no handoff, no access to `shared/`.
       verify: contract test; a write to `shared/` fails; a delete call does not
@@ -464,6 +506,19 @@ Requires E3 answered and 0.6 read.
       when the session read mail, chat or untrusted text; a planted token in
       an agent note is refused and the agent is told once, without the value.
       The MCP catalog has no parameter that overrides a guard hit (carried from 1.7).
+      done 2026-12-10: `apps/agent-space/src/mcp.ts`, `src/settings.ts`. `space_list`/`space_read`
+      (tier 0) serve only `items/` entries handed to the server's repository, as handed (E3
+      council default); `space_add` (tier 1) is served only while `agent-space settings set
+      mcp.agent_write on` (ships off, read on every request), writes a note or to-do into
+      `items/` of the default vault with `by: agent`, an optional `session` and `taint: agent`
+      on every agent note (the server cannot know what the session read, so it marks all).
+      `tests/mcp.test.ts` (12: catalog without delete or override parameter; two repositories;
+      changed since hand; `shared/` never served; outside a work tree nothing; the setting on
+      and off without a restart; extra arguments, `shared/` and another vault refused; a
+      planted token refused by rule and line, never the value, with a positive control; a
+      whole session with the network blocked); `tests/contract/mcp-conformance.test.mjs` audits
+      `agent-space` with the setting off and on; `docs/contracts/mcp.md` § Agent Space and its
+      register rows; store row `space-settings`.
 - [ ] **4.2 AC side:** a contract file and an absence rule in AC ("Space not
       installed → no tool, no error"), after F9's link pattern. Lands in the AC
       repository until AC's 6.2, here after.
@@ -474,6 +529,7 @@ Requires E3 answered and 0.6 read.
       most a fixed budget (number set from 0.8); AC's graph and memory output
       is byte-identical with Space absent, present and failing; the 0.8
       baseline run repeats here.
+      blocked: AC-side: lands in AC's repository until AC's cutover 6.2; `apps/agent-config/` is not edited from here (2026-12-10).
 
 ## Phase 5 — Space travels
 
@@ -487,12 +543,14 @@ Requires 0.3 showing need.
       vault has no remote and `sync` on it does nothing; an incoming commit
       with a symlink, a submodule, a non-Markdown file, a file above the size
       cap or a guard hit is refused; no hook from the remote runs.
+      blocked: Phase 5 requires 0.3 showing need (14 days of the owner's own sessions), and E14 decides what travels (2026-12-10).
 - [ ] **5.2 Release from AC:** an AC command copies a `public` knowledge card or
       a profile excerpt into `shared/` through AC's existing redaction. AC-side
       decision and roadmap, handed to AC.
       verify: a card above `public` is refused; AC's test "nothing in the
       user-global layer leaves the machine" stays green for register, index
       and lineage (F7).
+      blocked: AC-side decision and roadmap (Handovers); `apps/agent-config/` is not edited from here (2026-12-10).
 - [ ] **5.3a AC reads released entries by query** (E2 answered yes,
       2026-12-02; split from 5.3 by council 2026-12-02, owner 2026-12-03):
       only `shared/` and team vaults, filtered by D10, every entry through
@@ -504,6 +562,7 @@ Requires 0.3 showing need.
       or the private one, and neither id is in a log; an entry with a planted
       token is dropped and listed by id; without Space AC's output is
       byte-identical.
+      blocked: AC-side (Handovers); `apps/agent-config/` is not edited from here (2026-12-10).
 - [ ] **5.3b Generator layer for released entries**, gated: starts only when
       0.2c clears its pre-set threshold (E8 answered yes, owner 2026-12-03);
       otherwise ticked as "not built" with the failed condition named. Renders
@@ -514,8 +573,10 @@ Requires 0.3 showing need.
       verify: the gate's two conditions cited with their evidence; the
       fixture of 5.3a gives the same set in the rendered file; the file is
       ignored by Git and within the cap.
+      blocked: AC-side and gated on 0.2c (paid sessions on an owner repository) (2026-12-10).
 - [ ] **5.4 Sync state in Nexus:** current, ahead, behind; the Shared tab.
       verify: component test with the three states.
+      blocked: needs 5.1, which waits for 0.3 (2026-12-10).
 
 ## Phase 6 — Read-only remote path over SSH
 
@@ -526,11 +587,13 @@ Requires 0.6 showing the SSH spike works and 0.3 showing need.
       verify: an entry with an address or key is refused; with the restricted
       key no other command starts (test against a local `sshd` in CI, or a
       documented manual run).
+      blocked: Phase 6 needs 0.3 showing sessions away from the own machine and the owner's server (2026-12-10).
 - [ ] **6.2 Query, origin, display:** `agent-nexus knowledge ask <host> …`
       runs the fixed command; every answer carries host, commit and evidence;
       nothing is stored in Nexus.
       verify: an answer without origin fields is rejected; host offline → a
       clear "unreachable" state, the local session goes on.
+      blocked: needs 6.1 and the owner's server (2026-12-10).
 
 ## Phase 7 — Team vault
 
@@ -543,24 +606,29 @@ repositories.
       verify: declined leaves the old commit; the 5.1 incoming-commit checks
       hold; an incoming entry with a guard hit is quarantined (shown with its
       committer, not delivered).
+      blocked: E12 (owner: pilot team, host, plan, cost) is open (2026-12-10).
 - [ ] **7.2 People publish:** `agent-space publish <id> --to <name>` puts one
       released entry on a new branch; push and pull request stay the member's.
       verify: twice gives one entry; an `items/` entry or an entry bound to a
       project the vault does not hold is refused; the guard runs; the call is
       not in the MCP catalog.
+      blocked: needs 7.1 and E12 (2026-12-10).
 - [ ] **7.3 Agents only flag; members mute.** A flag lands in the member's own
       `items/`; `agent-space mute <id>` keeps a team entry out of that member's
       delivery.
       verify: a flag changes no file in the team vault.
+      blocked: needs 7.1 and E12 (2026-12-10).
 - [ ] **7.4 Pilot guide and leak runbook:** private remote, protected main,
       second-member review, the host's push protection where the plan has it,
       D12 in plain words; a credential in a vault is rotated first, every
       clone counts as exposed.
       verify: two users on a local Git server: no access, no clone; a direct
       push to main refused; the runbook exercised once with a test token.
+      blocked: needs E12's host and pilot team (2026-12-10).
 - [ ] **7.5 Measure 30 days:** gaps closed for a second member, entries
       delivered in another member's session, entries corrected or retired.
       verify: three numbers per member; "delivered" = 0 stops route work.
+      blocked: needs a running pilot (7.1-7.4) for 30 days (2026-12-10).
 
 ## Acceptance criteria
 
