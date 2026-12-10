@@ -26,6 +26,19 @@ export const DEFAULT_PET: PetId = "agent-switch";
 export const FRAME_W = 192;
 export const FRAME_H = 208;
 
+/** The in-app 1x sheet: the art's own 48x52 pixels, 4x smaller than the published
+ *  192x208 export (which stays the external pack contract). */
+export const ONE_X_FRAME_W = FRAME_W / 4;
+export const ONE_X_FRAME_H = FRAME_H / 4;
+export const SHEET_COLS = 8;
+export const SHEET_ROWS = 9;
+
+/** Sheet file the pet window draws: the 1x copy when the pet has one, else the
+ *  published export (external packs, or a deleted 1x file). */
+export function petSheetUrl(id: string, has1x: boolean): string {
+  return `./pets/${id}/${has1x ? "spritesheet-1x.webp" : "spritesheet.webp"}`;
+}
+
 export type Reaction =
   | "idle"
   | "running-right"
@@ -76,6 +89,21 @@ export const PET_SIZE_FACTOR: Record<PetSize, number> = {
   medium: 0.5,
   large: 1,
 };
+
+/** Displayed geometry of a sheet at a size. Independent of the source resolution:
+ *  background-size is the shown sheet size, so the 1x copy and the export give the
+ *  same frame pixels on screen (drawn pixelated). */
+export function petSheetGeometry(size: PetSize) {
+  const f = PET_SIZE_FACTOR[size];
+  return {
+    frameW: FRAME_W * f,
+    frameH: FRAME_H * f,
+    sheetW: FRAME_W * SHEET_COLS * f,
+    sheetH: FRAME_H * SHEET_ROWS * f,
+    rowY: (row: number) => -row * FRAME_H * f,
+    endX: (frames: number) => -frames * FRAME_W * f,
+  };
+}
 
 /** All spritesheet rows, in a sensible demo order — drives the dev-mode pose
  *  picker (Pet section) so every row can be inspected without waiting for a
