@@ -116,6 +116,75 @@
       "markers": [
         "--shared=0600"
       ]
+    },
+    {
+      "name": "space-handoffs",
+      "path": ".event4u/space/handoffs/<handoff>.json",
+      "root": "home",
+      "format": "json: schema, handoff, vault, entry, intent, repo, file, at, entry_hash, copy_hash (space-items.md, Handoff)",
+      "writer": [
+        "src/hand.ts"
+      ],
+      "readers": [
+        "src/hand.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-space hand --undo <handoff>; everything at once: remove the Space home (README, Remove everything)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "space.handoff"
+      ],
+      "session_text": false,
+      "note": "One receipt per hand on this machine, outside every vault (never travels); holds the repository's local path, never entry text. Written through writeGuarded (store space.handoff)."
+    },
+    {
+      "name": "space-hand-copy",
+      "path": "agents/tmp/<copy>.md",
+      "root": "workspace",
+      "format": "markdown, file name from the entry id and the intent (space-items.md, Handoff): a --- header (space_handoff, space_entry, intent, handed, binding, taint), then # title and the body",
+      "writer": [
+        "src/hand.ts"
+      ],
+      "readers": [
+        "src/hand.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-space hand --undo <handoff> (removes the copy while it is unchanged); AC's inbox flow moves a consumed copy to agents/tmp.old/",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "space.hand"
+      ],
+      "session_text": true,
+      "note": "The owner's copy of one entry in a repository's git-ignored inbox (D6); written only with hand --confirm; stays untracked there because hand refuses a target Git tracks or does not ignore. Guarded (store space.hand) before it lands."
+    },
+    {
+      "name": "space-settings",
+      "path": ".event4u/space/settings.json",
+      "root": "home",
+      "format": "json: {schema: 1, \"mcp.agent_write\": on|off} (space-items.md, Settings); only keys that were set",
+      "writer": [
+        "src/settings.ts"
+      ],
+      "readers": [
+        "src/settings.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-space settings set mcp.agent_write off, or delete the file (no file is every default: off); everything at once: remove the Space home (README, Remove everything)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "space.settings"
+      ],
+      "session_text": false,
+      "note": "What agents may do on their own; every setting ships off. Outside every vault, so it never travels. Written only by agent-space settings set (never over MCP) through writeGuarded (store space.settings); the MCP server reads it on every request."
     }
   ]
 }

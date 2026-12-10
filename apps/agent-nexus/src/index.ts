@@ -71,6 +71,7 @@ const mod = {
   sessions: () => import("./commands/sessions.js"),
   settings: () => import("./commands/settings.js"),
   sharing: () => import("./commands/sharing.js"),
+  space: () => import("./commands/space.js"),
   ship: () => import("./commands/ship.js"),
   statusline: () => import("./commands/statusline.js"),
   project: () => import("./commands/project.js"),
@@ -101,6 +102,8 @@ const UNFENCED = new Set([
   "help", "--help", "-h", "version", "--version", "list", "ls", "--list", "status", "current", "whoami",
   "mappings", "doctor", "check-update", "check-updates", "shellenv", "auth-status", "limits", "usage",
   "gui", "activate", "service", "beside-switch",
+  // Agent Space is another product's store: `space` never reads or writes this state folder.
+  "space",
 ]);
 
 async function main(): Promise<void> {
@@ -153,7 +156,8 @@ async function main(): Promise<void> {
   // so it runs the migration too. Only pure help / shellenv skip it, and every
   // command while fenced: a replace may still refuse to take these profiles over.
   // `mcp config` only prints a snippet: it never touches state, so it never migrates it.
-  const printsOnly = cmd === "mcp" && positional[0] === "config";
+  // `space` only calls agent-space: it touches no profile and writes nothing here.
+  const printsOnly = (cmd === "mcp" && positional[0] === "config") || cmd === "space";
   if (!fenced && !printsOnly && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
     const moved = migrateLegacyLayout();
     if (moved.length > 0) {
@@ -366,6 +370,7 @@ async function main(): Promise<void> {
     case "gui-settings": return (await mod.settings()).cmdGuiSettings(positional[0], positional.slice(1), flags);
     case "debug-log": return (await mod.debugLog()).cmdDebugLog(positional[0], positional.slice(1), flags);
     case "privacy": return (await mod.privacy()).cmdPrivacy(positional[0], flags);
+    case "space": return (await mod.space()).cmdSpace(positional, flags);
     case "help": case "--help": case "-h": return (await mod.help()).usage();
     // A bare `agent-nexus` (no command) launches the GUI; an unknown command
     // still prints usage and exits non-zero.

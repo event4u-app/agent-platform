@@ -103,7 +103,7 @@ test("sessions archive <s> in a tree of its own: the line names why it stays, an
   fs.writeFileSync(path.join(cfg, ".claude.json"), "{}");
   fs.writeFileSync(path.join(cfg, "projects", "-tree", "9999-hand.jsonl"), JSON.stringify({ type: "user", cwd: tree }) + "\n");
   const cli = fileURLToPath(new URL("../src/index.js", import.meta.url));
-  const run = (...a: string[]) => spawnSync(process.execPath, [cli, "sessions", ...a], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
+  const run = (...a: string[]) => spawnSync(process.execPath, [cli, "sessions", ...a], { env: { ...process.env, AGENT_SWITCH_HOME: home, AGENT_NEXUS_GIT_TIMEOUT_MS: "30000" }, encoding: "utf8" });
   const text = run("archive", "9999-hand");
   assert.equal(text.status, 0, text.stderr);
   const lines = text.stdout.replace(/\r\n/g, "\n").trim().split("\n");

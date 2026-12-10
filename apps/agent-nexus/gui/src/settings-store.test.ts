@@ -23,6 +23,8 @@ import {
   setStartChoice,
   getAutoClearContext,
   setAutoClearContextFlag,
+  getSpaceGiveSession,
+  setSpaceGiveSessionFlag,
 } from "./settings-store.js";
 
 const KEY = "agent-switch-refresh-interval-min";
@@ -195,5 +197,17 @@ describe("clear context on its own (road-to-a-window-that-keeps-its-conversation
     expect(getAutoClearContext()).toBe(true);
     setAutoClearContextFlag(false);
     expect(getAutoClearContext()).toBe(false);
+  });
+});
+
+describe("Give Space entries to a session (road-to-a-memory-that-travels-with-its-owner 3.3)", () => {
+  it("is off until the person turns it on: only the literal on enables it", () => {
+    expect(getSpaceGiveSession()).toBe(false);
+    localStorage.setItem("agent-nexus-space-give-session", "true");
+    expect(getSpaceGiveSession()).toBe(false);
+    setSpaceGiveSessionFlag(true);
+    expect(getSpaceGiveSession()).toBe(true);
+    setSpaceGiveSessionFlag(false);
+    expect(getSpaceGiveSession()).toBe(false);
   });
 });

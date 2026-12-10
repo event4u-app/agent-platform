@@ -239,6 +239,15 @@ const MAIN: (() => unknown)[] = [
   () => ipc.needsDecide("0123456789abcdef", "decline"),
   () => ipc.needsShot("0123456789abcdef", "answered"),
   () => ipc.needsShot("0123456789abcdef", "dismiss"),
+  () => ipc.spaceStatus(),
+  () => ipc.spaceList(),
+  () => ipc.spaceShow("mj3k2p1qa-4f09c2"),
+  () => ipc.spaceAct("mj3k2p1qa-4f09c2", "done"),
+  () => ipc.spaceAct("mj3k2p1qa-4f09c2", "drop"),
+  () => ipc.spaceHand("mj3k2p1qa-4f09c2", "/Users/me/p/app", "note"),
+  () => ipc.spaceHand("mj3k2p1qa-4f09c2", "/Users/me/p/app", "todo", { ifHash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }),
+  () => ipc.spaceAdd({ kind: "note", title: "An idea", body: "text" }),
+  () => ipc.spaceAdd({ kind: "todo", title: "Call back", body: "", taint: "session" }),
   () => ipc.listOwnerQuestions(),
   () => ipc.openOwnerQuestion("/Users/me/p/app", "OQ-54"),
   () => ipc.openOwnerQuestion("/Users/me/p/app", "OQ-54", 2),
@@ -619,13 +628,26 @@ describe("the CLI allowlist", () => {
       expect(!!shapeFor({ window: "main", args: ["browser", "agent-seat", "origins", "add", "work", value, "--provider", "claude", "--json"] }), value).toBe(false);
   });
 
+  it("Give to repo confirms only with the previewed entry's sha256: --confirm and --if-hash travel together", () => {
+    const hand = list.commands.find((s) => s.id === "space-hand")!;
+    expect(hand.args).toEqual(["space", "hand", { v: "SPACE_ID" }, "--repo", { v: "PATH" }, "--as", { one: ["note", "knowledge", "todo"] }, { opt: ["--confirm", "--if-hash", { v: "SHA256" }] }, "--json"]);
+    expect(list.classes.SHA256).toBe("[0-9a-f]{64}");
+    const base = ["space", "hand", "mj3k2p1qa-4f09c2", "--repo", "/r/app", "--as", "note"];
+    const h = "0123456789abcdef".repeat(4);
+    expect(!!shapeFor({ window: "main", args: [...base, "--confirm", "--if-hash", h, "--json"] })).toBe(true);
+    for (const tail of [["--confirm"], ["--if-hash", h], ["--confirm", "--if-hash", h.toUpperCase()], ["--confirm", "--if-hash", h.slice(1)], ["--confirm", "--if-hash", `${h}0`]])
+      expect(!!shapeFor({ window: "main", args: [...base, ...tail, "--json"] }), tail.join(" ")).toBe(false);
+  });
+
   it("the pet window makes no CLI call", () => {
     expect(list.commands.filter((s) => s.windows.includes("pet"))).toEqual([]);
   });
 
-  it("only the bridge, the login-mail add, the clip-marks save, the account's web page and the engine watch start a process with stdin; the tray starts none", () => {
+  it("only the bridge, the login-mail add, the clip-marks save, the Space capture, the account's web page and the engine watch start a process with stdin; the tray starts none", () => {
     const spawned = list.commands.filter((s) => s.spawn);
-    expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "clip-marks-set", "engine-watch", "mail-add", "web"]);
+    expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "clip-marks-set", "engine-watch", "mail-add", "space-add", "web"]);
+    // The Space capture takes its body on stdin, never on argv: kind, a one-line title and the session taint only.
+    expect(spawned.find((s) => s.id === "space-add")!.args).toEqual(["space", "add", "--kind", { one: ["note", "todo"] }, "--title", { v: "SPACE_TITLE" }, { opt: ["--taint", "session"] }, "--body-file", "-", "--json"]);
     // The engine watch takes no value from the window: the default topics, or the one opt-in topic `runs` (an open board).
     expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch", { opt: ["--topics", "runs"] }]);
     expect(spawned.every((s) => s.windows.join() === "main")).toBe(true);

@@ -1,7 +1,7 @@
 # MCP convention
 
 How every MCP server of this repository looks from a host: Agent Nexus, Agent
-Switch and agent-config. One server per product, started by the host over stdio
+Switch, Agent Space and agent-config. One server per product, started by the host over stdio
 (`road-to-one-session-behind-every-door.md` S-D9). There is no aggregate server.
 
 `tests/contract/mcp-conformance.test.mjs` holds each server to this page: it
@@ -22,9 +22,9 @@ agent behind it can do by other means.
 | stdout | JSON-RPC messages only. Logs, warnings and boot lines go to stderr. A stray line on stdout breaks every host. |
 | Notifications | answered with nothing (`notifications/initialized`, `notifications/cancelled`). |
 | Unknown method | error `-32601`. Unparseable line: error `-32700` with `id: null`. |
-| `serverInfo` | `name` and `version`. Nexus and Switch both send `name: "agent-switch"`: it is the server key agent-config writes into `.mcp.json` (link contract 1, `road-to-nexus-beside-switch.md` 3.2). |
+| `serverInfo` | `name` and `version`. Nexus and Switch both send `name: "agent-switch"`: it is the server key agent-config writes into `.mcp.json` (link contract 1, `road-to-nexus-beside-switch.md` 3.2). Agent Space sends `name: "agent-space"`. |
 | Capabilities | `tools` with `listChanged: false`. No prompts, resources or tasks on the product servers until the host matrix (step 0.2) shows hosts use them. |
-| Switched off | when the product's "Let agent-config connect" setting is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. |
+| Switched off | when the product's "Let agent-config connect" setting is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. Agent Space has no such link setting; its one switch, `mcp.agent_write`, works the same way for `space_add` alone (§ Agent Space). |
 | Streaming | none. A long action returns a handle; `wait` is short-bounded; watching a session stays on the bridge (S-D12). |
 
 ## Names
@@ -395,6 +395,42 @@ own session, else 3), `session_pin`, `session_unpin`, `session_archive`,
 code; no never-class verb is in it, and a name is matched exactly (no case
 folding, no trimming). It carries the annotations of its strongest verb.
 
+### Agent Space (`space` tools, memory roadmap 4.1)
+
+`agent-space mcp serve` takes no switches. The folder the host starts it in
+decides what it reads: the top of the Git work tree holding it, by its real path
+(Git without a shell, `-c core.fsmonitor=false`, the redirect variables removed).
+
+- **Reads (tier 0).** `space_list` and `space_read` serve only entries in `items/` the
+  owner handed to that repository with `agent-space hand` (a receipt on this machine), and
+  only as handed: the entry file must still hash to the receipt's `entry_hash`. An
+  entry changed since the hand is listed as `{handoff, state: "changed-since-hand"}`
+  without its title, and not read. An unknown id, an id not handed here, one changed
+  since the hand and a malformed id give one identical error answer. Outside a work
+  tree the list is empty with a `note` and every read gets that answer (fail closed).
+  Title and body are foreign fields with `source: "space:<entry id>"`, masked and
+  capped as in § Caps and foreign text.
+- **`space_add` (tier 1).** It adds a record the person answers in the CLI (an entry
+  in their own `items/`, marked `by: agent` and `taint: agent`) and moves, rewrites or
+  removes nothing, which is tier 1's "propose" and not tier 2: it acts on no session,
+  account or tree, only adds to the person's own inbox of notes, like `clip_add`. Hence
+  `destructiveHint: false`, and `idempotentHint: false` because a repeat adds a second
+  entry. It is served only while the person's setting `mcp.agent_write` is on
+  (`agent-space settings set mcp.agent_write on|off`, `<home>/settings.json`, shipped
+  off), read on every `tools/list` and `tools/call`: off, the tool is absent from the
+  list and a call answers `isError: true` with the command that turns it on. Its
+  schema names `kind` (`note` or `todo`), `title`, `body` and `session`, with
+  `additionalProperties: false`; any other argument (a zone, a vault, an owner flag, a
+  false positive) refuses the call and writes nothing. It writes only into `items/` of
+  the default vault, never `shared/`. A credential in the text refuses the call by
+  rule and place (`title` or `body line N`), never by value, and no parameter
+  overrides that (the secret guard; memory roadmap D9).
+- **Never over MCP** (the never class for this server): delete, edit, hand, release,
+  publish, `shared/`, and the settings themselves.
+
+Contract of the answers and the settings file:
+`apps/agent-space/docs/contracts/space-items.md` § MCP and § Settings.
+
 ### Tool register *(read by the test)*
 
 Every tool a product server offers has a row; a served tool without a row, or a
@@ -430,6 +466,9 @@ counted in for the 12-tool budget (§ Budgets).
 | `clip_add` | 1 | `clips` | nexus | clips (9.1): adds a text clip only when the person turned clips on; text passes the clip guard, a refusal names the reason only; answers `{ id, bytes }`, never the text; never deduplicated, so two identical adds keep two clips; no tool reads clips (O8) |
 | `shot_request` | 1 | `shot` | nexus | screenshot ask (9.2): bound to the caller's resolved session, refused without one, without a chat composer that attaches images, or from a server that chat's bridge did not start; answers one sentence, no id, no path, nothing image-shaped; a refusal names its category |
 | `projects_list` | 0 | `sessions` | nexus | projects 3.5: behind the catalog only (`nexus_read`), not a main tool; members' paths, nothing outside them |
+| `space_list` | 0 | `space` | space | memory 4.1: entries handed to the server's repository, as handed; titles foreign; a changed one without its title |
+| `space_read` | 0 | `space` | space | memory 4.1: one handed entry; title and body foreign; unknown, not handed and changed answer identically |
+| `space_add` | 1 | `space` | space | memory 4.1: a note or to-do into the person's own `items/`, `by: agent`, `taint: agent`; listed only while `mcp.agent_write` is on; no zone, vault or guard-override parameter |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
 | `account_remove` | never | — | — | accounts |
@@ -440,6 +479,8 @@ counted in for the 12-tool budget (§ Budgets).
 | `ship_act` | never | — | — | repository handover |
 | `proposal_decide` | never | — | — | deciding a proposal is the person's (7.5) |
 | `shot_get` | never | — | — | a screenshot comes back only as the person's own message in the session (9.2) |
+| `space_delete` | never | — | — | Space entries are deleted by the person only (memory 4.1) |
+| `space_hand` | never | — | — | a hand is an owner action (memory D6) |
 
 agent-config's tools are not in this register; see Known deviations.
 
@@ -497,9 +538,9 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes; Space 433 bytes |
 
 The test asks Nexus with no switches and with every group set `mcp serve`
 accepts (with every group the list would be over 14,000 bytes, which is why
@@ -529,8 +570,10 @@ measured against the table above before it ships.
 | Nexus, group `shot` | 1 | 192 ≈ 48 | 602 ≈ 151 | 616 bytes |
 | Nexus, `link,sessions,shot` | 13 | 3,107 ≈ 777 | 8,398 ≈ 2,098 | 746 bytes |
 | Switch (one group) | 7 | 1,638 ≈ 410 | 4,419 ≈ 1,103 | 508 bytes |
+| Space, `mcp.agent_write` off | 2 | 296 ≈ 74 | 968 ≈ 242 | 433 bytes |
+| Space, `mcp.agent_write` on | 3 | 453 ≈ 113 | 1,625 ≈ 406 | 433 bytes |
 
-The Switch row is read from its built CLI and held to the byte budget by the
+The Switch and Space rows are read from their built CLIs and held to the byte budget by the
 conformance test, not by the drift test. The figures are the upfront cost on a
 host that loads tool definitions eagerly; Claude Code defers them (Tool Search)
 only above about 10 % of the context window, which no row here comes near. Which
@@ -540,7 +583,7 @@ nothing here assumes it.
 ## Protocol versions *(read by the test)*
 
 What the product servers answer today (`PROTOCOLS` in each
-`src/link/mcp.ts`): the client's `protocolVersion` when it is one of
+`src/link/mcp.ts`, and in `apps/agent-space/src/mcp.ts`): the client's `protocolVersion` when it is one of
 `2025-06-18`, `2025-03-26`, `2024-11-05`; otherwise `2025-06-18`.
 
 agent-config's server negotiates through the `@modelcontextprotocol/sdk`
@@ -564,7 +607,10 @@ only: no acting tool is called, no agent starts), over a state folder holding on
 session whose title and answer are longer than a field may hold, and a
 `projects.json` with one live and one archived project: `projects_list`
 through `nexus_read` names only the live project's member paths, and under
-`--scope` only the member inside it. A fixture
+`--scope` only the member inside it. Space is asked twice, in a temporary folder
+that is no Git work tree, over a temporary home: once with `mcp.agent_write` off
+(two tools) and once after `agent-space settings set mcp.agent_write on` (three; its
+list only, `space_add` is not called). A fixture
 server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants each fault
 once — a missing hint, a read-only destructive tool, a bad name, a log line on
 stdout, an uncapped foreign field, 13 tools in one group — and the test requires the check to fail on
@@ -581,6 +627,7 @@ changing it waits for agent-config's writer freeze (OQ-S8).
 |---|---|---|
 | No tier switch and no cap setting: the server offers all its tools, so `switch_decide` (tier 2) is served in a setup that chose no tier 2 | Switch | not planned: Phase 7 is Nexus only (a Switch-only install gets no new MCP surface, AC9) |
 | No audit line per call (S-D13) | Switch | as above |
+| No audit line per call (S-D13), no tier switch or cap; `space_add`'s only switch is `mcp.agent_write` | Space | not planned in memory roadmap 4.1; the setting ships off, and the person sees every agent entry in `items/` (`by: agent`) |
 | `ship_plan` is not served | Switch | as above |
 | agent-config's 40 tools mostly put the verb first (`list_skills`, `run_tests`, `suggest_skill_for_task`), and are more than 12 main tools in one group | agent-config | after the writer freeze (OQ-S8). Renaming them renames published tools (R10): per the roadmap's stop rule this needs the owner's answer before any step plans it |
 | agent-config's server is not run by the conformance test | agent-config | after the writer freeze (OQ-S8) |

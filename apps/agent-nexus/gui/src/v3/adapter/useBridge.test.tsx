@@ -485,3 +485,18 @@ describe("a clip put into the composer from outside (clips C7)", () => {
     expect(api!.drafts).toEqual([]);
   });
 });
+
+describe("a Space entry given to a session (road-to-a-memory-that-travels-with-its-owner 3.3)", () => {
+  it("goes into the composer as a draft with a notice; the window sends nothing by itself", async () => {
+    const f = fake();
+    render(<Probe spec={{ key: "claude/w/s1", mode: "default" }} deps={f.deps} />);
+    await flush();
+    f.emit({ bridge: "ready", key: "claude/w/s1", mode: "default" });
+    await flush();
+    const before = f.sent.length;
+    act(() => api!.putDraft!("Idea\n\nthe body"));
+    expect(api!.drafts).toEqual([{ seq: 1, text: "Idea\n\nthe body", attachments: [] }]);
+    expect(api!.notice).toEqual({ text: "A Space entry was put into your message; review it and press Send.", error: false });
+    expect(f.sent.length).toBe(before);
+  });
+});

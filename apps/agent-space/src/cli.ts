@@ -8,7 +8,10 @@ import { doctor } from "./doctor.js";
 import { ownField, parseValue, type Value } from "./entry.js";
 import { EXIT, refused, SpaceError, usage } from "./errors.js";
 import type { Env } from "./home.js";
+import { allReceipts, checkHandoffId, checkIntent, copyState, hand, handedTo, handText, undoHand, undoText } from "./hand.js";
 import { HELP } from "./help.js";
+import { serveStdio } from "./mcp.js";
+import { listSettings, setSetting, settingsFile } from "./settings.js";
 import { confirm, propose, proposalText, QUESTIONS, readAnswers } from "./interview.js";
 import { checkId, checkSetKey } from "./model.js";
 import { addEntry, editEntry, findEntry, type LoadedEntry, listEntries, loadEntry } from "./store.js";
@@ -24,9 +27,9 @@ export interface Io {
   stdin(): string;
 }
 
-const BOOLEAN = new Set(["json", "owner", "interview", "confirm", "help", "version"]);
+const BOOLEAN = new Set(["json", "owner", "interview", "confirm", "help", "version", "unhanded"]);
 const MULTI = new Set(["set", "unset", "link", "false-positive"]);
-const VALUE = new Set(["vault", "kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "by", "state", "if-hash", "to", "answers"]);
+const VALUE = new Set(["vault", "kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "by", "state", "if-hash", "to", "answers", "repo", "as", "undo", "handed-to"]);
 
 interface Args {
   readonly positional: string[];
@@ -75,14 +78,17 @@ export function parseArgs(argv: readonly string[]): Args {
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   init: ["interview", "answers", "confirm"],
   add: ["kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "owner", "by", "link", "set", "false-positive"],
-  list: ["kind", "state", "zone", "project"],
+  list: ["kind", "state", "zone", "project", "unhanded", "handed-to"],
   show: [],
   edit: ["title", "body", "body-file", "set", "unset", "if-hash", "owner", "false-positive"],
   done: ["owner"],
   drop: ["owner"],
   vault: [],
   copy: ["to"],
+  hand: ["repo", "as", "confirm", "if-hash", "false-positive", "undo"],
   doctor: [],
+  settings: [],
+  mcp: [],
   help: [],
 };
 
@@ -97,7 +103,10 @@ const POSITIONALS: Readonly<Record<string, readonly [number, number]>> = {
   drop: [1, 2],
   vault: [1, 3],
   copy: [1, 2],
+  hand: [1, 2],
   doctor: [1, 1],
+  settings: [1, 4],
+  mcp: [2, 2],
   help: [0, 1],
 };
 
@@ -190,7 +199,7 @@ function entryJson(e: LoadedEntry): Record<string, unknown> {
   return { contract: CONTRACT, vault: e.vault.name, zone: e.zone, id: e.id, hash: e.hash, header: e.parsed.fields, body: e.parsed.body };
 }
 
-export function main(argv: readonly string[], io: Io): number {
+export function main(argv: readonly string[], io: Io): number | Promise<number> {
   let json = argv.includes("--json");
   try {
     const a = parseArgs(argv);
@@ -261,10 +270,59 @@ ${QUESTIONS.map((q, i) => `${i + 1}. ${q.question}`).join("\n")}
         return emit(entryJson(e), `${e.id}\n`);
       }
       case "list": {
+        const handedToArg = a.one.get("handed-to");
+        if (handedToArg !== undefined && a.flags.has("unhanded")) throw usage("give --unhanded or --handed-to, not both");
         const r = listEntries(env, vault, { kind: a.one.get("kind"), state: a.one.get("state"), zone: zone(a), project: a.one.get("project") });
         for (const u of r.unreadable) io.err(`agent-space: ${u} has a broken header (agent-space doctor)\n`);
-        const human = r.entries.map((e) => `${e.id}  ${e.state.padEnd(7)}  ${e.kind.padEnd(9)}  ${e.title}${e.due ? `  (due ${e.due})` : ""}\n`).join("");
-        return emit({ vault, entries: r.entries, unreadable: r.unreadable }, human);
+        const receipts = allReceipts(env);
+        let entries = r.entries;
+        if (a.flags.has("unhanded")) entries = entries.filter((e) => !e.handed?.length);
+        if (handedToArg !== undefined) {
+          const abs = path.resolve(handedToArg);
+          const real = fs.existsSync(abs) ? fs.realpathSync.native(abs) : abs;
+          const ids = new Set(handedTo(env, real).map((rc) => rc.handoff));
+          entries = entries.filter((e) => e.handed?.some((h) => ids.has(h)));
+        }
+        const out = entries.map((e) =>
+          e.handed === undefined
+            ? e
+            : {
+                ...e,
+                handed: e.handed.map((h) => {
+                  const rc = receipts.get(h);
+                  const state = copyState(rc);
+                  return rc === undefined ? { handoff: h, state } : { handoff: h, intent: rc.intent, repo: rc.repo, file: rc.file, at: rc.at, state };
+                }),
+              },
+        );
+        const human = entries.map((e) => `${e.id}  ${e.state.padEnd(7)}  ${e.kind.padEnd(9)}  ${e.title}${e.due ? `  (due ${e.due})` : ""}${e.handed?.length ? "  (handed)" : ""}\n`).join("");
+        return emit({ vault, entries: out, unreadable: r.unreadable }, human);
+      }
+      case "hand": {
+        const undo = a.one.get("undo");
+        if (undo !== undefined) {
+          for (const o of ["repo", "as", "if-hash", "false-positive", "vault"]) if (a.one.has(o) || a.many.has(o)) throw usage(`hand --undo takes no --${o}`);
+          if (a.flags.has("confirm")) throw usage("hand --undo takes no --confirm");
+          if (a.positional.length !== 1) throw usage("usage: agent-space hand --undo <handoff-id>");
+          const u = undoHand(env, checkHandoffId(undo), guardWrite);
+          return emit({ ...u }, undoText(u));
+        }
+        const id = oneId(a, "hand");
+        const ifHash = a.one.get("if-hash");
+        if (ifHash !== undefined && !a.flags.has("confirm")) throw usage("--if-hash goes with --confirm: it binds the hand to the preview you saw");
+        if (ifHash !== undefined && !/^[0-9a-f]{64}$/.test(ifHash)) throw usage("--if-hash takes the entry_hash of a preview (64 hex digits)");
+        const h = hand({
+          env,
+          vault,
+          id,
+          repo: need(a, "repo"),
+          intent: checkIntent(a.one.get("as")),
+          confirm: a.flags.has("confirm"),
+          ifHash,
+          guard: guardWrite,
+          falsePositive: falsePositives(a),
+        });
+        return emit({ ...h }, handText(h));
       }
       case "show": {
         const e = loadEntry(findEntry(env, vault, oneId(a, "show")));
@@ -304,6 +362,25 @@ ${QUESTIONS.map((q, i) => `${i + 1}. ${q.question}`).join("\n")}
           return emit({ vaults }, vaults.map((v) => `${v.name}\n`).join(""));
         }
         throw usage("usage: agent-space vault add <name> | agent-space vault list");
+      }
+      case "settings": {
+        if (a.one.has("vault")) throw usage("settings takes no --vault: the settings are the home's, outside every vault");
+        const sub = a.positional[1] ?? "list";
+        if (sub === "list" && a.positional.length <= 2) {
+          const settings = listSettings(env);
+          const human = settings.map((s) => `${s.key}  ${s.value}${s.value === s.default ? "" : ` (default ${s.default})`}  ${s.description}\n`).join("");
+          return emit({ file: settingsFile(env), settings }, human);
+        }
+        if (sub === "set" && a.positional.length === 4) {
+          const r = setSetting(env, a.positional[2] as string, a.positional[3]);
+          return emit({ ...r }, `${r.key} ${r.value}\n`);
+        }
+        throw usage("usage: agent-space settings [list] | agent-space settings set <key> on|off");
+      }
+      case "mcp": {
+        if (a.positional[1] !== "serve") throw usage("usage: agent-space mcp serve");
+        if (a.one.has("vault") || a.flags.has("json")) throw usage("mcp serve takes no options");
+        return serveStdio({ env, cwd: process.cwd(), version: packageVersion() });
       }
       case "copy":
         throw refused("copies between vaults come with publish (roadmap 7.2)");

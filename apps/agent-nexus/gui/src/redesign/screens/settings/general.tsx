@@ -15,6 +15,8 @@ import {
   setHideSummariesFlag,
   setMinimizeToDockFlag,
   getAutoClearContext,
+  getSpaceGiveSession,
+  setSpaceGiveSessionFlag,
   setAutoClearContextFlag,
   setNextUsageRefreshAt,
   setRefreshMinutes,
@@ -99,6 +101,7 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
   }, [actual]);
   const [minimizeToDock, setMinimizeToDock] = usePref(getMinimizeToDock, writeMinimizeToDock);
   const [autoClear, setAutoClear] = usePref(getAutoClearContext, setAutoClearContextFlag);
+  const [spaceGive, setSpaceGive] = usePref(getSpaceGiveSession, setSpaceGiveSessionFlag);
   const [theme, setTheme] = usePref<Theme>(getTheme, applyTheme);
   const [autoRefresh, setAutoRefresh] = usePref(getAutoRefreshLimits, writeAutoRefresh);
   const [refreshMinutes, setRefresh] = usePref(getRefreshMinutes, setRefreshMinutes);
@@ -160,6 +163,9 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
         )}
         <SettingRow title={t("clearctx.setting.label")} detail={t("clearctx.setting.detail")}>
           <Switch label={t("clearctx.setting.label")} checked={autoClear} onChange={setAutoClear} />
+        </SettingRow>
+        <SettingRow title={t("space.setting.give.label")} detail={t("space.setting.give.detail")}>
+          <Switch label={t("space.setting.give.label")} checked={spaceGive} onChange={setSpaceGive} />
         </SettingRow>
         {appearance && (
           <SettingRow title={t("settings.general.appearance")} detail={t("settings.general.appearanceDetail")}>
