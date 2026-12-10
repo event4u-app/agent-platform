@@ -64,14 +64,34 @@ three operating systems.
 
 ## Phase 0 — The contract (now)
 
-- [ ] **0.1 `NX:docs/contracts/packs.md`**: manifest (`id`, `version`, `kind: pack | plugin`,
+- [x] **0.1 `NX:docs/contracts/packs.md`**: manifest (`id`, `version`, `kind: pack | plugin`,
       `contributes`, licence, source, hash); limits (sheet at drawn size ≤ 0.75 MB decoded,
       total pack size); what a pack may never override (status words, verdicts, approvals,
       trusted controls); kinds of source (bundled, listed, zip, unlisted URL); Nexus = looks,
       Agent Config = behaviour; one loader for built-in and installed looks.
       verify: contract linked from `docs/contracts/`; the skins roadmap's D2 points at it.
+      done: `NX:docs/contracts/packs.md` (manifest `schema 1` with required fields and unknown keys
+      refused; source and hash live in `packs.lock`, not in the manifest; file allow-list and limits;
+      refusal codes; never-override list incl. a fixed trusted token set; sources incl. the
+      registry-URL line; one loader that reads, checks, hashes and uses the same bytes; staged
+      install committed by one rename; store + way out; outside packs behind a setting default off;
+      schedule). `NX:docs/contracts/` has no index file, so the contract is reached from both
+      roadmaps; the skins roadmap's D2 (local, `later/`) points at it, dated 2026-12-10. A contract
+      with no executable part: reviewed by an independent read-only pass (Codex, 15 findings, all
+      folded into the text) instead of a test.
 
-## Phase 1 — Figure and theme packs (blocked: O-B)
+## Phase 1 — Figure and theme packs (trigger: O-B = 1)
+
+> 2026-12-10, AI council on O-B (two seats, subscription-authed after the API run had no seat
+> present; prompt neutral, options verbatim; prompt `PL:agents/runtime/council/prompts/packs-o-b.md`,
+> record `PL:agents/runtime/council/responses/packs-o-b-sub.md`, local): both seats → **1**
+> (contract now, installer and later phases on triggers). Both seats: the timing between options 1
+> and 2 is a scheduling call a council may settle; option 3 and the looks-only reading of the
+> owner's "3D or other renderings" are the owner's. Triggers, written down as both seats asked:
+> the owner wants own figures or themes · an outside author asks to ship a pack · the next figure
+> or theme is added to the app (it then arrives as the first bundled pack through 1.2).
+> Review date if none has fired: 2027-03-10. Figures and themes are looks under any reading of the
+> owner's demand; whether 3D may also arrive as data is an owner question that bears on Phase 4.
 
 - [ ] **1.1** `agent-nexus pack add <folder> | list | remove <id> [--json]`; packs folder
       under the state folder plus `packs.lock` (source, hash); store-manifest row with
@@ -81,13 +101,14 @@ three operating systems.
       window, tray (it applies the main window's appearance, `NX:gui/src/tray-main.tsx:13`) and
       pet; removing the selected pack falls back to the default in all three. verify: tests per
       window for "installed theme selected" and "selected pack removed".
-- [ ] **1.2** Built-in figures and themes load through the same loader (F1).
+- [ ] **1.2** Built-in figures and themes load through the same loader (F1). Needs the boards
+      roadmap's 1.4 first: today's sheets decode to 11,501,568 B, over the contract's 0.75 MB.
 - [ ] **1.3** Theme palettes go through the existing derivation and the contrast check (F3).
 - [ ] **1.4** Refusals: path escape, links, oversized sheet, script / markup / CSS, contrast
       failure, id collision. verify (1.1–1.4): one test per refusal; `pack remove` leaves no
-      file; `node scripts/check-stores.mjs` passes; strings en + de; CLI snapshots.
-      blocked: O-B (owner). O-B = 3 → start now; O-B = 2 → start after the boards roadmap's
-      Phase 2; O-B = 1 → start when the owner wants own figures or an outside author asks.
+      file; with a pack theme selected the approval card and its allow / deny controls keep their
+      built-in colours (contract § What a pack may never change); `node scripts/check-stores.mjs` passes; strings en + de; CLI snapshots.
+      blocked: trigger not fired (O-B = 1 by council, 2026-12-10; triggers above Phase 1).
 
 ## Phase 2 — A list by PR with a backlink (trigger: the first outside author)
 
