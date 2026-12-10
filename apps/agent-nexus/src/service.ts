@@ -271,6 +271,16 @@ function switchHoldsDaemonLock(): boolean {
   return holderIsSwitch(processProduct(pid), () => findProduct().some((f) => f.bridge === true));
 }
 
+/**
+ * Whether the shared daemon.pid names a live Nexus service (spawn roadmap 3.5):
+ * a live pid alone is not enough, since Agent Switch's CLI may hold the same
+ * file. Decided as the daemon lock decides it ({@link holderIsSwitch}).
+ */
+export function daemonIsNexus(pid: number | null = readPid(), alive: (pid: number) => boolean = processAlive, product: (pid: number) => string | null = processProduct, bridgedSwitchInstalled: () => boolean = () => findProduct().some((f) => f.bridge === true)): boolean {
+  if (pid === null || !alive(pid)) return false;
+  return !holderIsSwitch(product(pid), bridgedSwitchInstalled);
+}
+
 /** Pure decision of `switchHoldsDaemonLock`. */
 export function holderIsSwitch(product: string | null, bridgedSwitchInstalled: () => boolean): boolean {
   if (product !== null) return product === OTHER.npm;

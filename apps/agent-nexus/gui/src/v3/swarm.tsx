@@ -13,13 +13,14 @@ import { Check, ExternalLink, Gavel, Minus, Network, Plus, Swords, Trash2, Users
 import { cn } from "../lib/utils.js";
 import { Button, IconButton } from "../ui/Button.js";
 import { Segmented } from "../ui/Segmented.js";
-import { ago } from "../ui/format.js";
+import { ago, duration } from "../ui/format.js";
 import { t, tp } from "../i18n/index.js";
 import type { SwarmEndSteps, SwarmJson, SwarmLineupJson, SwarmLiveState, SwarmMode, SwarmModeMissing, SwarmModeStates, SwarmPlacementJson, SwarmStatusJson } from "../ipc.js";
 import { SessionStateIcon } from "../ui/SessionStateIcon.js";
 import type { SessionState } from "../vm/types.js";
 import { CheckBox, Label } from "./kit.js";
 import { PageBody } from "./pages.js";
+import { waitReasonText } from "./capacity.js";
 
 export type SwarmTool = "claude" | "codex";
 export const SWARM_TOOLS: readonly SwarmTool[] = ["claude", "codex"];
@@ -397,6 +398,7 @@ const LIVE_LABEL: Record<SwarmLiveState, () => string> = {
   done: () => t("swarm.live.done"),
   "turn-failed": () => t("swarm.live.turnFailed"),
   gone: () => t("swarm.live.gone"),
+  waiting: () => t("swarm.live.waiting"),
 };
 
 /** A member's live state as the session list draws its session: a finished or failed turn in a live window is idle, a member with no window is done. Pure. */
@@ -406,12 +408,19 @@ export function liveDot(s: SwarmLiveState): SessionState {
 
 type LiveMember = SwarmStatusJson["members"][number];
 
+/** A held member's line: Waiting, why, and for how long (the time is left out when the CLI gave no `waitingSince`). Pure. */
+function waitLine(m: { waitReason?: string | undefined; waitingSince?: string | undefined }, nowMs: number): string {
+  const reason = waitReasonText(m.waitReason);
+  const since = m.waitingSince ? Date.parse(m.waitingSince) : NaN;
+  return Number.isFinite(since) ? t("capacity.wait.line", { reason, time: duration(since, nowMs) }) : t("capacity.wait.lineNoTime", { reason });
+}
+
 /** The members of every read swarm that wait for the owner, with their swarm. Pure. */
 export function waitingMembers(swarms: readonly SwarmJson[], status: Readonly<Record<string, SwarmStatusJson>>): { swarm: SwarmJson; m: LiveMember }[] {
   return swarms.flatMap((s) => (status[s.id]?.members ?? []).filter((m) => m.state === "needs-you").map((m) => ({ swarm: s, m })));
 }
 
-const stateLabel = (s: "planned" | "started" | "failed") => (s === "started" ? t("swarm.page.state.started") : s === "failed" ? t("swarm.page.state.failed") : t("swarm.page.state.planned"));
+const stateLabel = (s: "planned" | "started" | "failed" | "waiting") => (s === "started" ? t("swarm.page.state.started") : s === "failed" ? t("swarm.page.state.failed") : s === "waiting" ? t("swarm.live.waiting") : t("swarm.page.state.planned"));
 
 export interface SwarmsPageProps {
   swarms: readonly SwarmJson[] | null;
@@ -440,6 +449,8 @@ export interface SwarmsPageProps {
   onOthersPlan?: (id: string, n: number) => Promise<SwarmPlanView>;
   /** Ends every member but member `n`, the one shown as taken (`swarm end --keep N --yes`); the CLI refuses when another was taken since. */
   onEndOthers?: (id: string, n: number) => Promise<void>;
+  /** "Start anyway" on a member the machine holds (`swarm start-member`; 1-based): lifts the hold for that member only. Absent: no button. */
+  onStartAnyway?: (id: string, n: number) => Promise<void>;
 }
 
 /** What ending the others would do: the CLI's lines, and the same as data when the CLI gives it (review 9). */
@@ -462,7 +473,7 @@ function missingText(m: SwarmModeMissing | undefined, reason: string | null): st
   return m.code === "not-findable" ? t("swarm.mode.missing.notFindable", { tool, account: m.account, file: m.file }) : t("swarm.mode.missing.missingFile", { tool, account: m.account, file: m.file });
 }
 
-export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists = () => true, onNew, onCompare, onRemove, status = {}, tasks = {}, modes, modeReasons, modeMissing, onTake, onOthersPlan, onEndOthers }: SwarmsPageProps) {
+export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists = () => true, onNew, onCompare, onRemove, status = {}, tasks = {}, modes, modeReasons, modeMissing, onTake, onOthersPlan, onEndOthers, onStartAnyway }: SwarmsPageProps) {
   const waiting = swarms ? waitingMembers(swarms, status) : [];
   return (
     <PageBody
@@ -511,18 +522,26 @@ export function SwarmsPage({ swarms, error, lacking = false, nowMs, open, exists
       )}
       <div className="flex flex-col gap-3">
         {swarms?.map((s) => (
-          <SwarmCard key={s.id} s={s} live={status[s.id]} task={tasks[s.id] ?? s.prompt ?? null} nowMs={nowMs} open={open} exists={exists} onCompare={onCompare} onRemove={onRemove} modes={modes} modeReasons={modeReasons} modeMissing={modeMissing} onTake={onTake} onOthersPlan={onOthersPlan} onEndOthers={onEndOthers} />
+          <SwarmCard key={s.id} s={s} live={status[s.id]} task={tasks[s.id] ?? s.prompt ?? null} nowMs={nowMs} open={open} exists={exists} onCompare={onCompare} onRemove={onRemove} modes={modes} modeReasons={modeReasons} modeMissing={modeMissing} onTake={onTake} onOthersPlan={onOthersPlan} onEndOthers={onEndOthers} onStartAnyway={onStartAnyway} />
         ))}
       </div>
     </PageBody>
   );
 }
 
-function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, modes, modeReasons, modeMissing, onTake, onOthersPlan, onEndOthers }: { s: SwarmJson; live?: SwarmStatusJson; task: string | null; nowMs: number; open: (key: string) => void; exists: (key: string) => boolean; onCompare: SwarmsPageProps["onCompare"]; onRemove: (id: string) => void; modes?: SwarmModeStates | undefined; modeReasons?: Partial<Record<SwarmMode, string>> | undefined; modeMissing?: SwarmsPageProps["modeMissing"]; onTake?: SwarmsPageProps["onTake"]; onOthersPlan?: SwarmsPageProps["onOthersPlan"]; onEndOthers?: SwarmsPageProps["onEndOthers"] }) {
+function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, modes, modeReasons, modeMissing, onTake, onOthersPlan, onEndOthers, onStartAnyway }: { s: SwarmJson; live?: SwarmStatusJson; task: string | null; nowMs: number; open: (key: string) => void; exists: (key: string) => boolean; onCompare: SwarmsPageProps["onCompare"]; onRemove: (id: string) => void; modes?: SwarmModeStates | undefined; modeReasons?: Partial<Record<SwarmMode, string>> | undefined; modeMissing?: SwarmsPageProps["modeMissing"]; onTake?: SwarmsPageProps["onTake"]; onOthersPlan?: SwarmsPageProps["onOthersPlan"]; onEndOthers?: SwarmsPageProps["onEndOthers"]; onStartAnyway?: SwarmsPageProps["onStartAnyway"] }) {
   // A mode is offered only where its command is: this swarm's own read first, then the list's; neither: offered.
   const stateOf = (m: SwarmMode) => live?.modes?.[m] ?? modes?.[m] ?? "advisory";
   // The status read and the list each come with their own data and English; the status read wins, as for the state.
   const reasonOf = (m: SwarmMode) => (live?.modes ? missingText(live.modeMissing?.[m], live.modeReasons?.[m] ?? null) : null) ?? missingText(modeMissing?.[m], modeReasons?.[m] ?? null);
+  const [starting, setStarting] = useState<number | null>(null);
+  const startAnyway = (n: number) => {
+    setStarting(n);
+    void onStartAnyway!(s.id, n).then(
+      () => setStarting(null),
+      () => setStarting(null),
+    );
+  };
   const [picked, setMode] = useState<SwarmMode | null>(null);
   // The card opens on the mode the swarm was started with (a line-up's) while it is offered, else the first offered one.
   const startedWith = s.compare && stateOf(s.compare) !== "unavailable" ? s.compare : undefined;
@@ -600,22 +619,30 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
         {s.members.map((m, i) => {
           const can = m.state === "started" && !!m.key && exists(m.key);
           const now = live?.members.find((x) => x.n === i + 1);
+          // Held by the machine: the live read says so, else the stored record (a status read that failed still shows it).
+          const held = now ? (now.state === "waiting" ? now : null) : m.state === "waiting" ? m : null;
+          const shown = now?.state ?? (m.state === "waiting" ? "waiting" : null);
           return (
-            <li key={i} {...(now ? { "data-member-state": now.state } : {})} className="flex items-center gap-3 px-4 py-2 text-xs">
+            <li key={i} {...(shown ? { "data-member-state": shown } : {})} className="flex items-center gap-3 px-4 py-2 text-xs">
               {now ? <SessionStateIcon state={liveDot(now.state)} /> : <span className={cn("inline-block size-1.5 shrink-0 rounded-full", m.state === "started" ? "bg-ac-brand" : m.state === "failed" ? "bg-ac-alert-text" : "bg-ac-muted")} aria-hidden />}
               <span className="w-[180px] shrink-0 truncate text-ac-text">
                 {TOOL_NAME[m.tool]} · {m.model || t("swarm.page.default")}
                 {m.effort ? <span className="text-ac-muted"> · {m.effort}</span> : null}
               </span>
               <span className="w-[120px] shrink-0 truncate text-ac-soft">{m.account ?? t("swarm.page.noAccount")}</span>
-              <span className={cn("min-w-0 flex-1 truncate", m.state === "failed" || now?.state === "turn-failed" ? "text-ac-alert-text" : now?.state === "needs-you" ? "text-ac-warn-text" : "text-ac-muted")} title={now?.why ?? m.error ?? m.cwd}>
-                {now && m.state !== "failed" ? LIVE_LABEL[now.state]() : stateLabel(m.state)}
+              <span className={cn("min-w-0 flex-1 truncate", m.state === "failed" || now?.state === "turn-failed" ? "text-ac-alert-text" : now?.state === "needs-you" || held ? "text-ac-warn-text" : "text-ac-muted")} title={now?.why ?? m.error ?? m.cwd}>
+                {held && m.state !== "failed" ? waitLine(held, nowMs) : now && m.state !== "failed" ? LIVE_LABEL[now.state]() : stateLabel(m.state)}
                 {m.state === "failed" && m.error ? ` · ${m.error}` : m.cwd && s.worktree ? ` · ${m.cwd}` : ""}
               </span>
               {taken === i + 1 && (
                 <span data-taken="true" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-ac-brand-line bg-ac-brand-tint px-1.5 py-0.5 text-[11px] text-ac-brand-text">
                   <Check aria-hidden className="size-3" /> {t("swarm.take.taken")}
                 </span>
+              )}
+              {held && m.state !== "failed" && onStartAnyway && (
+                <Button variant="ghost" size="sm" disabled={starting === i + 1} title={t("capacity.wait.startAnywayTip")} onClick={() => startAnyway(i + 1)}>
+                  {t("capacity.wait.startAnyway")}
+                </Button>
               )}
               {canTake && m.state === "started" && taken !== i + 1 && (
                 <Button variant="ghost" size="sm" title={t("swarm.take.tip")} onClick={() => take(i + 1)}>

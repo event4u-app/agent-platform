@@ -90,7 +90,7 @@ one verdict about one machine.
 | R10 | AC's test suite takes half the cores per run | `AC:vitest.config.ts:238` |
 | R11 | AC and Nexus keep state under different roots | `AC:src/scripts/_lib/user_global_paths.ts:43-50`, `NX:src/profiles.ts:18` |
 | F1 | A process-tree reader with pid + start-time identity already exists for crowd runs | `NX:src/crowd-runs.ts:611-780`, `NX:src/start-mode.ts:137,181` |
-| F2 | The machine already ran out once: "tmux could not fork (pty limit reached)" | `PL:agents/roadmaps/road-to-one-session-behind-every-door.md:260` |
+| F2 | The machine already ran out once: "tmux could not fork (pty limit reached)" | `PL:agents/roadmaps/road-to-one-session-behind-every-door.md` AC5, commit `e7ee25108` (2026-12-07) |
 | F3 | Harness reviewer seats start sessions too | `PL:packages/harness-seats` |
 | F4 | ADR-249 permits a supervised resident process under four conditions the owner judges — the "AC forbids a resident process" premise of one draft is stale | `AC:docs/decisions/ADR-249-supervised-resident-process-permitted-under-governance.md` |
 | F5 | The real weight of one agent's process tree on the owner's machine is unmeasured | no `agent-tree-weight` evidence in `PL:docs/evidence/` |
@@ -126,39 +126,46 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 
 ## Phase 0 — Measure (blocks every threshold)
 
-- [ ] **0.1 Tree weight.** `PL:scripts/measure-agent-tree.mjs`, reusing the descendant reader
+- [x] **0.1 Tree weight.** `PL:scripts/measure-agent-tree.mjs`, reusing the descendant reader
       of `NX:src/crowd-runs.ts:697-780`: RSS and CPU of one hosted session's whole tree, split
       into agent process, tool children and MCP servers. verify:
       `PL:docs/evidence/agent-tree-weight-<date>.jsonl` with all three shares.
-      blocked: needs the owner's machine with signed-in sessions.
+      done (2026-12-10): `PL:scripts/measure-agent-tree.mjs` (`ps` with `lstart` identity, classes agent / tool / mcp, command lines never written); `PL:tests/measure-agent-tree.test.mjs` 6 (macOS CRLF + Linux `ps` shapes, MCP table, no command text, vanished/reused root, live walk over the test's own children; 2 red with the MCP classifier neutralised). One read-only run on the owner's Mac against a hosted session (`claude --resume` under the host's hook settings), 5 samples × 2 s: `PL:docs/evidence/agent-tree-weight-2026-12-10.jsonl` — 4.0–4.7 GB per tree, agent 2.65 GB steady, tool children 1.3–2.1 GB and almost all CPU, mcp 0 (that session's MCP servers are remote). Windows reports unsupported. The owner's five × four case is 0.2.
 - [ ] **0.2 The owner's case: five sessions × four subagents.** Record memory pressure (Linux
       PSI; macOS `memory_pressure -Q` + `vm_stat`) and CPU every 2 s for ten minutes. The same
       capture discharges AC's `stubs/road-to-per-turn-hook-economy-host-repro.md` reading
       (handover H4). verify: names the first signal that moved before the machine felt slow, or
       says none did. blocked: owner's machine.
+      blocked (2026-12-10): owner-run — five sessions × four subagents on the owner's Mac needs his signed-in accounts and real agent sessions; no lane may start them. The sampler it needs ships in Phase 1 (`agent-nexus capacity status --json` every 2 s).
 - [ ] **0.3 Reading page** `PL:docs/evidence/agent-tree-weight-reading.md`: weight per agent,
       share of tool children, the leading signal, and the 80 % / 90 % candidates applied to it.
       verify: decides whether Phase 5 starts.
-- [ ] **0.4 Recorded failures.** Write the fourteen-lane run (R6) and the pty limit (F2) as
+      blocked (2026-12-10): reads 0.2's capture, which is owner-run.
+- [x] **0.4 Recorded failures.** Write the fourteen-lane run (R6) and the pty limit (F2) as
       candidates for the substrate stub's "recorded failure" gate (handover H1).
       verify: both rows with dates and evidence paths in H1's text.
+      done (2026-12-10): § Handovers › "H1 text" carries both rows with dates and evidence (AC `e1a29be92`, PL `e7ee25108`) plus the third arrival; pasting it into AC's stub is the H1 handover (writer freeze 6.2).
 
 ## Phase 1 — One reader, one verdict (Nexus first)
 
-- [ ] **1.1 Contract** `PL:docs/contracts/machine-capacity.md`: file location under a root both
+- [x] **1.1 Contract** `PL:docs/contracts/machine-capacity.md`: file location under a root both
       products read, fields (`verdict`, `reason`, `sampledAt`, `tier`, `writer`), staleness after
       10 s, "unknown never holds", writer election. verify: `pnpm sources:check` passes; contract
       linked from `docs/contracts/` index.
-- [ ] **1.2 Readers** in `NX:src/capacity/`: Linux PSI + `MemAvailable` + cgroup v2 quota; macOS
+      done (2026-12-10): `PL:docs/contracts/machine-capacity.md` (location `<Nexus ROOT>/capacity/verdict.json`, fields, reason codes, 10 s staleness, unknown never holds, one writer = the service owning `daemon.pid`, tiers, settings with the council's defaults, way out), linked from `PL:docs/contracts/README.md`; `node scripts/check-sources.mjs` passes.
+- [x] **1.2 Readers** in `NX:src/capacity/`: Linux PSI + `MemAvailable` + cgroup v2 quota; macOS
       pressure level + `vm_stat` (free + speculative + inactive count as available); Windows
       available memory with CPU `unknown`; WSL load average ignored. verify: fixtures for idle
       macOS, idle WSL, a quota-limited container and a hung probe, each producing the expected
       reading; Windows CI row green.
-- [ ] **1.3 Pure verdict.** `(sample, reservations, tier) → go | hold | unknown` with a reason.
+      done (2026-12-10): `NX:src/capacity/` readers with injectable sources: Linux PSI (the cgroup's own `memory.pressure` when confined) + `MemAvailable` + cgroup v2 `memory.max`/`cpu.max`; macOS pressure level + `vm_stat` (free + speculative + inactive available); Windows available memory, CPU unknown; WSL load ignored. `NX:tests/capacity-readers.test.ts`: fixtures `macos-idle`, `wsl-idle`, `container-quota`, a hung probe, Windows, CRLF parsers. The Windows CI row runs on the PR.
+- [x] **1.3 Pure verdict.** `(sample, reservations, tier) → go | hold | unknown` with a reason.
       Candidates r10 / r15 / r20 (use 90 / 85 / 80 %) computed side by side. verify: unit table
       covering every tier × verdict; `interactive` is never `hold`.
-- [ ] **1.4 Probe back-off.** A hung probe yields `unknown` within 1 s and is retried with
+      done (2026-12-10): `NX:src/capacity/verdict.ts` pure `verdict(sample, reserved, tier, settings, state)`: stable reason codes, candidates r10/r15/r20 side by side, any holding signal holds, no usable signal → unknown, two-sample debounce, +3-point hysteresis. `NX:tests/capacity-verdict.test.ts` (every tier × verdict, interactive never hold, unknown never holds, each signal's reason).
+- [x] **1.4 Probe back-off.** A hung probe yields `unknown` within 1 s and is retried with
       back-off; at most one probe process alive. verify: fixture with a probe that never exits.
+      done (2026-12-10): `NX:src/capacity/probe.ts`: unknown within 1 s, the hung process ended, exponential back-off reset by a success, one probe alive at most. `NX:tests/capacity-probe.test.ts` 4 (fixture `hung-probe.mjs` that never exits; no process left).
 
 ## Phase 2 — Agent Config writes and reads it in shadow (handover H2, after 6.2)
 
@@ -172,20 +179,24 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 
 ## Phase 3 — Nexus holds its own starts
 
-- [ ] **3.1 Writer role.** `NX:src/service.ts` / `NX:src/daemon.ts` samples on its own 2 s interval
+- [x] **3.1 Writer role.** `NX:src/service.ts` / `NX:src/daemon.ts` samples on its own 2 s interval
       and writes the verdict file. verify: `PL:tests/contract/one-writer.test.mjs` gains the
       verdict-file case; a second writer refuses.
-- [ ] **3.2 Swarm member `waiting`.** `NX:src/swarms.ts` gains the state with a reason;
+      done (2026-12-10): `NX:src/daemon.ts` `startCapacityTick` / `capacityTickOnce` (2 s, started after the daemon lock is held, stopped on exit) samples and writes the verdict file, then resumes one held member. `PL:tests/contract/one-writer.test.mjs` +3 (the owner is the only writer beside a second Nexus and beside Switch; a Nexus waiting beside Switch writes no verdict file) — 11/11; red with the tick disabled in `dist/daemon.js`.
+- [x] **3.2 Swarm member `waiting`.** `NX:src/swarms.ts` gains the state with a reason;
       `NX:src/commands/swarm.ts` starts one member per tick and holds `batch` members on `hold`.
       verify: test with a fake verdict `hold` → members wait, `go` → they start one per tick.
-- [ ] **3.3 Shown where it waits.** `swarm status --json` carries `waiting` + `reason`;
+      done (2026-12-10): `MemberState` gains `waiting` with `waitReason` (a reason code only, free text dropped on read) and `waitingSince`; `swarm start` starts member 1 as the person's own start (`interactive`), members 2..n as `batch`, one per 2 s tick, recorded `waiting` on `hold`, returning after a 30 s hold; with the hold setting off they start (shadow). `NX:tests/swarm-capacity.test.ts` 18 (seen red first).
+- [x] **3.3 Shown where it waits.** `swarm status --json` carries `waiting` + `reason`;
       `NX:gui/src/v3/swarm.tsx`, `NX:gui/src/v3/sessions.tsx` and `subagent-view.tsx` show the
       reason; a "start anyway" action lifts the machine hold for that member only. Strings via
       `t()` in en and de. verify: GUI tests per state; CLI snapshot; `older-cli.ts` row.
-- [ ] **3.4 Live weight replaces the reservation.** The verdict function counts each start it
+      done (2026-12-10): `swarm status --json` members carry `state: waiting`, `waitReason`, `waitingSince`; `swarm start-member <id> <n>` (start anyway, machine hold only). Window: `NX:gui/src/v3/swarm.tsx` (Waiting · reason · time, Start anyway), `sessions.tsx` pressure chip (readout variant with the hold off), `tray.tsx` line, Settings › Advanced toggle (`v3/capacity.tsx`); `subagent-view.tsx` unchanged — native subagents are not held by Nexus. en + de (`capacity` namespace, `tp()` counts). Tests: `gui/src/v3/capacity.test.tsx`, `swarm.test.tsx`, `tray.test.tsx`, `sessions.test.tsx`; allowlist cases; `older-cli.ts` rows `capacity status`, `capacity hold`, `swarm start-member`; help snapshots.
+- [x] **3.4 Live weight replaces the reservation.** The verdict function counts each start it
       just admitted as an in-memory reservation (no store, no lease, nothing across restarts)
       until the measured tree weight (F1 reader) replaces it. verify: a burst of four starts never
       admits more than the free share allows in a simulated sample stream.
+      done (2026-12-10): in-memory `Reservations` (default 1024 MiB per admitted start, interactive included, expiring after 90 s or replaced by a measured weight; nothing stored, nothing across restarts). `NX:tests/capacity-verdict.test.ts` "a burst of four starts never admits more than the free share allows". The F1 live-weight feed into the replacement is not wired yet; until then the TTL and the live memory reading correct the estimate.
 - [ ] **3.5 Held starts resume, once.** The Nexus service owns pending starts: a held member or
       seat is recorded by id only (no task text) as `waiting`; each tick with `go` starts one,
       idempotent by member / seat id; `swarm end` and session end clear their pending entries
@@ -193,15 +204,20 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
       and the next `swarm status` or service start resumes them. verify: tests for resume after
       `hold → go`, no duplicate start across two ticks and a restart, `swarm end` between ticks
       leaves nothing started, and a held seat that later runs (AC-2).
-- [ ] **3.6 The hold can be turned off.** `agent-nexus capacity hold off | on | status [--json]`
+      partly done (2026-12-10): `resumeWaiting` (service tick, else one per `swarm status` when no service owns `daemon.pid`) starts one held member per tick, claimed under the swarms lock (`claimMember`, idempotent by swarm id + member index); the task is read back from the members' transcripts and checked against `taskSha` (D8: never stored), else the member fails with a reason; `swarm end --yes` turns unclaimed waiting members `failed`; a claim whose process died fails rather than starting twice. `NX:tests/swarm-capacity.test.ts` (resume after hold → go, no duplicate across two ticks and a restart, end between ticks starts nothing, mismatched task fails). After review: the swarm start process owns its swarm while it ticks (`starter`, pid + start time), so the service never admits against the same headroom; a member started later is pinned at the starter's stored permission ceiling (`start.ceiling`, `AGENT_NEXUS_START_CEILING` can only lower it); a start landing in an ended swarm is ended at once; an unread task keeps the member waiting (`task-unread`, fails after 10 min); `planned` members of an interrupted start become `waiting` (`interrupted`); only a Nexus-owned `daemon.pid` counts as the service; the service starts members in a child (`swarm start-member`, one at a time, killed after 180 s) so its tick never blocks.
+      blocked (2026-12-10): the held-seat case (AC-2) needs 3.7.
+- [x] **3.6 The hold can be turned off.** `agent-nexus capacity hold off | on | status [--json]`
       switches Nexus back to shadow (readout only) without stopping the service; a held start
       then proceeds on the next tick. verify: CLI snapshot; with `off`, a `hold` verdict starts
       members; `on` restores holding.
+      done (2026-12-10): `agent-nexus capacity hold on|off|status [--json]` (default off = shadow: `wouldHold` only), `capacity set <key> <value|default>`, `capacity clear` (removes the verdict file). `NX:tests/capacity-state.test.ts` (hold off never holds but says it would; on holds batch), `NX:tests/swarm-capacity.test.ts` (hold off + hold verdict → members start), CLI snapshots.
 - [ ] **3.7 Seats are `verify`.** Harness seat starts (`PL:packages/harness-seats`) carry tier
       `verify`; a held seat reads `held` on every surface, never passed or waived.
       verify: turn-end test keeps the gate shut while a seat is held.
-- [ ] **3.8 `agent-nexus capacity status [--json]`**, read-only; also over `remote rpc` and as the
+      blocked (2026-12-10): `packages/harness-seats` may not import `NX:src/capacity/` (check-boundaries), and the readers move to `packages/capacity` only when AC consumes them (OQ-RA6 option 1, D4) — that is Phase 2, after writer freeze 6.2.
+- [x] **3.8 `agent-nexus capacity status [--json]`**, read-only; also over `remote rpc` and as the
       MCP tool `capacity_status`. verify: CLI snapshot, MCP contract row in `PL:docs/contracts/mcp.md`.
+      done (2026-12-10): `capacity status [--json]` (fresh verdict file, else a live sample; `waiting` from `countWaitingMembers`), `remote rpc` `capacity.status` (read-only view), MCP `capacity_status` (read verb behind the catalog) with its row in `PL:docs/contracts/mcp.md`. `NX:tests/capacity-state.test.ts` (shape, rpc, mcp, way out), help snapshots, `older-cli.ts` rows.
 
 ## Phase 4 — Agent Config holds (owner-gated, handover H3)
 
@@ -216,11 +232,13 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 - [ ] **5.1** A named slot for full test runs, shared across sessions.
 - [ ] **5.2** Core-sized suites divide workers by live sessions instead of a fixed half (R10).
       verify: 0.2 re-run shows the pressure share of test children falls.
+      blocked (2026-12-10): starts only if 0.3 says tool children dominate; 0.3 waits on the owner-run 0.2.
 
 ## Phase 6 — Declared capacity for remote hosts (deferred)
 
 - [ ] **6.1** A remote host declares its capacity; `remote rpc` reads its verdict read-only.
       Trigger: a session is started on a remote host through `remote rpc`.
+      blocked (2026-12-10): deferred until its trigger; no session is started on a remote host through `remote rpc` yet.
 
 ## Acceptance criteria
 
@@ -253,6 +271,18 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 | H2 | Phase 2 (status-line writer, spawn-line field, register count, report) | new AC roadmap after 6.2 |
 | H3 | Phase 4 (hold, owner-gated) | same |
 | H4 | Pointer: 0.2 is the capture the stub owes | `stubs/road-to-per-turn-hook-economy-host-repro.md` |
+
+### H1 text — recorded failures for the substrate stub's track-3 gate (0.4)
+
+To be pasted into AC's `stubs/road-to-runtime-orchestration-substrate.md` in AC's
+repository (writer freeze 6.2: not edited from here). Both rows are candidates for its
+"recorded failure" gate; OQ-RA7 asks the owner whether the first one counts alone.
+
+| Date | Failure | Evidence |
+|---|---|---|
+| 2026-12-01 (recorded) | A `/roadmap:process-full` run started fourteen lanes at once: CI saturated and every lane was lost to the spend limit together. The cap of two lanes was written down after it. | `AC:src/agent-src/contexts/execution/process-full-all.md:70-74`, added in AC commit `e1a29be92` |
+| 2026-12-07 | On the working machine tmux could not fork a pane ("pty limit reached") while several sessions and test suites ran, so a hosted-session test could not run green that day. | `PL:agents/roadmaps/road-to-one-session-behind-every-door.md`, the AC5 `open (2026-12-07)` line added in commit `e7ee25108` (resolved later by `f956c6043`) |
+| 2026-12-10 | Arrival 3 of the owner demand (`inbox-2026-12-ra`): "only use 80 or 90 % so the system stays stable". | this roadmap's Source line |
 
 ## Deferred, each with its trigger
 

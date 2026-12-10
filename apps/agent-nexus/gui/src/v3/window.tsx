@@ -44,6 +44,7 @@ import type { ReviewFocus } from "./review.js";
 import { DEFAULT_SORT, SessionsZone, statusGroup, sortLive, childNoun, childOpens, findChild, kindName, type RowSession } from "./sessions.js";
 import { Segmented } from "../ui/Segmented.js";
 import { SubagentView } from "./subagent-view.js";
+import type { CapacityStatusJson } from "../ipc.js";
 import { AgentsSettings, AppearanceSettings, OpenInSettings, RemoteSettings, SettingsPage, type AgentRowView, type AgentSuggestionView, type OpenTarget, type RemoteDoorView, type RemoteStartSwitch, type RemoteStartView, type SettingsSection } from "./settings.js";
 import type { Appearance } from "./themes/resolve.js";
 import { allNeeds } from "./tools.js";
@@ -402,7 +403,10 @@ export function V3Window({
   platform = PLATFORM,
   autoOpenLimits = false,
   cleared,
+  pressure = null,
 }: {
+  /** `capacity status`, read by the app: the session list shows a chip while the machine holds starts. */
+  pressure?: CapacityStatusJson | null;
   data: V3Data;
   slots: V3Slots;
   act: (a: V3Action) => void;
@@ -1512,6 +1516,7 @@ export function V3Window({
         ) : (
         <SessionsZone
           // Needs you › Sessions: the waiting sessions as normal tiles; Current; 24h (owner, 2026-11-29).
+          pressure={pressure}
           sessions={paneTab === "you" ? waiting : paneTab === "running" ? current : found}
           activeKey={activeSession}
           sort={LIST_SORT}

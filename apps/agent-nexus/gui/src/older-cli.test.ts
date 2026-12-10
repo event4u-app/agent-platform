@@ -93,6 +93,7 @@ import { createElement as h, Fragment, type ReactElement } from "react";
 import { cleanup, fireEvent, render, screen as view, waitFor } from "@testing-library/react";
 import { setLangForTests, t } from "./i18n/index.js";
 import { ClipsSettings } from "./v3/settings-clips.js";
+import { CapacitySetting } from "./v3/capacity.js";
 import { keepClipMarks, loadClipMarks } from "./v3/clip-marks.js";
 import { confirmLogout } from "./redesign/screens/account-actions.js";
 import { AccountSheet } from "./redesign/screens/account-sheet.js";
@@ -184,6 +185,7 @@ const CURRENT: Record<string, unknown> = {
   "resume-request take": [],
   "sign-in-request take": [],
   "pace status": { enabled: true },
+  "capacity status": { verdict: "go", reason: "ok", sampledAt: 1765360000000, ageMs: 900, stale: false, writer: null, hold: false, sample: null, candidates: { r10: "go", r15: "go", r20: "go" }, active: "r15", waiting: 0 },
   "privacy status": { stores: [], totals: { by_privacy: {} }, hits: [], quarantine: { total: 0, stores: {} } },
   "prompt-suggestions status": { enabled: true },
   "protection default": { enabled: true, thresholdPct: 90 },
@@ -607,6 +609,17 @@ const LACKS: Record<string, () => Promise<void>> = {
     await LACKS["sign-in-request take"]();
     expect(shell.calls.filter((c) => c[0] === "sign-in-request").map((c) => c[1])).toEqual(["take"]);
   },
+  // Nothing of the machine's load is drawn: no Settings switch (and no chip or tray line, which read the same status).
+  "capacity status": async () => {
+    inWindow(h(CapacitySetting));
+    await asked("capacity status");
+    expect(view.queryByText(t("capacity.setting.title"))).toBeNull();
+  },
+  // The switch that calls it is the one `capacity status` leaves out.
+  "capacity hold": async () => {
+    await LACKS["capacity status"]();
+    expect(shell.calls.filter((c) => c[0] === "capacity").map((c) => c[1])).toEqual(["status"]);
+  },
   "pace status": async () => {
     inWindow(h(PaceSuggestGroup));
     await asked("pace status");
@@ -715,6 +728,16 @@ const LACKS: Record<string, () => Promise<void>> = {
     // Nothing is marked, nothing is said.
     expect(document.querySelector("[data-taken]")).toBeNull();
     expect(toast).not.toHaveBeenCalled();
+  },
+  // An older CLI never reports a member as waiting, so no Start anyway button is drawn and nothing is asked.
+  "swarm start-member": async () => {
+    const m = { tool: "claude" as const, model: "opus", effort: "high", account: "work", state: "started" as const, key: "claude/work/1" };
+    const swarm = { id: "sw-20261207-abc123", createdAt: "2026-12-07T10:00:00.000Z", folder: "/repo", worktree: true, members: [m], evaluations: [] } as ipc.SwarmJson;
+    const status = { ...swarm, taskSha: "f".repeat(64), textOnly: false, endedAt: null, members: [{ n: 1, ...m, cwd: null, state: "working", why: "", change: "patch", label: null }], gate: { ready: false, waiting: [] }, modes: { council: "advisory", arena: "advisory", panel: "advisory" }, taken: null, bundle: null } as unknown as ipc.SwarmStatusJson;
+    inWindow(h(SwarmsSlot, { onNew: () => {}, open: () => {}, exists: () => true, toast: vi.fn(), read: async () => ({ hostable: true, swarms: [swarm] }), status: async () => status, timeline: async () => ({ events: [] }) }));
+    await view.findByRole("button", { name: t("swarm.take.button") });
+    expect(view.queryByRole("button", { name: t("capacity.wait.startAnyway") })).toBeNull();
+    expect(shell.calls.some((c) => c[0] === "swarm" && c[1] === "start-member")).toBe(false);
   },
   "clip settings": async () => {
     for (const lang of ["en", "de"] as const) {

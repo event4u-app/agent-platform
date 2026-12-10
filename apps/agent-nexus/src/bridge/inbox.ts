@@ -38,6 +38,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { inboxVerdict, type DraftAttachment, type InboxAck, type InboxAnswer, type InboxDraft, type InboxItem, type InboxMessage } from "../vendor/agent-core/index.js";
+import { makePlainDir } from "../plain-dir.js";
 import { refuseSecrets } from "../store-guard.js";
 
 // The request and acknowledgement shapes, the 120 s rule, the outside label and
@@ -119,15 +120,7 @@ function confinedInboxDir(root: string, key: string): string {
   let dir = real;
   for (const part of path.relative(real, target).split(path.sep)) {
     dir = path.join(dir, part);
-    let st: fs.Stats | undefined;
-    try {
-      st = fs.lstatSync(dir);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    }
-    if (st?.isSymbolicLink()) throw new Error(`${dir} is a symlink; a spoken message is written only inside ${real}`);
-    if (st && !st.isDirectory()) throw new Error(`${dir} is not a folder`);
-    if (!st) fs.mkdirSync(dir, { mode: 0o700 });
+    makePlainDir(dir, `${dir} is a symlink; a spoken message is written only inside ${real}`);
   }
   return dir;
 }

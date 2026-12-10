@@ -34,6 +34,7 @@ export interface SwarmsSlotProps {
   status?: typeof ipc.swarmStatus;
   take?: typeof ipc.takeSwarm;
   end?: typeof ipc.endSwarm;
+  startMember?: typeof ipc.startSwarmMember;
   /** A member's first events, where its task is (the CLI's own read: `--from 0 --before 40`). */
   timeline?: (key: string) => Promise<{ events: AsEvent[] }>;
   nowMs?: () => number;
@@ -55,8 +56,8 @@ export async function taskFromEvents(events: readonly AsEvent[], taskSha: string
   return null;
 }
 
-/** A swarm whose members may still change: not ended, one started. */
-const running = (s: ipc.SwarmJson) => !s.endedAt && s.members.some((m) => m.state === "started" && !!m.key);
+/** A swarm whose members may still change: not ended, one started or held by the machine. */
+const running = (s: ipc.SwarmJson) => !s.endedAt && s.members.some((m) => (m.state === "started" && !!m.key) || m.state === "waiting");
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
@@ -80,7 +81,7 @@ export function useNewSwarm(read: typeof ipc.listSwarms = ipc.listSwarms): boole
   return offered;
 }
 
-export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, status = ipc.swarmStatus, take = ipc.takeSwarm, end = ipc.endSwarm, timeline = firstEvents, nowMs = Date.now }: SwarmsSlotProps) {
+export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read = ipc.listSwarms, evaluate = ipc.evaluateSwarm, remove = ipc.removeSwarm, status = ipc.swarmStatus, take = ipc.takeSwarm, end = ipc.endSwarm, startMember = ipc.startSwarmMember, timeline = firstEvents, nowMs = Date.now }: SwarmsSlotProps) {
   const [swarms, setSwarms] = useState<ipc.SwarmJson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lacking, setLacking] = useState(false);
@@ -186,6 +187,15 @@ export function SwarmsSlot({ onNew, open, exists, openNew, toast, refresh, read 
           await load();
           throw e;
         }
+      }}
+      onStartAnyway={async (id, n) => {
+        try {
+          await startMember(id, n);
+          refresh?.();
+        } catch (e) {
+          toast({ tone: "alert", text: `${t("capacity.wait.startAnyway")}: ${message(e)}` });
+        }
+        await load();
       }}
       onRemove={(id) =>
         void remove(id).then(load, (e: unknown) => toast({ tone: "alert", text: `${t("swarm.toast.remove")}: ${message(e)}` }))

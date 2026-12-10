@@ -933,3 +933,91 @@ describe("swarm review fixes, round 2", () => {
     }
   });
 });
+
+describe("Swarms page › a member held by the machine", () => {
+  const held = (over: Partial<SwarmStatusJson["members"][number]> = {}): SwarmStatusJson => ({
+    ...status(),
+    members: [{ n: 1, tool: "claude", model: "opus", effort: "high", account: "work", key: null, cwd: null, state: "waiting", why: "held", change: "unavailable", label: null, waitReason: "memory-low", waitingSince: "2026-12-10T10:00:00Z", ...over }],
+    gate: { ready: false, waiting: [{ n: 1, state: "waiting" }] },
+  });
+  const renderHeld = (st: SwarmStatusJson, onStartAnyway = vi.fn().mockResolvedValue(undefined)) => {
+    render(<SwarmsPage swarms={[swarm({ members: [swarm().members[0]!] })]} status={{ [swarm().id]: st }} nowMs={Date.parse("2026-12-10T10:12:00Z")} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} onStartAnyway={onStartAnyway} />);
+    return onStartAnyway;
+  };
+
+  it("shows Waiting with the reason and how long it has waited", () => {
+    renderHeld(held());
+    const row = document.querySelector("[data-swarm] li[data-member-state='waiting']")!;
+    expect(row.textContent).toContain("Waiting · the machine is short on memory · 12m");
+  });
+
+  it("words an unknown reason code generically", () => {
+    renderHeld(held({ waitReason: "brand-new-code" }));
+    expect(document.querySelector("li[data-member-state='waiting']")!.textContent).toContain("waiting for room on this machine");
+  });
+
+  it("leaves the time out when the CLI gave no waitingSince", () => {
+    const { waitingSince: _w, ...rest } = held().members[0]!;
+    renderHeld({ ...held(), members: [rest] });
+    expect(document.querySelector("li[data-member-state='waiting']")!.textContent).toContain("Waiting · the machine is short on memory");
+    expect(document.querySelector("li[data-member-state='waiting']")!.textContent).not.toMatch(/\d+m/);
+  });
+
+  it("Start anyway starts that member by its 1-based number", async () => {
+    const onStartAnyway = renderHeld(held());
+    fireEvent.click(screen.getByRole("button", { name: "Start anyway" }));
+    await waitFor(() => expect(onStartAnyway).toHaveBeenCalledWith(swarm().id, 1));
+  });
+
+  it("has no Start anyway for a member that is not waiting", () => {
+    renderHeld(held({ state: "working" }));
+    expect(screen.queryByRole("button", { name: "Start anyway" })).toBeNull();
+  });
+
+  it("is German", () => {
+    setLangForTests("de");
+    try {
+      renderHeld(held());
+      expect(document.querySelector("li[data-member-state='waiting']")!.textContent).toContain("Wartet · dem Rechner geht der Arbeitsspeicher aus · 12m");
+      expect(screen.getByRole("button", { name: "Trotzdem starten" })).toBeTruthy();
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+describe("Swarms page › a held member without a live read (review 12)", () => {
+  const stored = swarm({ members: [{ tool: "claude", model: "opus", effort: "high", account: "work", state: "failed", error: "x" }, { tool: "claude", model: "", effort: "", account: "work", state: "waiting", waitReason: "memory-low", waitingSince: "2026-12-10T10:00:00Z" }] });
+
+  it("draws the stored waiting member as Waiting with its reason and time, and offers Start anyway", async () => {
+    const onStartAnyway = vi.fn().mockResolvedValue(undefined);
+    render(<SwarmsPage swarms={[stored]} status={{}} nowMs={Date.parse("2026-12-10T10:12:00Z")} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} onStartAnyway={onStartAnyway} />);
+    const row = document.querySelector("[data-swarm] li[data-member-state='waiting']")!;
+    expect(row.textContent).toContain("Waiting · the machine is short on memory · 12m");
+    expect(row.textContent).not.toContain("Planned");
+    fireEvent.click(screen.getByRole("button", { name: "Start anyway" }));
+    await waitFor(() => expect(onStartAnyway).toHaveBeenCalledWith(stored.id, 2));
+  });
+
+  it("reads the status of a swarm whose only live members wait", async () => {
+    const status = vi.fn(async () => { throw new Error("busy"); });
+    render(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => false} toast={vi.fn()} read={vi.fn(async () => ({ hostable: true, swarms: [stored] })) as never} status={status as never} timeline={async () => ({ events: [] })} />);
+    await waitFor(() => expect(status).toHaveBeenCalledWith(stored.id));
+  });
+
+  it("words the waits the CLI adds itself, in English and German", () => {
+    for (const [code, en, de] of [["interrupted", "its swarm's start was interrupted", "der Start seines Schwarms wurde unterbrochen"], ["task-unread", "its task cannot be read yet", "seine Aufgabe ist noch nicht lesbar"]] as const) {
+      cleanup();
+      render(<SwarmsPage swarms={[swarm({ members: [{ ...stored.members[1]!, waitReason: code }] })]} status={{}} nowMs={Date.parse("2026-12-10T10:12:00Z")} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+      expect(document.querySelector("li[data-member-state='waiting']")!.textContent).toContain(en);
+      setLangForTests("de");
+      try {
+        cleanup();
+        render(<SwarmsPage swarms={[swarm({ members: [{ ...stored.members[1]!, waitReason: code }] })]} status={{}} nowMs={Date.parse("2026-12-10T10:12:00Z")} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+        expect(document.querySelector("li[data-member-state='waiting']")!.textContent).toContain(de);
+      } finally {
+        setLangForTests("en");
+      }
+    }
+  });
+});

@@ -38,6 +38,7 @@ import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, next
 import { ProjectsSlot, useStoredProjects } from "./projects.js";
 import { SessionBody, SubagentTranscript, ToolsSlot, settingsSection } from "./slots.js";
 import { SwarmsSlot, useNewSwarm } from "./swarms.js";
+import { useCapacityStatus } from "../capacity.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdProbe } from "./crowds.js";
 import { WorktreesSlot } from "./worktrees.js";
 import { FileViewSlot, FilesSlot } from "./files.js";
@@ -197,6 +198,7 @@ export function routeTrayOverlay(o: Overlay, h: { start: () => void; session: (k
 
 export function V3Frame({ theme }: { theme: ThemeState }) {
   const s = useAS();
+  const pressure = useCapacityStatus();
   // agent-config's latest comes from its releases, not the load: looked up whatever page is open,
   // so Needs you, the badge and the tray count its update (a reload would drop a Tools-page-only patch).
   useAgentConfigLatest(s);
@@ -735,7 +737,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     <ClaimGate engines={<V3Engines chatsHere={() => chatsRunning.current} />}>
     <WebSeatsContext.Provider value={web.seats}>
       <LinkScope investigate={investigateLink}>
-        <V3Window data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} />
+        <V3Window data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} pressure={pressure} />
       </LinkScope>
       {chats.runners}
       <OverlayHost />

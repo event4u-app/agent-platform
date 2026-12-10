@@ -685,6 +685,30 @@
       ]
     },
     {
+      "name": "capacity-verdict",
+      "path": ".agent-switch/capacity/verdict.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/capacity/verdict-file.ts"
+      ],
+      "readers": [
+        "src/capacity/verdict-file.ts",
+        "src/capacity/index.ts"
+      ],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "agent-nexus capacity clear (src/commands/capacity.ts clearVerdictFile); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "machine readings (memory, pressure, load), a verdict code and the writer's pid; no free text from a person or a session"
+      },
+      "markers": [
+        "verdict.json"
+      ]
+    },
+    {
       "name": "daemon-log",
       "path": ".agent-switch/daemon.log",
       "root": "home",
