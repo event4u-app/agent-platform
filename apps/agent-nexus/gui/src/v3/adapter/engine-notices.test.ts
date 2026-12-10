@@ -3,16 +3,16 @@
 // `agent-nexus engine watch`; time is fake.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EngineWatcher, NOTICE_SLOW_MS, NoticeHub, WATCH_RETRY_MAX_MS, pollTopic, type WatchSpawn } from "./engine-notices.js";
+import { EngineWatcher, NOTICE_SLOW_MS, NoticeHub, WATCH_RETRY_MAX_MS, holdOptInTopic, parseNoticeLine, pollTopic, type PollTick, type WatchSpawn } from "./engine-notices.js";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 /** A scripted `engine watch` process per spawn. */
 function fakeSpawns() {
-  const procs: { line: (l: string) => void; close: () => void; killed: boolean }[] = [];
-  const spawn: WatchSpawn = vi.fn(async (onLine, onClose) => {
-    const p = { line: onLine, close: onClose, killed: false };
+  const procs: { line: (l: string) => void; close: () => void; killed: boolean; topics?: readonly string[] }[] = [];
+  const spawn: WatchSpawn = vi.fn(async (onLine, onClose, topics) => {
+    const p = { line: onLine, close: onClose, killed: false, topics };
     procs.push(p);
     return { kill: async () => void (p.killed = true) };
   });
@@ -184,5 +184,162 @@ describe("a poll loop on a topic", () => {
     hub.emit("needs");
     await vi.advanceTimersByTimeAsync(5 * NOTICE_SLOW_MS);
     expect(tick).not.toHaveBeenCalled();
+  });
+});
+
+describe("one read in flight (road-to-boards-that-show-what-the-run-recorded 1.5, F9)", () => {
+  it("`immediate` reads once at start; a timer and notices during a pending read start no second read; it settles, then exactly one more", async () => {
+    const hub = new NoticeHub();
+    const settles: (() => void)[] = [];
+    const tick = vi.fn((_t: PollTick) => new Promise<void>((r) => settles.push(r)));
+    const stop = pollTopic({ topics: ["sessions", "runs"], fastMs: 3000, tick, source: hub, immediate: true });
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(tick.mock.calls[0]![0]).toEqual({ cause: "start", watching: false });
+    await vi.advanceTimersByTimeAsync(3000 * 3);
+    hub.emit("sessions");
+    hub.emit("runs");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tick).toHaveBeenCalledTimes(1);
+    settles[0]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tick).toHaveBeenCalledTimes(2);
+    settles[1]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tick).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("a timer during a pending read is read once after it, not beside it", async () => {
+    const hub = new NoticeHub();
+    const settles: (() => void)[] = [];
+    let open = 0;
+    let most = 0;
+    const tick = vi.fn(() => {
+      most = Math.max(most, ++open);
+      return new Promise<void>((r) => settles.push(() => (open--, r())));
+    });
+    const stop = pollTopic({ topics: ["sessions"], fastMs: 1000, tick, source: hub });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tick).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(tick).toHaveBeenCalledTimes(1);
+    settles[0]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tick).toHaveBeenCalledTimes(2);
+    expect(most).toBe(1);
+    stop();
+  });
+});
+
+describe("the `runs` topic: asked for only while a loop listens and the window is shown (AC-1)", () => {
+  it("a notice line names runs", () => {
+    expect(parseNoticeLine('{"topic":"runs"}')).toEqual({ topic: "runs" });
+  });
+
+  it("the hub tells when the first loop of a topic arrives and the last one leaves", () => {
+    const hub = new NoticeHub();
+    const states: boolean[] = [];
+    hub.onDemand("runs", (on) => states.push(on));
+    const a = hub.subscribe(["sessions"], () => {});
+    const b = hub.subscribe(["sessions", "runs"], () => {});
+    const c = hub.subscribe(["runs"], () => {});
+    expect(states).toEqual([true]);
+    b();
+    c();
+    a();
+    expect(states).toEqual([true, false]);
+  });
+
+  it("a second watch with `--topics runs` runs only while demanded and shown; its notices reach `runs` loops and leave `watching` alone", async () => {
+    const hub = new NoticeHub();
+    const { procs, spawn } = fakeSpawns();
+    let hidden = false;
+    const viewers = new Set<() => void>();
+    const view = { hidden: () => hidden, onChange: (cb: () => void) => (viewers.add(cb), () => void viewers.delete(cb)) };
+    const stopHold = holdOptInTopic(hub, "runs", spawn, view);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawn).not.toHaveBeenCalled();
+    const heard = vi.fn();
+    const unsub = hub.subscribe(["runs"], heard);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(procs[0]!.topics).toEqual(["runs"]);
+    procs[0]!.line('{"status":"watching"}');
+    expect(hub.watching()).toBe(false);
+    procs[0]!.line('{"topic":"runs"}');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toHaveBeenCalledTimes(1);
+    // Hidden window: the watch ends; shown again: a new one.
+    hidden = true;
+    viewers.forEach((f) => f());
+    expect(procs[0]!.killed).toBe(true);
+    hidden = false;
+    viewers.forEach((f) => f());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    unsub();
+    expect(procs[1]!.killed).toBe(true);
+    await vi.advanceTimersByTimeAsync(10 * WATCH_RETRY_MAX_MS);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    stopHold();
+    expect(viewers.size).toBe(0);
+  });
+});
+
+describe("M1: the slow interval holds only while every topic a loop listens to is delivered", () => {
+  const shown = { hidden: () => false, onChange: () => () => {} };
+
+  it("an older engine that takes the window's watch but refuses `runs`: a loop of sessions + runs keeps its own interval; a sessions-only loop stays slow", async () => {
+    const hub = new NoticeHub();
+    hub.setWatching(true);
+    const { procs, spawn } = fakeSpawns();
+    const stopHold = holdOptInTopic(hub, "runs", spawn, shown);
+    const board = vi.fn();
+    const list = vi.fn();
+    const stopBoard = pollTopic({ topics: ["sessions", "runs"], fastMs: 3000, tick: board, source: hub });
+    const stopList = pollTopic({ topics: ["sessions"], fastMs: 3000, tick: list, source: hub });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(procs.length).toBe(1);
+    procs[0]!.close(); // `engine watch --topics runs` refused: the process ends before it watches
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(board.mock.calls.length).toBeGreaterThanOrEqual(9);
+    expect(list).not.toHaveBeenCalled();
+    // A later attempt that does watch `runs`: the board's loop is slow again.
+    await vi.advanceTimersByTimeAsync(NOTICE_SLOW_MS * 2);
+    const last = procs[procs.length - 1]!;
+    last.line('{"status":"watching"}');
+    board.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(board).not.toHaveBeenCalled();
+    // The watch ends again: fast at once.
+    last.close();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(board.mock.calls.length).toBeGreaterThanOrEqual(9);
+    stopBoard();
+    stopList();
+    stopHold();
+  });
+
+  it("a `runs` watch withheld on purpose (no loop wants it, or the window is hidden) is no gap", async () => {
+    const hub = new NoticeHub();
+    hub.setWatching(true);
+    expect(hub.delivering(["sessions", "runs"])).toBe(true);
+    const { procs, spawn } = fakeSpawns();
+    let hidden = false;
+    const viewers = new Set<() => void>();
+    const view = { hidden: () => hidden, onChange: (cb: () => void) => (viewers.add(cb), () => void viewers.delete(cb)) };
+    const stopHold = holdOptInTopic(hub, "runs", spawn, view);
+    const unsub = hub.subscribe(["runs"], () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    procs[0]!.close();
+    expect(hub.delivering(["sessions", "runs"])).toBe(false);
+    expect(hub.delivering(["sessions"])).toBe(true);
+    hidden = true;
+    viewers.forEach((f) => f());
+    expect(hub.delivering(["sessions", "runs"])).toBe(true);
+    hub.setWatching(false);
+    expect(hub.delivering(["sessions"])).toBe(false);
+    unsub();
+    stopHold();
   });
 });
