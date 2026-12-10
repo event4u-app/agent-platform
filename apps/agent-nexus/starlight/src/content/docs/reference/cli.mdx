@@ -674,6 +674,50 @@ Where a command takes a `<session>`, it is the full key (`provider/account/id`),
 | `alerts on\|off\|status [--threshold 80,95]` | Log a notification when a session's context passes these marks (default off). |
 | `desktop` <Badge text="Claude only" variant="note" /> | Which accounts ran sessions in each Claude Desktop window. |
 
+### Explorers: a swarm that looks at a website
+
+An explorers swarm points several agents at one area of your own website, each
+looking at it in a role. It is an ordinary `swarm`, with a target.
+
+```bash
+agent-nexus swarm start --cwd DIR --members claude,codex --prompt TEXT \
+  --target https://staging.example.com/shop [--roles "first-time visitor,returning visitor"] \
+  [--confirm-host staging.example.com:443]
+agent-nexus swarm explorers [--json]
+agent-nexus swarm explorers set [--max-per-host N] [--roles a,b]
+agent-nexus swarm explorers reset
+```
+
+- **`--target URL`** is the site to look at. Agent Nexus works out what kind of
+  site it is before the first member starts: `local`, `development`, `staging`,
+  `production` or `unknown`.
+- **`--roles a,b`** gives each member a role, in order, starting again at the
+  first role when there are more members than roles. The window shows the role
+  next to the member.
+- **`--confirm-host HOST:PORT`** is for the person only. See below.
+- **`swarm explorers`** shows the current settings. `set` changes them and
+  `reset` puts them back to the defaults. `--max-per-host` takes 1 to 12;
+  `--roles` sets the default roles for a start without `--roles`.
+
+What decides whether a swarm may start:
+
+- A `local` target, and a `development` or `staging` target you declared, start
+  without a question.
+- A `production` or `unknown` target is asked on every start. You type the host
+  back (`HOST:PORT`) in your own terminal. An agent cannot do this for you: the
+  confirmation is refused inside an agent session, an Agent Nexus pane or the
+  app's own terminal. The swarm card then shows
+  "confirmed by you".
+- At most 5 members look at the same host at once, counted over all running
+  swarms. You can change the limit between 1 and 12 with
+  `swarm explorers set --max-per-host`.
+- Each member's first message names its role and its area. On a `production` or
+  `unknown` target it also says the member may only read: no forms sent, nothing
+  changed.
+
+In the window, a swarm card with a target shows the site, its kind, and
+"confirmed by you" when you confirmed it.
+
 ### `sessions rm`
 
 `--yes` is required. A running session is never removed. When several accounts
