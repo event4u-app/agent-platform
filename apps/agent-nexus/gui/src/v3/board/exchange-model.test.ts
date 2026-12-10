@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ARENA_EXCHANGE_KEY, getArenaExchange, onArenaExchangeChange, setArenaExchange } from "../../settings-store.js";
-import { exchangeEffects, exchangeVisible, lineDiff, parseAnswers, parseAttacks, stripOf } from "./exchange.js";
+import { exchangeEffects, exchangeSteps, exchangeVisible, lineDiff, parseAnswers, parseAttacks, stripOf } from "./exchange.js";
 import type { BracketMatch, SideExchange } from "./types.js";
 
 const map = new Map<string, string>();
@@ -138,5 +138,40 @@ describe("the line diff", () => {
     const big = Array.from({ length: 5000 }, (_, i) => `l${i}`).join("\n");
     const other = Array.from({ length: 5000 }, (_, i) => `m${i}`).join("\n");
     expect(lineDiff(big, other).flatMap((h) => h.lines).length).toBe(10000);
+  });
+});
+
+describe("exchangeSteps", () => {
+  const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 12, 0, n)).toISOString();
+  const full = (over: Partial<BracketMatch> = {}) =>
+    match({
+      verdict: verdict(),
+      exchange: { a: side({ fileTimes: { attacks: t(1), defence: t(3), revised: t(5) } }), b: side({ fileTimes: { attacks: t(2), defence: t(4), revised: t(6) } }), verdictFileTime: t(7) },
+      ...over,
+    });
+
+  it("orders the recorded files by file time", () => {
+    const m = full();
+    m.exchange!.a.fileTimes.revised = t(9);
+    m.exchange!.b.fileTimes.attacks = t(0);
+    expect(exchangeSteps(m).map((s) => s.file)).toEqual(["attacks-on-b.md", "attacks-on-a.md", "defence-a.md", "defence-b.md", "revised-b.md", "verdict.json", "revised-a.md"]);
+  });
+  it("keeps the fixed order on equal times", () => {
+    const same = t(1);
+    const m = match({ verdict: verdict(), exchange: { a: side({ fileTimes: { attacks: same, defence: same } }), b: side({ fileTimes: { attacks: same } }), verdictFileTime: same } });
+    expect(exchangeSteps(m).map((s) => s.file)).toEqual(["attacks-on-a.md", "attacks-on-b.md", "defence-a.md", "verdict.json"]);
+  });
+  it("is empty for an unfinished match or one without an exchange", () => {
+    expect(exchangeSteps(full({ verdict: null }))).toEqual([]);
+    expect(exchangeSteps(match({ verdict: verdict() }))).toEqual([]);
+  });
+  it("skips a file without a time", () => {
+    const m = full();
+    delete m.exchange!.a.fileTimes.defence;
+    delete m.exchange!.verdictFileTime;
+    const files = exchangeSteps(m).map((s) => s.file);
+    expect(files).not.toContain("defence-a.md");
+    expect(files).not.toContain("verdict.json");
+    expect(files.length).toBe(5);
   });
 });

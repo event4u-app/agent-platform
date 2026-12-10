@@ -5,12 +5,13 @@
  * component's state and is gone when it closes — Nexus keeps no copy.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils.js";
-import { t, tp, type TKey } from "../../i18n/index.js";
+import { locale, t, tp, type TKey } from "../../i18n/index.js";
 import { DiffLines } from "../chat.js";
-import { lineDiff, parseAnswers, parseAttacks, sideFiles } from "./exchange.js";
+import { exchangeSteps, lineDiff, parseAnswers, parseAttacks, sideFiles } from "./exchange.js";
+import type { ExchangeStep } from "./exchange.js";
 import type { BracketMatch, ExchangeFileName, Fatal, Severity } from "./types.js";
 
 /** Reads one file of the match's exchange (run and session already bound). null: the file is not there. */
@@ -59,6 +60,8 @@ function useExchangeText(read: ReadExchange | undefined, matchId: string, names:
   return state;
 }
 
+const STEP_BTN = "inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-ac-line text-[11.5px] text-ac-soft hover:bg-ac-raise hover:text-ac-text disabled:opacity-70";
+
 const SEV_TONE: Record<Severity, string> = { FATAL: "bg-ac-alert text-ac-on-color", MAJOR: "bg-ac-warn-tint text-ac-warn-text", MINOR: "bg-ac-raise text-ac-soft" };
 
 /** Text with nothing in it as far as the run recorded: empty, or the word the engine writes for no output. */
@@ -83,18 +86,23 @@ function Revision({ before, after, differs }: { before: string; after: string; d
   );
 }
 
-function SideExchangeView({ match, side, texts }: { match: BracketMatch; side: "a" | "b"; texts: Texts }) {
+/** The files reached so far while stepping; null shows everything. */
+type Reached = ReadonlySet<string> | null;
+
+function SideExchangeView({ match, side, texts, reached }: { match: BracketMatch; side: "a" | "b"; texts: Texts; reached: Reached }) {
   const ex = match.exchange![side];
   const id = (side === "a" ? match.a : match.b) ?? side.toUpperCase();
   const names = sideFiles(side);
-  const ruling: Fatal | null = match.verdict ? match.verdict.fatal[side] : null;
-  const attacksText = texts.text[names.attacks];
-  const defenceText = texts.text[names.defence];
+  const seen = (file: string) => !reached || reached.has(file);
+  const ruling: Fatal | null = match.verdict && seen("verdict.json") ? match.verdict.fatal[side] : null;
+  const attacksText = seen(names.attacks) ? texts.text[names.attacks] : undefined;
+  const defenceText = seen(names.defence) ? texts.text[names.defence] : undefined;
   const attacks = typeof attacksText === "string" ? parseAttacks(attacksText) : [];
   const answers = typeof defenceText === "string" ? parseAnswers(defenceText) : new Map();
-  const checks = texts.text[names.checks];
-  const before = texts.text[names.original];
-  const after = texts.text[names.revised];
+  // Checks carry no file time, so they wait for "Show all" while stepping.
+  const checks = reached ? undefined : texts.text[names.checks];
+  const before = seen(names.revised) ? texts.text[names.original] : undefined;
+  const after = seen(names.revised) ? texts.text[names.revised] : undefined;
   return (
     <section aria-label={t("arena.ex.side", { side: side.toUpperCase(), id })} data-exchange-side={side} className="flex flex-col gap-2 rounded-[10px] border border-ac-line p-2">
       <div className="flex items-center gap-2">
@@ -159,8 +167,26 @@ function SideExchangeView({ match, side, texts }: { match: BracketMatch; side: "
   );
 }
 
+/** The step being shown, clamped to the steps there are; null while everything shows (fewer than two steps never step). Pure. */
+export const steppingAt = (steps: readonly ExchangeStep[], step: number | null): number | null => (steps.length >= 2 && step !== null ? Math.min(step, steps.length - 1) : null);
+
+/** True while stepping and the verdict file is not reached yet: what the verdict carries stays out of the flyout. Pure. */
+export function verdictWithheld(steps: readonly ExchangeStep[], step: number | null): boolean {
+  const at = steppingAt(steps, step);
+  if (at === null) return false;
+  const v = steps.findIndex((s) => s.kind === "verdict");
+  return v < 0 || at < v;
+}
+
+/** The step a match flyout shows, reset when another match opens. The flyout holds it so the parts outside the panel follow. */
+export function useExchangeStep(matchId: string): [number | null, (s: number | null) => void] {
+  const [step, setStep] = useState<number | null>(null);
+  useEffect(() => setStep(null), [matchId]);
+  return [step, setStep];
+}
+
 /** The exchange above the scores in a match flyout. Reads on mount (and when a file appears), never on a poll. */
-export function MatchExchangePanel({ match, read }: { match: BracketMatch; read?: ReadExchange }) {
+export function MatchExchangePanel({ match, read, step: heldStep, onStep }: { match: BracketMatch; read?: ReadExchange; step?: number | null; onStep?: (s: number | null) => void }) {
   const ex = match.exchange;
   const names: ExchangeFileName[] = [];
   if (ex) {
@@ -175,13 +201,80 @@ export function MatchExchangePanel({ match, read }: { match: BracketMatch; read?
   }
   const stamp = ex ? (["a", "b"] as const).map((sd) => Object.values(ex[sd].fileTimes).join(",")).join("|") : "";
   const texts = useExchangeText(read, match.id, names, !!ex, stamp);
+  const steps = useMemo(() => exchangeSteps(match), [match]);
+  const [ownStep, setOwnStep] = useExchangeStep(match.id);
+  const held = onStep !== undefined;
+  const step = held ? (heldStep ?? null) : ownStep;
+  const setStep = held ? onStep : setOwnStep;
+  // Keyboard: the control that was activated disappears, so focus moves to its counterpart (Next on entering, the start button on leaving).
+  const focusTo = useRef<"step" | "start" | null>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const prevRef = useRef<HTMLButtonElement>(null);
+  const allRef = useRef<HTMLButtonElement>(null);
+  const stepping = steppingAt(steps, step);
+  const showingAll = stepping === null;
+  useEffect(() => {
+    const to = focusTo.current;
+    focusTo.current = null;
+    if (to === "start") startRef.current?.focus();
+    if (to === "step") [nextRef.current, prevRef.current, allRef.current].find((b) => b && !b.disabled)?.focus();
+  }, [showingAll]);
   if (!ex) return null;
+  const reached: Reached = stepping === null ? null : new Set(steps.slice(0, stepping + 1).map((s) => s.file));
+  const cur = stepping === null ? null : steps[stepping];
   return (
     <section aria-label={t("arena.ex.title")} data-exchange="" className="flex flex-col gap-2">
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ac-muted">{t("arena.ex.title")}</h3>
+      {steps.length >= 2 && (
+        <div role="group" aria-label={t("arena.step.aria")} data-exchange-steps="" className="flex flex-wrap items-center gap-1.5">
+          {cur ? (
+            <>
+              <button ref={prevRef} type="button" aria-label={t("arena.step.prev")} disabled={stepping === 0} onClick={() => setStep(stepping! - 1)} className={STEP_BTN}>
+                ‹
+              </button>
+              <button ref={nextRef} type="button" aria-label={t("arena.step.next")} disabled={stepping === steps.length - 1} onClick={() => setStep(stepping! + 1)} className={STEP_BTN}>
+                ›
+              </button>
+              <span className="text-[11.5px] text-ac-soft" data-step-at="">
+                {t("arena.step.at", { n: stepping! + 1, total: steps.length })}
+              </span>
+              <span className="min-w-0 font-ac-mono text-[11px] text-ac-soft" data-step-file="">
+                {t("arena.step.file", { file: cur.file, time: new Date(cur.time).toLocaleString(locale()) })}
+              </span>
+              <button
+                ref={allRef}
+                type="button"
+                onClick={() => {
+                  focusTo.current = "start";
+                  setStep(null);
+                }}
+                className={cn(STEP_BTN, "ml-auto px-2")}
+              >
+                {t("arena.step.all")}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                ref={startRef}
+                type="button"
+                onClick={() => {
+                  focusTo.current = "step";
+                  setStep(0);
+                }}
+                className={cn(STEP_BTN, "px-2")}
+              >
+                {t("arena.step.start")}
+              </button>
+              <span className="text-[11.5px] text-ac-soft">{tp("arena.step.of", steps.length)}</span>
+            </>
+          )}
+        </div>
+      )}
       {texts.loading && <p className="text-[11.5px] text-ac-muted">{t("arena.ex.reading")}</p>}
       {texts.error && <p className="text-[11.5px] text-ac-alert-text">{t(texts.error)}</p>}
-      {!texts.loading && !texts.error && (["a", "b"] as const).map((side) => (match[side] ? <SideExchangeView key={side} match={match} side={side} texts={texts} /> : null))}
+      {!texts.loading && !texts.error && (["a", "b"] as const).map((side) => (match[side] ? <SideExchangeView key={side} match={match} side={side} texts={texts} reached={reached} /> : null))}
     </section>
   );
 }
