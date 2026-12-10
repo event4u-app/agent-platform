@@ -655,6 +655,12 @@ export async function councilSay(key: string, run: string, msg: import("./v3/boa
   await runCli(["workflows", key, "--council", run, ...flag, "--json"]);
 }
 
+/** `workflows <session> --council RUN --history --json`: every event of a live table's log, for the board's history (read once when it opens). */
+export async function councilHistory(key: string, run: string): Promise<import("./v3/board/types.js").CouncilHistory> {
+  const o = JSON.parse(await runCli(["workflows", key, "--council", run, "--history", "--json"]));
+  return { council: typeof o.council === "string" ? o.council : run, total: Number(o.total) || 0, pruned: o.pruned === true, sessionLive: o.sessionLive === true, events: Array.isArray(o.events) ? o.events : [] };
+}
+
 /** `deliberation get [--session KEY] --json`: whether the agent offers a council, arena or panel — for one session, or globally. */
 export async function deliberationGet(key?: string): Promise<import("./v3/deliberation.js").DeliberationState> {
   return JSON.parse(await runCli(["deliberation", "get", ...(key ? ["--session", key] : []), "--json"]));

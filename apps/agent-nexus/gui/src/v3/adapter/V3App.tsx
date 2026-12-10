@@ -678,6 +678,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           readLine={ipc.bracketLineOutput}
           readExchange={boardExchangeReader(row?.cwd ?? undefined)}
           speak={ipc.councilSay}
+          history={ipc.councilHistory}
           onSession={onSession}
           rename={ipc.arenaRename}
           transcript={(agentId) => <SubagentTranscript key={`${key}#${agentId}`} parent={key} agentId={agentId} />}

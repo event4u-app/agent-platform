@@ -10,7 +10,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { bracketRoot, bracketRuns, readBracket, readLineOutput, recordedExchangeFile, setRunName, type BracketView } from "../bracket.js";
-import { councilNames, councilRoot, liveRoot, readCouncils, readLiveTables, writeInbox, type CouncilView, type InboxMessage } from "../council-runs.js";
+import { councilNames, councilRoot, liveRoot, readCouncils, readLiveHistory, readLiveLogs, writeInbox, type CouncilView, type InboxMessage, type LiveHistory } from "../council-runs.js";
+import { foldLive } from "../council-live-fold.js";
 import { openTool, readConfined, readTail, sessionFolder } from "../lineage.js";
 import { die, ROOT } from "../profiles.js";
 import { readWorkflows, summarize, workflowRecordsDir, type WorkflowRun, type WorkflowSummary } from "../workflows.js";
@@ -163,9 +164,9 @@ export function boardFields(transcript: string, live: boolean, cwd?: string, mem
     if (!namesCouncil) continue;
     const cRoot = councilRoot(dir);
     const named = cRoot ? councilNames(cRoot, mentions) : { files: [], debates: [] };
-    const tables = readLiveTables(dir, mentions, live);
+    const tables = readLiveLogs(dir, mentions, live);
     if (named.files.length || named.debates.length || tables.length) council = true;
-    if (tables.some((t) => t.live.listening)) out.councilLive = true;
+    if (tables.some((t) => t.live?.listening)) out.councilLive = true;
   }
   if (brackets.length) {
     out.brackets = brackets;
@@ -190,6 +191,20 @@ export function councilMessage(flags: Record<string, string | boolean>): InboxMe
   return flags.pause ? { type: "pause" } : flags.resume ? { type: "resume" } : flags.stop ? { type: "stop" } : null;
 }
 
+/**
+ * `--council RUN --history`: a live table's whole log, read from the first of
+ * the session's folders that has it — for the main window's history only (no
+ * MCP tool, no remote rpc method reads it).
+ */
+export function councilHistory(cwds: readonly string[], run: string, sessionLive: boolean): ({ council: string } & LiveHistory) | { error: string } {
+  if (!/^[A-Za-z0-9._-]{1,120}$/.test(run) || run === "." || run === "..") return { error: `${run} is not a council run name` };
+  for (const cwd of cwds) {
+    const h = readLiveHistory(cwd, run, sessionLive);
+    if (h) return { council: run, ...h };
+  }
+  return { error: `no live council ${run}` };
+}
+
 /** `--exchange RUN/MATCH/NAME`: exactly three parts, none of them a path step. Pure. */
 export function exchangeSpec(spec: string): { run: string; match: string; name: string } | null {
   const parts = spec.split("/");
@@ -198,10 +213,27 @@ export function exchangeSpec(spec: string): { run: string; match: string; name: 
   return { run, match, name };
 }
 
+/** The session runs: the caller says so (`--live`), or its transcript was written in the last ten minutes. */
+function sessionLive(transcript: string, flags: Record<string, string | boolean>): boolean {
+  if (flags.live === true) return true;
+  try {
+    return Date.now() - fs.statSync(transcript).mtimeMs < LIVE_WINDOW_MS;
+  } catch {
+    return false;
+  }
+}
+
 export function cmdWorkflows(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--exchange RUN/MATCH/FILE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]");
+  if (!arg) die("usage: agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--exchange RUN/MATCH/FILE] [--council RUN --say TEXT|--pause|--resume|--stop|--history] [--arena RUN --name TEXT|--decision TEXT]");
   const t = target(arg);
   if (t.provider !== "claude" || !t.transcript) die("workflows reads Claude sessions only");
+  if (typeof flags.council === "string" && flags.history === true) {
+    const h = councilHistory(sessionCwds(t), flags.council, sessionLive(t.transcript, flags));
+    if ("error" in h) return die(h.error);
+    if (flags.json) return void console.log(JSON.stringify(h));
+    const last = foldLive(h.events, h.council, h.sessionLive, { feedKeep: Infinity });
+    return void console.log(`council ${h.council} · ${h.total} events${last ? ` · ${last.status} · ${last.feed.length} feed lines` : " · no start in the read"}${h.pruned ? " · pruned: the log's first lines are past the read bound" : ""}`);
+  }
   if (typeof flags.council === "string") {
     let msg: InboxMessage | null;
     try {
@@ -260,14 +292,7 @@ export function cmdWorkflows(arg: string | undefined, flags: Record<string, stri
     if (flags.json) return void console.log(JSON.stringify({ key: t.key, run, line, text }));
     return void process.stdout.write(text);
   }
-  let live = flags.live === true;
-  if (!live) {
-    try {
-      live = Date.now() - fs.statSync(t.transcript).mtimeMs < LIVE_WINDOW_MS;
-    } catch {
-      live = false;
-    }
-  }
+  const live = sessionLive(t.transcript, flags);
   const memo = new MarkMemo(marksFile(ROOT));
   const o = readOrchestration(t.transcript, sessionCwds(t), t.key, live, memo);
   memo.save();

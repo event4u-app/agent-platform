@@ -180,11 +180,22 @@ export interface CouncilLive {
   seats: LiveSeat[];
   said: { text: string; at: string; before?: string }[];
   refused: number;
-  feed: { at: string; text: string; kind: "seat" | "human" | "table" }[];
+  /** `text`: the CLI's English; `code` + `params`: what the window translates (src/council-live-fold.ts LiveFeedCode). */
+  feed: { at: string; text: string; kind: "seat" | "human" | "table"; code?: string; params?: Record<string, string | number> }[];
   turn: number;
   startedAt?: string;
   finishedAt?: string;
   listening: boolean;
+}
+
+/** `workflows <session> --council RUN --history --json`: a live table's whole log, each event bounded (src/council-runs.ts readLiveHistory). */
+export interface CouncilHistory {
+  council: string;
+  total: number;
+  /** The log is longer than the read bound: its first lines may be missing. */
+  pruned: boolean;
+  sessionLive: boolean;
+  events: Record<string, unknown>[];
 }
 
 export type CouncilMessage = { type: "say"; text: string } | { type: "pause" } | { type: "resume" } | { type: "stop" };
@@ -214,6 +225,8 @@ export interface CouncilView {
   open: boolean;
   updatedAt?: string;
   live?: CouncilLive;
+  /** The run's live.jsonl is past the read bound and its cut tail holds no start: no table, but history says why. */
+  livePruned?: true;
 }
 
 export interface Orchestration {
