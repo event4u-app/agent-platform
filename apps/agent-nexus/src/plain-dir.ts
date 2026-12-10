@@ -96,7 +96,14 @@ export function writeConfined(
   const tmp = path.join(c.dir, opts.tmpName ?? `.${name}.${crypto.randomBytes(8).toString("hex")}.tmp`);
   const file = path.join(c.dir, name);
   const fd = fs.openSync(tmp, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
-  const mine = fs.fstatSync(fd, { bigint: true });
+  let mine: fs.BigIntStats;
+  try {
+    mine = fs.fstatSync(fd, { bigint: true });
+  } catch (e) {
+    // Nothing written: the empty file stays, the descriptor does not.
+    fs.closeSync(fd);
+    throw e;
+  }
   const ours = (p: string): boolean => {
     try {
       const st = fs.lstatSync(p, { bigint: true });

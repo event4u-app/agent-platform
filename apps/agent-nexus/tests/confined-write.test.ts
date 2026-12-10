@@ -191,6 +191,38 @@ test("writeConfined: a swap between the open and the write leaves no bytes behin
   assert.deepEqual(filesBelow(elsewhere), [], "the empty file it made was removed too");
 });
 
+test("writeConfined: a swap right before the rename publishes nothing behind the link and nothing in place", () => {
+  for (const back of [false, true]) {
+    const root = realTmp("asw-confined-root-");
+    const elsewhere = realTmp("asw-confined-elsewhere-");
+    fs.mkdirSync(path.join(elsewhere, "b"));
+    const c = confineDir(root, ["a", "b"], (d) => `${d} is a symlink`);
+    // `back`: the link points at the moved folder itself, so the rename by path succeeds through it.
+    const target = () => (back ? path.join(root, "a.moved") : elsewhere);
+    const realRename = nodeFs.renameSync;
+    let swapped = false;
+    nodeFs.renameSync = function (this: unknown, from: fs.PathLike, to: fs.PathLike) {
+      if (!swapped && String(from).endsWith(".tmp")) {
+        swapped = true;
+        realRename(path.join(root, "a"), path.join(root, "a.moved"));
+        nodeFs.symlinkSync(target(), path.join(root, "a"), "junction");
+      }
+      return realRename.call(this, from, to);
+    } as typeof fs.renameSync;
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => writeConfined(c, "out.json", "private"));
+    } finally {
+      nodeFs.renameSync = realRename;
+      syncBuiltinESMExports();
+    }
+    assert.ok(swapped);
+    assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
+    for (const f of filesBelow(path.join(root, "a.moved"))) assert.equal(fs.readFileSync(f, "utf8"), "", `no bytes left in ${f}`);
+    assert.equal(fs.existsSync(path.join(root, "a.moved", "b", "out.json")), false, "not published");
+  }
+});
+
 test("writeConfined: writes and replaces a planted link at the target instead of writing through it", () => {
   const root = realTmp("asw-confined-root-");
   const victim = path.join(realTmp("asw-confined-victim-"), "victim");

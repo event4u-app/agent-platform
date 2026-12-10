@@ -241,6 +241,21 @@ export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?
     fh = undefined;
     if (!stillOurs()) throw new ModelError("path", `${dir} or its partial changed during the download; nothing was stored`);
     await fs.promises.rename(partial, final);
+    // The rename goes by path: a folder swapped after the check above is caught here, and the file taken back.
+    let published = false;
+    try {
+      published = confinedDir(opts.root, false) === dir && same(fs.lstatSync(dir), dirId) && same(fs.lstatSync(final), mine);
+    } catch {
+      /* not ours */
+    }
+    if (!published) {
+      try {
+        if (same(fs.lstatSync(final), mine)) fs.rmSync(final, { force: true });
+      } catch {
+        /* gone */
+      }
+      throw new ModelError("path", `${dir} changed while the model was stored; nothing was stored`);
+    }
     return final;
   } catch (e) {
     await reader?.cancel().catch(() => undefined);

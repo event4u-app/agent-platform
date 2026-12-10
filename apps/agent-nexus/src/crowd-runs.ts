@@ -393,7 +393,14 @@ export function writeEvidenceFile(dir: string, name: string, text: string): void
   if (!EVIDENCE_NAME.test(name)) throw new Error(`crowd: ${JSON.stringify(name.slice(0, 40))} is not a plain name for an evidence file`);
   const file = path.join(dir, name);
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o600);
-  const mine = fs.fstatSync(fd, { bigint: true });
+  let mine: fs.BigIntStats;
+  try {
+    mine = fs.fstatSync(fd, { bigint: true });
+  } catch (e) {
+    // Nothing written: the empty file stays, the descriptor does not.
+    fs.closeSync(fd);
+    throw e;
+  }
   const ours = (): boolean => {
     try {
       const st = fs.lstatSync(file, { bigint: true });
