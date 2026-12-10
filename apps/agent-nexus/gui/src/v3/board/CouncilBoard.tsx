@@ -16,6 +16,7 @@ import { cn } from "../../lib/utils.js";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { Markdown } from "../markdown/Markdown.js";
 import type { CouncilLive, CouncilMessage, CouncilSeat, CouncilView, LiveSeat, LiveStatus } from "./types.js";
+import { useMotion } from "./use-motion.js";
 import "./board.css";
 
 /** Where seat `i` of `n` sits around the table, in % of the table's box: the first at the top, clockwise. Pure. */
@@ -103,6 +104,7 @@ export interface CouncilBoardProps {
 }
 
 export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
+  const motion = useMotion();
   const [round, setRound] = useState<number | null>(null);
   const [open, setOpen] = useState<TableSeat | null>(null);
   useEffect(() => {
@@ -135,7 +137,7 @@ export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
   const status = live ? STATUS[live.status] : council.open ? STATUS.running : null;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    <div className="ab-board flex min-h-0 min-w-0 flex-1" data-motion={motion}>
       <div className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
         <header className="rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3">
           <div className="flex items-start gap-3">
@@ -336,8 +338,13 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
-  const feedEnd = useRef<HTMLLIElement>(null);
-  useEffect(() => feedEnd.current?.scrollIntoView?.({ block: "nearest" }), [live.feed.length]);
+  const feedBox = useRef<HTMLOListElement>(null);
+  // Only the feed box follows the newest line (always, not only when already at the bottom); scrollIntoView would move the whole board and the table out of view.
+  useEffect(() => {
+    const box = feedBox.current;
+    if (box) box.scrollTop = box.scrollHeight;
+    // The feed keeps its latest lines, so once full the length stays put: follow the newest line itself.
+  }, [live.feed.length, live.feed[live.feed.length - 1]?.at, live.feed[live.feed.length - 1]?.text]);
   const send = (msg: CouncilMessage) => {
     if (!speak) return;
     setBusy(true);
@@ -357,9 +364,9 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
   const can = !!speak && live.listening && !busy;
   return (
     <section aria-label={t("council.speaker.area")} className="mx-auto max-w-[760px]">
-      <ol className="max-h-[220px] overflow-y-auto rounded-[10px] border border-ac-line bg-ac-panel">
+      <ol ref={feedBox} className="max-h-[220px] overflow-y-auto rounded-[10px] border border-ac-line bg-ac-panel">
         {live.feed.map((f, i) => (
-          <li key={`${i}:${f.at}`} ref={i === live.feed.length - 1 ? feedEnd : undefined} className={cn("flex gap-2 border-b border-ac-line px-3 py-1.5 text-[11.5px] last:border-b-0", i === live.feed.length - 1 && "ab-enter", f.kind === "human" ? "bg-ac-violet-tint text-ac-violet-text" : f.kind === "table" ? "text-ac-muted" : "text-ac-text")}>
+          <li key={`${i}:${f.at}`} className={cn("flex gap-2 border-b border-ac-line px-3 py-1.5 text-[11.5px] last:border-b-0", i === live.feed.length - 1 && "ab-enter", f.kind === "human" ? "bg-ac-violet-tint text-ac-violet-text" : f.kind === "table" ? "text-ac-muted" : "text-ac-text")}>
             <span className="shrink-0 font-ac-mono text-[11px] text-ac-muted">{f.at.slice(11, 19)}</span>
             <span className="min-w-0">{f.text}</span>
           </li>

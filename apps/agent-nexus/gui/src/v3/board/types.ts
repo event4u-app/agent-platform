@@ -83,14 +83,41 @@ export interface BracketMatch {
   jury?: { outcome?: string; reason?: string };
   provisional?: { verdict: Verdict; winner: string | null; agentId: string; notes: string[] };
   judging?: { agentId: string; doing?: string };
+  working?: { role: "attack" | "defend" | "other"; side?: "a" | "b"; agentId: string; doing?: string };
   report?: { checks?: string; critique?: string; agentId: string };
+  /** What the match folder holds (boards-that-show-what-the-run-recorded 2.1); absent when it holds none of the files. */
+  exchange?: MatchExchange;
 }
+
+export type Severity = "FATAL" | "MAJOR" | "MINOR";
+
+export interface SideExchange {
+  files: { original: boolean; attacks: boolean; defence: boolean; revised: boolean; checks: boolean };
+  /** Attacks the side took; null when there is no file or no header parsed (shown as text, no count). */
+  attacks: Record<Severity, number> | null;
+  answers: { conceded: number; rebutted: number } | null;
+  /** null when either file is missing or over the byte bound. */
+  revisedDiffers: boolean | null;
+  /** File modification times, ISO: when a file was last written, not when a step happened. */
+  fileTimes: { attacks?: string; defence?: string; revised?: string };
+}
+
+export interface MatchExchange {
+  a: SideExchange;
+  b: SideExchange;
+  verdictFileTime?: string;
+}
+
+export const EXCHANGE_FILES = ["original-a.md", "original-b.md", "attacks-on-a.md", "attacks-on-b.md", "defence-a.md", "defence-b.md", "revised-a.md", "revised-b.md", "checks-a.txt", "checks-b.txt"] as const;
+export type ExchangeFileName = (typeof EXCHANGE_FILES)[number];
 
 export type BracketPhase = "generating" | "judging" | "appeals" | "advancing" | "done";
 
 export interface BracketView {
   run: string;
   dir: string;
+  /** The absolute folder the CLI read the run from (one of the session's cwds); absent from an older CLI. */
+  cwd?: string;
   taskTitle?: string;
   /** What a person calls the run (theirs, the agent's, the task's title, else the id). */
   name?: string;

@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { bracketRoot, bracketRuns, readBracket, readLineOutput, setRunName, type BracketView } from "../bracket.js";
+import { bracketRoot, bracketRuns, readBracket, readLineOutput, recordedExchangeFile, setRunName, type BracketView } from "../bracket.js";
 import { councilNames, councilRoot, liveRoot, readCouncils, readLiveTables, writeInbox, type CouncilView, type InboxMessage } from "../council-runs.js";
 import { openTool, readConfined, readTail, sessionFolder } from "../lineage.js";
 import { die, ROOT } from "../profiles.js";
@@ -158,7 +158,7 @@ export function boardFields(transcript: string, live: boolean, cwd?: string, mem
   for (const dir of folders) {
     const bRoot = namesBracket ? bracketRoot(dir) : null;
     if (bRoot)
-      for (const b of namedBrackets(bracketRuns(bRoot), mentions).map((r) => readBracket(dir, r)))
+      for (const b of namedBrackets(bracketRuns(bRoot), mentions).map((r) => readBracket(dir, r, [], { exchange: false })))
         if (b && !brackets.some((x) => x.run === b.run)) brackets.push({ run: b.run, round: b.round, phase: b.phase, alive: b.lines.filter((l) => l.status === "alive").length, total: b.lines.length, champion: b.champion, ...(b.name && (b.nameBy === "user" || b.nameBy === "agent") ? { name: b.name } : {}), ...(b.decision && b.decisionBy !== "id" ? { decision: b.decision } : {}) });
     if (!namesCouncil) continue;
     const cRoot = councilRoot(dir);
@@ -190,8 +190,16 @@ export function councilMessage(flags: Record<string, string | boolean>): InboxMe
   return flags.pause ? { type: "pause" } : flags.resume ? { type: "resume" } : flags.stop ? { type: "stop" } : null;
 }
 
+/** `--exchange RUN/MATCH/NAME`: exactly three parts, none of them a path step. Pure. */
+export function exchangeSpec(spec: string): { run: string; match: string; name: string } | null {
+  const parts = spec.split("/");
+  if (parts.length !== 3 || parts.some((p) => !p || p === "." || p === ".." || p.includes("\\"))) return null;
+  const [run, match, name] = parts as [string, string, string];
+  return { run, match, name };
+}
+
 export function cmdWorkflows(arg: string | undefined, flags: Record<string, string | boolean>): void {
-  if (!arg) die("usage: agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]");
+  if (!arg) die("usage: agent-nexus workflows <session> [--json] [--live] [--line RUN/LINE] [--exchange RUN/MATCH/FILE] [--council RUN --say TEXT|--pause|--resume|--stop] [--arena RUN --name TEXT|--decision TEXT]");
   const t = target(arg);
   if (t.provider !== "claude" || !t.transcript) die("workflows reads Claude sessions only");
   if (typeof flags.council === "string") {
@@ -229,6 +237,21 @@ export function cmdWorkflows(arg: string | undefined, flags: Record<string, stri
       errors.push(r.error);
     }
     die(errors[errors.length - 1] ?? `no arena ${flags.arena}`);
+  }
+  if (typeof flags.exchange === "string") {
+    // A finished match's exchange only; an open match is the app's (main window) to show, never an agent's to read.
+    const spec = exchangeSpec(flags.exchange);
+    if (!spec) die(`--exchange needs RUN/MATCH/FILE, not ${flags.exchange}`);
+    const errors: string[] = [];
+    for (const cwd of sessionCwds(t)) {
+      const r = recordedExchangeFile(cwd, spec.run, spec.match, spec.name);
+      if (r.ok) {
+        if (flags.json) return void console.log(JSON.stringify({ key: t.key, ...spec, text: r.text }));
+        return void process.stdout.write(r.text);
+      }
+      errors.push(r.error);
+    }
+    die(errors.find((e) => /match still open|not an exchange file|not a (run|match) id/.test(e)) ?? errors[errors.length - 1] ?? `no arena ${spec.run}`);
   }
   if (typeof flags.line === "string") {
     const [run, line] = flags.line.split("/");

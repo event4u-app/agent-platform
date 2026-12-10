@@ -128,7 +128,7 @@ export function readTail(file: string, maxBytes: number): string {
  */
 export function sessionFolder(transcript: string): string | null {
   try {
-    return path.join(fs.realpathSync(path.dirname(transcript)), path.basename(transcript, ".jsonl"));
+    return path.join(fs.realpathSync.native(path.dirname(transcript)), path.basename(transcript, ".jsonl"));
   } catch {
     return null;
   }
@@ -170,7 +170,7 @@ function samePath(folder: string, real: string, opened: fs.Stats): boolean {
 export function readConfined(folder: string, file: string, maxBytes: number): ConfinedRead | null {
   let real: string;
   try {
-    real = fs.realpathSync(file);
+    real = fs.realpathSync.native(file);
   } catch {
     return null;
   }

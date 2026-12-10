@@ -18,14 +18,15 @@ import {
   getPetPrevPos,
   getPetReactKinds,
   getPetSize,
-  getPetMotion,
+  getMotion,
+  onMotionChange,
   getPetTier,
   setPetBubbleDurationFlag,
   setPetBubblesFlag,
   setPetChoice,
   setPetEnabledFlag,
   setPetLabelFlag,
-  setPetMotionFlag,
+  setMotionFlag,
   setPetPosLockFlag,
   setPetPresenceFlag,
   setPetPrevPos,
@@ -111,7 +112,12 @@ export function PetSettings() {
   const [bubbles, setBubbles] = usePref(getPetBubbles, setPetBubblesFlag);
   const [bubbleDuration, setBubbleDuration] = usePref<BubbleDuration>(getPetBubbleDuration, setPetBubbleDurationFlag);
   const [size, setSize] = usePref<PetSize>(getPetSize, setPetSizeFlag);
-  const [motion, setMotion] = usePref<PetMotion>(getPetMotion, setPetMotionFlag);
+  const [motion, showMotion] = useState<PetMotion>(getMotion);
+  useEffect(() => onMotionChange(() => showMotion(getMotion())), []);
+  const setMotion = (m: PetMotion) => {
+    showMotion(m);
+    setMotionFlag(m);
+  };
   const [posLock, setPosLock] = usePref(getPetPosLock, setPetPosLockFlag);
   const [label, setLabel] = usePref(getPetLabel, setPetLabelFlag);
   const [devMode] = useState(() => IS_DEV && getDevMode());

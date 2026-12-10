@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { boundResult, journalCalls, readWorkflowRun, readWorkflows, scriptMeta, summarize, workflowAgentTranscript, workflowArgs } from "../src/workflows.js";
-import { approachOf, decide, labelIds, parseBracket, phaseOf, rationaleOf, readBracket, total, toVerdict, type Scores } from "../src/bracket.js";
+import { approachOf, decide, labelIds, matchRole, overlay, parseBracket, phaseOf, rationaleOf, readBracket, total, toVerdict, type Scores } from "../src/bracket.js";
 import { headlineOf, parseCouncil, parseDebate, readCouncils } from "../src/council-runs.js";
 import { boardFields, namedBrackets, readOrchestration } from "../src/commands/workflows.js";
 
@@ -369,4 +369,62 @@ test("MarkMemo: a transcript is read once, then only what it appends; the memo s
   const m = again.marks(t);
   assert.deepEqual([m.brackets, m.responses], [["one"], ["r.json"]], "a line still being written is not read");
   assert.deepEqual(marksIn('x "name":"Skill","input":{"skill":"panel-review"} y', 10).panels, [{ command: "panel:review", args: "", at: 12 }]);
+});
+
+test("overlay: who works on a match follows the label's role, not the bare match id", () => {
+  const agent = (label: string, id: string) => ({ agentId: id, label, state: "running" as const, attempts: 1, doing: "Bash · npm test" });
+  const view = (label: string) => {
+    const v = parseBracket(JSON.stringify(bracketState()), "demo")!;
+    const run = { runId: "r", name: "n", status: "running", phases: [], agents: [agent(label, "x1")], resumed: false } as unknown as Parameters<typeof overlay>[1][number];
+    return overlay(v, [run]).matches[0];
+  };
+  const cases: Array<[string, unknown, unknown]> = [
+    ["judge:R1M1", { agentId: "x1", doing: "Bash · npm test" }, undefined],
+    ["judge-R1M1", { agentId: "x1", doing: "Bash · npm test" }, undefined],
+    ["attack-a:R1M1", undefined, { role: "attack", side: "a", agentId: "x1", doing: "Bash · npm test" }],
+    ["attack-b:R1M1", undefined, { role: "attack", side: "b", agentId: "x1", doing: "Bash · npm test" }],
+    ["defend-a:R1M1", undefined, { role: "defend", side: "a", agentId: "x1", doing: "Bash · npm test" }],
+    ["defend-b:R1M1", undefined, { role: "defend", side: "b", agentId: "x1", doing: "Bash · npm test" }],
+    ["R1M1", undefined, { role: "other", agentId: "x1", doing: "Bash · npm test" }],
+  ];
+  for (const [label, judging, working] of cases) {
+    const m = view(label);
+    assert.deepEqual(m.judging, judging, `${label}: judging`);
+    assert.deepEqual(m.working, working, `${label}: working`);
+  }
+});
+
+test("overlay: a done return on an unrecorded match is a provisional verdict only from a judge", () => {
+  const done = (label: string) => {
+    const v = parseBracket(JSON.stringify(bracketState()), "demo")!;
+    const result = { a: sc(7), b: sc(8), fatal: { a: "none", b: "none" }, pick: "b" };
+    const run = { runId: "r", name: "n", status: "running", phases: [], agents: [{ agentId: "x1", label, state: "done", attempts: 1, result }], resumed: false } as unknown as Parameters<typeof overlay>[1][number];
+    return overlay(v, [run]).matches[0];
+  };
+  assert.equal(done("judge:R1M1").provisional?.agentId, "x1");
+  assert.equal(done("R1M1").provisional, undefined);
+  assert.equal(done("attack-a:R1M1").provisional, undefined);
+});
+
+test("M7: a label's role is exactly judge, attack-a|b or defend-a|b before the match id; a word that only starts with one is other", () => {
+  assert.deepEqual(matchRole("judgement-notes:R1M3"), { role: "other" });
+  assert.deepEqual(matchRole("attacker:R1M3"), { role: "other" });
+  assert.deepEqual(matchRole("defended-a:R1M3"), { role: "other" });
+  assert.deepEqual(matchRole("attack:R1M3"), { role: "other" }, "an attack needs its side");
+  assert.deepEqual(matchRole("judge:R1M3"), { role: "judge" });
+  assert.deepEqual(matchRole("judge-R1M3"), { role: "judge" });
+  assert.deepEqual(matchRole("judge R1M3"), { role: "judge" });
+  assert.deepEqual(matchRole("attack-a:R1M3"), { role: "attack", side: "a" });
+  assert.deepEqual(matchRole("defend-b_R12M3"), { role: "defend", side: "b" });
+  assert.deepEqual(matchRole("Attack-B:R1M3"), { role: "attack", side: "b" });
+});
+
+test("M4: each bracket carries the absolute folder it was read from, so a run found in another worktree reads its exchange there", () => {
+  const s = session();
+  const p = project();
+  const empty = tmp();
+  const o = readOrchestration(s.transcript, [empty, p.cwd], `claude/x/${SID}`, true);
+  assert.equal(o.brackets.length, 1);
+  assert.equal(o.brackets[0].cwd, path.resolve(p.cwd));
+  assert.ok(path.isAbsolute(o.brackets[0].cwd!));
 });

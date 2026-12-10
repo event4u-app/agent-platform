@@ -47,7 +47,7 @@ const LOGIN_MAIL_ON = {
 };
 import { EarlierNotShown } from "../subagent-view.js";
 import { BoardPage } from "../board/BoardPage.js";
-import { BOARD_FIXTURE, BOARD_WON } from "./board-fixture.js";
+import { BOARD_FIXTURE, BOARD_WON, fixtureExchangeFile } from "./board-fixture.js";
 import type { AsEvent } from "../timeline.js";
 import CHAT from "../fixtures/timeline-claude-2.1.316.json";
 import { cannedReply, longChat } from "./long-chat.js";
@@ -574,7 +574,7 @@ export function Scene({ view = "main", theme = "darcula", accent = "theme", heal
     conversation: async (key) => withUsage(runOf(key)?.events ?? longChat(6 + (key.length % 9), key.includes("themes") ? "themes" : "store")),
     // A subagent's own transcript, never its parent's; the end of a long run, as the real view reads it.
     subagent: (_parent, agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? []} notice={<EarlierNotShown />} />,
-    board: (key, focus) => <BoardPage sessionKey={key} title={SESSIONS.find((x) => x.key === key)?.title ?? key} live focus={focus} read={async () => (board === "won" ? BOARD_WON : BOARD_FIXTURE)} readLine={async (_k, run, id) => `# ${id}\n\n${run}: the line's rationale, then its diff.\n\n\`\`\`diff\n+ export function signBundle(app: string): SignResult {\n\`\`\`\n`} transcript={(agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? SUBAGENT_RUNS.c2} notice={<EarlierNotShown />} />} speak={async () => undefined} />,
+    board: (key, focus) => <BoardPage sessionKey={key} title={SESSIONS.find((x) => x.key === key)?.title ?? key} live focus={focus} read={async () => (board === "won" ? BOARD_WON : BOARD_FIXTURE)} readExchange={async (_k, run, matchId, name) => fixtureExchangeFile(run, matchId, name)} readLine={async (_k, run, id) => `# ${id}\n\n${run}: the line's rationale, then its diff.\n\n\`\`\`diff\n+ export function signBundle(app: string): SignResult {\n\`\`\`\n`} transcript={(agentId) => <ChatTimeline events={SUBAGENT_RUNS[agentId] ?? SUBAGENT_RUNS.c2} notice={<EarlierNotShown />} />} speak={async () => undefined} />,
     review: (key, focus) => (
       <Review
         title={SESSIONS.find((x) => x.key === key)?.title ?? key}

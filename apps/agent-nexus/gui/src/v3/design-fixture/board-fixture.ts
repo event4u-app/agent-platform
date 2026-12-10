@@ -4,7 +4,7 @@
  * workflow runs that drive the arena. Shapes as `workflows --json` writes them.
  */
 
-import type { BracketLine, BracketMatch, Orchestration, Scores, WorkflowAgent, WorkflowRun } from "../board/types.js";
+import type { BracketLine, BracketMatch, ExchangeFileName, MatchExchange, Orchestration, Scores, SideExchange, WorkflowAgent, WorkflowRun } from "../board/types.js";
 
 const NOW = Date.parse("2026-11-24T17:40:00Z");
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
@@ -46,7 +46,54 @@ const m = (id: string, a: string, b: string, va: Scores, vb: Scores, over: Parti
   };
 };
 
-const MATCHES: BracketMatch[] = [
+const sideEx = (over: Partial<SideExchange> = {}): SideExchange => ({ files: { original: true, attacks: true, defence: true, revised: true, checks: true }, attacks: { FATAL: 0, MAJOR: 0, MINOR: 0 }, answers: { conceded: 0, rebutted: 0 }, revisedDiffers: true, fileTimes: {}, ...over });
+const NO_DEFENCE = { original: true, attacks: true, defence: false, revised: false, checks: true };
+
+/** What the match folders hold, as `workflows --json` counts it: a full exchange (R1M5), and one with an unattacked side and a defence file in no expected form (R2M3). */
+const EXCHANGES: Record<string, MatchExchange> = {
+  R1M5: {
+    a: sideEx({ attacks: { FATAL: 1, MAJOR: 0, MINOR: 1 }, answers: { conceded: 1, rebutted: 1 } }),
+    b: sideEx({ files: NO_DEFENCE, answers: null, revisedDiffers: null }),
+  },
+  R2M3: {
+    a: sideEx({ attacks: { FATAL: 1, MAJOR: 2, MINOR: 0 }, answers: null }),
+    b: sideEx({ files: NO_DEFENCE, answers: null, revisedDiffers: null }),
+  },
+};
+
+const BASE = "export function signBundle(app: string): SignResult {\n  const key = readKey();\n  run(\"security\", [\"unlock\", key]);\n  return codesign(app);\n}\n";
+const FIXED = "export function signBundle(app: string): SignResult {\n  const key = readKey();\n  run(\"security\", [\"unlock\"], { stdin: key });\n  log.debug(\"signed\", app);\n  return codesign(app);\n}\n";
+
+/** The text of a match's exchange files for the fixture: what the app command `read_exchange_file` returns. */
+export const EXCHANGE_TEXT: Record<string, Partial<Record<ExchangeFileName, string>>> = {
+  R1M5: {
+    "original-a.md": BASE,
+    "revised-a.md": FIXED,
+    "original-b.md": BASE,
+    "attacks-on-a.md": "ATTACK 1 [FATAL] The keychain password goes on argv\nVisible to ps for the whole run.\n\nATTACK 2 [MINOR] No log line when signing fails\n",
+    "attacks-on-b.md": "NO OUTPUT\n",
+    "defence-a.md": "ATTACK 1: CONCEDE. Moved the key to stdin.\nATTACK 2: REBUT. A debug record is written on every failure.\n",
+    "checks-a.txt": "git apply OK; tsc 0; build 0; 25/25 tests pass\n",
+    "checks-b.txt": "git apply OK; tsc 0; build 0; 29/29 tests pass\n",
+  },
+  R2M3: {
+    "original-a.md": BASE,
+    "revised-a.md": FIXED,
+    "original-b.md": BASE,
+    "attacks-on-a.md": "ATTACK 1 [FATAL] Partial keychain is never repaired\nATTACK 2 [MAJOR] Lock is not released on error\nATTACK 3 [MAJOR] Search list is overwritten\n",
+    "attacks-on-b.md": "ATTACK 1 [MINOR] Long function\n",
+    "defence-a.md": "The defender wrote this as prose, not in the ATTACK n form: all three points are handled in the revision.\n",
+    "checks-a.txt": "git apply OK; tsc 0; build 0; 23/23 tests pass\n",
+    "checks-b.txt": "git apply OK; tsc 0; build 0; 29/29 tests pass\n",
+  },
+};
+
+/** A fake of the app command for the embed and the tests: the file's text, or null when the fixture has none. */
+export async function fixtureExchangeFile(_run: string, matchId: string, name: ExchangeFileName): Promise<string | null> {
+  return EXCHANGE_TEXT[matchId]?.[name] ?? null;
+}
+
+const MATCHES_BASE: BracketMatch[] = [
   m("R1M1", "L008", "L009", s(8, 8, 7, 8, 7), s(7, 7, 6, 7, 7)),
   m("R1M2", "L001", "L005", s(8, 8, 7, 9, 9), s(8, 7, 7, 8, 9), { appeal: "card", notes: ["card 1 for L005 by claude-opus-appeal"] }),
   m("R1M3", "L007", "L006", s(7, 8, 7, 8, 8), s(8, 8, 7, 8, 7), { appeal: "card", notes: ["card 1 for L007 by claude-opus-appeal"] }),
@@ -62,6 +109,8 @@ const MATCHES: BracketMatch[] = [
   },
   { id: "R3M2", round: 3, a: "L002", b: "L010", verdict: null, winner: null, loser: null, notes: [], signals: [], appeal: null, judging: { agentId: "j-R3M2", doing: "Bash · node --test dist-test/tests/mac-signing.test.js" } },
 ];
+
+const MATCHES: BracketMatch[] = MATCHES_BASE.map((x) => (EXCHANGES[x.id] ? { ...x, exchange: EXCHANGES[x.id] } : x));
 
 const LINES: BracketLine[] = [
   line("L001"),

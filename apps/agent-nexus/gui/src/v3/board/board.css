@@ -225,15 +225,37 @@
   opacity: 0.75;
 }
 
+/* One motion setting (auto | on | off) on every board root. off: first frames only. */
+.ab-board[data-motion="off"] *,
+.ab-board[data-motion="off"] *::before,
+.ab-board[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* The board header's live dot sits outside .ab-board, so the setting also rides the document root (use-motion.ts). */
+:root[data-motion="off"] .ab-pulse {
+  animation: none !important;
+}
+
+/* auto follows the system; on animates even when the system asks for less motion. */
 @media (prefers-reduced-motion: reduce) {
-  .ab-ring::before,
-  .ab-alive,
-  .ab-knockout,
-  .ab-champion::after,
-  .ab-flash,
-  .ab-bar,
-  .ab-enter,
-  .ab-pulse {
+  .ab-board:not([data-motion="on"]) .ab-ring::before,
+  .ab-board:not([data-motion="on"]) .ab-alive,
+  .ab-board:not([data-motion="on"]) .ab-knockout,
+  .ab-board:not([data-motion="on"]) .ab-fx-hit,
+  .ab-board:not([data-motion="on"]) .ab-fx-knockout,
+  .ab-board:not([data-motion="on"]) .ab-champion::after,
+  .ab-board:not([data-motion="on"]) .ab-flash,
+  .ab-board:not([data-motion="on"]) .ab-bar,
+  .ab-board:not([data-motion="on"]) .ab-enter,
+  .ab-board:not([data-motion="on"]) .ab-pulse {
     animation: none !important;
   }
+}
+
+/* Effects that follow the match's files (2.6): a hit and a knockout move once; struck is a still mark. */
+.ab-fx-hit,
+.ab-fx-knockout {
+  animation: ab-hit 0.7s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
