@@ -19,6 +19,25 @@ const LOCK_WAIT_MS = 10_000;
 
 export const sha256 = (bytes: Buffer | string): string => createHash("sha256").update(bytes).digest("hex");
 
+/** Header keys a hand's own bookkeeping changes; the content hash leaves them out. */
+const BOOKKEEPING = new Set(["handed", "updated"]);
+
+/**
+ * The content hash of an entry (space-items.md § Handoff): sha256 over the
+ * entry's text with its `handed:` and `updated:` header lines removed, so a
+ * hand to a second repository or an undo of one does not change it, and every
+ * other edit does. A text that is no entry hashes as it is.
+ */
+export function contentHash(text: string): string {
+  let p: ParsedEntry;
+  try {
+    p = parseEntry(text);
+  } catch {
+    return sha256(text);
+  }
+  return sha256(serializeEntry({ ...p, lines: p.lines.filter((l) => l.key === undefined || !BOOKKEEPING.has(l.key)) }));
+}
+
 export interface GuardedWrite {
   readonly store: string;
   readonly file: string;
@@ -348,6 +367,8 @@ export interface Summary {
   readonly project?: string;
   readonly product?: string;
   readonly team?: boolean;
+  /** Handoff ids from `handed:` (roadmap 2.2); the CLI resolves them against this machine's receipts. */
+  readonly handed?: readonly string[];
 }
 
 export interface ListFilter {
@@ -399,6 +420,7 @@ export function listEntries(env: Env, vaultName: string, filter: ListFilter): { 
         ...(s("project") ? { project: s("project") } : {}),
         ...(s("product") ? { product: s("product") } : {}),
         ...(f.team === true ? { team: true } : {}),
+        ...(Array.isArray(f.handed) && f.handed.length ? { handed: f.handed.filter((h): h is string => typeof h === "string") } : {}),
       });
     }
   }

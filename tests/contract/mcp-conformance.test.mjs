@@ -6,7 +6,7 @@
 //
 //   CONTRACT_MODULE=agent-nexus node --test tests/contract/mcp-conformance.test.mjs
 //
-// Without CONTRACT_MODULE both products are asked. Needs both builds first.
+// Without CONTRACT_MODULE every product is asked. Needs their builds first.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -212,7 +212,7 @@ for (const [fault, expected] of [
 const SEEDED_ID = "11111111-2222-3333-4444-555555555555";
 const SEEDED = `claude/work/${SEEDED_ID}`;
 
-const MODULES = process.env.CONTRACT_MODULE ? [process.env.CONTRACT_MODULE] : ["agent-switch", "agent-nexus"];
+const MODULES = process.env.CONTRACT_MODULE ? [process.env.CONTRACT_MODULE] : ["agent-switch", "agent-nexus", "agent-space"];
 
 for (const module of MODULES) {
   const dir = path.join(ROOT, "apps", module);
@@ -227,8 +227,12 @@ for (const module of MODULES) {
     AGENT_SWITCH_HOME: path.join(home, ".agent-switch"),
     NODE_OPTIONS: `--import=${pathToFileURL(GUARD).href}`,
     PRIVACY_NET_LOG: netLog,
+    // Agent Space: a temporary home, Git without the person's config.
+    ...(module === "agent-space" ? { EVENT4U_SPACE_HOME: path.join(home, "space"), GIT_CONFIG_GLOBAL: path.join(home, "no-gitconfig"), GIT_CONFIG_NOSYSTEM: "1" } : {}),
   };
-  const serve = (args) => (input) => spawnSync(process.execPath, [bin, "mcp", "serve", ...args], { env, input, encoding: "utf8", timeout: 30_000 });
+  // Space reads by the folder it starts in: a temporary one that is no Git work tree, so it serves nothing.
+  const cwd = module === "agent-space" ? home : undefined;
+  const serve = (args) => (input) => spawnSync(process.execPath, [bin, "mcp", "serve", ...args], { env, input, cwd, encoding: "utf8", timeout: 30_000 });
   // Nexus's widest door (every group) over one seeded session whose title and answer exceed a field (§ Switches and cap).
   // The acting group (Phase 8) is asked beside link: tools/list only, no act is called, no agent starts.
   // The clips and shot groups are asked beside two others: tools/list only, clip_add and shot_request are not called.
@@ -242,6 +246,18 @@ for (const module of MODULES) {
       const problems = audit(serve(args));
       assert.deepEqual([...problems], []);
       assert.ok(problems.facts.tools.length > 0, "the link is on in a fresh state, so tools are offered");
+      const net = fs.existsSync(netLog) ? fs.readFileSync(netLog, "utf8").split("\n").filter(Boolean) : [];
+      assert.deepEqual(net, [], "mcp serve opened no network connection");
+    });
+  }
+
+  if (module === "agent-space") {
+    test("agent-space: mcp serve with mcp.agent_write on keeps docs/contracts/mcp.md and offers space_add", () => {
+      const set = spawnSync(process.execPath, [bin, "settings", "set", "mcp.agent_write", "on"], { env, cwd, encoding: "utf8", timeout: 30_000 });
+      assert.equal(set.status, 0, set.stderr);
+      const problems = audit(serve([]));
+      assert.deepEqual([...problems], []);
+      assert.deepEqual(problems.facts.tools, ["space_list", "space_read", "space_add"]);
       const net = fs.existsSync(netLog) ? fs.readFileSync(netLog, "utf8").split("\n").filter(Boolean) : [];
       assert.deepEqual(net, [], "mcp serve opened no network connection");
     });
