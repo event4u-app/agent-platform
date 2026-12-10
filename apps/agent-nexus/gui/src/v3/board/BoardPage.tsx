@@ -83,7 +83,7 @@ export interface BoardPageProps {
   readLine?: (key: string, run: string, line: string) => Promise<string>;
   /**
    * One file of a match's recorded exchange, read when a flyout opens (the app command, never the CLI). `cwd`: the
-   * folder the CLI found the run in (absent from an older CLI).
+   * folder the CLI found the run in (src/older-cli.ts lists when it is absent).
    */
   readExchange?: (key: string, run: string, matchId: string, name: ExchangeFileName, cwd?: string) => Promise<string | null>;
   /** One agent's transcript, read-only. */

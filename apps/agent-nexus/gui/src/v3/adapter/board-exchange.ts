@@ -1,8 +1,8 @@
 /**
  * The board's reader of a match's exchange files (boards-that-show-what-the-run-recorded 2.2): the app command
  * `read_exchange_file`, in the folder the CLI found the run in. A session that moved keeps its runs where it
- * started them, so the run's own `cwd` comes first; the session row's folder stands in for an older CLI that
- * does not say.
+ * started them, so the run's own `cwd` comes first; the session row's folder stands in when the run does not
+ * name one (src/older-cli.ts).
  */
 
 import * as ipc from "../../ipc.js";

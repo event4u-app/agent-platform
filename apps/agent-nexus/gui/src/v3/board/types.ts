@@ -116,7 +116,7 @@ export type BracketPhase = "generating" | "judging" | "appeals" | "advancing" | 
 export interface BracketView {
   run: string;
   dir: string;
-  /** The absolute folder the CLI read the run from (one of the session's cwds); absent from an older CLI. */
+  /** The absolute folder the CLI read the run from (one of the session's cwds); src/older-cli.ts lists when it is absent. */
   cwd?: string;
   taskTitle?: string;
   /** What a person calls the run (theirs, the agent's, the task's title, else the id). */
