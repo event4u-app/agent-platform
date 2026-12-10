@@ -35,7 +35,10 @@ export interface GitFacts {
   defaultBranch?: string | null;
 }
 
-export const GIT_TIMEOUT_MS = 1000;
+// Test seam: a CLI test on a loaded CI runner (Windows) can outlast 1 s per git call,
+// which reads as "not a repo"; such a test raises it. Unset or invalid keeps 1 s.
+const timeoutSeam = Number(process.env.AGENT_NEXUS_GIT_TIMEOUT_MS);
+export const GIT_TIMEOUT_MS = Number.isInteger(timeoutSeam) && timeoutSeam > 0 ? timeoutSeam : 1000;
 
 /** One git invocation the derivation needs. */
 export interface GitCmd {
