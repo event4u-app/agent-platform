@@ -16,6 +16,7 @@ import { dialogs } from "./dialogs.js";
 import { swarm } from "./swarm.js";
 import { ship } from "./ship.js";
 import { worktrees } from "./worktrees.js";
+import { space } from "./space.js";
 import { approvals } from "./approvals.js";
 import { order } from "./order.js";
 import { needs } from "./needs.js";
@@ -81,6 +82,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   ...swarm,
   ...ship,
   ...worktrees,
+  ...space,
   ...approvals,
   ...order,
   ...needs,

@@ -243,6 +243,7 @@ fn main() {
             cli::cli_spawn,
             cli::cli_write,
             cli::cli_kill,
+            cli::cli_end_input,
             voice::voice_start,
             voice::voice_command,
             voice::voice_mute,

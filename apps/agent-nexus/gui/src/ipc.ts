@@ -36,6 +36,7 @@ import {
 type ChangedFileRow = ReturnType<typeof parseChanges>[number];
 import { getLang, t } from "./i18n/index.js";
 import { parseAgentConfigVersion } from "./agent-config.js";
+import { entryFromShown, parseHand, parseList, parseShown, parseStatus, spaceAddArgs, spaceFailure, spaceHandArgs, type SpaceAnswer, type SpaceCaptureKind, type SpaceEntry, type SpaceHand, type SpaceIntent, type SpaceList, type SpaceShown, type SpaceStatus, type SpaceTaint } from "./space-bridge.js";
 import { describeCall, errorLine, recentAction, recordDebug } from "./debug-log.js";
 import { parseClaudeSettings, type ClaudeSettingsStatus } from "./claude-settings.js";
 import type { BubbleAction } from "./pet/model.js";
@@ -76,7 +77,8 @@ function cli(args: string[]) {
       const failed = out.code !== 0 || refused !== null;
       // A failure always; a success only as the outcome of something the person just did (the rest is polling).
       // The owner-question calls carry another party's text (a title) in their output: none of it reaches the log.
-      const error = OWNER_QUESTION_CALL(args) ? ownerQuestionError(refused) : refused || errorLine(out.stderr) || lastLine(out.stdout);
+      // Space calls carry the owner's own entry text: the log keeps the bridge's reason code, never a message.
+      const error = OWNER_QUESTION_CALL(args) ? ownerQuestionError(refused) : SPACE_CALL(args) ? spaceLogError(out.stdout) : refused || errorLine(out.stderr) || lastLine(out.stdout);
       if (failed || (!read && recentAction())) recordDebug({ kind: "call", what, key, ok: !failed, ms: Date.now() - t0, ...(failed ? { error, detail: { code: out.code ?? -1 } } : {}) });
       return out;
     } catch (e) {
@@ -97,6 +99,17 @@ const OWNER_QUESTION_CALL = (args: string[]): boolean => args[0] === "needs" && 
 /** What the log may keep of a failed owner-question call: one of the CLI's own short codes, never its text. */
 function ownerQuestionError(refused: string | null): string {
   return refused !== null && /^(bad-args|unknown-tree|gone|not-installed|launch-failed|git-failed|missing)$/.test(refused) ? refused : "failed";
+}
+
+const SPACE_CALL = (args: string[]): boolean => args[0] === "space";
+/** What the log may keep of a failed Space call: the bridge's short reason, never its message. */
+function spaceLogError(stdout: string | undefined): string {
+  try {
+    const reason = (JSON.parse(stdout ?? "") as { error?: { reason?: unknown } }).error?.reason;
+    return typeof reason === "string" && /^(usage|not-installed|timeout|failed|not-json|contract)$/.test(reason) ? reason : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
 /** A `--json` answer that says it did not work (`{"ok": false, "error": ...}`): its message, else null. */
@@ -169,6 +182,75 @@ export async function openOwnerQuestion(tree: string, id: string, nth?: number):
   const out = await cli(["needs", "question-open", "--tree", tree, "--id", id, ...(nth !== undefined && Number.isInteger(nth) && nth > 1 ? ["--nth", String(nth)] : []), "--json"]).execute();
   const refused = jsonRefusal(out.stdout);
   if (out.code !== 0 || refused !== null) throw new Error(refused ?? (lastLine(out.stderr) || "agent-nexus needs question-open failed"));
+}
+
+// ---- Agent Space (road-to-a-memory-that-travels-with-its-owner 3.1–3.3; src/commands/space.ts) ----
+// One `space … --json` call per read or action. The answers are entry text of the owner's own: returned to the page
+// that asked, never kept here, never logged (spaceLogError).
+
+/** The JSON object a Space call printed, whatever its exit (the bridge answers in JSON on failure too). */
+function spaceJson(stdout: string | undefined): Record<string, unknown> | null {
+  try {
+    const o = JSON.parse((stdout ?? "").trim()) as unknown;
+    return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function spaceAnswer<T>(out: { code: number | null; stdout?: string; stderr?: string }, args: string[], parse: (json: unknown) => T): SpaceAnswer<T> {
+  const json = spaceJson(out.stdout);
+  if (!json) return { ok: false, error: lacksCommand(out, args) !== null ? { reason: "lacking", message: "" } : { reason: out.code === 0 ? "not-json" : "failed", message: "" } };
+  if (out.code !== 0 || json.error !== undefined) return { ok: false, error: spaceFailure(json) };
+  return { ok: true, value: parse(json) };
+}
+
+async function runSpace<T>(args: string[], parse: (json: unknown) => T): Promise<SpaceAnswer<T>> {
+  try {
+    return spaceAnswer(await cli(args).execute(), args, parse);
+  } catch {
+    return { ok: false, error: { reason: "failed", message: "" } };
+  }
+}
+
+/** `space status --json`: whether Agent Space is installed (not installed is an answer, not a failure). */
+export const spaceStatus = (): Promise<SpaceAnswer<SpaceStatus>> => runSpace(["space", "status", "--json"], parseStatus);
+/** `space list --json`: every entry of the default vault, without bodies. */
+export const spaceList = (): Promise<SpaceAnswer<SpaceList>> => runSpace(["space", "list", "--json"], parseList);
+/** `space show <id> --json`: one entry with its body, taint and binding. */
+export const spaceShow = (id: string): Promise<SpaceAnswer<SpaceShown>> => runSpace(["space", "show", id, "--json"], parseShown);
+/** `space done|drop <id> --json`: the entry as it is now. */
+export const spaceAct = (id: string, act: "done" | "drop"): Promise<SpaceAnswer<SpaceEntry>> => runSpace(["space", act, id, "--json"], (j) => entryFromShown(parseShown(j)));
+/** `space hand <id> --repo <path> --as <intent> [--confirm --if-hash <sha256>] --json`: the preview without `confirm`;
+ *  the copy with it, refused (exit 3) when the entry changed since the preview whose hash it carries. */
+export const spaceHand = (id: string, repo: string, as: SpaceIntent, confirm?: { ifHash: string }): Promise<SpaceAnswer<SpaceHand>> => runSpace(spaceHandArgs(id, repo, as, confirm), parseHand);
+
+/** `space add --kind k --title t [--taint session] --body-file - --json`: the body is written to the call's stdin,
+ *  which then ends (the CLI reads it to its end); the body is never on argv. */
+export async function spaceAdd(a: { kind: SpaceCaptureKind; title: string; body: string; taint?: SpaceTaint }): Promise<SpaceAnswer<SpaceEntry>> {
+  const args = spaceAddArgs(a);
+  const cmd = Command.create("agent-nexus", args);
+  let out = "";
+  let err = "";
+  cmd.stdout.on("data", (d: string) => void (out += d));
+  cmd.stderr.on("data", (d: string) => void (err += d));
+  const closed = new Promise<number | null>((res) => cmd.on("close", (e) => res(e.code)));
+  try {
+    const child = await cmd.spawn();
+    // A CLI without the command answers and exits without reading: a failed write leaves the answer to decide.
+    try {
+      await child.write(a.body);
+      await child.end();
+    } catch {
+      /* the answer decides */
+    }
+  } catch {
+    return { ok: false, error: { reason: "failed", message: "" } };
+  }
+  const code = await closed;
+  // `close` can come before the last chunks of output: a moment for them, never longer.
+  if (!spaceJson(out)) await new Promise((res) => setTimeout(res, LATE_OUTPUT_MS));
+  return spaceAnswer({ code, stdout: out, stderr: err }, args, (j) => entryFromShown(parseShown(j)));
 }
 
 /** `engine status --json`. A CLI that cannot answer reads as a stopped engine. */

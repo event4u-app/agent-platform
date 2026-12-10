@@ -41,6 +41,11 @@ export class CliChild {
   kill(): Promise<void> {
     return invoke("cli_kill", { id: this.id });
   }
+  /** Ends the call's stdin, for a call that reads its input to the end. The call runs on and still closes;
+   *  it can no longer be written to or killed from here. */
+  end(): Promise<void> {
+    return invoke("cli_end_input", { id: this.id });
+  }
 }
 
 export class CliCommand {

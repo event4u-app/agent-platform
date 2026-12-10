@@ -49,6 +49,7 @@
     "allow-cli-spawn",
     "allow-cli-write",
     "allow-cli-kill",
+    "allow-cli-end-input",
     "allow-voice-start",
     "allow-voice-command",
     "allow-voice-mute",

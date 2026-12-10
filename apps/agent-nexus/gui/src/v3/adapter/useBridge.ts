@@ -84,6 +84,8 @@ export interface BridgeActions {
   loadEarlier: () => Promise<void>;
   /** Every event of the conversation, reading what is not loaded. */
   allEvents: () => Promise<AsEvent[]>;
+  /** Text the person put into this chat's composer from elsewhere in the window (a Space entry); never sent from here. */
+  putDraft?: (text: string) => void;
   /** The composer put every draft up to `seq` into its text: they leave the queue, so a composer mounted later never puts them in again. */
   takeDrafts?: (seq: number) => void;
 }
@@ -312,6 +314,8 @@ export function useBridge(spec: ipc.BridgeSpec | null, deps: BridgeDeps = realDe
       // Live events only ever append, so the history page goes in front of everything loaded.
       set((p) => (p.earlier?.from === at.from ? { ...p, events: [...h.events, ...p.events], earlier: h.from > 0 ? { from: h.from, prompts: h.earlierPrompts } : null, stale: new Set([...p.stale, ...cardIds(h.events)]) } : p));
     },
+    // A Space entry the person gave this chat (Space › Give to session): into the composer like a clip, never sent from here.
+    putDraft: (text) => set((p) => ({ ...p, drafts: [...(p.drafts ?? []), { seq: ++draftSeq.current, text, attachments: [] }], notice: { text: t("space.give.notice"), error: false } })),
     takeDrafts: (seq) => set((p) => (p.drafts?.some((d) => d.seq <= seq) ? { ...p, drafts: p.drafts.filter((d) => d.seq > seq) } : p)),
     allEvents: async () => {
       if (!spec || !("key" in spec) || !s.earlier) return s.events;

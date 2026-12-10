@@ -34,6 +34,7 @@ const COMMANDS: &[&str] = &[
     "cli_spawn",
     "cli_write",
     "cli_kill",
+    "cli_end_input",
     "voice_start",
     "voice_command",
     "voice_mute",

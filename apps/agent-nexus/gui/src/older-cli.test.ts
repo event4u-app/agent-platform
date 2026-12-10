@@ -118,6 +118,7 @@ import { useSignInRequests } from "./redesign/engines/sign-in-requests.js";
 import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
 import { SwarmFields } from "./v3/swarm.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
+import { SpaceSlot } from "./v3/adapter/space.js";
 import { BoardPage } from "./v3/board/BoardPage.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
 import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
@@ -633,6 +634,13 @@ const LACKS: Record<string, () => Promise<void>> = {
     await asked("protection default");
     expect(view.getByText(t("settings.protection.newNotRead"))).toBeTruthy();
     expect(switchNamed(t("settings.protection.protectNew")).disabled).toBe(true);
+  },
+  // The Space page reads `space status` first: a CLI without `space` is one neutral row, never an error toast.
+  "space status": async () => {
+    inWindow(h(SpaceSlot, { sessions: [], give: () => {}, repos: [] }));
+    await asked("space status");
+    await waitFor(() => expect(view.getByRole("status").textContent).toContain(t("space.reason.lacking")));
+    expect(shell.calls.some((c) => readoutOf(c) === "space list")).toBe(false);
   },
   "crowd list": async () => {
     const toast = vi.fn();
