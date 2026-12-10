@@ -391,10 +391,41 @@ export const NONBLOCK: number = fs.constants.O_NONBLOCK ?? 0;
  */
 export function writeEvidenceFile(dir: string, name: string, text: string): void {
   if (!EVIDENCE_NAME.test(name)) throw new Error(`crowd: ${JSON.stringify(name.slice(0, 40))} is not a plain name for an evidence file`);
-  const fd = fs.openSync(path.join(dir, name), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o600);
+  const file = path.join(dir, name);
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o600);
+  const mine = fs.fstatSync(fd, { bigint: true });
+  const ours = (): boolean => {
+    try {
+      const st = fs.lstatSync(file, { bigint: true });
+      return st.isFile() && st.dev === mine.dev && st.ino === mine.ino;
+    } catch {
+      return false;
+    }
+  };
+  // `dir` is a real path (makeEvidence): a parent swapped for a link since then
+  // changes its real path, and the file just made is then not written into.
+  const inside = (): boolean => {
+    try {
+      return fs.realpathSync.native(dir) === dir && ours();
+    } catch {
+      return false;
+    }
+  };
+  let written = false;
   try {
+    if (!inside()) throw new CrowdEvidenceOutside(dir);
     fs.writeFileSync(fd, text);
+    if (!inside()) throw new CrowdEvidenceOutside(dir);
+    written = true;
   } finally {
+    if (!written) {
+      try {
+        fs.ftruncateSync(fd, 0);
+      } catch {
+        /* removed below */
+      }
+      if (ours()) fs.rmSync(file, { force: true });
+    }
     fs.closeSync(fd);
   }
 }
