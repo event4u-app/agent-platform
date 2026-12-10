@@ -183,6 +183,8 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   swarms: new Set(["target", "roles", "confirm-host", "max-per-host"]),
   // `needs question-open --tree PATH --id OQ-N --nth N` (owner questions, step 3.4).
   needs: new Set(["tree", "id", "nth"]),
+  // `space list --state s --zone z --vault v --handed-to P`, `space add --body-file -`, `space hand --as A --if-hash H` (src/commands/space.ts).
+  space: new Set(["state", "zone", "vault", "handed-to", "body-file", "as", "taint", "if-hash"]),
   // `remote rpc --door <name>.<id>`: the forced command of a door's SSH key (voice roadmap 6.3).
   remote: new Set(["door"]),
 };

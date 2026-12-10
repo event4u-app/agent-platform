@@ -226,6 +226,29 @@ export function setAutoClearContextFlag(on: boolean): void {
   }
 }
 
+const SPACE_GIVE_SESSION_KEY = "agent-nexus-space-give-session";
+/** Fired on this window when the setting changes, so an open Space page follows it without a reload. */
+export const SPACE_GIVE_SESSION_EVENT = "agent-nexus-space-give-session";
+
+/** Whether the Space page offers "Give to session" (road-to-a-memory-that-travels-with-its-owner 3.3): an entry's
+ *  text into a session's input field. Default OFF: only the literal "on" enables it. */
+export function getSpaceGiveSession(): boolean {
+  try {
+    return localStorage.getItem(SPACE_GIVE_SESSION_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setSpaceGiveSessionFlag(on: boolean): void {
+  try {
+    localStorage.setItem(SPACE_GIVE_SESSION_KEY, on ? "on" : "off");
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SPACE_GIVE_SESSION_EVENT));
+}
+
 const UPDATE_NOTIFIED_VERSION_KEY = "agent-switch-update-notified-version";
 
 /** The newest version we have already toasted the user about, so an automatic
@@ -822,6 +845,42 @@ export function onArenaExchangeChange(fn: () => void): () => void {
   return () => {
     window.removeEventListener("storage", fn);
     window.removeEventListener(ARENA_EXCHANGE_EVENT, fn);
+  };
+}
+
+export const BOARD_FIGURES_KEY = "agent-nexus-board-figures";
+const BOARD_FIGURES = ["off", "on"] as const;
+export type BoardFigures = (typeof BOARD_FIGURES)[number];
+const BOARD_FIGURES_EVENT = "agent-nexus:board-figures";
+
+/** Whether council seat and arena line cards carry the chosen pet in the pose of the card's state
+ *  (roadmap 4.1, an experiment): off (default — no figure, no image). Removing the key returns off;
+ *  an unknown value is off. */
+export function getBoardFigures(): BoardFigures {
+  try {
+    const raw = localStorage.getItem(BOARD_FIGURES_KEY) ?? "";
+    return (BOARD_FIGURES as readonly string[]).includes(raw) ? (raw as BoardFigures) : "off";
+  } catch {
+    return "off";
+  }
+}
+
+export function setBoardFigures(v: BoardFigures): void {
+  try {
+    localStorage.setItem(BOARD_FIGURES_KEY, v);
+  } catch {
+    /* no/blocked localStorage → in-memory only for this session */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(BOARD_FIGURES_EVENT));
+}
+
+/** Calls `fn` when the setting changes, in this window or another. Returns the unsubscribe. */
+export function onBoardFiguresChange(fn: () => void): () => void {
+  window.addEventListener("storage", fn);
+  window.addEventListener(BOARD_FIGURES_EVENT, fn);
+  return () => {
+    window.removeEventListener("storage", fn);
+    window.removeEventListener(BOARD_FIGURES_EVENT, fn);
   };
 }
 

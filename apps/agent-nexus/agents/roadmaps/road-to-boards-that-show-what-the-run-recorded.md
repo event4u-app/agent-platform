@@ -214,23 +214,44 @@ flowchart LR
 
 ## Phase 3 — Playback where a log exists
 
-- [ ] **3.1 Council history at the existing table**: fold the first *n* lines of `live.jsonl`
+- [x] **3.1 Council history at the existing table**: fold the first *n* lines of `live.jsonl`
       through `parseLive`; list first, step / play 1× / 5× / 20× only if the list is used; the
       whole feed reachable (closes F5 for councils). History shows no say / pause / stop control
       (F12) and offers nothing to MCP; a seat's final answer appears only at its recorded line;
       blind labels stay blind. verify: fold-all equals today's table; a prefix never shows a later
       state or a later-revealed identity; a pruned log says so.
-- [ ] **3.2 One finished match stepped** in file-time order.
+      done: the fold moved into the pure `NX:src/council-live-fold.ts` (CLI and window share it;
+      `parseLive` unchanged); `workflows --council RUN --history --json` (main window only, no MCP or
+      rpc) reads the bounded log once when History opens. The whole feed is a list; a line or prev / next
+      folds the first n events. No say / pause / stop in history; response-file answers only at the seat's
+      final recorded line, decision / cost / blind labels only from `run.finished`; a cut log offers
+      History and says so (`livePruned`). Feed lines carry `code` + params, so the window shows them in
+      en and de. Play 1× / 5× / 20× not built: the step makes it wait for the list being used.
+      `tests/council-history.test.ts`, `gui/src/v3/board/council-history.test.tsx`.
+- [x] **3.2 One finished match stepped** in file-time order.
+      done: a finished match's flyout steps through its recorded files by file time (attacks, defences,
+      revisions, verdict; ties in that order), labelled as file times; each part shows only once its file
+      is reached, the scores / winner / ruling only at `verdict.json`; "Show all" is today's panel; focus
+      kept on keyboard use. `gui/src/v3/board/exchange-model.test.ts`, `exchange-steps.test.tsx`.
 
 ## Phase 4 — Experiments, each with its removal test (only after Phase 2)
 
-- [ ] **4.1 Figures on cards**: the avatar in the reaction the card's state already has, off by
+- [x] **4.1 Figures on cards**: the avatar in the reaction the card's state already has, off by
       default. Removal test: 15 seats / 50 lines render check, no taller cards, same cards per
       screen, decoded images with the board open < 8 MB, zero decoded images and zero timers with
       the board closed or hidden. One miss, or the owner switching it off after a week, removes
       the code.
+      done: setting `agent-nexus-board-figures` (`off` default | `on`, Appearance, en + de); the chosen
+      pet's 1× sheet (one URL, 0.69 MB decoded) in council seat cards and arena line cards, state →
+      reaction tables in `NX:gui/src/v3/board/figures.ts`, CSS `steps()` only, first frame with motion
+      off; hidden → no figure and only the visibility listener. Removal test
+      `gui/src/v3/board/figures-removal.test.tsx` (15 seats / 50 lines, same cards, no timers).
+      jsdom has no layout: "no taller card" is asserted as identical card markup without the figure
+      plus a figure box no higher than the row; a real-browser height check is still open.
 - [ ] **4.2 Gladiator costume** (figure set + theme), only if 4.1 stays and O-A says so;
       attack / defence sprite rows must not break the 192×208 pack layout.
+      blocked: 4.1 has to stay first — the owner uses it for a week (the step's own rule); the
+      council's O-A answer puts the costume "later, if at all".
 
 ## Acceptance criteria
 

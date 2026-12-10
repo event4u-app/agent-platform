@@ -203,3 +203,22 @@ test("voice status, mute and models through the CLI, in a fresh home", gate, () 
   assert.equal(fs.existsSync(path.join(h, "voice", "models")), false);
   assert.equal(fs.existsSync(path.join(h, "voice", MUTE_FILE)), true, "rm --all leaves the rest of voice/");
 });
+
+test("voice/ made by several processes at the same moment: none of them fails on the folder the others made", async () => {
+  const { spawn } = await import("node:child_process");
+  const mod = new URL("../src/voice/control.js", import.meta.url).href;
+  const code = `const { voiceDir } = await import(${JSON.stringify(mod)}); voiceDir(process.argv[1]);`;
+  const failed: string[] = [];
+  for (let round = 0; round < 40; round++) {
+    const root = tmpRoot();
+    const kids = Array.from({ length: 4 }, () => new Promise<number | null>((resolve) => {
+      const c = spawn(process.execPath, ["--input-type=module", "-e", code, root], { stdio: ["ignore", "ignore", "pipe"] });
+      let err = "";
+      c.stderr.on("data", (d) => (err += d));
+      c.on("exit", (n) => (n === 0 || failed.push(err.split("\n").find((l) => l.includes("Error")) ?? `exit ${n}`), resolve(n)));
+    }));
+    await Promise.all(kids);
+    assert.equal(fs.lstatSync(voiceDir(root)).isDirectory(), true);
+  }
+  assert.deepEqual(failed, []);
+});

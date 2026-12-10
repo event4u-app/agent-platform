@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { fetched } from "../provenance.js";
+import { makePlainDir } from "../plain-dir.js";
 
 export const FETCHED = fetched("https: a speech model file named by the voice catalogue (checked against its sha256, never read as text)");
 
@@ -93,18 +94,24 @@ function confinedDir(root: string, create: boolean): string | null {
   let dir = realRoot;
   for (const part of MODELS_REL.split("/")) {
     dir = path.join(dir, part);
-    let st: fs.Stats | undefined;
+    const symlink = `${dir} is a symlink; models stay inside ${realRoot}`;
+    if (create) {
+      try {
+        makePlainDir(dir, symlink);
+      } catch (e) {
+        throw (e as NodeJS.ErrnoException).code ? e : new ModelError("path", (e as Error).message);
+      }
+      continue;
+    }
+    let st: fs.Stats;
     try {
       st = fs.lstatSync(dir);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      return null;
     }
-    if (st?.isSymbolicLink()) throw new ModelError("path", `${dir} is a symlink; models stay inside ${realRoot}`);
-    if (st && !st.isDirectory()) throw new ModelError("path", `${dir} is not a folder`);
-    if (!st) {
-      if (!create) return null;
-      fs.mkdirSync(dir, { mode: 0o700 });
-    }
+    if (st.isSymbolicLink()) throw new ModelError("path", symlink);
+    if (!st.isDirectory()) throw new ModelError("path", `${dir} is not a folder`);
   }
   if (fs.realpathSync.native(dir) !== dir || !isInside(realRoot, dir)) throw new ModelError("path", `${dir} leaves ${realRoot}`);
   return dir;

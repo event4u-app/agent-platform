@@ -131,6 +131,42 @@ export function exchangeEffects(m: BracketMatch): ExchangeEffect[] {
   return out;
 }
 
+export interface ExchangeStep {
+  kind: "attacks" | "defence" | "revised" | "verdict";
+  side?: "a" | "b";
+  /** The recorded file. */
+  file: string;
+  /** The file's modification time, ISO: when the file was last written, never when a step happened. */
+  time: string;
+}
+
+const STEP_ORDER: { kind: ExchangeStep["kind"]; side?: "a" | "b" }[] = [
+  { kind: "attacks", side: "a" },
+  { kind: "attacks", side: "b" },
+  { kind: "defence", side: "a" },
+  { kind: "defence", side: "b" },
+  { kind: "revised", side: "a" },
+  { kind: "revised", side: "b" },
+  { kind: "verdict" },
+];
+
+/** The files a finished match recorded with a time, in file-time order (ties keep the fixed order attacks, defence, revised, verdict). A match without a verdict or an exchange → none. Pure. */
+export function exchangeSteps(m: BracketMatch): ExchangeStep[] {
+  const ex = m.exchange;
+  if (!ex || !m.verdict) return [];
+  const out: ExchangeStep[] = [];
+  for (const s of STEP_ORDER) {
+    if (s.kind === "verdict") {
+      if (ex.verdictFileTime) out.push({ kind: "verdict", file: "verdict.json", time: ex.verdictFileTime });
+      continue;
+    }
+    const time = ex[s.side!].fileTimes[s.kind];
+    if (time) out.push({ kind: s.kind, side: s.side, file: sideFiles(s.side!)[s.kind], time });
+  }
+  const at = (x: ExchangeStep) => Date.parse(x.time);
+  return out.map((x, i) => ({ x, i })).sort((p, q) => (at(p.x) - at(q.x) || p.i - q.i)).map((p) => p.x);
+}
+
 /** The files a match flyout reads, per side, in the order they show. */
 export const sideFiles = (side: "a" | "b"): Record<"attacks" | "defence" | "checks" | "original" | "revised", ExchangeFileName> => ({
   attacks: `attacks-on-${side}.md`,

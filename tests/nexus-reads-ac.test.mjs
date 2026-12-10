@@ -313,6 +313,8 @@ test("token source: a planted change on either side turns it red", () => {
 
 const COUNCIL = {
   nexus: "apps/agent-nexus/src/council-runs.ts",
+  // The live table's fold lives in its own pure module (the window folds history with it); read as one text with council-runs.
+  nexusFold: "apps/agent-nexus/src/council-live-fold.ts",
   acCli: "apps/agent-config/src/scripts/council_cli.ts",
   acRecord: "apps/agent-config/src/scripts/ai_council/response_record.ts",
   acLive: "apps/agent-config/src/scripts/ai_council/live_table.ts",
@@ -427,7 +429,10 @@ function compareResponses(nexusText, acCli, acRecord) {
   return { nexus: n, ac: a };
 }
 
-const councilTexts = () => Object.fromEntries(Object.entries(COUNCIL).map(([k, f]) => [k, read(f)]));
+const councilTexts = () => {
+  const { nexusFold, ...t } = Object.fromEntries(Object.entries(COUNCIL).map(([k, f]) => [k, read(f)]));
+  return { ...t, nexus: `${t.nexus}\n${nexusFold}` };
+};
 
 test("council responses: Nexus reads the directory, round files and fields agent-config writes", () => {
   const t = councilTexts();
@@ -490,10 +495,10 @@ function liveNexus(raw) {
   const log = grab(text, /readConfined\(root, path\.join\(root, n, ["']([^"']+)["']\), LIVE_BYTES\)/, "Nexus live log file");
   const writerLog = grab(text, /const log = readConfined\(root, path\.join\(dir, ["']([^"']+)["']\), LIVE_BYTES\)/, "Nexus writeInbox log file");
   const inbox = grab(text, /const inbox = path\.join\(dir, ["']([^"']+)["']\)/, "Nexus inbox file");
-  const parse = grab(text, /(export function parseLive[\s\S]*?\n}\n)/, "Nexus parseLive");
+  const parse = grab(text, /(\nfunction fold\([\s\S]*?\n}\n)/, "Nexus live fold");
   if (!/e\.type === "run\.started"/.test(parse)) throw new Error("Nexus parseLive: not found (run.started head)");
   if (!/\bstr\(e\.seat\)/.test(parse)) throw new Error("Nexus parseLive: not found (seat lookup str(e.seat))");
-  const feedTime = grab(parse, /\{ at: str\(e\.(\w+)\), text, kind \}/, "Nexus feed time field");
+  const feedTime = grab(parse, /\{ at: str\(e\.(\w+)\), text, kind\b/, "Nexus feed time field");
   const swAt = parse.indexOf("switch (e.type)");
   const swEnd = parse.indexOf("if (!live.finishedAt)");
   if (swAt < 0 || swEnd < swAt) throw new Error("Nexus parseLive: not found (switch)");

@@ -274,6 +274,15 @@ describe("General", () => {
     expect(screen.getByRole("radio", { name: "Light" })).toBeTruthy();
   });
 
+  it("Give Space entries to a session ships off and persists (road-to-a-memory-that-travels-with-its-owner 3.3)", () => {
+    mount("general");
+    const sw = () => screen.getByRole("switch", { name: "Give Space entries to a session" });
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw());
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    expect(localStorage.getItem("agent-nexus-space-give-session")).toBe("on");
+  });
+
   it("persists Show disabled accounts in the menu bar (default off)", () => {
     mount("general");
     const sw = () => screen.getByRole("switch", { name: "Show disabled accounts in the menu bar" });

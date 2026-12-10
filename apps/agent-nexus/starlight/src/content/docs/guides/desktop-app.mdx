@@ -163,6 +163,34 @@ update button. The **Apps** tab manages desktop apps per account on macOS.
 
 ![The Tools view: each tool's installed and latest version, with an update button where a newer one exists](/agent-platform/agent-nexus/media/screenshots/tools.png)
 
+### Space
+
+Your own notes and to-dos from [Agent Space](/agent-platform/agent-nexus/reference/cli/#agent-space),
+a separate product that keeps them as files on your computer. The page has four
+tabs: **Notes**, **To-dos** (with **Done** and **Drop**), **Handed** (entries you
+gave to a repository, and where each copy is now: waiting in `agents/tmp`, taken
+in, gone, or handed on another machine) and **Shared** (what you released). It
+reads Agent Space when you open the page and when you press **Refresh**, never
+in the background.
+
+- **New entry** saves a note or a to-do. **File in Space**, on any message in a
+  chat, opens the same form with the message's text; that text is marked as
+  coming from a session (`taint: session`) and stays in your own entries.
+- **Give to repo** shows a preview first (the target file, what the copy
+  becomes, its taint and binding, and anything the secret guard found); only
+  **Hand it over** writes the copy into the repository's `agents/tmp/`, and only
+  what that preview showed: changing the repository or what it becomes asks for
+  a new preview, and if the entry changed since the preview, nothing is written
+  and the dialog offers a fresh preview. The original stays in Space.
+- **Give to session** puts an entry's text into an open chat's input field after
+  a preview; you send it yourself. It is off until you turn on **Settings ›
+  General › Give Space entries to a session**.
+
+Without Agent Space the page shows only its install command, to copy, and every
+other part of the app works as before. When Agent Space cannot answer, the page
+says why in one line. Agent Nexus stores none of it: no entry text in its store,
+its settings or its debug log.
+
 ### Health, Activity, Notifications
 
 - **Health**: whether the app is ready, whether it starts at login, and a list
@@ -240,7 +268,7 @@ at login**. **Health** shows whether it is on.
 
 ### Motion and the arena exchange
 
-**Settings › Appearance** holds two switches for the boards:
+**Settings › Appearance** holds three switches for the boards:
 
 - **Motion** (`auto`, `on`, `off`) is one setting for the boards and the pet.
   `auto` follows the system's reduced-motion choice; `off` shows first frames
@@ -250,6 +278,18 @@ at login**. **Health** shows whether it is on.
   judge's FATAL ruling per side, the checks, and the original against the
   revised solution. The text is read only when you open a match, only by this
   window, and is never stored. `live` also shows matches still running.
+  On a finished match, **Step through the files** shows the exchange in the
+  order its files were written; the scores and the winner appear at the
+  verdict file. **Show all** goes back.
+- **Figures on boards** (`off` by default, `on`) puts your pet on each council
+  seat and arena line, in the pose that matches the card's state. It follows
+  the motion setting and draws nothing while the window is hidden.
+
+A council with a live table has a **History** button: it lists every line of
+the table's log, and picking a line shows the table as it stood then. History
+has no say, pause or stop controls, and an answer, the decision and blind
+labels appear only at the line where the log recorded them. The log is read
+once when you open History and is never stored.
 
 ### Language
 

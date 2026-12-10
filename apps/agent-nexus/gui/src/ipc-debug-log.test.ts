@@ -62,4 +62,17 @@ describe("CLI calls in the debug log", () => {
     expect(recordDebug).toHaveBeenCalled();
     expect(JSON.stringify(recordDebug.mock.calls)).not.toContain(CANARY);
   });
+
+  it("a Space call never writes an entry's text into the log, only the bridge's reason code", async () => {
+    const CANARY = "CANARY-space-9c1d";
+    execute.mockResolvedValue({ code: 4, stdout: JSON.stringify({ contract: 1, error: { exit: 4, message: `refused: ${CANARY}` } }), stderr: `error: ${CANARY}` });
+    await ipc.spaceHand("mj3k2p1qa-4f09c2", "/r/app", "note", { ifHash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" });
+    execute.mockResolvedValue({ code: 5, stdout: JSON.stringify({ contract: 1, installed: true, error: { reason: "timeout", message: CANARY } }), stderr: "" });
+    await ipc.spaceShow("mj3k2p1qa-4f09c2");
+    execute.mockResolvedValue({ code: 1, stdout: `{"title":"${CANARY}"`, stderr: CANARY });
+    await ipc.spaceList();
+    expect(recordDebug).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(recordDebug.mock.calls)).not.toContain(CANARY);
+    expect(recordDebug.mock.calls.map((c) => c[0].error)).toEqual(["failed", "timeout", "failed"]);
+  });
 });

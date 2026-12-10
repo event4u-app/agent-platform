@@ -225,6 +225,25 @@
   opacity: 0.75;
 }
 
+/* Figures on cards (4.1, off by default): one shared 1x sheet, drawn by background-position; the run is
+   CSS steps() only — no timer. figures.ts sets the row and frame variables inline. */
+.ab-figure {
+  display: inline-block;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+.ab-figure-anim {
+  animation: ab-figure var(--fig-ms) steps(var(--fig-frames)) infinite;
+}
+@keyframes ab-figure {
+  from {
+    background-position: 0 var(--fig-y);
+  }
+  to {
+    background-position: var(--fig-end) var(--fig-y);
+  }
+}
+
 /* One motion setting (auto | on | off) on every board root. off: first frames only. */
 .ab-board[data-motion="off"] *,
 .ab-board[data-motion="off"] *::before,
@@ -249,6 +268,7 @@
   .ab-board:not([data-motion="on"]) .ab-flash,
   .ab-board:not([data-motion="on"]) .ab-bar,
   .ab-board:not([data-motion="on"]) .ab-enter,
+  .ab-board:not([data-motion="on"]) .ab-figure-anim,
   .ab-board:not([data-motion="on"]) .ab-pulse {
     animation: none !important;
   }

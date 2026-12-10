@@ -501,6 +501,8 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.v3.appearance.arenaExchangeDetail": "Was ein Arena-Board von den Angriffen, Antworten, der Überarbeitung und den Prüfungen zeigt, die der Lauf festgehalten hat. Aus lässt das Board wie es war; Nach dem Urteil zeigt Duelle mit Urteil; Live zeigt auch offene Duelle.",
   "settings.v3.appearance.arenaExchangeAfter": "Nach dem Urteil",
   "settings.v3.appearance.arenaExchangeLive": "Live",
+  "settings.v3.appearance.boardFigures": "Figuren auf Boards",
+  "settings.v3.appearance.boardFiguresDetail": "Dein Pet auf jedem Ratsplatz und jeder Linienkarte der Arena, in der Pose zum Zustand der Karte. Aus zeichnet keine Figur und lädt kein Bild.",
   "settings.v3.appearance.motionDetail": "Für die Boards und das Desktop-Pet. Auto folgt der Einstellung „Bewegung reduzieren“ des Systems; Aus zeigt nur die ersten Bilder.",
   "settings.v3.appearance.about": "Über {name}",
   "settings.v3.appearance.source": "Quelle",
