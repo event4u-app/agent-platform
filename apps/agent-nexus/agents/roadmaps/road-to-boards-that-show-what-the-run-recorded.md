@@ -290,6 +290,10 @@ Recommendation: 1 — the fight becomes visible from real files without a second
 2. Schedule packs (folder + CLI installer) right after Phase 2 here.
 3. The full plugin roadmap now.
 Recommendation: 1 — "from the start" is honoured by the contract, at the price of a document.
+2026-12-10, AI council (two seats, subscription-authed; prompt neutral, options verbatim; record
+`PL:agents/runtime/council/responses/packs-o-b-sub.md`, local): both seats → **1**, a scheduling
+call; the contract is written (`NX:docs/contracts/packs.md`), Phase 1 waits on the triggers listed
+in `road-to-packs-that-carry-only-looks`. Option 3 and the looks-only scope stay the owner's.
 
 **O-C — Zip reader** (asked when zip is scheduled): 1. own minimal reader (CLI has no runtime
 dependencies). 2. a reviewed library as the first runtime dependency. Recommendation: 1.
