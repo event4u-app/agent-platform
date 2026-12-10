@@ -8,6 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { makePlainDir } from "../plain-dir.js";
 import { listModels, type StoredModel } from "./models.js";
 
 export const MUTE_FILE = "mute";
@@ -56,15 +57,7 @@ export function isMuted(root: string): boolean {
 export function voiceDir(root: string): string {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const dir = path.join(fs.realpathSync.native(root), "voice");
-  let st: fs.Stats | undefined;
-  try {
-    st = fs.lstatSync(dir);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  if (st?.isSymbolicLink()) throw new Error(`${dir} is a symlink; voice files stay inside the root`);
-  if (st && !st.isDirectory()) throw new Error(`${dir} is not a folder`);
-  if (!st) fs.mkdirSync(dir, { mode: 0o700 });
+  makePlainDir(dir, `${dir} is a symlink; voice files stay inside the root`);
   return dir;
 }
 
