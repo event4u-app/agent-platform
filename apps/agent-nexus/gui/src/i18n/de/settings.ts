@@ -289,7 +289,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.pet.sizeLarge": "Groß",
   "settings.pet.animations": "Animationen",
   "settings.pet.animationsDetail":
-    "Auto folgt der Einstellung „Bewegung reduzieren“ des Systems; Aus zeigt ein statisches Bild.",
+    "Dieselbe Einstellung wie unter Darstellung › Bewegung, für das Pet und die Boards. Auto folgt der Einstellung „Bewegung reduzieren“ des Systems; Aus zeigt nur die ersten Bilder.",
   "settings.pet.motionAuto": "Auto",
   "settings.pet.position": "Position",
   "settings.pet.positionDetail":
@@ -496,6 +496,12 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.v3.appearance.contrast": "Kontrast",
   "settings.v3.appearance.contrastDetail": "Text, der in einem Schema WCAG AA verfehlt, wird gerade so weit angehoben. Sonst ändert sich nichts.",
   "settings.v3.appearance.alwaysOn": "immer an",
+  "settings.v3.appearance.motion": "Bewegung",
+  "settings.v3.appearance.arenaExchange": "Austausch in der Arena",
+  "settings.v3.appearance.arenaExchangeDetail": "Was ein Arena-Board von den Angriffen, Antworten, der Überarbeitung und den Prüfungen zeigt, die der Lauf festgehalten hat. Aus lässt das Board wie es war; Nach dem Urteil zeigt Duelle mit Urteil; Live zeigt auch offene Duelle.",
+  "settings.v3.appearance.arenaExchangeAfter": "Nach dem Urteil",
+  "settings.v3.appearance.arenaExchangeLive": "Live",
+  "settings.v3.appearance.motionDetail": "Für die Boards und das Desktop-Pet. Auto folgt der Einstellung „Bewegung reduzieren“ des Systems; Aus zeigt nur die ersten Bilder.",
   "settings.v3.appearance.about": "Über {name}",
   "settings.v3.appearance.source": "Quelle",
   "settings.v3.openIn.notInstalled": "nicht installiert",

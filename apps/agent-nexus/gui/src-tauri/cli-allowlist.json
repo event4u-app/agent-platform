@@ -45,7 +45,7 @@
     { "id": "needs", "windows": ["main"], "args": ["needs", "--json"] },
     { "id": "engine-status", "windows": ["main"], "args": ["engine", "status", "--json"] },
     { "id": "engine-restart", "windows": ["main"], "args": ["engine", "restart"] },
-    { "id": "engine-watch", "spawn": true, "windows": ["main"], "args": ["engine", "watch"] },
+    { "id": "engine-watch", "spawn": true, "windows": ["main"], "args": ["engine", "watch", { "opt": ["--topics", "runs"] }] },
     { "id": "host-list", "windows": ["main"], "args": ["host", "list", "--json"] },
     { "id": "pr-status", "windows": ["main"], "args": ["pr", "status", "--json"] },
     { "id": "agents", "windows": ["main"], "args": ["agents", "--json"] },

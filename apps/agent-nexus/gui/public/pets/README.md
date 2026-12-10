@@ -36,6 +36,7 @@ Abgeleitet aus `apps/desktop/src/reaction-animation-mapping.ts` und
 
 - Spritesheet: **1536 × 1872 px**, lossless WebP, RGBA mit Transparenz
 - Raster: **8 Spalten × 9 Zeilen**, Frame **192 × 208 px**
+- Die App liest daneben eine 1×-Kopie `spritesheet-1x.webp` (384 × 468 px, Frame 48 × 52, dieselbe Kunst ohne 4×-Skalierung) und zeichnet sie mit `image-rendering: pixelated`. Der Export `spritesheet.webp` bleibt der Vertrag und unverändert; fehlt die 1×-Kopie (fremdes Pack, Datei gelöscht), zeichnet die App den Export. `petgen.py` schreibt die Kopie beim Generieren, `node scripts/pets/sheet-1x.mjs` erzeugt sie aus vorhandenen Sheets (und prüft, dass 4× Nearest den Export exakt ergibt). Sie gehört nicht in die Pack-ZIPs.
 - `pet.json`: `id` muss dem Ordnernamen entsprechen, `spritesheetPath` muss exakt `spritesheet.webp` sein
 
 | Row | State | Frames | durationMs |

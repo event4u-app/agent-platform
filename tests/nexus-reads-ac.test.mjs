@@ -214,7 +214,7 @@ function compareBracket(nexusText, acEngine, acCli) {
   const n = rubric(nexusText, "Nexus RUBRIC");
   const a = rubric(acEngine, "AC engine RUBRIC");
   same(n, a, "bracket rubric (criteria, weights, order)");
-  const nRoot = segments(grab(nexusText, /fs\.realpathSync\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus bracket root"));
+  const nRoot = segments(grab(nexusText, /fs\.realpathSync(?:\.native)?\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus bracket root"));
   const aRoot = segments(grab(acCli, /const ROOT = process\.env\.BRACKET_ROOT \?\? path\.join\(process\.cwd\(\),\s*((?:["'][^"']*["']\s*,?\s*)+)\)/, "AC bracket ROOT"));
   same(nRoot, aRoot, "bracket run root under the cwd");
   const nState = grab(nexusText, /readIn\(root, path\.join\(dir, ["']([^"']+)["']\), STATE_BYTES\)/, "Nexus bracket state file");
@@ -384,7 +384,7 @@ function literalAfter(text, re, label) {
 
 function responsesNexus(raw) {
   const text = lf(raw);
-  const root = segments(grab(text, /export function councilRoot[\s\S]*?fs\.realpathSync\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus councilRoot"));
+  const root = segments(grab(text, /export function councilRoot[\s\S]*?fs\.realpathSync(?:\.native)?\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus councilRoot"));
   const [prefix, suffix] = grab(text, /filter\(\(n\) => \/\^([\w-]+-)\\d\{1,2\}\\(\.json)\$\/\.test\(n\)\)/, "Nexus debate-round file pattern");
   const run = fnBody(text, "parseCouncil", "Nexus parseCouncil");
   const debate = grab(text, /(function parseDebate[\s\S]*?\n}\n)/, "Nexus parseDebate");
@@ -486,7 +486,7 @@ test("council responses: KNOWN DIVERGENCE, metadata.seat is written as an object
 
 function liveNexus(raw) {
   const text = lf(raw);
-  const root = segments(grab(text, /export function liveRoot[\s\S]*?fs\.realpathSync\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus liveRoot"));
+  const root = segments(grab(text, /export function liveRoot[\s\S]*?fs\.realpathSync(?:\.native)?\(path\.join\(cwd,\s*((?:["'][^"']*["']\s*,?\s*)+)\)\)/, "Nexus liveRoot"));
   const log = grab(text, /readConfined\(root, path\.join\(root, n, ["']([^"']+)["']\), LIVE_BYTES\)/, "Nexus live log file");
   const writerLog = grab(text, /const log = readConfined\(root, path\.join\(dir, ["']([^"']+)["']\), LIVE_BYTES\)/, "Nexus writeInbox log file");
   const inbox = grab(text, /const inbox = path\.join\(dir, ["']([^"']+)["']\)/, "Nexus inbox file");

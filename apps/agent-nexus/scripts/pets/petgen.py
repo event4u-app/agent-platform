@@ -661,6 +661,16 @@ def build_sheet(p, kind, props=None):
     return sheet, F
 
 
+def build_sheet_1x(F):
+    """In-app copy of the sheet on the logical 48x52 grid: no resampling.
+    Upscaled 4x nearest it equals the published sheet (scripts/pets/sheet-1x.mjs checks that)."""
+    sheet = Image.new("RGBA", (COLS * W, ROWS * H), (0, 0, 0, 0))
+    for r, name in enumerate(ORDER):
+        for c, fr in enumerate(F[name]):
+            sheet.paste(fr, (c * W, r * H))
+    return sheet
+
+
 PETS = [
     dict(id="agent-switch", kind="spy", pal=SPY,
          displayName="Agent 007 Switch",
@@ -701,6 +711,7 @@ def main(outroot="/home/claude/out"):
         os.makedirs(d, exist_ok=True)
         sheet, F = build_sheet(spec["pal"], spec["kind"], spec.get("props"))
         sheet.save(os.path.join(d, "spritesheet.webp"), "WEBP", lossless=True, quality=100, method=6)
+        build_sheet_1x(F).save(os.path.join(d, "spritesheet-1x.webp"), "WEBP", lossless=True, quality=100, method=6)
         json.dump({"id": spec["id"], "displayName": spec["displayName"],
                    "description": spec["description"], "spritesheetPath": "spritesheet.webp"},
                   open(os.path.join(d, "pet.json"), "w"), indent=2)

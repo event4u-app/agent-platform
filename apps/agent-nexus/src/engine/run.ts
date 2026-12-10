@@ -12,6 +12,7 @@ import { Store, importEventRings, storeFile } from "../store/store.js";
 import { startEngineServer, storeHandler } from "./server.js";
 import { WatchHub } from "./watch.js";
 import { TimelineCache } from "./timelines.js";
+import { watchRunFolders } from "./run-folders.js";
 import { pruneLaunches } from "../commands/launches.js";
 
 export interface RunningEngine {
@@ -44,6 +45,14 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
     return null;
   }
   log(`engine listening on ${address} (${store.db.name})`);
+  // `runs`: the run folders of known sessions, watched only while a watcher asks for them.
+  const stopRuns = watchRunFolders(hub, () => {
+    try {
+      return store.recentCwds();
+    } catch {
+      return [];
+    }
+  });
   // Housekeeping for the launch records, once per engine start; status never waits for it.
   setTimeout(() => {
     try {
@@ -56,12 +65,13 @@ export async function startEngine(root: string, log: (l: string) => void): Promi
     address,
     notify: (topic) => hub.publish(topic),
     stop: () =>
-      new Promise((resolve) =>
+      new Promise((resolve) => {
+        stopRuns();
         server.close(() => {
           timelines.clear();
           store.close();
           resolve();
-        }),
-      ),
+        });
+      }),
   };
 }

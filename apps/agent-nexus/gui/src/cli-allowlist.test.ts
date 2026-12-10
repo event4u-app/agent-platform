@@ -54,6 +54,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.engineStatus(),
   () => ipc.engineRestart(),
   () => ipc.watchEngineNotices(() => {}, () => {}),
+  () => ipc.watchEngineNotices(() => {}, () => {}, ["runs"]),
   () => ipc.hostList(),
   () => ipc.prStatus(),
   () => ipc.agentsList(),
@@ -624,8 +625,8 @@ describe("the CLI allowlist", () => {
   it("only the bridge, the login-mail add, the clip-marks save, the account's web page and the engine watch start a process with stdin; the tray starts none", () => {
     const spawned = list.commands.filter((s) => s.spawn);
     expect(spawned.map((s) => s.id).sort()).toEqual(["bridge", "bridge-new", "clip-marks-set", "engine-watch", "mail-add", "web"]);
-    // The engine watch is held as it is: every topic, no value from the window.
-    expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch"]);
+    // The engine watch takes no value from the window: the default topics, or the one opt-in topic `runs` (an open board).
+    expect(spawned.find((s) => s.id === "engine-watch")!.args).toEqual(["engine", "watch", { opt: ["--topics", "runs"] }]);
     expect(spawned.every((s) => s.windows.join() === "main")).toBe(true);
     // The login-mail add takes everything on stdin: one fixed command line.
     expect(spawned.find((s) => s.id === "mail-add")!.args).toEqual(["mail", "add", "--spec-stdin", "--json"]);

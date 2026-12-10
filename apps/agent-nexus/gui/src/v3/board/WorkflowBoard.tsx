@@ -8,6 +8,7 @@ import { CheckCircle2, CircleSlash, Loader2, RotateCcw, Workflow as WorkflowIcon
 import { cn } from "../../lib/utils.js";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import type { WorkflowAgent, WorkflowRun } from "./types.js";
+import { useMotion } from "./use-motion.js";
 import "./board.css";
 
 /** A one-line preview of what an agent call returned. Pure. */
@@ -34,10 +35,11 @@ const STATUS: Record<WorkflowRun["status"], { key: TKey; className: string }> = 
 };
 
 export function WorkflowBoard({ runs, onAgent }: { runs: WorkflowRun[]; onAgent?: (agentId: string, title: string) => void }) {
+  const motion = useMotion();
   if (!runs.length) return <p className="m-auto text-[12px] text-ac-muted">{t("council.workflow.none")}</p>;
   const newest = [...runs].reverse();
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-4">
+    <div className="ab-board min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-4" data-motion={motion}>
       <div className="flex flex-col gap-3">
         {newest.map((run) => (
           <RunCard key={run.runId} run={run} onAgent={onAgent} />

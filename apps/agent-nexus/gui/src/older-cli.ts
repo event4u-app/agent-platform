@@ -157,6 +157,8 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "launches", since: "next", absent: "no session reads as paused (no launch record), so no Dismiss is drawn" },
   { readout: "worktree-default", since: "next", absent: "New session shows no repository default line; no one-time offer arrives (its `needs` item is the CLI's); the project settings sit on the Projects page, hidden by `project list`" },
   { readout: "ship", since: "next", absent: "Ship says this CLI cannot ship yet and to update it; no sheet opens, nothing is sent" },
+  { readout: "workflows", field: "brackets[].cwd", since: "next", absent: "a match's exchange text is read from the session row's folder" },
+  { readout: "workflows", field: "brackets[].matches[].exchange", since: "next", absent: "a match shows no step strip, no exchange in its flyout and no exchange marks" },
   { readout: "workflows", since: "next", absent: "the session board says this CLI cannot read what a session orchestrates yet and to update it; no tab, no council say, no arena rename and no line output is offered" },
   { readout: "deliberation", since: "next", absent: "Settings › Agents says this CLI cannot set the council, arena and panel offer yet and to update it, with the choice disabled; a chat's status bar shows no chip" },
 ];

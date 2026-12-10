@@ -386,6 +386,30 @@ export class Store {
       .map((r) => ({ key: r.key, provider: r.provider, account: r.account, sessionId: r.session_id, firstAt: r.first_at, lastAt: r.last_at, lastEvent: r.last_event, ended: !!r.ended }));
   }
 
+  /**
+   * The working folders of the `sessions` most recently active sessions, newest first, each
+   * once: the last stored event of a session that names a `cwd` (SessionStart, Stop, subagents).
+   */
+  recentCwds(sessions = 32): string[] {
+    const out: string[] = [];
+    for (const s of this.db.all<{ provider: string; account: string; session_id: string }>("SELECT provider, account, session_id FROM sessions ORDER BY last_at DESC LIMIT ?", sessions)) {
+      const row = this.db.get<{ data: string }>(
+        `SELECT data FROM events WHERE provider = ? AND account = ? AND session = ? AND data LIKE '%"cwd"%' ORDER BY id DESC LIMIT 1`,
+        s.provider,
+        s.account,
+        s.session_id,
+      );
+      let cwd: unknown;
+      try {
+        cwd = row ? JSON.parse(row.data)?.cwd : undefined;
+      } catch {
+        cwd = undefined;
+      }
+      if (typeof cwd === "string" && cwd && !out.includes(cwd)) out.push(cwd);
+    }
+    return out;
+  }
+
   children(parentKey: string): StoredEdge[] {
     const bareId = parentKey.split("/").pop() ?? parentKey;
     return this.db.all<any>("SELECT * FROM lineage WHERE parent = ? OR parent = ? ORDER BY first_seen, child", parentKey, bareId).map((r) => {

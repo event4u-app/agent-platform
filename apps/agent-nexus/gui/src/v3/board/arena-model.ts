@@ -32,7 +32,7 @@ export interface MatchCard {
   totals: { a: number; b: number } | null;
   /** Winner's points minus loser's. */
   margin: number | null;
-  state: "waiting" | "judging" | "provisional" | "decided" | "bye";
+  state: "waiting" | "judging" | "working" | "provisional" | "decided" | "bye";
 }
 
 export interface RoundColumn {
@@ -61,8 +61,17 @@ export function matchCard(m: BracketMatch): MatchCard {
   const totals = verdict ? { a: total(verdict.a), b: total(verdict.b) } : null;
   const margin = totals && winner ? Math.round(Math.abs(totals.a - totals.b) * 100) / 100 : null;
   const bye = !m.a || !m.b;
-  const state: MatchCard["state"] = bye ? "bye" : m.winner ? "decided" : provisional ? "provisional" : m.judging ? "judging" : "waiting";
+  const state: MatchCard["state"] = bye ? "bye" : m.winner ? "decided" : provisional ? "provisional" : m.judging ? "judging" : m.working ? "working" : "waiting";
   return { match: m, verdict, provisional, winner, totals, margin, state };
+}
+
+/** What an agent that is not the judge does on a match, in words: attacking / defending side X, or just working on it. Pure. */
+export function workLabel(w: NonNullable<BracketMatch["working"]>): string {
+  if (w.role === "other") return t("arena.work.other");
+  // attack-a is side A's attacker, and it attacks side B's solution: the side named is the one under attack.
+  const side = (w.role === "attack" && w.side ? (w.side === "a" ? "b" : "a") : w.side)?.toUpperCase();
+  const key = side ? (`arena.work.${w.role}Side` as const) : (`arena.work.${w.role}` as const);
+  return t(key, { side: side ?? "" });
 }
 
 /** Why a match went the way it did, in a few words. Pure. */
@@ -88,7 +97,7 @@ export function arenaModel(v: BracketView): ArenaModel {
   const cards = v.matches.map(matchCard);
   const current = cards.filter((c) => c.match.round === v.round);
   const inRing = new Set<string>();
-  for (const c of current) if (c.state === "judging" || c.state === "waiting" || c.state === "provisional") for (const id of [c.match.a, c.match.b]) if (id) inRing.add(id);
+  for (const c of current) if (c.state === "judging" || c.state === "working" || c.state === "waiting" || c.state === "provisional") for (const id of [c.match.a, c.match.b]) if (id) inRing.add(id);
 
   const lines: LineCard[] = v.lines.map((line) => {
     const played = v.matches.filter((m) => m.a === line.id || m.b === line.id);
