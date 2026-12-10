@@ -11,6 +11,8 @@ import { Skeleton } from "../ui/Skeleton.js";
 import { Bot, ChevronDown, ChevronRight, Folder, Gavel, SquareTerminal, Swords, Users, Workflow as WorkflowIcon, X } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { t, tp } from "../i18n/index.js";
+import type { CapacityStatusJson } from "../ipc.js";
+import { PressureChip } from "./capacity.js";
 import { SessionStateIcon, type StateSource } from "../ui/SessionStateIcon.js";
 import type { IdentityColor, SessionState } from "../vm/types.js";
 import { AccountMark, BatchBar, CheckMark, Chip, Marker, ago, duration, inShell, type BatchActions } from "./kit.js";
@@ -836,7 +838,10 @@ export function SessionsZone({
   endedCounts,
   pausedRows,
   onDismiss,
+  pressure,
 }: {
+  /** `capacity status`: a chip in the list head while the machine holds starts (hidden on go and unknown). */
+  pressure?: CapacityStatusJson | null;
   /** Sessions the app started that stopped without being closed: a Paused group above the list, open while short. */
   pausedRows?: RowSession[];
   /** Hides a paused row (by its launch id); the session itself, its transcript and library row stay. */
@@ -953,6 +958,7 @@ export function SessionsZone({
       {head && <div className={cn("flex items-center gap-2 px-3.5", tray ? "mt-0.5 h-6" : "sticky top-0 z-[1] h-8 bg-ac-panel")}>
         <span className="text-[11px] font-semibold text-ac-soft">{t("sessionList.head")}</span>
         <span className="text-[11px] text-ac-muted">{live.length}</span>
+        <PressureChip status={pressure ?? null} className="ml-1.5" />
         {onView && (
           <button
             type="button"
@@ -972,6 +978,7 @@ export function SessionsZone({
           </button>
         )}
       </div>}
+      {!head && pressure?.verdict === "hold" && <div className={cn("pb-1.5", card ? "px-2.5" : "px-1.5")}><PressureChip status={pressure} /></div>}
       {selection && <BatchBar compact count={selection.size} actions={batch} className={cn("mb-1.5", card ? "mx-2.5" : "mx-1.5")} />}
       {/* Cards line up with the tabs over them and the filter under them (owner, 2026-11-25): the same 10 px inset. */}
       <div className={card ? "px-2.5" : "px-1.5"} data-session-list {...holdBind}>

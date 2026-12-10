@@ -3218,10 +3218,14 @@ export interface SwarmMemberJson {
   model: string;
   effort: string;
   account: string | null;
-  state: "planned" | "started" | "failed";
+  /** `waiting`: held by the machine (spawn roadmap 3.2); it starts later, once. */
+  state: "planned" | "started" | "failed" | "waiting";
   key?: string;
   cwd?: string;
   error?: string;
+  /** `waiting` only: the reason code, and since when (ISO). */
+  waitReason?: string;
+  waitingSince?: string;
 }
 
 export type SwarmMode = "council" | "arena" | "panel";
@@ -3311,7 +3315,7 @@ export async function placeSwarm(o: { folder: string; members: { tool: "claude" 
 }
 
 /** A member's state as read now (swarm roadmap 2.1); never stored. */
-export type SwarmLiveState = "working" | "needs-you" | "done" | "turn-failed" | "gone";
+export type SwarmLiveState = "working" | "needs-you" | "done" | "turn-failed" | "gone" | "waiting";
 
 /** `swarm status <id> --json` (src/commands/swarm.ts `SwarmStatus`). */
 export interface SwarmStatusJson {
@@ -3323,7 +3327,9 @@ export interface SwarmStatusJson {
   /** Several members in one folder: changes cannot be told apart (`change: unavailable`). */
   textOnly: boolean;
   endedAt: string | null;
-  members: { n: number; tool: "claude" | "codex"; model: string; effort: string; account: string | null; key: string | null; cwd: string | null; state: SwarmLiveState; why: string; change: "patch" | "unavailable"; label: string | null }[];
+  members: { n: number; tool: "claude" | "codex"; model: string; effort: string; account: string | null; key: string | null; cwd: string | null; state: SwarmLiveState; why: string; change: "patch" | "unavailable"; label: string | null;
+    /** `waiting` only: why the machine holds this start (a stable code: memory-low, load-high, …) and since when. */
+    waitReason?: string; waitingSince?: string }[];
   /** A comparison may start when `ready`; `waiting` names the members (1-based) that are not done or gone. */
   gate: { ready: boolean; waiting: { n: number; state: SwarmLiveState }[] };
   modes: Record<SwarmMode, "enforced" | "advisory" | "unavailable">;
@@ -3338,6 +3344,37 @@ export interface SwarmStatusJson {
 
 export async function swarmStatus(id: string): Promise<SwarmStatusJson> {
   return JSON.parse(await runCli(["swarm", "status", id, "--json"]));
+}
+
+/** `swarm start-member <id> <n> --json` (n 1-based): "start anyway", lifts the machine hold for that member only. */
+export async function startSwarmMember(id: string, n: number): Promise<void> {
+  await runCli(["swarm", "start-member", id, String(n), "--json"]);
+}
+
+/** `capacity status --json` (the machine's verdict on starting more agents). */
+export interface CapacityStatusJson {
+  verdict: "go" | "hold" | "unknown";
+  /** A stable code: memory-low, memory-pressure, mac-pressure-warn, load-high, cgroup-memory, stale, no-reading, or another. */
+  reason: string;
+  sampledAt: number | null; // epoch ms
+  ageMs: number | null;
+  stale: boolean;
+  writer: { pid: number; product: string } | null;
+  /** The setting: false = readout only (shadow). */
+  hold: boolean;
+  sample: Record<string, unknown>;
+  candidates: { r10: string; r15: string; r20: string };
+  active: "r10" | "r15" | "r20";
+  waiting: number;
+}
+
+export async function capacityStatus(): Promise<CapacityStatusJson> {
+  return JSON.parse(await runCli(["capacity", "status", "--json"]));
+}
+
+/** `capacity hold on|off --json`: holds starts while the machine is short, or back to readout only. */
+export async function setCapacityHold(on: boolean): Promise<{ hold: boolean }> {
+  return JSON.parse(await runCli(["capacity", "hold", on ? "on" : "off", "--json"]));
 }
 
 /** `swarm results <id> --json`, the owner's view of the bundle: each member with its label, change and claims. */

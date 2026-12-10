@@ -196,6 +196,10 @@
     { "window": "main", "args": ["swarm", "take", "sw-20261202-a1b2c3", "0", "--json"], "allowed": false },
     { "window": "main", "args": ["swarm", "take", "sw-20261202-a1b2c3", "2x", "--json"], "allowed": false },
     { "window": "tray", "args": ["swarm", "take", "sw-20261202-a1b2c3", "2", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "2", "--json"], "allowed": true },
+    { "window": "main", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "0", "--json"], "allowed": false },
+    { "window": "main", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "2"], "allowed": false },
+    { "window": "tray", "args": ["swarm", "start-member", "sw-20261202-a1b2c3", "2", "--json"], "allowed": false },
     { "window": "main", "args": ["swarm", "lineup", "list", "--json"], "allowed": true },
     { "window": "tray", "args": ["swarm", "lineup", "list", "--json"], "allowed": false },
     { "window": "main", "args": ["swarm", "lineup", "save", "--name", "Fast pair, 2026", "--members", "claude:opus@high,codex", "--mode", "council", "--json"], "allowed": true },
@@ -472,6 +476,16 @@
     { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "teleport", "--json"], "allowed": false },
     { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--how", "fork", "--yes", "--json"], "allowed": false },
     { "window": "main", "args": ["sessions", "resume", "claude/work/s-1", "--yes"], "allowed": false },
-    { "window": "tray", "args": ["sessions", "resume", "claude/work/s-1", "--json"], "allowed": false }
+    { "window": "tray", "args": ["sessions", "resume", "claude/work/s-1", "--json"], "allowed": false },
+    { "window": "main", "args": ["capacity", "status", "--json"], "allowed": true },
+    { "window": "tray", "args": ["capacity", "status", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "status"], "allowed": false },
+    { "window": "main", "args": ["capacity", "hold", "on", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "hold", "off", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "hold", "status", "--json"], "allowed": true },
+    { "window": "main", "args": ["capacity", "hold", "maybe", "--json"], "allowed": false },
+    { "window": "tray", "args": ["capacity", "hold", "on", "--json"], "allowed": false },
+    { "window": "main", "args": ["capacity", "set", "reservePercent", "10", "--json"], "allowed": false },
+    { "window": "main", "args": ["capacity", "clear"], "allowed": false }
   ]
 }

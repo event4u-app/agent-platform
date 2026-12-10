@@ -356,6 +356,9 @@ const MAIN: (() => unknown)[] = [
   () => ipc.clearNotifications(),
   () => ipc.getOsNotify(),
   () => ipc.setOsNotify(true),
+  () => ipc.capacityStatus(),
+  () => ipc.setCapacityHold(true),
+  () => ipc.setCapacityHold(false),
   () => ipc.getQuietHours(),
   () => ipc.setQuietHours("22:00-07:00"),
   () => ipc.setQuietHours(null),
@@ -414,6 +417,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.endSwarm("sw-20261202-abc123", true, 2),
   () => ipc.startSwarm({ folder: "/repo", prompt: "plan", worktree: true, compare: "arena", members: [{ tool: "claude", model: "", effort: "" }] }),
   () => ipc.takeSwarm("sw-20261202-abc123", 2),
+  () => ipc.startSwarmMember("sw-20261202-abc123", 2),
   () => ipc.listLineups(),
   () => ipc.saveLineup({ name: "Cheap trio", members: [{ tool: "claude", model: "opus", effort: "max" }, { tool: "codex", model: "", effort: "" }], mode: "arena" }),
   () => ipc.removeLineup("Cheap trio"),
@@ -523,6 +527,7 @@ const TRAY: (() => unknown)[] = [
   () => ipc.resolvePlainStart("claude"),
   () => ipc.resolvePlainStart("codex"),
   () => ipc.browserList(),
+  () => ipc.capacityStatus(),
 ];
 
 // The last answer is an install whose launch-at-login is unset; the OS then does not confirm it (isEnabled: false).

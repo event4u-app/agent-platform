@@ -439,3 +439,20 @@ describe("a successor the bridge started (lineage source bridge)", () => {
     }
   });
 });
+
+describe("session list › machine pressure chip", () => {
+  const press = (over: Partial<import("../ipc.js").CapacityStatusJson> = {}): import("../ipc.js").CapacityStatusJson => ({ verdict: "hold", reason: "memory-low", sampledAt: null, ageMs: 0, stale: false, writer: null, hold: true, sample: {}, candidates: { r10: "go", r15: "go", r20: "go" }, active: "r15", waiting: 2, ...over });
+  const zone = (extra: Record<string, unknown>) => <SessionsZone sessions={[]} activeKey={null} selection={null} openKeys={new Set()} onSelect={vi.fn()} onToggleChildren={vi.fn()} onCheck={vi.fn()} onDoneToday={vi.fn()} batch={{ onClear: vi.fn(), onPin: vi.fn(), onArchive: vi.fn(), onClean: vi.fn(), onEnd: vi.fn() }} {...extra} />;
+  it("appears in the head on a hold and not on go or unknown", () => {
+    const { rerender } = render(zone({ pressure: press() }));
+    expect(screen.getByRole("status").textContent).toContain("Machine busy");
+    rerender(zone({ pressure: press({ verdict: "go" }) }));
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(zone({ pressure: press({ verdict: "unknown" }) }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+  it("shows as a thin row when the head is hidden, and as readout only when the hold is off", () => {
+    render(zone({ pressure: press({ hold: false }), head: false }));
+    expect(screen.getByRole("status").getAttribute("data-shadow")).toBe("true");
+  });
+});

@@ -105,6 +105,10 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "sign-in-request take", since: "next", absent: "no sign-in request arrives" },
   { readout: "sign-in-request finish", since: "next", absent: "never asked: it answers a request `sign-in-request take` handed over, and none arrives" },
   { readout: "pace status", since: "next", absent: "the pace switch stays disabled" },
+  // The machine's capacity readout (road-to-a-spawn-the-machine-can-carry 3.8).
+  { readout: "capacity status", since: "next", absent: "no machine-load chip, tray line or Settings switch: the window reads the machine as not known" },
+  { readout: "capacity hold", since: "next", absent: "not offered: its switch sits in Settings beside the readout `capacity status` gives, which is not drawn" },
+  { readout: "swarm start-member", since: "next", absent: "not offered: a waiting member's Start anyway button needs a CLI that holds members, and an older one never shows a member as waiting" },
   { readout: "privacy status", since: "next", absent: "Stored data says the list of stores could not be read" },
   { readout: "privacy rearm", since: "next", absent: "not offered: its button sits on the quarantine row of the list `privacy status` draws" },
   { readout: "prompt-suggestions status", since: "next", absent: "the prompt-suggestions switch stays disabled" },
