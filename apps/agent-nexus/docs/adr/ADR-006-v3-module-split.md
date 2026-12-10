@@ -66,7 +66,7 @@ has seven ops: `hello`, `ingest`, `hook`, `sessions`, `children`, `watch`,
 connection open.
 
 - **Request:** `{"id":1,"op":"watch","params":{"topics":["sessions","needs"]}}`
-  (no `topics` = all). **Answer:** `{"id":1,"ok":true,"result":{"topics":[…]}}`.
+  (no `topics` = all but `runs`, Amendment 5). **Answer:** `{"id":1,"ok":true,"result":{"topics":[…]}}`.
   **Notices** after that: one line each, `{"topic":"needs"}` — no `id`, no data.
 - **Topics are a closed list** (`WATCH_TOPICS`): `sessions` after every stored
   `hook` event; `needs` when that event asks something (an approval or question
@@ -120,7 +120,7 @@ from an older build; the protocol integer never changed when `watch` and
 - **Answer:** `hello` returns `capabilities` beside `protocol`: a flat map from
   contract to its version, listing only what this engine serves
   (`CAPABILITIES` in `src/protocol/messages.ts`: `ingest`, `hook`, `sessions`,
-  `children`, `watch`, `timeline`, each at 1). An engine without a hook root
+  `children`, `watch`, `timeline`, each at 1; `watch` at 2 since Amendment 5). An engine without a hook root
   leaves out `hook`; without a hub `watch`; without a timeline cache `timeline`.
 - **Clients compare exactly** (`supports`): the version they speak is supported,
   any other number or a missing key is `unsupported`, and the op is not sent. No
@@ -135,6 +135,27 @@ from an older build; the protocol integer never changed when `watch` and
   that as `unsupported` too, instead of waiting out its timeout.
 - `engine status --json` carries the map (`null` from an older engine), and the
   text names what the running engine cannot do.
+
+## Amendment 5 — the `runs` topic, asked by name only (2026-12-10)
+
+`road-to-boards-that-show-what-the-run-recorded` 1.5 (F8). A council seat line or a
+bracket match file is written by the agent, not through a hook, so no `sessions`
+notice followed it and an open board waited up to its 60 s poll (measured: 0
+notices within 5 s of the write).
+
+- **Topic:** `WATCH_TOPICS` gains `runs`: a file changed under
+  `agents/runtime/bracket` or `agents/runtime/council` in the folder of a session
+  the engine knows (the last `cwd` its events name, newest 32 sessions, at most 16
+  folders, links resolved and kept inside the session folder). Still `{"topic":"runs"}`
+  and nothing else.
+- **Asked by name only:** a `watch` with no `topics` gets `sessions`, `needs` and
+  `limits` (`DEFAULT_WATCH_TOPICS`), as before. The engine watches the run folders
+  only while at least one connected watcher named `runs`, and closes every folder
+  watch when the last one leaves (`src/engine/run-folders.ts`). A folder that cannot
+  be watched is skipped; the board's slow poll still covers it.
+- **`watch` is now version 2.** An engine at `watch: 1` refuses `runs` as an unknown
+  topic (`bad_request`); the app's `runs` watch then ends and its board keeps its
+  poll, and the window names the engine as older until it is restarted.
 
 ## Consequences
 

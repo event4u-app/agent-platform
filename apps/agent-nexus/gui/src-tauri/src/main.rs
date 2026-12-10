@@ -11,6 +11,7 @@ mod ac;
 mod browsers;
 mod cli;
 mod crowd_confirm;
+mod exchange_file;
 mod image_file;
 mod image_save;
 mod nav;
@@ -249,7 +250,8 @@ fn main() {
             voice::voice_stop,
             voice::voice_tone,
             voice::voice_state,
-            crowd_confirm::crowd_start
+            crowd_confirm::crowd_start,
+            exchange_file::read_exchange_file
         ])
         .on_window_event(|window, event| {
             // The tray popover closes as soon as it loses focus.

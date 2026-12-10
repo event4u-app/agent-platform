@@ -676,6 +676,17 @@ export async function bracketLineOutput(key: string, run: string, line: string):
   return typeof o.text === "string" ? o.text : "";
 }
 
+/** One file of a match's exchange (boards-that-show-what-the-run-recorded 2.2), read by the main window's app command
+ *  `read_exchange_file`, never through the CLI: confined to that match's own folder
+ *  `<cwd>/agents/runtime/bracket/<run>/matches/<match>/` (checked again after the open), bounded, stores nothing.
+ *  `cwd`: the folder the run was found in (the board's `BracketView.cwd`). null when the file does not exist.
+ *  Rejects with a stable error code, never prose, for the window to translate: `too-large` (over 512 KB),
+ *  `refused` (arguments outside the rules, or not a regular file of that match's folder), `io` (any other failure). */
+export async function readExchangeFile(cwd: string, run: string, matchId: string, name: import("./v3/board/types.js").ExchangeFileName): Promise<string | null> {
+  const text = await invoke<string | null>("read_exchange_file", { cwd, run, matchId, name });
+  return typeof text === "string" ? text : null;
+}
+
 /** The permission modes a chat runs in (never one that skips approvals). */
 export type ChatMode = "default" | "acceptEdits" | "plan" | "auto";
 export const CHAT_MODES: readonly ChatMode[] = ["default", "acceptEdits", "plan", "auto"];
@@ -724,9 +735,10 @@ export async function openBridge(spec: BridgeSpec, onLine: (line: string) => voi
 }
 
 /** Held `engine watch` (views-that-are-told 2.3): every stdout line to `onLine` (a status line, then
- *  `{"topic":…}` per notice); `onClose` when the process ends, which it does at once without an engine. */
-export async function watchEngineNotices(onLine: (line: string) => void, onClose: () => void): Promise<{ kill(): Promise<void> }> {
-  const cmd = Command.create("agent-nexus", ["engine", "watch"]);
+ *  `{"topic":…}` per notice); `onClose` when the process ends, which it does at once without an engine.
+ *  `topics`: only these (`runs` for an open board, boards-that-show-what-the-run-recorded 1.5). */
+export async function watchEngineNotices(onLine: (line: string) => void, onClose: () => void, topics?: readonly string[]): Promise<{ kill(): Promise<void> }> {
+  const cmd = Command.create("agent-nexus", ["engine", "watch", ...(topics?.length ? ["--topics", topics.join(",")] : [])]);
   let buf = "";
   cmd.stdout.on("data", (d: string) => {
     // As in openBridge: the shell hands over whole lines, with or without the line break.

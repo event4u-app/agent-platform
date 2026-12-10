@@ -36,6 +36,8 @@ export const WATCH_LAG_MS = 30_000;
 
 export class WatchHub {
   private readonly watchers = new Map<WatchSocket, Watcher>();
+  private readonly demand: { topic: WatchTopic; on: boolean; cb: (on: boolean) => void }[] = [];
+  private readonly published: { topic: WatchTopic; cb: () => void }[] = [];
   private readonly lagMs: number;
   private readonly now: () => number;
 
@@ -49,14 +51,50 @@ export class WatchHub {
     const known = this.watchers.get(sock);
     if (known) {
       known.topics = new Set(topics);
+      this.demandChanged();
       return;
     }
     this.watchers.set(sock, { topics: new Set(topics), pending: new Set(), stuckSince: null, scheduled: false });
-    sock.once("close", () => this.watchers.delete(sock));
+    sock.once("close", () => {
+      this.watchers.delete(sock);
+      this.demandChanged();
+    });
+    this.demandChanged();
+  }
+
+  /** Whether a connected watcher asked for `topic`. */
+  wanted(topic: WatchTopic): boolean {
+    for (const w of this.watchers.values()) if (w.topics.has(topic)) return true;
+    return false;
+  }
+
+  /** `cb(true)` when the first watcher of `topic` arrives, `cb(false)` when the last one leaves. Returns the stop. */
+  onDemand(topic: WatchTopic, cb: (on: boolean) => void): () => void {
+    const d = { topic, on: this.wanted(topic), cb };
+    this.demand.push(d);
+    if (d.on) cb(true);
+    return () => void this.demand.splice(this.demand.indexOf(d) >>> 0, 1);
+  }
+
+  /** `cb` on every publish of `topic`, watched or not (the engine's own follow-ups). Returns the stop. */
+  onPublish(topic: WatchTopic, cb: () => void): () => void {
+    const p = { topic, cb };
+    this.published.push(p);
+    return () => void this.published.splice(this.published.indexOf(p) >>> 0, 1);
+  }
+
+  private demandChanged(): void {
+    for (const d of [...this.demand]) {
+      const on = this.wanted(d.topic);
+      if (on === d.on) continue;
+      d.on = on;
+      d.cb(on);
+    }
   }
 
   /** Queue `topic` for every watcher of it. Never writes synchronously, never waits. */
   publish(topic: WatchTopic): void {
+    for (const p of [...this.published]) if (p.topic === topic) p.cb();
     const t = this.now();
     for (const [sock, w] of this.watchers) {
       if (!w.topics.has(topic)) continue;
@@ -82,6 +120,7 @@ export class WatchHub {
   private drop(sock: WatchSocket): void {
     this.watchers.delete(sock);
     sock.destroy();
+    this.demandChanged();
   }
 
   private schedule(sock: WatchSocket, w: Watcher): void {

@@ -32,6 +32,7 @@ import { PLATFORM, V3Window, type V3Action, type V3Slots } from "../window.js";
 import { localLayout } from "../layout.js";
 import { KEYS_STORAGE, label as keyLabel, withRebinds } from "../keys.js";
 import { dispatchV3, type DispatchDeps } from "./actions.js";
+import { boardExchangeReader } from "./board-exchange.js";
 import { applyAppearance, loadAppearance, saveAppearance, themeVars } from "./appearance.js";
 import { chatStart, chatStartFrom, hasOpenPr, initialPlan, lastStartFolder, nextTurnReached, noTerminalWhy, projectChoice, sessionKey, startKey, startProjectFor, toV3Data, worktreeOf, type AdapterEnv, type NextTurn, type SessionTerminal } from "./data.js";
 import { ProjectsSlot, useStoredProjects } from "./projects.js";
@@ -675,6 +676,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
           focus={focus}
           read={ipc.sessionBoard}
           readLine={ipc.bracketLineOutput}
+          readExchange={boardExchangeReader(row?.cwd ?? undefined)}
           speak={ipc.councilSay}
           onSession={onSession}
           rename={ipc.arenaRename}

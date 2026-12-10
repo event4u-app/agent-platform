@@ -54,12 +54,13 @@ test("parseCapabilities keeps a flat map of whole numbers; no map is null, not e
 });
 
 test("supports compares exactly: another version is unsupported, no map is unknown", () => {
-  assert.equal(supports({ watch: 1 }, "watch"), "supported");
-  assert.equal(supports({ watch: 2 }, "watch"), "unsupported");
-  assert.equal(supports({ watch: 1 }, "timeline"), "unsupported");
+  assert.equal(supports({ watch: CAPABILITIES.watch }, "watch"), "supported");
+  assert.equal(supports({ watch: CAPABILITIES.watch + 1 }, "watch"), "unsupported");
+  assert.equal(supports({ watch: CAPABILITIES.watch - 1 }, "watch"), "unsupported");
+  assert.equal(supports({ watch: CAPABILITIES.watch }, "timeline"), "unsupported");
   assert.equal(supports(null, "watch"), "unknown");
   // A key a client does not know is no reason to refuse the rest.
-  assert.equal(supports({ teleport: 4, watch: 1 }, "watch"), "supported");
+  assert.equal(supports({ teleport: 4, watch: CAPABILITIES.watch }, "watch"), "supported");
 });
 
 test("hello says what this engine serves: the full map with store, hub and cache; without them, less", { skip: storeSkip }, async () => {
@@ -124,7 +125,7 @@ test("a newer engine: a higher protocol and a capability this client does not kn
   const d = tmp();
   const { server } = await fakeEngine(sockIn(d), (req) =>
     req.op === "hello"
-      ? { id: req.id, ok: true, result: { protocol: 99, pid: 1, driver: "next", capabilities: { watch: 1, timeline: 1, teleport: 4 } } }
+      ? { id: req.id, ok: true, result: { protocol: 99, pid: 1, driver: "next", capabilities: { watch: 2, timeline: 1, teleport: 4 } } }
       : req.op === "watch"
         ? { id: req.id, ok: true, result: { topics: ["sessions"] } }
         : null,
@@ -133,7 +134,7 @@ test("a newer engine: a higher protocol and a capability this client does not kn
     const hello = (await helloEngine(sockIn(d))) as { protocol: number };
     assert.equal(hello.protocol, 99);
     const caps = await engineCapabilities(sockIn(d));
-    assert.deepEqual(caps, { watch: 1, timeline: 1, teleport: 4 });
+    assert.deepEqual(caps, { watch: 2, timeline: 1, teleport: 4 });
     const w = await watchEngine(sockIn(d), { onTopic() {}, capabilities: caps });
     assert.equal(w.status, "watching");
     w.close();
@@ -146,7 +147,7 @@ test("asking for a contract the engine does not offer is unsupported, and the op
   const d = tmp();
   const { server, asked } = await fakeEngine(sockIn(d), (req) => ({ id: req.id, ok: false, error: { code: "internal", message: "should not be asked" } }));
   try {
-    const caps = { watch: 2, sessions: 1 }; // watch in another version, no timeline
+    const caps = { watch: CAPABILITIES.watch + 1, sessions: 1 }; // watch in another version, no timeline
     const w = await watchEngine(sockIn(d), { onTopic() {}, capabilities: caps });
     assert.equal(w.status, "unsupported");
     assert.equal(await engineTimeline(sockIn(d), path.join(d, "x.jsonl"), { limit: 10 }, "r", 1000, caps), null);

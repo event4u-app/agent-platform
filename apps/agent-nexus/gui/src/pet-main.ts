@@ -32,6 +32,8 @@ import {
   FRAME_W,
   KIND_TO_REACTION,
   PET_SIZE_FACTOR,
+  petSheetGeometry,
+  petSheetUrl,
   REACTION_COOLDOWN_MS,
   ROWS,
   TRANSIENT_LOOPS,
@@ -41,15 +43,14 @@ import {
   type Reaction,
 } from "./pet/model.js";
 
-const SHEET_COLS = 8;
-const SHEET_ROWS = 9;
 import {
   getDevMode,
   getPetBubbleDuration,
   getPetBubbles,
   getPetChoice,
   getPetLabel,
-  getPetMotion,
+  getMotion,
+  motionAnimates,
   getPetPos,
   getPetPosLock,
   getPetPresence,
@@ -81,22 +82,38 @@ let bubbleRemaining = 0;
 let hovering = false;
 let lastReactionAt = 0;
 
+/** Which pets ship the in-app 1x sheet. Unknown → the export until the probe answers;
+ *  an external pack (or a deleted 1x file) stays on the export. */
+const has1x = new Map<string, boolean>();
+
+function sheetUrlFor(id: string): string {
+  const known = has1x.get(id);
+  if (known === undefined) {
+    has1x.set(id, false);
+    const probe = new Image();
+    probe.onload = () => {
+      has1x.set(id, true);
+      if (getPetChoice() === id) sprite.style.backgroundImage = `url(${petSheetUrl(id, true)})`;
+    };
+    probe.src = petSheetUrl(id, true);
+    return petSheetUrl(id, false);
+  }
+  return petSheetUrl(id, known);
+}
+
 function animationsOn(): boolean {
-  const motion = getPetMotion();
-  if (motion === "off") return false;
-  if (motion === "on") return true;
-  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return motionAnimates(getMotion(), window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
 /** Paint `reaction` — animated when motion allows, else its first frame. All
  *  pixel offsets scale with the size setting (the sheet is downscaled via
  *  background-size, so frame geometry scales with it). */
 function paint(reaction: Reaction, loops: number | "infinite") {
-  const f = PET_SIZE_FACTOR[getPetSize()];
+  const g = petSheetGeometry(getPetSize());
   const r = ROWS[reaction];
-  sprite.style.backgroundImage = `url(./pets/${getPetChoice()}/spritesheet.webp)`;
-  sprite.style.setProperty("--row-y", `${-r.row * FRAME_H * f}px`);
-  sprite.style.setProperty("--end-x", `${-r.frames * FRAME_W * f}px`);
+  sprite.style.backgroundImage = `url(${sheetUrlFor(getPetChoice())})`;
+  sprite.style.setProperty("--row-y", `${g.rowY(r.row)}px`);
+  sprite.style.setProperty("--end-x", `${g.endX(r.frames)}px`);
   sprite.style.animation = "none";
   void sprite.offsetWidth; // restart the keyframes from frame 0
   sprite.style.animation = animationsOn()
@@ -262,7 +279,8 @@ async function applySize() {
   const f = PET_SIZE_FACTOR[getPetSize()];
   sprite.style.width = `${FRAME_W * f}px`;
   sprite.style.height = `${FRAME_H * f}px`;
-  sprite.style.backgroundSize = `${FRAME_W * SHEET_COLS * f}px ${FRAME_H * SHEET_ROWS * f}px`;
+  const g = petSheetGeometry(getPetSize());
+  sprite.style.backgroundSize = `${g.sheetW}px ${g.sheetH}px`;
   label.style.display = labelVisible() ? "" : "none";
   await layoutWindow();
 }

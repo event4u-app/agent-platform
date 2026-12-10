@@ -27,7 +27,7 @@ const env: AdapterEnv = {
 
 const base = { running: true, address: "/s", protocol: 1, pid: 56066, driver: "node:sqlite", hostedRunning: 0, service: "not-installed" };
 /** Today's engine: the whole catalog. */
-const TODAY = { ...base, capabilities: { ingest: 1, hook: 1, sessions: 1, children: 1, watch: 1, timeline: 1 } };
+const TODAY = { ...base, capabilities: { ingest: 1, hook: 1, sessions: 1, children: 1, watch: 2, timeline: 1 } };
 /** An engine from before the map: today's CLI prints `capabilities: null` (the probed answer). */
 const NO_MAP = { ...base, capabilities: null };
 /** An engine whose map lacks `watch` and has `timeline` at another contract. */

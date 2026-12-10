@@ -117,61 +117,98 @@ flowchart LR
 
 ## Phase 0 — Probe
 
-- [ ] **0.1 Exchange probe** on three of the owner's runs: per match, which of the eight files
+- [x] **0.1 Exchange probe** on three of the owner's runs: per match, which of the eight files
       exist, header parse counts, revised ≠ original, file-time order, `seat.json` and
       `verdict.json` present. One run already passes (13/13 matches). verify:
       `NX:agents/evidence/arena-exchange-probe-<date>.md`, counts only, no content.
-      blocked: needs two more real arena runs on the owner's accounts.
+      done: 2026-12-10, nine of the owner's runs read read-only (counts only): 8 of 9 carry all eight
+      files for every match (77 matches), 1,042 / 1,042 attack headers parse, 942 answers, revised ≠
+      original on 158 / 158 sides, file-time order holds where a verdict exists; the ninth run
+      predates the exchange. Stop rule does not fire. Evidence (git-ignored):
+      `NX:agents/evidence/arena-exchange-probe-2026-12-10.md` and its script beside it.
 - [ ] **0.2 Before-shots and cost** from `NX:gui/embed.html` (`arena`, `arena-match`,
       `arena-line`, `council`, `council-live`) at 1440×900 and 1280×800, light and dark; plus
       board open / closed memory and read count on the owner's machine. verify: shots and a
       numbers table under `NX:agents/evidence/`; answers "how much does it use" with numbers.
+      done (fixture window): before-shots from origin/main and after-shots of the five views plus
+      `arena-exchange` at both sizes, light and dark, with heap / DOM nodes / timers per view
+      (`NX:agents/evidence/boards-{before,after}-2026-12-10/`, git-ignored): heap 20.8–23.1 MB
+      before, 21.0–24.1 MB after, 0 timers started in 10 s in both, the same line cards per screen.
+      blocked: the open / closed numbers on the owner's own running app need the owner's machine
+      state; a lane may not drive the owner's app.
 
 ## Phase 1 — Repairs that need no decision
 
-- [ ] **1.1 The table keeps its place** (F3): scroll the feed box only. verify: render test on
+- [x] **1.1 The table keeps its place** (F3): scroll the feed box only. verify: render test on
       measured boxes at both sizes, seen red first.
-- [ ] **1.2 A match says who works on it** (F4): judging only for a `judge` label; `attack-*`
+      done: the feed box scrolls itself (`scrollTop`), never `scrollIntoView`; it follows the last
+      line, also once the 40-line window shifts. `gui/src/v3/board/council-feed-scroll.test.tsx`.
+- [x] **1.2 A match says who works on it** (F4): judging only for a `judge` label; `attack-*`
       and `defend-*` mark attacked / defended; anything else "an agent works on this match".
       verify: fixtures `attack-a:R1M3`, `defend-b:R1M3`, `judge:R1M3`, `R1M3`.
-- [ ] **1.3 One motion setting** (F7): `auto | on | off` in `NX:gui/src/settings-store.ts`, read
+      done: `matchRole` takes exactly judge / attack-a|b / defend-a|b before the match id
+      (`judgement-notes:R1M3` is "other"); `attack-a` reads "attacking side B" (its target).
+      `tests/workflows.test.ts`, `gui/src/v3/board/match-work.test.tsx`.
+- [x] **1.3 One motion setting** (F7): `auto | on | off` in `NX:gui/src/settings-store.ts`, read
       by pet and board; migrate `agent-switch-pet-motion`; shown in v3 settings and the pet
       settings screen. verify: `off` → first frames only on board and pet; old value survives.
-- [ ] **1.4 Sheets at drawn size, contract kept** (F6): keep the 192×208 export for the
+      done: key `agent-nexus-motion` (default `auto` = before), migrated once from the pet key;
+      boards carry `data-motion`, the header dot too. `gui/src/motion-setting.test.ts`,
+      `gui/src/v3/board/board-motion.test.tsx`.
+- [x] **1.4 Sheets at drawn size, contract kept** (F6): keep the 192×208 export for the
       published pack; the app reads a 1× copy drawn with `image-rendering: pixelated` that
       `petgen.py` writes beside it. verify: decoded ≤ 0.75 MB per in-app sheet; pack export
       bytes unchanged; nine reactions look the same at the pet's three sizes.
-- [ ] **1.5 Run files reach an open board** (F8, F9): measure whether a seat or match change
+      done: `spritesheet-1x.webp` (384×468, 0.69 MB decoded) beside each of the 8 exports, written
+      by `NX:scripts/pets/sheet-1x.mjs` and `petgen.py`; missing copy → the export. Pixel diff 0 for
+      nine reactions × three sizes (nearest sampling in Node, not a browser render).
+      `PL:tests/pet-sheets.test.mjs`, `gui/src/pet/sheet.test.ts`.
+- [x] **1.5 Run files reach an open board** (F8, F9): measure whether a seat or match change
       reaches a watched board within 5 s; if not, publish a notice for the run folders the board
       reads through the existing hub (no second bus); one read in flight at a time. verify:
       fixture run writes a line → visible ≤ 5 s; test shows no overlapping reads.
+      done: measured 0 notices in 5 s before; a `runs` watch topic (asked for by name only, engine
+      `watch` capability 2) watches the session cwds' `bracket` / `council` folders while a board
+      wants it, 0–12 ms after the write; one read in flight; a hidden board reads once on show.
+      `tests/engine-runs-watch.test.ts`, `gui/src/v3/adapter/engine-notices.test.ts`,
+      `gui/src/v3/board/board-runs.test.tsx`, `gui/src/v3/adapter/board-page-reads.test.tsx`.
 
 ## Phase 2 — The match shows its exchange (shape gated by 0.1)
 
-- [ ] **2.1 `workflows --json` per match**: files present, attacks by severity, answers by kind
+- [x] **2.1 `workflows --json` per match**: files present, attacks by severity, answers by kind
       (CRLF-tolerant), revision differs, file times named as file times. Reads confined and
       bounded like `readLineOutput` (`NX:src/bracket.ts:376`). verify: full match, unattacked
       side, unparsable file (shown as text, no count), path escape not read.
-- [ ] **2.2 One exchange file on the owner's click.** While the match is open, the text is read
+      done: `exchange` per match, counts only, confined to the match's own folder.
+      `tests/bracket-exchange.test.ts`.
+- [x] **2.2 One exchange file on the owner's click.** While the match is open, the text is read
       by a main-window-only app command (Tauri, confined to the run folder, path pattern of
       `--line`, `NX:src/commands/workflows.ts:235`) — never by a CLI flag, because any agent
       session on the machine can run the CLI. The CLI gets `workflows --exchange` only for a match
       with a verdict, and refuses with "match still open" before that. verify: nothing stored
       after the call; the CLI refuses on an open-match fixture; not reachable from MCP or remote
       rpc; the app command is not granted to the tray, pet or any second window.
-- [ ] **2.3 Step strip** on the match tile: Attack → Defence → Verdict with
+      done: Tauri `read_exchange_file` (main window only, re-checked after open, error codes);
+      `workflows --exchange` refuses "match still open". No allowlist entry: the window uses the app
+      command, so the CLI entry would be unused (lane decision). `gui/src-tauri/src/exchange_file.rs`
+      tests, `gui/src/capabilities.test.ts`, `tests/bracket-exchange.test.ts`.
+- [x] **2.3 Step strip** on the match tile: Attack → Defence → Verdict with
       "3 attacks · 1 FATAL" and "2 conceded · 1 rebutted".
-- [ ] **2.4 Exchange in the match flyout**, above the scores: per side the attacks (severity,
+- [x] **2.4 Exchange in the match flyout**, above the scores: per side the attacks (severity,
       title) with the answer per attack; per side the judge's FATAL ruling (`none | upheld |
       rebutted` — the verdict records one per side, not per attack, and "upheld" may rest on a
       failing check, `AC:src/scripts/bracket/roles.ts:50, 119`), so it is shown at the side,
       never beside one attack; the checks; and original vs revised in the window's diff renderer.
-- [ ] **2.5 Line flyout** shows the text before and after each match.
-- [ ] **2.6 Effects follow files**: an attack file with ≥1 attack → hit on that side; FATAL
+- [x] **2.5 Line flyout** shows the text before and after each match.
+- [x] **2.6 Effects follow files**: an attack file with ≥1 attack → hit on that side; FATAL
       rebutted → struck; upheld → knockout (existing mechanism, `arena-model.ts:149-150`).
       verify (2.3–2.6): new fixture match; `NX:gui/scripts/screenshots/v3-render.mjs` on `arena`
       and `arena-match`; axe; 10 and 50 lines, light and dark; line cards per screen not below
       the 0.2 baseline.
+      done (2.3–2.6): behind the setting `agent-nexus-arena-exchange` (`off` default |
+      `after-verdict` | `live`, O-E). `gui/src/v3/board/exchange-{model,board}.test.*` (counts at 1
+      and 3 in en and de, axe, 10 / 50 lines with identical cards); embed view `arena-exchange`
+      shot in `NX:agents/evidence/boards-after-2026-12-10/exchange/`.
 - [ ] **2.7 Handover to Agent Config** (no edit here): a `bracket-match-files` contract (eight
       names, two header forms) modelled on `council-live-table.md`. blocked: writer freeze 6.2.
 
@@ -274,6 +311,11 @@ with the feature; figures → setting off, a failed removal test deletes the cod
 | D4 | Packs move to their own roadmap with a way out | agent (corrects the boards proposal's 4.3) |
 
 ## Decisions open for the owner
+
+Council, 2026-12-10 (anthropic + openai seats, analysis mode; prompt and answer git-ignored in
+`NX:agents/runtime/council/`): O-A 1, O-B 1, O-C split (1 vs 2, decide when zip is scheduled),
+O-D 1, O-E 1 behind a setting, O-F 1 after reconciling. Defaults set from it: the exchange
+setting ships `off` (owner rule "default off"); `live` reads only in the main window.
 
 **O-A — The arena after the correction.** The match really is attack → defence → verdict, and
 your 2026-12-07 "Gladiator mag so nicht funktionieren" rested on the opposite claim.
