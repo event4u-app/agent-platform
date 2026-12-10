@@ -94,7 +94,7 @@ test("confinement: an agent file that links out of the session folder is never r
   fs.symlinkSync(outside, path.join(s.agents, "agent-aaa2.jsonl"));
   const r = readWorkflowRun(s.transcript, s.runId, true)!;
   assert.equal(r.agents.find((a) => a.agentId === "aaa2")!.doing, undefined);
-  assert.equal(workflowAgentTranscript(s.transcript, "aaa1"), path.join(fs.realpathSync(s.agents), "agent-aaa1.jsonl"));
+  assert.equal(workflowAgentTranscript(s.transcript, "aaa1"), path.join(fs.realpathSync.native(s.agents), "agent-aaa1.jsonl"));
   assert.equal(workflowAgentTranscript(s.transcript, "../x"), null);
 });
 
