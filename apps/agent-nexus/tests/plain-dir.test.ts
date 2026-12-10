@@ -37,7 +37,8 @@ test("a missing folder is made, owner-only", () => {
   makePlainDir(dir, "no links");
   const st = fs.lstatSync(dir);
   assert.ok(st.isDirectory());
-  if (process.platform !== "win32") assert.equal(st.mode & 0o777, 0o700);
+  // Nothing for group or other; the owner bits depend on the runner's umask.
+  if (process.platform !== "win32") assert.equal(st.mode & 0o077, 0);
 });
 
 test("an existing folder is kept", () => {
@@ -48,12 +49,17 @@ test("an existing folder is kept", () => {
   assert.equal(fs.readFileSync(path.join(dir, "x"), "utf8"), "1");
 });
 
-test("a symlink or a file is refused", { skip: process.platform === "win32" && "symlinks need privileges on Windows" }, () => {
-  const root = tmp();
-  const link = path.join(root, "voice");
-  fs.symlinkSync(fs.mkdtempSync(path.join(os.tmpdir(), "asw-plain-dir-elsewhere-")), link);
+// A junction on Windows needs no privilege and redirects a folder the same way a symlink does.
+const linkDir = (target: string, link: string) => fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+
+test("a symlink (a junction on Windows) to a folder elsewhere is refused", () => {
+  const link = path.join(tmp(), "voice");
+  linkDir(fs.mkdtempSync(path.join(os.tmpdir(), "asw-plain-dir-elsewhere-")), link);
   assert.throws(() => makePlainDir(link, "no links here"), /no links here/);
-  const file = path.join(root, "file");
+});
+
+test("a file is refused", () => {
+  const file = path.join(tmp(), "voice");
   fs.writeFileSync(file, "");
   assert.throws(() => makePlainDir(file, "no links here"), /is not a folder/);
 });
@@ -64,8 +70,8 @@ test("race: another process makes the folder between the look and the mkdir; thi
   assert.ok(fs.lstatSync(dir).isDirectory());
 });
 
-test("race: a symlink planted between the look and the mkdir is still refused", { skip: process.platform === "win32" && "symlinks need privileges on Windows" }, () => {
+test("race: a symlink (a junction on Windows) planted between the look and the mkdir is still refused", () => {
   const dir = path.join(tmp(), "voice");
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "asw-plain-dir-elsewhere-"));
-  assert.throws(() => racing(dir, (d) => fs.symlinkSync(elsewhere, d), () => makePlainDir(dir, "no links here")), /no links here/);
+  assert.throws(() => racing(dir, (d) => linkDir(elsewhere, d), () => makePlainDir(dir, "no links here")), /no links here/);
 });

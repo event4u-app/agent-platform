@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 
 /**
- * Makes `dir` (owner-only) when missing; refuses a symlink or a non-folder there,
- * so files written into it stay where they are named. Its parent must exist.
+ * Makes `dir` when missing (mode 0o700; Windows ignores the mode); refuses a symlink,
+ * junction or non-folder at `dir` itself. Only `dir` is checked, not its parents:
+ * the caller confines those. Its parent must exist.
  * Two processes may make it at once: the one whose mkdir loses looks again and
  * applies the same checks to what the other one made.
  */
