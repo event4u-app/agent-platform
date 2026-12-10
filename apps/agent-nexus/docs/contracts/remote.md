@@ -11,7 +11,7 @@ port, no listener, no relay. SSH is the only way in.
 
 | Way | How | Answers |
 |---|---|---|
-| Your own login | `ssh <host> agent-nexus remote rpc` with any key that logs you in | `needs.list`, `approval.allow_once`, `approval.deny`. Nothing else: a start or a send needs a door. An SSH login is you and could run any command; this surface is a convenience, not a sandbox. |
+| Your own login | `ssh <host> agent-nexus remote rpc` with any key that logs you in | `needs.list`, `approval.allow_once`, `approval.deny`, `capacity.status`. Nothing else: a start or a send needs a door. An SSH login is you and could run any command; this surface is a convenience, not a sandbox. |
 | A door | One key per device, whose `authorized_keys` line forces `agent-nexus remote rpc --door <name>.<id>` | Only the methods its scopes name (below). |
 
 Both need `agent-nexus remote ssh on`; turning it off closes every door too.
@@ -67,6 +67,7 @@ a forced command, a device may also send one request as its SSH command
 | `approval.allow_once` | `approve` | `session`, `approval` | Allow once. `answer` alone never allows |
 | `send` | `send` | `session`, `text` | Text into a running session: a chat gets a `{mode:"remote", seen:false}` turn; a hosted session gets it in its input line without Enter, so only your Enter submits it. Once per door and request id (below) |
 | `session.start` | `start` | `project`, `prompt`, `agent`?, `mode`? | Below |
+| `capacity.status` | `view` | none | The machine verdict, read only: what `agent-nexus capacity status --json` prints ([machine-capacity contract](../../../../docs/contracts/machine-capacity.md)) |
 
 Any other method answers `not_implemented`. Unknown fields at any level, a wrong
 type, a control character where one line is expected, or a line over 64 KiB

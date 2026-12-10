@@ -60,7 +60,7 @@ test("rpc: off by default, and nothing answers while off", async () => {
 test("rpc: the method table is the whole surface; nothing escalates", async () => {
   const d = deps();
   const on = { remoteControlAccounts: [], ssh: true, clips: false };
-  assert.deepEqual(Object.keys(RPC_METHODS).sort(), ["approval.allow_once", "approval.deny", "needs.later", "needs.list", "needs.summary", "question.answer", "send", "session.start"]);
+  assert.deepEqual(Object.keys(RPC_METHODS).sort(), ["approval.allow_once", "approval.deny", "capacity.status", "needs.later", "needs.list", "needs.summary", "question.answer", "send", "session.start"]);
   for (const m of ["settings.set", "session.set_mode", "session.end", "approval.allow_always", "agents.add", "pairing.create", "door.add", "__proto__", "toString", "constructor"]) {
     const r = await rpc(JSON.stringify({ id: m, method: m, params: { mode: "bypassPermissions" } }), d, on);
     assert.equal(r.ok, false, m);

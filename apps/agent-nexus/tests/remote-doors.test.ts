@@ -223,6 +223,7 @@ test("the door's method table: every method names its scope; allow-once needs `a
     "approval.allow_once": "approve",
     send: "send",
     "session.start": "start",
+    "capacity.status": "view",
   });
   assert.deepEqual([...DOOR_SCOPES], ["view", "later", "answer", "approve", "send", "start"]);
 });

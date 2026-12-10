@@ -488,15 +488,17 @@ export const RPC_METHODS = {
   "approval.allow_once": "approve",
   send: "send",
   "session.start": "start",
+  "capacity.status": "view",
 } as const satisfies Record<string, DoorScope>;
 export type RpcMethod = keyof typeof RPC_METHODS;
 
 /**
  * What plain `remote rpc` answers, without `--door`: an SSH login that is the
- * owner's own, with today's three methods. Everything else, starts and sends
- * above all, needs a door that names its scope.
+ * owner's own, with these methods (the machine's capacity readout is one: it
+ * reads only). Everything else, starts and sends above all, needs a door that
+ * names its scope.
  */
-export const OWNER_METHODS: readonly RpcMethod[] = ["needs.list", "approval.allow_once", "approval.deny"];
+export const OWNER_METHODS: readonly RpcMethod[] = ["needs.list", "approval.allow_once", "approval.deny", "capacity.status"];
 
 /** A request line longer than this is refused whole, never cut and read. */
 export const RPC_LINE_MAX = 64 * 1024;
@@ -548,6 +550,8 @@ export interface RpcDeps {
   start?: (req: DoorStartRequest, ctx: DoorCtx) => Promise<DoorStartResult>;
   /** Records a refused start where the owner sees it (Needs you, Settings › Remote). */
   note?: (n: { door: string; code: RemoteNoteCode; project?: string }) => void;
+  /** The machine-capacity readout (`capacity status --json`), read only. */
+  capacity?: () => Promise<unknown>;
 }
 
 const SESSION_KEY = /^(claude|codex|antigravity|acp)\/[A-Za-z0-9._-]{1,64}\/[A-Za-z0-9._:-]{1,128}$/;
@@ -584,6 +588,7 @@ const PARAMS: Record<RpcMethod, Check> = {
     (text(p.prompt, MESSAGE_MAX) ? null : `prompt must be 1 to ${MESSAGE_MAX} characters`) ??
     (p.agent === undefined || (typeof p.agent === "string" && SPOKEN.test(p.agent)) ? null : "agent must be one line") ??
     (p.mode === undefined || normalMode(p.mode) !== null ? null : "mode must be a known permission mode"),
+  "capacity.status": (p) => only(p, []),
 };
 
 function approvalIds(p: Params): string | null {
@@ -630,7 +635,7 @@ export function needsNumbersOnly(v: unknown): { items: { id: string; kind: strin
  */
 export function callerBlock(starters: readonly Starter[] | null, method: RpcMethod): string | null {
   if (starters === null)
-    return RPC_METHODS[method] === "view" ? null : `Agent Nexus cannot read this machine's process table, so it cannot tell an agent's call from yours; here remote rpc only shows (needs.list, needs.summary), so ${method} was not done`;
+    return RPC_METHODS[method] === "view" ? null : `Agent Nexus cannot read this machine's process table, so it cannot tell an agent's call from yours; here remote rpc only shows (needs.list, needs.summary, capacity.status), so ${method} was not done`;
   if (starters.length === 0) return null;
   const named = starters.find((s) => s.kind === "session" && s.key);
   return `agent output is never a remote caller; this call runs inside an agent session${named && named.kind === "session" ? ` (${named.key})` : ""}, so nothing was done`;
@@ -696,6 +701,8 @@ export async function rpc(line: string, deps: RpcDeps, settings: RemoteSettings,
       return { id, ok: true, result: d && !d.titles ? needsNumbersOnly(deps.needs()) : deps.needs() };
     case "needs.summary":
       return { id, ok: true, result: needsSummary(deps.needs(), d?.titles === true) };
+    case "capacity.status":
+      return deps.capacity ? { id, ok: true, result: await deps.capacity() } : missing("capacity.status");
     case "needs.later":
       return deps.later ? outcome(await deps.later(p.id as string)) : missing("needs.later");
     case "question.answer":

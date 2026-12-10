@@ -1,0 +1,3 @@
+{"settings":{"hold":false,"reservePercent":15,"reservationMiB":1024,"reservationTtlSeconds":90,"psiMemoryHold":10,"psiCpuHold":null,"macPressureHold":"warn","loadPerCoreHold":2},"defaults":{"hold":false,"reservePercent":15,"reservationMiB":1024,"reservationTtlSeconds":90,"psiMemoryHold":10,"psiCpuHold":null,"macPressureHold":"warn","loadPerCoreHold":2}}
+--- stderr ---
+--- exit 0 ---

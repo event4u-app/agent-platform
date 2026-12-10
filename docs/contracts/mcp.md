@@ -212,8 +212,11 @@ trimming — so no writing, acting or never-class tool is reachable through it b
 any spelling. It never widens the door: a verb of a group the server does not
 serve is refused, and the read tools apply `--scope` themselves. Besides the
 main read tools the catalog holds `mcp_status` (the cap, recent servers and
-counts; no arguments or answers) and `projects_list` (projects roadmap 3.5;
-group `sessions`), neither of which is a main tool. `projects_list` answers
+counts; no arguments or answers), `projects_list` (projects roadmap 3.5;
+group `sessions`) and `capacity_status` (spawn roadmap 3.8; group `link`: the
+machine verdict of `docs/contracts/machine-capacity.md`, no session text), none
+of which is a main tool. A verb that answers later (`capacity_status` takes a
+reading) is answered by `nexus_read` once it has. `projects_list` answers
 the stored projects that are not archived: `id`, `name` (the person's text,
 marked foreign with source `project:<id>`), `pinned`, and each member's
 `path`, `kind` and `main`. It names no path outside the members, no remote and
@@ -407,6 +410,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `switch_status` | 0 | `link` | nexus, switch | link contract 1; under `--scope` an id outside it answers as unknown |
 | `accounts_list` | 0 | `link` | switch | read-only (tokens roadmap 0.3 verdict): per account id, provider, name, disabled, active, usable, fullest window, stale, data age; no field can hold a token, env, path or command line |
 | `accounts_pick` | 0 | `link` | switch | read-only: the `dir --json` choice for the server's working folder as a profile name, never a config dir; writes nothing (no pick log); paths in `why`/`blocked`/`note` scrubbed |
+| `capacity_status` | 0 | `link` | nexus | machine capacity (spawn roadmap 3.8, `docs/contracts/machine-capacity.md`): behind the catalog only (`nexus_read`), not a main tool; verdict, reason code, the reading and its age, the candidates, the hold setting; no session text |
 | `ship_plan` | 0 | `link` | nexus | ADR-012 decision 10: a plan only; under `--scope` a session outside it is refused and reached checkouts outside it are left out |
 | `switch_request` | 1 | `link` | nexus, switch | link contract 1; opens a request, moves nothing; under `--scope` a session or account outside it is refused before anything is opened |
 | `switch_decide` | 2 | `link` | nexus, switch | link contract 1; an approval makes the product move the session (see the audit below); both decide only the caller's own requests; under `--scope` (nexus) only requests inside it, and an approval only of a handoff, judged again by the executor |
