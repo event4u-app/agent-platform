@@ -234,13 +234,13 @@ test("mail add imap: re-adding a mailbox while the guard is down keeps its old p
 
 // ---- 5. swarms: a swarm that was not saved does not start, and a removal that was not saved is not reported ----
 
-test("swarm start: with the guard down nothing is saved, no member launches, and the command fails saying so", () => {
+test("swarm start: with the guard down nothing is saved, no member launches, and the command fails saying so", async () => {
   const file = path.join(tmp(), "swarms.json");
   let launched = 0;
   const self: Self = () => (launched++, { ok: true, out: JSON.stringify({ key: "claude/work/1" }), err: "" });
   setGuardForTests(null);
-  assert.throws(
-    () => startSwarm({ folder: tmp(), prompt: "plan", worktree: false, members: [{ tool: "claude", model: "", effort: "" }] }, { self, resolve: () => ({ name: "work" }) as never, file }),
+  await assert.rejects(
+    async () => startSwarm({ folder: tmp(), prompt: "plan", worktree: false, members: [{ tool: "claude", model: "", effort: "" }] }, { self, resolve: () => ({ name: "work" }) as never, file }),
     /credential check is not working.*nothing was saved/,
   );
   assert.equal(launched, 0);

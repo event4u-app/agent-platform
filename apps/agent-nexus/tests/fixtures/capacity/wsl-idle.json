@@ -1,0 +1,27 @@
+{
+  "$comment": "An idle WSL2 distribution: /proc/version names microsoft, so the load average (which counts Windows-side waits) is ignored; PSI and MemAvailable are read.",
+  "platform": "linux",
+  "files": {
+    "/proc/version": "Linux version 5.15.153.1-microsoft-standard-WSL2 (root@941d701f84f1) (gcc (GCC) 11.2.0, GNU ld (GNU Binutils) 2.37) #1 SMP Fri Mar 29 23:14:13 UTC 2024\n",
+    "/proc/meminfo": "MemTotal:       16303428 kB\nMemFree:        14201320 kB\nMemAvailable:   15012344 kB\nBuffers:           34528 kB\n",
+    "/proc/pressure/memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "/proc/pressure/cpu": "some avg10=0.31 avg60=0.12 avg300=0.04 total=1200341\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "/proc/self/cgroup": "0::/\n",
+    "/sys/fs/cgroup/memory.max": "max\n",
+    "/sys/fs/cgroup/cpu.max": "max 100000\n"
+  },
+  "run": {},
+  "totalmem": 16694710272,
+  "freemem": 14542151680,
+  "loadavg": [9.8, 9.5, 9.1],
+  "cores": 8,
+  "expect": {
+    "host": "wsl",
+    "memory": { "availableBytes": 15372640256, "totalBytes": 16694710272, "source": "meminfo" },
+    "macPressure": null,
+    "psi": { "memorySome10": 0, "cpuSome10": 0.31, "source": "host" },
+    "cgroup": null,
+    "load": null,
+    "cpu": "known"
+  }
+}

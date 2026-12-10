@@ -124,7 +124,7 @@ test("memberStartArgs: a hosted start on the placed account with the member's ch
   assert.deepEqual(memberStartArgs(m("claude"), "me", "/r", "go", false, {}, undefined, { swarm: "sw-20261202-abcdef", label: "member 1 of 2" }), ["host", "start", "me", "--provider", "claude", "--cwd", "/r", "--no-worktree", "--parent-swarm", "sw-20261202-abcdef", "--parent-label", "member 1 of 2", "--prompt", "go", "--json"]);
 });
 
-test("startSwarm: written before the first start; a failing member does not stop the others", () => {
+test("startSwarm: written before the first start; a failing member does not stop the others", async () => {
   const file = tmpFile();
   const seen: number[] = [];
   let n = 0;
@@ -136,7 +136,7 @@ test("startSwarm: written before the first start; a failing member does not stop
     return { ok: true, out: JSON.stringify({ key: `claude/${args[2]}/s${n}`, cwd: `/wt/${n}` }), err: "" };
   };
   const heads: string[] = [];
-  const s = startSwarm({ folder: "/repo", prompt: "analyse", worktree: true, members: [m("claude", "opus"), m("codex"), m("claude", "haiku")] }, { self, resolve: (tool, _plain, _cwd, exclude = []) => ({ name: ({ claude: ["a", "b"], codex: ["x"] } as Record<string, string[]>)[tool]!.find((x) => !exclude.includes(x)) ?? null, why: [] }), file, head: (cwd) => (heads.push(cwd), "c".repeat(40)) });
+  const s = await startSwarm({ folder: "/repo", prompt: "analyse", worktree: true, members: [m("claude", "opus"), m("codex"), m("claude", "haiku")] }, { self, resolve: (tool, _plain, _cwd, exclude = []) => ({ name: ({ claude: ["a", "b"], codex: ["x"] } as Record<string, string[]>)[tool]!.find((x) => !exclude.includes(x)) ?? null, why: [] }), file, head: (cwd) => (heads.push(cwd), "c".repeat(40)) });
   assert.deepEqual(seen, [1, 1, 1]);
   // 3.1: the start commit of every member that started, read in its own folder.
   assert.deepEqual(heads, ["/wt/1", "/wt/3"]);
@@ -149,17 +149,17 @@ test("startSwarm: written before the first start; a failing member does not stop
   assert.ok(!("error" in s.members[0]!));
 });
 
-test("startSwarm (1.5, 2.4): every member start is bounded in time and names the swarm as its head", () => {
+test("startSwarm (1.5, 2.4): every member start is bounded in time and names the swarm as its head", async () => {
   const file = tmpFile();
   const asked: { args: string[]; timeoutMs?: number }[] = [];
   const self: Self = (args, o) => (asked.push({ args, ...(o?.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) }), { ok: true, out: JSON.stringify({ key: `claude/a/s${asked.length}` }), err: "" });
-  const s = startSwarm({ folder: "/repo", prompt: "p", worktree: false, members: [m("claude"), m("claude")] }, { self, resolve: () => ({ name: "a", why: [] }), file, head: () => null, timeoutMs: 1234 });
+  const s = await startSwarm({ folder: "/repo", prompt: "p", worktree: false, members: [m("claude"), m("claude")] }, { self, resolve: () => ({ name: "a", why: [] }), file, head: () => null, timeoutMs: 1234 });
   assert.deepEqual(asked.map((a) => a.timeoutMs), [1234, 1234]);
   assert.deepEqual(asked.map((a) => a.args[a.args.indexOf("--parent-swarm") + 1]), [s.id, s.id]);
   assert.deepEqual(asked.map((a) => a.args[a.args.indexOf("--parent-label") + 1]), ["member 1 of 2", "member 2 of 2"]);
 });
 
-test("startSwarm (1.5): a member whose start never exits is failed within the bound, the others start", { skip: process.platform === "win32" ? "the hanging stand-in is a node script run by argv[1]" : false }, () => {
+test("startSwarm (1.5): a member whose start never exits is failed within the bound, the others start", { skip: process.platform === "win32" ? "the hanging stand-in is a node script run by argv[1]" : false }, async () => {
   // A stand-in for this CLI: `host start` for the account "hang" never exits.
   const script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-hang-")), "cli.mjs");
   fs.writeFileSync(script, `const a = process.argv.slice(2); if (a[2] === "hang") setInterval(() => {}, 1000); else console.log(JSON.stringify({ key: "claude/" + a[2] + "/s" }));\n`);
@@ -168,7 +168,7 @@ test("startSwarm (1.5): a member whose start never exits is failed within the bo
   try {
     const file = tmpFile();
     const t0 = Date.now();
-    const s = startSwarm({ folder: "/repo", prompt: "p", worktree: false, members: [m("claude", "opus"), m("claude")] }, { self: runSelf, resolve: (_t, _p, _c, exclude = []) => ({ name: ["hang", "ok"].find((x) => !exclude.includes(x)) ?? null, why: [] }), file, head: () => null, timeoutMs: 1500 });
+    const s = await startSwarm({ folder: "/repo", prompt: "p", worktree: false, members: [m("claude", "opus"), m("claude")] }, { self: runSelf, resolve: (_t, _p, _c, exclude = []) => ({ name: ["hang", "ok"].find((x) => !exclude.includes(x)) ?? null, why: [] }), file, head: () => null, timeoutMs: 1500 });
     assert.ok(Date.now() - t0 < 10_000, "the hung start did not hold the swarm");
     assert.equal(s.members[0]!.state, "failed");
     assert.match(s.members[0]!.error ?? "", /did not finish within 2 s and was stopped/);
@@ -179,10 +179,10 @@ test("startSwarm (1.5): a member whose start never exits is failed within the bo
   }
 });
 
-test("startSwarm: a member without an account is recorded failed and never started", () => {
+test("startSwarm: a member without an account is recorded failed and never started", async () => {
   const file = tmpFile();
   let calls = 0;
-  const s = startSwarm({ folder: "/repo", prompt: "p", worktree: false, members: [m("codex")] }, { self: () => ((calls += 1), { ok: true, out: "{}", err: "" }), resolve: () => ({ name: null, why: [] }), file });
+  const s = await startSwarm({ folder: "/repo", prompt: "p", worktree: false, members: [m("codex")] }, { self: () => ((calls += 1), { ok: true, out: "{}", err: "" }), resolve: () => ({ name: null, why: [] }), file });
   assert.equal(calls, 0);
   assert.equal(s.members[0]!.state, "failed");
   assert.match(s.members[0]!.error ?? "", /no codex account/);
@@ -396,10 +396,10 @@ function walkJson(v: unknown, keys: string[] = [], strings: string[] = []): { ke
   return { keys, strings };
 }
 
-test("store (1.1): swarms.json holds no prompt or note — no such key, no string over 512 characters; the task is its sha", () => {
+test("store (1.1): swarms.json holds no prompt or note — no such key, no string over 512 characters; the task is its sha", async () => {
   const file = tmpFile();
   const task = "Plan the cache. ".repeat(100);
-  const s = startSwarm({ folder: "/repo", prompt: task, worktree: false, members: [m("claude")] }, { self: () => ({ ok: true, out: JSON.stringify({ key: "claude/a/1" }), err: "" }), resolve: () => ({ name: "a", why: [] }), file, head: () => null });
+  const s = await startSwarm({ folder: "/repo", prompt: task, worktree: false, members: [m("claude")] }, { self: () => ({ ok: true, out: JSON.stringify({ key: "claude/a/1" }), err: "" }), resolve: () => ({ name: "a", why: [] }), file, head: () => null });
   updateSwarm(s.id, (x) => ({ ...x, evaluations: [{ mode: "panel", at: "t", key: "claude/a/eval" }] }), file);
   const doc = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(doc.schema, 2);

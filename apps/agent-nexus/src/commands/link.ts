@@ -237,6 +237,7 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
       // The acting group (Phase 8): served only with --groups act; tier 2 stays in the folder the host started this server in.
       act: { runner: selfActRunner, home: process.cwd(), startsFile: actStartsFile(ROOT), hosted: hostedFolder(ROOT) },
       mcpStatus: () => mcpStatus(),
+      capacity: async () => (await import("../capacity/index.js")).capacityStatus(),
       version: currentVersion(),
       enabled: readLinkAutoConnect,
       status: linkStatus,

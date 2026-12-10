@@ -7,6 +7,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { LangKeyed } from "../../i18n/LangKeyed.js";
 import * as ipc from "../../ipc.js";
+import { useCapacityStatus } from "../capacity.js";
 import { forwardNeedToMain, forwardToMain, openAppFromTray, openMainWindow, webFromTray, type ForwardedOverlay } from "../../redesign/tray/bridge.js";
 import { appFor } from "../../redesign/screens/logic.js";
 import { useAgentConfigLatest } from "../../redesign/screens/tools.js";
@@ -124,6 +125,7 @@ function V3TrayFrame() {
   useAgentConfigLatest(s);
   const ref = useFitWindow();
   const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS, "feeds.tray");
+  const pressure = useCapacityStatus();
   const [picks, setPicks] = useState<Picks>({});
   const refresh = () => {
     setProbe((n) => n + 1);
@@ -184,6 +186,7 @@ function V3TrayFrame() {
         lastActiveOf={(k) => d.table.find((t) => t.key === k)?.lastActiveMs ?? null}
         appFor={app}
         picks={picks}
+        pressure={pressure}
         on={trayHandlers()}
       />
       <TrayVoice />

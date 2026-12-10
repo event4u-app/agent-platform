@@ -332,9 +332,26 @@ export function sessionModeFromDisk(key: string): string | null {
   return null;
 }
 
-/** The ceiling of this process's starter, read from disk. */
+/**
+ * The limit a start carries from a swarm started earlier (spawn roadmap 3.5): a
+ * member that starts later — from the service, `swarm status` or "start anyway"
+ * — has no starter of its own above it, so the swarm passes the limit its own
+ * start was under. Like every name from the environment it can lower the
+ * ceiling, never lift it; a value that is not a mode counts as `plan`.
+ */
+export const CEILING_ENV = "AGENT_NEXUS_START_CEILING";
+
+/** `c`, or the passed limit `raw` when that is stricter. Pure. */
+export function withPassedCeiling(c: Ceiling, raw: string | undefined): Ceiling {
+  if (raw === undefined || raw === "") return c;
+  const mode = normalMode(raw) ?? "plan";
+  if (c.mode !== null && modeRank(c.mode) <= modeRank(mode)) return c;
+  return { mode, why: normalMode(raw) ? `the swarm it belongs to was started under ${mode}` : "the limit its swarm passed could not be read, so it counts as plan, the strictest" };
+}
+
+/** The ceiling of this process's starter, read from disk, and never above a limit its swarm passed ({@link CEILING_ENV}). */
 export function ceilingHere(env: Record<string, string | undefined> = process.env, facts: HostFacts = hostFactsHere()): Ceiling {
-  return strictestCeiling(startersFrom(env, facts), sessionModeFromDisk);
+  return withPassedCeiling(strictestCeiling(startersFrom(env, facts), sessionModeFromDisk), env[CEILING_ENV]);
 }
 /**
  * The mode arguments for bringing an existing session back (`host respawn`,

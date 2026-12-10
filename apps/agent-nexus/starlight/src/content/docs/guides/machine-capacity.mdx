@@ -1,0 +1,105 @@
+---
+title: Why is my swarm member waiting?
+description: Agent Nexus can hold its own batch starts while your machine is short of memory or CPU, so many agents at once do not freeze it. The hold is off until you turn it on.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+When you hand one task to several agents at once, each one is a whole process
+tree: the agent itself, the tools it runs (test suites, builds) and its MCP
+servers. Started together they can take more memory than the machine has, and
+then everything gets slow, including your own work.
+
+Agent Nexus reads how much room the machine has before it starts an agent, and
+can wait with a start until there is room again. A member that waits shows
+**waiting** and the reason. Nothing is ever skipped: a waiting member starts
+later, and a review or test that waits never counts as passed.
+
+<Aside type="note">
+The hold is **off** by default. With it off, Agent Nexus only reads the machine
+and shows what it would have done (`capacity status`); every start goes ahead as
+before.
+</Aside>
+
+## Turn it on or off
+
+```sh
+agent-nexus capacity hold on       # hold batch starts while the machine is short
+agent-nexus capacity hold off      # readout only; held starts go ahead on the next tick
+agent-nexus capacity hold status --json
+```
+
+## What it reads
+
+```sh
+agent-nexus capacity status --json
+```
+
+The same readout is available over `remote rpc` (`capacity.status`) and to an
+MCP client through the catalog (`capacity_status`); both only read.
+
+| Platform | Signals |
+|---|---|
+| macOS | the system's memory-pressure level, `vm_stat` (free, speculative and inactive pages count as available), load per core |
+| Linux | pressure stall information (PSI) for memory, available memory, the cgroup's own limit and pressure inside a container |
+| Windows | available memory; CPU reads as unknown |
+| WSL | as Linux, but the load average is ignored |
+
+The answer is `go`, `hold` or `unknown`, with a reason. An unknown reading, or
+one older than 10 seconds, never holds a start.
+
+## Who waits
+
+- **Your own start** never waits. In a swarm, the first member is yours.
+- **Reviews, judges and tests** wait, but are never dropped and never read as passed.
+- **Batch starts** (the other swarm members) wait. While the machine has room,
+  Agent Nexus starts one per two-second tick, so a burst does not land at once.
+
+The background service resumes waiting members as soon as there is room again.
+Without the service, the next `swarm status` resumes them. While `swarm start`
+itself still runs, it starts its own members and nothing else does.
+
+A member that starts later starts the way the others did, and never in a
+permission mode above the one the swarm was started under — also when the
+service or you start it. A `swarm start` that stopped half-way leaves its
+remaining members waiting (reason `interrupted`), and they resume the same way.
+The task is read back from the members' own sessions; while none of them has
+written it yet, the member keeps waiting (reason `task-unread`) and fails only
+after ten minutes. A swarm you end while a member is starting ends that member
+too.
+
+## Start one anyway
+
+```sh
+agent-nexus swarm start-member <swarm-id> <n>
+```
+
+This lifts the machine hold for that one member only. It never skips a review or
+a test gate.
+
+## The thresholds
+
+The defaults came from an AI council, because no measurement of a real agent's
+weight existed yet. Every one is a setting you can change or reset:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `reservePercent` | 15 | hold when less than this share of memory would stay free (10 and 20 are shown beside it) |
+| `reservationMiB` | 1024 | memory counted for a start Agent Nexus just admitted, until it is measured |
+| `reservationTtlSeconds` | 90 | how long that count lasts |
+| `psiMemoryHold` | 10 | Linux: memory pressure (`some avg10`) above which to hold |
+| `psiCpuHold` | off | Linux: CPU pressure is shown, not held on |
+| `macPressureHold` | warn | macOS: the pressure level that holds |
+| `loadPerCoreHold` | 2.0 | load average per core above which to hold |
+
+```sh
+agent-nexus capacity set reservePercent 20
+agent-nexus capacity set reservePercent default
+```
+
+## Remove it
+
+- The hold: `agent-nexus capacity hold off`.
+- Waiting members: start them anyway, or `agent-nexus swarm end <id>`.
+- The verdict file the service writes: `agent-nexus capacity clear` removes it;
+  `agent-nexus service uninstall` stops the service that writes it.
