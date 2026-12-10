@@ -14,6 +14,7 @@ import { sessionMarkdown } from "./chat-export.js";
 import { conversationNotice } from "./conversation-notice.js";
 import { OwnerCardView } from "./owner-card.js";
 import { Pinnable, type PinHandlers } from "./pin-button.js";
+import { FileInSpaceButton } from "./space-file-button.js";
 import { Act } from "./kit.js";
 import { LinkedText, Markdown } from "./markdown/Markdown.js";
 import { localImage } from "./local-image.js";
@@ -361,6 +362,9 @@ export interface ChatHandlers {
   loadImage?: (id: string, index: number, part?: string) => Promise<string | null>;
   /** Pin a message to carry it over a clear (D10): a small control on each user and assistant message; absent: none. */
   pin?: PinHandlers;
+  /** File in Space (road-to-a-memory-that-travels-with-its-owner 3.3): a control on each user and assistant message that
+   *  opens the capture form with the message's text; absent: none. */
+  file?: (text: string) => void;
 }
 
 /** What a card from before the chat opened says: the new connection cannot answer it, a message can. */
@@ -547,6 +551,18 @@ export function PromptStrip({ recent, first, loadFirst, latest = true, numbers }
   );
 }
 
+/** File in Space on a message (what was said, by either side); `children` unchanged without a handler. */
+function Fileable({ row, file, children }: { row: ChatRow; file?: (text: string) => void; children: ReactNode }) {
+  if (!file || (row.k !== "user" && row.k !== "assistant")) return <>{children}</>;
+  const text = row.text;
+  return (
+    <div className="group relative">
+      {children}
+      <FileInSpaceButton onClick={() => file(text)} />
+    </div>
+  );
+}
+
 /** The timeline of one session. `notice` sits above it (version or read-only banner).
  *  `copyBar={false}`: the caller puts "Copy conversation" into its own header.
  *  `earlier`: the events start after the beginning; a strip says so and loads the turns before. */
@@ -574,9 +590,11 @@ export function ChatTimeline({ events, on = {}, notice, copyBar = true, agent, e
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           <VirtualList label={t("chatPane.conversation")} className="relative min-h-0 flex-1 overflow-y-auto px-6 py-4" items={f.rows} keyOf={(r) => `${r.k}:${r.id}`} render={(r) => (
-            <Pinnable row={r} pin={on.pin}>
-              <ChatRowView row={r} on={on} agent={agent} />
-            </Pinnable>
+            <Fileable row={r} file={on.file}>
+              <Pinnable row={r} pin={on.pin}>
+                <ChatRowView row={r} on={on} agent={agent} />
+              </Pinnable>
+            </Fileable>
           )} onTop={setTop} />
         </div>
       )}

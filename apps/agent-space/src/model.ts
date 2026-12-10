@@ -18,6 +18,7 @@ export const REQUIRED_KEYS = ["schema", "id", "kind", "state", "title", "created
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const LINK = /^[^#\s]+#\S+$/;
+const HANDOFF = /^h-[0-9a-f]{12}$/;
 
 export function newId(now = Date.now()): string {
   return `${now.toString(36)}-${randomBytes(3).toString("hex")}`;
@@ -71,6 +72,7 @@ export function problems(fields: Readonly<Record<string, Value>>, ctx: Context):
   for (const k of ["due", "review_after"]) if (f[k] !== undefined && !(typeof f[k] === "string" && DATE.test(f[k] as string))) other.push(`${k} must be YYYY-MM-DD`);
   for (const k of ["paths", "answers", "repos"]) if (f[k] !== undefined && !strings(f[k])) other.push(`${k} must be a list of strings`);
   for (const k of FORBIDDEN_KEYS) if (f[k] !== undefined) other.push(`no field named ${k}: who may read an entry is decided by its vault`);
+  if (f.handed !== undefined && !(strings(f.handed) && f.handed.every((h) => HANDOFF.test(h)))) other.push("handed must be a list of handoff ids (h- and 12 hex digits), never a path");
   if (f.by !== undefined && f.by !== "owner" && f.by !== "agent") other.push("by must be owner or agent");
   if (strings(f.repos)) {
     for (const r of f.repos) {

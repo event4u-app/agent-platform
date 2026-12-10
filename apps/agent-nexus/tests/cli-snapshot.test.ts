@@ -36,19 +36,19 @@ function snapshotDir(): string {
 
 const PKG_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(path.dirname(CLI), "..", "package.json"), "utf8")).version;
 
-function exec(home: string, args: string[]): { stdout: string; stderr: string; status: number | null } {
-  const res = spawnSync("node", [CLI, ...args], {
+function exec(home: string, args: string[], extraEnv: Record<string, string> = {}): { stdout: string; stderr: string; status: number | null } {
+  const res = spawnSync(process.execPath, [CLI, ...args], {
     // The fixture is the working folder too: `needs questions` looks at the folder it runs in.
     cwd: home,
     // HOME/USERPROFILE point into the fixture too, so nothing reads the real ~/.claude.
-    env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1" },
+    env: { ...process.env, AGENT_SWITCH_HOME: home, HOME: home, USERPROFILE: home, NO_COLOR: "1", ...extraEnv },
     encoding: "utf8",
   });
   return { stdout: res.stdout, stderr: res.stderr, status: res.status };
 }
 
-function render(home: string, args: string[]): string {
-  const { stdout, stderr, status } = exec(home, args);
+function render(home: string, args: string[], extraEnv: Record<string, string> = {}): string {
+  const { stdout, stderr, status } = exec(home, args, extraEnv);
   const real = fs.realpathSync(home);
   // The release bump changes the version every time; it is not what this test pins.
   const norm = (s: string) => s.split(real).join("<HOME>").split(home).join("<HOME>").split(PKG_VERSION).join("<VERSION>");
@@ -148,6 +148,19 @@ for (const [name, args] of HELP_CASES) {
     }
   });
 }
+
+// The shape the Space page reads when Agent Space is not installed (memory roadmap 3.2): an empty
+// PATH, which the isolated runner's marker keeps as the only place agent-space is looked for.
+test("snapshot: agent-nexus space status --json without agent-space", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-"));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-path-"));
+  try {
+    check("space-status--json", render(home, ["space", "status", "--json"], { PATH: empty }));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
 
 const fixtureGate = {
   skip: gate.skip || (process.platform !== SNAPSHOT_PLATFORM ? `fixture snapshots are ${SNAPSHOT_PLATFORM}-generated` : false),

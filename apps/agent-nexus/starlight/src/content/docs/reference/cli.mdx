@@ -753,6 +753,19 @@ target that has a running session of its own: that session would lose its login.
 
 See [Move a session](/agent-platform/agent-nexus/guides/move-a-session/).
 
+## Agent Space
+
+Agent Space (`@event4u/agent-space`) is a separate product: your own notes, to-dos and project knowledge, one Markdown file per entry. `space` hands each request to its CLI, `agent-space`, found on your login PATH, and shows the answer. Agent Nexus keeps none of it: no entry, title or body is stored, cached or logged here, and nothing else in Agent Nexus needs Agent Space. Each call runs `agent-space … --json` once, without a shell, in a neutral folder, with your environment (`EVENT4U_SPACE_HOME` included) and a 10 s limit. On Windows, npm's `agent-space.cmd` is not run through `cmd.exe`: the package's `dist/index.js` beside it is run with node.
+
+| Command | What it does |
+| --- | --- |
+| `space status [--json]` | Whether Agent Space is installed, and its version (`agent-space --version`). `--json`: `{contract:1, installed:false, install:"npm install -g @event4u/agent-space"}` or `{contract:1, installed:true, version}`. Exit 0 either way. |
+| `space list [--kind k] [--state s] [--zone z] [--unhanded] [--handed-to <path>]` · `space show <id>` · `space done <id>` · `space drop <id>` | The same command of `agent-space`. |
+| `space add --kind <k> --title <t> [--body-file - \| --body <t>] [--project id] [--taint session\|mail\|chat]` | Add an entry. The body always reaches `agent-space` on stdin, never as an argument; `--body-file -` reads it from this command's stdin. `--taint` marks text taken from a session, mail or chat, so Space shows the mark whenever the entry is handed on. |
+| `space hand <id> --repo <path> --as note\|knowledge\|todo [--confirm [--if-hash <sha256>]]` | Give an entry to a repository's `agents/tmp/`. Without `--confirm` it only shows what would be written, with the entry's `entry_hash`. `--if-hash` takes that hash with `--confirm`: if the entry changed since the preview, nothing is written and the command exits 3. The desktop app always confirms this way. |
+
+Every `space` command takes `--vault <name>` (except `status`) and `--json`. With `--json` the answer is `agent-space`'s own JSON, as it came; an error of `agent-space` passes through with its exit code. Agent Nexus's own errors are `{contract:1, error:{reason, message}}`: `usage` (exit 2, nothing was called), `not-installed` (with `installed:false` and the `install` line), or, for an `agent-space` that is there but does not answer properly, `installed:true` and `timeout`, `failed`, `not-json` or `contract` (a contract version other than 1); both exit 5.
+
 ## Sharing & config
 
 | Command | What it does |

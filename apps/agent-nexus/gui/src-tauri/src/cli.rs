@@ -366,6 +366,15 @@ pub fn cli_write(window: Window, state: State<CliState>, id: u64, data: String) 
     child.write(data.as_bytes()).map_err(|e| e.to_string())
 }
 
+/// Ends the stdin of spawned call `id`, for a call that reads its input to the end (`space add --body-file -`):
+/// dropping the handle closes the pipe's write end. The call runs on and still sends its close; from here it
+/// can no longer be written to or killed.
+#[tauri::command]
+pub fn cli_end_input(window: Window, state: State<CliState>, id: u64) -> Result<(), String> {
+    drop(take_owned(&mut state.0.lock().unwrap(), id, window.label()));
+    Ok(())
+}
+
 #[tauri::command]
 pub fn cli_kill(window: Window, state: State<CliState>, id: u64) -> Result<(), String> {
     let child = take_owned(&mut state.0.lock().unwrap(), id, window.label());

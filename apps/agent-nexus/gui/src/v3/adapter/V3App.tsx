@@ -41,6 +41,8 @@ import { SwarmsSlot, useNewSwarm } from "./swarms.js";
 import { useCapacityStatus } from "../capacity.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdProbe } from "./crowds.js";
 import { WorktreesSlot } from "./worktrees.js";
+import { SPACE_API, SpaceSlot, fileFromMessage, spaceRepos } from "./space.js";
+import { SpaceCaptureDialog } from "../space.js";
 import { FileViewSlot, FilesSlot } from "./files.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./deliberation.js";
 import { BoardPage } from "../board/BoardPage.js";
@@ -617,6 +619,8 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       return withRebinds(null);
     }
   }, []);
+  // File in Space (road-to-a-memory-that-travels-with-its-owner 3.3): the capture form prefilled from a chat message.
+  const [fileInSpace, setFileInSpace] = useState<string | null>(null);
   const newSwarm = useNewSwarm();
   const crowdProbe = useCrowdProbe();
   const crowdKnown = crowdProbe !== "lacking";
@@ -624,7 +628,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     body: (key) => {
       const tab = chats.tabOf(key);
       const chat = tab ? chats.states.get(tab) : undefined;
-      if (tab) return chat ? <ChatView b={chat} sessionKey={key} tab={tab} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
+      if (tab) return chat ? <ChatView b={chat} sessionKey={key} tab={tab} brake={byKey.get(chat.session?.key ?? key)?.brake ?? null} title={data.sessions.find((x) => x.key === key)?.title ?? titleOf(key)} stopKbd={keyLabel(keys.stopTurn, PLATFORM)} findFiles={(q) => ipc.sessionFiles(chat.session?.key ?? key, q)} worktreeOf={worktreeOf(byKey.get(chat.session?.key ?? key))} fileInSpace={setFileInSpace} /> : <p className="m-auto text-[13px] text-ac-muted">{t("ui.chat.starting")}</p>;
       // Last seen in the chat (still parked for it): opening the session brings the chat back — once per
       // opening, and never after the person chose the terminal here.
       const resume = resumesChat({ inChat: false, hosted: hostedKeys.has(key), parked: parkedKeys.has(key) });
@@ -663,6 +667,18 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).
     files: (nav) => <FilesSlot {...nav} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: r.danger, onConfirm: () => done(true) }))} />,
     fileView: (ref, nav) => <FileViewSlot key={`${ref.root}\u0000${ref.path}`} root={ref.root} path={ref.path} line={ref.line} seq={ref.seq} targets={nav.targets} defaultTarget={nav.defaultTarget} toast={s.toast} />,
+    // The Space page: the open chats a Space entry can be given to (into the input field, never sent), and the
+    // repositories this window knows (stored projects and the sessions' checkouts) to hand a copy to.
+    space: (nav) => (
+      <SpaceSlot
+        sessions={[...chats.states.entries()].map(([tab, c]) => ({ key: tab, title: data.sessions.find((x) => x.key === (c.session?.key ?? tab))?.title ?? titleOf(c.session?.key ?? tab) }))}
+        give={(tab, text) => {
+          chats.states.get(tab)?.putDraft?.(text);
+          nav.open(tab);
+        }}
+        repos={spaceRepos(stored.projects, rows)}
+      />
+    ),
     projects: (nav) => <ProjectsSlot nav={{ ...nav, projects: stored.projects, error: stored.error, reload: stored.reload }} toast={s.toast} />,
     worktrees: (nav) => <WorktreesSlot {...nav} openUrl={openExternal} toast={s.toast} confirm={(r) => new Promise<boolean>((done) => s.open({ kind: "confirm", title: r.title, body: r.body, confirm: r.ok, danger: true, onConfirm: () => done(true) }))} />,
     conversation: async (key) => (await ipc.sessionTimeline(key, { from: 0 })).events,
@@ -740,6 +756,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
       </LinkScope>
       {chats.runners}
       <OverlayHost />
+      {fileInSpace !== null && <SpaceCaptureDialog api={SPACE_API} initial={fileFromMessage(fileInSpace)} onClose={() => setFileInSpace(null)} onSaved={(e) => s.toast({ tone: "ok", text: t("space.capture.saved", { title: e.title }) })} />}
       {seatFor && <BrowserSeatHost key={seatFor.id} account={seatFor} list={web.list} reload={web.reload} close={s.close} toast={s.toast} />}
       <Toaster toasts={s.toasts} onDismiss={s.dismissToast} />
       {prompt && <PromptSheet req={prompt} onClose={() => setPrompt(null)} />}
