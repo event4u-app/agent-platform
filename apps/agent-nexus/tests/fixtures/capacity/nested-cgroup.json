@@ -1,0 +1,34 @@
+{
+  "$comment": "A process in a leaf cgroup with no limits of its own (memory.max max, cpu.max max) under ancestors that carry them: user-1000.slice caps memory at 4 GiB with 3 GiB in use, user.slice caps CPU at half a core (cpu.max 50000 100000), on a roomy 16-core host. The inherited limits bind: available is that slice's room, total its quota, cores 0.5 (never rounded up), memory PSI the binding slice's own.",
+  "platform": "linux",
+  "files": {
+    "/proc/version": "Linux version 6.8.0-49-generic (buildd@lcy02-amd64-103) (x86_64-linux-gnu-gcc-13) #49-Ubuntu SMP\n",
+    "/proc/meminfo": "MemTotal:       65771592 kB\nMemFree:        50331648 kB\nMemAvailable:   60817408 kB\n",
+    "/proc/pressure/memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "/proc/pressure/cpu": "some avg10=0.50 avg60=0.40 avg300=0.30 total=10\n",
+    "/proc/self/cgroup": "0::/user.slice/user-1000.slice/session-3.scope\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/session-3.scope/memory.max": "max\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/session-3.scope/memory.current": "104857600\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/session-3.scope/cpu.max": "max 100000\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/memory.max": "4294967296\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/memory.current": "3221225472\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/memory.pressure": "some avg10=7.25 avg60=3.00 avg300=1.00 total=800\n",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/cpu.max": "max 100000\n",
+    "/sys/fs/cgroup/user.slice/memory.max": "max\n",
+    "/sys/fs/cgroup/user.slice/cpu.max": "50000 100000\n"
+  },
+  "run": {},
+  "totalmem": 67350110208,
+  "freemem": 51539607552,
+  "loadavg": [1.5, 1.0, 0.9],
+  "cores": 16,
+  "expect": {
+    "host": "linux",
+    "memory": { "availableBytes": 1073741824, "totalBytes": 4294967296, "source": "cgroup" },
+    "macPressure": null,
+    "psi": { "memorySome10": 7.25, "cpuSome10": 0.5, "source": "cgroup" },
+    "cgroup": { "memoryMaxBytes": 4294967296, "memoryCurrentBytes": 3221225472, "cpuQuotaCores": 0.5 },
+    "load": { "avg1": 1.5, "cores": 0.5 },
+    "cpu": "known"
+  }
+}

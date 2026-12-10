@@ -163,6 +163,9 @@ export interface State {
    * (`warn`): several sessions on one profile are legitimate.
    */
   guard: GuardPolicy;
+  /** Machine-capacity settings that differ from their defaults (src/capacity/settings.ts reads and writes them);
+   *  absent from what {@link readState} returns, carried through every other save like any unknown key. */
+  capacity?: Record<string, unknown>;
 }
 
 function emptyActive(): ActiveMap {
