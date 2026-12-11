@@ -13,6 +13,7 @@ import {
   repairFromBridge,
   type RepairDeps,
 } from "../src/active-cli-repair.js";
+import { SELF, SWITCH } from "../src/other-product.js";
 
 // Every case builds its own machine under the temp folder: a state root, an installed Agent Switch
 // and an installed Agent Nexus, each in a node_modules of its own. Nothing under the real home.
@@ -27,8 +28,8 @@ function machine() {
     return path.join(dir, "dist", "index.js");
   };
   const nm = path.join(base, "lib", "node_modules", "@event4u");
-  const switchCli = pkg(path.join(nm, "agent-switch"), "@event4u/agent-switch");
-  const nexusCli = pkg(path.join(nm, "agent-nexus"), "@event4u/agent-nexus");
+  const switchCli = pkg(path.join(nm, "agent-switch"), SWITCH.npm);
+  const nexusCli = pkg(path.join(nm, "agent-nexus"), SELF.npm);
   const record = path.join(root, "active-cli");
   const journal: string[] = [];
   const deps = (over: Partial<RepairDeps> = {}): RepairDeps => ({
@@ -78,7 +79,7 @@ test("a record naming Nexus, a file outside any Switch package, or a missing fil
     assert.equal(fs.readFileSync(m.record, "utf8"), `${loose}\n`);
 
     // A Switch checkout (no node_modules segment) is a developer's choice, never an installed package.
-    const checkout = m.pkg(path.join(m.base, "src", "agent-switch"), "@event4u/agent-switch");
+    const checkout = m.pkg(path.join(m.base, "src", "agent-switch"), SWITCH.npm);
     fs.writeFileSync(m.record, `${checkout}\n`);
     assert.equal(repairActiveCli(m.deps()), "not-switch");
 
@@ -99,7 +100,7 @@ test("a record naming Nexus, a file outside any Switch package, or a missing fil
 test("a Nexus that runs from a source checkout never claims the record", () => {
   const m = machine();
   try {
-    const dev = m.pkg(path.join(m.base, "projects", "agent-nexus"), "@event4u/agent-nexus");
+    const dev = m.pkg(path.join(m.base, "projects", "agent-nexus"), SELF.npm);
     assert.equal(isSourceCheckoutCli(dev), true);
     assert.equal(isSourceCheckoutCli(m.nexusCli), false);
     fs.writeFileSync(m.record, `${m.switchCli}\n`);

@@ -202,7 +202,7 @@ test("e2e: `service return` runs in this CLI also while an Agent Nexus beside it
   fs.copyFileSync(path.join(path.dirname(CLI), "..", "package.json"), path.join(sw, "package.json"));
   const nx = path.join(nm, "agent-nexus");
   fs.mkdirSync(path.join(nx, "dist"), { recursive: true });
-  fs.writeFileSync(path.join(nx, "package.json"), JSON.stringify({ name: "@event4u/agent-nexus" }));
+  fs.writeFileSync(path.join(nx, "package.json"), JSON.stringify({ name: OTHER.npm }));
   fs.writeFileSync(path.join(nx, "dist", "index.js"), `console.log("nexus"); process.exit(7);\n`);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-return-home-"));
   fs.writeFileSync(path.join(home, "service-stepped-down"), JSON.stringify({ at: "2026-12-01T10:00:00.000Z", platform: process.platform }));

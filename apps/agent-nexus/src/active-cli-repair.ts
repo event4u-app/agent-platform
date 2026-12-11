@@ -17,10 +17,11 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { appendActivity } from "./activity.js";
+import { SWITCH } from "./other-product.js";
 import { readActiveCliRepair } from "./profiles.js";
 
 export const VIA_BRIDGE_VAR = "AGENT_NEXUS_VIA_BRIDGE";
-const SWITCH_PACKAGE = "@event4u/agent-switch";
+const SWITCH_PACKAGE = SWITCH.npm;
 
 /** Every npm-style install (global, nvm, Windows) lives under a `node_modules`
  *  segment; a build anywhere else is a repo or worktree checkout. */
@@ -75,7 +76,7 @@ export interface RepairDeps {
 export type RepairOutcome = "rewrote" | "off" | "absent" | "not-switch" | "source-checkout" | "changed" | "failed";
 
 /** Whether the file sits in an installed Agent Switch package: the nearest package.json above it
- *  names `@event4u/agent-switch`, and its path has a `node_modules` segment. */
+ *  names Agent Switch's package, and its path has a `node_modules` segment. */
 function inInstalledSwitch(file: string, f: RepairFs): boolean {
   if (!f.exists(file)) return false;
   const real = f.realpath(file) ?? file;
