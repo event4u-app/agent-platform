@@ -9,7 +9,7 @@ import { EntryParseError, newEntryText, parseEntry, type ParsedEntry, serializeE
 import { EXIT, notFound, refused, SpaceError } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
 import { assertNotLink, atomicWrite, confine, DIR_MODE, type Env, exists, FILE_MODE, plainPath } from "./home.js";
-import { canonicalRepos, checkId, checkSetKey, KINDS, newId, REQUIRED_KEYS, validate } from "./model.js";
+import { canonicalRepos, checkId, checkSetKey, DEVICE_NAME, KINDS, newId, REQUIRED_KEYS, validate } from "./model.js";
 import { readableVault, type Vault, writableVault, ZONES, type Zone } from "./vault.js";
 
 export { guardCheck, type GuardInput };
@@ -48,12 +48,14 @@ export interface GuardedWrite {
   readonly falsePositive?: readonly number[];
   /** Runs right before the rename and may refuse (the edit path re-checks its lock and hash there). */
   readonly beforeRename?: () => void;
+  /** A new file: refused when one appeared at its name meanwhile, never replaced. */
+  readonly exclusive?: boolean;
 }
 
 /** The one write path of every Space file that holds a person's text. */
 export function writeGuarded(w: GuardedWrite): void {
   guardCheck(w.store, w.text, w.guard, w.falsePositive);
-  atomicWrite(w.root, w.file, w.text, w.beforeRename);
+  atomicWrite(w.root, w.file, w.text, w.beforeRename, w.exclusive);
 }
 
 export const storeName = (zone: Zone): string => `space.${zone}`;
@@ -110,6 +112,8 @@ export interface AddOptions {
   readonly kind: string;
   readonly title: string;
   readonly guard: GuardInput;
+  /** A chosen, stable id (a project's, D13); refused when the vault has an entry with it. Else one is generated. */
+  readonly id?: string;
   readonly body?: string;
   readonly due?: string;
   readonly project?: string;
@@ -130,6 +134,11 @@ export function addEntry(o: AddOptions): LoadedEntry {
   if (!(KINDS as readonly string[]).includes(o.kind)) throw refused(`kind must be one of ${KINDS.join(", ")}`);
   // Everything is checked before the first byte lands, the default vault's creation included.
   const existing = readableVault(o.env, o.vault);
+  if (o.id !== undefined) {
+    checkId(o.id);
+    if (DEVICE_NAME.test(o.id)) throw refused(`${o.id} is a device name on Windows and no entry id`);
+    if (existing !== null && ZONES.some((z) => exists(path.join(zoneDir(existing, z), `${o.id}.md`)))) throw refused(`vault ${existing.name} has an entry ${o.id} already`);
+  }
   const now = (o.now ?? new Date()).toISOString();
   const build = (id: string): string => {
     const fields: [string, Value][] = [
@@ -157,17 +166,18 @@ export function addEntry(o: AddOptions): LoadedEntry {
     }
     return newEntryText(fields, o.body ?? "");
   };
-  const draft = build(newId());
+  const draft = build(o.id ?? newId());
   validate(parseEntry(draft).fields, { zone, vaultTeam: existing?.meta.team ?? false });
   guardCheck(storeName(zone), draft, o.guard, o.falsePositive);
   const vault = existing ?? writableVault(o.env, o.vault);
   const dir = zoneDir(vault, zone);
-  let id = newId();
-  while (exists(path.join(dir, `${id}.md`))) id = newId();
+  let id = o.id ?? newId();
+  if (o.id !== undefined && ZONES.some((z) => exists(path.join(zoneDir(vault, z), `${id}.md`)))) throw refused(`vault ${vault.name} has an entry ${id} already`);
+  while (o.id === undefined && ZONES.some((z) => exists(path.join(zoneDir(vault, z), `${id}.md`)))) id = newId();
   const text = build(id);
   const parsed = parseEntry(text);
   const file = path.join(dir, `${id}.md`);
-  writeGuarded({ store: storeName(zone), file, text, guard: o.guard, root: vault.root, falsePositive: o.falsePositive });
+  writeGuarded({ store: storeName(zone), file, text, guard: o.guard, root: vault.root, falsePositive: o.falsePositive, exclusive: true });
   return { vault, zone, id, file, text, hash: sha256(text), parsed };
 }
 

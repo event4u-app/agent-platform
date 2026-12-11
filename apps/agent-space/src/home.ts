@@ -129,8 +129,10 @@ export function assertNotLink(file: string): void {
 /**
  * Writes `text` to `file` through a temp file in the same folder and a rename
  * (mode 0600). `beforeRename` runs last before the rename and may refuse.
+ * `exclusive`: the file must not exist; it is published by a hard link, which
+ * fails when another writer put a file there first (a rename would replace it).
  */
-export function atomicWrite(root: string, file: string, text: string, beforeRename?: () => void): void {
+export function atomicWrite(root: string, file: string, text: string, beforeRename?: () => void, exclusive = false): void {
   const dir = confine(root, path.dirname(file));
   if (!exists(dir) || !fs.statSync(dir).isDirectory()) throw refused(`${dir} is no folder of the Space home`);
   const target = path.join(dir, path.basename(file));
@@ -144,10 +146,26 @@ export function atomicWrite(root: string, file: string, text: string, beforeRena
     fs.writeFileSync(tmp, text, { mode: FILE_MODE, flag: "wx" });
     if (POSIX) fs.chmodSync(tmp, FILE_MODE);
     beforeRename?.();
-    fs.renameSync(tmp, target);
+    if (exclusive) publishNew(tmp, target);
+    else fs.renameSync(tmp, target);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
+}
+
+/** Links `tmp` to `target` only when nothing is there; without hard links, a checked rename. */
+function publishNew(tmp: string, target: string): void {
+  const taken = (): Error => refused(`${target} exists already; nothing written`);
+  try {
+    fs.linkSync(tmp, target);
+    return;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw taken();
+    if (!["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EOPNOTSUPP"].includes(code ?? "")) throw e;
+  }
+  if (exists(target)) throw taken();
+  fs.renameSync(tmp, target);
 }
 
 /** Sets 0700/0600 on every folder and file below `dir` (POSIX only). */

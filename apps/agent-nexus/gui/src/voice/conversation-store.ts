@@ -5,8 +5,9 @@
  * ChatView is reused across chat tabs: which sessions are in conversation mode
  * belongs to the window, not to a component.
  *
- * Spoken words never send anything (D4): dictation goes into the composer at the
- * caret and stays there; an answer reaches only the open chat's question it is
+ * Spoken words never send anything to the open chat (D4): dictation goes into the composer at the
+ * caret and stays there; another listed session gets text only behind `sendOthers`, after the
+ * reducer named it and a heard yes (2.6); an answer reaches only the open chat's question it is
  * bound to; an interrupt only follows the reducer's spoken confirmation (D6).
  * An approval is allowed once by voice only as the voice settings allow it
  * (3.7, OQ-V3, off by default), only through the open chat's own bridge and
@@ -34,6 +35,7 @@ import {
   type ConversationLine,
   type ConversationState,
   type Effect,
+  type SendResult,
   type StatusSession,
 } from "../../../src/voice/conversation.js";
 import { parseCommand } from "../../../src/voice/grammar.js";
@@ -71,6 +73,8 @@ export interface SpokenFrom {
 export interface ConversationIO {
   hub: Hub;
   voiceStart: typeof ipc.voiceStart;
+  /** `voice send` into a running session (2.6). Absent: `ipc.voiceSend`. */
+  voiceSend?: typeof ipc.voiceSend;
   quietHours: () => Promise<string | null>;
   now: () => number;
   lang: () => VoiceLang;
@@ -80,7 +84,7 @@ export interface ConversationIO {
   /** The sessions the window lists, read when a status question is asked (D5: no model, no new process). Absent: none. */
   sessions?: () => readonly StatusSession[];
   /** The voice settings (`voice settings --json`). Absent or failing: every setting is off. */
-  voiceSettings?: () => Promise<Pick<ipc.VoiceSettings, "approvals" | "selfOpen">>;
+  voiceSettings?: () => Promise<Pick<ipc.VoiceSettings, "approvals" | "selfOpen" | "sendOthers">>;
   /** The short tone before the mic opens by itself (OQ-V6); settles once it played to its end, fails when none played. Absent: none plays, so the mic never opens by itself. */
   tone?: () => Promise<void>;
 }
@@ -89,7 +93,7 @@ export interface ConversationIO {
 export const SLEEP_GAP_MS = 30_000;
 
 /** What the controller reads from the voice settings; anything unknown is off. */
-const SETTINGS_OFF = { approvals: "off", selfOpen: false } as const satisfies Pick<ipc.VoiceSettings, "approvals" | "selfOpen">;
+const SETTINGS_OFF = { approvals: "off", selfOpen: false, sendOthers: false } as const satisfies Pick<ipc.VoiceSettings, "approvals" | "selfOpen" | "sendOthers">;
 
 /** The tone before the mic opens by itself, played by the app (voice_tone) to its end; it fails when no tone played, and then the mic stays closed. */
 export function playTone(): Promise<void> {
@@ -221,9 +225,9 @@ export function createConversation(io: ConversationIO) {
   const listeners = new Set<() => void>();
 
   // Through the reducer: turning selfOpen off also cancels a self-open still to come and a self-opened recording.
-  const applySettings = (v: Pick<ipc.VoiceSettings, "approvals" | "selfOpen">) => {
+  const applySettings = (v: Pick<ipc.VoiceSettings, "approvals" | "selfOpen"> & Partial<Pick<ipc.VoiceSettings, "sendOthers">>) => {
     const approvals = v.approvals === "key-held" || v.approvals === "allowed" ? v.approvals : "off";
-    api.dispatch({ t: "settings", at: io.now(), approvals, autoOpen: v.selfOpen === true });
+    api.dispatch({ t: "settings", at: io.now(), approvals, autoOpen: v.selfOpen === true, sendOthers: v.sendOthers === true });
   };
   /** Reads the voice settings again; until the answer the last known ones stand, and a failure means all off. */
   const refreshSettings = () => {
@@ -246,6 +250,15 @@ export function createConversation(io: ConversationIO) {
     },
     sessions: () => io.sessions?.() ?? NONE,
     canApprove: (session) => open?.key === session && !!open.approve,
+    // A send (2.6) resolves against the sessions the window lists, plus the open chat (which gets the composer).
+    resolveSendTarget: (spoken) => {
+      const listedNow = io.sessions?.() ?? NONE;
+      const all = open && !listedNow.some((x) => x.key === open!.key) ? [...listedNow, { key: open.key, name: open.name, state: "idle" as const }] : listedNow;
+      const pick = pickTarget(spoken, { sessions: all.map((x) => ({ key: x.key, name: x.name, project: "", waiting: x.state === "waiting" || x.needsYou === true })) });
+      if ("target" in pick) return { key: pick.target, name: all.find((x) => x.key === pick.target)!.name };
+      if ("ask" in pick) return { ask: pick.ask.map((k) => all.find((x) => x.key === k)!.name) };
+      return null;
+    },
   };
 
   const publish = () => {
@@ -392,6 +405,33 @@ export function createConversation(io: ConversationIO) {
         case "command":
           ear({ cmd: "mute", on: e.command.on });
           break;
+        case "send": {
+          // Once per confirmed request; `rid` goes back with the answer, and only the CLI's answer is told.
+          // `sendOthers` is read again after the yes: turned off elsewhere (or unreadable), nothing is sent.
+          const { session, rid, target, text } = e;
+          const send = io.voiceSend ?? ipc.voiceSend;
+          const ask = ++settingsAsk;
+          const read: Promise<Pick<ipc.VoiceSettings, "approvals" | "selfOpen" | "sendOthers">> = io.voiceSettings
+            ? io.voiceSettings().catch(() => SETTINGS_OFF)
+            : Promise.resolve(SETTINGS_OFF);
+          void read
+            .then((v): Promise<SendResult> | SendResult => {
+              if (ask === settingsAsk) applySettings(v);
+              if (v.sendOthers !== true) return { status: "off", via: null };
+              let call: Promise<ipc.VoiceSendResult>;
+              try {
+                call = send(target, text);
+              } catch (err) {
+                call = Promise.reject(err);
+              }
+              return call.then(
+                (r): SendResult => ({ status: r.status, via: r.via, reason: r.reason }),
+                (err: unknown): SendResult => (err instanceof ipc.CliLacksCommand ? { status: "unsupported", via: null } : { status: "failed", via: null, reason: why(err) }),
+              );
+            })
+            .then((result) => api.dispatch({ t: "send.result", session, at: io.now(), rid, result }));
+          break;
+        }
         case "start": {
           // `rid` goes back with the result: a late answer to an older start is never taken for a newer one.
           const { session, rid, project, agent, prompt, confirm } = e;
@@ -458,7 +498,7 @@ export function createConversation(io: ConversationIO) {
       api.dispatch({ t: "key.hold", at: io.now(), held });
     },
     /** Settings › Voice changed them: they count from now on. */
-    voiceSettings(v: Pick<ipc.VoiceSettings, "approvals" | "selfOpen">): void {
+    voiceSettings(v: Pick<ipc.VoiceSettings, "approvals" | "selfOpen"> & Partial<Pick<ipc.VoiceSettings, "sendOthers">>): void {
       settingsAsk++;
       applySettings(v);
       publish();
@@ -516,6 +556,7 @@ export type Conversation = ReturnType<typeof createConversation>;
 export const conversation: Conversation = createConversation({
   hub: voiceHub,
   voiceStart: (o) => ipc.voiceStart(o),
+  voiceSend: (key, text) => ipc.voiceSend(key, text),
   quietHours: () => ipc.getQuietHours(),
   now: () => Date.now(),
   lang: getLang,

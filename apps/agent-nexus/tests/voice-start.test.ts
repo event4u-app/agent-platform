@@ -345,7 +345,7 @@ test("the CLI's voice start checks the caller before it reads stdin", async () =
 
 // --- 3.10 the voice hint (OQ-V5, owner 2026-12-09: a setting, default off) -------------------
 
-const HINT_OFF = { v: 1 as const, approvals: "off" as const, hint: false, selfOpen: false };
+const HINT_OFF = { v: 1 as const, approvals: "off" as const, hint: false, selfOpen: false, sendOthers: false };
 const HINT_ON = { ...HINT_OFF, hint: true };
 
 async function confirmed(d: ReturnType<typeof deps>, agent = "claude") {

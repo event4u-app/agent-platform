@@ -303,6 +303,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.setVoiceSetting("approvals", "allowed"),
   () => ipc.setVoiceSetting("hint", "on"),
   () => ipc.setVoiceSetting("selfOpen", "off"),
+  () => ipc.setVoiceSetting("sendOthers", "on"),
   () => ipc.resetVoiceSettings(),
   () => ipc.takeoverHosted(KEY, "home"),
   () => ipc.browserList(),

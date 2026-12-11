@@ -17,6 +17,8 @@ export type VoiceCommand =
   | { kind: "hush" }
   | { kind: "interrupt"; session: string | null; needsConfirm: true }
   | { kind: "start"; project: string; agent: string | null; prompt: string | null }
+  /** Text for a running session named by voice (2.6); what happens to it is the conversation's decision. */
+  | { kind: "send"; session: string; text: string }
   | { kind: "conversation"; on: boolean }
   | { kind: "mute"; on: boolean }
   | { kind: "later" }
@@ -91,6 +93,21 @@ const withoutFillers = (folded: string): string => folded.replace(FILLER_RE, (m)
 
 const wordCount = (s: string): number => s.trim().split(/\s+/).filter(Boolean).length;
 
+const sendRes: Record<VoiceLang, Compiled | undefined> = {
+  de: commandRes.de.find((x) => x.entry.id === "send"),
+  en: commandRes.en.find((x) => x.entry.id === "send"),
+};
+
+/** The category of the first refusal `folded` matches, or null. */
+function refusal(folded: string): RefusalEntry["category"] | null {
+  const words = wordCount(folded);
+  for (const { entry, res } of refusalRes) {
+    if (words > entry.maxWords) continue;
+    if (res.some((re) => re.test(folded))) return entry.category;
+  }
+  return null;
+}
+
 function hasNegation(folded: string): boolean {
   const padded = ` ${folded.replace(/\s+/g, " ").trim()} `;
   return NEGATIONS.some((n) => padded.includes(` ${fold(n)} `));
@@ -117,13 +134,21 @@ export function parseCommand(text: string, lang: VoiceLang): VoiceCommand {
 
   if (approveOnceRes.some((re) => re.test(folded))) return { kind: "approve" };
 
-  const words = wordCount(folded);
-  for (const { entry, res } of refusalRes) {
-    if (words > entry.maxWords) continue;
-    if (res.some((re) => re.test(folded))) {
-      return { kind: "refused", category: entry.category, reason: REFUSAL_REASON[entry.category] };
+  // A send (2.6) carries its text as a message: a mode, model or account phrase in it is text for the other session,
+  // never a change here. Only the session's name is checked for a refusal, so the colon hides none.
+  const send = sendRes[lang];
+  if (send) {
+    for (const re of send.res) {
+      const m = re.exec(folded);
+      if (!m) continue;
+      if (refusal(m.groups?.session ?? "")) break;
+      return build(send.entry, slots(m, text));
     }
   }
+
+  const words = wordCount(folded);
+  const hit = refusal(folded);
+  if (hit) return { kind: "refused", category: hit, reason: REFUSAL_REASON[hit] };
 
   for (const { entry, res } of commandRes[lang]) {
     if (entry.maxWords !== undefined && words > entry.maxWords) continue;
@@ -147,6 +172,8 @@ function build(entry: CommandEntry, captured: Record<string, string>): VoiceComm
       return { kind: "interrupt", session: captured.session ?? null, needsConfirm: true };
     case "start":
       return { kind: "start", project: captured.project ?? "", agent: captured.agent ?? null, prompt: captured.prompt ?? null };
+    case "send":
+      return { kind: "send", session: captured.session ?? "", text: captured.text ?? "" };
     case "conversation":
       return { kind: "conversation", on: f.on === true };
     case "mute":

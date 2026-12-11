@@ -185,9 +185,21 @@ review.
       (shared with Switch). Moving Nexus' launchers to `~/Applications/Agent
       Nexus` needs a migration of existing launchers.
       verify: owner decides; if yes, launchers move and `uninstall` finds both.
+      panel (2026-12-11): keep the shared folder; see 5.3.
 - [ ] **5.3 The local signing identity** of Nexus is still named "Agent Switch
       Local Signing". Same question as 5.2.
       verify: owner decides.
+      panel (2026-12-11, one Opus agent + Codex, the council's seats unavailable; prompt and
+      answers in `agents/runtime/council/`, local), for 5.2 and 5.3 together: "Move Nexus'
+      launchers to ~/Applications/Agent Nexus with a migration, and rename its local signing
+      identity, or keep the shared names?" Both: keep the shared names (option 3). Phase 5 is
+      "Polish that waits for Phase 1", and no install order has run on a real machine (F7); a
+      new signing leaf costs every user one more macOS privacy prompt (`mac-signing.ts`) and
+      ends the leaf Switch and Nexus share; moving the launchers adds a migration and a
+      two-folder `uninstall` before Phase 1 has checked anything. Revisit after Phase 1.
+      blocked: owner question (product meaning): is a separate "Agent Nexus" launcher folder
+      and signing name part of Nexus' identity, worth one more privacy prompt per user? Asked
+      after Phase 1 (2026-12-11).
 
 ## Not in this roadmap
 

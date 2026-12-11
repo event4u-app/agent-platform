@@ -11,7 +11,7 @@
  *   doctor [--json]                 device, permission, model and owner; exit 1 when voice is blocked
  *   mute [on|off] [--json]          the flag the ear reads every second
  *   models [list|rm <id>|rm --all] [--json]
- *   settings [--json] · settings set <approvals|hint|selfOpen> <value> [--json] · settings reset [--json]
+ *   settings [--json] · settings set <approvals|hint|selfOpen|sendOthers> <value> [--json] · settings reset [--json]
  */
 
 import { die } from "../profiles.js";
@@ -33,7 +33,7 @@ export type VoiceArgs =
   | { sub: "settings"; action: "set"; key: VoiceSettingKey; value: string; json: boolean }
   | { sub: "settings"; action: "reset"; json: boolean };
 
-const SETTINGS_USAGE = "agent-nexus voice settings [--json] | settings set approvals off|key-held|allowed [--json] | settings set hint|selfOpen on|off [--json] | settings reset [--json]";
+const SETTINGS_USAGE = "agent-nexus voice settings [--json] | settings set approvals off|key-held|allowed [--json] | settings set hint|selfOpen|sendOthers on|off [--json] | settings reset [--json]";
 
 interface Spec {
   usage: string;
@@ -356,6 +356,7 @@ async function runSettings(a: Extract<VoiceArgs, { sub: "settings" }>): Promise<
   console.log(`Approvals by voice: ${s.approvals}${s.approvals === "off" ? " (only on the screen)" : s.approvals === "key-held" ? " (allow once, only while Talk is held, after it was read out)" : " (allow once, after it was read out)"}`);
   console.log(`Voice hint:         ${s.hint ? "on (sessions started by voice get one sentence about short questions)" : "off"}`);
   console.log(`Mic opens itself:   ${s.selfOpen ? "on (after a question in conversation mode, with a tone first)" : "off"}`);
+  console.log(`Send to others:     ${s.sendOthers ? "on (a spoken \"tell <session>: <text>\" may go to a session other than the open chat, after it was named and you said yes)" : "off"}`);
 }
 
 export async function cmdVoice(rest: readonly string[]): Promise<void> {

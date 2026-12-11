@@ -150,9 +150,9 @@ stay in AC, which since 2026-12-01 lives in this repository
 | E9 | What decides whether Space Phases 1-4 are built: the 14-day count of 0.2 or a gap table (AC gaps with no machine source)? Does 0.2's "no place" = 0 close project and team work too? | **Answered, owner 2026-12-09: the gap table (0.2b) decides and orders Phases 1-4.** Project and team work are built unconditionally, with no minimum of evidence. The 14-day note count stays a second reading for the personal-notes part only and closes nothing. (Council 2026-12-02 had proposed the same order.) |
 | E10 | A note contains a detected credential: refuse, or store a placeholder? | **Answered, owner 2026-12-02: refuse** (option 1, same answer as D7 of `road-to-privacy-that-holds-in-every-product.md`). Space refuses the write, shows the masked hit and suggests a name and a place for the secret; D9 stands as written. |
 | E11 | One active project per checkout when an origin is in several projects (D10)? | **Answered, council 2026-12-02: yes.** An explicit "none" state; an ambiguous origin delivers nothing until a project is chosen. The stored choice is keyed on the origin and the set of projects claiming it, and is asked again when that set changes. Both members agreed; two providers, local council record of 2026-12-02. |
-| E12 | Is a team vault (separate Git repository, review on the Git host, read-only for agents) the "filesystem-shipped" shape AC's team-context stub leaves open, beside route A (2.1); with one named pilot team; which host and plan, with push protection for private repositories? | [~] **Owner.** Proposal: yes, route A first; pilot named before Phase 7, which also waits for 0.2b showing items shared by two repositories. Deferred "team Space" means a hosted, writable shared service, not this Git vault. Council 2026-12-02: yes to the shape, route A first; "read-only for agents" is a delivery rule, not enforcement (F17). Owner-only: pilot team, host, plan and cost, and whether members keeping clones is acceptable. |
+| E12 | Is a team vault (separate Git repository, review on the Git host, read-only for agents) the "filesystem-shipped" shape AC's team-context stub leaves open, beside route A (2.1); with one named pilot team; which host and plan, with push protection for private repositories? | [~] **Owner.** Proposal: yes, route A first; pilot named before Phase 7, which also waits for 0.2b showing items shared by two repositories. Deferred "team Space" means a hosted, writable shared service, not this Git vault. Council 2026-12-02: yes to the shape, route A first; "read-only for agents" is a delivery rule, not enforcement (F17). Owner-only: pilot team, host, plan and cost, and whether members keeping clones is acceptable. Panel 2026-12-11 (Opus + Codex): Phase 7 is not built early behind an off setting; it waits for E12 and a named pilot team. |
 | E13 | May Nexus start AC commands when "Known here" opens (3.5)? | [~] **Owner.** Cost measured in 0.8 first. Council 2026-12-02 split: one member says yes, but only for repositories already used with AC, and with an explicit refresh for the rest; the other says no automatic start in the first version, explicit refresh only. Both require a fixed AC binary, a working directory and environment that load nothing from the repository, a timeout and nothing stored. Owner-only: the latency budget, and auto-start or refresh. |
-| E14 | May cleaned origin URLs of customer repositories travel in a Space remote? | [~] **Owner.** Proposal: only to a remote marked private; otherwise the project id only. Council 2026-12-02 is stricter: by default the project id only, the origin map stays local per machine, and an origin travels only on a per-project release to a remote the owner confirms; "marked private" is self-asserted and not a gate. This also means `repos:` (D3, 1.1) does not travel by default, which 1.6 must follow. Owner-only: are customer repository names confidential under client contracts? |
+| E14 | May cleaned origin URLs of customer repositories travel in a Space remote? | [~] **Owner.** Proposal: only to a remote marked private; otherwise the project id only. Council 2026-12-02 is stricter: by default the project id only, the origin map stays local per machine, and an origin travels only on a per-project release to a remote the owner confirms; "marked private" is self-asserted and not a gate. This also means `repos:` (D3, 1.1) does not travel by default, which 1.6 must follow. Owner-only: are customer repository names confidential under client contracts? Panel 2026-12-11 (Opus + Codex): build 1.6 with the local map as default and in-vault travel behind `projects.origins_travel`, off; the owner's answer decides only whether that setting may be turned on. |
 
 ## Phase 0 — Decide and measure
 
@@ -356,9 +356,28 @@ second reading for personal notes only and gates nothing here.
       5.1 on the second; an origin in two projects without a choice gives
       `active: none`; the choice changes nothing in `git status` of the
       checkout.
-      blocked: E14 (owner) decides whether `repos:` may travel in a vault, which decides
-      whether origins live in the `project` entry (D3) or in a local map; the verify also
-      needs 5.1 (sync) on a second machine (2026-12-09).
+      panel (2026-12-11, one Opus agent + Codex, the council's seats unavailable; prompt and
+      answers in `agents/runtime/council/`, local): asked "Keep project origins in a local map
+      by default, with in-vault travel behind a setting that ships off?" Both: yes (option 1),
+      the strictest reading of the council's 2026-12-02 default, so it takes nothing from E14;
+      the second-machine half waits for 5.1. Codex added: `repos:` already committed to a vault
+      stays in its Git history, so moving it out is not enough before a sync.
+      progress (2026-12-11): the local half is built. `agent-space project add|list|show|use|of|
+      forget|localize` (all `--json`); origins in `<home>/projects.json`, outside every vault;
+      `repos:` goes into the entry only with `projects.origins_travel` on (ships off); doctor's
+      `repos-in-vault` names the history and `project localize` as the way out.
+      `tests/projects.test.ts`: two homes and checkout paths give one id and one active
+      project; an origin in two projects gives `active: "none"` until `use`; the choice leaves
+      `git status --porcelain --ignored` unchanged; with the setting off no vault file and no
+      Git object holds the origin (positive control with it on). After a Codex review: a new
+      entry is created exclusively (a second writer of one id is refused), a project id taken
+      in another vault, `none` and Windows device names are refused, the map is checked before
+      the entry is written, and doctor warns about a Space home inside a Git work tree
+      (`home-in-worktree`).
+      blocked: the verify's "an entry made on one machine lists under the same project after
+      5.1 on the second" needs 5.1 (sync, not built); E14's owner part (are customer repository
+      names confidential under client contracts?) decides only whether the setting may be
+      turned on (2026-12-11).
 - [x] **1.7 The guard on every write** (D9).
       verify: Space's test reads the fixture file AC's detector test reads; a
       planted token is in no vault file and no Git object, with a positive
@@ -421,7 +440,7 @@ second reading for personal notes only and gates nothing here.
 
 ## Phase 3 — Nexus as the one surface
 
-- [ ] **3.1 Page "Space"** as a ninth page id with tabs Notes | To-dos |
+- [x] **3.1 Page "Space"** as a ninth page id with tabs Notes | To-dos |
       Handed | Shared, built from the existing page parts; every visible text
       through `t()` in every language (F13).
       verify: component test; i18n lint green with no new `lint-pending`
@@ -430,8 +449,15 @@ second reading for personal notes only and gates nothing here.
       with the four tabs from the page parts; every text in `i18n/{en,de}/space.ts`;
       `gui/src/v3/space.test.tsx` (four tabs from fixture JSON), i18n lint green with
       `lint-pending.ts` still empty, readability floor green.
-      blocked: the design-canvas comparison needs the app rendered beside Library and Accounts
-      on a display; this headless lane has none (2026-12-10).
+      done 2026-12-11: the comparison, rendered headless at the window's size (darcula) with
+      `gui/scripts/screenshots/v3-render.mjs` (`V3_SPACE=1` fills a Space home in the seeded temp
+      home through the real `agent-space`; `V3_LOCALE=de-DE`): Space, Library and Accounts in en
+      and de, all six frames clean (no scroll, clip, overflow, overlap or wrapped control), made-up data
+      only — `PL:docs/evidence/space-page-2026-12-11/`. Space shares the pages' title, tab
+      control, bordered body and width; four differences named there are left as they are
+      (count separator `·`, Refresh vs the add action top right, accent outline on New entry,
+      no column header). Fresh: `space.test.tsx` 28, `i18n/lint.test.ts` 2 with
+      `lint-pending.ts` empty, `readability-floor.test.ts` 2.
 - [x] **3.2 Nexus stores none of it; absence shows an install card.** All data
       comes from `agent-space … --json`.
       verify: store schema unchanged (no new column); with no `agent-space` on
@@ -607,17 +633,26 @@ repositories.
       hold; an incoming entry with a guard hit is quarantined (shown with its
       committer, not delivered).
       blocked: E12 (owner: pilot team, host, plan, cost) is open (2026-12-10).
+      panel (2026-12-11, one Opus agent + Codex; prompt and answers in
+      `agents/runtime/council/`, local): asked for 7.1-7.3 "Build read-only team-vault
+      pull/publish/flag now behind a setting that ships off, before the pilot team is chosen?"
+      Both: no (option 2), Phase 7 waits for its recorded condition, verbatim "Requires E12 =
+      yes, one named pilot team, and 0.2b showing items shared by two repositories". 0.2b is
+      met (12 of 31 items recur); E12 and the pilot team are not. Also: 7.1's verify needs
+      5.1's incoming-commit checks (not built), and the host and plan shape 7.2's publish path.
 - [ ] **7.2 People publish:** `agent-space publish <id> --to <name>` puts one
       released entry on a new branch; push and pull request stay the member's.
       verify: twice gives one entry; an `items/` entry or an entry bound to a
       project the vault does not hold is refused; the guard runs; the call is
       not in the MCP catalog.
       blocked: needs 7.1 and E12 (2026-12-10).
+      panel (2026-12-11): see 7.1; waits.
 - [ ] **7.3 Agents only flag; members mute.** A flag lands in the member's own
       `items/`; `agent-space mute <id>` keeps a team entry out of that member's
       delivery.
       verify: a flag changes no file in the team vault.
       blocked: needs 7.1 and E12 (2026-12-10).
+      panel (2026-12-11): see 7.1; waits.
 - [ ] **7.4 Pilot guide and leak runbook:** private remote, protected main,
       second-member review, the host's push protection where the plan has it,
       D12 in plain words; a credential in a vault is rotated first, every
