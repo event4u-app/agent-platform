@@ -3350,7 +3350,7 @@ export interface SwarmJson {
   /** sha-256 of the task (schema 2). */
   taskSha?: string;
   worktree: boolean;
-  /** Explorers only: the site they look at. Absent for other swarms or an older CLI. */
+  /** Explorers only: the site they look at. Absent for other swarms, or when the CLI predates it (older-cli.ts). */
   target?: SwarmTargetJson;
   members: SwarmMemberJson[];
   /** `note`: schema 1 only, never sent since 1.1. `missing`: members (1-based) not done when a --partial comparison started. */

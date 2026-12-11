@@ -122,6 +122,8 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "swarm list", field: "modeMissing", since: "next", absent: "an unavailable mode's reason is shown in the CLI's English", as: undefined },
   { readout: "swarm status", field: "modeMissing", since: "next", absent: "an unavailable mode's reason is shown in the CLI's English", as: undefined },
   { readout: "swarm list", field: "swarms[].compare", since: "next", absent: "a swarm's card opens on the first offered comparison mode", as: undefined },
+  { readout: "swarm list", field: "swarms[].target", since: "next", absent: "an explorers swarm's card shows no target line", as: undefined },
+  { readout: "swarm list", field: "swarms[].members[].role", since: "next", absent: "an explorer's row shows no area", as: undefined },
   { readout: "swarm take", field: "steps", since: "next", absent: "the plan of ending the others is shown in the CLI's English lines", as: undefined },
   { readout: "swarm end", field: "steps", since: "next", absent: "the plan of ending the others is shown in the CLI's English lines", as: undefined },
   { readout: "swarm take", since: "next", absent: "no Take this one button; should a call reach an older CLI nothing is said" },
