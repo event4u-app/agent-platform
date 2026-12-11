@@ -8,7 +8,7 @@ relates: []
 
 # Road to every store kept inside its root
 
-> **Source:** the clips-confinement lane (branch `fix/clips-confinement`). It
+> **Found by:** the clips-confinement lane (branch `fix/clips-confinement`). It
 > routed the clip store, the bridge inbox (every kind), pending approvals,
 > MCP proposals, screenshot asks and handoff briefs through `src/plain-dir.ts`
 > (`confineDir` / `writeConfined` / `stillConfined`). A read-only sweep of
