@@ -9,6 +9,8 @@
  *   instruction beside the person's prompt.
  * - `selfOpen` (OQ-V6): in conversation mode the mic opens by itself after a
  *   question was read out, with a tone first; the first unanswered window ends the mode.
+ * - `sendOthers` (step 2.6): in conversation mode a spoken "tell <session>: <text>" may go
+ *   to a session other than the open chat, after the session was named and a spoken yes.
  *
  * Reading is strict and fails closed: a missing, corrupt or linked file, a
  * linked voice folder, or any value that is not exactly a known one reads as off.
@@ -37,18 +39,20 @@ export interface VoiceSettings {
   approvals: ApprovalsSetting;
   hint: boolean;
   selfOpen: boolean;
+  sendOthers: boolean;
 }
 
-export type VoiceSettingKey = "approvals" | "hint" | "selfOpen";
-export const VOICE_SETTING_KEYS: readonly VoiceSettingKey[] = ["approvals", "hint", "selfOpen"];
+export type VoiceSettingKey = "approvals" | "hint" | "selfOpen" | "sendOthers";
+export const VOICE_SETTING_KEYS: readonly VoiceSettingKey[] = ["approvals", "hint", "selfOpen", "sendOthers"];
 
-export const DEFAULT_VOICE_SETTINGS: Readonly<VoiceSettings> = Object.freeze({ v: 1, approvals: "off", hint: false, selfOpen: false });
+export const DEFAULT_VOICE_SETTINGS: Readonly<VoiceSettings> = Object.freeze({ v: 1, approvals: "off", hint: false, selfOpen: false, sendOthers: false });
 
 /** The values a key takes on the command line; the first is the default. */
 export const SETTING_VALUES: Record<VoiceSettingKey, readonly string[]> = {
   approvals: APPROVAL_STATES,
   hint: ["off", "on"],
   selfOpen: ["off", "on"],
+  sendOthers: ["off", "on"],
 };
 
 /** The settings as they read from `raw`; each one that is not exactly a known value is off. Pure. */
@@ -60,6 +64,7 @@ export function parseVoiceSettings(raw: unknown): VoiceSettings {
     approvals: (APPROVAL_STATES as readonly unknown[]).includes(o.approvals) ? (o.approvals as ApprovalsSetting) : "off",
     hint: o.hint === true,
     selfOpen: o.selfOpen === true,
+    sendOthers: o.sendOthers === true,
   };
 }
 

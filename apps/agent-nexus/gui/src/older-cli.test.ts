@@ -495,7 +495,7 @@ const LACKS: Record<string, () => Promise<void>> = {
     expect(view.queryByRole("switch", { name: t("settings.claude.follow.confirm") })).toBeNull();
     expect(shell.calls.filter((c) => c[0] === "sync").map((c) => c[1])).toEqual(["status"]);
   },
-  // Neither voice call has a caller in the window yet; the door itself says "lacking" instead of a raw error.
+  // `voice send` (sendOthers on) and `voice start` (a spoken start) are called by the window; the door says "lacking" instead of a raw error.
   voice: async () => {
     shell.answers = new Map(Object.entries(OLD));
     shell.calls = [];

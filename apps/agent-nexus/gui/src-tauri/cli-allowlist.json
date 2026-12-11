@@ -192,7 +192,7 @@
     { "id": "voice-start", "windows": ["main"], "args": ["voice", "start", "--project", { "v": "NAME" }, { "opt": ["--agent", { "v": "NAME" }] }, "--prompt", { "v": "TEXT1" }, { "opt": ["--confirm", { "v": "VOICE_TOKEN" }] }, "--json"] },
     { "id": "voice-settings", "windows": ["main"], "args": ["voice", "settings", "--json"] },
     { "id": "voice-settings-approvals", "windows": ["main"], "args": ["voice", "settings", "set", "approvals", { "one": ["off", "key-held", "allowed"] }, "--json"] },
-    { "id": "voice-settings-switch", "windows": ["main"], "args": ["voice", "settings", "set", { "one": ["hint", "selfOpen"] }, { "one": ["on", "off"] }, "--json"] },
+    { "id": "voice-settings-switch", "windows": ["main"], "args": ["voice", "settings", "set", { "one": ["hint", "selfOpen", "sendOthers"] }, { "one": ["on", "off"] }, "--json"] },
     { "id": "voice-settings-reset", "windows": ["main"], "args": ["voice", "settings", "reset", "--json"] },
     { "id": "takeover-hosted", "windows": ["main"], "args": ["takeover", { "v": "ID" }, "--to", { "v": "PROFILE" }, "--provider", { "v": "PROVIDER" }, "--in-place", "--hosted", { "v": "KEY" }, "--prompt", "Continue where you left off."] },
     { "id": "browser-list", "windows": ["main", "tray"], "args": ["browser", "list", "--json"] },

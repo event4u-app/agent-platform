@@ -22,7 +22,7 @@ import {
 
 const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), "asw-voice-set-"));
 const file = (root: string) => path.join(root, "voice", SETTINGS_FILE);
-const OFF: VoiceSettings = { v: 1, approvals: "off", hint: false, selfOpen: false };
+const OFF: VoiceSettings = { v: 1, approvals: "off", hint: false, selfOpen: false, sendOthers: false };
 
 function plant(root: string, text: string): void {
   fs.mkdirSync(path.join(root, "voice"), { recursive: true });
@@ -65,6 +65,10 @@ test("defaults: an unknown value reads as off, one setting at a time", () => {
     [{ selfOpen: "true" }, "selfOpen"],
     [{ selfOpen: 1 }, "selfOpen"],
     [{ selfOpen: null }, "selfOpen"],
+    [{ sendOthers: "true" }, "sendOthers"],
+    [{ sendOthers: 1 }, "sendOthers"],
+    [{ sendOthers: "on" }, "sendOthers"],
+    [{ sendOthers: null }, "sendOthers"],
   ];
   for (const [o, key] of cases) {
     const root = tmpRoot();
@@ -74,21 +78,21 @@ test("defaults: an unknown value reads as off, one setting at a time", () => {
   // A valid setting beside an invalid one is kept; the invalid one is off.
   const root = tmpRoot();
   plant(root, JSON.stringify({ v: 1, approvals: "key-held", hint: "yes", selfOpen: true, extra: 1 }));
-  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "key-held", hint: false, selfOpen: true });
+  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "key-held", hint: false, selfOpen: true, sendOthers: false });
 });
 
 test("a file with CRLF line ends reads the same", () => {
   const root = tmpRoot();
   plant(root, '{\r\n  "v": 1,\r\n  "approvals": "allowed",\r\n  "hint": true,\r\n  "selfOpen": true\r\n}\r\n');
-  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "allowed", hint: true, selfOpen: true });
+  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "allowed", hint: true, selfOpen: true, sendOthers: false });
 });
 
 test("set writes one setting atomically and leaves no temp file; reset is the way out and removes the file", () => {
   const root = tmpRoot();
   assert.deepEqual(setVoiceSetting(root, "approvals", "key-held"), { ...OFF, approvals: "key-held" });
   assert.deepEqual(setVoiceSetting(root, "hint", "on"), { ...OFF, approvals: "key-held", hint: true });
-  assert.deepEqual(setVoiceSetting(root, "selfOpen", "on"), { v: 1, approvals: "key-held", hint: true, selfOpen: true });
-  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "key-held", hint: true, selfOpen: true });
+  assert.deepEqual(setVoiceSetting(root, "selfOpen", "on"), { v: 1, approvals: "key-held", hint: true, selfOpen: true, sendOthers: false });
+  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "key-held", hint: true, selfOpen: true, sendOthers: false });
   assert.deepEqual(fs.readdirSync(path.join(root, "voice")), [SETTINGS_FILE]);
   assert.deepEqual(setVoiceSetting(root, "hint", "off").hint, false);
   resetVoiceSettings(root);
@@ -134,6 +138,9 @@ test("raising a setting refuses an agent caller; lowering one and reset are open
   assert.match(settingRefusal("approvals", "key-held", agent) ?? "", /agent/);
   assert.match(settingRefusal("hint", "on", agent) ?? "", /agent/);
   assert.match(settingRefusal("selfOpen", "on", agent) ?? "", /agent/);
+  assert.match(settingRefusal("sendOthers", "on", agent) ?? "", /agent/);
+  assert.match(settingRefusal("sendOthers", "on", null) ?? "", /process table/);
+  assert.equal(settingRefusal("sendOthers", "off", agent), null);
   assert.match(settingRefusal("approvals", "allowed", null) ?? "", /process table/, "fail-closed where the table cannot be read");
   assert.equal(settingRefusal("approvals", "off", agent), null);
   assert.equal(settingRefusal("hint", "off", null), null);
@@ -185,7 +192,7 @@ test("set changes one key under a lock, reading the file again inside it: a conc
   fs.writeFileSync(file(root), JSON.stringify({ v: 1, approvals: "off", hint: false, selfOpen: false }));
   fs.unlinkSync(lock);
   assert.equal(await other.done, 0);
-  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "off", hint: true, selfOpen: false }, "the off stands, and hint is set");
+  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "off", hint: true, selfOpen: false, sendOthers: false }, "the off stands, and hint is set");
   assert.deepEqual(fs.readdirSync(path.join(root, "voice")), [SETTINGS_FILE], "no lock or temp file is left");
 });
 
@@ -195,5 +202,18 @@ test("two processes setting different keys at once: both keys survive", async ()
   const a = setElsewhere(root, flips("hint"));
   const b = setElsewhere(root, flips("selfOpen"));
   assert.deepEqual(await Promise.all([a.done, b.done]), [0, 0]);
-  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "off", hint: true, selfOpen: true });
+  assert.deepEqual(readVoiceSettings(root), { v: 1, approvals: "off", hint: true, selfOpen: true, sendOthers: false });
+});
+
+test("sendOthers: off by default, set on and off, garbage reads off, reset removes it", () => {
+  const root = tmpRoot();
+  assert.equal(readVoiceSettings(root).sendOthers, false);
+  assert.equal(setVoiceSetting(root, "sendOthers", "on").sendOthers, true);
+  assert.equal(readVoiceSettings(root).sendOthers, true);
+  assert.equal(setVoiceSetting(root, "sendOthers", "off").sendOthers, false);
+  assert.throws(() => setVoiceSetting(root, "sendOthers", "yes"), /sendOthers/);
+  setVoiceSetting(root, "sendOthers", "on");
+  resetVoiceSettings(root);
+  assert.equal(fs.existsSync(file(root)), false);
+  assert.equal(readVoiceSettings(root).sendOthers, false);
 });
