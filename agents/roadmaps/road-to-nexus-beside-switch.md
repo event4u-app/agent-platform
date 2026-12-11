@@ -59,6 +59,13 @@ desktop apps) behave the same in all three:
       installed alone, so today only `agent-switch service install` brings it
       back. Decide whether the app's next start offers it, test first.
       verify: same file; the service runs again and usage updates.
+      progress (2026-12-11): decided by a two-seat fan-out (both seats: offer once, default ON; the council was unreachable).
+      - `serviceStepDown` writes `<root>/service-stepped-down` only when it really removed Switch's registration. On Windows that means only when `schtasks /delete` succeeded.
+      - `agent-switch service return [status|on|off|dismiss]` (setting `serviceReturnOffer`, default on; Settings › Advanced): the offer is `due` when the record is present, no Nexus is found, and Switch's own service is not installed (a leftover Nexus manifest does not hide it). `service return` runs locally even beside Nexus.
+      - The app's next start shows a bar: "Install the service" or "No" (dismiss). `service install` and `service uninstall` clear the record.
+      - Linux install now fails loudly when systemctl does; the LaunchAgent plist escapes its paths.
+      - Tests: Switch `tests/service-return.test.ts`, `gui/src/redesign/engines/service-return.test.tsx`.
+      blocked: (a) the real `npm uninstall -g @event4u/agent-nexus` run on the owner's machines (macOS, Linux, Windows); (b) owner question — after an npm uninstall, Nexus's `owner.json` stays and still names Nexus, so Switch's `fenceRefusal` refuses `activate` and `service install`. The app shows that refusal, and `service return status` reports it as `fenced` instead of offering. Whether Switch may treat an owner record whose product is no longer installed as released is a change to the ownership fence, so it is the owner's call (2026-12-11).
 - [ ] **1.4 Remove Switch, keep Nexus.** `npm uninstall -g @event4u/agent-switch`
       leaves Nexus untouched; shell lines that call `agent-switch` are reported by
       `agent-nexus doctor` with the line to replace them.
@@ -167,6 +174,13 @@ review.
       forwarded command untouched); the other says to find a real install or upgrade
       path that leaves `active-cli` stale first, since D writes state on a read path
       and may overwrite a newer choice.
+      progress (2026-12-11, D as a setting, default OFF): the two-seat fan-out split again (Claude: setting, off; Codex: doctor only). The council itself was unreachable. Common ground was no write by default and a doctor line in both states; the owner's line "configurable, default off" decided the rest.
+      - Built: Switch's bridge passes `AGENT_NEXUS_VIA_BRIDGE=agent-switch`. `agent-nexus active-cli-repair [on|off|status]` (Settings › General) lets a bridged command rewrite `active-cli` to Nexus's installed CLI only when the record names an installed `@event4u/agent-switch` CLI and Nexus is not a source checkout.
+      - The write is atomic, and the record is read again before the rename. It is silent, journalled, and leaves the forwarded output and exit code untouched.
+      - `doctor` warns about a record that names Switch's CLI in either setting state.
+      - Tests: `tests/active-cli-repair.test.ts`, `tests/foundations.test.ts` (doctor), Switch `tests/nexus-bridge.test.ts`.
+      - Residual: `activate` can still write between that last read and the rename; with the default off this is accepted.
+      blocked: the owner's machine — whether a real install or upgrade ever leaves `active-cli` naming Switch's CLI (the council's "observe it first"), and the repair's effect on the measured +55 ms, need a run on a real install (temp-HOME checkouts are source checkouts, which the repair skips by design).
 - [ ] **5.2 The Nexus launcher folder** is still `~/Applications/Agent Switch`
       (shared with Switch). Moving Nexus' launchers to `~/Applications/Agent
       Nexus` needs a migration of existing launchers.

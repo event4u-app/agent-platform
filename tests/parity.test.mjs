@@ -15,6 +15,11 @@ const dispatched = (module) => new Set([...read(module, "src/index.ts").matchAll
  *  its commands on, which has no meaning inside Nexus itself. */
 const SWITCH_ONLY = new Set(["nexus-bridge"]);
 
+/** Flags of a Switch-only subcommand under a shared command: `service return [--json]`
+ *  offers Switch's own service again once Nexus is gone (road-to-nexus-beside-switch 1.3),
+ *  which has no meaning inside Nexus. */
+const SWITCH_ONLY_FLAGS = new Set(["service --json"]);
+
 /** `agent-switch|agent-nexus <command> [<subcommand>]` of every help line, plus its flags. */
 function documented(module) {
   const commands = new Set();
@@ -44,5 +49,5 @@ test("Nexus documents every command and flag Switch documents", () => {
   const sw = documented("agent-switch");
   const nx = documented("agent-nexus");
   assert.deepEqual(missing(sw.commands, nx.commands), []);
-  assert.deepEqual(missing(sw.flags, nx.flags), []);
+  assert.deepEqual(missing(sw.flags, nx.flags).filter((f) => !SWITCH_ONLY_FLAGS.has(f)), []);
 });

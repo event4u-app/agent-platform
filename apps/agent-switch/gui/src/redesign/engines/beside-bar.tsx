@@ -7,7 +7,13 @@ import { IconButton } from "../../ui/Button.js";
  *  decision O7), so this is a note the user can close, never a lock. Docked
  *  bottom-right and below the sheets (z-40/50): bottom-left it covered the
  *  sidebar's account rows and the account flyout beside them. */
-export function BesideBar({ text, action }: { text: string; action?: { label: string; run: () => void } }) {
+export interface BarAction {
+  label: string;
+  run: () => void;
+  disabled?: boolean;
+}
+
+export function BesideBar({ text, action, actions = [] }: { text: string; action?: BarAction; actions?: BarAction[] }) {
   const [shown, setShown] = useState(true);
   if (!shown) return null;
   return (
@@ -17,11 +23,17 @@ export function BesideBar({ text, action }: { text: string; action?: { label: st
     >
       <span className="size-2 shrink-0 rounded-full bg-ac-info" aria-hidden />
       <span className="min-w-0 flex-1 text-xs text-ac-text">{text}</span>
-      {action && (
-        <button type="button" onClick={action.run} className="h-7 shrink-0 rounded-md px-2 text-xs font-medium text-ac-brand-text hover:bg-ac-raise">
-          {action.label}
+      {(action ? [action, ...actions] : actions).map((a) => (
+        <button
+          key={a.label}
+          type="button"
+          onClick={a.run}
+          disabled={a.disabled}
+          className="h-7 shrink-0 rounded-md px-2 text-xs font-medium text-ac-brand-text hover:bg-ac-raise disabled:opacity-70"
+        >
+          {a.label}
         </button>
-      )}
+      ))}
       <IconButton label={t("common.dismiss")} className="size-7" onClick={() => setShown(false)}>
         <X />
       </IconButton>

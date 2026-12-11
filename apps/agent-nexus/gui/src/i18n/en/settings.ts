@@ -19,6 +19,8 @@ export const settings = {
   "settings.general.startAtLoginDetail": "Launch Agent Nexus automatically when you sign in. It waits in the menu bar.",
   "settings.general.startAtLoginFailed": "Couldn't register with the system — try again or check the system's login items.",
   "settings.general.startAtLoginUnavailable": "Start at login is not available.",
+  "settings.general.activeCliRepair": "Point terminals at Agent Nexus",
+  "settings.general.activeCliRepairDetail": "When your terminals still call Agent Switch's CLI, each prompt starts one extra Node process. On: the next command Agent Switch passes on points them at Agent Nexus. agent-nexus activate does it by hand; Agent Switch's activate points them back.",
   "settings.general.checked": "Checked",
   "settings.general.trayShowDisabled": "Show disabled accounts in the menu bar",
   "settings.general.trayShowDisabledDetail":

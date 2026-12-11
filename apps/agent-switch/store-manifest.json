@@ -530,6 +530,30 @@
       ]
     },
     {
+      "name": "service-stepped-down",
+      "path": ".agent-switch/service-stepped-down",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/service.ts"
+      ],
+      "readers": [
+        "src/service.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "service return dismiss, service install or service uninstall (src/service.ts); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a timestamp and the platform name; no free text from a person or a session"
+      },
+      "markers": [
+        "service-stepped-down"
+      ],
+      "note": "Written by serviceStepDown only when it removed this product's own registration beside Agent Nexus; read by `service return` for the offer to install the service again once Nexus is gone."
+    },
+    {
       "name": "launchers-manifest",
       "path": ".agent-switch/launchers.json",
       "root": "home",

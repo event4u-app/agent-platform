@@ -135,6 +135,10 @@ export interface State {
    *  room expire (road-to-limits-that-last-the-whole-run). Default true; it only
    *  asks, never moves. */
   paceSuggest: boolean;
+  /** "Offer the service again after Agent Nexus is gone": the app's next start
+   *  asks, once, to install the background service Nexus's step-down removed
+   *  (road-to-nexus-beside-switch 1.3). Default true; it only asks. */
+  serviceReturnOffer: boolean;
   /** How a plain start picks per provider (`dir-resolve.ts`); absent = `balance`. */
   strategy: Partial<Record<ProviderId, StartStrategy>>;
   /** Rollback / circuit-breaker for the `rebind` write path (ADR-003). */
@@ -349,7 +353,7 @@ export function readState(): State {
   // 2.1.0 install can have profiles and no state file — that user must keep the
   // pre-2.2 default (block), not be treated as new.
   const fresh = !fs.existsSync(STATE_FILE) && listAllProfiles().length === 0;
-  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, codexAutoReset: false, linkAutoConnect: true, paceSuggest: true, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
+  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, codexAutoReset: false, linkAutoConnect: true, paceSuggest: true, serviceReturnOffer: true, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
 }
 
 function stateOf(raw: any): State {
@@ -364,17 +368,18 @@ function stateOf(raw: any): State {
   const codexAutoReset = raw?.codexAutoReset === true;
   const linkAutoConnect = raw?.linkAutoConnect !== false;
   const paceSuggest = raw?.paceSuggest !== false;
+  const serviceReturnOffer = raw?.serviceReturnOffer !== false;
   const strategy = normalizeStrategy(raw?.strategy);
   const rebind = normalizeRebindState(raw?.rebind);
   const guard = normalizeGuard(raw?.guard);
   // v1: { active: "<name>" } — a single Claude profile.
   if (typeof raw?.active === "string") {
-    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
   }
   if (raw?.active && typeof raw.active === "object") {
-    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
   }
-  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, strategy, rebind, guard };
+  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
 }
 
 export function readOsNotifications(): boolean {
@@ -422,6 +427,18 @@ export function setPaceSuggest(on: boolean): void {
     const state = readState();
     state.paceSuggest = on;
     writeState(state, [["paceSuggest"]]);
+  });
+}
+
+export function readServiceReturnOffer(): boolean {
+  return readState().serviceReturnOffer;
+}
+
+export function setServiceReturnOffer(on: boolean): void {
+  return withFileLockSync(STATE_FILE, () => {
+    const state = readState();
+    state.serviceReturnOffer = on;
+    writeState(state, [["serviceReturnOffer"]]);
   });
 }
 

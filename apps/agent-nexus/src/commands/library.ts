@@ -542,28 +542,42 @@ export interface CleanupResult {
   skipped: { path: string; reason: string }[];
   /** Without --yes: what would be removed. */
   wouldRemove: string[];
+  /** The removed trees whose branch Nexus made, with the main checkout it lives in: what the app may offer to delete next (second pass 3.4). */
+  branches: { path: string; branch: string; main: string; head: string }[];
 }
 
-/** Removes (with `yes`) the worktrees that can go and says why the others stay. `remove` returns git's refusal, or null. */
-export function cleanupWorktrees(list: readonly MergedWorktree[], yes: boolean, remove: (path: string) => string | null = removeLinkedWorktree): CleanupResult {
-  const res: CleanupResult = { removed: [], skipped: [], wouldRemove: [] };
+/** A removal that took the tree: its branch and main checkout, and whether Nexus made that branch. */
+export interface RemovedTree {
+  branch: string | null;
+  main?: string;
+  nexusBranch?: boolean;
+  /** The tree's head: the tip the app passes to `worktrees delete-branch --tip`. */
+  head?: string;
+}
+
+/** Removes (with `yes`) the worktrees that can go and says why the others stay. `remove` returns git's refusal, or null / what it removed. */
+export function cleanupWorktrees(list: readonly MergedWorktree[], yes: boolean, remove: (path: string) => string | null | RemovedTree = removeLinkedWorktree): CleanupResult {
+  const res: CleanupResult = { removed: [], skipped: [], wouldRemove: [], branches: [] };
   for (const w of list) {
     const why = w.live.length ? `a live session works in it (${w.live.join(", ")})` : w.dirty ? "it has changes" : null;
     if (why) res.skipped.push({ path: w.path, reason: why });
     else if (!yes) res.wouldRemove.push(w.path);
     else {
-      const refused = remove(w.path);
-      if (refused === null) res.removed.push(w.path);
-      else res.skipped.push({ path: w.path, reason: `git kept it: ${refused}` });
+      const out = remove(w.path);
+      if (typeof out === "string") res.skipped.push({ path: w.path, reason: `git kept it: ${out}` });
+      else {
+        res.removed.push(w.path);
+        if (out?.nexusBranch && out.branch && out.main && out.head) res.branches.push({ path: w.path, branch: out.branch, main: out.main, head: out.head });
+      }
     }
   }
   return res;
 }
 
 /** Through the one removal (src/worktrees.ts, ADR-012 9): agent-config's apply when installed, else git without --force; the branch stays. */
-function removeLinkedWorktree(dir: string): string | null {
+function removeLinkedWorktree(dir: string): string | RemovedTree {
   const r = removeTree(dir, { yes: true }, removeDeps());
-  return r.removed ? null : (r.refused ?? "not removed");
+  return r.removed ? { branch: r.branch, main: r.main, nexusBranch: r.nexusBranch, head: r.head } : (r.refused ?? "not removed");
 }
 
 export function cmdCleanup(sessions: readonly string[], flags: Record<string, string | boolean>): void {

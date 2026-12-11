@@ -82,6 +82,48 @@ export function DebugLogRow({ status = ipc.debugLogStatus }: { status?: () => Pr
   );
 }
 
+/** "Offer to delete the branch too" (`worktree-branch-offer`, second pass 3.4): after Remove or
+ *  Clean up took a tree, a second question about its merged Agent Nexus branch. Default off; a CLI
+ *  without the command (older-cli.ts) leaves the switch disabled. */
+export function BranchOfferRow({ read = ipc.getBranchOffer, write = ipc.setBranchOffer }: { read?: () => Promise<boolean>; write?: (on: boolean) => Promise<void> } = {}) {
+  const run = useRun();
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    read().then(setOn, () => setOn(null));
+  }, [read]);
+  async function toggle(next: boolean) {
+    setOn(next);
+    const ok = await run(async () => (await write(next), true));
+    if (!ok) setOn(!next);
+  }
+  return (
+    <SettingRow title={t("worktrees.branchOffer.title")} detail={t("worktrees.branchOffer.detail")}>
+      <Switch label={t("worktrees.branchOffer.title")} checked={on ?? false} disabled={on === null} onChange={(v) => void toggle(v)} />
+    </SettingRow>
+  );
+}
+
+/** "Point terminals at Agent Nexus" (`active-cli-repair`, road-to-nexus-beside-switch 5.1 D): when
+ *  terminals still call Agent Switch's installed CLI, the next command it passes on points them at
+ *  Nexus. Default off; a CLI without the command (older-cli.ts) leaves the switch disabled. */
+export function ActiveCliRepairRow({ read = ipc.getActiveCliRepair, write = ipc.setActiveCliRepair }: { read?: () => Promise<boolean>; write?: (on: boolean) => Promise<void> } = {}) {
+  const run = useRun();
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    read().then(setOn, () => setOn(null));
+  }, [read]);
+  async function toggle(next: boolean) {
+    setOn(next);
+    const ok = await run(async () => (await write(next), true));
+    if (!ok) setOn(!next);
+  }
+  return (
+    <SettingRow title={t("settings.general.activeCliRepair")} detail={t("settings.general.activeCliRepairDetail")}>
+      <Switch label={t("settings.general.activeCliRepair")} checked={on ?? false} disabled={on === null} onChange={(v) => void toggle(v)} />
+    </SettingRow>
+  );
+}
+
 /** Settings › General (bundle `lR`, artboard 27). `appearance: false` leaves out
  *  Light/Dark/System: the v3 window themes itself from its own Appearance page. */
 export function GeneralSettings({ appearance = true }: { appearance?: boolean } = {}) {
@@ -167,6 +209,8 @@ export function GeneralSettings({ appearance = true }: { appearance?: boolean } 
         <SettingRow title={t("space.setting.give.label")} detail={t("space.setting.give.detail")}>
           <Switch label={t("space.setting.give.label")} checked={spaceGive} onChange={setSpaceGive} />
         </SettingRow>
+        <BranchOfferRow />
+        <ActiveCliRepairRow />
         {appearance && (
           <SettingRow title={t("settings.general.appearance")} detail={t("settings.general.appearanceDetail")}>
             <Segmented<Theme>
