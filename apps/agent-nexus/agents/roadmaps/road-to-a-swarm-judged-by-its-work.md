@@ -141,13 +141,13 @@ measurement says a swarm buys a solved task a single session did not.
       blocked: after 0.2a (a hosted Codex SessionStart spike on a real account).
 - [x] **2.6 `swarm end <id>`** (F10): ends sessions; removes only clean worktrees with no commit beyond start, through the one removal function of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` 4.3 (no rule of its own); lists the rest. verify: a worktree with one uncommitted file survives and is named.
       done: `endSwarm` removes trees only through `removeTree` (no rule of its own, never `--force`, never a branch); `--yes` also removes the bundle and sets `endedAt`. Tests: `swarm.test.ts` "endSwarm (swarm 2.6)" (the tree with one uncommitted file survives and is named), `swarm-command.test.ts` "swarm end".
-- [ ] **2.7 Member `waiting` on a machine hold** (inbox-2026-12-ra): a member the machine
+- [x] **2.7 Member `waiting` on a machine hold** (inbox-2026-12-ra): a member the machine
       verdict holds is `waiting` with the reason, members start one per tick, "start anyway"
       lifts the machine hold for that member only. Built in
       `PL:agents/roadmaps/road-to-a-spawn-the-machine-can-carry.md` 3.2–3.6. No stored
       reservation or lease here (non-goal unchanged); that roadmap's 3.4 counts a just-admitted
       start in memory only, until its measured weight replaces it. verify: there.
-      blocked: that roadmap's Phase 1 (readers, verdict) and Phase 0 (thresholds).
+      done (2026-12-11): each clause holds in the code its spawn steps built (3.2, 3.3, 3.6; 3.5's open half is held seats, not members). Waiting with the reason: `swarm start` records members 2..n `waiting` with `waitReason` on `hold`, `swarm status --json` carries it — `NX:tests/swarm-capacity.test.ts` "start: member 1 is the person's own start; on hold members 2..n wait with the reason", "status --json: a waiting member reads waiting with its reason". One per tick: "start: on go the batch members start one per tick", "resume: hold keeps them waiting with a fresh reason; go starts ONE per tick". Start anyway, this member only (`startWaitingMember`, `NX:src/commands/swarm.ts` `swarm start-member`): "start-member: starts that waiting member only, as the person's own start" (asked as `interactive`, never `batch`; the other member stays `waiting`), "cli: swarm start-member <id> <n> --json". `swarm-capacity.test.ts` 30/30; `NX:gui/src/v3/swarm.test.tsx` "Swarms page › a member held by the machine" ×6 and "a held member without a live read" (Waiting · reason · time, Start anyway by its number, none for a member not waiting, German) with `capacity.test.tsx`: 92/92.
 
 ## Phase 3 — The result is the work
 
