@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLIPS = path.join(APP, "src", "clips");
 const VENDOR = path.join(APP, "src", "vendor", "secret-guard");
+// The folder-confinement helper: one file that imports only node: built-ins (checked below).
+const PLAIN_DIR = path.join(APP, "src", "plain-dir.ts");
 
 const SPEC = [
   /(?:^|[^\w$.])import\s+(?:type\s+)?[^"'`;()]*?\bfrom\s*["'`]([^"'`]+)["'`]/g,
@@ -32,7 +34,7 @@ function forbiddenImports(text: string, dir: string): string[] {
       if (spec.startsWith(".")) {
         const target = path.resolve(dir, spec);
         const inside = (root: string) => target === root || target.startsWith(root + path.sep);
-        if (inside(CLIPS) || inside(VENDOR)) continue;
+        if (inside(CLIPS) || inside(VENDOR) || target.replace(/\.js$/, ".ts") === PLAIN_DIR) continue;
       }
       out.push(spec);
     }
@@ -55,6 +57,12 @@ test("src/clips imports only node: built-ins, src/clips and the vendored secret-
   assert.deepEqual(bad, []);
 });
 
+test("the confinement helper the clips use imports only node: built-ins, so it stays inside the seam", () => {
+  const specs = SPEC.flatMap((re) => [...fs.readFileSync(PLAIN_DIR, "utf8").matchAll(re)].map((m) => m[1]!.trim()));
+  assert.ok(specs.length > 0, "the scanner read its imports");
+  assert.deepEqual(specs.filter((s) => !s.startsWith("node:")), []);
+});
+
 test("the seam scanner flags every import form that leaves the seam", () => {
   const dir = CLIPS;
   const flagged = (src: string) => forbiddenImports(src, dir);
@@ -75,6 +83,7 @@ test("the seam scanner lets the allowed imports through", () => {
   ok(`import * as fs from "node:fs";`);
   ok(`import { ClipsDb } from "./db.js";`);
   ok(`import { guardWrite } from "../vendor/secret-guard/index.js";`);
+  ok(`import { confineDir } from "../plain-dir.js";`);
   ok(`// import { x } from "../profiles.js";`);
   ok(`/* export * from "../hooks.js" */`);
 });

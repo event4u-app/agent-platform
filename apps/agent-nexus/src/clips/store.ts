@@ -16,13 +16,14 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { confineDir, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { guardWrite, requireGuard, type WriteGuard } from "../vendor/secret-guard/index.js";
 import type { ClipsDb, OpenClipsDb } from "./db.js";
 import { ClipsBusy, ClipsError } from "./errors.js";
 import { checkTexts, fileTexts, hasMarker, ignoredApp, isPictureBytes, MAX_OCR_LINE, MAX_OCR_LINES, ocrTexts, type TextCheck } from "./guard.js";
 import { clipKey, MAX_FUTURE_MS, mergeOps, opDigest, ownMembers, parseOp, preferOp, SYNC_SOURCE_APP, uidForName, validCollectionName, type Op } from "./oplog.js";
 import { cleanForTerminal } from "./terminal-text.js";
-import { type ClipSettings, MAX_FILE_BYTES, mergeSettings, readSettings, SETTINGS_TEMP, settingsBody, writeSettings, writeSettingsBody, writeTemp } from "./settings.js";
+import { type ClipSettings, MAX_FILE_BYTES, mergeSettings, readSettings, SETTINGS_TEMP, settingsBody, writeSettings } from "./settings.js";
 
 export { ClipsBusy, ClipsError, type ClipsErrorReason } from "./errors.js";
 export { CLIP_MARKERS, CLIPS_STORE } from "./guard.js";
@@ -233,22 +234,36 @@ const toClip = (r: Row): Clip => ({
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
-function ensureDir(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.chmodSync(dir, 0o700);
+const confineMessage = (dir: string, realRoot: string) => `${dir} is a symlink; clips stay inside ${realRoot}`;
+const moved = (c: ConfinedDir) => `${c.message} (the folder changed since the store opened; nothing was done)`;
+
+/** Throws when the folder is no longer the plain one checked at open: a link now leads somewhere else. */
+function confined(c: ConfinedDir): void {
+  if (!stillConfined(c)) throw new Error(moved(c));
+}
+
+/** There and not a link: chmod follows a link, so a planted one would change the mode of what it points at. */
+function plainEntry(p: string): boolean {
+  try {
+    return !fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Brings the store's folder (and `blobs/`) back to 0700 and `clips.db` with its `-wal`/`-shm` to 0600, as the
  * creating open does, for a write through a store opened without creating (a restored folder may carry looser
- * modes). Windows has no POSIX modes: there it changes nothing and says false.
+ * modes). A link among them is left alone. Windows has no POSIX modes: there it changes nothing and says false.
  */
 export function tightenModes(dir: string, platform: NodeJS.Platform = process.platform): boolean {
   if (platform === "win32") return false;
-  for (const d of [dir, path.join(dir, "blobs")]) if (fs.existsSync(d)) fs.chmodSync(d, 0o700);
+  // Everything below a linked folder is reached through the link.
+  if (!plainEntry(dir)) return true;
+  for (const d of [dir, path.join(dir, "blobs")]) if (plainEntry(d)) fs.chmodSync(d, 0o700);
   for (const f of ["clips.db", "clips.db-wal", "clips.db-shm"]) {
     const p = path.join(dir, f);
-    if (fs.existsSync(p)) fs.chmodSync(p, 0o600);
+    if (plainEntry(p)) fs.chmodSync(p, 0o600);
   }
   return true;
 }
@@ -313,6 +328,8 @@ export class ClipStore {
   private readonly now: () => number;
   private readonly guard: WriteGuard;
   private readonly recognize: Recognizer | null;
+  private readonly home: ConfinedDir;
+  private readonly blobBox: ConfinedDir;
   private readonly blobs: string;
   private readonly settingsFile: string;
   private readonly mayWriteSettings: boolean;
@@ -327,35 +344,49 @@ export class ClipStore {
     this.now = opts.now ?? Date.now;
     this.guard = requireGuard("guard" in opts ? opts.guard : guardWrite);
     this.recognize = opts.recognizeText ?? null;
-    this.blobs = path.join(this.dir, "blobs");
     this.settingsFile = path.join(this.dir, "settings.json");
     const dbFile = path.join(this.dir, "clips.db");
     this.mayWriteSettings = opts.create !== false;
-    if (opts.create === false) {
-      if (![this.dir, this.blobs, dbFile].every((p) => fs.existsSync(p))) throw off();
-    } else {
-      ensureDir(this.dir);
-      ensureDir(this.blobs);
+    if (opts.create === false && ![this.dir, path.join(this.dir, "blobs"), dbFile].every((p) => fs.existsSync(p))) throw off();
+    // The folder and blobs/ are plain folders below the parent's real path, never a link: what is kept stays there.
+    // Checked again before every write, read and delete below (`confined`), since Node has no openat.
+    this.home = confineDir(path.dirname(this.dir), [path.basename(this.dir)], confineMessage);
+    this.blobBox = confineDir(path.dirname(this.dir), [path.basename(this.dir), "blobs"], confineMessage);
+    this.blobs = this.blobBox.dir;
+    // Removed (uninstall) just after the look above: the checks made empty folders again, never a database.
+    if (opts.create === false && !fs.existsSync(dbFile)) throw off();
+    if (opts.create !== false) {
+      fs.chmodSync(this.home.dir, 0o700);
+      fs.chmodSync(this.blobBox.dir, 0o700);
+      // Again right before each path-based write: settings.json and clips.db go nowhere but the folder checked.
+      confined(this.home);
       if (opts.create === true) writeSettings(this.settingsFile, readSettings(this.settingsFile), { exclusive: true });
-      fs.closeSync(fs.openSync(dbFile, "a", 0o600));
-      fs.chmodSync(dbFile, 0o600);
+      confined(this.home);
+      // O_NOFOLLOW: a link planted at clips.db is refused, not followed to make or open a file elsewhere.
+      const fd = fs.openSync(dbFile, fs.constants.O_CREAT | fs.constants.O_WRONLY | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+      try {
+        fs.fchmodSync(fd, 0o600);
+      } finally {
+        fs.closeSync(fd);
+      }
     }
     let db: ClipsDb | undefined;
     try {
+      confined(this.home);
       db = opts.open(dbFile);
       // busy_timeout first: switching a new database to WAL waits for the lock like any write.
       // secure_delete: a deleted row's bytes are overwritten, not left in a free page for purge to miss.
       db.exec(`PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA busy_timeout = ${Math.max(0, Math.trunc(opts.lockWaitMs ?? 2000))}; PRAGMA journal_mode = WAL;`);
+      // SQLite opened by path: a swap between the check and its open would have sent it elsewhere.
+      if (!stillConfined(this.home)) throw new Error(moved(this.home));
     } catch (e) {
       // The folder was removed (uninstall) between the check above and SQLite's open.
-      if (opts.create === false && !fs.existsSync(dbFile)) {
-        try {
-          db?.close();
-        } catch {
-          // already unusable
-        }
-        throw off();
+      try {
+        db?.close();
+      } catch {
+        // already unusable
       }
+      if (opts.create === false && !fs.existsSync(dbFile)) throw off();
       throw e;
     }
     this.db = db;
@@ -387,7 +418,9 @@ export class ClipStore {
             this.pruneNow(this.now(), merged.retentionDays);
             // Published under the lock: an add that waits for it reads these settings, never the ones before.
             try {
-              writeSettingsBody(this.settingsFile, settingsBody(merged));
+              writeConfined(this.home, path.basename(this.settingsFile), settingsBody(merged), {
+                tmpName: `${path.basename(this.settingsFile)}.${randomBytes(8).toString("hex")}.tmp`,
+              });
             } catch (e) {
               if ((e as NodeJS.ErrnoException).code === "ENOENT") throw off();
               throw e;
@@ -676,6 +709,7 @@ export class ClipStore {
   }
 
   private putBlob(sha: string, bytes: Uint8Array): void {
+    confined(this.blobBox);
     const target = path.join(this.blobs, sha);
     let st: fs.Stats | undefined;
     try {
@@ -686,13 +720,8 @@ export class ClipStore {
     // Only a regular file whose content hashes to its name is reused; anything else would make the clip unreadable or wrong.
     if (st?.isFile() && st.size === bytes.length && this.blobHolds(target, sha)) return;
     if (st?.isDirectory()) fs.rmSync(target, { recursive: true, force: true });
-    const tmp = writeTemp(this.blobs, `.${sha}`, bytes);
-    try {
-      fs.renameSync(tmp, target);
-    } catch (e) {
-      fs.rmSync(tmp, { force: true });
-      throw e;
-    }
+    // Temp file and rename, checked around both: a blobs/ swapped for a link meanwhile gets no byte.
+    writeConfined(this.blobBox, sha, bytes);
     this.madeBlobs.push(sha);
   }
 
@@ -731,7 +760,10 @@ export class ClipStore {
   /** The bytes of a blob; `sha` must be 64 lowercase hex characters, and the bytes must hash to it. */
   readBlob(sha: string): Uint8Array {
     if (typeof sha !== "string" || !SHA.test(sha)) throw new ClipsError("bad-blob", "a blob name is a sha256 in lowercase hex");
+    confined(this.blobBox);
     const data = readRegularFile(path.join(this.blobs, sha), () => new ClipsError("bad-blob", "the blob is not a regular file"));
+    // Again after the read: bytes read through a folder swapped meanwhile are not handed out.
+    confined(this.blobBox);
     if (sha256(data) !== sha) throw new ClipsError("bad-blob", "the blob's content does not match its name");
     return new Uint8Array(data);
   }
@@ -802,7 +834,8 @@ export class ClipStore {
       this.deleteRow(Number(r.id));
       if (r.sha) this.dropCandidates.add(r.sha);
     }
-    if (fs.existsSync(this.blobs)) {
+    // A blobs/ that is now a link lists someone else's files: none of them is a candidate.
+    if (fs.existsSync(this.blobs) && stillConfined(this.blobBox)) {
       for (const f of fs.readdirSync(this.blobs)) if (!SHA.test(f) || !this.referenced(f)) this.dropCandidates.add(f);
     }
     return old.length;
@@ -834,7 +867,11 @@ export class ClipStore {
         },
         { prune: false },
       );
-      if (fs.existsSync(this.blobs)) this.sweep(fs.readdirSync(this.blobs), { strict: true });
+      if (fs.existsSync(this.blobs)) {
+        // Before listing: a link to an empty folder would list nothing and report a purge that left every blob.
+        confined(this.blobBox);
+        this.sweep(fs.readdirSync(this.blobs), { strict: true });
+      }
       let cp: { busy: number; log: number; checkpointed: number } | undefined;
       try {
         cp = this.db.get<{ busy: number; log: number; checkpointed: number }>("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -1332,6 +1369,11 @@ export class ClipStore {
         this.depth--;
       }
     }
+    // Every write keeps settings, temp files and blobs in the folder checked at open; a removed folder is "off".
+    if (!stillConfined(this.home)) {
+      if (!fs.existsSync(this.dir)) throw off();
+      throw new Error(moved(this.home));
+    }
     try {
       this.db.exec("BEGIN IMMEDIATE");
     } catch (e) {
@@ -1386,7 +1428,12 @@ export class ClipStore {
     }
     let failure: unknown;
     try {
-      for (const n of names) if (!SHA.test(n) || !this.referenced(n)) fs.rmSync(path.join(this.blobs, n), { recursive: true, force: true });
+      for (const n of names) {
+        if (SHA.test(n) && this.referenced(n)) continue;
+        // Per file: a blobs/ swapped for a link stops the sweep before it deletes anything behind the link.
+        confined(this.blobBox);
+        fs.rmSync(path.join(this.blobs, n), { recursive: true, force: true });
+      }
     } catch (e) {
       failure = e;
     }

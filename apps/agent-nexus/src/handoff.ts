@@ -29,8 +29,10 @@ import { readContext } from "./telemetry.js";
 import type { ProviderId } from "./providers.js";
 import { cleanForStore } from "./store-guard.js";
 import { GIT_TIMEOUT_MS, type GitCmd, type GitRun } from "./git-facts.js";
+import { confineDir, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
 
-const HANDOFF_DIRNAME = path.join(".agent-switch", "handoff");
+const HANDOFF_PARTS = [".agent-switch", "handoff"] as const;
+const HANDOFF_DIRNAME = path.join(...HANDOFF_PARTS);
 const BRIEF_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** The default runner: one git under the same 1 s limit and quiet env as the session git facts. */
@@ -204,11 +206,19 @@ export function seedCwd(text: string, recorded: string | null, run: (c: GitCmd) 
   return { cwd: null, why: "it is neither the source session's folder nor a worktree of its repository" };
 }
 
-/** Absolute path of a profile's handoff dir (created 0700 on demand). */
+/**
+ * The profile config folder is the root: the provider's CLI keeps its own files
+ * there, and `.agent-switch/handoff/` below it is the part this code makes and
+ * owns, so both of those folders are checked to be plain (no link, no junction).
+ */
+function confineHandoff(configDir: string): ConfinedDir {
+  return confineDir(configDir, HANDOFF_PARTS, (d, real) => `${d} is a symlink; handoff briefs are written only inside ${real}`);
+}
+
+/** Absolute path of a profile's handoff dir (created 0700 on demand, refused when a link is on the way). */
 export function handoffDir(configDir: string): string {
-  const dir = path.join(configDir, HANDOFF_DIRNAME);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
+  confineHandoff(configDir);
+  return path.join(configDir, HANDOFF_DIRNAME);
 }
 
 /** Persist a brief to `<config>/.agent-switch/handoff/<id>.md` mode 0600.
@@ -218,33 +228,45 @@ export function handoffDir(configDir: string): string {
 export function writeBrief(configDir: string, sessionId: string, text: string): string {
   const brief = cleanForStore("handoff-briefs", text);
   if (brief === null) throw new Error("the handoff brief was not written: the credential check is not working");
-  const dir = handoffDir(configDir);
-  const file = path.join(dir, `${sessionId}.md`);
-  fs.writeFileSync(file, brief, { mode: 0o600 });
-  return file;
+  writeConfined(confineHandoff(configDir), `${sessionId}.md`, brief);
+  return path.join(configDir, HANDOFF_DIRNAME, `${sessionId}.md`);
 }
 
-/** Delete a specific brief (called after a successful seed). Best-effort. */
+/**
+ * Delete a specific brief (called after a successful seed). Best-effort: only a
+ * brief at `<config>/.agent-switch/handoff/<name>.md` reached through no link is
+ * removed; anything else is left alone.
+ */
 export function cleanupBrief(briefPath: string): void {
-  fs.rmSync(briefPath, { force: true });
+  const dir = path.dirname(path.resolve(briefPath));
+  if (path.basename(dir) !== HANDOFF_PARTS[1] || path.basename(path.dirname(dir)) !== HANDOFF_PARTS[0]) return;
+  try {
+    if (!fs.lstatSync(dir).isDirectory()) return;
+    const box = confineHandoff(path.dirname(path.dirname(dir)));
+    if (stillConfined(box)) fs.rmSync(path.join(box.dir, path.basename(briefPath)), { force: true });
+  } catch {
+    /* a link on the way or gone already: nothing is removed */
+  }
 }
 
 /** Drop orphaned briefs older than the TTL from one profile's handoff dir.
  *  `now`/`ttlMs` injectable for tests. Returns how many were removed. */
 export function sweepBriefs(configDir: string, now = Date.now(), ttlMs = BRIEF_TTL_MS): number {
-  const dir = path.join(configDir, HANDOFF_DIRNAME);
+  if (!fs.existsSync(path.join(configDir, HANDOFF_DIRNAME))) return 0;
+  const box = confineHandoff(configDir);
   let entries: fs.Dirent[];
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = fs.readdirSync(box.dir, { withFileTypes: true });
   } catch {
     return 0;
   }
   let swept = 0;
   for (const e of entries) {
     if (!e.isFile() || !e.name.endsWith(".md")) continue;
-    const full = path.join(dir, e.name);
+    const full = path.join(box.dir, e.name);
     try {
-      if (now - fs.statSync(full).mtimeMs > ttlMs) {
+      // A folder swapped for a link since the check: delete nothing through it.
+      if (now - fs.statSync(full).mtimeMs > ttlMs && stillConfined(box)) {
         fs.rmSync(full, { force: true });
         swept++;
       }
