@@ -1,0 +1,284 @@
+---
+complexity: structural
+status: open
+tree_pin: e8ed621ff
+origin: analyze:inbox
+relates:
+  - slug: road-to-an-environment-every-tree-can-start
+    relation: extends
+    note: "The environment repository is Agent Environment's (WQ-3, WQ-6): one `agent-environment.yml` holds the project's members and the environment manifest; `agent-env setup` clones the members."
+  - slug: road-to-projects-that-know-their-repositories
+    relation: extends
+    note: "Its Deferred row 'a project file committed to the main repository' and its non-goal 'no team-shared project file' are triggered by the owner's answer of 2026-12-11; the shared definition lands here. `projects.json` stays the personal layer."
+  - slug: road-to-a-tree-of-its-own-and-one-step-to-ship
+    relation: answers
+    note: "WQ-4 (owner, 2026-12-11) answers ADR-012's proposed amendment: option B, with the environment repository as the parent of a task folder. Phase 5 here builds it; the ADR records the answer."
+  - slug: road-to-agent-config-in-the-platform
+    relation: waits-on
+    note: "agent-config's root walk stops at the first `.git` (W-H1), a settings layer for the environment repository (W-H2) and a reorganised `agents/` layout (W-H3) are agent-config changes until writer freeze 6.2."
+---
+
+# Road to an environment repository per project
+
+> **Source:** `agents/tmp.old/inbox-2026-12-i/` and the owner's answers of 2026-12-11. Asked
+> where the environment manifest should live (environment roadmap OQ-4):
+> "Ich würde ein Wrapper-Repo bauen lassen. DAs muss der Standard sein. DA will ich in Zukunft
+> auf die agent folder aus den Projekten haben, so dass diese cleaner sind. Alles was für
+> platform ist, soll in Zukunft in einem Wrapper liegen, für eine Bessere Trennung,
+> einstellungen die man mit anderen teilen kann, etc. Dann kann man diesen Wrapper auch als
+> Grundlage für das Setup nutzen, ihn einfach auschecken und hat lokal auf einmal alle
+> Projekte, etc. wie man sie braucht. Also eine Art 1-click setup" <!-- md-language-check: ignore -->
+> On its name (WQ-3): "<projekt>-environment + agent-environment.yml - Das sollte so doch
+> reichen oder nicht? Der Wrapper ist die Environment Umgebung. Und da können agent folder sein,
+> wenn man die agent-config nutzt oder eben nicht. Dann ist es nur der Wrapper mit den
+> environment einstellungen." <!-- md-language-check: ignore -->
+> On what moves (WQ-2): "Die anderen Dateien gehören in das Repo (CLAUDE.md, AGENTS.md). - Und
+> dabei sollten wir für agent config auch gleich noch einmal optimieren welche Ordner ins agents
+> folder gehören. […] Wir können auch tmp und tmp.ols umbenennen in inbox und inbox.old und eine
+> tmp Ordner für alles andere, temporäre machen […] galawork api hat modul ordner mit agent
+> folders. Das müssen wir strukturel im wrapper repo abbilden können. was gehört zu welchem repo,
+> zu welchem modul ggf. oder package, etc." <!-- md-language-check: ignore -->
+>
+> `NX:` = `apps/agent-nexus/`, `AC:` = `apps/agent-config/`, `AE:` = `apps/agent-environment/`
+> (does not exist yet), `GW:` = the owner's Galawork checkouts (local, read by name only).
+> Tree facts verified at `e8ed621ff`.
+
+## Goal
+
+Every project gets one **environment repository**, `<project>-environment`: a small Git
+repository owned by Agent Environment. Its one file, `agent-environment.yml`, says which
+repositories make the project (where each sits, which is main, which modules and packages it
+has) and how a running copy of it is started. Checking it out and running `agent-env setup` puts
+every repository at its place. When the project uses agent-config, the agents folders of all its
+repositories, modules and packages live here too, together with the settings the team shares;
+when it does not, the repository is only the environment. The product repositories keep their
+code and their own `CLAUDE.md` / `AGENTS.md`.
+
+## Constraints (acceptance floor)
+
+- **The environment repository is the default** for everything platform-related (owner) — EA-1.
+- **One file, `agent-environment.yml`; name `<project>-environment`** (owner, WQ-3) — EA-1.
+- **`agents/` only when agent-config is used** (owner, WQ-3) — EA-6.
+- **Agents folders move out of the product repositories; `CLAUDE.md` and `AGENTS.md` stay**
+  (owner, WQ-2) — EA-3.
+- **Which repository, module or package each agents folder belongs to is mapped in the
+  structure** (owner, WQ-2) — EA-7.
+- **Shared settings as their own layer** (owner, WQ-5) — EA-2.
+- **Check it out, one step, every repository locally** (owner) — EA-4.
+- Works without Nexus and without agent-config.
+- Every way in has a way out: what `setup` clones is recorded and `setup --undo` removes only that.
+- No secret value in the environment repository; key names and templates only.
+- A repository with no environment repository behaves exactly as today.
+
+## Non-goals
+
+- Monorepo conversion; the product repositories keep their history and remotes.
+- Git submodules (WQ-1: a plain list).
+- A second project file beside `agent-environment.yml` (WQ-3).
+- Moving `CLAUDE.md`, `AGENTS.md`, product code, CI or the product's own docs (WQ-2).
+
+## What the tree and the checkouts say
+
+- **T1 A project is personal today.** `projects.json` under Nexus's root (`NX:src/projects.ts:30`,
+  `:169-175`). The projects roadmap kept "no team-shared project file" as a non-goal and deferred
+  "a project file committed to the main repository"; the owner's answer triggers both.
+- **T2 Sibling references are real.** 5 build-relevant `../<sibling>/…` references in the
+  owner's projects (`NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
+  amendment). Below one environment repository they stay valid.
+- **T3 agent-config's root walk stops at the first `.git`.** `_boundary_anchor_at` returns at an
+  `agents/` folder with a marker or at `.git`, whichever comes first walking upward
+  (`AC:src/agent-src/templates/scripts/work_engine/_lib/agent_settings.ts:335-348`). From inside
+  a member, the walk never reaches the environment repository (W-H1).
+- **T4 Modules are an agent-config concept already.** `MODULES_DEFAULTS` carries `root_paths` and
+  `agent_folder: 'agents'` (`AC:…/work_engine/_lib/agent_settings.ts:226-233`).
+- **T5 The `agents/` layout is a contract** (`AC:docs/contracts/agents-layout.md` § Directory
+  table): 24 rows, `tmp/` = user inbox, `tmp.old/` = processed inbox, `runtime/` holds "tmp
+  scratch". It has no row for `plan/` or `docs/`.
+- **T6 Galawork's checkouts, by name only** (2026-12-11):
+  - `GW:galawork-api/app/Modules/*/agents` — 11 module agents folders.
+  - `GW:javascript` has two folders named `agents` inside packages; both hold code (an agent
+    implementation, tests), not agent material — 0.1 must tell the two kinds apart by content
+    marker, never by folder name.
+  - Copies of whole `agents/` trees under `.tmp/` in `galawork-api` (8) and `galawork-web` (5).
+  - Folders outside the contract at the agents root: `plan/` (api), `docs/` (web).
+  - About 80 sibling checkouts next to the four repositories (`galawork-web-kudos`,
+    `javascript-jwt`, …) — the hand-made layout T2 depends on.
+  - `GW:../fleet.yaml` already lists repositories by absolute path for another tool; prior art
+    for the inventory, not a format to adopt.
+
+## How it works
+
+**The repository.** `<project>-environment`, by default:
+
+| Path | Holds |
+|---|---|
+| `agent-environment.yml` | `project`: members (remote, path below the repository, role, default branch, optional), the main member, the modules and packages that carry agent material; `environment`: everything the environment roadmap's manifest says |
+| `env/` | env templates with key names, never values |
+| `agents/` | only with agent-config: the project's shared agents folder, and per member, module and package below `agents/<member>/<module-or-package>/` (EA-7) |
+| `settings/` | only with agent-config: the shared settings layer (WQ-5) |
+| the members | cloned by `setup` at the paths the file names; ignored by the repository's own Git |
+| `.worktrees/<task>/` | task folders where members point at each other (WQ-4, Phase 5) |
+
+**Setup.** `agent-env setup` reads the file, clones missing members, fetches present ones, never
+touches a dirty one, and reports per member: cloned, present, skipped and why. Optional members
+only when switched on. Idempotent. It records what it cloned; `setup --undo` removes only that and
+names the rest. Nexus calls the same command through its bridge (WQ-6).
+
+**Mapping agent material.** Each agents folder in a member is addressed by `(member, path)`:
+`galawork-api` + `app/Modules/DailyReport` lands in `agents/galawork-api/app/Modules/DailyReport/`
+— the member's own path below the member's name, so nothing has to be renamed and the way back
+is mechanical. A member's root `agents/` lands in `agents/galawork-api/`. The shared, cross-member
+part (the project's own roadmaps and plans) lives at the top of `agents/`.
+
+**Settings cascade (WQ-5).** user-global → environment repository (`settings/`, shared) → member
+or module (local, as today). A member can differ per key; a key the environment repository sets
+reaches every member's sessions.
+
+## Phase 0 — Count and probe (no product code)
+
+- [ ] **0.1 Inventory** per project: every agents folder in each member, module and package, and
+      every other agent-related path (instruction files, `.agent-settings.yml`, `.worktreeinclude`,
+      MCP configs), tracked or ignored, with size and reader. Names only. Includes the copies under
+      `.tmp/` (T6), marked as candidates for deletion, never moved. → the move list for Phase 3.
+- [ ] **0.2 What a provider reads.** Start Claude, Codex and Antigravity in a member below an
+      environment repository; record which instruction files each reads. `CLAUDE.md` and
+      `AGENTS.md` stay in the members regardless (WQ-2); this probe only decides whether the
+      environment repository needs instruction files of its own.
+- [ ] **0.3 Sibling references** under an environment repository: all 5 build-relevant ones
+      resolve.
+- [ ] **0.4 Reading page** `PL:docs/evidence/environment-repository-baseline-reading.md`.
+
+## Phase 1 — The file and its reader
+
+- [ ] **1.1 `project` section of `agent-environment.yml`** in the environment roadmap's contract
+      (`AE:docs/contracts/environment.md`, its 1.4): members, main, modules and packages with
+      agent material, optional members. One schema version for both sections.
+- [ ] **1.2 Reader** in `AE:`: find the environment repository of a folder (walk upward past
+      member repositories to the first folder with `agent-environment.yml` that has a `project`
+      section), parse, validate, list members with their state. No writes. Exported as a small
+      package only when a second product imports it (Nexus reads it through the CLI).
+      verify: fixtures for a nested member, a module path, a missing member, a nested
+      environment repository (refused), a Windows path.
+
+## Phase 2 — One-step setup
+
+- [ ] **2.1 `agent-env setup`** as in § Setup; `agent-nexus project setup` passes through the
+      bridge.
+- [ ] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
+      never removed.
+- [ ] **2.3 `agent-env project init`** from an existing Nexus project or a folder of checkouts:
+      a proposed `project` section from `projects.json` and the members' remotes; nothing else.
+- [ ] **2.4 A second person**: a clean machine clones `galawork-environment` and gets every
+      member at its place with one command. verify: the acceptance run EA-4, recorded.
+
+## Phase 3 — Agent material moves (only with agent-config)
+
+- [ ] **3.1 Move plan per member, module and package** from 0.1, owner-approved before anything
+      moves: target path per § Mapping, what stays (files a build reads; `CLAUDE.md`,
+      `AGENTS.md`), what is deleted (the `.tmp/` copies).
+- [ ] **3.2 History**: moved files keep their history in the member; the environment repository's
+      first commit names the source commit of each member. No cross-repository history rewrite.
+- [ ] **3.3 One project first** (Galawork); each member's PR removes its agents folders only after
+      the environment repository's copy is merged and agent-config reads it (W-H1).
+
+## Phase 4 — Readers
+
+- [ ] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
+      there (as a change to commit), personal parts stay in `projects.json`.
+- [ ] **4.2 Agent Environment** reads its manifest from the same file (environment 1.5).
+- [ ] **4.3 Handover W-H1**: agent-config's root walk continues past a member's `.git` when a
+      parent holds `agent-environment.yml` with a `project` section, and maps the member's and
+      module's agents folder to `agents/<member>/<path>/` there; without one, unchanged.
+- [ ] **4.4 Handover W-H2**: agent-config's settings cascade gains the environment repository's
+      layer between user-global and the member (WQ-5).
+- [ ] **4.5 Every surface** for the new commands: help, `--json` snapshots, what the app may run,
+      both languages, three platforms, docs.
+
+## Phase 5 — Task folders (WQ-4: ADR-012 option B, below the environment repository)
+
+- [ ] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
+      sibling-relative reference between them (the read of the projects roadmap's 0.1)?
+- [ ] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
+      path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
+      the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
+- [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
+      time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
+- [x] **5.4 ADR-012** records the owner's answer to its proposed amendment (B, parent =
+      environment repository).
+      done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
+      amendment carries the owner answer above its status line; the status flips to Accepted
+      when 5.2 is built.
+
+## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
+
+The owner asked to use the move to clean up what belongs in an agents folder. This is
+agent-config's contract (T5) and lands there; this file names what to change.
+
+- [ ] **6.1 Rename the inbox**: `tmp/` → `inbox/`, `tmp.old/` → `inbox.old/`; a new `tmp/` for
+      everything else temporary that today lands loose at the agents root or in `runtime/`;
+      one release reads both names, then the old ones are migrated.
+- [ ] **6.2 Audit the directory table** against what real agents folders hold (0.1's inventory
+      of the owner's projects plus this repository): folders without a row (`plan/`, `docs/`),
+      rows marked "merge candidate" (`notes/`, `roadmap-assets/`), rows with no content
+      (`templates/`). Proposal per row: keep, merge, move, drop.
+- [ ] **6.3 Module and package agents folders** in the contract: what a module's agents folder
+      may hold, and how it maps into the environment repository (§ Mapping).
+- [ ] **6.4 The contract change** goes through agent-config's own process (after 6.2 writer
+      freeze, or in its repository), with the migration and the way back.
+
+## Acceptance criteria
+
+| # | Criterion | Phase |
+|---|---|---|
+| EA-1 | A project with an environment repository is read by Nexus, Agent Environment and agent-config from its one file; a repository without one behaves as before. | 1, 4 |
+| EA-2 | A setting changed once in the environment repository reaches every member's sessions; a member can override a key; no secret value is in the repository. | 4 |
+| EA-3 | The first project's members have no agents folders left (except what a build reads), keep `CLAUDE.md` / `AGENTS.md`, and their sessions still find roadmaps and settings. | 3, 4 |
+| EA-4 | On a clean machine: clone `<project>-environment`, run one command, every member is at its place and the 5 sibling references resolve. | 2 |
+| EA-5 | `setup --undo` removes exactly what `setup` cloned and names what it kept. | 2 |
+| EA-6 | Without agent-config, the environment repository holds only `agent-environment.yml` and `env/`, and everything in Phases 1–2 works. | 1, 2 |
+| EA-7 | Every moved agents folder sits at `agents/<member>/<path>/`, and agent-config finds a module's folder from inside that module. | 3, 4 |
+| EA-8 | A multi-repository task whose members point at each other gets a task folder below the environment repository; one that does not keeps the usual trees. | 5 |
+
+## Stop rules
+
+- W-H1 has not landed → Phase 3 stops after 3.1; nothing is removed from a member.
+- The `project` section grows a field that duplicates Compose or a member's own build file → cut it.
+- 6.2 proposes dropping a row whose folder holds content in any real project → that row stays.
+
+## Handovers
+
+| # | To | Change |
+|---|---|---|
+| W-H1 | agent-config | root walk past a member's `.git` to the environment repository; `agents/<member>/<path>/` mapping; cleanup root for task folders (T3, 4.3, 5.3) |
+| W-H2 | agent-config | settings layer between user-global and the member (WQ-5, 4.4) |
+| W-H3 | agent-config | `inbox/`, `inbox.old/`, `tmp/`; the directory table audit; module agents folders in the contract (Phase 6) |
+| W-G1 | the Galawork repositories | each member's PR removing its agents folders after 3.3's conditions |
+
+## Risk register
+
+| Risk | Effect | Answer |
+|---|---|---|
+| Agent material found twice during the move | an agent follows a stale roadmap | 3.3: removal from a member only after the copy is read |
+| A module's agents folder is mapped to the wrong place | its rules or roadmaps are lost to its sessions | § Mapping keeps the member's own path; EA-7 tests it from inside the module |
+| The inbox rename breaks every script that knows `tmp/` | lost inbox files | 6.1 reads both names for one release; the move is mechanical and reversible |
+| The repository becomes a second source of the members' structure | drift | it names members, paths, roles and modules only |
+| `setup` deletes work | lost changes | it never touches a dirty member; `--undo` only removes what it cloned |
+
+## Owner answers (2026-12-11, asked one per turn)
+
+| # | Question | Answer |
+|---|---|---|
+| WQ-1 | How the repository holds the members | a plain list in the file; `setup` clones them |
+| WQ-2 | What moves | all agent material except what a build reads; `CLAUDE.md` and `AGENTS.md` stay in the members; plus: reorganise the agents folder (Phase 6) and map modules and packages (§ Mapping) |
+| WQ-3 | Names | `<project>-environment` and **one** file, `agent-environment.yml`; `agents/` only with agent-config |
+| WQ-4 | Task folders below it | yes, ADR-012 option B: only where members point at each other |
+| WQ-5 | Shared settings | a layer of their own: user-global → environment repository → member |
+| WQ-6 | Where `setup` lives | settled by WQ-3, not asked: in Agent Environment (`agent-env setup`), Nexus through the bridge |
+
+## Estate reconciliation
+
+At `e8ed621ff`: the earlier search (`wrapper repo|meta repo|umbrella repo|workspace repo|one-click
+setup|1-click`) over every roadmap folder found no owner. The nearest are
+`road-to-projects-that-know-their-repositories` (personal project definition; its shared-file
+row and non-goal are re-pointed here) and agent-config's `agents-layout` contract (Phase 6 is a
+handover to it, not an edit from here).

@@ -4,9 +4,9 @@ status: open
 tree_pin: ca7462b08
 origin: analyze:inbox
 relates:
-  - slug: road-to-a-wrapper-that-holds-the-project
+  - slug: road-to-an-environment-repository-per-project
     relation: consumes
-    note: "OQ-4 (owner, 2026-12-11): the manifest `agent-environment.yml` lives in the project's wrapper repository. Until a project has one, the main repository holds it."
+    note: "OQ-4 (owner, 2026-12-11): the manifest `agent-environment.yml` lives in the project's environment repository (`<project>-environment`). Until a project has one, the main repository holds it."
   - slug: road-to-environments-started-from-nexus
     relation: informs
     note: "The Nexus surface of this product (bridge, window, tray, settings, service sweep, session variables) lives there, in `NX:agents/roadmaps/`. This file owns the product and its contract; that one only calls it."
@@ -171,9 +171,9 @@ from the same components Nexus shows.
 `(project, tree)`; the main checkouts are the tree `main`. Sessions do not own environments:
 every session working in that tree sees the same one, and an environment outlives a chat.
 
-**The manifest.** One thin file, `agent-environment.yml`, in the project's wrapper repository
-(OQ-4; `road-to-a-wrapper-that-holds-the-project`), or in its main repository while the project
-has no wrapper, says what Compose cannot:
+**The manifest.** One thin file, `agent-environment.yml`, in the project's environment repository (`<project>-environment`)
+(OQ-4; `road-to-an-environment-repository-per-project`), or in its main repository while the project
+has no environment repository, says what Compose cannot:
 which repositories play which role, which Compose files make one environment, which parts are
 switchable and what the others see while a part is off, where the browser enters and which
 path goes to which service, which values are rendered per environment, which keys are secrets
@@ -270,7 +270,7 @@ and un-sharing are open to every caller.
 - **Two owner questions added** (OQ-10, OQ-11), both carried from the drafts without an answer.
 - **All eleven owner questions answered** on 2026-12-11 (§ Owner answers). OQ-3 and OQ-4 went
   beyond the recommendation: real data may be shared with a confirmation, and the manifest
-  moves into a wrapper repository with its own roadmap.
+  moves into an environment repository per project with its own roadmap.
 
 ## Phase 0 — Measure and clear the ground (blocks every default and threshold)
 
@@ -309,7 +309,7 @@ and un-sharing are open to every caller.
       the states, the `--json` shapes, the operation record, the labels, exit codes.
 - [ ] **1.5 `init`**: reads Compose files, env templates, package manifests and an existing
       development-container file. Runs nothing. Writes a proposed `agent-environment.yml` into
-      the wrapper repository when the project has one (else the main repository), with the
+      the environment repository when the project has one (else the main repository), with the
       source path of every line and a list of what it could not decide.
 - [ ] **1.6 `plan`**: what would be started, under which names, on which port, from which tree
       or checkout per part, with which lifetime. Writes nothing.
@@ -549,7 +549,7 @@ once and are moved, not drawn twice.
 | D10 | Shared database server with a database per environment; a cache container per environment | agent (settles X8), confirmed or overturned by 0.4–0.5 |
 | D11 | Opening is a person's act | agent (the existing Nexus rule) |
 | D12 | A window of its own, after Nexus's, from shared components | owner, 2026-12-11 (turn 3; order OQ-10) |
-| D13 | The manifest lives in the project's wrapper repository | owner, 2026-12-11 (OQ-4) |
+| D13 | The manifest lives in the project's environment repository (`<project>-environment`) | owner, 2026-12-11 (OQ-4) |
 | D14 | `real` data may be shared, by a person, with a confirmation per share | owner, 2026-12-11 (OQ-3) |
 
 ## Owner answers (2026-12-11, asked one per turn)
@@ -559,7 +559,7 @@ once and are moved, not drawn twice.
 | OQ-1 | Built-in defaults for the three clocks | lifetime 8 h, retention 7 days, share 2 h, warning 15 min (as recommended); still replaced by measured values if 0.8 argues for it | 3.2 |
 | OQ-2 | What the lifetime does when it runs out | stop and keep data, slot and address; removal is the retention's job | D7, 3.1 |
 | OQ-3 | May an environment with real customer data be shared in the network | **yes, with a confirmation per share** by a person, never an agent; the share clock for `real` is 30 min (agent's call, from the owner's "shorter deadline") | X10, 8.2, AC-5 |
-| OQ-4 | Where the manifest lives | **in a wrapper repository per project**, the default for everything platform-related — its own roadmap, `road-to-a-wrapper-that-holds-the-project` | How it works, 1.5 |
+| OQ-4 | Where the manifest lives | **in an environment repository per project (`<project>-environment`)**, the default for everything platform-related — its own roadmap, `road-to-an-environment-repository-per-project` | How it works, 1.5 |
 | OQ-5 | Names | alias `agent-env`; manifest `agent-environment.yml` | 1.1 |
 | OQ-6 | Memory for the container engine | decided on the reading page after Phase 0 | 0.4, 0.8 |
 | OQ-7 | May an agent extend a lifetime | yes, up to the project's maximum; never to `never`; without a maximum, once by the default lifetime | 3.7, 5.1 |
