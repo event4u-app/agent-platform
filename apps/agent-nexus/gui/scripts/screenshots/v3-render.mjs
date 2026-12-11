@@ -23,7 +23,7 @@
  * grouped by project), V3_CASES=tree / tree-comfortable (a council tree three levels deep on two accounts,
  * open under the active row, a collapsed parent with a waiting seat, a quiet busy session), V3_WAIT=ms (real data loads slower), V3_STACK=1 (stacks for
  * page errors), V3_CALLS=1 (log every CLI call), V3_LOCALE=de-DE (the browser language the window
- * follows; default en-US), V3_SPACE=1 (an Agent Space home with made-up entries in the seeded home and
+ * follows; default en-US; the forty and tree cases still open their groups by English names), V3_SPACE=1 (an Agent Space home with made-up entries in the seeded home and
  * the package's own `agent-space` on its PATH, so the Space page shows data, not the install card).
  */
 
@@ -192,9 +192,11 @@ function seedSpace(seed) {
   if (process.platform === "win32") throw new Error("V3_SPACE runs on macOS and Linux only");
   const bin = path.join(seed.home, ".shots-bin");
   fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, "agent-space"), `#!/bin/sh\nexec "${process.execPath}" "${SPACE_CLI}" "$@"\n`, { mode: 0o755 });
+  // Single-quoted, so a checkout path holding `$`, backticks or `"` is never read by the shell.
+  const sq = (p) => `'${p.replaceAll("'", `'\\''`)}'`;
+  fs.writeFileSync(path.join(bin, "agent-space"), `#!/bin/sh\nexec ${sq(process.execPath)} ${sq(SPACE_CLI)} "$@"\n`, { mode: 0o755 });
   seed.env.PATH = `${bin}${path.delimiter}${seed.env.PATH ?? ""}`;
-  const space = (...args) => execFileSync(process.execPath, [SPACE_CLI, ...args], { env: seed.env, encoding: "utf8", cwd: seed.home });
+  const space = (...args) => execFileSync(process.execPath, [SPACE_CLI, ...args], { env: seed.env, encoding: "utf8", cwd: seed.home, timeout: 30_000 });
   space("init");
   const add = (...args) => space("add", ...args, "--json");
   add("--kind", "note", "--title", "Release checklist lives in the wiki now", "--body", "Moved from the old README; link it from the release issue.");
@@ -209,7 +211,14 @@ function seedSpace(seed) {
   // One entry handed to a demo repository, so the Handed tab has a row.
   const repo = path.join(seed.home, "dev", "demo-repo");
   fs.mkdirSync(repo, { recursive: true });
-  const g = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=demo", "-c", "user.email=demo@example.com", ...args], { stdio: "ignore" });
+  // The seed's env only (no GIT_DIR / GIT_WORK_TREE from the caller; HOME is the temp home, so no
+  // global hooks or signing), and no system config either.
+  const g = (...args) =>
+    execFileSync("git", ["-C", repo, "-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      env: { ...seed.env, GIT_CONFIG_NOSYSTEM: "1" },
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 30_000,
+    });
   if (!fs.existsSync(path.join(repo, ".git"))) {
     g("init", "-q", "-b", "main");
     fs.writeFileSync(path.join(repo, ".gitignore"), "agents/tmp/\n");
@@ -375,7 +384,14 @@ async function main() {
     for (const kind of CASES) {
       const seed = REAL ? null : seedHome(CLI, Date.now());
       if (seed) shape(seed, kind);
-      if (seed && process.env.V3_SPACE) seedSpace(seed);
+      if (seed && process.env.V3_SPACE) {
+        try {
+          seedSpace(seed);
+        } catch (e) {
+          seed.cleanup?.();
+          throw e;
+        }
+      }
       const handle = REAL ? realBridge() : bridge(seed, kind);
       for (const [theme, a] of THEMES.filter(([t]) => !ONLY_THEMES || ONLY_THEMES.includes(t))) {
         const name = `${kind}-${theme}`;
@@ -423,7 +439,8 @@ async function main() {
         } else void first;
         // V3_CLICKS="Settings ⌘,|Agents": open a page by the accessible names of its buttons.
         for (const name of (process.env.V3_CLICKS ?? "").split("|").filter(Boolean)) {
-          await page.getByRole("button", { name, exact: true }).first().click().catch(() => {});
+          // A click that finds no button is a finding: the frame would show the page before it.
+          await page.getByRole("button", { name, exact: true }).first().click({ timeout: 10_000 }).catch(() => missing.push(`V3_CLICKS: no button named "${name}"`));
           await page.waitForTimeout(800);
         }
         if (process.env.V3_EVAL) log(JSON.stringify(await page.evaluate(process.env.V3_EVAL)));
