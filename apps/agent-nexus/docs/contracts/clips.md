@@ -9,8 +9,9 @@ is called anywhere in it; nothing listens on a port.
 ## Where it lives (O1 (a), C1)
 
 The area lives inside Agent Nexus, off until turned on. `src/clips/` imports
-only Node built-ins, files inside `src/clips/` and the vendored shared package
-`src/vendor/secret-guard/`. SQLite comes in through a small interface the
+only Node built-ins, files inside `src/clips/`, the vendored shared package
+`src/vendor/secret-guard/` and `src/plain-dir.ts` (the folder-confinement
+helper, which itself imports only Node built-ins). SQLite comes in through a small interface the
 caller passes, so a second host is a host, not an extraction
 (`tests/clips-seam.test.ts` fails on any other import). No `packages/` until a
 second host exists.
@@ -791,6 +792,7 @@ there and presses Send.
 | A planted or damaged file at a blob path makes a clip unreadable or wrong | blobs | on every add (also a dedupe hit) anything but a regular file whose sha256 matches its name is replaced by temp + rename; a read refuses a mismatch (`bad-blob`) | `clips-store.test.ts` |
 | An agent learns that text is already kept, or keeps someone's clip alive | MCP add | dedupe only within one source app, and none for MCP (`dedupe: false`) | `clips-store.test.ts` |
 | A planted symlink in `blobs/` reads a file outside the store | blobs | `O_NOFOLLOW` / `lstat`, regular files only | `clips-store.test.ts` |
+| The clips folder or `blobs/` is (or is swapped for) a link or junction, so clip bytes, settings or deletes reach a folder outside the state root | open, blobs, settings, prune, purge | open makes both as plain folders below the parent's real path and refuses a link (`confineDir`); `clips.db` is created with `O_NOFOLLOW` and the folder checked again after SQLite opens it; every write checks the folder first, blobs and `settings.json` go through `writeConfined` (checked around the temp file and the rename, bytes truncated away on a swap); a blob read checks before and after; a prune lists and a sweep deletes nothing while `blobs/` is not the folder checked (purge fails instead) | `clips-confinement.test.ts` |
 | A refusal message leaks the value | add, MCP | messages name the category only (`describeRefusal`) | `clips-guard.test.ts`, `clips-mcp.test.ts` |
 | Another local user reads the store | disk | folder 0700, files 0600 (POSIX) | `clips-store.test.ts` |
 | Two writers corrupt the store, or both take over a stale lock | concurrency | SQLite `BEGIN IMMEDIATE` (WAL) is the one-writer lock (released by the OS when a process dies); blob writes inside it, blob unlinks in a sweep under it | `clips-store.test.ts` |
@@ -896,6 +898,12 @@ not walled. The races the reviews raised, each left open on purpose:
   write; a planted blob is used only when its content hashes to its name; a
   planted settings file is read as settings (it can only change what the
   person could change with `clip settings set`, and the guard still runs).
+- **The clips folder swapped for a link between a confinement check and the
+  call after it.** Node has no `openat`, so the checks around a blob write, a
+  read and each unlink narrow the window to the gap between a `realpath` and
+  the next path-based call; SQLite keeps the database it opened, but a `-wal`
+  or `-shm` it creates later is opened by path. On Windows a folder holding an
+  open file cannot be renamed, so the swap during a write cannot happen there.
 
 ## CLI
 
