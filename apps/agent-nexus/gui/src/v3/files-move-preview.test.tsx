@@ -1,14 +1,14 @@
 /**
  * Move preview in the Files window (road-to-a-project-tree-that-keeps-its-references 4.1, preview half).
  * The file service is a fake that answers in the shape of `files move-plan --json`; nothing here runs the CLI.
- * Apply is closed: there is no apply button and no write.
+ * Apply (4.2, 4.4): shown only when the plan's gate is open; the CLI's English gate reason is never shown.
  */
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { setLangForTests } from "../i18n/index.js";
-import type { FileEntry, FileRefusal, FilesListJson, MoveEdit, MovePlan, UsageRef } from "../ipc.js";
+import type { FileEntry, FileRefusal, FilesListJson, MoveApplyJson, MoveEdit, MovePlan, UsageRef } from "../ipc.js";
 import { FilesWindow, type FilesApi } from "./files-tree.js";
 
 afterEach(() => (cleanup(), setLangForTests("en")));
@@ -16,7 +16,7 @@ afterEach(() => (cleanup(), setLangForTests("en")));
 const ROOT = "/code/app";
 const LIB = "/code/lib";
 const ent = (path: string, kind: FileEntry["kind"] = "file"): FileEntry => ({ name: path.split("/").pop()!, path, kind, size: 1, mtimeMs: 0, hidden: false });
-const edit = (over: Partial<MoveEdit>): MoveEdit => ({ class: "exact", kind: "php-use", root: ROOT, path: "src/c.php", line: 3, column: 5, before: "App\\Models\\Post", after: "App\\Entities\\Post", selected: true, locked: false, preview: "use App\\Models\\Post;", ...over });
+const edit = (over: Partial<MoveEdit>): MoveEdit => ({ id: 0, class: "exact", kind: "php-use", root: ROOT, path: "src/c.php", line: 3, column: 5, before: "App\\Models\\Post", after: "App\\Entities\\Post", selected: true, locked: false, preview: "use App\\Models\\Post;", ...over });
 const planJson = (over: Partial<MovePlan> = {}): MovePlan => {
   const groups = over.groups ?? [{ root: ROOT, head: "abc1234", edits: [] }];
   const all = groups.flatMap((g) => g.edits);
@@ -34,13 +34,13 @@ const planJson = (over: Partial<MovePlan> = {}): MovePlan => {
     complete: true,
     timedOut: false,
     binding: { hash: "h".repeat(64), token: `${"h".repeat(64)}.aaaaaa`, files: [], heads: [] },
-    gate: { apply: false, reason: "R9's gate table does not exist yet" },
+    gate: { apply: false, reason: "ENGLISH GATE REASON", languages: ["text"], table: {} },
     ...over,
   };
 };
 const unres = (over: Partial<UsageRef>): UsageRef => ({ class: "unresolved", kind: "php-use", root: ROOT, path: "src/d.php", line: 9, preview: "use X;", needsEdit: false, reason: "ENGLISH CLI REASON", ...over });
 
-function setup(movePlan: FilesApi["movePlan"]) {
+function setup(movePlan: FilesApi["movePlan"], extra: Partial<FilesApi> = {}) {
   const api: FilesApi = {
     list: vi.fn(async (root: string, path = "") => ({ schema: 1, root, path, entries: root === ROOT && !path ? [ent("a.txt"), ent("src", "dir")] : [], total: 2, truncated: 0, git: true }) satisfies FilesListJson),
     search: vi.fn(),
@@ -53,6 +53,8 @@ function setup(movePlan: FilesApi["movePlan"]) {
     open: vi.fn(),
     usages: vi.fn(),
     movePlan,
+    moveApply: vi.fn(),
+    ...extra,
   } as unknown as FilesApi;
   const on = { openFile: vi.fn(), newSessionHere: vi.fn(), copy: vi.fn(), confirm: vi.fn(async (_r: { title: string; body: ReactNode; ok: string; danger?: boolean }) => true), toast: vi.fn() };
   render(<FilesWindow roots={[ROOT, LIB]} scope={{ kind: "project" }} api={api} targets={[]} on={on} pollMs={0} />);
@@ -177,16 +179,16 @@ describe("4.1 move preview", () => {
     expect(note.textContent).toContain("can still miss");
   });
 
-  it("has no apply button; the gate note says why and points at plain Move to…", async () => {
+  it("gate closed: no apply button; the note says why in words, names the languages and points at plain Move to…", async () => {
     setup(vi.fn(async () => planJson()));
     await preview("a.txt", "b.txt");
     const v = await view();
     expect(within(v).queryByRole("button", { name: /apply|anwenden|move now/i })).toBeNull();
     const gate = v.querySelector<HTMLElement>("[data-move-gate]")!;
-    expect(gate.textContent).toContain("not available yet");
-    expect(gate.textContent).toContain("not yet measured on real history");
+    expect(gate.textContent).toContain("not available");
+    expect(gate.textContent).toContain("plain text");
     expect(gate.textContent).toContain("Move to…");
-    expect(gate.textContent).not.toContain("R9's gate table");
+    expect(gate.textContent).not.toContain("ENGLISH GATE REASON");
   });
 
   it("Check again binds the plan; an unchanged plan says it is still current", async () => {
@@ -301,5 +303,272 @@ describe("4.1 move preview", () => {
     expect(text).toContain("nicht verfügbar");
     expect(text).toContain("fügt eine Zeile hinzu");
     expect(within(v).getByRole("button", { name: "Erneut prüfen" })).toBeTruthy();
+  });
+});
+
+describe("4.2 / 4.4 apply in the move preview", () => {
+  const TS = { from: { root: ROOT, path: "src/a.ts", kind: "file" as const }, to: { root: ROOT, path: "lib/a.ts" } };
+  const tsEdits = () => [
+    edit({ id: 0, kind: "ts-import", path: "src/b.ts", line: 1, before: "./a", after: "../lib/a" }),
+    edit({ id: 1, kind: "ts-import", path: "src/c.ts", line: 2, before: "./a", after: "../lib/a" }),
+    edit({ id: 2, class: "loose", kind: "path-string", path: "README.md", line: 4, before: "src/a.ts", after: "lib/a.ts", selected: false }),
+    edit({ id: 3, class: "persisted", kind: "php-morph-map", path: "config/m.php", line: 7, before: "x", after: null, selected: false, locked: true }),
+    edit({ id: 4, class: "loose", kind: "ts-barrel", path: "src/index.ts", line: 1, before: "export * from './a'", after: null, selected: false }),
+  ];
+  const openPlan = (over: Partial<MovePlan> = {}) => planJson({ ...TS, groups: [{ root: ROOT, head: "abc1234", edits: tsEdits() }], gate: { apply: true, reason: "ENGLISH OPEN", languages: ["typescript"], table: {} }, ...over });
+  const done = (over: Partial<MoveApplyJson> = {}): MoveApplyJson => ({ ok: true, entry: "e-42", moved: { root: ROOT, path: "src/a.ts", to: "lib/a.ts" }, applied: [0, 1], notApplied: [], unresolved: [], builtinCheck: { ok: true, failures: [] }, ...over });
+  const box = (where: string) => within(document.querySelector<HTMLElement>(`[data-move-edit="${where}"]`)!).getByRole("checkbox") as HTMLInputElement;
+  const found = (v: HTMLElement, sel: string) =>
+    waitFor(() => {
+      const el = v.querySelector<HTMLElement>(sel);
+      if (!el) throw new Error(`no ${sel}`);
+      return el;
+    });
+  const applyBtn = (v: HTMLElement) => within(v).getByRole("button", { name: "Apply move" });
+
+  it("gate closed for a TypeScript move that is switched off: says so in words with the command, no Apply", async () => {
+    setup(vi.fn(async () => openPlan({ gate: { apply: false, reason: "ENGLISH OFF", languages: ["typescript"], table: {} } })));
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    expect(within(v).queryByRole("button", { name: "Apply move" })).toBeNull();
+    const gate = v.querySelector<HTMLElement>("[data-move-gate]")!;
+    expect(gate.textContent).toContain("TypeScript");
+    expect(gate.textContent).toContain("is off");
+    expect(gate.textContent).toContain("files settings set apply-typescript on");
+    expect(gate.textContent).not.toContain("ENGLISH OFF");
+  });
+
+  it("gate closed for a folder, an incomplete plan and PHP: each its own sentence", async () => {
+    setup(vi.fn(async () => openPlan({ from: { root: ROOT, path: "src", kind: "dir" }, gate: { apply: false, reason: "X", languages: ["typescript"], table: {} } })));
+    await preview("a.txt", "b.txt");
+    expect((await view()).querySelector("[data-move-gate]")!.textContent).toContain("one file at a time");
+    cleanup();
+    setup(vi.fn(async () => openPlan({ complete: false, gate: { apply: false, reason: "X", languages: ["typescript"], table: {} } })));
+    await preview("a.txt", "b.txt");
+    expect((await view()).querySelector("[data-move-gate]")!.textContent).toContain("incomplete");
+    cleanup();
+    setup(vi.fn(async () => openPlan({ gate: { apply: false, reason: "X", languages: ["typescript", "php"], table: {} } })));
+    await preview("a.txt", "b.txt");
+    const g = (await view()).querySelector("[data-move-gate]")!.textContent!;
+    expect(g).toContain("PHP");
+    expect(g).toContain("TypeScript, PHP");
+  });
+
+  it("gate open: exact ticked, loose unticked, persisted and an edit with no new text not tickable; Apply sends exactly the token and the tick diff", async () => {
+    const plan = openPlan();
+    const moveApply = vi.fn(async () => done());
+    const { api } = setup(vi.fn(async () => plan), { moveApply });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    expect(box("src/b.ts:1").checked).toBe(true);
+    expect(box("README.md:4").checked).toBe(false);
+    expect(box("README.md:4").disabled).toBe(false);
+    expect(box("config/m.php:7").disabled).toBe(true);
+    expect(box("src/index.ts:1").disabled).toBe(true);
+    expect(v.querySelector("[data-move-gate]")).toBeNull();
+    fireEvent.click(box("README.md:4"));
+    fireEvent.click(box("src/c.ts:2"));
+    fireEvent.click(applyBtn(v));
+    await waitFor(() => expect(moveApply).toHaveBeenCalledTimes(1));
+    expect(moveApply).toHaveBeenCalledWith(ROOT, "a.txt", "b.txt", { binding: plan.binding.token, select: [2], unselect: [1] });
+    expect(api.move).not.toHaveBeenCalled();
+  });
+
+  it("an unchanged selection sends no select and no unselect", async () => {
+    const moveApply = vi.fn(async () => done());
+    setup(vi.fn(async () => openPlan()), { moveApply });
+    await preview("a.txt", "b.txt");
+    fireEvent.click(applyBtn(await view()));
+    await waitFor(() => expect(moveApply).toHaveBeenCalled());
+    expect(moveApply).toHaveBeenCalledWith(ROOT, "a.txt", "b.txt", { binding: openPlan().binding.token, select: [], unselect: [] });
+  });
+
+  it("stale-plan: says the plan is out of date, names what changed and offers Check again; nothing is shown as moved", async () => {
+    const moveApply = vi.fn(async () => ({ ok: false, error: "stale-plan", message: "ENGLISH", changed: [{ root: ROOT, path: "src/b.ts", what: "content" }] }) satisfies FileRefusal);
+    setup(vi.fn(async () => openPlan()), { moveApply });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    const alert = await within(v).findByRole("alert");
+    expect(alert.textContent).toContain("out of date");
+    expect(alert.textContent).toContain("src/b.ts");
+    expect(v.textContent).not.toContain("ENGLISH");
+    expect(within(v).getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(v.querySelector("[data-move-result]")).toBeNull();
+  });
+
+  it("busy: names the sessions; Go ahead anyway sends the same call with --anyway", async () => {
+    const moveApply = vi.fn().mockResolvedValueOnce({ ok: false, error: "busy", message: "x", sessions: ["claude/work/s-1"] } satisfies FileRefusal).mockResolvedValueOnce(done());
+    const { on } = setup(vi.fn(async () => openPlan()), { moveApply });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    await waitFor(() => expect(moveApply).toHaveBeenCalledTimes(2));
+    expect(on.confirm).toHaveBeenCalledWith(expect.objectContaining({ ok: "Go ahead anyway" }));
+    expect(moveApply.mock.calls[1]![3]).toMatchObject({ anyway: true });
+    await within(v).findByText(/2 edits applied/);
+  });
+
+  it("a gate refusal is said from its code", async () => {
+    setup(vi.fn(async () => openPlan()), { moveApply: vi.fn(async () => ({ ok: false, error: "gate", message: "ENGLISH" }) satisfies FileRefusal) });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    const alert = await within(v).findByRole("alert");
+    expect(alert.textContent).toContain("not open");
+    expect(v.textContent).not.toContain("ENGLISH");
+  });
+
+  it("success: what moved, edits applied, not applied and why, unresolved, the built-in check's failures; Undo undoes the entry", async () => {
+    const undo = vi.fn(async () => ({ ok: true, entry: "e-42", op: "move" as const, state: "undone" as const, restored: [], conflicts: [] }));
+    const moveApply = vi.fn(async () =>
+      done({
+        notApplied: [{ id: 2, root: LIB, path: "x.ts", reason: "attach to edit" }],
+        unresolved: [unres({}), unres({ path: "q.ts" })],
+        builtinCheck: { ok: false, failures: [{ root: ROOT, path: "src/c.ts", specifier: "../lib/a", reason: "ENGLISH CHECK" }] },
+      }),
+    );
+    setup(vi.fn(async () => openPlan()), { moveApply, undo });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    const res = await found(v, "[data-move-result]");
+    const text = res.textContent!;
+    expect(text).toContain("a.ts");
+    expect(text).toContain("lib/a.ts");
+    expect(text).toContain("2 edits applied");
+    expect(text).toContain("x.ts");
+    expect(text).toContain("attach");
+    expect(text).toContain("2 spots");
+    expect(text).toContain("src/c.ts");
+    expect(text).toContain("../lib/a");
+    expect(text).not.toContain("ENGLISH CHECK");
+    expect(within(v).queryByRole("button", { name: "Apply move" })).toBeNull();
+    fireEvent.click(within(res).getByRole("button", { name: "Undo the move" }));
+    await waitFor(() => expect(undo).toHaveBeenCalledWith("e-42"));
+  });
+
+  it("approved checks are listed beside Undo, each with its outcome; broke is emphasised", async () => {
+    const moveApply = vi.fn(async () => done({ checks: [{ root: ROOT, command: "npm run typecheck", outcome: "broke" }, { root: ROOT, command: "npm test", outcome: "ok" }, { root: ROOT, command: "npm run lint", outcome: "still-failing" }] }));
+    setup(vi.fn(async () => openPlan()), { moveApply });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    const checks = await found(v, "[data-move-checks]");
+    const broke = checks.querySelector<HTMLElement>('[data-check-outcome="broke"]')!;
+    expect(broke.textContent).toContain("npm run typecheck");
+    expect(broke.textContent).toContain("broke after the move");
+    expect(broke.className).toContain("font-semibold");
+    expect(checks.querySelector('[data-check-outcome="ok"]')!.textContent).toContain("npm test");
+    expect(checks.querySelector('[data-check-outcome="still-failing"]')!.textContent).toContain("failed before");
+    // beside the Undo button: the same footer row
+    expect(checks.parentElement!.querySelector("button[aria-label], button")!.textContent).toContain("Undo");
+  });
+
+  it("checks that could not finish after an applied move are said beside Undo, never the CLI's English", async () => {
+    const moveApply = vi.fn(async () => done({ checksError: "files-checks.json is not readable JSON" }));
+    setup(vi.fn(async () => openPlan()), { moveApply });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    const err = await found(v, "[data-move-checks-error]");
+    expect(err.textContent).toContain("The move is applied, but the checks could not finish");
+    expect(err.textContent).not.toContain("not readable JSON");
+    expect(err.parentElement!.querySelector("button")!.textContent).toContain("Undo");
+  });
+
+  it("R10 before Apply: the approved checks that run before and after are shown word for word, per root", async () => {
+    const plan = openPlan({ groups: [{ root: ROOT, head: "abc1234", edits: tsEdits() }, { root: LIB, head: null, edits: [edit({ id: 5, root: LIB, kind: "ts-import", path: "x.ts", line: 3, before: "../app/src/a", after: "../app/lib/a" })] }] });
+    const checks = vi.fn(async (root: string) => ({ schema: 1 as const, approved: root === ROOT ? [{ root, command: "npm run typecheck -- --pretty false", approvedAt: "x" }, { root, command: "npm test", approvedAt: "x" }] : [{ root, command: "make  check", approvedAt: "x" }] }));
+    const moveApply = vi.fn(async () => done());
+    setup(vi.fn(async () => plan), { moveApply, checks });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    const list = await found(v, "[data-move-checks-before]");
+    await waitFor(() => expect(list.querySelectorAll("code").length).toBe(3));
+    expect(list.textContent).toContain("These approved checks run before and after the move:");
+    expect([...list.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["npm run typecheck -- --pretty false", "npm test", "make  check"]);
+    expect(list.querySelector(`[data-check-root="${LIB}"]`)!.textContent).toContain("make  check");
+    expect(checks.mock.calls.map((c) => c[0]).sort()).toEqual([ROOT, LIB]);
+    // A root whose edits are all unticked runs no check of its own.
+    fireEvent.click(box("x.ts:3"));
+    await waitFor(() => expect(list.querySelector(`[data-check-root="${LIB}"]`)).toBeNull());
+    expect(list.querySelectorAll("code").length).toBe(2);
+    fireEvent.click(applyBtn(v));
+    await waitFor(() => expect(moveApply).toHaveBeenCalledTimes(1));
+  });
+
+  it("R10 before Apply: none approved says none run", async () => {
+    setup(vi.fn(async () => openPlan()), { checks: vi.fn(async (root: string) => ({ schema: 1 as const, approved: [] as { root: string; command: string; approvedAt: string }[] })), moveApply: vi.fn(async () => done()) });
+    await preview("a.txt", "b.txt");
+    const list = await found(await view(), "[data-move-checks-before]");
+    await waitFor(() => expect(list.textContent).toContain("No approved checks run before or after the move."));
+    expect(list.querySelector("code")).toBeNull();
+  });
+
+  it("R10 before Apply: an unreadable list is said, and Apply still works", async () => {
+    const moveApply = vi.fn(async () => done());
+    setup(vi.fn(async () => openPlan()), { checks: vi.fn(async () => ({ ok: false, error: "failed", message: "ENGLISH" }) satisfies FileRefusal), moveApply });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    const list = await found(v, "[data-move-checks-before]");
+    await waitFor(() => expect(list.textContent).toContain("could not be read"));
+    expect(v.textContent).not.toContain("ENGLISH");
+    fireEvent.click(applyBtn(v));
+    await waitFor(() => expect(moveApply).toHaveBeenCalledTimes(1));
+    cleanup();
+    setup(vi.fn(async () => openPlan()), { checks: vi.fn(async () => Promise.reject(new Error("unknown command"))), moveApply });
+    await preview("a.txt", "b.txt");
+    await waitFor(async () => expect((await found(await view(), "[data-move-checks-before]")).textContent).toContain("could not be read"));
+  });
+
+  it("R10 before Apply: in German too", async () => {
+    setLangForTests("de");
+    setup(vi.fn(async () => openPlan()), { checks: vi.fn(async (root: string) => ({ schema: 1 as const, approved: [{ root, command: "npm test", approvedAt: "x" }] })), moveApply: vi.fn(async () => done()) });
+    await preview("a.txt", "b.txt", "Verschiebung mit Verweisen ansehen…", "Dateiaktionen", "Neuer Pfad in app (die Verschiebung wird nur angezeigt)");
+    const v = await screen.findByRole("region", { name: "Vorschau der Verschiebung" });
+    const list = await found(v, "[data-move-checks-before]");
+    await waitFor(() => expect(list.textContent).toContain("Diese freigegebenen Prüfungen laufen vor und nach der Verschiebung:"));
+    expect(list.querySelector("code")!.textContent).toBe("npm test");
+    cleanup();
+    setup(vi.fn(async () => openPlan()), { checks: vi.fn(async () => ({ schema: 1 as const, approved: [] as { root: string; command: string; approvedAt: string }[] })), moveApply: vi.fn(async () => done()) });
+    await preview("a.txt", "b.txt", "Verschiebung mit Verweisen ansehen…", "Dateiaktionen", "Neuer Pfad in app (die Verschiebung wird nur angezeigt)");
+    const none = await found(await screen.findByRole("region", { name: "Vorschau der Verschiebung" }), "[data-move-checks-before]");
+    await waitFor(() => expect(none.textContent).toContain("Keine freigegebenen Prüfungen laufen vor oder nach der Verschiebung."));
+  });
+
+  it("closing the preview while Apply runs keeps a successful move: the tree refreshes and Undo is registered", async () => {
+    let finish!: (r: MoveApplyJson) => void;
+    const moveApply = vi.fn(() => new Promise<MoveApplyJson>((res) => (finish = res)));
+    const undo = vi.fn(async () => ({ ok: true, entry: "e-42", op: "move" as const, state: "undone" as const, restored: [], conflicts: [] }));
+    const { api, on } = setup(vi.fn(async () => openPlan()), { moveApply, undo });
+    await preview("a.txt", "b.txt");
+    const v = await view();
+    fireEvent.click(applyBtn(v));
+    await waitFor(() => expect(moveApply).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(v).getByRole("button", { name: "Close the move preview" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Move preview" })).toBeNull());
+    const lists = (api.list as ReturnType<typeof vi.fn>).mock.calls.length;
+    finish(done());
+    // The Undo entry is registered: the toolbar's Undo names the move, and a toast offers Undo too.
+    const tb = await screen.findByRole("button", { name: /^Undo: Moved a\.txt/ });
+    await waitFor(() => expect(on.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "info", action: expect.objectContaining({ label: "Undo" }) })));
+    await waitFor(() => expect((api.list as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(lists));
+    expect(screen.queryByRole("region", { name: "Move preview" })).toBeNull();
+    fireEvent.click(tb);
+    await waitFor(() => expect(undo).toHaveBeenCalledWith("e-42"));
+  });
+
+  it("in German too: the Apply button, the result and a check outcome", async () => {
+    setLangForTests("de");
+    const moveApply = vi.fn(async () => done({ checks: [{ root: ROOT, command: "npm test", outcome: "broke" }] }));
+    setup(vi.fn(async () => openPlan()), { moveApply });
+    await preview("a.txt", "b.txt", "Verschiebung mit Verweisen ansehen…", "Dateiaktionen", "Neuer Pfad in app (die Verschiebung wird nur angezeigt)");
+    const v = await screen.findByRole("region", { name: "Vorschau der Verschiebung" });
+    fireEvent.click(within(v).getByRole("button", { name: "Verschiebung anwenden" }));
+    const res = await found(v, "[data-move-result]");
+    expect(res.textContent).toContain("2 Änderungen angewendet");
+    expect(res.textContent).toContain("nach der Verschiebung kaputt");
+    expect(within(res).getByRole("button", { name: "Verschiebung rückgängig machen" })).toBeTruthy();
   });
 });
