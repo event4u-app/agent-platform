@@ -1,7 +1,7 @@
 # Space items — the entry format and the CLI contract
 
 Contract version **1**. Roadmap `road-to-a-memory-that-travels-with-its-owner.md`,
-steps 1.1, 2.1, 2.2 and 4.1, decisions D2, D3, D4, D6, D7, D9, D11 and D12, and E3. This file is the source of truth for
+steps 1.1, 1.6, 2.1, 2.2 and 4.1, decisions D2, D3, D4, D6, D7, D9, D10, D11, D12 and D13, and E3, E11 and E14. This file is the source of truth for
 what an entry file holds and what `agent-space … --json` answers; the code follows it.
 
 ## Home and vaults (D4, D7)
@@ -11,7 +11,8 @@ what an entry file holds and what `agent-space … --json` answers; the code fol
 - The home holds `vaults/<name>/`, after `init --interview … --confirm` `index.md`,
   after the first `hand --confirm` `handoffs/` (receipts, local to this machine and
   outside every vault, so they never travel with one), and after the first
-  `settings set` `settings.json` (§ Settings; outside every vault too).
+  `settings set` `settings.json` (§ Settings; outside every vault too), and after the
+  first origin or choice `projects.json` (§ Projects; outside every vault too).
   A vault name matches `^[a-z0-9][a-z0-9-]{0,39}$`.
 - **A vault is one audience** and its own Git repository (`git init` on creation, no
   commit in this phase; sync is Phase 5). The init runs with `init.defaultBranch=main`,
@@ -99,7 +100,7 @@ The body, free Markdown.
 | `taint` | the mark on text from someone's sessions, mail or chat (D11); shown by `hand`, never a refusal |
 | `by` | `owner` or `agent` |
 | `description`, `paths`, `answers`, `review_after` | knowledge entries: what it is, the repository paths it is about, the questions it answers, `YYYY-MM-DD` |
-| `repos` | a `project` entry's repositories, in canonical origin form |
+| `repos` | a `project` entry's repositories, in canonical origin form; written only while `projects.origins_travel` is on (§ Projects) |
 
 `schema`, `id`, `created` and `updated` are set by the CLI only. There is no field
 named `scope`, `visibility` or `private`; the CLI refuses them as input keys.
@@ -124,8 +125,10 @@ percent-decoded (as in agent-config); a value whose canonical form then holds a 
 or a control character (`https://host/team/my%20repo.git`) is refused at input
 ("this origin has a space after decoding"), and so is any value whose canonical form
 is not one the header validator accepts: what `add --repos` stores always reads back
-as itself. The scp form (`git@host:path`) is not decoded. Whether origins travel
-to a remote is open (E14); in this phase nothing travels.
+as itself. The scp form (`git@host:path`) is not decoded. The same canonical form is
+the key of the local project map (§ Projects). By default an origin is **not** written
+into a vault (E14): it lives in this machine's `projects.json`, and `repos:` is
+written only while `projects.origins_travel` is on. In this phase nothing travels.
 
 ## The guard (D9)
 
@@ -281,6 +284,7 @@ value other than `on` or `off`. `settings` takes no `--vault`.
 | Key | Default | On means |
 |---|---|---|
 | `mcp.agent_write` | `off` | `mcp serve` offers `space_add` (§ MCP) |
+| `projects.origins_travel` | `off` | a project's origins are written into its entry's `repos:` and travel with the vault; off keeps them in `projects.json` on this machine (§ Projects) |
 
 - **File:** `<home>/settings.json`, 0600 in the 0700 home, outside every vault, written
   through `writeGuarded` (store `space.settings`):
@@ -288,8 +292,70 @@ value other than `on` or `off`. `settings` takes no `--vault`.
 - **Read fresh** on every use; the MCP server reads it on every `tools/list` and every
   `tools/call`, so a change acts on a running server without a restart. No file, a
   file that is no JSON, or a `schema` other than 1 counts as every default (off).
-- **The way out:** `agent-space settings set mcp.agent_write off`, or delete
+- **The way out:** `agent-space settings set <key> off`, or delete
   `settings.json`. Reading the settings creates nothing.
+
+## Projects (roadmap 1.6; D3, D10, D13, E11, E14)
+
+A project is a `project` entry whose id is chosen once by the owner
+(`project add <id>`, the entry id regex), so every machine that runs the same command
+names it alike. A project id is never a Windows device name (`con`, `prn`, `aux`,
+`nul`, `com0`-`com9`, `lpt0`-`lpt9`), never `none` (the value of no active project),
+and never an id an entry of another vault has: one id names one project across every
+vault, because the map and the `project:` binding carry the bare id. A new entry is
+published only where no file is (a hard link, or a checked rename without hard links),
+so a second writer of the same id is refused (exit 2) and never overwrites the first; that id is the project's binding (`project: <id>`, D13). AC's
+machine-keyed `repoId` is never the key. `init --interview --confirm` gives a project
+entry the id its title makes (lower case, `-` for anything else) when that id is valid
+and free in the vault, else a generated one; the proposal shows it.
+
+**Where origins live.** `projects.origins_travel` (§ Settings) decides it:
+
+- **off (default):** `project add --repos`, `add --kind project --repos` (and
+  `--set repos=`) and the interview write the canonical origins to
+  `<home>/projects.json`, never into the entry, and `index.md` names no origin.
+  `edit --set repos=…` is refused (exit 2). The map is read and the origins pass the
+  guard **before** the entry is written, so a broken map writes no entry.
+- **on:** the origins are written into the entry's `repos:` and travel with the vault;
+  `index.md` lists them.
+- Either way, `--repos` and `repos=` on any kind but `project` are refused (exit 2).
+
+Either way, the projects of an origin are the local map's ids **and** the ids of
+every readable `project` entry whose `repos:` holds it, in every vault.
+
+**`projects.json`**, 0600 in the 0700 home, outside every vault and never in Git,
+written through `writeGuarded` (store `space.projects`) under its own lock
+(`projects.json.lock/`, the entry lock's rules):
+
+```json
+{"schema": 1,
+ "origins": {"github.com/Acme/widget": ["acme-widget"]},
+ "active": {"/home/sam/src/widget": {"origin": "github.com/Acme/widget",
+   "projects": ["acme-widget", "acme-shop"], "project": "acme-widget", "at": "2026-12-11T08:00:00.000Z"}}}
+```
+
+An `origins` key is a canonical origin, a value a list of project ids. An `active`
+key is the real path (`realpathSync.native`) of the top of a checkout's Git work tree;
+the checkout itself is never written to. A file that is no such map is refused
+(exit 2), never read as empty, and so is one without an `origins` or `active` object
+(`null` included); `doctor` reports it as `invalid-project-map`.
+
+**The active project of a checkout (D10, E11).** The checkout's origin is the
+canonical form of its `remote.origin.url` (the repository's own config only), or
+`--origin`. A `--repo` whose work-tree top does not hold it (`core.worktree` naming
+another folder) is refused (exit 2). One project claims it: that one is active. None: `active: "none"`.
+Several: the one chosen for this checkout with `project use`, while the choice was
+made for this origin and the same set of projects; otherwise `active: "none"` (never
+a union), and when the set changed the choice is reported `stale: true` and the owner
+is asked again. A choice belongs to one checkout: `project of --origin` without
+`--repo` uses none.
+
+**Ways out.** `project use --clear [--repo]` removes a checkout's choice;
+`project forget <id>` removes the project's origins and the choices of it from the
+map (the entry stays); `project localize <id>` moves an entry's `repos:` into the
+map and removes it from the entry; when that edit fails (the entry changed, its lock
+is held), the origins it added are taken out of the map again. Removing `projects.json` removes every origin
+and choice of this machine.
 
 ## MCP (roadmap 4.1, E3)
 
@@ -361,7 +427,8 @@ account reads the Space files directly, whatever the server offers.
 
 Every command takes `--vault <name>` (default `personal`) and `--json`; `hand --undo`
 and `settings` take `--json` only (the receipt names the vault; the settings are the
-home's), and `mcp serve` takes neither. Every JSON
+home's), `project use`, `project of` and `project forget` take no `--vault` (the map
+is the machine's), and `mcp serve` takes neither. Every JSON
 answer is one object with a top-level `"contract": 1`.
 
 An option that takes a value takes the next argument, unless that starts with `--`:
@@ -383,6 +450,14 @@ given as `--name=--value`. A command refuses a positional argument it does not t
 | `doctor` | `ok`, `entries`, `findings: [{check, file, detail}]` |
 | `settings [list]` | `file` (the path, or null without a home), `settings: [{key, value, default, description}]` |
 | `settings set <key> on\|off` | `key`, `value`, `file` |
+| `add --kind project` | the entry as above, plus `origins: {local, vault}` |
+| `project add <id> [--title t] [--repos u,u]` | `already` (true: the project was there; only origins were added), `project: {id, vault, zone, title, state, origins: {local: [origin], vault: [origin]}}` |
+| `project list` | `vault`, `projects: [project]` |
+| `project show <id>` | `project`, `header`, `body` |
+| `project of --origin <url> \| --repo <path>`, `project use <id> [--repo] [--origin]` | `origin`, `projects: [id]`, `active: id \| "none"`, `checkout` (real path, or null), `choice: {project, origin, at, stale} \| null` |
+| `project use --clear [--repo]` | as `project of`, plus `cleared` |
+| `project forget <id>` | `project`, `origins` (removed from the map), `choices` (how many removed) |
+| `project localize <id>` | `moved: [origin]`, `project` |
 | any error | `error: {exit, message, …}`; a guard refusal adds `store`, `reason`, `findings` (rule, kind, line, column, confidence, `masked`) |
 
 The answers file of `init --interview --answers` is
@@ -393,7 +468,13 @@ them, because a project entry names its repositories (doctor).
 ### `doctor` checks
 
 `unparsable-header`, `invalid-entry`, `missing-link-target` (a `links:` value that is
-not `origin#path` with a path), `project-without-repos`, `knowledge-without-paths`,
+not `origin#path` with a path), `project-without-repos` (no `repos:` and no origin in
+the local map), `repos-in-vault` (an entry carries `repos:` while
+`projects.origins_travel` is off: the origins travel with the vault and stay in its
+Git history once committed, which only a rewrite of that history removes;
+`project localize` moves them to the map), `invalid-project-map`, `home-in-worktree`
+(the home lies inside a Git work tree that does not ignore it, so `settings.json`,
+`projects.json`, `index.md` and `handoffs/` could be committed there), `knowledge-without-paths`,
 `past-review-after`, `duplicate-answers` (two entries of one vault answer one question),
 `mode-too-wide` (POSIX), `git-in-home`, `invalid-vault`. It writes nothing and does not
 create the home.

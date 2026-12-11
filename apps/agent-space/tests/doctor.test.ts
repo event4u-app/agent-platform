@@ -32,6 +32,7 @@ const cases: [string, string[]][] = [
   ["invalid-entry", ["invalid-entry.md"]],
   ["missing-link-target", ["missing-link-target.md"]],
   ["project-without-repos", ["project-without-repos.md"]],
+  ["repos-in-vault", ["repos-in-vault.md"]],
   ["knowledge-without-paths", ["knowledge-without-paths.md"]],
   ["past-review-after", ["past-review-after.md"]],
   ["duplicate-answers", ["duplicate-answers-a.md", "duplicate-answers-b.md"]],

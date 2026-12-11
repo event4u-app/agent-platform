@@ -24,6 +24,9 @@ agent-space hand <id> --repo ~/src/widget --as knowledge   # preview a copy for 
 agent-space hand <id> --repo ~/src/widget --as knowledge --confirm --if-hash <entry_hash>
 agent-space hand --undo <handoff-id>                # the way back
 agent-space list --unhanded                         # or --handed-to <repo>
+agent-space project add acme-widget --title Widget --repos git@github.com:Acme/widget.git
+agent-space project of --repo ~/src/widget          # the project of a checkout, or active: none
+agent-space project use acme-widget --repo ~/src/widget   # pick one when an origin is in several
 agent-space doctor                                  # mechanical checks, writes nothing
 agent-space init --interview                        # the questions before a new Space is set up
 agent-space settings                                # what agents may do on their own (all off)
@@ -51,6 +54,15 @@ Two writers of one entry do not overwrite each other: an edit holds the entry's 
 An option that takes a value never takes the next `--option` as it; write
 `--title=--draft` for a value that starts with `--`. A remote whose path holds a space
 after decoding (`my%20repo`) is refused in `--repos`.
+
+A project is keyed by an id you choose once (`project add <id>`), so it has the same
+id on every machine; one id names one project across all your vaults. Its origins stay in this machine's `projects.json` in the home,
+outside every vault, unless you turn `projects.origins_travel` on: then they go into
+the project entry's `repos:` and travel with the vault. When an origin is in several
+projects, a checkout has no active project until you pick one with `project use`
+(stored in `projects.json`, never in the checkout); `project use --clear` and
+`project forget <id>` take a choice or a project's origins out of the map again.
+`doctor` warns when the home lies inside a Git work tree that does not ignore it.
 
 No Space file holds a credential: every write is scanned first and refused on a hit
 (exit 4). Write down where a credential lives, never the credential.
@@ -109,7 +121,7 @@ first (it removes the copies that did not change), then remove the home:
 
 ```bash
 for f in "${EVENT4U_SPACE_HOME:-$HOME/.event4u/space}"/handoffs/*.json; do [ -e "$f" ] && agent-space hand --undo "$(basename "$f" .json)"; done
-rm -rf "${EVENT4U_SPACE_HOME:-$HOME/.event4u/space}"   # every vault, entry, index and settings.json
+rm -rf "${EVENT4U_SPACE_HOME:-$HOME/.event4u/space}"   # every vault, entry, index, settings.json and projects.json
 npm uninstall -g @event4u/agent-space
 ```
 

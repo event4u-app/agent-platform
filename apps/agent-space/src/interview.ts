@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { usage } from "./errors.js";
 import { type Env, openHome } from "./home.js";
 import { canonicalRepos } from "./model.js";
+import { addOrigins, checkOrigins, projectSlug, travels, vaultWithEntry } from "./projects.js";
 import { addEntry, guardCheck, type GuardInput, listEntries, writeGuarded } from "./store.js";
 import { addVault, checkVaultName, DEFAULT_VAULT, initHome, readableVault } from "./vault.js";
 
@@ -27,6 +28,8 @@ export interface Answers {
 }
 
 export interface ProposedEntry {
+  /** A project's id, from its title, so the same answers give the same id on every machine (D13); else generated. */
+  readonly id?: string;
   readonly vault: string;
   readonly zone: "items";
   readonly kind: "project" | "note";
@@ -71,12 +74,13 @@ export function readAnswers(file: string): Answers {
   };
 }
 
-export function propose(a: Answers): Proposal {
+/** `originsInIndex`: projects.origins_travel is on; off, index.md names no origin (it outlives forget and the map). */
+export function propose(a: Answers, originsInIndex = false): Proposal {
   const vaults = [...new Set([DEFAULT_VAULT, ...a.vaults, ...a.projects.map((p) => p.vault)])];
   // A project without a repository yet is filed as a note: a project entry names its repos (doctor 1.8).
   const entries: ProposedEntry[] = a.projects.map((p) =>
     p.repos.length
-      ? { vault: p.vault, zone: "items", kind: "project", title: p.title, repos: p.repos }
+      ? { ...(projectSlug(p.title) ? { id: projectSlug(p.title) } : {}), vault: p.vault, zone: "items", kind: "project", title: p.title, repos: p.repos }
       : { vault: p.vault, zone: "items", kind: "note", title: `Project ${p.title}: add its repositories once it has some`, repos: [] },
   );
   const lines = [
@@ -104,7 +108,13 @@ export function propose(a: Answers): Proposal {
     "",
     "## Projects",
     "",
-    ...(a.projects.length ? a.projects.map((p) => `- ${p.title} (vault \`${p.vault}\`): ${p.repos.length ? p.repos.join(", ") : "no repository yet"}`) : ["- none yet"]),
+    ...(a.projects.length
+      ? a.projects.map((p) => {
+          const id = p.repos.length ? projectSlug(p.title) : undefined;
+          const where = !p.repos.length ? "no repository yet" : originsInIndex ? p.repos.join(", ") : "origins in this machine's project map (agent-space project list)";
+          return `- ${p.title} (vault \`${p.vault}\`${id ? `, project \`${id}\`` : ""}): ${where}`;
+        })
+      : ["- none yet"]),
     "",
     "## How to find things",
     "",
@@ -121,7 +131,7 @@ export function proposalText(p: Proposal): string {
   for (const v of p.vaults) out.push(`  vaults/${v}/  (vault.json, items/, shared/; its own Git repository)`);
   out.push("", "Entries:");
   if (p.entries.length === 0) out.push("  none");
-  for (const e of p.entries) out.push(`  vaults/${e.vault}/${e.zone}/  ${e.kind}  ${e.title}${e.repos.length ? `  repos: ${e.repos.join(", ")}` : ""}`);
+  for (const e of p.entries) out.push(`  vaults/${e.vault}/${e.zone}/  ${e.kind}${e.id ? ` ${e.id}` : ""}  ${e.title}${e.repos.length ? `  repos: ${e.repos.join(", ")}` : ""}`);
   out.push("", "index.md:", "", ...p.index.split("\n").map((l) => (l ? `  ${l}` : "")), "Run the same command with --confirm to write this.");
   return `${out.join("\n")}\n`;
 }
@@ -134,9 +144,17 @@ export function confirm(env: Env, p: Proposal, guard: GuardInput): void {
   for (const e of p.entries) guardCheck("space.items", `${e.title}\n${e.repos.join("\n")}`, guard);
   initHome(env);
   for (const v of p.vaults) if (v !== DEFAULT_VAULT && !vaultExists(env, v)) addVault(env, v);
+  // Origins follow projects.origins_travel: off (the default) they go to this machine's map, not the vault (E14).
+  const travel = travels(env);
+  if (!travel) for (const e of p.entries) checkOrigins(env, e.repos);
   for (const e of p.entries) {
-    const have = listEntries(env, e.vault, { kind: e.kind }).entries.some((x) => x.title === e.title);
-    if (!have) addEntry({ env, vault: e.vault, kind: e.kind, title: e.title, repos: e.repos, guard });
+    const entries = listEntries(env, e.vault, {}).entries;
+    let id = entries.find((x) => x.kind === e.kind && x.title === e.title)?.id;
+    if (id === undefined) {
+      const free = e.id !== undefined && !entries.some((x) => x.id === e.id) && vaultWithEntry(env, e.id, e.vault) === null;
+      id = addEntry({ env, vault: e.vault, kind: e.kind, title: e.title, repos: travel ? e.repos : undefined, guard, ...(free ? { id: e.id } : {}) }).id;
+    }
+    if (!travel) addOrigins(env, id, e.repos);
   }
   const root = openHome(env, true) as string;
   writeGuarded({ store: INDEX_STORE, file: path.join(root, "index.md"), text: p.index, guard, root });

@@ -61,6 +61,11 @@ test("--confirm writes the proposal, and doctor passes on it", (t) => {
   assert.equal(index, j.proposal.index);
   const work = json(run(home, ["list", "--vault", "work", "--json"])).entries;
   assert.deepEqual(work.map((e: any) => [e.kind, e.title]), [["project", "Widget"]]);
+  // The project's id comes from its title (the same on every machine); its origin stays in this machine's map (E14).
+  assert.equal(work[0].id, "widget");
+  assert.ok(fs.readFileSync(path.join(home, "projects.json"), "utf8").includes("github.com/Acme/widget"));
+  assert.ok(!fs.readFileSync(path.join(vaultDir(home, "work"), "items", "widget.md"), "utf8").includes("Acme"));
+  assert.equal(json(run(home, ["project", "of", "--origin", "git@github.com:Acme/widget.git", "--json"])).active, "widget");
   const doctor = run(home, ["doctor"]);
   assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
   // A second confirm changes nothing already there and adds no duplicate.
