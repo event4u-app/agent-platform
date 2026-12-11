@@ -35,9 +35,23 @@ test("cleanup skips a worktree a live session works in, and one with changes, an
       { path: "/r/wt-locked", reason: "git kept it: fatal: it is locked" },
     ],
     wouldRemove: [],
+    branches: [],
   });
   assert.deepEqual(removed, ["/r/wt-a"], "nothing else was touched");
   const dry = cleanupWorktrees(list, false, () => assert.fail("a dry run removes nothing"));
   assert.deepEqual(dry.wouldRemove, ["/r/wt-a", "/r/wt-locked"]);
   assert.deepEqual(dry.removed, []);
+});
+
+test("cleanup names the removed trees' Nexus-made branches and their main checkout, so the app can offer them", () => {
+  const list = [
+    { path: "/r/.worktrees/a", dirty: false, keys: ["claude/w/a"], live: [] },
+    { path: "/r/.worktrees/feat", dirty: false, keys: ["claude/w/b"], live: [] },
+    { path: "/r/.worktrees/kept", dirty: false, keys: ["claude/w/c"], live: [] },
+  ];
+  const remove = (p: string) =>
+    p.endsWith("/a") ? { branch: "worktree-a", main: "/r", nexusBranch: true, head: "a".repeat(40) } : p.endsWith("/feat") ? { branch: "feat/x", main: "/r", nexusBranch: false } : "fatal: no";
+  const res = cleanupWorktrees(list, true, remove);
+  assert.deepEqual(res.removed, ["/r/.worktrees/a", "/r/.worktrees/feat"]);
+  assert.deepEqual(res.branches, [{ path: "/r/.worktrees/a", branch: "worktree-a", main: "/r", head: "a".repeat(40) }]);
 });

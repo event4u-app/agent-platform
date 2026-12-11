@@ -21,6 +21,8 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.general.startAtLoginFailed":
     "Konnte nicht beim System registriert werden – versuch es erneut oder prüf die Anmeldeobjekte des Systems.",
   "settings.general.startAtLoginUnavailable": "Start bei der Anmeldung am System ist nicht verfügbar.",
+  "settings.general.activeCliRepair": "Terminals auf Agent Nexus umstellen",
+  "settings.general.activeCliRepairDetail": "Rufen deine Terminals noch die CLI von Agent Switch auf, startet jeder Prompt einen Node-Prozess mehr. An: Der nächste Befehl, den Agent Switch weitergibt, stellt sie auf Agent Nexus um. agent-nexus activate macht das von Hand; activate von Agent Switch stellt sie zurück.",
   "settings.general.checked": "Geprüft",
   "settings.general.trayShowDisabled": "Deaktivierte Konten in der Menüleiste zeigen",
   "settings.general.trayShowDisabledDetail":

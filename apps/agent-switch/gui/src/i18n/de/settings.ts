@@ -329,6 +329,9 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.advanced.diagnostics": "Diagnose",
   "settings.advanced.diagnosticsDetail": "Ein Bericht ohne Tokens, Cookies oder Projektpfade, zum Anhängen an ein Issue.",
   "settings.advanced.export": "Exportieren",
+  "settings.advanced.backgroundService": "Hintergrunddienst",
+  "settings.advanced.serviceReturn": "Hintergrunddienst wieder anbieten, wenn Agent Nexus weg ist",
+  "settings.advanced.serviceReturnDetail": "Agent Nexus entfernt den Hintergrunddienst dieser App, solange es das Wechseln übernimmt. Wenn du Nexus deinstallierst, fragt der nächste Start einmal, ob der Dienst wieder installiert werden soll. Es fragt nur; ohne deinen Klick wird nichts installiert.",
   "settings.advanced.dangerZone": "Gefahrenbereich",
   "settings.advanced.uninstall": "Agent Switch deinstallieren",
   "settings.advanced.uninstallDetail":

@@ -30,9 +30,15 @@ Met 2026-12-08 (it sits in `archive/`); promoted from `later/` the same day.
 
 - [x] 3.3 An idle review re-reads on window focus (today a stale page refuses an action by its file hash, but still shows the old state until the next action).
       done: 2026-12-08 — window focus or becoming visible re-reads through the fingerprinted poll while no turn runs. Tests: `review.test.tsx` (host focus/visibility cases).
-- [ ] 3.4 Clean up offers to delete the merged worktree's `agent-switch/<name>` branch too — as its own confirmed choice, never by default.
+- [x] 3.4 Clean up offers to delete the merged worktree's `agent-switch/<name>` branch too — as its own confirmed choice, never by default.
       > inbox-2026-12-e: conflicts with W9 of `PL:agents/roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md` (never a branch); resolve there before promoting this step.
-      blocked: owner question — W9 of `road-to-a-tree-of-its-own-and-one-step-to-ship` says removal never deletes a branch; this step asks to offer exactly that. Which rule wins is the owner's call (2026-12-08).
+      decided (2026-12-11): a setting, default OFF, so W9 stays the default behaviour. Both seats of a two-model fan-out picked "setting, default off"; `agent-config council:run` was unreachable (the api run got no seat, two subscription runs hung on the first seat). Prompt and answers are in `PL:agents/runtime/council/settings-defaults-2026-12-11*` (local only).
+      done: 2026-12-11 — `agent-nexus worktree-branch-offer [on|off|status]` (state `offerBranchDelete`, default off; Settings › General). With it on, after Remove or Clean up a SECOND confirmation offers to delete the removed tree's local branch. The offer needs all of these:
+      - the tree was Nexus-made by its location, and the branch name is in the allowlist's `NEXUS_BRANCH` set;
+      - the branch is checked out nowhere;
+      - its tip is merged: on another remote branch (its own pushed copy is no proof) or the head of a merged PR;
+      - the deletion is bound to the offered tip (`worktrees delete-branch <main> <branch> --tip <sha> --yes`), and the tip is read again right before `git branch -d`.
+      Never `-D`, never a remote branch. A refusal from git is shown word for word. The toast names the restore line `git branch <b> <sha>`. Tests: `tests/worktrees.test.ts`, `tests/cleanup-selection.test.ts`, `tests/args.test.ts`, `gui/src/v3/worktrees.test.tsx`, `gui/src/v3/adapter/actions.test.ts`, `gui/src-tauri/cli-allowlist.cases.json`.
 
 ## Phase 4 — Palette that acts
 

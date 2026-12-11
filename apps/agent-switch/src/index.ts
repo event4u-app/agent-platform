@@ -98,6 +98,13 @@ const BESIDE_NEXUS_LOCAL = new Set(["update", "upgrade"]);
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  // `service return` concerns this product's own service after Nexus is gone,
+  // so it runs here also while Nexus is installed or owns the folder. Handled
+  // before the bridge, which would pass it on (src/nexus-bridge.ts keeps only `service run`).
+  if (argv[0] === "service" && argv.slice(1).find((a) => !a.startsWith("-")) === "return") {
+    const { positional, flags } = parseArgs(argv);
+    return cmdService("return", positional[1], !!flags.json);
+  }
   // Beside Agent Nexus every command goes to it (src/nexus-bridge.ts).
   const nexus = bridgeTarget(argv, machineBridgeEnv());
   if (nexus) return passOn(nexus, argv);
@@ -233,7 +240,7 @@ async function main(): Promise<void> {
       return positional[0] === "install"
         ? cmdShellenv(flags.shell as string | undefined, "install", !!flags.json)
         : cmdShellenv((flags.shell as string) ?? positional[0]);
-    case "service": return cmdService(positional[0]);
+    case "service": return cmdService(positional[0], positional[1], !!flags.json);
     case "usage": return cmdUsageHistory(providerId, positional[0], flags);
     case "tooling":
       if (positional[0] === "install" || positional[0] === "upgrade") {

@@ -140,6 +140,7 @@ command and no new MCP tool (non-goal; AC9).
 | `focus` | — | — | T | never | A desktop action |
 | `worktrees` | yes | — | H C | 0 | |
 | `worktrees remove` | yes | — | H C | 3 | One clean, merged tree only, never its branch |
+| `worktrees delete-branch` | yes | — | H C | 3 | One merged branch Agent Nexus made whose tree is gone, by `git branch -d` only; never `-D`, never the remote branch |
 | `worktree-default` | yes | — | — | 3 | A repository preference |
 | `desktop` | yes | yes | — | 0 | |
 
@@ -163,7 +164,7 @@ command and no new MCP tool (non-goal; AC9).
 |---|---|---|---|---|---|
 | `link`, `link executor`, `remote …`, `mcp serve`, `mcp cap` | yes | link: yes | — | never | Remote and tier settings; `mcp serve` is the server itself |
 | `mcp status` | yes | — | — | 0 | The cap, recent servers and audit counts; no contents |
-| `pace`, `alerts`, `notifications` (read), `notify-mute`, `quiet-hours`, `os-notify`, `keep-signed-in`, `terminal-sync`, `auto-reset`, `prompt-suggestions`, `statusline`, `hooks chat` | yes | most | — | 0 (status), never (set) | Settings change what Nexus does on the owner's behalf; set at the keyboard or in the app |
+| `pace`, `alerts`, `notifications` (read), `notify-mute`, `quiet-hours`, `os-notify`, `keep-signed-in`, `terminal-sync`, `auto-reset`, `prompt-suggestions`, `worktree-branch-offer`, `active-cli-repair`, `statusline`, `hooks chat` | yes | most | — | 0 (status), never (set) | Settings change what Nexus does on the owner's behalf; set at the keyboard or in the app |
 | `notify` | yes | yes | — | 2 | Records a notification event |
 | `notifications clear` | yes | yes | — | 3 | |
 | `claude-settings` (read) | yes | — | — | 0 | |

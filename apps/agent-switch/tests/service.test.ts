@@ -109,8 +109,10 @@ test("service uninstall still removes this product's service from a manifest tha
   fs.writeFileSync(MANIFEST, JSON.stringify({ files: [file] }));
   const log = console.log;
   console.log = () => {};
+  // A stand-in service manager: the test never runs launchctl or systemctl.
+  const sys = { platform: process.platform, home: dir, run: () => ({ status: 0, out: "" }), runDetached: () => {} };
   try {
-    S.serviceUninstall();
+    S.serviceUninstall(sys);
   } finally {
     console.log = log;
   }

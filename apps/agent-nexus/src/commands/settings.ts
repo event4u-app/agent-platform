@@ -4,7 +4,7 @@
  */
 
 import { parseQuietHours, formatQuietHours } from "../quiet-hours.js";
-import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions } from "../profiles.js";
+import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions, readOfferBranchDelete, setOfferBranchDelete, readActiveCliRepair, setActiveCliRepair } from "../profiles.js";
 import { readActivity, ACTIVITY_MAX_LINES } from "../activity.js";
 import { readGuiSettings, writeGuiSettings, applyGuiSetting, changedBy, type GuiSettingUpdate } from "../gui-settings.js";
 import { appendNotification, readNotifications, clearNotifications, NotificationKind, readMutedNotices, storedMutedNotices, writeMutedNotices } from "../notifications.js";
@@ -221,4 +221,36 @@ export function cmdPromptSuggestions(sub: string | undefined, json = false): voi
   const enabled = readPromptSuggestions();
   if (json) console.log(JSON.stringify({ enabled }));
   else console.log(`Suggest the next prompt in chats ${enabled ? "ON" : "OFF"}${enabled ? " — new chats ask claude for one after each turn" : ""}.`);
+}
+
+/** `agent-nexus worktree-branch-offer [on|off|status] [--json]` — whether the app, after Remove or
+ *  Clean up took a tree, asks a second time about deleting its merged Nexus-made branch. Off by
+ *  default; the deletion itself (`worktrees delete-branch`) is its own explicit act either way. */
+export function cmdWorktreeBranchOffer(sub: string | undefined, json = false): void {
+  if (sub === "on" || sub === "off") {
+    const on = sub === "on";
+    if (readOfferBranchDelete() !== on) {
+      setOfferBranchDelete(on);
+      logActivity("settings", null, `offer to delete a removed tree's merged branch ${on ? "on" : "off"}`, "user changed it");
+    }
+  } else if (sub && sub !== "status") die("usage: agent-nexus worktree-branch-offer [on|off|status] [--json]");
+  const enabled = readOfferBranchDelete();
+  if (json) console.log(JSON.stringify({ enabled }));
+  else console.log(`Offer to delete a removed tree's merged branch ${enabled ? "ON" : "OFF"}${enabled ? " — after Remove or Clean up the app asks once more, and git checks again" : ""}.`);
+}
+
+/** `agent-nexus active-cli-repair [on|off|status] [--json]` — whether a command Agent Switch's CLI
+ *  passed on points the shell wrapper's `active-cli` at this CLI, when that record names Switch's
+ *  installed CLI (src/active-cli-repair.ts). Off by default; `agent-nexus activate` does it by hand. */
+export function cmdActiveCliRepair(sub: string | undefined, json = false): void {
+  if (sub === "on" || sub === "off") {
+    const on = sub === "on";
+    if (readActiveCliRepair() !== on) {
+      setActiveCliRepair(on);
+      logActivity("settings", null, `point terminals at Agent Nexus when Agent Switch passes a command on ${on ? "on" : "off"}`, "user changed it");
+    }
+  } else if (sub && sub !== "status") die("usage: agent-nexus active-cli-repair [on|off|status] [--json]");
+  const enabled = readActiveCliRepair();
+  if (json) console.log(JSON.stringify({ enabled }));
+  else console.log(`Point terminals at Agent Nexus ${enabled ? "ON" : "OFF"}${enabled ? " — a prompt that still calls Agent Switch's CLI moves the shell wrapper onto this one" : ""}.`);
 }
