@@ -433,7 +433,7 @@ second reading for personal notes only and gates nothing here.
       done 2026-12-11: the comparison, rendered headless at the window's size (darcula) with
       `gui/scripts/screenshots/v3-render.mjs` (`V3_SPACE=1` fills a Space home in the seeded temp
       home through the real `agent-space`; `V3_LOCALE=de-DE`): Space, Library and Accounts in en
-      and de, all six frames clean (no scroll, clip, wrap, overflow or overlap), made-up data
+      and de, all six frames clean (no scroll, clip, overflow, overlap or wrapped control), made-up data
       only — `PL:docs/evidence/space-page-2026-12-11/`. Space shares the pages' title, tab
       control, bordered body and width; four differences named there are left as they are
       (count separator `·`, Refresh vs the add action top right, accent outline on New entry,

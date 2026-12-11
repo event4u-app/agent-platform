@@ -13,13 +13,16 @@ the window follows.
 
 ```bash
 cd apps/agent-nexus/gui
-V3_OUT=<dir> V3_LOCALE=de-DE V3_CASES=seeded V3_THEMES=darcula V3_SPACE=1 \
+V3_OUT=/tmp/space-de V3_LOCALE=de-DE V3_CASES=seeded V3_THEMES=darcula V3_SPACE=1 \
   V3_CLICKS="Space" node scripts/screenshots/v3-render.mjs
 # V3_CLICKS="Library" / "Accounts" (en), "Bibliothek" / "Konten" (de)
 ```
 
+Every run writes `seeded-darcula.png`, so each page gets its own `V3_OUT` (the files here are
+renamed copies). A `V3_CLICKS` label that finds no button is reported as a finding.
+
 Each of the six runs reported `clean`: no page scroll, no text clipped without an ellipsis, no
-button or tab wrapped onto a second line, nothing outside the window, no text drawn over text.
+button or tab wrapped onto a second line (descriptions may wrap; that is not checked), nothing outside the window, no text drawn over text.
 
 Everything shown is made up: accounts on `example.com`, the seeded demo sessions, Space entries
 written for this run. No path of the person's machine is visible.
@@ -32,9 +35,10 @@ written for this run. No path of the person's machine is visible.
 
 ## What the comparison shows
 
-Shared with Library and Accounts: the page title with one line of description under it, the
-segmented tab control with counts below it, a bordered list as the body, a button at the top
-right, the same width and margins. In German every tab and button stays on one line.
+Shared with Library and Accounts: the page title with a description under it (two lines for
+Space in both languages and for Library in German, one otherwise), the segmented tab control
+with counts below it, a bordered list as the body, a control at the top right (Library's is the
+auto-keep toggle), the same width and margins. In German every tab and button stays on one line.
 
 Where Space differs, left as it is (taste, not a defect):
 
