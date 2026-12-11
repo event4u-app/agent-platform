@@ -187,3 +187,9 @@ The agent-config share ([22 §5](22-what-the-videos-brought.md)) runs in AC's ow
 Parallel lane: spawn 1.5 and tree 4.6 need no product code and can run before environment
 Phase 1. The shortest path to the owner's picture (eight, linked, gps off, shareable) is
 Phases 0–3, 6, 8.
+
+Wrapper repository (owner answer OQ-4, same round): Phase 0 (inventory, what providers read
+from a parent folder) and Phase 1 (contract, reader) need nothing else; `setup` follows. The
+move of agents folders waits on agent-config's handover W-H1 (writer freeze 6.2). Agent
+Environment's manifest lookup (its 1.5) uses the wrapper reader once Phase 1 is green and the
+main repository until then, so neither roadmap blocks the other.
