@@ -8,7 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { makePlainDir } from "../plain-dir.js";
+import { confineDir, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { listModels, type StoredModel } from "./models.js";
 
 export const MUTE_FILE = "mute";
@@ -53,12 +53,17 @@ export function isMuted(root: string): boolean {
   }
 }
 
-/** <root>/voice, created when missing; refused when it is a symlink, so the flag stays under the root. */
+/**
+ * <root>/voice, created when missing; refused when it is a symlink, so the flag
+ * stays under the root. Write into it with `writeConfined`, which checks it
+ * again around the write.
+ */
+export function voiceStore(root: string): ConfinedDir {
+  return confineDir(root, ["voice"], (dir) => `${dir} is a symlink; voice files stay inside the root`);
+}
+
 export function voiceDir(root: string): string {
-  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-  const dir = path.join(fs.realpathSync.native(root), "voice");
-  makePlainDir(dir, `${dir} is a symlink; voice files stay inside the root`);
-  return dir;
+  return voiceStore(root).dir;
 }
 
 /**
@@ -71,16 +76,8 @@ export function setMute(root: string, on: boolean): void {
     if (fs.existsSync(path.join(root, "voice"))) fs.rmSync(path.join(voiceDir(root), MUTE_FILE), { force: true });
     return;
   }
-  const dir = voiceDir(root);
-  const tmp = path.join(dir, `.mute.${crypto.randomBytes(8).toString("hex")}.tmp`);
-  fs.writeFileSync(tmp, "on", { mode: 0o600, flag: "wx" });
-  try {
-    // rename replaces a planted link itself instead of writing through it.
-    fs.renameSync(tmp, path.join(path.dirname(dir), ...MUTE_REL.split("/")));
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  // The rename inside replaces a planted link itself instead of writing through it.
+  writeConfined(voiceStore(root), MUTE_FILE, "on", { tmpName: `.mute.${crypto.randomBytes(8).toString("hex")}.tmp` });
 }
 
 export interface VoiceStatus {

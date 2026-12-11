@@ -216,6 +216,8 @@ export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?
     const res = await open(entry, fetch, opts.signal);
     fh = await fs.promises.open(partial, "wx", 0o600);
     mine = await fh.stat();
+    // The folder was checked before the awaits above: a parent swapped for a link meanwhile gets no bytes.
+    if (!stillOurs()) throw new ModelError("path", `${dir} changed before the download began; nothing was stored`);
     const hash = createHash("sha256");
     let got = 0;
     reader = (res.body as ReadableStream<Uint8Array>).getReader();
@@ -239,12 +241,32 @@ export async function fetchModel(entry: ModelEntry, opts: { root: string; fetch?
     fh = undefined;
     if (!stillOurs()) throw new ModelError("path", `${dir} or its partial changed during the download; nothing was stored`);
     await fs.promises.rename(partial, final);
+    // The rename goes by path: a folder swapped after the check above is caught here, and the file taken back.
+    let published = false;
+    try {
+      published = confinedDir(opts.root, false) === dir && same(fs.lstatSync(dir), dirId) && same(fs.lstatSync(final), mine);
+    } catch {
+      /* not ours */
+    }
+    if (!published) {
+      try {
+        if (same(fs.lstatSync(final), mine)) fs.rmSync(final, { force: true });
+      } catch {
+        /* gone */
+      }
+      throw new ModelError("path", `${dir} changed while the model was stored; nothing was stored`);
+    }
     return final;
   } catch (e) {
     await reader?.cancel().catch(() => undefined);
     await fh?.close().catch(() => undefined);
-    // Only the partial this call created: after a swap the pathname may name someone else's file.
-    if (mine && stillOurs()) fs.rmSync(partial, { force: true });
+    // Only the partial this call created (same device and inode), wherever a swapped folder
+    // carried it: after a swap the pathname may name someone else's file.
+    try {
+      if (mine && same(fs.lstatSync(partial), mine)) fs.rmSync(partial, { force: true });
+    } catch {
+      /* gone */
+    }
     throw e;
   }
 }

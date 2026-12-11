@@ -103,6 +103,57 @@ describe("voice models: fetchModel", () => {
     assert.deepEqual(await listModels(root, [entry]), [{ id: entry.id, bytes: 1000, verified: true }]);
   });
 
+  it("voice/ swapped for a link before the partial is opened: no byte and no file lands behind it", async () => {
+    const root = fs.realpathSync.native(tmpRoot());
+    const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "nx-voice-models-elsewhere-")));
+    fs.mkdirSync(path.join(elsewhere, "models"));
+    const bytes = randomBytes(200);
+    const entry = entryFor(bytes);
+    const { fetch } = fakeFetch([() => new Response(body(bytes), { status: 200 })]);
+    const realOpen = fs.promises.open;
+    let swapped = false;
+    fs.promises.open = (async (p: fs.PathLike, ...rest: unknown[]) => {
+      if (!swapped && String(p).endsWith(".partial")) {
+        swapped = true;
+        fs.renameSync(path.join(root, "voice"), path.join(root, "voice.moved"));
+        fs.symlinkSync(elsewhere, path.join(root, "voice"), "junction");
+      }
+      return (realOpen as (...a: unknown[]) => Promise<fs.promises.FileHandle>)(p, ...rest);
+    }) as typeof fs.promises.open;
+    try {
+      await assert.rejects(fetchModel(entry, { root, fetch }), (e: unknown) => e instanceof ModelError && e.code === "path");
+    } finally {
+      fs.promises.open = realOpen;
+    }
+    assert.ok(swapped);
+    assert.deepEqual(fs.readdirSync(path.join(elsewhere, "models")), [], "no partial left behind the link");
+  });
+
+  it("voice/ swapped for a link right before the publishing rename: refused, not reported as stored", async () => {
+    const root = fs.realpathSync.native(tmpRoot());
+    const bytes = randomBytes(200);
+    const entry = entryFor(bytes);
+    const { fetch } = fakeFetch([() => new Response(body(bytes), { status: 200 })]);
+    const realRename = fs.promises.rename;
+    let swapped = false;
+    fs.promises.rename = (async (from: fs.PathLike, to: fs.PathLike) => {
+      if (!swapped && String(from).endsWith(".partial")) {
+        swapped = true;
+        // The link points back at the moved folder, so the rename by path succeeds through it.
+        fs.renameSync(path.join(root, "voice"), path.join(root, "voice.moved"));
+        fs.symlinkSync(path.join(root, "voice.moved"), path.join(root, "voice"), "junction");
+      }
+      return realRename(from, to);
+    }) as typeof fs.promises.rename;
+    try {
+      await assert.rejects(fetchModel(entry, { root, fetch }), (e: unknown) => e instanceof ModelError && e.code === "path");
+    } finally {
+      fs.promises.rename = realRename;
+    }
+    assert.ok(swapped);
+    assert.deepEqual(fs.readdirSync(path.join(root, "voice.moved", "models")), [], "the published file was taken back");
+  });
+
   it("a wrong checksum leaves no file and no partial", async () => {
     const root = tmpRoot();
     const bytes = randomBytes(300);
