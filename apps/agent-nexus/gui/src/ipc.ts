@@ -3326,6 +3326,17 @@ export interface SwarmMemberJson {
   /** `waiting` only: the reason code, and since when (ISO). */
   waitReason?: string;
   waitingSince?: string;
+  /** The area this explorer was given (`swarm start --roles`); absent when none was. */
+  role?: string;
+}
+
+/** What an explorers swarm looks at (src/swarm-target.ts): `class` is how the CLI resolved the host; `confirmed` is set when the person typed the host back. */
+export interface SwarmTargetJson {
+  origin: string;
+  path: string;
+  host: string;
+  class: "local" | "development" | "staging" | "production" | "unknown";
+  confirmed?: true;
 }
 
 export type SwarmMode = "council" | "arena" | "panel";
@@ -3339,6 +3350,8 @@ export interface SwarmJson {
   /** sha-256 of the task (schema 2). */
   taskSha?: string;
   worktree: boolean;
+  /** Explorers only: the site they look at. Absent for other swarms, or when the CLI predates it (older-cli.ts). */
+  target?: SwarmTargetJson;
   members: SwarmMemberJson[];
   /** `note`: schema 1 only, never sent since 1.1. `missing`: members (1-based) not done when a --partial comparison started. */
   evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string }[];

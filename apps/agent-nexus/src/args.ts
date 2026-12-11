@@ -178,6 +178,9 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   browser: new Set(["leg", "tool", "public-leg"]),
   // `crowd ask --url U --visitors N --seconds S --visit FILE --allow-host H` (crowd 2.1; --allow-host repeats, read from argv).
   crowd: new Set(["url", "visitors", "seconds", "visit", "allow-host"]),
+  // `swarm start --target URL --roles a,b --confirm-host H:P`, `swarm explorers set --max-per-host N --roles a,b` (crowd roadmap 4.1-4.4).
+  swarm: new Set(["target", "roles", "confirm-host", "max-per-host"]),
+  swarms: new Set(["target", "roles", "confirm-host", "max-per-host"]),
   // `needs question-open --tree PATH --id OQ-N --nth N` (owner questions, step 3.4).
   needs: new Set(["tree", "id", "nth"]),
   // `space list --state s --zone z --vault v --handed-to P`, `space add --body-file -`, `space hand --as A --if-hash H` (src/commands/space.ts).

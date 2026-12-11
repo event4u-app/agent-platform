@@ -249,3 +249,14 @@ test("parseArgs: for a start, its own flags end at `--`; the rest is the wrapped
   assert.equal(other.flags.plain, true);
   assert.equal(other.wrapped, null);
 });
+
+test("swarm start --target URL --roles a,b --confirm-host H and swarm explorers set --max-per-host N take values (crowd 4.1-4.4)", () => {
+  const a = parseArgs(["swarm", "start", "--target", "http://localhost:3000/", "--roles", "a,b", "--confirm-host", "shop.example.com:443", "--prompt", "go"]);
+  assert.equal(a.flags.target, "http://localhost:3000/");
+  assert.equal(a.flags.roles, "a,b");
+  assert.equal(a.flags["confirm-host"], "shop.example.com:443");
+  assert.deepEqual(a.positional, ["start"]);
+  const b = parseArgs(["swarm", "explorers", "set", "--max-per-host", "3"]);
+  assert.equal(b.flags["max-per-host"], "3");
+  assert.deepEqual(b.positional, ["explorers", "set"]);
+});

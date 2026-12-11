@@ -380,6 +380,29 @@
       "note": "road-to-a-swarm-judged-by-its-work 6.3: per line-up a name, the shape (compete), the members (tool, model, effort) and the comparison mode. No prompt, role, account or folder: unknown keys are dropped on read and write. The name is the one free text, typed by the owner: one line, at most 40 characters, no leading dash, no control character, refused otherwise, and a credential in it refuses the write (privacy 2.2). A member's model and effort are one word (src/choice-token.ts); a member that is not drops its line-up on read. Residual limit: a single word cannot be told from a model id. A file that cannot be read is never written over."
     },
     {
+      "name": "swarm-explorers",
+      "path": ".agent-switch/explorers.json",
+      "root": "home",
+      "format": "json",
+      "writer": [
+        "src/swarm-target.ts"
+      ],
+      "readers": [
+        "src/swarm-target.ts",
+        "src/commands/swarm.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "swarm explorers reset (src/swarm-target.ts resetExplorerSettings); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "explorers.json"
+      ],
+      "note": "road-to-a-crowd-that-asks-before-it-arrives 4.1 and 4.4: the explorer ceiling per host (1 to 12, default 5, council 2026-12-10 on CQ3) and the role list (at most 12 labels of at most 60 letters, digits, spaces, apostrophes or hyphens). No prompt, URL, account or folder. Missing or damaged reads as the defaults; a credential in a role refuses the write (privacy 2.2)."
+    },
+    {
       "name": "swarm-bundles",
       "path": "agents/runtime/swarm/<swarm id>/",
       "root": "workspace",

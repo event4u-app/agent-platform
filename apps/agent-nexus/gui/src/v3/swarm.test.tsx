@@ -1021,3 +1021,38 @@ describe("Swarms page › a held member without a live read (review 12)", () => 
     }
   });
 });
+
+describe("Swarm target and roles", () => {
+  const withTarget = (confirmed?: true): SwarmJson => {
+    const base = swarm();
+    return { ...base, target: { origin: "https://shop.example.com", path: "/checkout", host: "shop.example.com:443", class: "production", ...(confirmed ? { confirmed } : {}) }, members: [{ ...base.members[0]!, role: "checkout flow" }, base.members[1]!] };
+  };
+  const show = (sw: SwarmJson) => render(<SwarmsPage swarms={[sw]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+
+  it("shows the target, its class, whether you confirmed it, and each member's role", () => {
+    show(withTarget(true));
+    const line = document.querySelector("[data-swarm-target]")!;
+    expect(line.textContent).toContain("https://shop.example.com/checkout");
+    expect(line.textContent).toContain("Production");
+    expect(line.textContent).toContain("confirmed by you");
+    expect(screen.getByText("checkout flow")).toBeTruthy();
+  });
+
+  it("omits the confirmed note when not confirmed, and the line when there is no target", () => {
+    const { unmount } = show({ ...withTarget(), target: { origin: "http://localhost:3000", path: "", host: "localhost:3000", class: "local" } });
+    expect(document.querySelector("[data-swarm-target]")!.textContent).not.toContain("confirmed by you");
+    unmount();
+    show(swarm());
+    expect(document.querySelector("[data-swarm-target]")).toBeNull();
+  });
+
+  it("speaks German too", () => {
+    setLangForTests("de");
+    try {
+      show(withTarget(true));
+      expect(document.querySelector("[data-swarm-target]")!.textContent).toContain("von dir bestätigt");
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});

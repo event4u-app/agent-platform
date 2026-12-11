@@ -21,6 +21,7 @@ import { withFileLockSync } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { isProviderId, type ProviderId } from "./providers.js";
 import { cleanJson } from "./store-guard.js";
+import { roleOf, targetOf, type SwarmTarget } from "./swarm-target.js";
 
 export const SWARMS_FILE = path.join(ROOT, "swarms.json");
 export const SWARMS_SCHEMA = 2;
@@ -54,6 +55,8 @@ export interface SwarmMemberRecord {
   waitReason?: string;
   /** `waiting` only: since when (ISO). */
   waitingSince?: string;
+  /** An explorer's role (crowd roadmap 4.4): a short label, named in its first message. */
+  role?: string;
   /** The process starting it now (3.5): set under the store's lock before its start, so no second process starts it. */
   claim?: { pid: number; at: string };
 }
@@ -112,6 +115,8 @@ export interface Swarm {
   start?: SwarmStartChoices;
   /** Set by `swarm end --yes`: the swarm no longer runs, so retention may trim it. */
   endedAt?: string;
+  /** Explorers (crowd roadmap 4.2): the site area the members look at and its class, resolved before the first member. */
+  target?: SwarmTarget;
   /** While `swarm start` ticks (3.5): that process owns the swarm's starts; the service and `swarm status` leave it alone. */
   starter?: SwarmStarter;
 }
@@ -153,6 +158,7 @@ function memberOf(v: any): SwarmMemberRecord | null {
     ...(typeof v.error === "string" ? { error: v.error } : {}),
     ...(typeof v.waitReason === "string" && REASON.test(v.waitReason) ? { waitReason: v.waitReason } : {}),
     ...(typeof v.waitingSince === "string" && !Number.isNaN(Date.parse(v.waitingSince)) ? { waitingSince: v.waitingSince } : {}),
+    ...(roleOf(v.role) ? { role: v.role } : {}),
     ...(v.claim && Number.isInteger(v.claim.pid) && v.claim.pid > 0 && typeof v.claim.at === "string" ? { claim: { pid: v.claim.pid, at: v.claim.at } } : {}),
   };
 }
@@ -192,6 +198,7 @@ function swarmOf(v: any): Swarm | null {
   const taken = takenOf(v.taken, members.length);
   const start = startOf(v.start);
   const starter = starterOf(v.starter);
+  const target = targetOf(v.target);
   const compare = v.compare === "council" || v.compare === "arena" || v.compare === "panel" ? (v.compare as EvaluationMode) : undefined;
   return {
     id: v.id,
@@ -208,6 +215,7 @@ function swarmOf(v: any): Swarm | null {
     ...(start ? { start } : {}),
     ...(typeof v.endedAt === "string" ? { endedAt: v.endedAt } : {}),
     ...(starter ? { starter } : {}),
+    ...(target ? { target } : {}),
   };
 }
 
@@ -316,10 +324,14 @@ export function findSwarm(id: string, file: string = SWARMS_FILE): Swarm | null 
   return readSwarms(file).find((s) => s.id === id) ?? null;
 }
 
-/** A new swarm at the top, its members still planned. `task` is hashed; only the sha is kept. */
-export function addSwarm(s: Omit<Swarm, "id" | "createdAt" | "evaluations" | "taskSha"> & { task: string }, file: string = SWARMS_FILE, now: Date = new Date()): Swarm {
+/**
+ * A new swarm at the top, its members still planned. `task` is hashed; only the sha is kept.
+ * `check` sees the stored swarms under the store's lock and throws to refuse (the explorer ceiling, crowd roadmap 4.1).
+ */
+export function addSwarm(s: Omit<Swarm, "id" | "createdAt" | "evaluations" | "taskSha"> & { task: string }, file: string = SWARMS_FILE, now: Date = new Date(), check?: (stored: readonly Swarm[]) => void): Swarm {
   return withFileLockSync(file, () => {
     const { task, ...rest } = s;
+    if (check) check(readForWrite(file));
     const swarm: Swarm = { id: `sw-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex")}`, createdAt: now.toISOString(), evaluations: [], taskSha: taskSha(task), ...rest };
     write([swarm, ...readForWrite(file).filter((x) => x.id !== swarm.id)], file);
     return swarm;
