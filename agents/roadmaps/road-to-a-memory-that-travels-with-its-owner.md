@@ -421,7 +421,7 @@ second reading for personal notes only and gates nothing here.
 
 ## Phase 3 — Nexus as the one surface
 
-- [ ] **3.1 Page "Space"** as a ninth page id with tabs Notes | To-dos |
+- [x] **3.1 Page "Space"** as a ninth page id with tabs Notes | To-dos |
       Handed | Shared, built from the existing page parts; every visible text
       through `t()` in every language (F13).
       verify: component test; i18n lint green with no new `lint-pending`
@@ -430,8 +430,15 @@ second reading for personal notes only and gates nothing here.
       with the four tabs from the page parts; every text in `i18n/{en,de}/space.ts`;
       `gui/src/v3/space.test.tsx` (four tabs from fixture JSON), i18n lint green with
       `lint-pending.ts` still empty, readability floor green.
-      blocked: the design-canvas comparison needs the app rendered beside Library and Accounts
-      on a display; this headless lane has none (2026-12-10).
+      done 2026-12-11: the comparison, rendered headless at the window's size (darcula) with
+      `gui/scripts/screenshots/v3-render.mjs` (`V3_SPACE=1` fills a Space home in the seeded temp
+      home through the real `agent-space`; `V3_LOCALE=de-DE`): Space, Library and Accounts in en
+      and de, all six frames clean (no scroll, clip, wrap, overflow or overlap), made-up data
+      only — `PL:docs/evidence/space-page-2026-12-11/`. Space shares the pages' title, tab
+      control, bordered body and width; four differences named there are left as they are
+      (count separator `·`, Refresh vs the add action top right, accent outline on New entry,
+      no column header). Fresh: `space.test.tsx` 28, `i18n/lint.test.ts` 2 with
+      `lint-pending.ts` empty, `readability-floor.test.ts` 2.
 - [x] **3.2 Nexus stores none of it; absence shows an install card.** All data
       comes from `agent-space … --json`.
       verify: store schema unchanged (no new column); with no `agent-space` on
