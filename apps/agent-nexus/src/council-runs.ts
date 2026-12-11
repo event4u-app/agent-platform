@@ -16,6 +16,7 @@ import * as path from "node:path";
 
 import { readConfined } from "./lineage.js";
 import { refuseSecrets } from "./store-guard.js";
+import { boundLiveEvent, foldLive, parseLiveEvents, SAY_MAX, type CouncilLive, type LiveEvent } from "./council-live-fold.js";
 
 const NAME = /^[A-Za-z0-9._-]{1,120}$/;
 const FILE_BYTES = 4 * 1024 * 1024;
@@ -43,47 +44,8 @@ export interface CouncilSeat {
   role?: string;
 }
 
-export type LiveSeatState = "waiting" | "thinking" | "answered" | "failed" | "skipped" | "absent";
-
-export interface LiveSeat {
-  id: string;
-  member: string;
-  model?: string;
-  role?: string;
-  brief?: string;
-  state: LiveSeatState;
-  /** How often this seat has been asked. */
-  turn: number;
-  headline?: string;
-  error?: string;
-  outputTokens?: number;
-  latencyMs?: number;
-  /** Why a declared seat could not sit. */
-  absent?: string;
-}
-
-export type LiveStatus = "running" | "paused" | "stopping" | "completed" | "stopped" | "failed";
-
-/** A council's live table (agent-config `live.jsonl`), as the board draws it. */
-export interface CouncilLive {
-  /** The live folder's name: the run's response stem or the debate's folder. */
-  stem: string;
-  subcommand: "run" | "debate";
-  status: LiveStatus;
-  seats: LiveSeat[];
-  /** What the human said at the table, in order. */
-  said: { text: string; at: string; before?: string }[];
-  /** Remarks the council refused (its egress check); their text is not kept. */
-  refused: number;
-  /** The table's last moves, newest last, in words. */
-  feed: { at: string; text: string; kind: "seat" | "human" | "table" }[];
-  /** The highest turn any seat reached. */
-  turn: number;
-  startedAt?: string;
-  finishedAt?: string;
-  /** The inbox listens: the run is under way. */
-  listening: boolean;
-}
+export type { CouncilLive, LiveFeedCode, LiveFeedLine, LiveSeat, LiveSeatState, LiveStatus } from "./council-live-fold.js";
+export { SAY_MAX } from "./council-live-fold.js";
 
 export interface CouncilRound {
   round: number;
@@ -114,6 +76,8 @@ export interface CouncilView {
   updatedAt?: string;
   /** The live table, when agent-config wrote one for this run. */
   live?: CouncilLive;
+  /** The run's live.jsonl is longer than the read bound and its cut tail folds to no table: history can still be read, and says so. */
+  livePruned?: true;
 }
 
 type Json = Record<string, unknown>;
@@ -290,12 +254,19 @@ export function readCouncils(cwd: string, mentions: string, sessionLive = true):
   }
   }
   // A live table joins the view of its run, or stands as the view while the run has no file yet.
-  for (const t of readLiveTables(cwd, mentions, sessionLive)) {
-    const v = out.find((c) => c.name === t.live.stem);
+  for (const t of readLiveLogs(cwd, mentions, sessionLive)) {
+    if (!t.live) {
+      // Over the read bound with the head cut: nothing to draw, but the log is there and history says what it lost.
+      const v = out.find((c) => c.name === t.stem);
+      if (v) v.livePruned = true;
+      else out.push({ name: t.stem, kind: "run", members: [], seats: [], rounds: [], absent: [], open: false, livePruned: true, updatedAt: new Date(t.mtimeMs).toISOString() });
+      continue;
+    }
+    const v = out.find((c) => c.name === t.live!.stem);
     if (v) {
       v.live = t.live;
       v.open = v.open || t.live.listening;
-      const roles = new Map(t.live.seats.map((s) => [s.id, s.role]));
+      const roles = new Map(t.live!.seats.map((s) => [s.id, s.role]));
       for (const s of [...v.seats, ...v.rounds.flatMap((r) => r.seats)]) if (s.seatId && !s.role && roles.get(s.seatId)) s.role = roles.get(s.seatId);
     } else out.push({ ...viewFromLive(t.live, t.ask), updatedAt: new Date(t.mtimeMs).toISOString() });
   }
@@ -304,9 +275,6 @@ export function readCouncils(cwd: string, mentions: string, sessionLive = true):
 
 const LIVE_BYTES = 2 * 1024 * 1024;
 const STEM = /^[A-Za-z0-9._-]{1,120}$/;
-const FEED_KEEP = 40;
-/** What one remark may carry; agent-config cuts at the same length. */
-export const SAY_MAX = 2000;
 
 /** `<cwd>/agents/runtime/council/live`, links resolved; null when there is none. */
 export function liveRoot(cwd: string): string | null {
@@ -324,96 +292,7 @@ export function liveRoot(cwd: string): string | null {
  * ended, is a failed run, not a table still waiting. Pure.
  */
 export function parseLive(text: string, stem: string, sessionLive: boolean): CouncilLive | null {
-  const lines = text
-    .split("\n")
-    .filter((l) => l.trim())
-    .map((l) => {
-      try {
-        return obj(JSON.parse(l));
-      } catch {
-        return null;
-      }
-    })
-    .filter((e): e is Json => e !== null);
-  const head = lines.find((e) => e.type === "run.started");
-  if (!head) return null;
-  const seats = new Map<string, LiveSeat>();
-  for (const raw of arr(head.seats).map(obj)) {
-    const id = str(raw.id);
-    if (!id) continue;
-    const seat: LiveSeat = { id, member: str(raw.member) || id, state: str(raw.absent) ? "absent" : "waiting", turn: 0 };
-    if (str(raw.model)) seat.model = str(raw.model);
-    if (str(raw.role)) seat.role = str(raw.role);
-    if (str(raw.brief)) seat.brief = str(raw.brief);
-    if (str(raw.absent)) seat.absent = str(raw.absent);
-    seats.set(id, seat);
-  }
-  const live: CouncilLive = { stem, subcommand: head.subcommand === "debate" ? "debate" : "run", status: "running", seats: [], said: [], refused: 0, feed: [], turn: 0, listening: false };
-  if (str(head.at)) live.startedAt = str(head.at);
-  const name = (id: string) => seats.get(id)?.role ?? id;
-  const feed = (e: Json, text: string, kind: "seat" | "human" | "table") => live.feed.push({ at: str(e.at), text, kind });
-  let paused = false;
-  let stopping = false;
-  for (const e of lines) {
-    const seat = seats.get(str(e.seat));
-    switch (e.type) {
-      case "seat.started":
-        if (!seat) break;
-        seat.state = "thinking";
-        seat.turn = num(e.turn) ?? seat.turn + 1;
-        live.turn = Math.max(live.turn, seat.turn);
-        feed(e, `${name(seat.id)} is thinking (turn ${seat.turn})`, "seat");
-        break;
-      case "seat.finished":
-        if (!seat) break;
-        seat.state = e.ok === false ? "failed" : "answered";
-        if (str(e.headline)) seat.headline = str(e.headline).slice(0, 160);
-        else delete seat.headline;
-        if (str(e.error)) seat.error = str(e.error).slice(0, 300);
-        if (num(e.output_tokens) !== undefined) seat.outputTokens = num(e.output_tokens);
-        if (num(e.latency_ms) !== undefined) seat.latencyMs = num(e.latency_ms);
-        feed(e, seat.state === "failed" ? `${name(seat.id)} failed: ${seat.error ?? "no answer"}` : `${name(seat.id)}: ${seat.headline ?? "answered"}`, "seat");
-        break;
-      case "seat.skipped":
-        if (seat) seat.state = "skipped";
-        break;
-      case "human.said":
-        if (str(e.text)) {
-          live.said.push({ text: str(e.text).slice(0, SAY_MAX), at: str(e.at), ...(str(e.before) ? { before: str(e.before) } : {}) });
-          feed(e, `You: ${str(e.text).slice(0, 200)}`, "human");
-        }
-        break;
-      case "human.refused":
-        live.refused++;
-        feed(e, "A remark was refused by the council's secret check and not sent", "table");
-        break;
-      case "run.paused":
-        paused = true;
-        feed(e, "Hand raised — the table waits", "table");
-        break;
-      case "run.resumed":
-        paused = false;
-        feed(e, "The table goes on", "table");
-        break;
-      case "run.stopping":
-        stopping = true;
-        feed(e, e.by === "pause-limit" ? "The pause ran out — the table stops" : "You stopped the table", "table");
-        break;
-      case "run.finished":
-        live.status = e.status === "completed" || e.status === "stopped" ? e.status : "failed";
-        if (str(e.at)) live.finishedAt = str(e.at);
-        feed(e, `The table ${live.status === "completed" ? "finished" : live.status}`, "table");
-        break;
-    }
-  }
-  if (!live.finishedAt) {
-    if (!sessionLive) live.status = "failed";
-    else live.status = stopping ? "stopping" : paused ? "paused" : "running";
-  }
-  live.listening = live.status === "running" || live.status === "paused";
-  live.seats = [...seats.values()];
-  live.feed = live.feed.slice(-FEED_KEEP);
-  return live;
+  return foldLive(parseLiveEvents(text), stem, sessionLive);
 }
 
 /** A view for a live table whose response file is not written yet. Pure. */
@@ -434,6 +313,14 @@ export function viewFromLive(live: CouncilLive, ask: string | undefined): Counci
 
 /** The live tables under `cwd` a session's text names by their response stem. */
 export function readLiveTables(cwd: string, mentions: string, sessionLive: boolean): { live: CouncilLive; ask?: string; mtimeMs: number }[] {
+  return readLiveLogs(cwd, mentions, sessionLive).flatMap((t) => (t.live ? [{ live: t.live, ...(t.ask ? { ask: t.ask } : {}), mtimeMs: t.mtimeMs }] : []));
+}
+
+/**
+ * The live logs under `cwd` a session's text names: each folded to its table, or — a log over the read bound
+ * whose kept tail holds no `run.started` — `live: null, pruned: true`. A small log that folds to nothing is left out.
+ */
+export function readLiveLogs(cwd: string, mentions: string, sessionLive: boolean): { stem: string; live: CouncilLive | null; pruned: boolean; ask?: string; mtimeMs: number }[] {
   const root = liveRoot(cwd);
   if (!root) return [];
   let names: string[];
@@ -442,12 +329,15 @@ export function readLiveTables(cwd: string, mentions: string, sessionLive: boole
   } catch {
     return [];
   }
-  const out: { live: CouncilLive; ask?: string; mtimeMs: number }[] = [];
+  const out: { stem: string; live: CouncilLive | null; pruned: boolean; ask?: string; mtimeMs: number }[] = [];
   for (const n of names.sort()) {
     const r = readConfined(root, path.join(root, n, "live.jsonl"), LIVE_BYTES);
     if (!r) continue;
     const live = parseLive(r.text, n, sessionLive);
-    if (!live) continue;
+    if (!live) {
+      if (r.size > LIVE_BYTES) out.push({ stem: n, live: null, pruned: true, mtimeMs: r.mtimeMs });
+      continue;
+    }
     const head = r.text.split("\n").find((l) => l.includes('"run.started"'));
     let ask: string | undefined;
     try {
@@ -455,9 +345,35 @@ export function readLiveTables(cwd: string, mentions: string, sessionLive: boole
     } catch {
       ask = undefined;
     }
-    out.push({ live, ...(ask ? { ask } : {}), mtimeMs: r.mtimeMs });
+    out.push({ stem: n, live, pruned: r.size > LIVE_BYTES, ...(ask ? { ask } : {}), mtimeMs: r.mtimeMs });
   }
   return out;
+}
+
+/** A live table's whole log for the window's history: every event, bounded. */
+export interface LiveHistory {
+  /** How many events were read. */
+  total: number;
+  /** The log is longer than the read bound: its first lines (and so its head) may be missing. */
+  pruned: boolean;
+  /** The session that runs the council still runs (the last frame's fold needs it). */
+  sessionLive: boolean;
+  events: LiveEvent[];
+}
+
+/**
+ * The events of `<cwd>/agents/runtime/council/live/<stem>/live.jsonl`, confined
+ * like the table's own read (no link out of the live folder, at most the last
+ * 2 MB) and each bounded by `boundLiveEvent`; null when there is no such log.
+ */
+export function readLiveHistory(cwd: string, stem: string, sessionLive: boolean): LiveHistory | null {
+  if (!STEM.test(stem) || stem === "." || stem === "..") return null;
+  const root = liveRoot(cwd);
+  if (!root) return null;
+  const r = readConfined(root, path.join(root, stem, "live.jsonl"), LIVE_BYTES);
+  if (!r) return null;
+  const events = parseLiveEvents(r.text).map(boundLiveEvent);
+  return { total: events.length, pruned: r.size > LIVE_BYTES, sessionLive, events };
 }
 
 export type InboxMessage = { type: "say"; text: string } | { type: "pause" } | { type: "resume" } | { type: "stop" };
