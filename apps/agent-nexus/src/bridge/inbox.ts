@@ -38,7 +38,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { inboxVerdict, type DraftAttachment, type InboxAck, type InboxAnswer, type InboxDraft, type InboxItem, type InboxMessage } from "../vendor/agent-core/index.js";
-import { makePlainDir } from "../plain-dir.js";
+import { confineDir, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { refuseSecrets } from "../store-guard.js";
 
 // The request and acknowledgement shapes, the 120 s rule, the outside label and
@@ -112,29 +112,27 @@ function draftAttachments(v: unknown): DraftAttachment[] | null {
 /**
  * The chat's inbox folder with no link anywhere below the root: bridge/,
  * bridge/inbox/ and the chat's folder are each a real folder or created as one.
+ * Checked again around the write itself (`writeConfined`), so a parent swapped
+ * for a link after this check does not carry the message out of the root.
  */
-function confinedInboxDir(root: string, key: string): string {
+function confinedInboxDir(root: string, key: string): ConfinedDir {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const real = fs.realpathSync.native(root);
-  const target = inboxDir(real, key);
-  let dir = real;
-  for (const part of path.relative(real, target).split(path.sep)) {
-    dir = path.join(dir, part);
-    makePlainDir(dir, `${dir} is a symlink; a spoken message is written only inside ${real}`);
-  }
-  return dir;
+  const parts = path.relative(real, inboxDir(real, key)).split(path.sep);
+  return confineDir(real, parts, (dir) => `${dir} is a symlink; a spoken message is written only inside ${real}`);
 }
 
 function write(root: string, key: string, item: Omit<InboxAnswer, "at"> | Omit<InboxMessage, "at"> | Omit<InboxDraft, "at">, now: Date): string {
-  let dir: string;
-  if (item.kind === "message" && item.mode === "voice") dir = confinedInboxDir(root, key);
-  else {
-    dir = inboxDir(root, key);
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  }
   const nonce = crypto.randomBytes(16).toString("hex");
+  const body = JSON.stringify({ ...item, at: now.toISOString() });
+  if (item.kind === "message" && item.mode === "voice") {
+    writeConfined(confinedInboxDir(root, key), `${nonce}.json`, body, { tmpName: `.${nonce}.tmp` });
+    return nonce;
+  }
+  const dir = inboxDir(root, key);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = path.join(dir, `.${nonce}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify({ ...item, at: now.toISOString() }), { mode: 0o600, flag: "wx" });
+  fs.writeFileSync(tmp, body, { mode: 0o600, flag: "wx" });
   fs.renameSync(tmp, path.join(dir, `${nonce}.json`));
   return nonce;
 }
