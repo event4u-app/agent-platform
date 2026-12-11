@@ -2031,6 +2031,54 @@
       "note": "road-to-a-project-tree-that-keeps-its-references 2.1 (R7): an entry is saved before any write of the file service; a lock folder file-journal/.lock/ (pid) serialises writers. A conflict or an unfinished entry stays until recovered or dropped."
     },
     {
+      "name": "files-checks",
+      "path": ".agent-switch/files-checks.json",
+      "root": "home",
+      "format": "json ({ schema, approved: [{ root, command, approvedAt }] }; a root is a real path, a command the exact text the person approved)",
+      "writer": [
+        "src/files/checks.ts"
+      ],
+      "readers": [
+        "src/files/checks.ts",
+        "src/commands/files-checks.ts"
+      ],
+      "privacy": "project",
+      "owner": "user",
+      "delete_path": "agent-nexus files checks revoke --root DIR [--command TEXT] removes one or all of a root (also for a root that is gone); deleting the file removes every approval; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "files-checks.json"
+      ],
+      "note": "road-to-a-project-tree-that-keeps-its-references 4.3 (R10): a check that runs project code runs only as a command approved here for that root, exactly as stored; changed text needs a new approval. A command carrying a credential is refused at approval (secret guard); a run's output is masked with the same guard and capped, and is never stored."
+    },
+    {
+      "name": "files-settings",
+      "path": ".agent-switch/files-settings.json",
+      "root": "home",
+      "format": "json ({ apply: { typescript: boolean } }; unknown keys kept)",
+      "writer": [
+        "src/files/apply-gate.ts"
+      ],
+      "readers": [
+        "src/files/apply-gate.ts",
+        "src/commands/files.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "agent-nexus files settings set apply-typescript off turns apply off again; deleting the file is all off; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "one switch per language from a fixed list; no free text from a person or a session"
+      },
+      "markers": [
+        "files-settings.json"
+      ],
+      "note": "road-to-a-project-tree-that-keeps-its-references 4.4 (R9): apply of a move with references, per language; every language ships off, PHP cannot be switched on until its gate passes. Absent or unparsable reads as all off. Written atomically (tmp + rename), mode 0600."
+    },
+    {
       "name": "system-trash",
       "path": "~/.Trash (macOS), $XDG_DATA_HOME/Trash/{files,info} (Linux), the Recycle Bin (Windows)",
       "root": "home",

@@ -34,6 +34,9 @@ export type RefusalCode =
   | "stale"
   | "stale-plan"
   | "bad-binding"
+  | "gate"
+  | "bad-select"
+  | "bad-command"
   | "locked";
 
 export class FileRefused extends Error {

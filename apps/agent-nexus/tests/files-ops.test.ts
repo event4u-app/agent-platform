@@ -6,7 +6,7 @@ import * as path from "node:path";
 
 import { EMPTY_FILE, treeHash } from "../src/files/hash.js";
 import { Journal, KEEP_ENDED } from "../src/files/journal.js";
-import { copyName, duplicate, Killed, move, newFile, newFolder, type OpResult, type OpsDeps, recover, rename, trash, undo, writeFiles } from "../src/files/ops.js";
+import { copyName, duplicate, Killed, move, moveWith, newFile, newFolder, type OpResult, type OpsDeps, recover, rename, trash, undo, writeFiles } from "../src/files/ops.js";
 import { folderTrash, type Trash } from "../src/files/trash.js";
 import { expectRefused, gitRepo, snap, world, type World } from "./files-helpers.js";
 
@@ -246,7 +246,18 @@ const OPS: Op[] = [
   { name: "cross-volume move", deps: { devOf: (p) => (p.includes(`${path.sep}src`) ? 2 : 1) }, run: (d, w) => move(d, [{ root: w.root, path: "src/lib" }], w.root, "dest") },
   { name: "delete to a folder trash", run: (d, w) => trash(d, [{ root: w.root, path: "src" }, { root: w.root, path: "a.txt" }]) },
   { name: "write", run: (d, w) => writeFiles(d, [{ root: w.root, path: "a.txt", content: Buffer.from("beta\n"), expect: treeHash(path.join(w.root, "a.txt"))! }]) },
+  { name: "move with edits (4.2)", run: (d, w) => moveWith(d, { fromRoot: w.root, from: "src/b.ts", toRoot: w.root, to: "dest/b.ts", writes: movedEdits(w) }) },
+  { name: "cross-volume move with edits (4.2)", deps: { devOf: (p) => (p.includes(`${path.sep}src`) ? 2 : 1) }, run: (d, w) => moveWith(d, { fromRoot: w.root, from: "src/b.ts", toRoot: w.root, to: "dest/b.ts", writes: movedEdits(w) }) },
 ];
+
+/** The moved file's own edit (written at its new place after the move) and one in another file. */
+function movedEdits(w: World) {
+  const at = (rel: string) => treeHash(path.join(w.root, ...rel.split("/")))!;
+  return [
+    { root: w.root, path: "src/b.ts", content: Buffer.from("export const b = 2;\n"), expect: at("src/b.ts") },
+    { root: w.root, path: "a.txt", content: Buffer.from("beta\n"), expect: at("a.txt") },
+  ];
+}
 
 /** The kill points one run of `op` passes, from a run that is not killed. */
 function pointsOf(op: Op, alsoUndo: boolean): { apply: string[]; undo: string[] } {
@@ -309,3 +320,54 @@ for (const op of OPS) {
     }
   });
 }
+
+// ---- review findings (codex-review-1, 2026-12-11) ----
+
+test("review 4: an item undo found changed stays blocked after a kill mid-undo; recovery never moves the edited file back", () => {
+  const w = world();
+  const at = (rel: string) => treeHash(path.join(w.root, ...rel.split("/")))!;
+  moveWith(w.deps, { fromRoot: w.root, from: "src/b.ts", toRoot: w.root, to: "dest/b.ts", writes: [{ root: w.root, path: "a.txt", content: Buffer.from("beta\n"), expect: at("a.txt") }] });
+  // Edited in place: the same inode, other content. Undo's item check blocks item 0 (the move).
+  fs.appendFileSync(path.join(w.root, "dest", "b.ts"), "// edited\n");
+  w.deps.at = (q) => {
+    if (q === "step1:undo:done") throw new Killed(q);
+  };
+  assert.throws(() => undo(w.deps), /killed at/);
+  w.deps.at = undefined;
+  const rec = recover(w.deps);
+  assert.equal(rec.length, 1);
+  assert.deepEqual(rec[0].conflicts.map((c) => [c.item, c.path]), [[0, "dest/b.ts"]], JSON.stringify(rec[0].conflicts));
+  assert.equal(read(w, "dest/b.ts"), "export const b = 1;\n// edited\n", "the edited file stays where it was left");
+  assert.ok(!fs.existsSync(path.join(w.root, "src", "b.ts")));
+  assert.equal(read(w, "a.txt"), "alpha\n", "the other item was restored");
+  assert.equal(w.deps.journal.list()[0].state, "conflict");
+});
+
+test("review 6: a failed undo of the move puts the moved file's own write forward again; a retry restores everything", () => {
+  const w = world();
+  const at = (rel: string) => treeHash(path.join(w.root, ...rel.split("/")))!;
+  const before = snap(w.root);
+  const applied = moveWith(w.deps, {
+    fromRoot: w.root,
+    from: "src/b.ts",
+    toRoot: w.root,
+    to: "dest/b.ts",
+    writes: [
+      { root: w.root, path: "src/b.ts", content: Buffer.from("export const b = 2;\n"), expect: at("src/b.ts") },
+      { root: w.root, path: "a.txt", content: Buffer.from("beta\n"), expect: at("a.txt") },
+    ],
+  });
+  // An ordinary error (not a kill) when the move itself is reversed.
+  w.deps.at = (q) => {
+    if (q === "step0:undo:saved") throw new Error("disk said no");
+  };
+  const u = undo(w.deps);
+  w.deps.at = undefined;
+  assert.equal(u.ok, false);
+  assert.deepEqual(u.conflicts.map((c) => c.item), [0]);
+  assert.equal(read(w, "dest/b.ts"), "export const b = 2;\n", "the moved file keeps its new content where it was left");
+  assert.ok(!fs.existsSync(path.join(w.root, "src", "b.ts")));
+  const again = undo(w.deps, applied.entry);
+  assert.equal(again.ok, true, JSON.stringify(again.conflicts));
+  assert.deepEqual(snap(w.root), before);
+});

@@ -4,11 +4,14 @@
  * Contract: docs/contracts/files.md "Move preview".
  */
 
+import type { Gate } from "./apply-gate.js";
 import type { Ref, RefClass, RefKind } from "./refs-types.js";
 
 export type MoveEditKind = RefKind | "php-namespace" | "php-declaration";
 
 export interface MoveEdit {
+  /** 0-based, the order of `groups[].edits` flattened: what `move-apply --select/--unselect` names. */
+  id: number;
   class: Exclude<RefClass, "unresolved">;
   kind: MoveEditKind;
   /** Real path of the root the file is in. */
@@ -78,6 +81,6 @@ export interface MovePlan {
   complete: boolean;
   timedOut: boolean;
   binding: MoveBinding;
-  /** Apply is closed until R9's gate table (0.1) exists. */
-  gate: { apply: false; reason: string };
+  /** R9's gate per language (./apply-gate.ts): whether `files move-apply` may apply this plan, and why not. */
+  gate: Gate;
 }
