@@ -82,7 +82,8 @@ export function stillConfined(c: ConfinedDir): boolean {
  * rename and after it: when a parent was swapped for a link meanwhile, the
  * bytes are truncated away, the file this call made is removed wherever it
  * ended up (matched by device and inode, so never someone else's), and it
- * throws. Returns the written path.
+ * throws. After the rename only the folder is checked: a reader may already
+ * have taken the file under another name. Returns the written path.
  */
 export function writeConfined(
   c: ConfinedDir,
@@ -119,7 +120,9 @@ export function writeConfined(
     fs.writeFileSync(fd, data);
     if (!stillConfined(c) || !ours(tmp)) throw moved();
     (opts.rename ?? fs.renameSync)(tmp, file);
-    if (!stillConfined(c) || !ours(file)) throw moved();
+    // Only the folder: a reader may already have taken the published file (the bridge renames it to `.taken`),
+    // and failing then would truncate a message someone is reading.
+    if (!stillConfined(c)) throw moved();
     stored = true;
     return file;
   } finally {

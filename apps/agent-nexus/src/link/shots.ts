@@ -17,7 +17,8 @@ import * as path from "node:path";
 import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
 import { cleanJson, refuseSecrets, StoreRefused } from "../store-guard.js";
-import { ACCOUNT, SESSION_KEY } from "./proposals.js";
+import { stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
+import { ACCOUNT, SESSION_KEY, confineStore } from "./proposals.js";
 
 export const SHOT_SCHEMA = 1;
 export const SHOTS_STORE = "mcp-shots";
@@ -138,11 +139,14 @@ export class ShotStore {
     private readonly hooks: ShotStoreHooks = {},
   ) {}
 
+  /** The checked folder while the lock is held; every write and delete goes through it. */
+  private box: ConfinedDir | null = null;
+
   /** The folder holds asks of every session: owner only, whoever made it looser (no modes on Windows). */
-  private tighten(): void {
+  private tighten(dir: string = this.dir): void {
     if (process.platform === "win32") return;
     try {
-      if ((fs.statSync(this.dir).mode & 0o777) !== 0o700) fs.chmodSync(this.dir, 0o700);
+      if ((fs.statSync(dir).mode & 0o777) !== 0o700) fs.chmodSync(dir, 0o700);
     } catch {
       // no folder yet: nothing to tighten
     }
@@ -153,9 +157,21 @@ export class ShotStore {
   }
 
   private locked<T>(fn: () => T): T {
-    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    this.tighten();
-    return withFileLockSync(path.join(this.dir, "shots"), fn);
+    const box = confineStore(this.dir, "screenshot asks");
+    this.tighten(box.dir);
+    return withFileLockSync(path.join(box.dir, "shots"), () => {
+      this.box = box;
+      try {
+        return fn();
+      } finally {
+        this.box = null;
+      }
+    });
+  }
+
+  private confined(): ConfinedDir {
+    if (!this.box) throw new Error("screenshot asks: a write outside the store lock");
+    return this.box;
   }
 
   private raw(id: string): string | null {
@@ -184,16 +200,22 @@ export class ShotStore {
   private write(s: Shot, expect?: string): "written" | "refused" | "changed" {
     const clean = cleanJson(SHOTS_STORE, s);
     if (clean === null) return "refused";
-    const tmp = `${this.file(s.id)}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(clean, null, 2) + "\n", { mode: 0o600 });
-    if (expect !== undefined) {
-      this.hooks.beforeCommit?.(s.id);
-      if (this.raw(s.id) !== expect) {
-        fs.rmSync(tmp, { force: true });
-        return "changed";
-      }
+    const changed = new Error("changed");
+    try {
+      writeConfined(this.confined(), `${s.id}.json`, JSON.stringify(clean, null, 2) + "\n", {
+        rename: (tmp, file) => {
+          if (expect !== undefined) {
+            this.hooks.beforeCommit?.(s.id);
+            // writeConfined removes its temp file when this throws.
+            if (this.raw(s.id) !== expect) throw changed;
+          }
+          fs.renameSync(tmp, file);
+        },
+      });
+    } catch (e) {
+      if (e === changed) return "changed";
+      throw e;
     }
-    fs.renameSync(tmp, this.file(s.id));
     return "written";
   }
 
@@ -272,10 +294,12 @@ export class ShotStore {
     const cutoff = this.now() - PRUNE_AFTER_MS;
     let n = 0;
     this.locked(() => {
-      for (const f of fs.readdirSync(this.dir)) {
+      const box = this.confined();
+      // A folder swapped for a link since the check: delete nothing through it.
+      for (const f of fs.readdirSync(box.dir)) {
         if (!f.endsWith(".tmp")) continue;
         try {
-          if (fs.statSync(path.join(this.dir, f)).mtimeMs < this.now() - TMP_AFTER_MS) fs.rmSync(path.join(this.dir, f), { force: true });
+          if (fs.statSync(path.join(box.dir, f)).mtimeMs < this.now() - TMP_AFTER_MS && stillConfined(box)) fs.rmSync(path.join(box.dir, f), { force: true });
         } catch {
           // gone already
         }
@@ -284,7 +308,8 @@ export class ShotStore {
         if (waiting(s, this.now())) continue;
         const end = s.decidedAt ? Date.parse(s.decidedAt) : Date.parse(s.createdAt) + SHOT_TTL_MS;
         if (end < cutoff) {
-          fs.rmSync(this.file(s.id), { force: true });
+          if (!stillConfined(box)) return;
+          fs.rmSync(path.join(box.dir, `${s.id}.json`), { force: true });
           n++;
         }
       }

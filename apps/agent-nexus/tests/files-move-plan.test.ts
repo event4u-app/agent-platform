@@ -1,6 +1,6 @@
 // Move preview (road-to-a-project-tree-that-keeps-its-references 4.1, preview half): `files move-plan`
 // turns find usages into edits with `before` and `after`, grouped by repository with its HEAD, and a
-// binding (R12) that refuses a stale plan (AC4). Read-only: apply stays closed until R9's gate exists.
+// binding (R12) that refuses a stale plan (AC4). Read-only: the plan carries R9's gate; files-move-apply applies.
 // Every case runs on a copy of tests/fixtures/refs in a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -328,8 +328,10 @@ test("files move-plan --json through the built CLI: shape, gate closed, stale-pl
   const j = r.json();
   assert.deepEqual(Object.keys(j).sort(), ["binding", "complete", "counts", "fqcns", "from", "gate", "groups", "schema", "timedOut", "to", "truncated", "unresolved"]);
   assert.deepEqual(j.gate.apply, false);
+  assert.deepEqual(Object.keys(j.gate).sort(), ["apply", "languages", "reason", "table"]);
+  assert.deepEqual(j.gate.languages, ["typescript"]);
   assert.equal(j.groups[0].root, c.at("ts-app"));
-  assert.deepEqual(Object.keys(j.groups[0].edits[0]).sort().filter((k: string) => !["insert", "newPath", "reason", "target", "via"].includes(k)), ["after", "before", "class", "column", "kind", "line", "locked", "path", "preview", "root", "selected"]);
+  assert.deepEqual(Object.keys(j.groups[0].edits[0]).sort().filter((k: string) => !["insert", "newPath", "reason", "target", "via"].includes(k)), ["after", "before", "class", "column", "id", "kind", "line", "locked", "path", "preview", "root", "selected"]);
   const ok = run(["--root", c.at("ts-app"), "src/models/post.ts", "src/content/post.ts", "--binding", j.binding.token, "--json"]);
   assert.equal(ok.status, 0, ok.stderr);
   fs.appendFileSync(c.at("ts-app/src/uses/esm.ts"), "\n");
@@ -504,4 +506,70 @@ test("review 10: a malformed binding token is refused with bad-binding", () => {
     expectRefused(() => movePlan(roots, "src/models/post.ts", "src/content/post.ts", { binding: bad }), "bad-binding");
   }
   movePlan(roots, "src/models/post.ts", "src/content/post.ts", { binding: p.binding.hash });
+});
+
+test("file-name (loose): the old name becomes the new one in the same form; a move between folders that keeps the name has no edit", () => {
+  const base = tmp("asw-move-plan-name-");
+  const w = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+    fs.writeFileSync(path.join(base, rel), text);
+  };
+  w("src/scripts/sync_labels.ts", "export const x = 1;\n");
+  w("a.ts", 'const p = path.join(ROOT, "src", "scripts", "sync_labels.ts");\nconst q = [\'sync_labels\'];\n');
+  w("gates.yml", "- id: sync_labels # the gate\n");
+  fs.mkdirSync(path.join(base, "src", "other"));
+  const renamed = movePlan([base], "src/scripts/sync_labels.ts", "src/scripts/sync_tags.ts");
+  const names = edits(renamed).filter((e) => e.kind === "file-name");
+  assert.deepEqual(names.map((e) => [e.path, e.line, e.before, e.after, e.class, e.selected]), [
+    ["a.ts", 1, "sync_labels.ts", "sync_tags.ts", "loose", false],
+    ["a.ts", 2, "sync_labels", "sync_tags", "loose", false],
+    ["gates.yml", 1, "sync_labels", "sync_tags", "loose", false],
+  ]);
+  assert.ok(!renamed.unresolved.some((u) => u.kind === "file-name"), JSON.stringify(renamed.unresolved));
+  const moved = movePlan([base], "src/scripts/sync_labels.ts", "src/other/sync_labels.ts");
+  assert.deepEqual(edits(moved).filter((e) => e.kind === "file-name"), []);
+  assert.ok(!moved.unresolved.some((u) => u.kind === "file-name"), JSON.stringify(moved.unresolved));
+});
+
+test("review 13: every occurrence of the name on a line becomes its own edit", () => {
+  const base = tmp("asw-move-plan-name2-");
+  fs.mkdirSync(path.join(base, "src", "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(base, "src", "scripts", "sync_labels.ts"), "export const x = 1;\n");
+  fs.writeFileSync(path.join(base, "a.ts"), 'const both = ["sync_labels.ts", "sync_labels.ts"];\n');
+  const p = movePlan([base], "src/scripts/sync_labels.ts", "src/scripts/sync_tags.ts");
+  assert.deepEqual(edits(p).filter((e) => e.kind === "file-name").map((e) => [e.line, e.column, e.before, e.after]), [
+    [1, 16, "sync_labels.ts", "sync_tags.ts"],
+    [1, 34, "sync_labels.ts", "sync_tags.ts"],
+  ]);
+});
+
+test("review 1: a new specifier that cannot be written inside its literal (holds its quote) is unresolved, never an edit", () => {
+  const base = tmp("asw-move-plan-quote-");
+  const w = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+    fs.writeFileSync(path.join(base, rel), text);
+  };
+  w("src/models/post.ts", "export const post = 1;\n");
+  w("src/single.ts", "import { post } from './models/post';\n");
+  w("src/double.ts", 'import { post } from "./models/post";\n');
+  const p = movePlan([base], "src/models/post.ts", "src/models/it's.ts");
+  const e = edits(p);
+  assert.deepEqual(e.filter((x) => x.path === "src/double.ts").map((x) => x.after), ["./models/it's"], "a double-quoted literal takes the quote");
+  assert.deepEqual(e.filter((x) => x.path === "src/single.ts"), [], JSON.stringify(e));
+  const u = p.unresolved.find((x) => x.path === "src/single.ts");
+  assert.ok(u, JSON.stringify(p.unresolved));
+  assert.match(u.reason ?? "", /cannot be written inside/);
+});
+
+test("review 2: a file that is not UTF-8 text past its first 8 KiB gets no edit; its ref is unresolved", () => {
+  const base = tmp("asw-move-plan-latin1-");
+  fs.mkdirSync(path.join(base, "src", "models"), { recursive: true });
+  fs.mkdirSync(path.join(base, "src", "content"));
+  fs.writeFileSync(path.join(base, "src", "models", "post.ts"), "export const post = 1;\n");
+  fs.writeFileSync(path.join(base, "src", "a.ts"), Buffer.concat([Buffer.from(`import { post } from "./models/post";\n// ${"x".repeat(9000)}\n// caf`), Buffer.from([0xe9]), Buffer.from("\n")]));
+  const p = movePlan([base], "src/models/post.ts", "src/content/post.ts");
+  assert.deepEqual(edits(p).filter((x) => x.path === "src/a.ts"), []);
+  const u = p.unresolved.find((x) => x.path === "src/a.ts");
+  assert.ok(u, JSON.stringify(p.unresolved));
+  assert.match(u.reason ?? "", /not UTF-8 text/);
 });

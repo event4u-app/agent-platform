@@ -119,21 +119,14 @@ function confinedInboxDir(root: string, key: string): ConfinedDir {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const real = fs.realpathSync.native(root);
   const parts = path.relative(real, inboxDir(real, key)).split(path.sep);
-  return confineDir(real, parts, (dir) => `${dir} is a symlink; a spoken message is written only inside ${real}`);
+  return confineDir(real, parts, (dir) => `${dir} is a symlink; a message is written only inside ${real}`);
 }
 
+/** Every kind goes through the confined folder: a parent swapped for a link after the check does not carry it out of the root. */
 function write(root: string, key: string, item: Omit<InboxAnswer, "at"> | Omit<InboxMessage, "at"> | Omit<InboxDraft, "at">, now: Date): string {
   const nonce = crypto.randomBytes(16).toString("hex");
   const body = JSON.stringify({ ...item, at: now.toISOString() });
-  if (item.kind === "message" && item.mode === "voice") {
-    writeConfined(confinedInboxDir(root, key), `${nonce}.json`, body, { tmpName: `.${nonce}.tmp` });
-    return nonce;
-  }
-  const dir = inboxDir(root, key);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = path.join(dir, `.${nonce}.tmp`);
-  fs.writeFileSync(tmp, body, { mode: 0o600, flag: "wx" });
-  fs.renameSync(tmp, path.join(dir, `${nonce}.json`));
+  writeConfined(confinedInboxDir(root, key), `${nonce}.json`, body, { tmpName: `.${nonce}.tmp` });
   return nonce;
 }
 

@@ -10,7 +10,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
-import { inboxDir, submitMessage } from "../src/bridge/inbox.js";
+import { inboxDir, submitAnswer, submitDraft, submitMessage } from "../src/bridge/inbox.js";
+import { clearPending, pendingDir, readPending, writePending } from "../src/bridge/pending.js";
 import { setMute } from "../src/voice/control.js";
 import { setVoiceSetting } from "../src/voice/settings.js";
 import { confineDir, stillConfined, writeConfined } from "../src/plain-dir.js";
@@ -113,6 +114,99 @@ test("with no swap a spoken message is written as before", () => {
   const o = JSON.parse(fs.readFileSync(path.join(inboxDir(root, KEY), `${nonce}.json`), "utf8"));
   assert.equal(o.text, "spoken words");
   assert.deepEqual(fs.readdirSync(inboxDir(root, KEY)), [`${nonce}.json`], "no temp file left");
+});
+
+const typed = (root: string) => submitMessage(root, KEY, { text: "typed words", source: "cli" });
+const answer = (root: string) => submitAnswer(root, KEY, { approvalId: "r1", decision: "allow", source: "cli" });
+const draft = (root: string) => submitDraft(root, KEY, { text: "draft words", source: "cli" });
+const ITEM = { id: "r1", tool: "Bash", summary: "npm test", since: "2026-12-11T00:00:00Z" };
+
+for (const [what, send] of [["a typed message", typed], ["an answer", answer], ["a draft", draft]] as const) {
+  test(`${what} is not written behind bridge/ swapped for a link after the check`, async () => {
+    const root = realTmp("asw-confined-root-");
+    const elsewhere = realTmp("asw-confined-elsewhere-");
+    fs.mkdirSync(path.join(elsewhere, path.relative(path.join(root, "bridge"), inboxDir(root, KEY))), { recursive: true });
+    fs.mkdirSync(inboxDir(root, KEY), { recursive: true });
+    await swappedBeforeOpen(
+      root,
+      () => swapForLink(path.join(root, "bridge"), elsewhere),
+      () => assert.throws(() => send(root), /symlink|outside|changed/),
+    );
+    assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
+  });
+
+  test(`${what} is not written behind the chat's own folder swapped for a link after the check`, async () => {
+    const root = realTmp("asw-confined-root-");
+    const elsewhere = realTmp("asw-confined-elsewhere-");
+    fs.mkdirSync(inboxDir(root, KEY), { recursive: true });
+    await swappedBeforeOpen(
+      root,
+      () => swapForLink(inboxDir(root, KEY), elsewhere),
+      () => assert.throws(() => send(root), /symlink|outside|changed/),
+    );
+    assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
+  });
+
+  test(`with no swap ${what} is written as before`, () => {
+    const root = realTmp("asw-confined-root-");
+    const nonce = send(root);
+    const st = fs.statSync(path.join(inboxDir(root, KEY), `${nonce}.json`));
+    if (process.platform !== "win32") assert.equal(st.mode & 0o777, 0o600);
+    assert.deepEqual(fs.readdirSync(inboxDir(root, KEY)), [`${nonce}.json`], "no temp file left");
+  });
+}
+
+test("a pending entry is not written behind bridge/ swapped for a link after the check", async () => {
+  const root = realTmp("asw-confined-root-");
+  const elsewhere = realTmp("asw-confined-elsewhere-");
+  fs.mkdirSync(path.join(elsewhere, "pending"));
+  fs.mkdirSync(pendingDir(root), { recursive: true });
+  await swappedBeforeOpen(
+    root,
+    () => swapForLink(path.join(root, "bridge"), elsewhere),
+    () => assert.throws(() => writePending(root, { key: KEY, pid: process.pid, items: [ITEM] }), /symlink|outside|changed/),
+  );
+  assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
+});
+
+test("a pending entry is not written behind pending/ swapped for a link after the check", async () => {
+  const root = realTmp("asw-confined-root-");
+  const elsewhere = realTmp("asw-confined-elsewhere-");
+  fs.mkdirSync(pendingDir(root), { recursive: true });
+  await swappedBeforeOpen(
+    root,
+    () => swapForLink(pendingDir(root), elsewhere),
+    () => assert.throws(() => writePending(root, { key: KEY, pid: process.pid, items: [ITEM] }), /symlink|outside|changed/),
+  );
+  assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
+});
+
+test("with no swap a pending entry is written, read and cleared as before", () => {
+  const root = realTmp("asw-confined-root-");
+  writePending(root, { key: KEY, pid: process.pid, items: [ITEM] });
+  const names = fs.readdirSync(pendingDir(root));
+  assert.equal(names.length, 1, "one file, no temp left");
+  assert.match(names[0], /^[0-9a-f]{32}\.json$/);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(pendingDir(root), names[0])).mode & 0o777, 0o600);
+  assert.deepEqual(readPending(root).map((f) => f.key), [KEY]);
+  clearPending(root, KEY);
+  assert.deepEqual(fs.readdirSync(pendingDir(root)), []);
+});
+
+test("clearing or pruning pending entries never deletes behind bridge/ swapped for a link", () => {
+  const root = realTmp("asw-confined-root-");
+  const elsewhere = realTmp("asw-confined-elsewhere-");
+  writePending(root, { key: KEY, pid: process.pid, items: [ITEM] });
+  writePending(root, { key: "claude/w/dead", pid: 999_999_999, items: [ITEM] });
+  // The same files behind the link, as if the folder had simply been moved there.
+  fs.cpSync(path.join(root, "bridge"), elsewhere, { recursive: true });
+  swapForLink(path.join(root, "bridge"), elsewhere);
+  const before = filesBelow(elsewhere).sort();
+  assert.equal(before.length, 2);
+  clearPending(root, KEY);
+  writePending(root, { key: KEY, pid: process.pid, items: [] });
+  assert.deepEqual(readPending(root), [], "nothing is read through the link");
+  assert.deepEqual(filesBelow(elsewhere).sort(), before, "nothing behind the link was deleted");
 });
 
 test("the mute flag is not written behind voice/ swapped for a link after the check", async () => {
@@ -245,4 +339,20 @@ test("confineDir refuses a link among the folders and names it", () => {
   fs.symlinkSync(elsewhere, path.join(root, "a"), "junction");
   assert.throws(() => confineDir(root, ["a", "b"], (d) => `${d} is a symlink`), /a is a symlink/);
   assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test("writeConfined: a reader that takes the file right after the rename does not make the write fail", () => {
+  const root = realTmp("asw-confined-root-");
+  const c = confineDir(root, ["q"], (d) => `${d} is a symlink`);
+  const realRename = nodeFs.renameSync;
+  const taken = path.join(c.dir, "out.json.taken");
+  const out = writeConfined(c, "out.json", "message", {
+    rename: (tmp, file) => {
+      realRename(tmp, file);
+      // The consumer claims it at once, as the bridge does with `.taken`.
+      realRename(file, taken);
+    },
+  });
+  assert.equal(out, path.join(c.dir, "out.json"));
+  assert.equal(fs.readFileSync(taken, "utf8"), "message", "the claimed file keeps its bytes");
 });

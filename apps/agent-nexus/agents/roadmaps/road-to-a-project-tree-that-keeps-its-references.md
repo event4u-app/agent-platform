@@ -269,7 +269,7 @@ the agent never writes.
 - [ ] **4.1** Preview grouped by repository, `exact` ticked, `loose` unticked, `persisted` shown
       and locked, binding per R12.
       verify: AC2, AC4.
-      blocked: R9's gate needs 0.1's replay table; apply stays closed until it exists.
+      blocked: AC2 needs 0.1's replay on the owner's repositories (the owner's machine); AC4 is done (2026-12-11), apply is 4.2.
       preview half done (2026-12-09; R9: below the gate an engine offers find and preview): `files move-plan`
       (`NX:src/files/move-plan{,-types}.ts`, contract `NX:docs/contracts/files.md` "Move preview") — per edit `before`/`after`,
       grouped per root with its HEAD, `exact` selected, `loose` not, `persisted` locked with `after: null`, `unresolved`
@@ -283,16 +283,54 @@ the agent never writes.
       destination is below the same root (the CLI takes `--to-root`; the GUI does not offer it yet). Tests:
       `NX:tests/files-move-plan.test.ts` (25, incl. "review 1–10" from an independent Codex review, 9 reproduced red and
       fixed, review 6 shown not to hold and kept as a guard), `NX:gui/src/v3/files-move-preview.test.tsx` (16), allowlist
-      `files-move-plan` (`cli-allowlist.cases.json`, `cargo test`). Open: AC2 (0.1's replay) and apply (4.2).
-- [ ] **4.2** Apply through the journal; undo as in 2.3.
+      `files-move-plan` (`cli-allowlist.cases.json`, `cargo test`). Open: AC2 (0.1's replay); apply is 4.2.
+- [x] **4.2** Apply through the journal; undo as in 2.3.
       verify: AC3 with references.
-      blocked: follows 4.1 (R9 gate, 0.1).
-- [ ] **4.3** Checks after apply (R10), failures beside the undo.
+      council 2026-12-10 (the `blocked:` line asked for 0.1's whole table; the R9 question was put to the AI council,
+      neutral prompt, options verbatim: (A) yes for TypeScript behind a per-language setting shipped off, (B) keep apply
+      closed for every language until 0.1's whole table exists, (C) other. One seat answered, the other timed out — a
+      degraded quorum, 1 of 2): **(C), a narrowed (A)** — the gate is per language and move type, so PHP's gap does not
+      block TypeScript; build 4.2–4.4 now, the switch OFF and not offered in the window, a FILE move or rename only
+      (a folder move stays a preview), the replay's miss classes added to the golden fixtures, checks shipped with
+      apply; an owner TypeScript replay (AC2) and the owner amending this note come before anyone switches it on. Dissent:
+      none recorded (one seat). Prompt and answer: `agents/runtime/council/tree-r9-ts-gate{.prompt,}.md` (local).
+      done: `files move-apply` (`NX:src/files/move-apply.ts`, `ops.ts` `moveWith`): one journal entry — the move (a
+      rename; across roots or volumes copy, verify, remove; case-only through a temporary name), then a write per edited
+      file, the moved file's own edits at its new place; per file the bytes are checked against the binding, edits
+      applied bottom-up, every line ending and a BOM kept; a file that is not UTF-8 text, or a new text that cannot be
+      written inside its literal, is never edited (`unresolved`); order: busy (R5) → plan with the binding and the gate →
+      approved before-checks → the binding again → writes → after-checks. Undo per item (2.3), its blocked items saved
+      in the entry so recovery never reverses them; a failed reversal goes forward again, writes included. The replay's
+      miss classes are in `NX:tests/fixtures/refs/golden.json` (a base name joined from segments and a config stem as the
+      new loose `file-name`, a mention past the line cut, a path without extension, a path that must not change).
+      GUI: Apply in `NX:gui/src/v3/files-move-preview.tsx` when the gate is open (ticks real, the result with Undo;
+      closing the preview keeps a successful move and its Undo), allowlist `files-move-apply`. Tests:
+      `NX:tests/files-move-apply.test.ts` (23, incl. "4.2 verify, AC3 with references…" with `.git/index` byte-identical
+      after apply and undo, and "review 2–14" from an independent Codex review), `NX:tests/files-ops.test.ts` "2.1 kill
+      points: move with edits (4.2)" and the cross-volume one, `NX:tests/files-refs.test.ts` and
+      `NX:tests/files-move-plan.test.ts` (`file-name`, review 1, 2, 13), `NX:gui/src/v3/files-move-preview.test.tsx`.
+- [x] **4.3** Checks after apply (R10), failures beside the undo.
       verify: an unapproved command never runs.
-      blocked: follows 4.2 (R9 gate, 0.1).
-- [ ] **4.4** Per language, apply only where the gate (R9) passed; elsewhere find and preview.
+      done: built in (runs no project code): each applied import is resolved again (relative, `tsconfig` `paths`,
+      `baseUrl`, `extends` confined by real path) and compared with the file its old text reached; a miss, or one it
+      could not check, is listed. Approved: `files checks approve|revoke|run` (`NX:src/files/checks.ts`,
+      `NX:src/commands/files-checks.ts`, store row `files-checks`): only the exact text a person approved for that root
+      runs, the store read again before each command, a credential in the text refused; `move-apply --check` runs them
+      before and after and reports `ok`, `broke`, `still-failing`, `fixed`, `after-only`. The window shows the approved
+      commands word for word before Apply and the outcomes beside Undo ("broke" emphasised; checks that could not
+      finish said, the move still undoable). Tests: `NX:tests/files-checks.test.ts` (13, "4.3 verify: an unapproved
+      command never runs" with a recording runner: zero calls; "review 5" a command revoked meanwhile does not start),
+      `NX:tests/files-move-apply.test.ts` "review 3, 11", "review 9", "review 10", `NX:gui/src/v3/files-move-preview.test.tsx`
+      "R10 before Apply…" (4) and the checks beside Undo.
+- [x] **4.4** Per language, apply only where the gate (R9) passed; elsewhere find and preview.
       verify: the gate table from 0.1 is cited by the adapter's switch.
-      blocked: needs 0.1's gate table.
+      done: `NX:src/files/apply-gate.ts` — `GATE_TABLE` cites per language what the gate rests on (TypeScript: the golden
+      fixtures and `NX:tests/files-refs.test.ts`, the 2026-12-09 replay beside it; PHP: not passed, 0.1's PHP replay and
+      Phpactor open) and `gateFor` reads it; the setting `files settings set apply-typescript on|off`
+      (`<state>/files-settings.json`, store row `files-settings`) ships off, `apply-php on` is refused `gate`; closed for a
+      folder move, an incomplete plan or one with an unsearched file (`file-skipped`, `limit`, `deadline`), PHP or plain
+      text. The window has no switch (council). Tests: `NX:tests/files-move-apply.test.ts` "gate table…", "files
+      settings…", "gate: all off by default…", "review 7", and the preview's closed-gate sentences.
 
 ## Phase 5 — The agent check
 
@@ -324,7 +362,10 @@ the agent never writes.
 - [x] **AC3** Undo after a later edit to one touched file restores the others and shows that
       file as a conflict; nothing is overwritten; the index is untouched.
       done: 2026-12-07, without references: `NX:tests/files-ops.test.ts` "AC3: undo after a later edit…" asserts all four parts (others back and in `restored`, the edited file a conflict "it changed since", nothing recreated or overwritten, `.git/index` bytes equal) and "AC3 inside a folder"; GUI `files-tree.test.tsx` "2.3 undo and the conflict view (AC3)". With references it is 4.2's verify.
-- [ ] **AC4** A stale plan (a file or HEAD changed since the preview) is refused.
+- [x] **AC4** A stale plan (a file or HEAD changed since the preview) is refused.
+      done: 2026-12-11 — `NX:tests/files-move-apply.test.ts` "AC4: a touched file changed after the preview, or a commit
+      that moved HEAD → stale-plan, nothing written" and "review 3, 11" (a change made by an approved before-check is
+      caught too); `NX:tests/files-move-plan.test.ts` names each changed file and HEAD.
 - [ ] **AC5** The agent step never writes; with the model offline the native flow is unchanged
       and says the check did not run.
 - [x] **AC6** A link pointing outside a member, a target inside `.git` and a checkout root are

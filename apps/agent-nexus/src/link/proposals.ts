@@ -17,6 +17,7 @@ import * as path from "node:path";
 
 import type { TurnInput } from "../approvals.js";
 import { withFileLockSync } from "../locks.js";
+import { confineDir, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { ROOT } from "../profiles.js";
 import { cleanJson, refuseSecrets } from "../store-guard.js";
 
@@ -120,6 +121,18 @@ export function receipt(p: Proposal): Record<string, unknown> {
 
 export const proposalsDir = (root: string = ROOT): string => path.join(root, "mcp", "proposals");
 
+/**
+ * The store folder `dir`, checked to be reached through no link: every folder
+ * below the state root when it lies there (the stores' own place), otherwise
+ * the folder itself below its parent.
+ */
+export function confineStore(dir: string, what: string): ConfinedDir {
+  const message = (d: string, real: string) => `${d} is a symlink; ${what} are written only inside ${real}`;
+  const rel = path.relative(path.resolve(ROOT), path.resolve(dir));
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) return confineDir(ROOT, rel.split(path.sep), message);
+  return confineDir(path.dirname(path.resolve(dir)), [path.basename(dir)], message);
+}
+
 export class ProposalStore {
   constructor(
     private readonly dir: string = proposalsDir(),
@@ -130,9 +143,24 @@ export class ProposalStore {
     return path.join(this.dir, `${id}.json`);
   }
 
+  /** The checked folder while the lock is held; every write and delete goes through it. */
+  private box: ConfinedDir | null = null;
+
   private locked<T>(fn: () => T): T {
-    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    return withFileLockSync(path.join(this.dir, "proposals"), fn);
+    const box = confineStore(this.dir, "proposals");
+    return withFileLockSync(path.join(box.dir, "proposals"), () => {
+      this.box = box;
+      try {
+        return fn();
+      } finally {
+        this.box = null;
+      }
+    });
+  }
+
+  private confined(): ConfinedDir {
+    if (!this.box) throw new Error("proposals: a write outside the store lock");
+    return this.box;
   }
 
   private read(id: string): Proposal | null {
@@ -148,9 +176,7 @@ export class ProposalStore {
   private write(p: Proposal): boolean {
     const clean = cleanJson(PROPOSALS_STORE, p);
     if (clean === null) return false;
-    const tmp = `${this.file(p.id)}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(clean, null, 2) + "\n", { mode: 0o600 });
-    fs.renameSync(tmp, this.file(p.id));
+    writeConfined(this.confined(), `${p.id}.json`, JSON.stringify(clean, null, 2) + "\n");
     return true;
   }
 
@@ -234,7 +260,10 @@ export class ProposalStore {
       for (const p of this.all()) {
         if (p.state === "pending") continue;
         if (Date.parse(p.outcome?.at ?? p.decision?.at ?? p.expiresAt) < cutoff) {
-          fs.rmSync(this.file(p.id), { force: true });
+          // A folder swapped for a link since the check: delete nothing through it.
+          const box = this.confined();
+          if (!stillConfined(box)) return;
+          fs.rmSync(path.join(box.dir, `${p.id}.json`), { force: true });
           n++;
         }
       }

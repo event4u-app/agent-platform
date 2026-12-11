@@ -301,6 +301,13 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
   const cutTerms = [path.posix.basename(stripExt(targetRel)).toLowerCase(), ...needles].filter(Boolean);
   const cutOverlap = Math.max(0, ...cutTerms.map((t) => t.length - 1));
   const cutRe = new RegExp(`(?<![\\w-])${esc(cutTerms[0] ?? "")}(?![\\w-])${cutTerms.slice(1).map((t) => `|${esc(t)}`).join("")}`, "g");
+  // A file's name as a whole string literal ("old_name.ts" in path.join(…)) or a whole config value (`id: old_name`
+  // where code builds the path from it): only for a distinctive name (an `_`, `-` or `.`, a digit or an inner capital,
+  // at least 4 characters), so `kind: post` never floods the result. Never exact; checked in the path-string pass.
+  const stem = path.posix.basename(stripExt(targetRel));
+  const nameNeedle = !isDir && stem.length >= 4 && /[_.\-]|\d|[a-z][A-Z]/.test(stem) ? stem : null;
+  const nameAlt = nameNeedle ? [...new Set([path.posix.basename(targetRel), stem])].sort((a, b) => b.length - a.length).map(esc).join("|") : "";
+  const nameRe = nameNeedle ? new RegExp(`(["'\`])(${nameAlt})\\1|[\\w"'\\]][ \\t]*[:=][ \\t]*(${nameAlt})[ \\t]*(?:[,#]|$)`, "g") : null;
   const pathRe = new RegExp(`(?<![\\w.-])(?:${[...variants].sort((a, b) => b.length - a.length).map(esc).join("|")})(?![\\w-]|\\.\\w)`, "g");
 
   const configs = new Map<string, TsConfig | null>();
@@ -375,7 +382,7 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
       const preview = (line: number) => previewOf(lines[line - 1] ?? "", f.rel);
       const lowText = needles.length ? text.toLowerCase() : "";
       const mentions = needles.some((s) => lowText.includes(s));
-      // This file's loose refs wait for its firm ones: a line holding an exact or persisted ref is not repeated as loose; one loose ref per line and kind.
+      // This file's loose refs wait for its firm ones: a line holding an exact or persisted ref is not repeated as loose; one loose ref per line and kind (a file name: per occurrence).
       const firm = new Set<number>();
       const looseHere: Ref[] = [];
       const add = (ref: Ref) => {
@@ -424,6 +431,13 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
       }
 
       lines.forEach((l, k) => {
+        if (nameRe && l.includes(nameNeedle!)) {
+          // Every occurrence on the line: each is its own edit in the move preview.
+          for (const m of l.matchAll(nameRe)) {
+            const name = m[2] ?? m[3];
+            add({ class: "loose", kind: "file-name", root: f.root, path: f.rel, line: k + 1, column: m.index + m[0].lastIndexOf(name) + 1, preview: preview(k + 1), text: name, target: targetRel, needsEdit: false });
+          }
+        }
         if (!l.includes(pathNeedle)) return;
         pathRe.lastIndex = 0;
         const m = pathRe.exec(l);
@@ -431,7 +445,7 @@ export function usages(roots: readonly string[], targetPath: string, opts: Usage
       });
       const seenLoose = new Set<string>();
       for (const l of looseHere) {
-        const k = `${l.line}\0${l.kind}`;
+        const k = `${l.line}\0${l.kind}${l.kind === "file-name" ? `\0${l.column}` : ""}`;
         if (firm.has(l.line ?? 0) || seenLoose.has(k)) continue;
         seenLoose.add(k);
         put(l);

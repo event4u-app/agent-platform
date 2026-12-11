@@ -21,6 +21,7 @@ export type RefKind =
   | "ts-mock"
   | "ts-barrel"
   | "path-string"
+  | "file-name"
   | "ts-unresolved-import"
   | "php-dynamic-class"
   | "file-skipped"

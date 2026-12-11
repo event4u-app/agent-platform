@@ -219,6 +219,12 @@ of bytes; a folder by its entries; links by their text): an item that changed si
 whose old place is taken (`"something is at its old place again"`) is a conflict and
 stays exactly as it is; the others are restored (AC3). Undo of a conflict entry can
 be repeated once the person resolved it; restored items are not touched again.
+The items found changed are saved in the entry (`blocked`, with their conflicts)
+before any step is reversed: recovery of an undo a killed process left honours them
+and never reverses a step of a blocked item. When reversing a step of an item fails,
+the steps of that item this undo already reversed go forward again — a rename moves
+back, a write gets its new content again — and the item is a conflict; a step's undo
+mark is cleared only once it is forward again.
 Nothing is overwritten, the index is untouched.
 
 `files recover [--anyway] [--json]` → `{ ok: boolean, recovered: { entry, state: "rolled-back"|"undone"|"conflict"|"applying"|"undoing", conflicts, deferred?: string[] }[] }`;
@@ -249,8 +255,17 @@ an item went, so there the journal keeps a pre-image (refused above 512 MB:
 `too-large`). An emptied trash makes that undo a conflict.
 
 `writeFiles` (`src/files/ops.ts`) replaces file content through the same journal,
-bound to the identity the content was shown with (`stale` when it changed). No CLI
-command calls it yet; it is the base Phase 4's reference edits apply through.
+bound to the identity the content was shown with (`stale` when it changed).
+`moveWith` (same file) is what `files move-apply` writes through: ONE entry holding the
+move of one file (a rename; across roots or volumes copy, verify, remove; a case-only
+rename through a temporary name) and then a write step per edited file. An edit to the
+moved file itself is written at its new place after the move, its pre-image taken from
+the old place when the entry begins. Item 0 is the move (its undo check is the moved
+file's content after its own edits); each other edited file is its own item, so a file
+edited after the apply is a conflict on undo and the others are restored (AC3 with
+references). A write replaces a file by a new one (a new inode); the write step records
+that identity, so the move step still knows the file it moved as its own on undo and
+recovery.
 
 ## Find usages (3.1, 3.2)
 
@@ -356,10 +371,10 @@ as a whole name, or a namespace part; a name straddling the cut counts) is liste
 `files move-plan --root DIR [--root DIR…] [--members] [--to-root DIR] FROM TO [--binding TOKEN] [--limit N] [--deadline-ms N] [--json]`
 
 What a move of a file or folder would have to change, as edits, with no model and no write
-(`src/files/move-plan.ts`, types `src/files/move-plan-types.ts`). **Apply is closed:** R9 says
-below the gate an engine offers find and preview only, and the gate's table (0.1's replay of
-real rename commits) does not exist yet. There is no apply flag; every answer carries
-`gate: { apply: false, reason }`.
+(`src/files/move-plan.ts`, types `src/files/move-plan-types.ts`). Every answer carries R9's gate
+(`src/files/apply-gate.ts`, see "Move apply" below): `gate.apply` says whether `files move-apply`
+would apply this plan under the current settings, `gate.reason` the first thing that keeps it
+closed.
 
 - `FROM` is a file or folder below the **first** `--root`, `TO` the new path below `--to-root`
   (default: the first root). A rename is a move within one folder. Both are checked as every
@@ -388,9 +403,11 @@ real rename commits) does not exist yet. There is no apply flag; every answer ca
   complete: boolean,  // every file looked at and nothing cut by a limit; never "every usage was found"
   timedOut: boolean,
   binding: { hash /* sha256 */, token /* what --binding takes */, files: { root, path, sha256, identity?: true }[], heads: { root, head }[] },
-  gate: { apply: false, reason } }
+  gate: { apply: boolean, reason: string, languages: ("typescript" | "php" | "text")[],
+          table: { typescript: GateRow, php: GateRow } /* GateRow = { passed, evidence, open } */ } }
 
-MoveEdit = { class: "exact" | "loose" | "persisted", kind, root, path /* as it is now */,
+MoveEdit = { id /* 0-based, the order of groups[].edits flattened; what --select/--unselect name */,
+  class: "exact" | "loose" | "persisted", kind, root, path /* as it is now */,
   newPath? /* the file moves with it */, line, column /* 1-based, UTF-16 units */,
   before /* the exact text there now; "" for an insert */, after: string | null,
   selected /* exact true, loose false, persisted false */, locked /* persisted */,
@@ -417,6 +434,15 @@ answer is `unresolved` with the reason):
 | the moved script's own imports | relative ones recomputed from its new place (ones into a moved folder's own files stay); a run-time `import()` → `unresolved` |
 | `ts-barrel` (loose) | `after: null`: the barrel's re-export is the edit, the import through it stays |
 | `path-string` (loose) | the old path (with or without its extension) → the new one |
+| `file-name` (loose) | the target file's name, with or without its extension, as a whole quoted string or a whole config value after `key:` / `key =` — found only for a distinctive name (at least 4 characters with `_`, `-`, `.`, a digit or an inner capital), every occurrence on a line its own ref and edit: the old name → the new name in the same form; a move between folders that keeps the name has no edit |
+
+Two rules hold for every edit, whatever its kind. A file whose bytes do not all round-trip as
+UTF-8 (a Windows-1252 byte past the first 8 KiB) gets no edit: each of its edits is `unresolved`
+("the file is not UTF-8 text; edit it by hand"), and apply refuses to rewrite such a file too. A
+new text that cannot stand inside the literal it replaces — it holds that literal's quote, a
+backslash, `${` inside a template literal, or a line break anywhere — is `unresolved` ("the new
+text cannot be written inside this string literal …"), never written (`it's.ts` in a
+single-quoted import; a double-quoted one takes it). PHP edits keep their backslashes.
 
 **Binding (R12, AC4).** `binding.files` holds every file under a moved folder (git-ignored
 ones included; `.git` never entered; at most 100 000, beyond that a `limit` entry), the moved
@@ -434,11 +460,91 @@ compares item by item against the old token: a changed file (or the moved folder
 HEAD, a file new in the plan, a file that dropped out of it (named when find usages read it this
 time; otherwise counted in the message). A bare `hash` is refused just as well, without the
 names. Anything that is neither the hash nor a well-formed token is `bad-binding` (exit 2).
-This is the check the later apply runs.
+This is the check `files move-apply` runs. The edit ids are not part of the hash (they follow
+from the edit list, which is).
 
 Not resolved (stated): everything find usages does not resolve; PHP names of classes outside
 the moved file's old folder written relative to its namespace; class names in container
 bindings, routes and config keys; a tsconfig `extends` from a package.
+
+## Move apply (4.2, 4.4)
+
+`files move-apply --root DIR [--root DIR…] [--members] [--to-root DIR] FROM TO --binding TOKEN [--select N…] [--unselect N…] [--check] [--limit N] [--deadline-ms N] [--anyway] [--json]`
+
+Applies the preview the person saw (`src/files/move-apply.ts`), in this order: a checkout a live
+session works in (the first root, `--to-root`, every `--root`) is `busy` (R5) before anything
+runs, a check included; the plan is computed again with `--binding` (required): anything changed
+since — a touched file, a manifest, a HEAD — is `stale-plan` and nothing is written (AC4); with
+`--check` the approved before-checks run, then the plan is computed and bound again, so whatever a
+check changed (a commit, a manifest, a touched file) is `stale-plan` too; then the move. Then:
+
+- **The gate (R9).** Applied only when `gate.apply` is true, else `gate` (exit 2) with the reason.
+  `gate.apply` is true only for a move of one **file** (a folder move stays a preview), a plan that
+  is `complete`, not `timedOut` and has nothing `truncated`, whose `unresolved` names nothing that
+  was not searched (`file-skipped`, `root-unreadable`, `deadline`, `limit`; the reason names the
+  first ones; a credentials file, never read and never edited by any plan, does not close it),
+  whose languages are all
+  `typescript` with TypeScript apply switched on. A language is `typescript` when an editable edit
+  is a `ts-*` kind or the moved file is `.ts/.tsx/.mts/.cts/.js/.jsx/.mjs/.cjs`; `php` when an
+  editable edit is `php-*`, a class moves (`fqcns`) or the file is `.php`; else `text`.
+
+  | language | gate | evidence | open |
+  |---|---|---|---|
+  | typescript | passed | `tests/fixtures/refs/golden.json` (ts-app, ts-shared) checked by `tests/files-refs.test.ts`; replay beside it (2026-12-09, n = 6 commits, one repository): 16/16 import specifiers exact, 0 wrongly preselected, 8 non-import path strings loose only, 3 missed | replay on the owner's repositories (AC2); folder moves |
+  | php | not passed | golden fixtures only | 0.1's PHP replay and Phpactor not measured |
+
+- **The edits.** The preselected ones (`exact`), plus `--select` ids, minus `--unselect` ids. An
+  unknown id (in either), a `--select`ed `locked` edit or edit with `after: null`, or a value that
+  is not a whole number is `bad-select` (exit 2); `--unselect` takes any known id (leaving a
+  locked or text-less edit is harmless). An edit in a root that is neither a `--root` nor `--to-root` (one
+  `--members` added) is not applied and listed in `notApplied` with the reason `attach to edit` (R12).
+- **Per file:** its bytes must still hash to the binding's sha256, each `before` must stand at its
+  line and column (else `stale-plan`); edits go in bottom-up; every line ending (CRLF, CR, LF) and a
+  BOM are kept; an insert is appended at the end of its line.
+- **One journal entry** (`moveWith`, above): `files undo --entry ID` reverses it item by item.
+  Git's index is never touched; no git command writes anything.
+- **Built-in check (R10, runs no project code):** every written script is read again and each
+  applied import specifier is resolved (relative, tsconfig `paths`, `baseUrl`) to the file its old
+  text reached, where that file is now. Every tsconfig it reads (an `extends` chain included) must
+  lie inside a root by its real path; one reached through a linked folder that leaves the checkout
+  is not read, and that import is a failure ("not checked: …"). An applied import whose old
+  resolution the check cannot reproduce is a failure ("could not check: …"), so `ok` is never true
+  unless every applied import was checked. Failures are listed, never thrown.
+- **`--check`:** the approved checks (below) of the edited roots run once before and once after the
+  apply; `checks` compares them per command. Nothing that is not approved runs.
+- **After the move** nothing turns it into a refusal: an error in the built-in check or the
+  after-checks (an unreadable approvals store) leaves `ok: true` with `entry` and names the error
+  in `checksError`; the CLI prints the Undo line in every case.
+
+```ts
+{ ok: true, entry /* journal entry id */,
+  moved: { root, path, toRoot, to },
+  applied: number[],                                   // edit ids written
+  notApplied: { id, root, path, reason: "attach to edit" }[],
+  unresolved: Ref[],                                   // the plan's, unchanged
+  builtinCheck: { ok: boolean, failures: { root, path, line, specifier, reason }[] },
+  checks?: { root, command, outcome: "ok" | "broke" | "still-failing" | "fixed" | "after-only",
+             before: CheckResult | null, after: CheckResult }[],
+  checksError?: string }                               // the move is applied; a check after it failed
+```
+
+`files settings [--json]` → `{ schema: 1, apply: { typescript: boolean, php: false }, gate: { typescript: GateRow, php: GateRow } }`.
+`files settings set apply-typescript|apply-php on|off [--json]` → `{ ok: true, apply }`;
+`apply-php on` is refused `gate` (exit 2) while PHP's gate has not passed; off is always allowed;
+another key or value is a usage error (exit 1). Store: `<state root>/files-settings.json`
+(store row `files-settings`, mode 0600, written atomically, unknown keys kept; absent or
+unparsable is all off). Way out: `files settings set apply-typescript off`, or delete the file.
+
+### Approved checks (4.3, R10)
+
+`files checks [--root DIR] [--json]` lists, `files checks approve --root DIR --command TEXT`
+approves exactly `TEXT` for that root, `files checks revoke --root DIR [--command TEXT]` removes
+one or all of a root, `files checks run --root DIR [--root DIR…]` runs them now
+(`src/commands/files-checks.ts`, store row `files-checks`). A command runs only as approved for
+its root, through the platform shell in the root, stdin closed, with a timeout and capped,
+masked output; changed text needs a new approval. The store is read again before each command:
+one revoked while an earlier one ran does not start. A command that is empty, too long or carries
+a credential is refused `bad-command`.
 
 ## Error codes
 
@@ -463,8 +569,11 @@ bindings, routes and config keys; a tsconfig `extends` from a package.
 | `bad-regex` | `--mode regex` with an invalid expression |
 | `stale` | (writeFiles) a file changed since it was shown |
 | `stale-plan` | (move-plan `--binding`) a touched file, a manifest or a HEAD changed since the preview, or a file joined or left the plan; `changed` names them |
-| `bad-binding` | (move-plan `--binding`) not a `binding.hash` or a well-formed `binding.token` |
-| `conflict` | a copy did not match its source (the operation was rolled back) |
+| `bad-binding` | (move-plan, move-apply `--binding`) not a `binding.hash` or a well-formed `binding.token`; move-apply without one |
+| `gate` | (move-apply) R9's gate keeps this plan closed (the reason says why); (settings) a language whose gate has not passed cannot be switched on |
+| `bad-select` | (move-apply) an unknown edit id, a `--select`ed locked edit or edit with no new text, or not a whole number |
+| `bad-command` | (checks approve) an empty, too long or credential-carrying command |
+| `conflict` | a copy did not match its source (the operation was rolled back); (move-apply) a file to rewrite is not UTF-8 text throughout |
 | `not-installed` | (open) the target is not installed here |
 
 ## The GUI's calls (CLI allowlist entries)
