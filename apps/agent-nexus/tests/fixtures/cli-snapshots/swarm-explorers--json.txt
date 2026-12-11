@@ -1,0 +1,3 @@
+{"noun":"explorers","maxPerHost":5,"maxPerHostLimit":12,"roles":["first-time visitor","returning visitor","visitor comparing options"]}
+--- stderr ---
+--- exit 0 ---

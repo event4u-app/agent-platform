@@ -121,16 +121,35 @@ test("a token in the title or a --set value is refused too", (t) => {
   assert.doesNotMatch(fs.readFileSync(path.join(vaultDir(home), "items", `${id}.md`), "utf8"), /where/);
 });
 
+test("a token in a shared/ entry is refused under its own store name and rests nowhere", (t) => {
+  const home = tempHome(t);
+  const needles = tokens(found.find((f) => f.name === "github-pat")!.text);
+  const r = run(home, ["add", "--kind", "note", "--title", "release", "--zone", "shared", "--owner", "--project", "widget", "--body-file", "-"], { input: `${needles[0]}\n` });
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /space\.shared refused: secret-found/);
+  for (const n of needles) assert.ok(!r.stderr.includes(n) && !r.stdout.includes(n), "the refusal quoted the value");
+  assert.deepEqual(leaks(home, needles), []);
+  const shared = path.join(vaultDir(home), "shared");
+  assert.deepEqual(fs.existsSync(shared) ? fs.readdirSync(shared).filter((f) => f.endsWith(".md")) : [], []);
+});
+
 test("a missing or throwing guard refuses the write", (t) => {
   const dir = tempDir(t);
   const file = path.join(dir, "x.md");
-  for (const guard of [undefined, null, () => { throw new Error("boom"); }]) {
-    assert.throws(
-      () => writeGuarded({ store: "space.items", file, text: "harmless\n", guard: guard as never, root: dir }),
-      (e: unknown) => e instanceof SpaceError && e.exit === 4 && /guard-(missing|failed)/.test(e.message),
-    );
-    assert.equal(fs.existsSync(file), false);
+  for (const store of ["space.items", "space.shared"]) {
+    const cases: Array<[unknown, string]> = [[undefined, "guard-missing"], [null, "guard-missing"], [() => { throw new Error("boom"); }, "guard-failed"]];
+    for (const [guard, reason] of cases) {
+      assert.throws(
+        () => writeGuarded({ store, file, text: "harmless\n", guard: guard as never, root: dir }),
+        (e: unknown) => e instanceof SpaceError && e.exit === 4 && e.message.includes(store) && e.message.includes(reason),
+      );
+      assert.equal(fs.existsSync(file), false);
+    }
   }
+  assert.throws(
+    () => addEntry({ env: { EVENT4U_SPACE_HOME: path.join(dir, "space") }, vault: "personal", kind: "note", title: "x", zone: "shared", project: "widget", owner: true, guard: undefined }),
+    (e: unknown) => e instanceof SpaceError && e.exit === 4 && e.message.includes("space.shared") && e.message.includes("guard-missing"),
+  );
   const env = { EVENT4U_SPACE_HOME: path.join(dir, "space") };
   assert.throws(() => addEntry({ env, vault: "personal", kind: "note", title: "x", guard: undefined }), (e: unknown) => e instanceof SpaceError && e.exit === 4);
   assert.deepEqual(filesBelow(path.join(dir, "space")).filter((f) => f.endsWith(".md")), []);

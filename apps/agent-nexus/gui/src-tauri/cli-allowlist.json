@@ -107,6 +107,7 @@
     { "id": "workflows", "windows": ["main"], "args": ["workflows", { "v": "KEY" }, "--json", { "opt": ["--live"] }] },
     { "id": "workflows-council-say", "windows": ["main"], "args": ["workflows", { "v": "KEY" }, "--council", { "v": "ID" }, "--say", { "v": "TEXT" }, "--json"] },
     { "id": "workflows-council-control", "windows": ["main"], "args": ["workflows", { "v": "KEY" }, "--council", { "v": "ID" }, { "one": ["--pause", "--resume", "--stop"] }, "--json"] },
+    { "id": "workflows-council-history", "windows": ["main"], "args": ["workflows", { "v": "KEY" }, "--council", { "v": "ID" }, "--history", "--json"] },
     { "id": "deliberation-get", "windows": ["main"], "args": ["deliberation", "get", { "opt": ["--session", { "v": "KEY" }] }, "--json"] },
     { "id": "deliberation-set", "windows": ["main"], "args": ["deliberation", "set", { "v": "ID" }, { "opt": ["--session", { "v": "KEY" }] }, "--json"] },
     { "id": "workflows-arena-rename", "windows": ["main"], "args": ["workflows", { "v": "KEY" }, "--arena", { "v": "ID" }, { "one": ["--name", "--decision"] }, { "v": "TEXT" }, "--json"] },

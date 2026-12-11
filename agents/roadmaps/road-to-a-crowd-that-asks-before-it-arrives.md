@@ -221,17 +221,41 @@ blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository unt
 
 ## Phase 4 — Explorers (owned with the swarm roadmap of the same round)
 
-blocked (4.1–4.5): owned with the swarm roadmap; the explorer ceiling (CQ3) and name (CQ1) are open.
+Council 2026-12-10 (subscription seats; anthropic answered, openai timed out, quorum 1 of 2; the api pass got no seat;
+prompt and answer local under `agents/runtime/council/`): CQ3's explorer row — 5 members per host for every target class,
+stored as an editable default (`swarm explorers set --max-per-host N`, 1–12); production and unknown are gated by the
+per-start ask, not by a lower number. CQ1's explorer name — "explorers" as a working name a developer may choose, the
+internal identifier kept apart from the display label (`EXPLORER_NOUN`), the owner informed; dissent recorded: the
+openai seat's first round wanted the name put to the owner, so CQ1 stays listed for the owner. Council risk noted and
+built: on production or unknown the members are told to act read-only.
 
-- [ ] **4.1 Member ceiling per host** in the swarm start. verify: above it → refused with the number.
-- [ ] **4.2 Target on the swarm;** class resolved before the first member;
+- [x] **4.1 Member ceiling per host** in the swarm start. verify: above it → refused with the number.
+      done: 2026-12-10, `NX:src/swarm-target.ts` (`ceilingRefusal`, `hostMembers`; loopback spellings fold through
+      crowd's `hostKeys`), checked under the swarm store's lock (`addSwarm` check), refused never truncated; setting
+      `explorers.json` (store-manifest row `swarm-explorers`, way out `swarm explorers reset`). tests/swarm-target.test.ts
+      "4.1: members per host …", "4.1: above the ceiling …", "4.1: a start above the ceiling writes and starts nothing".
+- [x] **4.2 Target on the swarm;** class resolved before the first member;
       production and unknown ask. verify: tests per class.
+      done: 2026-12-10, `swarm start --target URL` resolves the class with crowd's `classifyHost` and the project's
+      environment file before anything is written; local and declared development/staging start; production and
+      unknown are refused unless the person types the host back (`--confirm-host HOST:PORT`) in their own terminal
+      (crowd's `terminalRefusal`: never below an agent, a Nexus pane or the app terminal); recorded as
+      `target.confirmed`. tests/swarm-target.test.ts "4.2: …" (local, unknown, production, development/staging, bad URLs).
 - [ ] **4.3 A browser per member** = the public leg with its own folder;
       offered only once the agent-seat roadmap's 3.1 exists.
       verify: two members never share a folder.
-- [ ] **4.4 Roles** in an editable list; each member's first message names
+      blocked: `apps/agent-nexus/agents/roadmaps/road-to-a-browser-the-agent-enters-by-its-own-door.md` 3.1 is still open
+      (its failed-tool clause waits on spikes 0.3–0.5 on the owner's machine, BQ8); until it closes, explorers browse with
+      whatever tools their session has and "Visit only <host>" is an instruction, not a fence.
+- [x] **4.4 Roles** in an editable list; each member's first message names
       role and area. verify: record shows each role.
+      done: 2026-12-10, `swarm explorers set --roles a,b` (or `--roles` on the start), cycled over the members, stored as
+      `members[].role`; each first message is `explorerPreamble` (role, area, only address; read-only line on production
+      and unknown) then the task, also for a member the machine held and started later; the task is read back through the
+      preamble (`taskCandidates`). Window: role and target on the swarm card (en, de). These are labels for an agent, not
+      AC role agents (swarm roadmap's deferred row). tests/swarm-target.test.ts "4.4: …", gui/src/v3/swarm.test.tsx.
 - [ ] **4.5 Findings → visit** only through 3.2. verify: no path writes a visit without showing it.
+      blocked: needs 3.2 (the AC command, handed over; agent-config's repository until cutover 6.2).
 
 ## Phase 5 — Production, last and only by answer
 

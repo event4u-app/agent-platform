@@ -29,7 +29,7 @@ import { findStart, keyHash, readStarts, TURN_INPUT_ENV, type PrintResult } from
 import { projectStart } from "../project-resolve.js";
 import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
-import { makePlainDir } from "../plain-dir.js";
+import { confineDir, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { loadProjects, ProjectError, type Project } from "../projects.js";
 import type { ProviderId } from "../providers.js";
 import type { Starter } from "../start-mode.js";
@@ -188,11 +188,9 @@ interface IssuedToken {
 }
 
 /** <file>'s folder, created when missing; refused when it is a symlink, so the store stays where it is named. */
-function tokensDir(file: string): string {
+function tokensDir(file: string): ConfinedDir {
   const dir = path.dirname(file);
-  fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
-  makePlainDir(dir, `${dir} is a symlink; the voice start store stays inside the root`);
-  return dir;
+  return confineDir(path.dirname(dir), [path.basename(dir)], (d) => `${d} is a symlink; the voice start store stays inside the root`);
 }
 
 function readTokens(file: string, now: number): IssuedToken[] {
@@ -212,19 +210,13 @@ function readTokens(file: string, now: number): IssuedToken[] {
  * at which it decides.
  */
 function updateTokens<T>(file: string, clock: () => number, change: (tokens: IssuedToken[], now: number) => T): T {
-  tokensDir(file);
+  const store = tokensDir(file);
   return withFileLockSync(file, () => {
     const now = clock();
     const tokens = readTokens(file, now);
     const out = change(tokens, now);
-    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, tokens })}\n`, { mode: 0o600, flag: "wx" });
-    try {
-      fs.renameSync(tmp, file);
-    } catch (e) {
-      fs.rmSync(tmp, { force: true });
-      throw e;
-    }
+    const name = path.basename(file);
+    writeConfined(store, name, `${JSON.stringify({ v: 1, tokens })}\n`, { tmpName: `${name}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp` });
     return out;
   });
 }

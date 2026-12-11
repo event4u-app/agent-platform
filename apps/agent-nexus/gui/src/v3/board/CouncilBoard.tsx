@@ -9,14 +9,19 @@
  * rounds.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Armchair, Hand, Scale, Send, Square, User, Users, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Armchair, ChevronLeft, ChevronRight, Hand, History, Scale, Send, Square, User, Users, X } from "lucide-react";
 
 import { cn } from "../../lib/utils.js";
 import { t, tp, type TKey } from "../../i18n/index.js";
 import { Markdown } from "../markdown/Markdown.js";
-import type { CouncilLive, CouncilMessage, CouncilSeat, CouncilView, LiveSeat, LiveStatus } from "./types.js";
+import { foldLive, liveHistorySteps } from "../../../../src/council-live-fold.js";
+import type { CouncilHistory, CouncilLive, CouncilMessage, CouncilSeat, CouncilView, LiveSeat, LiveStatus } from "./types.js";
 import { useMotion } from "./use-motion.js";
+import type { PetMotion } from "../../pet/model.js";
+import { BoardFigure } from "./BoardFigure.js";
+import { SEAT_REACTION } from "./figures.js";
+import { useBoardFigures } from "./use-board-figures.js";
 import "./board.css";
 
 /** Where seat `i` of `n` sits around the table, in % of the table's box: the first at the top, clockwise. Pure. */
@@ -80,12 +85,15 @@ interface TableSeat {
   live?: LiveSeat;
 }
 
-/** The seats to draw: the live table's, joined to the file's answers by seat id; else the file's seats and empty chairs. Pure. */
-export function tableSeats(council: CouncilView, shown: readonly CouncilSeat[]): TableSeat[] {
+/**
+ * The seats to draw: the live table's, joined to the file's answers by seat id; else the file's seats and empty chairs.
+ * `reveal`: whether a live seat may show its answer from the file (history: only once the log reached that answer). Pure.
+ */
+export function tableSeats(council: CouncilView, shown: readonly CouncilSeat[], reveal?: (seat: LiveSeat) => boolean): TableSeat[] {
   const live = council.live;
   if (live) {
     return live.seats.map((s) => {
-      const answer = shown.find((a) => (a.seatId ?? a.provider) === s.id) ?? shown.find((a) => !a.seatId && a.provider === s.member);
+      const answer = reveal && !reveal(s) ? undefined : (shown.find((a) => (a.seatId ?? a.provider) === s.id) ?? shown.find((a) => !a.seatId && a.provider === s.member));
       return { id: s.id, provider: s.member, model: s.model ?? answer?.model ?? "", role: s.role, state: s.state, turn: s.turn, headline: s.headline ?? answer?.headline, error: s.error ?? answer?.error, absent: s.absent, answer, live: s };
     });
   }
@@ -101,16 +109,57 @@ export interface CouncilBoardProps {
   running?: { doing: string };
   /** Speak at a live table; absent: the human seat only watches. */
   speak?: (run: string, msg: CouncilMessage) => Promise<void>;
+  /** Read a live table's whole log, once, when its history opens; absent: no history. */
+  history?: (run: string) => Promise<CouncilHistory>;
 }
 
-export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
+type HistoryRead = { state: "reading" } | { state: "failed"; error: string } | { state: "ready"; data: CouncilHistory };
+
+const FINISHED_STATES: readonly LiveSeat["state"][] = ["answered", "failed"];
+
+const FEED_KEYS: Record<string, TKey> = {
+  "seat.thinking": "council.feed.seat.thinking",
+  "seat.answered": "council.feed.seat.answered",
+  "seat.answeredPlain": "council.feed.seat.answeredPlain",
+  "seat.failed": "council.feed.seat.failed",
+  "seat.failedPlain": "council.feed.seat.failedPlain",
+  "human.said": "council.feed.human.said",
+  "human.refused": "council.feed.human.refused",
+  "run.paused": "council.feed.run.paused",
+  "run.resumed": "council.feed.run.resumed",
+  "run.stopping.pauseLimit": "council.feed.run.stopping.pauseLimit",
+  "run.stopping.you": "council.feed.run.stopping.you",
+  "run.finished.completed": "council.feed.run.finished.completed",
+  "run.finished.stopped": "council.feed.run.finished.stopped",
+  "run.finished.failed": "council.feed.run.finished.failed",
+};
+
+/** A feed line in the shown language: its code through t(), what the log recorded (roles, headlines, remarks, errors) as written; an unknown code shows the CLI's text. */
+export function feedText(f: { text: string; code?: string; params?: Record<string, string | number> }): string {
+  const key = f.code ? FEED_KEYS[f.code] : undefined;
+  return key ? t(key, f.params ?? {}) : f.text;
+}
+
+export function CouncilBoard({ council, running, speak, history }: CouncilBoardProps) {
   const motion = useMotion();
+  const figure = useBoardFigures();
   const [round, setRound] = useState<number | null>(null);
   const [open, setOpen] = useState<TableSeat | null>(null);
+  const [hist, setHist] = useState<HistoryRead | null>(null);
+  /** How many events of the log the history shows; null: all of them. */
+  const [at, setAt] = useState<number | null>(null);
+  const reading = useRef(0);
   useEffect(() => {
     setRound(null);
     setOpen(null);
+    setHist(null);
+    setAt(null);
+    reading.current++;
   }, [council?.name]);
+  const histData = hist?.state === "ready" ? hist.data : null;
+  const histStem = council?.live?.stem ?? (council?.livePruned ? council.name : "");
+  const steps = useMemo(() => (histData ? liveHistorySteps(histData.events, histStem) : []), [histData, histStem]);
+  const finalSeats = useMemo(() => new Map((histData ? (foldLive(histData.events, histStem, true, { feedKeep: 0 })?.seats ?? []) : []).map((s) => [s.id, s])), [histData, histStem]);
 
   if (!council)
     return (
@@ -128,13 +177,50 @@ export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
       </div>
     );
 
-  const live = council.live;
-  const rounds = council.kind === "debate" ? council.rounds : [];
-  const shown = council.kind === "debate" ? ((rounds.find((r) => r.round === round) ?? rounds[rounds.length - 1])?.seats ?? council.seats) : council.seats;
-  const seats = tableSeats(council, shown);
+  const today = council.live;
+  // A log cut before its start has no table to draw, yet its history is offered and says why it is empty.
+  const logStem = today?.stem ?? (council.livePruned ? council.name : null);
+  // History: the table after the first `at` events of the log, folded the way the CLI folds it (src/council-live-fold.ts).
+  const inHistory = !!hist && !!logStem;
+  const total = histData?.events.length ?? 0;
+  const shownEvents = at ?? total;
+  const isLast = shownEvents >= total;
+  // An unfinished log from a session that ended folds as failed: the last frame says so as today's table does.
+  const sessionLive = !(today?.status === "failed" && !today.finishedAt);
+  const frame = histData && logStem ? foldLive(histData.events, logStem, isLast ? sessionLive : true, { upTo: shownEvents, feedKeep: Infinity }) : null;
+  // What the response file holds — answers, blind labels, decision, cost, quorum, chairman — agent-config writes after
+  // the run: a frame shows it only once its events include run.finished. Before that, an answer shows only once the
+  // log recorded that seat's final answer, and blind labels never (the response → provider mapping is written last).
+  const frameFinished = !!histData && histData.events.slice(0, shownEvents).some((e) => e.type === "run.finished");
+  const withheld = !!frame && !frameFinished;
+  const shownCouncil: CouncilView = withheld ? { ...council, live: frame, costUsd: undefined, quorum: undefined, decision: undefined, chairman: undefined } : frame ? { ...council, live: frame } : council;
+  const live = shownCouncil.live;
+  const rounds = council.kind === "debate" && !inHistory ? council.rounds : [];
+  const fileSeats = council.kind === "debate" && !inHistory ? ((rounds.find((r) => r.round === round) ?? rounds[rounds.length - 1])?.seats ?? council.seats) : council.seats;
+  const shown = withheld ? fileSeats.map(({ blindLabel: _blind, ...a }) => a) : fileSeats;
+  const reveal =
+    withheld
+      ? (s: LiveSeat) => {
+          const last = finalSeats.get(s.id);
+          return !!last && FINISHED_STATES.includes(s.state) && FINISHED_STATES.includes(last.state) && last.turn === s.turn;
+        }
+      : undefined;
+  const seats = tableSeats(shownCouncil, shown, reveal);
+  const openSeat = open ? (seats.find((s) => s.id === open.id) ?? open) : null;
   const human = !!live && (live.listening || live.said.length > 0);
+  const toggleHistory = () => {
+    const ticket = ++reading.current;
+    setAt(null);
+    if (hist || !history || !logStem) return setHist(null);
+    setHist({ state: "reading" });
+    history(logStem).then(
+      (data) => void (reading.current === ticket && setHist({ state: "ready", data })),
+      (e: unknown) => void (reading.current === ticket && setHist({ state: "failed", error: e instanceof Error ? e.message : String(e) })),
+    );
+  };
   const speaking = seats.find((s) => s.state === "thinking");
   const status = live ? STATUS[live.status] : council.open ? STATUS.running : null;
+  const historyIndex = steps.reduce((idx, s, i) => (s.n <= shownEvents ? i : idx), -1);
 
   return (
     <div className="ab-board flex min-h-0 min-w-0 flex-1" data-motion={motion}>
@@ -145,19 +231,27 @@ export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
               <Users className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-[14px] font-semibold text-ac-text">{council.ask || council.artefact || council.name}</h2>
+              <div className="flex items-start gap-2">
+                <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ac-text">{council.ask || council.artefact || council.name}</h2>
+                {logStem && history && (
+                  <button type="button" aria-pressed={inHistory} onClick={toggleHistory} className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px]", inHistory ? "border-ac-brand-line bg-ac-brand-tint font-medium text-ac-brand-text" : "border-ac-line text-ac-text hover:bg-ac-raise")}>
+                    <History className="size-3.5" />
+                    {t("council.history.toggle")}
+                  </button>
+                )}
+              </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-ac-soft">
                 <span className="rounded-full bg-ac-raise px-2 py-0.5 font-ac-mono">{council.name}</span>
                 {council.mode && <span className="rounded-full bg-ac-raise px-2 py-0.5">{council.mode}</span>}
                 <span className="rounded-full bg-ac-raise px-2 py-0.5">{tp("council.board.seats", seats.filter((s) => s.state !== "absent").length)}</span>
                 {live && live.turn > 0 && <span className="rounded-full bg-ac-raise px-2 py-0.5">{t("council.board.turn", { n: live.turn })}</span>}
-                {council.quorum?.status && (
-                  <span className={cn("rounded-full px-2 py-0.5", council.quorum.status === "concluded" ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-warn-tint text-ac-warn-text")}>
-                    {t("council.board.quorum", { status: quorumLabel(council.quorum.status) })}
-                    {council.quorum.present !== undefined && council.quorum.total !== undefined ? ` · ${council.quorum.present}/${council.quorum.total}` : ""}
+                {shownCouncil.quorum?.status && (
+                  <span className={cn("rounded-full px-2 py-0.5", shownCouncil.quorum.status === "concluded" ? "bg-ac-ok-tint text-ac-ok-text" : "bg-ac-warn-tint text-ac-warn-text")}>
+                    {t("council.board.quorum", { status: quorumLabel(shownCouncil.quorum.status) })}
+                    {shownCouncil.quorum.present !== undefined && shownCouncil.quorum.total !== undefined ? ` · ${shownCouncil.quorum.present}/${shownCouncil.quorum.total}` : ""}
                   </span>
                 )}
-                {money(council.costUsd) && <span className="rounded-full bg-ac-raise px-2 py-0.5">{money(council.costUsd)}</span>}
+                {money(shownCouncil.costUsd) && <span className="rounded-full bg-ac-raise px-2 py-0.5">{money(shownCouncil.costUsd)}</span>}
                 {status && (
                   <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5", status.className)}>
                     {status.pulse && <span className="ab-pulse inline-block size-1.5 rounded-full bg-current" />}
@@ -191,39 +285,51 @@ export function CouncilBoard({ council, running, speak }: CouncilBoardProps) {
           </div>
         )}
 
-        <div className={cn("ct-table mb-10 mt-14", (live?.listening || council.open) && "ct-live")}>
+        <div className={cn("ct-table mb-10 mt-14", !inHistory && (live?.listening || council.open) && "ct-live")}>
           <div className="ct-surface flex items-center justify-center p-[6%]">
-            <Centre council={council} speaking={speaking} live={live} />
+            <Centre council={shownCouncil} speaking={speaking} live={live} />
           </div>
           {seats.map((s, i) => {
             const place = human ? seatPlaceWithHuman(i, seats.length) : seatPlace(i, seats.length);
-            return <SeatCard key={s.id} seat={s} place={place} width={seatWidth(seats.length + (human ? 1 : 0))} selected={open?.id === s.id} onOpen={() => setOpen(s)} />;
+            return <SeatCard key={s.id} seat={s} place={place} width={seatWidth(seats.length + (human ? 1 : 0))} selected={openSeat?.id === s.id} onOpen={() => setOpen(s)} figure={figure} motion={motion} />;
           })}
-          {human && live && <HumanSeat live={live} width={seatWidth(seats.length + 1)} />}
+          {human && live && <HumanSeat live={live} width={seatWidth(seats.length + 1)} watching={inHistory} />}
         </div>
 
-        {live && <SpeakerArea live={live} speak={speak} />}
+        {inHistory && hist ? (
+          <HistoryArea
+            read={hist}
+            hasStart={!!histData && !!foldLive(histData.events, histStem, true, { feedKeep: 0 })}
+            steps={steps}
+            index={historyIndex}
+            atEnd={isLast}
+            onPick={(n) => setAt(n)}
+            onEnd={() => setAt(null)}
+          />
+        ) : (
+          live && <SpeakerArea live={live} speak={speak} />
+        )}
       </div>
 
-      {open && (
+      {openSeat && (
         <aside className="flex w-[440px] shrink-0 flex-col border-l border-ac-line bg-ac-panel" aria-label={t("council.seat.panel")}>
           <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ac-line px-3">
-            <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{open.role ?? open.id}</span>
-            <span className="truncate font-ac-mono text-[11px] text-ac-muted">{[open.provider, open.model].filter(Boolean).join(" · ")}</span>
+            <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ac-text">{openSeat.role ?? openSeat.id}</span>
+            <span className="truncate font-ac-mono text-[11px] text-ac-muted">{[openSeat.provider, openSeat.model].filter(Boolean).join(" · ")}</span>
             <button type="button" aria-label={t("council.seat.close")} onClick={() => setOpen(null)} className="inline-flex size-6 items-center justify-center rounded-md text-ac-muted hover:bg-ac-raise hover:text-ac-text">
               <X className="size-3.5" />
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {open.live?.brief && <p className="mb-2 rounded-md bg-ac-raise px-2 py-1.5 text-[12px] text-ac-soft">{open.live.brief}</p>}
-            {open.error && <p className="mb-2 rounded-md bg-ac-alert-tint px-2 py-1.5 text-[11.5px] text-ac-alert-text">{open.error}</p>}
-            {open.absent && <p className="mb-2 rounded-md bg-ac-raise px-2 py-1.5 text-[11.5px] text-ac-muted">{t("council.seat.couldNotSit", { reason: open.absent })}</p>}
-            {open.answer?.text ? (
-              <Markdown source={open.answer.text} className="text-[12px]" />
+            {openSeat.live?.brief && <p className="mb-2 rounded-md bg-ac-raise px-2 py-1.5 text-[12px] text-ac-soft">{openSeat.live.brief}</p>}
+            {openSeat.error && <p className="mb-2 rounded-md bg-ac-alert-tint px-2 py-1.5 text-[11.5px] text-ac-alert-text">{openSeat.error}</p>}
+            {openSeat.absent && <p className="mb-2 rounded-md bg-ac-raise px-2 py-1.5 text-[11.5px] text-ac-muted">{t("council.seat.couldNotSit", { reason: openSeat.absent })}</p>}
+            {openSeat.answer?.text ? (
+              <Markdown source={openSeat.answer.text} className="text-[12px]" />
             ) : (
-              <p className="text-[12px] text-ac-muted">{open.state === "thinking" ? t("council.seat.thinkingFull") : open.headline ? t("council.seat.headlineOnly", { headline: open.headline }) : t("council.seat.noAnswer")}</p>
+              <p className="text-[12px] text-ac-muted">{openSeat.state === "thinking" ? t("council.seat.thinkingFull") : openSeat.headline ? t("council.seat.headlineOnly", { headline: openSeat.headline }) : t("council.seat.noAnswer")}</p>
             )}
-            {open.answer?.truncated && <p className="mt-2 text-[11px] text-ac-muted">{t("council.seat.truncated", { path: `agents/runtime/council/responses/${council.name}` })}</p>}
+            {openSeat.answer?.truncated && <p className="mt-2 text-[11px] text-ac-muted">{t("council.seat.truncated", { path: `agents/runtime/council/responses/${council.name}` })}</p>}
           </div>
         </aside>
       )}
@@ -271,7 +377,7 @@ function Centre({ council, speaking, live }: { council: CouncilView; speaking?: 
 
 const SEAT_STATE: Record<TableSeat["state"], TKey> = { waiting: "council.seatState.waiting", thinking: "council.seatState.thinking", answered: "council.seatState.answered", failed: "council.seatState.failed", skipped: "council.seatState.skipped", absent: "council.seat.absent" };
 
-function SeatCard({ seat, place, width, selected, onOpen }: { seat: TableSeat; place: { left: number; top: number }; width: string; selected: boolean; onOpen: () => void }) {
+function SeatCard({ seat, place, width, selected, onOpen, figure, motion }: { seat: TableSeat; place: { left: number; top: number }; width: string; selected: boolean; onOpen: () => void; figure: string | null; motion: PetMotion }) {
   const style = { left: `${place.left}%`, top: `${place.top}%`, width };
   if (seat.state === "absent")
     return (
@@ -296,6 +402,7 @@ function SeatCard({ seat, place, width, selected, onOpen }: { seat: TableSeat; p
       style={style}
     >
       <div className="flex items-center gap-1.5">
+        <BoardFigure sheet={figure} reaction={SEAT_REACTION[seat.state]} motion={motion} />
         <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ac-raise text-[11px] font-bold text-ac-soft">{mono(seat.provider)}</span>
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ac-text">{seat.role ?? seat.model ?? seat.id}</span>
         {seat.answer?.blindLabel && <span className="shrink-0 rounded bg-ac-raise px-1 text-[11px] text-ac-muted">{seat.answer.blindLabel.replace("Response-", "")}</span>}
@@ -316,7 +423,7 @@ function SeatCard({ seat, place, width, selected, onOpen }: { seat: TableSeat; p
   );
 }
 
-function HumanSeat({ live, width }: { live: CouncilLive; width: string }) {
+function HumanSeat({ live, width, watching }: { live: CouncilLive; width: string; watching?: boolean }) {
   const last = live.said[live.said.length - 1];
   return (
     <div className={cn("ct-seat rounded-[10px] border-2 border-ac-violet-line bg-ac-violet-tint p-2", live.status === "paused" && "ab-ring")} style={{ left: `${HUMAN_PLACE.left}%`, top: `${HUMAN_PLACE.top}%`, width }} aria-label={t("council.human.seat")}>
@@ -327,7 +434,7 @@ function HumanSeat({ live, width }: { live: CouncilLive; width: string }) {
         <span className="text-[11px] font-semibold text-ac-violet-text">{t("council.human.you")}</span>
         {live.status === "paused" && <Hand className="ml-auto size-3.5 text-ac-warn-text" aria-label={t("council.human.handRaised")} />}
       </div>
-      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ac-text">{last ? last.text : live.listening ? t("council.human.speakBelow") : t("council.human.saidNothing")}</p>
+      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ac-text">{last ? last.text : live.listening && !watching ? t("council.human.speakBelow") : t("council.human.saidNothing")}</p>
     </div>
   );
 }
@@ -368,7 +475,7 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
         {live.feed.map((f, i) => (
           <li key={`${i}:${f.at}`} className={cn("flex gap-2 border-b border-ac-line px-3 py-1.5 text-[11.5px] last:border-b-0", i === live.feed.length - 1 && "ab-enter", f.kind === "human" ? "bg-ac-violet-tint text-ac-violet-text" : f.kind === "table" ? "text-ac-muted" : "text-ac-text")}>
             <span className="shrink-0 font-ac-mono text-[11px] text-ac-muted">{f.at.slice(11, 19)}</span>
-            <span className="min-w-0">{f.text}</span>
+            <span className="min-w-0">{feedText(f)}</span>
           </li>
         ))}
         {!live.feed.length && <li className="px-3 py-2 text-[11.5px] text-ac-muted">{t("council.speaker.notStarted")}</li>}
@@ -428,6 +535,53 @@ function SpeakerArea({ live, speak }: { live: CouncilLive; speak?: (run: string,
           {error && <p className="mt-2 text-[11.5px] text-ac-alert-text">{error}</p>}
           {live.refused > 0 && <p className="mt-2 text-[11px] text-ac-warn-text">{tp("council.speaker.refused", live.refused)}</p>}
         </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Under the table in history: every line of the log's feed, the one shown marked; a line, or previous / next, sets
+ * the table to the log up to that line. No say, pause or stop: history only watches.
+ */
+function HistoryArea({ read, hasStart, steps, index, atEnd, onPick, onEnd }: { read: HistoryRead; hasStart: boolean; steps: ReturnType<typeof liveHistorySteps>; index: number; atEnd: boolean; onPick: (n: number) => void; onEnd: () => void }) {
+  const pruned = read.state === "ready" && read.data.pruned;
+  const last = steps.length - 1;
+  const next = () => (index < last ? onPick(steps[index + 1]!.n) : onEnd());
+  return (
+    <section aria-label={t("council.history.area")} className="mx-auto max-w-[760px]">
+      {read.state === "reading" && <p className="px-1 py-2 text-[11.5px] text-ac-muted">{t("council.history.reading")}</p>}
+      {read.state === "failed" && <p className="rounded-md bg-ac-alert-tint px-2 py-1.5 text-[11.5px] text-ac-alert-text">{t("council.history.readFailed", { error: read.error })}</p>}
+      {read.state === "ready" && (pruned || !hasStart) && (
+        <p className="mb-2 rounded-md bg-ac-warn-tint px-2 py-1.5 text-[11.5px] text-ac-warn-text">{pruned ? (hasStart ? t("council.history.pruned") : t("council.history.prunedNoStart")) : t("council.history.noStart")}</p>
+      )}
+      {steps.length > 0 && (
+        <>
+          <div className="mb-2 flex items-center gap-2">
+            <button type="button" aria-label={t("council.history.previous")} disabled={index <= 0} onClick={() => onPick(steps[index - 1]!.n)} className="inline-flex size-7 items-center justify-center rounded-md border border-ac-line text-ac-text hover:bg-ac-raise disabled:opacity-70">
+              <ChevronLeft className="size-3.5" />
+            </button>
+            <span className="text-[11.5px] text-ac-soft">{t("council.history.position", { n: Math.max(1, index + 1), total: steps.length })}</span>
+            <button type="button" aria-label={t("council.history.next")} disabled={index >= last && atEnd} onClick={next} className="inline-flex size-7 items-center justify-center rounded-md border border-ac-line text-ac-text hover:bg-ac-raise disabled:opacity-70">
+              <ChevronRight className="size-3.5" />
+            </button>
+          </div>
+          <ol className="max-h-[320px] overflow-y-auto rounded-[10px] border border-ac-line bg-ac-panel">
+            {steps.map((f, i) => (
+              <li key={`${i}:${f.n}`} className="border-b border-ac-line last:border-b-0">
+                <button
+                  type="button"
+                  aria-current={i === index ? "step" : undefined}
+                  onClick={() => onPick(f.n)}
+                  className={cn("flex w-full gap-2 px-3 py-1.5 text-left text-[11.5px] hover:bg-ac-raise", i === index && "bg-ac-brand-tint", f.kind === "human" ? "text-ac-violet-text" : f.kind === "table" ? "text-ac-muted" : "text-ac-text")}
+                >
+                  <span className="shrink-0 font-ac-mono text-[11px] text-ac-muted">{f.at.slice(11, 19)}</span>
+                  <span className="min-w-0">{feedText(f)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );

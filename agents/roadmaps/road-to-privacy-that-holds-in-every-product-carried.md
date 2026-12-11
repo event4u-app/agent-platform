@@ -78,10 +78,49 @@ status: open
 
 ## Phase 2 — Writers that arrive later
 
-- [ ] **2.5 Space** meets 2.1-2.4 from its first contract (Space roadmap D9).
+- [x] **2.5 Space** meets 2.1-2.4 from its first contract (Space roadmap D9).
       verify: Space's suite reads the corpus; `check-stores` covers its
       manifest.
       Deferred: Space does not exist; trigger: its first contract.
+      done (2026-12-11): the trigger fired (`apps/agent-space` exists); the
+      verify line holds. Corpus (2.1): `apps/agent-space/tests/guard.test.ts`
+      loads `tests/fixtures/secrets/corpus.mjs` and `limits.txt` ("the corpus
+      is AC's shared one and not empty"), with one `clean/<name>` test per
+      clean fixture and one `found/<name>` test per found fixture not named in
+      `limits.txt`. Manifest: `scripts/products.mjs` lists agent-space and
+      `node scripts/check-stores.mjs` reads `apps/agent-space/store-manifest.json`
+      green (`tests/check-stores.test.mjs` 18/18).
+      Writers (2.2 for Space): every row's writer calls `writeGuarded` or
+      `guardCheck` (`apps/agent-space/src/store.ts:55,162,170`,
+      `src/interview.ts:142`, `src/vault.ts:74`, `src/hand.ts:314,350,365`,
+      `src/settings.ts:91`; the vault's `git init` row carries a reason).
+      Planted-token tests with the real guard: items (`found/<name>: add
+      refuses with exit 4 and the token rests nowhere`, git objects included,
+      positive control), shared (new: "a token in a shared/ entry is refused
+      under its own store name and rests nowhere"; red with both shared guard
+      calls neutralised; one removed alone is still caught by the other, since
+      the draft check at `store.ts:162` precedes the write), index
+      (`interview.test.ts` "an answers file with a credential is refused
+      before anything is written"), hand copy (`hand.test.ts` "a guard hit is
+      shown masked in the preview and refuses the hand (exit 4)", "a guard
+      hit only in a header field the copy leaves out refuses before the copy
+      lands"), agent notes over MCP (`mcp.test.ts` "a planted token in an
+      agent note is refused; the answer names rule and line, never the
+      value"). Weaker, named as such: vault meta (`hardening.test.ts` "vault
+      add runs the guard over vault.json before anything is created") uses a
+      refusing stub guard; the hand receipt (`hand.ts:314`) is only reached
+      after the copy passed the same guard; settings take a closed vocabulary
+      (`mcp.test.ts` "settings: … unknown keys and values are refused"), so no
+      token test reaches their guard. Guard removed → refused: "a missing or
+      throwing guard refuses the write" (now over `space.items` and
+      `space.shared`, and `addEntry` into shared without a guard).
+      Safe errors (2.4): the items, shared, index and MCP refusal tests assert
+      the value is in no output stream of the refusal (index's stdout/stderr
+      check added here); the hand tests check stderr. Runs: Space guard,
+      hand, interview, hardening, mcp files green (guard+interview 50/50 after
+      the additions). Review: two Codex read-only passes; their findings
+      (overstated coverage, a loose reason match) are folded into this
+      paragraph or the tests, which now pin store name and reason.
 
 - [ ] **2.6 AC side, filed in AC's repository until 6.2** as AC roadmap
       `road-to-no-credential-in-any-store` (name proposed): the guard in front

@@ -17,7 +17,7 @@ import { Anchored } from "../menus.js";
 import { ArenaBoard } from "./ArenaBoard.js";
 import { CouncilBoard } from "./CouncilBoard.js";
 import { WorkflowBoard } from "./WorkflowBoard.js";
-import type { CouncilMessage, ExchangeFileName, Orchestration } from "./types.js";
+import type { CouncilHistory, CouncilMessage, ExchangeFileName, Orchestration } from "./types.js";
 
 /** How often an open board reads again. */
 export const BOARD_POLL_MS = 3000;
@@ -90,13 +90,15 @@ export interface BoardPageProps {
   transcript?: (agentId: string) => ReactNode;
   /** Speak at a live council table. */
   speak?: (key: string, run: string, msg: CouncilMessage) => Promise<void>;
+  /** A live council table's whole log, read once when its history opens. */
+  history?: (key: string, run: string) => Promise<CouncilHistory>;
   /** Back to the session's own chat or terminal: its title in the strip. */
   onSession?: () => void;
   /** Name an arena run or its decision (empty clears); the board reads again after. */
   rename?: (key: string, run: string, field: "name" | "decision", text: string) => Promise<void>;
 }
 
-export function BoardPage({ sessionKey, title, live, focus, read, readLine, readExchange, transcript, speak, onSession, rename }: BoardPageProps) {
+export function BoardPage({ sessionKey, title, live, focus, read, readLine, readExchange, transcript, speak, history, onSession, rename }: BoardPageProps) {
   const [data, setData] = useState<Orchestration | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** The CLI has no `workflows` (older-cli.ts): the board says so instead of a read error. */
@@ -192,7 +194,7 @@ export function BoardPage({ sessionKey, title, live, focus, read, readLine, read
         rename={rename ? (field, text) => rename(sessionKey, bracket.run, field, text).then(() => void readNow(true)) : undefined}
       />
     );
-  else if (tab === "council:live" || council) body = <CouncilBoard council={council} running={tab === "council:live" ? data.councilRunning : undefined} speak={speak ? (run, msg) => speak(sessionKey, run, msg).then(() => void readNow(true)) : undefined} />;
+  else if (tab === "council:live" || council) body = <CouncilBoard council={council} running={tab === "council:live" ? data.councilRunning : undefined} speak={speak ? (run, msg) => speak(sessionKey, run, msg).then(() => void readNow(true)) : undefined} history={history ? (run) => history(sessionKey, run) : undefined} />;
   else body = <WorkflowBoard runs={data.workflows} onAgent={transcript ? onAgent : undefined} />;
 
   return (

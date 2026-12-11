@@ -144,6 +144,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.councilSay(KEY, "run-1", { type: "pause" }),
   () => ipc.councilSay(KEY, "run-1", { type: "resume" }),
   () => ipc.councilSay(KEY, "run-1", { type: "stop" }),
+  () => ipc.councilHistory(KEY, "run-1"),
   () => ipc.deliberationGet(),
   () => ipc.deliberationGet(KEY),
   () => ipc.deliberationSet("offer"),
