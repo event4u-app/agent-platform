@@ -43,7 +43,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GUI = path.resolve(HERE, "../..");
 const ROOT = path.resolve(GUI, "..");
 const CLI = path.join(ROOT, "dist", "index.js");
-const OUT = process.env.V3_OUT || fs.mkdtempSync(path.join(os.tmpdir(), "as-v3-render-"));
+/** Set in main(), so importing `inspect` or `bridge` makes no temp dir. */
+let OUT = "";
 /** The window's own size from tauri.conf.json, so the check sees what the app opens with. `V3_SIZE=1440x900` overrides. */
 const MAIN_WINDOW = JSON.parse(fs.readFileSync(path.join(GUI, "src-tauri", "tauri.conf.json"), "utf8")).app.windows[0];
 const [W, H] = (process.env.V3_SIZE ?? `${MAIN_WINDOW.width}x${MAIN_WINDOW.height}`).split("x").map(Number);
@@ -59,7 +60,7 @@ const ONLY_THEMES = process.env.V3_THEMES ? process.env.V3_THEMES.split(",") : n
 const CASES = process.env.V3_REAL ? ["real"] : process.env.V3_CASES ? process.env.V3_CASES.split(",") : ["seeded", "forty", "empty"];
 const log = (...a) => console.log("[v3-render]", ...a);
 
-const freePort = () =>
+export const freePort = () =>
   new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.unref();
@@ -143,7 +144,7 @@ function treeRows(home) {
   ];
 }
 
-function bridge(seed, kind) {
+export function bridge(seed, kind) {
   const ok = (stdout) => ({ code: 0, signal: null, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
   return async ({ program, args = [], options }) => {
     if (program === "agent-config-version") return ok("18.2.0\n");
@@ -178,7 +179,7 @@ const LONG = [
 ];
 
 /** Shape the seeded home for a case. */
-function shape(seed, kind) {
+export function shape(seed, kind) {
   const projects = (provider, name) => path.join(seed.ash, provider, name, "config", "projects");
   if (kind === "empty") {
     for (const p of ["work", "side", "personal"]) fs.rmSync(projects("claude", p), { recursive: true, force: true });
@@ -213,16 +214,27 @@ function shape(seed, kind) {
   }
 }
 
-/** Runs in the page: everything that looks clipped, wrapped or out of bounds. */
-export function inspect() {
+/**
+ * Runs in the page: everything that looks clipped, wrapped or out of bounds.
+ * `{ paths: true }` ends each finding with " @ " and where it sits in the page (tag and
+ * position under each parent, no text), so one frame in two languages can be compared.
+ */
+export function inspect(opts = {}) {
   const out = [];
+  const where = (el) => {
+    if (!el) return "window";
+    const parts = [];
+    for (let a = el; a && a !== document.body && a.parentElement; a = a.parentElement) parts.unshift(`${a.tagName.toLowerCase()}${[...a.parentElement.children].indexOf(a)}`);
+    return parts.join(">");
+  };
+  const push = (el, finding) => out.push(opts.paths ? `${finding} @ ${Array.isArray(el) ? el.map(where).join(" × ") : where(el)}` : finding);
   const de = document.documentElement;
-  if (de.scrollWidth > innerWidth + 1 || de.scrollHeight > innerHeight + 1) out.push(`page scrolls: ${de.scrollWidth}×${de.scrollHeight}`);
+  if (de.scrollWidth > innerWidth + 1 || de.scrollHeight > innerHeight + 1) push(null, `page scrolls: ${de.scrollWidth}×${de.scrollHeight}`);
   // The chosen theme reaches the window: the `.as-ac` root's stylesheet defaults must not win.
   const root = document.querySelector(".as-ac");
   const want = getComputedStyle(de).getPropertyValue("--ac-bg").trim();
   const got = root ? getComputedStyle(root).getPropertyValue("--ac-bg").trim() : "";
-  if (want && got.toLowerCase() !== want.toLowerCase()) out.push(`theme not applied: window root --ac-bg ${got || "missing"}, theme ${want}`);
+  if (want && got.toLowerCase() !== want.toLowerCase()) push(null, `theme not applied: window root --ac-bg ${got || "missing"}, theme ${want}`);
   const label = (el) => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60);
   for (const el of document.querySelectorAll("body *")) {
     const cs = getComputedStyle(el);
@@ -233,13 +245,24 @@ export function inspect() {
     // Screen-reader-only text is clipped to 1px on purpose.
     const srOnly = el.classList.contains("sr-only") || (r.width <= 1 && r.height <= 1);
     if (ownText && !srOnly && el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== "visible" && cs.textOverflow !== "ellipsis" && !el.closest("[role=log],.xterm"))
-      out.push(`clipped without ellipsis: <${el.tagName.toLowerCase()}> "${label(el)}"`);
+      push(el, `clipped without ellipsis: <${el.tagName.toLowerCase()}> "${label(el)}"`);
+    // An uppercase heading or field label is one line by design; a longer word (German) breaks it in two.
+    if (ownText && !srOnly && cs.textTransform === "uppercase") {
+      const tops = new Set();
+      for (const n of el.childNodes) {
+        if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const x of range.getClientRects()) if (x.width > 1) tops.add(Math.round(x.top));
+      }
+      if (tops.size > 1) push(el, `label wrapped: <${el.tagName.toLowerCase()}> "${label(el)}"`);
+    }
     // Past the edge inside a sideways-scrolling box is reachable; past the window itself is not.
     const inScroller = (() => {
       for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) if (["auto", "scroll"].includes(getComputedStyle(a).overflowX)) return a.getBoundingClientRect().right <= innerWidth + 1;
       return false;
     })();
-    if (r.right > innerWidth + 1 && !inScroller && !el.closest("[aria-hidden=true]")) out.push(`outside the window: <${el.tagName.toLowerCase()}> "${label(el)}" right=${Math.round(r.right)}`);
+    if (r.right > innerWidth + 1 && !inScroller && !el.closest("[aria-hidden=true]")) push(el, `outside the window: <${el.tagName.toLowerCase()}> "${label(el)}" right=${Math.round(r.right)}`);
   }
   // Text whose glyphs run past the edge of a clipping ancestor: the element itself
   // may be wide enough, so the check above cannot see it.
@@ -260,7 +283,7 @@ export function inspect() {
       const cs = getComputedStyle(a);
       if (cs.textOverflow === "ellipsis" && cs.overflowX !== "visible" && a.getBoundingClientRect().right <= right) break;
       if (clips(a) && a.getBoundingClientRect().right < right - 1) {
-        out.push(`runs past a clipping edge: <${host.tagName.toLowerCase()}> "${label(host)}"`);
+        push(host, `runs past a clipping edge: <${host.tagName.toLowerCase()}> "${label(host)}"`);
         break;
       }
     }
@@ -294,13 +317,27 @@ export function inspect() {
       runs.push({ r, host, text: n.textContent.trim().slice(0, 30) });
     }
   }
+  // A layer — a dialog, menu, toast, or anything fixed — that lies over the other run where the
+  // two meet covers it: what is under it is not drawn there. Inside one layer, overlap still counts.
+  const LAYER = "[role=dialog],[role=alertdialog],[role=status],[role=alert],[role=menu],[role=listbox],[role=tooltip]";
+  const layerOf = (el) => {
+    for (let a = el; a && a !== document.body; a = a.parentElement) if (a.matches(LAYER) || getComputedStyle(a).position === "fixed") return a;
+    return null;
+  };
+  const covers = (host, other, top) => {
+    const layer = layerOf(host);
+    return !!layer && !!top && !layer.contains(other) && layer.contains(top);
+  };
   for (let i = 0; i < runs.length; i++)
     for (let j = i + 1; j < runs.length; j++) {
       const a = runs[i].r;
       const b = runs[j].r;
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      if (w > 2 && h > Math.min(a.height, b.height) / 3 && runs[i].host !== runs[j].host) out.push(`overlaps: "${runs[i].text}" × "${runs[j].text}"`);
+      if (!(w > 2 && h > Math.min(a.height, b.height) / 3 && runs[i].host !== runs[j].host)) continue;
+      const top = document.elementFromPoint((Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2);
+      if (covers(runs[i].host, runs[j].host, top) || covers(runs[j].host, runs[i].host, top)) continue;
+      push([runs[i].host, runs[j].host], `overlaps: "${runs[i].text}" × "${runs[j].text}"`);
     }
   for (const el of document.querySelectorAll("button, [role=tab], [role=menuitem], [role=radio]")) {
     // Text nodes only: an icon beside the label sits on its own box and is not a second line.
@@ -308,17 +345,21 @@ export function inspect() {
     let lines = 0;
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (!n.textContent.trim()) continue;
+      // A card's description, a block under its title, is a sentence and may wrap; the title may not.
+      const p = n.parentElement;
+      if (p !== el && getComputedStyle(p).display === "block" && p.previousElementSibling?.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       lines = Math.max(lines, new Set([...range.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size);
     }
-    if (lines > 1) out.push(`wrapped: <${el.tagName.toLowerCase()}> "${label(el)}"`);
+    if (lines > 1) push(el, `wrapped: <${el.tagName.toLowerCase()}> "${label(el)}"`);
   }
   return [...new Set(out)];
 }
 
 async function main() {
   if (!fs.existsSync(CLI)) throw new Error("dist/index.js missing — npm run build first");
+  OUT = process.env.V3_OUT || fs.mkdtempSync(path.join(os.tmpdir(), "as-v3-render-"));
   fs.mkdirSync(OUT, { recursive: true });
   const port = await freePort();
   const vite = await createServer({ root: GUI, configFile: path.join(GUI, "vite.config.ts"), logLevel: "warn", clearScreen: false, server: { port, strictPort: true, host: "127.0.0.1", hmr: false } });
