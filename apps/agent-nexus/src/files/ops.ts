@@ -25,7 +25,7 @@ import * as path from "node:path";
 
 import { changedBelow, EMPTY_DIR, EMPTY_FILE, manifest, treeHash, type TreeHash } from "./hash.js";
 import { type Conflict, type Item, Journal, type JournalEntry, type Step } from "./journal.js";
-import { checkName, FileRefused, foldsCase, type Ident, identOf, isInside, isSecretName, parentUnchanged, type Resolved, resolveIn, sameIdent, stillInside } from "./paths.js";
+import { checkName, FileRefused, foldsCase, type Ident, identOf, isInside, isSecretName, parentUnchanged, type Resolved, resolveIn, sameIdent, segments, stillInside } from "./paths.js";
 import { moveNoReplace, present, removePlaceholder, tmpBeside } from "./prim.js";
 import type { Trash } from "./trash.js";
 
@@ -147,7 +147,8 @@ function copyTo(src: string, tmp: string, expect: TreeHash): void {
   }
 }
 
-function writeAtomic(abs: string, bytes: Buffer, tmp: string): void {
+/** `made` gets the identity the file will have (the temporary file's, kept by the rename) before it replaces `abs`. */
+function writeAtomic(abs: string, bytes: Buffer, tmp: string, made?: (id: Ident | null) => void): void {
   const fd = fs.openSync(tmp, "wx", fs.lstatSync(abs).mode & 0o7777);
   try {
     fs.writeSync(fd, bytes);
@@ -155,8 +156,17 @@ function writeAtomic(abs: string, bytes: Buffer, tmp: string): void {
   } finally {
     fs.closeSync(fd);
   }
+  made?.(identOf(tmp));
   fs.renameSync(tmp, abs);
 }
+
+/**
+ * The identities a later write of the same item left at this step's destination (moveWith: the moved file's
+ * own edit replaces it by a new file). With them a move step still knows the file it moved as its own.
+ */
+const rewrittenIds = (e: JournalEntry, s: Step): (Ident | null | undefined)[] =>
+  e.steps.filter((w) => w !== s && w.op === "write" && w.item === s.item && w.from === s.to).flatMap((w) => [w.madeId, w.undoMadeId]);
+const oursAt = (e: JournalEntry, s: Step, p: string, id: Ident | null | undefined) => isOurs(p, id) || rewrittenIds(e, s).some((x) => isOurs(p, x));
 
 function act(d: OpsDeps, e: JournalEntry, i: number): void {
   const s = e.steps[i];
@@ -226,7 +236,10 @@ function act(d: OpsDeps, e: JournalEntry, i: number): void {
       if (treeHash(s.from) !== s.pre) throw new FileRefused("stale", `${path.basename(s.from)} changed since it was shown`);
       s.tmp = tmpBeside(s.from, `${e.id}-${i}`);
       save();
-      writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, `${s.preImage}.new`)), s.tmp);
+      writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, `${s.preImage}.new`)), s.tmp, (id) => {
+        s.madeId = id;
+        save();
+      });
       break;
     }
   }
@@ -290,12 +303,12 @@ function classify(d: OpsDeps, e: JournalEntry, s: Step): Cls {
         fs.unlinkSync(s.to!); // a hard-link move cut between link and unlink: the same file under both names
         return "pre";
       }
-      if (toOurs && !fromHere) return "post";
-      if (isOurs(s.from, s.fromId)) return "pre";
+      if (!fromHere && oursAt(e, s, s.to!, s.fromId)) return "post";
+      if (oursAt(e, s, s.from, s.fromId)) return "pre";
       return "foreign";
     }
     case "copy":
-      if (!isOurs(s.to!, s.madeId)) return "pre";
+      if (!oursAt(e, s, s.to!, s.madeId)) return "pre";
       return "post";
     case "remove": {
       if (s.state === "reserving") return "pre"; // never started removing
@@ -378,7 +391,7 @@ function undoStep(d: OpsDeps, e: JournalEntry, s: Step, cls: Cls, tag: string): 
       break;
     case "copy":
       guardTo(s.to!, s.toParentId);
-      if (!isOurs(s.to!, s.madeId)) throw new FileRefused("conflict", `${path.basename(s.to!)} is not the copy this operation made`);
+      if (!oursAt(e, s, s.to!, s.madeId)) throw new FileRefused("conflict", `${path.basename(s.to!)} is not the copy this operation made`);
       fs.rmSync(s.to!, { recursive: true });
       break;
     case "remove":
@@ -397,16 +410,43 @@ function undoStep(d: OpsDeps, e: JournalEntry, s: Step, cls: Cls, tag: string): 
       guardTo(s.from, s.fromParentId);
       s.undoTmp = tmpBeside(s.from, `${e.id}-u${tag}`);
       d.journal.save(e);
-      writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, s.preImage!)), s.undoTmp);
+      writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, s.preImage!)), s.undoTmp, (id) => {
+        s.undoMadeId = id;
+        d.journal.save(e);
+      });
       break;
   }
 }
 
 const stillIn = (s: Step, abs: string) => s.roots.some((r) => stillInside(r, abs));
 
-/** Redo a rename step forward (an item whose undo could not finish goes back to where it was left, never stays under a temporary name). */
-function redo(s: Step): void {
-  if (s.op === "rename" && isOurs(s.from, s.fromId) && !present(s.to!)) moveNoReplace(s.from, s.to!);
+/**
+ * Put a step this undo already reversed forward again (an item whose undo could not finish goes back to where it
+ * was left, never stays half reversed): a rename moves back, a write gets its new content again. True when the
+ * step is forward now; false when it could not be told apart from someone else's change (left as it is).
+ */
+function redo(d: OpsDeps, e: JournalEntry, s: Step, i: number): boolean {
+  if (s.op === "rename") {
+    if (!present(s.from) && oursAt(e, s, s.to!, s.fromId)) return true;
+    if (oursAt(e, s, s.from, s.fromId) && !present(s.to!)) {
+      moveNoReplace(s.from, s.to!);
+      return true;
+    }
+    return false;
+  }
+  if (s.op === "write") {
+    const h = treeHash(s.from);
+    if (h === s.post) return true;
+    if (h !== s.pre) return false;
+    s.tmp = tmpBeside(s.from, `${e.id}-r${i}`);
+    d.journal.save(e);
+    writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, `${s.preImage}.new`)), s.tmp, (id) => {
+      s.madeId = id;
+      d.journal.save(e);
+    });
+    return true;
+  }
+  return false;
 }
 
 function itemConflict(e: JournalEntry, item: number, reason: string, abs?: string): Conflict {
@@ -427,6 +467,12 @@ function itemConflict(e: JournalEntry, item: number, reason: string, abs?: strin
 function reverse(d: OpsDeps, e: JournalEntry, why: "undo" | "rollback" | "recover"): Conflict[] {
   const conflicts: Conflict[] = [];
   const blocked = new Set<number>();
+  const was = e.state;
+  if (why !== "undo" && was === "undoing") {
+    // A killed undo: the items it found changed stay as they are, with the conflicts it named.
+    for (const i of e.blocked ?? []) blocked.add(i);
+    conflicts.push(...(e.conflicts ?? []).filter((c) => blocked.has(c.item)));
+  }
   if (why === "undo") {
     for (let i = 0; i < e.items.length; i++) {
       if (e.restored?.includes(i)) continue;
@@ -438,9 +484,15 @@ function reverse(d: OpsDeps, e: JournalEntry, why: "undo" | "rollback" | "recove
       }
     }
   }
-  const was = e.state;
   const undoing = why === "undo" || was === "undoing";
+  /** While undoing, the blocked items and their conflicts are saved with every step, before the next one is reversed. */
+  const keep = () => {
+    if (!undoing) return;
+    e.blocked = [...blocked].sort((a, b) => a - b);
+    e.conflicts = [...conflicts];
+  };
   if (undoing) e.state = "undoing";
+  keep();
   d.journal.save(e);
   const reversedNow = new Map<number, Step[]>();
   for (let i = e.steps.length - 1; i >= 0; i--) {
@@ -459,6 +511,8 @@ function reverse(d: OpsDeps, e: JournalEntry, why: "undo" | "rollback" | "recove
     if (cls === "foreign") {
       blocked.add(s.item);
       conflicts.push(itemConflict(e, s.item, "it changed since; left as it is", s.to ?? s.from));
+      keep();
+      d.journal.save(e);
       continue;
     }
     if (cls !== "pre") {
@@ -471,17 +525,20 @@ function reverse(d: OpsDeps, e: JournalEntry, why: "undo" | "rollback" | "recove
         if (err instanceof Killed) throw err;
         blocked.add(s.item);
         s.undo = undefined;
-        // F19: steps of this item already reversed in this run go forward again.
+        conflicts.push(itemConflict(e, s.item, err instanceof FileRefused ? err.message : `undo failed: ${(err as Error).message}`, s.to ?? s.from));
+        keep();
+        d.journal.save(e);
+        // F19: steps of this item already reversed in this run go forward again; an undo marker is cleared only
+        // once its step is forward again.
         for (const r of (reversedNow.get(s.item) ?? []).reverse()) {
           try {
-            redo(r);
-            r.undo = undefined;
+            if (redo(d, e, r, e.steps.indexOf(r))) r.undo = undefined;
           } catch {
-            /* stays where it is; named below */
+            /* stays where it is, its marker kept; named above */
           }
+          d.journal.save(e);
         }
         clearOwnLeftovers(s);
-        conflicts.push(itemConflict(e, s.item, err instanceof FileRefused ? err.message : `undo failed: ${(err as Error).message}`, s.to ?? s.from));
         d.journal.save(e);
         continue;
       }
@@ -494,6 +551,7 @@ function reverse(d: OpsDeps, e: JournalEntry, why: "undo" | "rollback" | "recove
   }
   e.restored = [...new Set([...(e.restored ?? []), ...e.items.map((_, i) => i).filter((i) => !blocked.has(i))])].sort((a, b) => a - b);
   e.conflicts = conflicts;
+  delete e.blocked;
   e.state = conflicts.length ? "conflict" : undoing ? "undone" : "rolled-back";
   d.journal.save(e);
   point(d, `reversed:${why}`);
@@ -545,7 +603,8 @@ interface Plan {
   afterBegin?: (e: JournalEntry) => void;
 }
 
-function busy(d: OpsDeps, roots: readonly string[], anyway: boolean): void {
+/** R5: refused `busy` when a live session works in one of `roots`, unless `anyway`. */
+export function busy(d: OpsDeps, roots: readonly string[], anyway: boolean): void {
   if (anyway) return;
   const sessions = [...new Set(roots.flatMap((r) => d.writers(r)))];
   if (sessions.length) {
@@ -878,6 +937,99 @@ export function writeFiles(d: OpsDeps, edits: readonly { root: string; path: str
       preImages,
       result: edits.map((x, i) => ({ root: x.root, path: items[i].path })),
       afterBegin: (e) => edits.forEach((x, i) => fs.writeFileSync(d.journal.preImagePath(e.id, `write-${i}.new`), x.content, { flag: "wx", mode: 0o600 })),
+    };
+  });
+}
+
+export interface FileWrite {
+  root: string;
+  path: string;
+  content: Buffer;
+  /** The identity (`treeHash`) the content was shown with. */
+  expect: string;
+}
+
+/**
+ * Move one FILE and write edits, as ONE journal entry (road-to-a-project-tree-that-keeps-its-references
+ * 4.2): first the move (same root and volume: a rename; otherwise copy, verify, remove, as `move`), then a
+ * write step per edited file. An edit to the moved file itself is written at its NEW place after the move;
+ * its pre-image is taken from the old place at begin. Item 0 is the move (its undo check: the moved file's
+ * content after its own edits); each other edited file is its own item, so a later edit to one of them makes
+ * only that one a conflict on undo. Git's index is never touched.
+ */
+export function moveWith(d: OpsDeps, m: { fromRoot: string; from: string; toRoot: string; to: string; writes: readonly FileWrite[]; expect?: string }, opts: { anyway?: boolean } = {}): OpResult {
+  return run(d, [...new Set([m.fromRoot, m.toRoot, ...m.writes.map((x) => x.root)])], !!opts.anyway, () => {
+    const s = source(m.fromRoot, m.from);
+    if (!s.lst!.isFile()) throw new FileRefused("not-dir", `${s.rel} is not a file; a folder move with references is a preview only`, { path: s.rel });
+    const h = treeHash(s.abs);
+    if (m.expect !== undefined && h !== m.expect) throw new FileRefused("stale", `${s.rel} changed since it was shown`, { path: s.rel });
+    const toParts = segments(m.to);
+    const leaf = toParts[toParts.length - 1] ?? "";
+    const parentOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
+    const toNorm = toParts.join("/");
+    const old = path.basename(s.abs);
+    const sameDir = m.toRoot === m.fromRoot && parentOf(toNorm) === parentOf(s.rel);
+    if (sameDir && leaf === old) throw new FileRefused("exists", `${s.rel} already has that name`);
+    keepSecretName(s.abs, leaf);
+    const caseRename = sameDir && caseOnly(old, leaf);
+    const t = caseRename ? (checkName(leaf), caseOnlyTarget(m.toRoot, s, toNorm)) : destination(m.toRoot, m.to);
+
+    const seen = new Set<string>();
+    const others: { x: FileWrite; abs: string; rel: string; pre: string; post: string }[] = [];
+    let mine: { x: FileWrite; post: string } | null = null;
+    for (const x of m.writes) {
+      const w = source(x.root, x.path);
+      if (!w.lst!.isFile()) throw new FileRefused("not-dir", `${w.rel} is not a file`, { path: w.rel });
+      const k = `${x.root}\0${w.rel}`;
+      if (seen.has(k)) throw new FileRefused("bad-path", `${w.rel} is written twice`);
+      seen.add(k);
+      const pre = treeHash(w.abs);
+      if (pre !== x.expect) throw new FileRefused("stale", `${w.rel} changed since it was shown`, { path: w.rel });
+      const post = "f:" + createHash("sha256").update(x.content).digest("hex");
+      if (x.root === m.fromRoot && w.rel === s.rel) mine = { x, post };
+      else others.push({ x, abs: w.abs, rel: w.rel, pre: pre!, post });
+    }
+
+    const roots = [...new Set([m.fromRoot, m.toRoot])];
+    const devOf = d.devOf ?? realDev;
+    const cross = m.fromRoot !== m.toRoot || devOf(s.abs) !== devOf(path.dirname(t.abs));
+    const finalHash = mine ? mine.post : h;
+    const check = [{ abs: t.abs, hash: finalHash }];
+    if (!caseRename || !foldsCase(path.dirname(s.abs))) check.push({ abs: s.abs, hash: null });
+    const items: Item[] = [{ op: "move", root: m.fromRoot, path: s.rel, toRoot: m.toRoot, to: t.rel, check }];
+    const steps: Step[] = [];
+    if (caseRename) {
+      const tmp = tmpBeside(s.abs, `case-${process.pid}-${Date.now().toString(36)}`);
+      steps.push({ op: "rename", item: 0, from: s.abs, to: tmp, pre: h, post: h, roots, state: "pending", ...ids(s.abs, tmp) });
+      steps.push({ op: "rename", item: 0, from: tmp, to: t.abs, pre: h, post: h, roots, state: "pending", fromId: identOf(s.abs), fromParentId: identOf(path.dirname(s.abs)), toParentId: identOf(path.dirname(s.abs)) });
+    } else if (cross) {
+      steps.push({ op: "copy", item: 0, from: s.abs, to: t.abs, pre: h, post: h, roots, state: "pending", ...ids(s.abs, t.abs) });
+      steps.push({ op: "remove", item: 0, from: s.abs, restoreFrom: t.abs, pre: h, post: null, roots, state: "pending", ...ids(s.abs, t.abs) });
+    } else {
+      steps.push({ op: "rename", item: 0, from: s.abs, to: t.abs, pre: h, post: h, roots, state: "pending", ...ids(s.abs, t.abs) });
+    }
+    const preImages: { name: string; from: string }[] = [];
+    const news: { name: string; content: Buffer }[] = [];
+    if (mine) {
+      // The new path may not exist yet when this is planned: no parent identity for it.
+      steps.push({ op: "write", item: 0, from: t.abs, pre: h, post: mine.post, preImage: "write-moved", roots: [m.toRoot], state: "pending" });
+      preImages.push({ name: "write-moved", from: s.abs });
+      news.push({ name: "write-moved.new", content: mine.x.content });
+    }
+    others.forEach((o, i) => {
+      const item = items.length;
+      items.push({ op: "write", root: o.x.root, path: o.rel, check: [{ abs: o.abs, hash: o.post }] });
+      steps.push({ op: "write", item, from: o.abs, pre: o.pre, post: o.post, preImage: `write-${i}`, roots: [o.x.root], state: "pending", ...ids(o.abs, o.abs) });
+      preImages.push({ name: `write-${i}`, from: o.abs });
+      news.push({ name: `write-${i}.new`, content: o.x.content });
+    });
+    return {
+      op: "move",
+      items,
+      steps,
+      preImages,
+      result: [{ root: m.fromRoot, path: s.rel, toRoot: m.toRoot, to: t.rel, ...(cross && !caseRename ? { crossVolume: true } : {}) }, ...others.map((o) => ({ root: o.x.root, path: o.rel }))],
+      afterBegin: (e) => news.forEach((n) => fs.writeFileSync(d.journal.preImagePath(e.id, n.name), n.content, { flag: "wx", mode: 0o600 })),
     };
   });
 }

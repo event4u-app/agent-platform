@@ -4039,6 +4039,8 @@ export interface UsagesResult {
 
 /** One edit of `files move-plan --json` (contract § Move preview). */
 export interface MoveEdit {
+  /** 0-based, the order of `groups[].edits` flattened: what `move-apply --select/--unselect` names. */
+  id?: number;
   class: Exclude<RefClass, "unresolved">;
   kind: string;
   root: string;
@@ -4057,7 +4059,16 @@ export interface MoveEdit {
   reason?: string;
 }
 
-/** `files move-plan --json` (schema 1): what a move would have to change; apply is closed (`gate.apply` false). */
+/** R9's gate on a plan (src/files/apply-gate.ts): whether `files move-apply` may apply it. `reason` is English tool text, never shown. */
+export interface MoveGate {
+  apply: boolean;
+  reason: string;
+  /** `typescript`, `php`, or `text` when no language covers the move. */
+  languages?: string[];
+  table?: Record<string, { passed: boolean; evidence: string; open: string }> | Record<string, never>;
+}
+
+/** `files move-plan --json` (schema 1): what a move would have to change; `gate.apply` says whether it may be applied. */
 export interface MovePlan {
   schema: 1;
   from: { root: string; path: string; kind: "file" | "dir" };
@@ -4070,7 +4081,31 @@ export interface MovePlan {
   complete: boolean;
   timedOut: boolean;
   binding: { hash: string; token: string; files: { root: string; path: string; sha256: string }[]; heads: { root: string; head: string | null }[] };
-  gate: { apply: false; reason: string };
+  gate: MoveGate;
+}
+
+/** An approved check's outcome after a move (R10, src/files/checks.ts `compareChecks`). */
+export type MoveCheckOutcome = "ok" | "broke" | "still-failing" | "fixed" | "after-only";
+
+/**
+ * `files move-apply --json`: the move and its edits as one journal entry (`entry`, for `files undo`). Every field past
+ * `ok` and `entry` is read defensively: an older or newer CLI may leave one out.
+ */
+export interface MoveApplyJson {
+  ok: true;
+  entry: string;
+  moved?: { root?: string; path?: string; toRoot?: string; to?: string };
+  /** Edit ids written. */
+  applied?: number[];
+  /** Edits left as they are, e.g. in a member that is not attached for editing ("attach to edit"). */
+  notApplied?: { id?: number; root?: string; path?: string; line?: number; reason?: string }[];
+  unresolved?: UsageRef[];
+  /** R10's built-in check (runs no project code): import specifiers that do not resolve to the moved file now. */
+  builtinCheck?: { ok?: boolean; failures?: { root?: string; path?: string; line?: number; specifier?: string; reason?: string }[] };
+  /** The project's approved checks (`--check`), run before and after: one outcome per command. */
+  checks?: { root: string; command: string; outcome: MoveCheckOutcome; before?: unknown; after?: unknown }[];
+  /** The move is applied, but the checks after it could not finish (English, never shown as is). */
+  checksError?: string;
 }
 
 export type FileOpenTarget = "vscode" | "cursor" | "phpstorm" | "idea" | "finder" | "terminal";
@@ -4147,6 +4182,36 @@ export const filesUsages = (root: string, path: string, o: { members?: boolean }
   filesCall<UsagesResult>(["files", "usages", "--root", root, "--path", path, ...(o.members ? ["--members"] : []), "--json"]);
 
 /** `files move-plan --root R [--to-root R2] --members FROM TO [--binding TOKEN] --json`: the edits a move would need, read-only; nothing is written. */
+/** `files move-apply`: applies a plan bound by its token; `select`/`unselect` are the ticks changed from the plan's own selection. */
+export const filesMoveApply = (root: string, from: string, to: string, o: { toRoot?: string; binding: string; select?: number[]; unselect?: number[]; anyway?: boolean }) =>
+  filesCall<MoveApplyJson>([
+    "files",
+    "move-apply",
+    "--root",
+    root,
+    ...(o.toRoot && o.toRoot !== root ? ["--to-root", o.toRoot] : []),
+    "--members",
+    from,
+    to,
+    "--binding",
+    o.binding,
+    ...(o.select ?? []).flatMap((n) => ["--select", String(n)]),
+    ...(o.unselect ?? []).flatMap((n) => ["--unselect", String(n)]),
+    // Always: runs only the commands the person approved for that root (`files checks approve`); none approved, none run.
+    "--check",
+    ...anywayFlag(o.anyway),
+    "--json",
+  ]);
+
+/** `files checks --root R --json` (src/commands/files-checks.ts): the commands approved for one root, read-only. */
+export interface FileChecksJson {
+  schema: 1;
+  approved: { root: string; command: string; approvedAt: string }[];
+}
+
+/** `files checks --root R --json`: what `files move-apply --check` runs before and after a move in that root, word for word. */
+export const filesChecks = (root: string) => filesCall<FileChecksJson>(["files", "checks", "--root", root, "--json"]);
+
 export const filesMovePlan = (root: string, from: string, to: string, o: { toRoot?: string; binding?: string } = {}) =>
   filesCall<MovePlan>(["files", "move-plan", "--root", root, ...(o.toRoot && o.toRoot !== root ? ["--to-root", o.toRoot] : []), "--members", from, to, ...(o.binding ? ["--binding", o.binding] : []), "--json"]);
 

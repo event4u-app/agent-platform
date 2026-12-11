@@ -460,3 +460,31 @@ test("finding 12: `files usages` refuses what does not belong to it with a usage
   }
   assert.equal(cli(home, [...base, "--members", "--limit", "5", "--deadline-ms", "9000"]).status, 0);
 });
+
+test("file-name: a distinctive name as a whole string or config value is loose; a longer word, prose, an identifier and a common name are not", () => {
+  const root = tree({
+    "src/scripts/sync_labels.ts": "export const x = 1;\n",
+    "src/post.ts": "export const p = 1;\n",
+    "a.ts": 'const p = path.join(ROOT, "src", "scripts", "sync_labels.ts");\nconst q = [\'sync_labels\'];\n',
+    "gates.yml": "- id: sync_labels # the gate\n- id: sync_labels_v2\nname = sync_labels\n",
+    "near.ts": 'const a = "sync_labels.tsx";\nconst b = "x-sync_labels";\nconst fn = sync_labels;\nsync_labels();\n',
+    "notes.md": "sync_labels\nThe sync_labels job runs daily.\n",
+    ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`kinds/k${i}.yml`, 'kind: post\nlabel: "post"\n'])),
+  });
+  const r = usages([root], "src/scripts/sync_labels.ts");
+  assert.deepEqual(kinds(r).sort(), ["loose:a.ts:1:file-name", "loose:a.ts:2:file-name", "loose:gates.yml:1:file-name", "loose:gates.yml:3:file-name"]);
+  const a = r.refs.find((x) => x.path === "a.ts" && x.line === 1)!;
+  assert.deepEqual([a.column, a.text, a.target, a.needsEdit], [46, "sync_labels.ts", "src/scripts/sync_labels.ts", false]);
+  const common = usages([root], "src/post.ts");
+  assert.deepEqual(kinds(common), [], "a common name is never searched as a bare word");
+});
+
+test("review 13: file-name reports every occurrence on a line, not only the first", () => {
+  const root = tree({
+    "src/scripts/sync_labels.ts": "export const x = 1;\n",
+    "a.ts": 'const both = ["sync_labels.ts", "sync_labels.ts"];\n',
+  });
+  const r = usages([root], "src/scripts/sync_labels.ts");
+  const hits = r.refs.filter((x) => x.kind === "file-name").map((x) => [x.path, x.line, x.column]);
+  assert.deepEqual(hits, [["a.ts", 1, 16], ["a.ts", 1, 34]]);
+});
