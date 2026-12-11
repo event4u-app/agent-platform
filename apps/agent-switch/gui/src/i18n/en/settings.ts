@@ -312,6 +312,9 @@ export const settings = {
   "settings.advanced.diagnostics": "Diagnostics",
   "settings.advanced.diagnosticsDetail": "A report without tokens, cookies or project paths, to attach to an issue.",
   "settings.advanced.export": "Export",
+  "settings.advanced.backgroundService": "Background service",
+  "settings.advanced.serviceReturn": "Offer the background service again after Agent Nexus is gone",
+  "settings.advanced.serviceReturnDetail": "Agent Nexus removes this app's background service while it runs the switching. When Nexus is uninstalled, the next start asks once whether to install the service again. It only asks; nothing is installed without your click.",
   "settings.advanced.dangerZone": "Danger zone",
   "settings.advanced.uninstall": "Uninstall Agent Switch",
   "settings.advanced.uninstallDetail":

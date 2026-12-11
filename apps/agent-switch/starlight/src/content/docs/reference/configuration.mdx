@@ -35,6 +35,7 @@ other files. Delete the whole folder only through `agent-switch uninstall`.
   - daemon.pid background service process id
   - daemon.log background service log (moved to daemon.log.1 above 1 MB)
   - service-manifest.json files `service install` created, for a clean uninstall
+  - service-stepped-down when the background service stepped down for Agent Nexus (`service return dismiss` removes it)
   - launchers.json launchers `launcher add` created (macOS)
   - tmux-sessions.json tmux sessions started with `run --tmux`
   - rebind-arms.json live switches waiting for a turn to end

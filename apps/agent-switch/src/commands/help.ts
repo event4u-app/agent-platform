@@ -83,6 +83,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch shellenv [--shell zsh|bash|fish|powershell]   shell integration
   agent-switch shellenv install [--shell S] [--json]   add it to your shell's startup file
   agent-switch service run|start|stop|status|install|uninstall   background usage daemon
+  agent-switch service return [status|on|off|dismiss] [--json]   offer the service again once Agent Nexus is gone, after its step-down removed it (default on; only asks)
   agent-switch notifications [clear] [--json]  recent notifications (usage-limit suggestions, fetch failures)
   agent-switch notify --kind K --title T --message M [--json]   record a notification event
   agent-switch os-notify [on|off|status] [--json]   daemon-side OS desktop notifications, Linux/Windows (default off; macOS: the app shows them)
