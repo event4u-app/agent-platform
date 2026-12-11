@@ -287,8 +287,12 @@ export function Disclosure({ open, label, children, onToggle }: { open?: boolean
 export function Label({ children, aside, className }: { children: ReactNode; aside?: ReactNode; className?: string }) {
   return (
     <div className={cn("mb-1.5 flex h-5 items-center gap-2", className)}>
-      <span className="ac-caps">{children}</span>
-      {aside && <span className="ml-auto text-[11px] text-ac-muted">{aside}</span>}
+      <span className="ac-caps shrink-0 whitespace-nowrap">{children}</span>
+      {aside && (
+        <span className="ml-auto min-w-0 truncate text-[11px] text-ac-muted" title={typeof aside === "string" ? aside : undefined}>
+          {aside}
+        </span>
+      )}
     </div>
   );
 }
