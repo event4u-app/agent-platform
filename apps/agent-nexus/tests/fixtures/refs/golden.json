@@ -114,7 +114,8 @@
         "ts-app:src/uses/commented.ts",
         "ts-app:src/uses/alias.ts:2",
         "ts-app:config/routes.json:3",
-        "ts-app:src/models/post.ts"
+        "ts-app:src/models/post.ts",
+        "ts-app:config/kinds.yml"
       ]
     },
     {
@@ -148,6 +149,23 @@
       "unresolved": [],
       "notExact": [],
       "none": []
+    },
+    {
+      "name": "ts: mandatory edits that are not imports (0.1 replay): a path joined from segments, a stem a config builds a path from, a mention past the 4096-character cut, a CI path without extension, a test naming the old path on purpose (loose, never exact); a common or longer word is not the stem",
+      "roots": ["ts-app"],
+      "target": "src/scripts/sync_labels.ts",
+      "fqcns": [],
+      "exact": [],
+      "persisted": [],
+      "loose": [
+        "ts-app:tests/sync-labels.test.ts:5:file-name",
+        "ts-app:config/gates.yml:2:file-name",
+        "ts-app:ci/checks.sh:2:path-string",
+        "ts-app:tests/sync-labels.test.ts:6:path-string"
+      ],
+      "unresolved": ["ts-app:generated/manifest.json:1:file-skipped"],
+      "notExact": ["ts-app:tests/sync-labels.test.ts", "ts-app:config/gates.yml", "ts-app:ci/checks.sh"],
+      "none": ["ts-app:config/gates.yml:4", "ts-app:docs/notes.md", "ts-app:config/kinds.yml", "ts-app:src/scripts/sync_labels.ts"]
     }
   ]
 }

@@ -108,6 +108,8 @@ export interface JournalEntry {
   conflicts?: Conflict[];
   /** Items an undo or recovery put back. */
   restored?: number[];
+  /** While undoing: the items undo found changed (blocked), saved before any step is reversed; recovery leaves them as they are. */
+  blocked?: number[];
   pid: number;
 }
 

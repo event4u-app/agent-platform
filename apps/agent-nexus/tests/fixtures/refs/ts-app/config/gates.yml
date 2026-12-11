@@ -1,0 +1,5 @@
+gates:
+  - id: sync_labels
+    runs: true
+  - id: sync_labels_v2
+    runs: false

@@ -21,7 +21,7 @@ import { isFileRefusal } from "../ipc.js";
 import { Anchored, Menu, type MenuItem } from "./menus.js";
 import { CheckBox } from "./kit.js";
 import { UsagesConfirmBody, UsagesView, hasUsages } from "./files-usages.js";
-import { MovePreviewView, type MoveCheck } from "./files-move-preview.js";
+import { MovePreviewView, type ApprovedChecks, type MoveApply, type MoveCheck } from "./files-move-preview.js";
 import type { OpenTarget } from "./settings.js";
 
 type Result<T> = Promise<T | ipc.FileRefusal>;
@@ -40,6 +40,10 @@ export interface FilesApi {
   usages: (root: string, path: string, o?: { members?: boolean }) => Result<ipc.UsagesResult>;
   /** What moving `from` to `to` would change (4.1, preview only: nothing is written); `binding` re-runs the plan against its token. */
   movePlan: (root: string, from: string, to: string, o?: { toRoot?: string; binding?: string }) => Result<ipc.MovePlan>;
+  /** `files move-apply` (4.2): the plan bound by its token; the window calls it only when the plan's gate is open. */
+  moveApply?: (root: string, from: string, to: string, o: { toRoot?: string; binding: string; select?: number[]; unselect?: number[]; anyway?: boolean }) => Result<ipc.MoveApplyJson>;
+  /** `files checks --root R --json` (R10): the commands approved for one root, shown before Apply; read-only. */
+  checks?: (root: string) => Result<ipc.FileChecksJson>;
 }
 
 /** Which checkouts the tree shows (R2): a session's reached checkouts, or the main checkouts. */
@@ -136,6 +140,9 @@ const REFUSED: Record<string, TKey> = {
   "no-entry": "files.refused.no-entry",
   "bad-regex": "files.refused.bad-regex",
   "bad-binding": "files.refused.bad-binding",
+  gate: "files.refused.gate",
+  "stale-plan": "files.refused.stale-plan",
+  "bad-select": "files.refused.bad-select",
   stale: "files.refused.stale",
   conflict: "files.refused.conflict",
   "not-installed": "files.refused.not-installed",
@@ -176,8 +183,10 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
   const [searching, setSearching] = useState(false);
   const [usage, setUsage] = useState<{ target: Target; state: ipc.UsagesResult | { failed: string } | "loading" } | null>(null);
   const usageRun = useRef(0);
-  const [plan, setPlan] = useState<{ target: Target; to: string; state: ipc.MovePlan | { failed: string } | "loading"; check: MoveCheck } | null>(null);
+  const [plan, setPlan] = useState<{ target: Target; to: string; state: ipc.MovePlan | { failed: string } | "loading"; check: MoveCheck; apply?: MoveApply } | null>(null);
   const planRun = useRef(0);
+  // The approved checks of the shown plan (R10), keyed by the plan's hash so a late answer never lands on another plan.
+  const [approved, setApproved] = useState<{ hash: string; state: ApprovedChecks } | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const shown = roots ?? [];
   const rootList = shown.filter((r) => !missing.includes(r));
@@ -264,26 +273,33 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
     await Promise.all(reload.map(([root, path]) => load(root, path)));
   };
 
-  const undo = async (entry: string, again = false) => {
+  /** Undo an entry; true when everything is back (a conflict opens the conflict view and is false). */
+  const undo = async (entry: string, again = false): Promise<boolean> => {
     let r: ipc.FileUndoJson | ipc.FileRefusal;
     try {
       r = await api.undo(entry);
       if (isFileRefusal(r) && r.error === "busy" && r.sessions?.length) {
         const go = await on.confirm({ title: t("files.busy.title"), body: <BusyBody sessions={r.sessions} />, ok: t("files.busy.anyway") });
-        if (!go) return;
+        if (!go) return false;
         r = await api.undo(entry, true);
       }
     } catch (e) {
-      return on.toast({ tone: "alert", text: t("files.toast.failed", { message: e instanceof Error ? e.message.split("\n")[0]! : String(e) }) });
+      on.toast({ tone: "alert", text: t("files.toast.failed", { message: e instanceof Error ? e.message.split("\n")[0]! : String(e) }) });
+      return false;
     }
-    if (isFileRefusal(r)) return on.toast({ tone: "alert", text: refusalText(r) });
-    if (r.state === "conflict") setConflict(r);
+    if (isFileRefusal(r)) {
+      on.toast({ tone: "alert", text: refusalText(r) });
+      return false;
+    }
+    const undone = r.state !== "conflict";
+    if (!undone) setConflict(r as ipc.FileUndoJson);
     else {
       setConflict(null);
       setLast((l) => (l?.entry === entry ? null : l));
       on.toast({ tone: "info", text: again ? t("files.undo.doneAgain") : t("files.undo.done") });
     }
     await refresh();
+    return undone;
   };
 
   const startEdit = (e: Edit) => {
@@ -354,11 +370,90 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
     const cur = plan;
     if (!cur || typeof cur.state !== "object" || !("schema" in cur.state)) return;
     const run = ++planRun.current;
-    setPlan({ ...cur, check: "checking" });
+    // A check clears an earlier apply refusal; a finished apply's result (with its Undo) stays.
+    const apply = cur.apply && typeof cur.apply === "object" && "done" in cur.apply ? cur.apply : null;
+    setPlan({ ...cur, check: "checking", apply });
     const r = await planCall(cur.target, cur.to, cur.state.binding.token);
     if (run !== planRun.current) return;
     const check: MoveCheck = "failed" in r ? r : isFileRefusal(r) ? (r.error === "stale-plan" ? { stale: r.changed ?? [] } : { failed: refusalText(r) }) : "current";
-    setPlan({ ...cur, check });
+    setPlan({ ...cur, check, apply });
+  };
+
+  /**
+   * Apply the plan (4.2): bound by its token, the ticks sent as the difference from its own selection. Refused while a
+   * session works there unless the person says go ahead (R5); stale names what changed (R12); done shows the result
+   * with Undo, the same undo as every other write.
+   */
+  const applyPlan = async (ticks: { select: number[]; unselect: number[] }) => {
+    const cur = plan;
+    const moveApply = api.moveApply;
+    if (!cur || !moveApply || typeof cur.state !== "object" || !("schema" in cur.state)) return;
+    const p = cur.state;
+    const run = ++planRun.current;
+    setPlan({ ...cur, check: null, apply: "applying" });
+    const call = (anyway: boolean) => moveApply(cur.target.root, cur.target.path, cur.to, { ...(p.to.root !== cur.target.root ? { toRoot: p.to.root } : {}), binding: p.binding.token, ...ticks, ...(anyway ? { anyway } : {}) });
+    let r: ipc.MoveApplyJson | ipc.FileRefusal;
+    try {
+      r = await call(false);
+      if (isFileRefusal(r) && r.error === "busy" && r.sessions?.length) {
+        const go = await on.confirm({ title: t("files.busy.title"), body: <BusyBody sessions={r.sessions} />, ok: t("files.busy.anyway") });
+        if (run !== planRun.current) return;
+        if (!go) return setPlan({ ...cur, check: null, apply: null });
+        r = await call(true);
+      }
+    } catch {
+      if (run === planRun.current) setPlan({ ...cur, check: null, apply: { failed: t("files.movePlan.applyUnavailable") } });
+      return;
+    }
+    // Closed (or replaced) while it ran: a refusal changed nothing and needs no panel; a success is still kept below.
+    const shown = run === planRun.current;
+    if (isFileRefusal(r)) {
+      if (!shown) return;
+      const apply: MoveApply = r.error === "stale-plan" ? { stale: r.changed ?? [] } : { failed: t("files.movePlan.applyFailed", { message: refusalText(r) }) };
+      return setPlan({ ...cur, check: null, apply });
+    }
+    const done = r;
+    const label = t("files.toast.moved", { name: baseName(cur.target.path), to: cur.to });
+    setLast({ entry: done.entry, label });
+    if (shown) setPlan({ ...cur, check: null, apply: { done } });
+    // No panel to show it: the same toast with Undo as every other write.
+    else on.toast({ tone: "info", text: `${label} ${tp("files.movePlan.result.applied", done.applied?.length ?? 0)}.`, action: { label: t("files.undo"), run: () => void undo(done.entry) } });
+    await refresh();
+  };
+
+  // Before Apply (R10): read the approved checks of every root the plan can touch, so the preview shows them word for word.
+  const planNow = plan && typeof plan.state === "object" && "schema" in plan.state ? plan.state : null;
+  const checksFor = planNow?.gate.apply && api.moveApply ? planNow.binding.hash : null;
+  useEffect(() => {
+    if (!planNow || !checksFor) return;
+    const hash = checksFor;
+    const roots = [...new Set([planNow.from.root, planNow.to.root, ...planNow.groups.flatMap((g) => [g.root, ...g.edits.map((e) => e.root)])])];
+    const read = api.checks;
+    let live = true;
+    setApproved({ hash, state: "loading" });
+    void (async (): Promise<ApprovedChecks> => {
+      if (!read) return "failed";
+      try {
+        return await Promise.all(
+          roots.map(async (root) => {
+            const r = await read(root);
+            if (!r || isFileRefusal(r) || !Array.isArray(r.approved)) throw new Error("unreadable");
+            return { root, commands: r.approved.map((c) => c.command).filter((c): c is string => typeof c === "string") };
+          }),
+        );
+      } catch {
+        return "failed";
+      }
+    })().then((state) => live && setApproved((a) => (a?.hash === hash ? { hash, state } : a)));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checksFor]);
+
+  const undoApply = async (entry: string) => {
+    if (!(await undo(entry))) return;
+    setPlan((c) => (c?.apply && typeof c.apply === "object" && "done" in c.apply && c.apply.done.entry === entry ? { ...c, apply: { ...c.apply, undone: true } } : c));
   };
 
   const findUsages = async (x: Target) => {
@@ -550,7 +645,7 @@ export function FilesWindow({ roots, missing = [], scope, onScope, api, targets,
       {findOpen && <FindForm find={find} setFind={setFind} onRun={() => void runFind()} searching={searching} />}
       {findOpen && found && <FindResults found={found} roots={rootList} onOpen={on.openFile} onClear={() => setFound(null)} />}
       {plan ? (
-        <MovePreviewView name={baseName(plan.target.path)} to={plan.to} state={plan.state} check={plan.check} onCheck={() => void checkPlan()} onRenew={() => void previewMove(plan.target, plan.to)} onOpen={on.openFile} onClose={() => (planRun.current++, setPlan(null))} />
+        <MovePreviewView name={baseName(plan.target.path)} to={plan.to} state={plan.state} check={plan.check} apply={plan.apply ?? null} approved={planNow && approved?.hash === planNow.binding.hash ? approved.state : null} onApply={api.moveApply ? (ticks) => void applyPlan(ticks) : undefined} onUndo={(entry) => void undoApply(entry)} onCheck={() => void checkPlan()} onRenew={() => void previewMove(plan.target, plan.to)} onOpen={on.openFile} onClose={() => (planRun.current++, setPlan(null))} />
       ) : usage ? (
         <UsagesView name={baseName(usage.target.path)} state={usage.state} onOpen={on.openFile} onClose={() => (usageRun.current++, setUsage(null))} />
       ) : (

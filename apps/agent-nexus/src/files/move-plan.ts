@@ -5,8 +5,8 @@
  * binding over the touched files and the HEADs (R12) that refuses a stale plan (AC4).
  *
  * Read-only and no model: find usages (./refs.ts) finds, this turns each ref into an edit
- * deterministically or names it `unresolved` with the reason. Below R9's gate an engine
- * offers find and preview only, so nothing here writes; apply is closed until 0.1's table.
+ * deterministically or names it `unresolved` with the reason. Nothing here writes; the plan
+ * carries R9's gate (./apply-gate.ts) that `files move-apply` (./move-apply.ts) obeys.
  * Contract: docs/contracts/files.md "Move preview".
  */
 
@@ -16,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { scanText } from "../vendor/secret-guard/index.js";
+import { type FileSettings, gateFor } from "./apply-gate.js";
 import type { MoveBinding, MoveEdit, MoveEditKind, MoveGroup, MovePlan } from "./move-plan-types.js";
 import { caseOnly, caseOnlyTarget, destination, source } from "./ops.js";
 import { checkName, FileRefused, isInside, isSecretName, relOf, resolveIn, segments } from "./paths.js";
@@ -31,9 +32,10 @@ export interface MovePlanOptions extends Pick<UsagesOptions, "limit" | "deadline
   toRoot?: string;
   /** A `binding.token` (or `binding.hash`) from an earlier preview: refused with `stale-plan` when anything changed. */
   binding?: string;
+  /** The apply settings the gate is read against; absent: all off. */
+  settings?: FileSettings;
 }
 
-export const GATE_REASON = "apply is closed until R9's gate table (0.1's replay of real rename commits) exists; this is a preview";
 const COMPOSER_DEPTH = 3;
 const TAG = 6;
 const WALK_MAX = 100_000;
@@ -48,6 +50,8 @@ interface FileText {
   text: string;
   lines: string[];
   eol: string;
+  /** The whole buffer round-trips as UTF-8: only then is the file ever rewritten. */
+  utf8: boolean;
 }
 
 interface ClassInfo {
@@ -143,7 +147,8 @@ export function movePlan(roots: readonly string[], from: string, to: string, opt
         const h = confinedRead(root, abs, MAX_FILE_BYTES + 1);
         if (h.size <= MAX_FILE_BYTES && h.buf.length <= MAX_FILE_BYTES && looksText(h.buf.subarray(0, 8192), h.buf.length > 8192)) {
           const text = h.buf.toString("utf8");
-          f = { root, rel, abs, buf: h.buf, text, lines: text.split(/\r\n|\r|\n/), eol: text.includes("\r\n") ? "\r\n" : "\n" };
+          const utf8 = Buffer.from(text, "utf8").equals(h.buf);
+          f = { root, rel, abs, buf: h.buf, text, lines: text.split(/\r\n|\r|\n/), eol: text.includes("\r\n") ? "\r\n" : "\n", utf8 };
         }
       } catch {
         f = null;
@@ -168,14 +173,21 @@ export function movePlan(roots: readonly string[], from: string, to: string, opt
   const unres = (r: { kind: RefKind | MoveEditKind; root: string; path: string; line?: number; column?: number; text?: string; target?: string }, reason: string) => {
     unresolved.push({ class: "unresolved", kind: r.kind as RefKind, root: r.root, path: r.path, ...(r.line ? { line: r.line, column: r.column } : {}), ...(r.text !== undefined ? { text: previewOf(r.text, r.path) } : {}), ...(r.target ? { target: r.target } : {}), needsEdit: false, reason });
   };
-  const edit = (f: FileText, e: Omit<MoveEdit, "root" | "path" | "preview" | "selected" | "locked" | "newPath">) => {
+  const edit = (f: FileText, e: Omit<MoveEdit, "id" | "root" | "path" | "preview" | "selected" | "locked" | "newPath">) => {
     if (e.after === e.before && !e.insert) return;
     const k = `${keyOf(f.root, f.rel)}\0${e.line}\0${e.column}\0${e.insert ? 1 : 0}`;
     if (seen.has(k)) return;
     seen.add(k);
     if (scanText(`${e.before}\n${e.after ?? ""}`, { path: f.rel }).length > 0) return unres({ ...e, root: f.root, path: f.rel, text: undefined }, "the text there holds a credential; it is not shown or edited");
+    // A file whose bytes are not all UTF-8 would be rewritten with replacement characters: never edited.
+    if (!f.utf8) return unres({ ...e, root: f.root, path: f.rel, text: e.before }, "the file is not UTF-8 text; edit it by hand");
+    if (e.after !== null && !e.insert && !e.kind.startsWith("php-")) {
+      const why = unwritable(f.lines[e.line - 1] ?? "", e.column, e.before, e.after);
+      if (why) return unres({ ...e, root: f.root, path: f.rel, text: e.before }, `the new text cannot be written inside this ${why}; edit it by hand`);
+    }
     const mv = moved(f.root, f.rel);
     edits.push({
+      id: -1,
       class: e.class,
       kind: e.kind,
       root: f.root,
@@ -541,6 +553,15 @@ export function movePlan(roots: readonly string[], from: string, to: string, opt
       edit(f, { class: "loose", kind: r.kind, line: r.line, column: at.column, before: at.raw, after: null, ...(r.via ? { via: r.via } : {}), reason: `imports through the barrel ${r.via ?? ""}; the barrel's re-export is the edit, this line stays as it is` });
       continue;
     }
+    if (r.kind === "file-name") {
+      const oldName = path.posix.basename(fromRel);
+      const newName = path.posix.basename(toRel);
+      // The same form as written: with its extension, or without it.
+      const t = at.raw === oldName ? newName : at.raw === stripExt(oldName) ? stripExt(newName) : null;
+      if (t === null) unres(base, "the name is written in a form the engine does not rewrite");
+      else if (t !== at.raw) edit(f, { class: "loose", kind: r.kind, line: r.line, column: at.column, before: at.raw, after: t, ...(r.target ? { target: r.target } : {}) });
+      continue;
+    }
     if (r.kind === "path-string") {
       const t = at.raw === fromRel ? toRel : at.raw === stripExt(fromRel) && !isDir ? stripExt(toRel) : null;
       if (t === null) unres(base, "the path is written in a form the engine does not rewrite");
@@ -729,6 +750,7 @@ export function movePlan(roots: readonly string[], from: string, to: string, opt
   const order = [fromRoot, toRoot, ...all.filter((r) => r !== fromRoot && r !== toRoot)].filter((r, i, a) => a.indexOf(r) === i);
   const rootRank = (r: string) => order.indexOf(r);
   edits.sort((a, b) => rootRank(a.root) - rootRank(b.root) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.line - b.line || a.column - b.column || Number(!!a.insert) - Number(!!b.insert));
+  edits.forEach((e, i) => (e.id = i));
   const groups: MoveGroup[] = order.filter((r) => r === fromRoot || r === toRoot || edits.some((e) => e.root === r)).map((root) => ({ root, head: headOf(root), edits: edits.filter((e) => e.root === root) }));
 
   // R12: every file under the moved folder (git-ignored ones too), every file with an edit, every manifest read.
@@ -802,7 +824,7 @@ export function movePlan(roots: readonly string[], from: string, to: string, opt
   }
 
   const counts = { exact: edits.filter((e) => e.class === "exact").length, loose: edits.filter((e) => e.class === "loose").length, persisted: edits.filter((e) => e.class === "persisted").length, unresolved: unresolved.length };
-  return {
+  const plan: MovePlan = {
     schema: 1,
     from: { root: fromRoot, path: fromRel, kind: isDir ? "dir" : "file" },
     to: { root: toRoot, path: toRel },
@@ -814,8 +836,25 @@ export function movePlan(roots: readonly string[], from: string, to: string, opt
     complete: u.complete && u.truncated === 0 && !u.unresolved.some((x) => x.kind === "limit"),
     timedOut: u.timedOut,
     binding,
-    gate: { apply: false, reason: GATE_REASON },
+    gate: { apply: false, reason: "", languages: [], table: {} as MovePlan["gate"]["table"] },
   };
+  plan.gate = gateFor(plan, opts.settings);
+  return plan;
+}
+
+/**
+ * Why `after` cannot replace `before` at `column` of `line`, or null. Inside a quoted literal: its quote, a
+ * backslash, a line break, or `${` in a template literal would change what the literal means. Anywhere: a line
+ * break. Pure.
+ */
+export function unwritable(line: string, column: number, before: string, after: string): string | null {
+  if (/[\r\n\u2028\u2029]/.test(after)) return "line (it holds a line break)";
+  const q = line[column - 2];
+  if ((q !== '"' && q !== "'" && q !== "`") || line[column - 1 + before.length] !== q) return null;
+  if (after.includes(q)) return `${q === "`" ? "template" : "string"} literal (it holds the literal's quote ${q})`;
+  if (after.includes("\\")) return "string literal (it holds a backslash)";
+  if (q === "`" && after.includes("${")) return "template literal (it holds ${)";
+  return null;
 }
 
 const tagOf = (s: string) => crypto.createHash("sha256").update(s).digest("hex").slice(0, TAG);
