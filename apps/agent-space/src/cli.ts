@@ -13,7 +13,8 @@ import { HELP } from "./help.js";
 import { serveStdio } from "./mcp.js";
 import { listSettings, setSetting, settingsFile } from "./settings.js";
 import { confirm, propose, proposalText, QUESTIONS, readAnswers } from "./interview.js";
-import { checkId, checkSetKey } from "./model.js";
+import { canonicalRepos, checkId, checkSetKey } from "./model.js";
+import { addOrigins, addProject, checkOrigins, clearChoice, forgetProject, listProjects, localizeProject, projectOf, type ProjectOf, type ProjectView, projectView, readMap, showProject, travels, useProject } from "./projects.js";
 import { addEntry, editEntry, findEntry, type LoadedEntry, listEntries, loadEntry } from "./store.js";
 import { guardWrite } from "./vendor/secret-guard/index.js";
 import { addVault, DEFAULT_VAULT, initHome, listVaults, type Zone } from "./vault.js";
@@ -27,9 +28,9 @@ export interface Io {
   stdin(): string;
 }
 
-const BOOLEAN = new Set(["json", "owner", "interview", "confirm", "help", "version", "unhanded"]);
+const BOOLEAN = new Set(["json", "owner", "interview", "confirm", "help", "version", "unhanded", "clear"]);
 const MULTI = new Set(["set", "unset", "link", "false-positive"]);
-const VALUE = new Set(["vault", "kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "by", "state", "if-hash", "to", "answers", "repo", "as", "undo", "handed-to"]);
+const VALUE = new Set(["vault", "kind", "title", "body", "body-file", "due", "project", "product", "repos", "zone", "by", "state", "if-hash", "to", "answers", "repo", "as", "undo", "handed-to", "origin"]);
 
 interface Args {
   readonly positional: string[];
@@ -87,6 +88,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   copy: ["to"],
   hand: ["repo", "as", "confirm", "if-hash", "false-positive", "undo"],
   doctor: [],
+  project: ["title", "repos", "repo", "origin", "clear", "false-positive"],
   settings: [],
   mcp: [],
   help: [],
@@ -105,6 +107,7 @@ const POSITIONALS: Readonly<Record<string, readonly [number, number]>> = {
   copy: [1, 2],
   hand: [1, 2],
   doctor: [1, 1],
+  project: [2, 3],
   settings: [1, 4],
   mcp: [2, 2],
   help: [0, 1],
@@ -199,6 +202,79 @@ function entryJson(e: LoadedEntry): Record<string, unknown> {
   return { contract: CONTRACT, vault: e.vault.name, zone: e.zone, id: e.id, hash: e.hash, header: e.parsed.fields, body: e.parsed.body };
 }
 
+const ofText = (r: ProjectOf): string =>
+  `origin ${r.origin ?? "none"}\nprojects ${r.projects.join(", ") || "none"}\nactive ${r.active}${
+    r.active === "none" && r.projects.length > 1 ? `  (several projects claim it; choose one: agent-space project use <id> --repo <checkout>)` : ""
+  }${r.choice?.stale ? `\nthe choice of ${r.choice.project} was made for another set of projects; choose again` : ""}\n`;
+
+const viewText = (p: ProjectView): string => {
+  const o = [...p.origins.local, ...p.origins.vault.map((v) => `${v} (in the vault)`)];
+  return `${p.id}  ${p.state.padEnd(7)}  ${p.title}${o.length ? `  ${o.join(", ")}` : ""}\n`;
+};
+
+function project(a: Args, env: Env, vault: string, emit: (data: Record<string, unknown>, human: string) => number): number {
+  const sub = a.positional[1] as string;
+  const n = a.positional.length;
+  const takes = (allowed: readonly string[], vaultToo: boolean): void => {
+    for (const name of [...a.one.keys(), ...a.many.keys(), ...a.flags]) {
+      if (name === "json" || name === "help" || allowed.includes(name) || (vaultToo && name === "vault")) continue;
+      throw usage(`project ${sub} takes no --${name}`);
+    }
+  };
+  const id = (): string => checkId(a.positional[2] as string);
+  const where = { origin: a.one.get("origin"), repo: a.one.get("repo") };
+  switch (sub) {
+    case "add": {
+      if (n !== 3) break;
+      takes(["title", "repos", "false-positive"], true);
+      const r = addProject({ env, vault, id: id(), title: a.one.get("title"), repos: a.one.get("repos")?.split(","), guard: guardWrite, falsePositive: falsePositives(a) });
+      return emit({ ...r }, `${r.already ? "project already there: " : ""}${viewText(r.project)}`);
+    }
+    case "list": {
+      if (n !== 2) break;
+      takes([], true);
+      const projects = listProjects(env, vault);
+      return emit({ vault, projects }, projects.map(viewText).join(""));
+    }
+    case "show": {
+      if (n !== 3) break;
+      takes([], true);
+      const { project: p, entry } = showProject(env, vault, id());
+      return emit({ project: p, header: entry.parsed.fields, body: entry.parsed.body }, `${viewText(p)}${entry.text}`);
+    }
+    case "use": {
+      takes(["repo", "origin", "clear"], false);
+      if (a.flags.has("clear")) {
+        if (n !== 2) throw usage("usage: agent-space project use --clear [--repo <path>]: --clear takes no project id");
+        const r = clearChoice(env, where);
+        return emit({ ...r }, `${r.cleared ? "choice cleared" : "no choice to clear"} for ${r.checkout}\n${ofText(r)}`);
+      }
+      if (n !== 3) break;
+      const r = useProject(env, id(), where);
+      return emit({ ...r }, `${r.checkout}: ${ofText(r)}`);
+    }
+    case "of": {
+      if (n !== 2) break;
+      takes(["repo", "origin"], false);
+      const r = projectOf(env, where);
+      return emit({ ...r }, ofText(r));
+    }
+    case "forget": {
+      if (n !== 3) break;
+      takes([], false);
+      const r = forgetProject(env, id());
+      return emit({ ...r }, `${r.project}: ${r.origins.length} origin(s) and ${r.choices} choice(s) removed from this machine's project map; the entry stays\n`);
+    }
+    case "localize": {
+      if (n !== 3) break;
+      takes([], true);
+      const r = localizeProject(env, vault, id(), guardWrite);
+      return emit({ ...r }, `${r.moved.length} origin(s) moved from the entry to this machine's project map\n${viewText(r.project)}`);
+    }
+  }
+  throw usage("usage: agent-space project add <id> [--title t] [--repos url,url] | list | show <id> | use <id> [--repo p] | use --clear [--repo p] | of --origin <url> [--repo p] | forget <id> | localize <id>");
+}
+
 export function main(argv: readonly string[], io: Io): number | Promise<number> {
   let json = argv.includes("--json");
   try {
@@ -242,32 +318,46 @@ ${QUESTIONS.map((q, i) => `${i + 1}. ${q.question}`).join("\n")}
 `;
           return emit({ questions: QUESTIONS, written: false }, human);
         }
-        const proposal = propose(readAnswers(file));
+        const proposal = propose(readAnswers(file), travels(env));
         if (a.flags.has("confirm")) confirm(env, proposal, guardWrite);
         const written = a.flags.has("confirm");
         return emit({ proposal, written }, written ? `${proposalText(proposal).replace("(nothing written yet)", "(written)").replace(/Run the same command with --confirm to write this\.\n$/, "")}` : proposalText(proposal));
       }
       case "add": {
-        const repos = a.one.get("repos");
+        const kind = need(a, "kind");
+        const set = setPairs(a);
+        let repos: string[] | undefined = a.one.get("repos")?.split(",");
+        // Off (the default): a project's origins go to this machine's map, never into the vault (E14).
+        let local: string[] = [];
+        if ((repos !== undefined || set.repos !== undefined) && kind !== "project") {
+          throw refused("origins (--repos, repos=) belong to a project entry; with projects.origins_travel off they go to this machine's project map, keyed by the project id");
+        }
+        if (!travels(env) && (repos !== undefined || set.repos !== undefined)) {
+          local = canonicalRepos([...(repos ?? []), ...(set.repos === undefined ? [] : canonicalRepos(set.repos))]);
+          repos = undefined;
+          delete set.repos;
+          checkOrigins(env, local);
+        }
         const e = addEntry({
           env,
           vault,
-          kind: need(a, "kind"),
+          kind,
           title: need(a, "title"),
           body: body(a, io),
           due: a.one.get("due"),
           project: a.one.get("project"),
           product: a.one.get("product"),
-          repos: repos === undefined ? undefined : repos.split(","),
+          repos,
           links: a.many.get("link"),
           zone: zone(a),
           owner: a.flags.has("owner"),
           by: a.one.get("by"),
-          set: setPairs(a),
+          set,
           falsePositive: falsePositives(a),
           guard: guardWrite,
         });
-        return emit(entryJson(e), `${e.id}\n`);
+        addOrigins(env, e.id, local);
+        return emit({ ...entryJson(e), ...(kind === "project" ? { origins: projectView(e, readMap(env)).origins } : {}) }, `${e.id}\n`);
       }
       case "list": {
         const handedToArg = a.one.get("handed-to");
@@ -333,6 +423,12 @@ ${QUESTIONS.map((q, i) => `${i + 1}. ${q.question}`).join("\n")}
       case "drop": {
         const id = oneId(a, command);
         const b = command === "edit" ? body(a, io) : undefined;
+        const setRepos = setPairs(a);
+        if (setRepos.repos !== undefined) {
+          if (!travels(env)) throw refused(`repos: stays out of the vault while projects.origins_travel is off; agent-space project add ${id} --repos <url> puts origins in this machine's project map`);
+          const kind = setRepos.kind ?? loadEntry(findEntry(env, vault, id)).parsed.fields.kind;
+          if (kind !== "project") throw refused("repos: belongs to a project entry");
+        }
         const e = editEntry({
           env,
           vault,
@@ -363,6 +459,8 @@ ${QUESTIONS.map((q, i) => `${i + 1}. ${q.question}`).join("\n")}
         }
         throw usage("usage: agent-space vault add <name> | agent-space vault list");
       }
+      case "project":
+        return project(a, env, vault, emit);
       case "settings": {
         if (a.one.has("vault")) throw usage("settings takes no --vault: the settings are the home's, outside every vault");
         const sub = a.positional[1] ?? "list";

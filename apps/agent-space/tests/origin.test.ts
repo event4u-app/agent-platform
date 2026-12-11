@@ -1,5 +1,7 @@
 // Roadmap 1.1: origins in canonical form (AC's canonicalOrigin semantics), bindings.
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { test } from "node:test";
 
 import { canonicalOrigin, repoValue } from "../src/origin.js";
@@ -40,8 +42,14 @@ test("CLI: repos are stored canonical and without credentials; two bindings are 
   assert.equal(r.status, 0, r.stderr);
   const entry = json(r);
   assert.equal(entry.contract, 1);
-  assert.deepEqual(entry.header.repos, ["github.com/Acme/widget", "github.com/Acme/widget-docs"]);
+  // projects.origins_travel ships off: the origins go to this machine's project map, not the entry (E14).
+  assert.equal(entry.header.repos, undefined);
+  assert.deepEqual(entry.origins.local, ["github.com/Acme/widget", "github.com/Acme/widget-docs"]);
   assert.ok(!r.stdout.includes("SECRET"));
+  assert.ok(!fs.readFileSync(path.join(home, "projects.json"), "utf8").includes("SECRET"));
+  assert.equal(run(home, ["settings", "set", "projects.origins_travel", "on"]).status, 0);
+  const on = json(run(home, ["add", "--kind", "project", "--title", "Widget 2", "--repos", "https://tok:SECRET@github.com/Acme/widget.git", "--json"])); // secret-allow: synthetic userinfo fixture for origin stripping, grants nothing
+  assert.deepEqual(on.header.repos, ["github.com/Acme/widget"]);
 
   const local = run(home, ["add", "--kind", "project", "--title", "Local", "--repos", "/srv/widget"]);
   assert.equal(local.status, 2);
