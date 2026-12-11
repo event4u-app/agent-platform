@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { bridgeTarget, findNexus, forwardedArgv, forwards, type BridgeEnv } from "../src/nexus-bridge.js";
+import { bridgeTarget, bridgedEnv, findNexus, forwardedArgv, forwards, VIA_BRIDGE_VAR, type BridgeEnv } from "../src/nexus-bridge.js";
 import { runDaemon } from "../src/daemon.js";
 import { ownRegistration, removeOwnManifest } from "../src/service.js";
 
@@ -178,4 +178,33 @@ test("a forwarded dir drops the start's arguments after --; other commands pass 
   assert.deepEqual(forwardedArgv(["dir", "--provider", "claude", "--guard"]), ["dir", "--provider", "claude", "--guard"]);
   assert.deepEqual(forwardedArgv(["exec", "--provider", "codex", "--", "exec", "--json"]), ["exec", "--provider", "codex", "--", "exec", "--json"]);
   assert.deepEqual(forwardedArgv([]), []);
+});
+
+test("a forwarded command tells Nexus it came through the bridge; the caller's environment is otherwise kept", () => {
+  assert.equal(VIA_BRIDGE_VAR, "AGENT_NEXUS_VIA_BRIDGE");
+  const vars = { PATH: "/usr/bin", HOME: "/h" };
+  const out = bridgedEnv(vars);
+  assert.deepEqual(out, { PATH: "/usr/bin", HOME: "/h", AGENT_NEXUS_VIA_BRIDGE: "agent-switch" });
+  assert.equal("AGENT_NEXUS_VIA_BRIDGE" in vars, false, "the caller's own table is not changed");
+});
+
+test("e2e: the Nexus a command is passed on to sees AGENT_NEXUS_VIA_BRIDGE=agent-switch", () => {
+  const nm = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "asw-marker-")), "lib", "node_modules", "@event4u");
+  const sw = path.join(nm, "agent-switch");
+  fs.cpSync(path.dirname(CLI), path.join(sw, "dist"), { recursive: true });
+  fs.copyFileSync(path.join(path.dirname(CLI), "..", "package.json"), path.join(sw, "package.json"));
+  const nx = path.join(nm, "agent-nexus");
+  fs.mkdirSync(path.join(nx, "dist"), { recursive: true });
+  fs.writeFileSync(path.join(nx, "package.json"), JSON.stringify({ name: "@event4u/agent-nexus" }));
+  fs.writeFileSync(path.join(nx, "dist", "index.js"), `console.log("via:" + process.env.AGENT_NEXUS_VIA_BRIDGE); process.exit(3);\n`);
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: "" };
+  delete env.AGENT_SWITCH_BRIDGE;
+  delete env.AGENT_NEXUS_VIA_BRIDGE;
+  try {
+    const r = spawnSync(process.execPath, [path.join(sw, "dist", "index.js"), "list"], { env, encoding: "utf8" });
+    assert.equal(r.stdout.trim(), "via:agent-switch");
+    assert.equal(r.status, 3, "the exit code is still Nexus's own");
+  } finally {
+    fs.rmSync(path.dirname(path.dirname(path.dirname(nm))), { recursive: true, force: true });
+  }
 });

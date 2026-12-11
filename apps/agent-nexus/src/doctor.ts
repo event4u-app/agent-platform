@@ -12,7 +12,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { ROOT, activeFor, configDir, profileDir, identity, listProfiles, profileExists, readGuard, readLinkAutoConnect, sharesDefaultLogin } from "./profiles.js";
+import { ROOT, activeFor, configDir, profileDir, identity, listProfiles, profileExists, readActiveCliRepair, readGuard, readLinkAutoConnect, sharesDefaultLogin } from "./profiles.js";
+import { activeCliRecord } from "./active-cli-repair.js";
 import { Provider, ProviderId, allProviders } from "./providers.js";
 import { credentialStore } from "./credentials.js";
 import { sharedLinkHealth } from "./share.js";
@@ -131,6 +132,23 @@ export function shellIntegrationCheck(home: string = os.homedir(), read: (p: str
 
 /** The agent-config link (road-to-the-agent-config-link): informational only —
  *  both tools are optional and either setting is a valid choice. */
+/** What the shell wrapper calls on each prompt (`<root>/active-cli`). Naming Agent Switch's
+ *  installed CLI while Nexus (the one running doctor) is installed costs a Node start per prompt. */
+export function activeCliCheck(record: { cli: string | null; switchCli: boolean }, repairOn: boolean): DoctorCheck {
+  const id = "active-cli";
+  if (record.switchCli) {
+    return {
+      id,
+      status: "warn",
+      title: "Terminals call Agent Switch's CLI",
+      detail: `active-cli names ${record.cli}, which passes every command on to Agent Nexus: each prompt starts one extra Node process. active-cli-repair is ${repairOn ? "on, so the next command passed on fixes it" : "off"}.`,
+      fix: "agent-nexus activate (or agent-nexus active-cli-repair on, to fix it at the next prompt)",
+    };
+  }
+  if (record.cli === null) return { id, status: "info", title: "No CLI recorded for terminals yet", detail: "The shell wrapper finds agent-nexus on PATH until a CLI is activated.", fix: "agent-nexus activate" };
+  return { id, status: "ok", title: "Terminals call Agent Nexus directly", detail: record.cli };
+}
+
 export function agentConfigLinkCheck(enabled: boolean, agentConfigPresent: boolean): DoctorCheck {
   const id = "agent-config-link";
   if (!enabled) return { id, status: "info", title: "agent-config link off", detail: "agent-config does not connect; `mcp serve` offers no tools.", fix: "agent-nexus link on" };
@@ -446,6 +464,7 @@ export async function collectDoctorReport(): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   checks.push(cliOnPathCheck());
   checks.push(shellIntegrationCheck());
+  checks.push(activeCliCheck(activeCliRecord(ROOT), readActiveCliRepair()));
   checks.push(autostartCheck(readGuiSettings()));
   checks.push(apiKeyOverrideCheck());
   checks.push(antigravityOsCheck());

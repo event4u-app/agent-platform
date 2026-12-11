@@ -109,6 +109,20 @@ three operating systems.
       file; with a pack theme selected the approval card and its allow / deny controls keep their
       built-in colours (contract § What a pack may never change); `node scripts/check-stores.mjs` passes; strings en + de; CLI snapshots.
       blocked: trigger not fired (O-B = 1 by council, 2026-12-10; triggers above Phase 1).
+      2026-12-11, panel (the AI council's seats are unavailable since 2026-12-07; one independent
+      Opus agent + Codex, read-only, neutral prompt, options verbatim; prompt
+      `PL:agents/runtime/council/prompts/packs-phase-1-panel.md`, answers
+      `PL:agents/runtime/council/responses/packs-phase-1-panel-{opus,codex}.md`, local) on "does the
+      owner's standing line 'everything configurable, default off' let Phase 1 proceed now as
+      `pack add <folder>` behind a setting that ships off, or does it keep waiting for its triggers?":
+      both seats → **wait**. Opus: the line says how a behaviour ships, not when it is built; the
+      contract already ships installed packs off, so the 2026-12-10 verdict was given with the line in
+      force and no new evidence exists; Phase 1 would be maintained code with no user. Codex: the
+      setting governs loading once Phase 1 ships; O-B governs when the installer is built, and building
+      it now would override that timing even with the setting off. Owner question (both seats): is
+      "default off" also a reason to build trigger-gated phases before demand? A "yes, I want own looks"
+      fires trigger 1. Fact for when a trigger fires: 1.2's precondition, the boards roadmap's 1.4
+      (in-app sheets ≤ 0.75 MB decoded), is done.
 
 ## Phase 2 — A list by PR with a backlink (trigger: the first outside author)
 

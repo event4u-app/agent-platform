@@ -385,6 +385,7 @@ App ids: `claude-desktop`, `codex-ide` (VS Code), `codex-desktop`,
 | `activate [--auto]` | Make this copy of the CLI the one terminals and the background service use. The desktop app runs it with `--auto` on every start; `--auto` does nothing when this copy is a source checkout (a build outside `node_modules`), so running a dev build leaves your installed version in charge. |
 | `service install\|uninstall` | Start the background service at login, or remove it. |
 | `service start\|stop\|status\|run` | Start it now, stop it, show its state, or run it in the foreground. |
+| `service return [status\|on\|off\|dismiss]` | After Agent Nexus is removed: whether the app offers the background service again that Nexus's step-down removed. `on`/`off` set that offer (default on), `dismiss` drops it for good. `status --json` gives `{enabled, due, since, fenced}`; `fenced` is the refusal `service install` would give now (an owner record that still names Agent Nexus), else null. It runs in Agent Switch also while Agent Nexus is installed. |
 | `notifications [clear]` | Recent notifications (limit suggestions, protection warnings, failed usage reads). |
 | `os-notify [on\|off\|status]` | Let the background service show desktop notifications itself on Linux and Windows (default off). |
 | `providers status` | Which tools are on, installed or linked. |

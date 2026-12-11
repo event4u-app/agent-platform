@@ -55,7 +55,7 @@ again.
   `replace` and `uninstall` stay here.
 - **Agent Nexus runs the background service.** The service of Agent Switch
   removes its own registration when it sees Agent Nexus (within 15 seconds when
-  it was already running).
+  it was already running), and notes that it did.
 - **The desktop app keeps working**, through Agent Nexus, and shows a bar that
   Agent Nexus is installed. One of the two is enough, so the bar says how to
   remove Agent Switch and opens Agent Nexus, but you may keep both, for example
@@ -69,6 +69,20 @@ command in Agent Switch, set `AGENT_SWITCH_BRIDGE=off`; with Agent Nexus
 installed, commands that would set up a second background service then refuse.
 Agent Switch 2.14.3 and older have no bridge; Agent Nexus refuses to set up
 beside them until Agent Switch is updated.
+
+**Removing Agent Nexus again** (`npm uninstall -g @event4u/agent-nexus`): the
+background service of Agent Switch is still gone, since it stepped down for
+Nexus. An npm uninstall also leaves Nexus's owner record (`owner.json` in the
+state folder) behind, and while it names Agent Nexus, Agent Switch refuses to
+set up its service and the desktop app shows the refusal instead of its
+window. `agent-switch service status` then says the service cannot be
+installed until the owner record is resolved, and prints the refusal, which
+names the way out. Once the owner record no longer names Nexus, the desktop
+app's next start asks once whether to install the service again; nothing is installed without your click. "No" drops
+the offer for good, closing the bar only hides it until the next start. From a
+terminal, `agent-switch service status` names the same step, and
+`agent-switch service install` brings the service back. Turn the offer off in
+Settings › Advanced, or with `agent-switch service return off`.
 
 **Keeping only Agent Switch** (optional; both may stay installed): the replace
 moves everything of Agent Nexus over in one step. Run it from the product you

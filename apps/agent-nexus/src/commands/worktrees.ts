@@ -2,7 +2,9 @@
  * `agent-nexus worktrees [--json]` and `agent-nexus worktrees remove <path>
  * [--yes] [--json]` — the trees of the repositories your sessions work in, who
  * made each one and whether it can go, and the one removal (src/worktrees.ts;
- * road-to-a-tree-of-its-own-and-one-step-to-ship 1.4, 4.1, 4.3).
+ * road-to-a-tree-of-its-own-and-one-step-to-ship 1.4, 4.1, 4.3). `worktrees
+ * delete-branch <main-checkout> <branch> [--tip <sha>] [--yes] [--json]` deletes one merged
+ * Nexus-made branch whose tree is gone, by `git branch -d` (second pass 3.4).
  */
 
 import { spawnSync } from "node:child_process";
@@ -14,9 +16,9 @@ import { carriedLaunch, defaultCarryDeps, type CarryDeps } from "../launch-carry
 import { die, ROOT } from "../profiles.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache, type PullRequest } from "../pr-facts.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
-import { acVerdicts, agentConfig, nativeTreeRows, parseWorktreeList, removeTree, treeRows, type AcRunner, type RemoveDeps, type TreeJson } from "../worktrees.js";
+import { acVerdicts, agentConfig, deleteMergedBranch, nativeTreeRows, parseWorktreeList, removeTree, restoreBranch, treeRows, type AcRunner, type RemoveDeps, type TreeJson } from "../worktrees.js";
 
-const USAGE = "usage: agent-nexus worktrees [--json] | worktrees remove <path> [--yes] [--json]";
+const USAGE = "usage: agent-nexus worktrees [--json] | worktrees remove <path> [--yes] [--json] | worktrees delete-branch <main-checkout> <branch> [--tip <sha>] [--yes] [--json]";
 
 export interface RepoTrees {
   repository: string;
@@ -75,18 +77,28 @@ export function removeDeps(): RemoveDeps {
   const cache = readPrCache(prCacheFile(ROOT));
   return {
     mergedHead: (sha) => Object.values(cache).some((r) => r.prs.some((p) => p.headSha === sha && p.lifecycle === "MERGED")),
-    record: (e) => void appendActivity({ kind: "remove", target: e.path, action: e.action, reason: e.reason, ok: e.ok }),
+    record: (e) => void appendActivity({ kind: "remove", target: e.path, action: e.branch && e.action.startsWith("branch ") ? `${e.action}: ${e.branch}` : e.action, reason: e.reason, ok: e.ok }),
   };
 }
 
 export function cmdWorktrees(positional: string[], flags: Record<string, string | boolean>): void {
-  const [sub, arg] = positional;
+  const [sub, arg, arg2] = positional;
+  if (sub === "delete-branch") {
+    if (!arg || !arg2 || positional.length > 3) die(USAGE);
+    if (flags.tip !== undefined && (typeof flags.tip !== "string" || !/^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(flags.tip))) die(`--tip takes the commit id the branch must still point at (40 or 64 hex digits)\n${USAGE}`);
+    const res = deleteMergedBranch(arg, arg2, { yes: flags.yes === true, ...(typeof flags.tip === "string" ? { tip: flags.tip } : {}) }, removeDeps());
+    // With --json a refusal is an answer, not a failure: `refused` carries Nexus's gate or git's words.
+    if (flags.json) return void console.log(JSON.stringify(res));
+    if (res.deleted) return void console.log(`Deleted the branch ${res.branch} in ${res.main} (git branch -d; it pointed at ${res.tip}). The remote branch stays. To restore it: ${restoreBranch(res.branch, res.tip!)}`);
+    if (res.plan) return void console.log(`${res.plan}.\nRun again with --yes to delete it.`);
+    die(`kept the branch ${res.branch}: ${res.refused}`);
+  }
   if (sub === "remove") {
     if (!arg) die(USAGE);
     const res = removeTree(arg, { yes: flags.yes === true }, removeDeps());
     // With --json a refusal is an answer, not a failure: `refused` carries git's or agent-config's words.
     if (flags.json) return void console.log(JSON.stringify(res));
-    if (res.removed) return void console.log(`Removed ${res.path}${res.by === "agent-config" ? " (agent-config)" : ""}. Its branch ${res.branch ?? "(detached)"} stays.`);
+    if (res.removed) return void console.log(`Removed ${res.path}${res.by === "agent-config" ? " (agent-config)" : ""}. Its branch ${res.branch ?? "(detached)"} stays${res.nexusBranch ? `; \`agent-nexus worktrees delete-branch ${res.main} ${res.branch}${res.head ? ` --tip ${res.head}` : ""}\` deletes it once it is merged` : ""}.`);
     if (res.plan) return void console.log(`${res.plan}.\nRun again with --yes to remove it.`);
     die(`kept ${res.path}: ${res.refused}`);
   }

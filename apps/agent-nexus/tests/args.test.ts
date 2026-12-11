@@ -260,3 +260,10 @@ test("swarm start --target URL --roles a,b --confirm-host H and swarm explorers 
   assert.equal(b.flags["max-per-host"], "3");
   assert.deepEqual(b.positional, ["explorers", "set"]);
 });
+
+test("worktrees delete-branch <main> <branch> --tip <sha> takes the sha as a value, never a positional", () => {
+  const sha = "a".repeat(40);
+  const p = parseArgs(["worktrees", "delete-branch", "/code/app", "worktree-x", "--tip", sha, "--yes", "--json"]);
+  assert.equal(p.flags.tip, sha);
+  assert.deepEqual(p.positional, ["delete-branch", "/code/app", "worktree-x"]);
+});

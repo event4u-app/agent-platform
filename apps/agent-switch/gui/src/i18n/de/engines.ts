@@ -43,4 +43,9 @@ export const engines: { readonly [K in keyof typeof en]: string } = {
   "engines.bridge.body": "Agent Nexus ist auch installiert und übernimmt das Wechseln; diese App arbeitet darüber. Eines der beiden reicht: Du kannst Agent Switch entfernen (npm uninstall -g @event4u/agent-switch) oder beide behalten.",
   "engines.bridge.open": "Agent Nexus öffnen",
   "engines.bridge.openFailed": "Agent Nexus hat sich nicht geöffnet: {error}",
+  "engines.serviceReturn.body": "Agent Nexus ist weg. Der Hintergrunddienst von Agent Switch (Nutzung, Benachrichtigungen, automatisches Wechseln) wurde entfernt, als Nexus übernommen hat. Willst du ihn wieder installieren?",
+  "engines.serviceReturn.install": "Dienst installieren",
+  "engines.serviceReturn.stillMissing": "Der Dienst ist noch nicht installiert. Versuch es noch einmal oder führe agent-switch service install im Terminal aus.",
+  "engines.serviceReturn.installFailed": "Der Dienst wurde nicht installiert: {error}",
+  "engines.serviceReturn.fenced": "Agent Nexus ist weg, aber sein Besitzeintrag nennt es noch. Darum lässt sich der Hintergrunddienst von Agent Switch noch nicht installieren. Führe agent-switch service status im Terminal aus, um zu sehen, wie du das löst.",
 };

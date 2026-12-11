@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { CliLacksCommand, type PrConfirmJson, type PrPlanJson, type ProposalReceipt } from "../../ipc.js";
+import { CliLacksCommand, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ProposalReceipt } from "../../ipc.js";
 import type { SessionRow } from "../../transforms.js";
 import { emptyViewModel } from "../../vm/load.js";
 import type { NeedItem } from "../needs.js";
@@ -47,7 +47,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     setRemoteStartSwitch: vi.fn(async () => {}),
     clearRemoteNotes: vi.fn(async () => {}),
     setTerminalSync: vi.fn(async () => {}),
-    cleanupMerged: vi.fn(async (_keys?: string[]) => ({ removed: [] as string[], skipped: [] as { path: string; reason: string }[] })),
+    cleanupMerged: vi.fn(async (_keys?: string[]): Promise<CleanupJson> => ({ removed: [], skipped: [] })),
     prCreatePlan: vi.fn(async (_key: string, base?: string): Promise<PrPlanJson> => plan(base && base !== "main" ? { base, head: "bbbbbbb2", title: `first on ${base}` } : {})),
     prCreate: vi.fn(async (_key: string, _c: PrConfirmJson) => "https://github.com/o/r/pull/12"),
     engineRestart: vi.fn(async () => {}),
@@ -646,6 +646,36 @@ describe("dispatchV3", () => {
     d.open.mock.calls.at(-1)![0].onConfirm();
     await flush();
     expect(d.toast).toHaveBeenLastCalledWith({ tone: "ok", text: "Removed 1 worktree." });
+  });
+
+  it("Clean up offers the removed trees' merged branches only when the setting is on, as a second question, and deletes only on its confirm", async () => {
+    const head = "0123456789abcdef0123456789abcdef01234567";
+    const branches = [{ path: "/r/.worktrees/a", branch: "worktree-a", main: "/r", head }];
+    const off = deps([]);
+    off.ipc.cleanupMerged.mockResolvedValueOnce({ removed: ["/r/.worktrees/a"], skipped: [], branches });
+    const delOff = vi.fn(async (main: string, branch: string, tip: string) => ({ main, branch, deleted: true, tip }));
+    Object.assign(off.ipc, { getBranchOffer: vi.fn(async () => false), deleteMergedBranch: delOff });
+    await dispatchV3({ type: "clean-up" }, off);
+    off.open.mock.calls.at(-1)![0].onConfirm();
+    await flush();
+    expect(off.open).toHaveBeenCalledTimes(1);
+    expect(delOff).not.toHaveBeenCalled();
+
+    const d = deps([]);
+    d.ipc.cleanupMerged.mockResolvedValueOnce({ removed: ["/r/.worktrees/a"], skipped: [], branches });
+    const del = vi.fn(async (main: string, branch: string, tip: string) => ({ main, branch, deleted: true, tip }));
+    Object.assign(d.ipc, { getBranchOffer: vi.fn(async () => true), deleteMergedBranch: del });
+    await dispatchV3({ type: "clean-up" }, d);
+    d.open.mock.calls.at(-1)![0].onConfirm();
+    await flush();
+    expect(d.open).toHaveBeenCalledTimes(2);
+    const ask = d.open.mock.calls.at(-1)![0];
+    expect(ask).toMatchObject({ kind: "confirm", title: "Delete the branch worktree-a too?", confirm: "Delete branch" });
+    expect(del).not.toHaveBeenCalled();
+    ask.onConfirm();
+    await flush();
+    expect(del).toHaveBeenCalledWith("/r", "worktree-a", head);
+    expect(d.toast).toHaveBeenLastCalledWith({ tone: "info", text: `Deleted the branch worktree-a. To restore it: git branch worktree-a ${head}` });
   });
 
   it("accounts, library, settings, engine", async () => {

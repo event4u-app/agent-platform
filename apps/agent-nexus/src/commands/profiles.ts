@@ -91,6 +91,7 @@ import { adoptPin, pinSignIn, pinnedElsewhere, readPinAt } from "../account-pin.
 import { effectiveAccount, runRefusal } from "../lease.js";
 import { appWindowWrapperScript, inAppTerminal, signInEscape, useAppWindow } from "../sign-in-window.js";
 import { APP_BUNDLE_ID, cancelRequest, createRequest, exitCodeFor, readRequest, signInViaApp, waitFor } from "../sign-in-requests.js";
+import { isSourceCheckoutCli } from "../active-cli-repair.js";
 
 export function cmdAdd(providerId: ProviderId, name: string | undefined, browserId?: string, isolated = false, window?: string): void {
   if (!name) die(`usage: agent-nexus add [--provider ${providerId}] <profile> [--browser B] [--isolated]`);
@@ -1073,11 +1074,7 @@ export function cmdDisable(providerId: ProviderId, name: string | undefined, dis
   if (wasActive) console.log(`It was the active ${providerId} profile — new sessions now use the default login until you pick another.`);
 }
 
-/** Every npm-style install (global, nvm, Windows) lives under a `node_modules`
- *  segment; a build anywhere else is a repo or worktree checkout. */
-export function isSourceCheckoutCli(cli: string): boolean {
-  return !cli.split(/[\\/]/).includes("node_modules");
-}
+export { isSourceCheckoutCli };
 
 /**
  * Make this CLI the one terminals and the background service use: the shell

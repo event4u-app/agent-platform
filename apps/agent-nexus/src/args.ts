@@ -187,6 +187,8 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   space: new Set(["state", "zone", "vault", "handed-to", "body-file", "as", "taint", "if-hash"]),
   // `remote rpc --door <name>.<id>`: the forced command of a door's SSH key (voice roadmap 6.3).
   remote: new Set(["door"]),
+  // `worktrees delete-branch <main> <branch> --tip <sha>`: the tip the branch must still point at (second pass 3.4).
+  worktrees: new Set(["tip"]),
 };
 
 export function parseArgs(argv: string[]): ParsedArgs {

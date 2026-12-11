@@ -1296,10 +1296,13 @@ export async function hostRespawn(key: string, change: { model?: string; effort?
 export interface CleanupJson {
   removed: string[];
   skipped: { path: string; reason: string }[];
+  /** The removed trees Agent Nexus made, with their branch, the main checkout it lives in and the tree's head (the tip delete-branch must still find). */
+  branches?: { path: string; branch: string; main: string; head: string }[];
 }
 export async function cleanupMerged(keys: string[] = []): Promise<CleanupJson> {
   const o = JSON.parse(await runCli(["sessions", "cleanup", ...keys, "--yes", "--json"])) as Partial<CleanupJson>;
-  return { removed: Array.isArray(o.removed) ? o.removed : [], skipped: Array.isArray(o.skipped) ? o.skipped : [] };
+  const branches = Array.isArray(o.branches) ? o.branches.filter((b) => typeof b?.branch === "string" && typeof b?.main === "string" && typeof b?.path === "string" && typeof b?.head === "string") : [];
+  return { removed: Array.isArray(o.removed) ? o.removed : [], skipped: Array.isArray(o.skipped) ? o.skipped : [], branches };
 }
 
 /** `pr create <session> --json` without `--yes`: what Create PR would do, or why it cannot. */
@@ -3277,11 +3280,54 @@ export interface WorktreeRemoval {
   removed: boolean;
   by: "git" | "agent-config";
   refused?: string;
+  /** When removed: the main checkout its branch lives in. */
+  main?: string;
+  /** When removed: whether Agent Nexus made the tree (by its location) and its branch, so it may be offered. */
+  nexusBranch?: boolean;
+  /** When removed: the tree's head, the tip `delete-branch --tip` binds the deletion to. */
+  head?: string;
 }
 
 /** `worktrees remove <path> --yes --json`: one tree, never its branch, never with force; `refused` is git's or agent-config's own words. */
 export async function removeWorktree(path: string): Promise<WorktreeRemoval> {
   return JSON.parse(await runCli(["worktrees", "remove", path, "--yes", "--json"]));
+}
+
+export interface BranchDeletion {
+  main: string;
+  branch: string;
+  deleted: boolean;
+  /** Agent Nexus's gate, or git's own words as they are (a squash-merged tip is "not fully merged"). */
+  refused?: string;
+  /** When deleted: the tip it pointed at; `git branch <branch> <tip>` makes it again (git branch -d deletes its reflog too). */
+  tip?: string;
+}
+
+/** `worktrees delete-branch <main> <branch> --tip <sha> --yes --json`: one merged branch Agent Nexus made, by `git branch -d` only,
+ *  and only while it still points at `tip` (the removed tree's head). */
+export async function deleteMergedBranch(main: string, branch: string, tip: string): Promise<BranchDeletion> {
+  return JSON.parse(await runCli(["worktrees", "delete-branch", main, branch, "--tip", tip, "--yes", "--json"]));
+}
+
+/** "Offer to delete the branch too" (`worktree-branch-offer`): after Remove or Clean up the app asks once more. Default off. */
+export async function getBranchOffer(): Promise<boolean> {
+  const { enabled } = JSON.parse(await runCli(["worktree-branch-offer", "status", "--json"]));
+  return enabled === true;
+}
+
+export async function setBranchOffer(on: boolean): Promise<void> {
+  await runCli(["worktree-branch-offer", on ? "on" : "off"]);
+}
+
+/** "Point terminals at Agent Nexus" (`active-cli-repair`): a command Agent Switch's CLI passes on
+ *  moves the shell wrapper's `active-cli` onto Nexus's CLI. Default off. */
+export async function getActiveCliRepair(): Promise<boolean> {
+  const { enabled } = JSON.parse(await runCli(["active-cli-repair", "status", "--json"]));
+  return enabled === true;
+}
+
+export async function setActiveCliRepair(on: boolean): Promise<void> {
+  await runCli(["active-cli-repair", on ? "on" : "off"]);
 }
 
 /** `protection wait on|off --all --yes`: Claude Code's auto-continue for every Claude profile. */

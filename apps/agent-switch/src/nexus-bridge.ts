@@ -134,11 +134,20 @@ export function forwardedArgv(argv: string[]): string[] {
   return end === -1 ? argv : argv.slice(0, end);
 }
 
+/** Set on every command passed on, so Nexus knows it was reached through this CLI (and can, when
+ *  its `active-cli-repair` setting is on, point the shell wrapper at itself). */
+export const VIA_BRIDGE_VAR = "AGENT_NEXUS_VIA_BRIDGE";
+
+/** The environment a forwarded command runs with: the caller's, plus the marker. Pure. */
+export function bridgedEnv(vars: Record<string, string | undefined>): Record<string, string | undefined> {
+  return { ...vars, [VIA_BRIDGE_VAR]: "agent-switch" };
+}
+
 /** Run the command in Agent Nexus with this terminal, and exit with its code
  *  or its signal. A signal sent to this process goes on to Nexus. */
 export function passOn(entry: string, argv: string[]): Promise<never> {
   return new Promise<never>(() => {
-    const child = spawn(process.execPath, [entry, ...forwardedArgv(argv)], { stdio: "inherit" });
+    const child = spawn(process.execPath, [entry, ...forwardedArgv(argv)], { stdio: "inherit", env: bridgedEnv(process.env) });
     const relay = (sig: NodeJS.Signals) => child.kill(sig);
     for (const sig of RELAYED) process.on(sig, relay);
     process.on("SIGINT", () => {});

@@ -29,8 +29,10 @@
  *     byte for byte the main checkout's file (sha-256, files up to 16 MiB).
  *     Anything else keeps the tree, and the refusal names the files, never
  *     their contents.
- * Nexus never deletes a branch, never removes a locked tree or the main
- * checkout, never prunes.
+ * Removal never deletes a branch, never removes a locked tree or the main
+ * checkout, never prunes. A merged Nexus-made branch goes only by its own,
+ * separately confirmed act (`deleteMergedBranch`, second pass 3.4): `git branch
+ * -d`, never `-D`, never a remote branch.
  */
 
 import { spawnSync } from "node:child_process";
@@ -252,6 +254,12 @@ export interface RemoveResult {
   plan?: string;
   /** Why it stays: Nexus's gate, or git's or agent-config's own words as they are. */
   refused?: string;
+  /** When removed: the main checkout, where its branch still lives. */
+  main?: string;
+  /** When removed: whether Nexus made the tree by its location and its branch is one Nexus names (`nexusBranch`), so the app may offer it. */
+  nexusBranch?: boolean;
+  /** When removed: the tree's head, the tip the app passes to `delete-branch --tip`. */
+  head?: string;
 }
 
 /** The main checkout of the repository `dir` is in. */
@@ -354,6 +362,8 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   if (row.main) return { ...at, refused: "the main checkout is never removed" };
   if (row.locked) return { ...at, refused: "it is locked (git worktree lock); a locked tree is never removed" };
   const plan = `would remove ${row.path}; its branch ${row.branch ?? "(detached)"} stays`;
+  // Who made the tree, by where it is, read before it goes.
+  const madeHere = nexusMadeHere(row, main);
   if (ac) {
     if (!row.branch) return { ...at, by: "agent-config", refused: "agent-config removes only a tree on a branch; this one is detached" };
     if (!o.yes) return { ...at, by: "agent-config", plan: `${plan} (agent-config decides, if it is in its proven set)` };
@@ -369,7 +379,7 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
       const mine = outcomes.find((x) => typeof x.path === "string" && real(x.path) === asked);
       if (mine?.removed === true) {
         deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "agent-config's proven set, asked in Agent Nexus", ok: true });
-        return { ...at, by: "agent-config", removed: true };
+        return { ...at, by: "agent-config", removed: true, ...gone(main, row, madeHere) };
       }
       return { ...at, by: "agent-config", refused: typeof mine?.error === "string" && mine.error ? `agent-config kept it: ${mine.error}` : "agent-config kept it: it is not in its proven set (merged, clean, unused); worktrees --json says why" };
     }
@@ -389,7 +399,106 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
     return { ...at, refused: said };
   }
   deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "clean and merged, asked in Agent Nexus", ok: true });
-  return { ...at, removed: true };
+  return { ...at, removed: true, ...gone(main, row, madeHere) };
+}
+
+/**
+ * Whether Nexus made this tree, by its location: `.worktrees/<name>` on
+ * `worktree-<name>`, or the earlier `<repo>.worktrees/<name>`. The branch prefix
+ * alone is no proof (treeMaker also reads `agent-switch/<…>` anywhere as the
+ * earlier shape). Pure.
+ */
+export function nexusMadeHere(row: TreeRow, main: string): boolean {
+  return treeMaker(row, main) === "nexus" || treeMaker({ ...row, branch: null }, main) === "nexus-earlier";
+}
+
+/** What a removal adds about the branch left behind. */
+const gone = (main: string, row: TreeRow, madeHere: boolean) => ({
+  main: path.resolve(main),
+  nexusBranch: madeHere && row.branch !== null && nexusBranch(row.branch),
+  ...(row.head ? { head: row.head } : {}),
+});
+
+// ---------- the merged branch, by its own act (second pass 3.4) ----------
+
+/**
+ * A branch name Nexus made: `worktree-<name>` (no further `/`) or the earlier
+ * `agent-switch/<…>`, in ASCII letters, digits, `.`, `_`, `-` (and `/` after
+ * `agent-switch/`), not starting with `-`, never `..`. Exactly the GUI
+ * allowlist's NEXUS_BRANCH class (gui/src-tauri/cli-allowlist.json; a test
+ * keeps them equal), so the app never offers a branch it may not run. Pure.
+ */
+export const NEXUS_BRANCH_CLASS =
+  "worktree-(?:[A-Za-z0-9_]|\\.[A-Za-z0-9_-])(?:[A-Za-z0-9_-]|\\.[A-Za-z0-9_-]){0,199}|agent-switch/(?:[A-Za-z0-9_]|\\.[A-Za-z0-9_/-])(?:[A-Za-z0-9_/-]|\\.[A-Za-z0-9_/-]){0,199}";
+const NEXUS_BRANCH_RE = new RegExp(`^(?:${NEXUS_BRANCH_CLASS})$`);
+export function nexusBranch(branch: string): boolean {
+  return NEXUS_BRANCH_RE.test(branch);
+}
+
+export interface BranchDeleteResult {
+  main: string;
+  branch: string;
+  deleted: boolean;
+  /** Without `yes`: what would happen. */
+  plan?: string;
+  /** Why it stays: Nexus's gate, or git's own words as they are. */
+  refused?: string;
+  /** When deleted: the tip it pointed at; `git branch <branch> <tip>` makes it again. */
+  tip?: string;
+}
+
+/** How to make a deleted branch again: `git branch -d` also deletes the branch's own reflog, so the tip is the way back. */
+export const restoreBranch = (branch: string, tip: string) => `git branch ${branch} ${tip}`;
+
+/**
+ * Deletes one merged branch Nexus made, after its tree is gone — the second,
+ * separate question after Remove or Clean up, never part of a removal. Refused
+ * unless the branch is Nexus-made, exists, is checked out in no tree (the main
+ * checkout included), and its tip is on a remote-tracking ref or is the head of
+ * a merged PR. Without `yes` it only says what it would do. With `yes`: `git
+ * branch -d` alone — never `-D`, never `--force`, never a remote branch — so
+ * git checks the merge again itself, and its refusal (a squash-merged tip is
+ * "not fully merged") is returned as it is, never retried. With `tip` (the
+ * app always passes the removed tree's head) the branch must still point
+ * there; the tip is read again right before `git branch -d`, so a branch that
+ * moved meanwhile stays. `git branch -d` deletes the branch's reflog too: the
+ * way back is the returned `tip` (`git branch <branch> <tip>`); the commits
+ * stay on the remote or in the merged PR.
+ */
+export function deleteMergedBranch(dir: string, branch: string, o: { yes: boolean; tip?: string }, deps: RemoveDeps = {}): BranchDeleteResult {
+  const git = deps.git ?? realGit;
+  const base = { main: dir, branch, deleted: false };
+  if (!nexusBranch(branch)) return { ...base, refused: `not a branch Agent Nexus made (worktree-<name> or agent-switch/<name>): ${branch}` };
+  const main = fs.existsSync(dir) ? mainOf(git, dir) : null;
+  if (!main) return { ...base, refused: `not in a git repository: ${dir}` };
+  const at = { ...base, main: path.resolve(main) };
+  const tip = git(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`]);
+  if (tip.status !== 0 || !tip.stdout.trim()) return { ...at, refused: `no branch ${branch} in ${main}` };
+  const sha = tip.stdout.trim();
+  const moved = `the branch moved since it was offered: it points at ${sha}, not ${o.tip}; it stays`;
+  if (o.tip !== undefined && o.tip.toLowerCase() !== sha) return { ...at, refused: moved };
+  const list = git(main, ["worktree", "list", "--porcelain"]);
+  if (list.status !== 0) return { ...at, refused: "git could not list the trees, so whether the branch is checked out is unknown" };
+  const holder = parseWorktreeList(list.stdout).find((r) => r.branch === branch);
+  if (holder) return { ...at, refused: `it is checked out in ${path.resolve(holder.path)}; remove that tree first` };
+  // The branch's own published copy (`refs/remotes/<remote>/<branch>`) is no proof: a pushed, unmerged branch sits there too.
+  const onRemote = git(main, ["for-each-ref", "--format=%(refname)", "--contains", sha, "refs/remotes"]).stdout.split("\n").some((ref) => ref.trim() !== "" && !ref.trim().endsWith(`/${branch}`));
+  if (!onRemote && !deps.mergedHead?.(sha)) return { ...at, refused: "not merged: its commits are on no other remote branch, and no merged PR has its head (its own pushed copy and another local branch are no proof)" };
+  if (!o.yes) return { ...at, plan: `would delete the local branch ${branch} with git branch -d (git checks the merge again; the remote branch stays)` };
+  // Read again right before the write: a branch moved while the merge was checked stays.
+  const again = git(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`]);
+  if (again.status !== 0 || again.stdout.trim() !== sha) {
+    const now = again.status === 0 ? again.stdout.trim() : "nothing";
+    return { ...at, refused: `the branch moved since it was offered: it points at ${now}, not ${sha}; it stays` };
+  }
+  const r = git(main, ["branch", "-d", branch]);
+  if (r.status !== 0) {
+    const said = (r.stderr || r.stdout).trim() || `git exited ${r.status}`;
+    deps.record?.({ path: at.main, branch, action: "branch kept", reason: said, ok: false });
+    return { ...at, refused: said };
+  }
+  deps.record?.({ path: at.main, branch, action: "branch deleted", reason: `merged, asked in Agent Nexus (git branch -d, tip ${sha}; to restore it: ${restoreBranch(branch, sha)})`, ok: true });
+  return { ...at, deleted: true, tip: sha };
 }
 /** Rows with each tree's path as the system spells it: git prints `C:/…` on Windows, sessions and checkouts are canonical. */
 export function nativeTreeRows(rows: readonly TreeRow[]): TreeRow[] {
