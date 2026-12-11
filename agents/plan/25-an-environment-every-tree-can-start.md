@@ -154,7 +154,7 @@ All eleven were asked one per turn and answered the same day.
 | OQ-1 | lifetime 8 h · retention 7 days · share 2 h · warning 15 min |
 | OQ-2 | at the lifetime: stop, keep data, slot and address |
 | OQ-3 | **real data may be shared** — by a person, with a confirmation per share, 30 min share clock; never by an agent |
-| OQ-4 | **a wrapper repository per project** holds the manifest — and, by default, everything platform-related: [26](26-a-wrapper-that-holds-the-project.md) |
+| OQ-4 | **an environment repository per project (`<project>-environment`)** holds the manifest — and, by default, everything platform-related: [26](26-an-environment-repository-per-project.md) |
 | OQ-5 | alias `agent-env`; manifest `agent-environment.yml` |
 | OQ-6 | engine memory decided after Phase 0 |
 | OQ-7 | an agent may extend up to the project's maximum, never to `never` |

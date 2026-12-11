@@ -253,8 +253,8 @@ stays in `agents/tmp.old/` (AGENTS.md § External sources).
 
 Owner answers (same day, after the merge): all eleven questions asked one per turn. Nine as
 recommended; OQ-3 went further (real data may be shared, with a confirmation per share) and
-OQ-4 introduced a new standard — a wrapper repository per project — landed as
-`road-to-a-wrapper-that-holds-the-project` with plan [26](26-a-wrapper-that-holds-the-project.md)
+OQ-4 introduced a new standard — an environment repository per project (`<project>-environment`) — landed as
+`road-to-an-environment-repository-per-project` with plan [26](26-an-environment-repository-per-project.md)
 and one graphic. The projects roadmap's shared-file non-goal and deferred row were re-pointed
 there. One blocker was verified in the tree before it was written down: agent-config's root walk
 stops at a member's `.git` (`AC:…/work_engine/_lib/agent_settings.ts:335-348`).

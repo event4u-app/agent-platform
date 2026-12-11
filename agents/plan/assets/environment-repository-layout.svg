@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 490" width="960" height="490" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>An environment repository per project</title>
+  <defs>
+    <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="490" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">An environment repository per project</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">owner answers 2026-12-11 · verified at main@e8ed621ff · plan, not implemented</text>
+
+  <!-- before -->
+  <text x="220" y="88" text-anchor="middle" font-weight="600" fill="#1f2937">Today</text>
+  <rect x="40" y="100" width="360" height="320" rx="10" fill="#ffffff" stroke="#9ca3af"/>
+  <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#374151">
+    <text x="60" y="130">projects/galawork/</text>
+    <text x="80" y="156">galawork-api/  <tspan fill="#dc2626">agents/ + 11 module agents/</tspan></text>
+    <text x="80" y="180">galawork-web/  <tspan fill="#dc2626">agents/</tspan></text>
+    <text x="80" y="204">galawork-gps/  <tspan fill="#dc2626">agents/</tspan></text>
+    <text x="80" y="228">javascript/    <tspan fill="#dc2626">agents/</tspan></text>
+    <text x="80" y="252" fill="#dc2626">.tmp/…/agents/  (13 copies)</text>
+    <text x="80" y="276" fill="#9ca3af">~80 sibling checkouts</text>
+    <text x="60" y="310" fill="#6b7280">~/…/projects.json   (personal)</text>
+    <text x="60" y="334" fill="#6b7280">layout kept by hand; 5 ../sibling refs</text>
+    <text x="60" y="358" fill="#6b7280">a colleague rebuilds it by memory</text>
+  </g>
+
+  <line x1="410" y1="260" x2="540" y2="260" stroke="#6b7280" stroke-width="1.6" marker-end="url(#arr3)"/>
+  <text x="475" y="250" text-anchor="middle" font-size="11" fill="#374151">agent-env setup</text>
+
+  <!-- after -->
+  <text x="740" y="88" text-anchor="middle" font-weight="600" fill="#1f2937">With an environment repository</text>
+  <rect x="550" y="100" width="370" height="320" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+  <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#374151">
+    <text x="570" y="130" font-weight="700" fill="#166534">galawork-environment/   (git)</text>
+    <text x="590" y="154">agent-environment.yml  (project + env)</text>
+    <text x="590" y="174">env/</text>
+    <text x="590" y="194" fill="#3b6fd8">agents/  settings/  (with agent-config)</text>
+    <text x="606" y="212" font-size="11" fill="#3b6fd8">agents/galawork-api/app/Modules/…/</text>
+    <text x="590" y="240" fill="#6b7280"># members, cloned by setup</text>
+    <text x="590" y="262">galawork-api/   code, CLAUDE.md, AGENTS.md</text>
+    <text x="590" y="284">galawork-web/   code, CLAUDE.md, AGENTS.md</text>
+    <text x="590" y="306">javascript/     code, CLAUDE.md, AGENTS.md</text>
+    <text x="590" y="328" fill="#9ca3af">galawork-gps/   (optional, off)</text>
+    <text x="590" y="358" fill="#6b7280">.worktrees/&lt;task&gt;/…  only where members</text>
+    <text x="590" y="376" fill="#6b7280">point at each other (ADR-012 B)</text>
+  </g>
+
+  <text x="480" y="450" text-anchor="middle" font-size="12" fill="#374151">read by Agent Environment (owner) · Nexus (project import, bridge) · agent-config (agents/, settings layer after W-H1, W-H2)</text>
+  <text x="480" y="470" text-anchor="middle" font-size="11" fill="#6b7280">no secret value in it · setup --undo removes only what setup cloned</text>
+</svg>

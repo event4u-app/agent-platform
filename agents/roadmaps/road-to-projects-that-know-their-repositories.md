@@ -47,9 +47,9 @@ definition.
 - No new daemon, no second database, no always-on watcher (`NX:NON-GOALS.md` spirit; plan
   sentence 4).
 - No remote or SSH projects, no host bindings (platform O6; deferred with triggers below).
-  A team-shared project file was a non-goal here too; the owner's answer of 2026-12-11 (a
-  wrapper repository per project, environment roadmap OQ-4) moves it to
-  `road-to-a-wrapper-that-holds-the-project`. `projects.json` stays the personal layer.
+  A team-shared project file was a non-goal here too; the owner's answers of 2026-12-11 (an
+  environment repository `<project>-environment` per project, environment roadmap OQ-4, WQ-3) move it to
+  `road-to-an-environment-repository-per-project`. `projects.json` stays the personal layer.
 - No forced setup: a repository in no project behaves exactly as at the pin (AC1).
 - No work in the earlier window (`NX:gui/src/redesign/`); everything lands in v3.
 - No worktree as a security boundary: trees share objects, refs, hooks and credentials
@@ -506,7 +506,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 | A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment — **triggered by 0.1 (2026-12-07): 5 build-relevant references**; the amendment is written as a proposal (`apps/agent-nexus/docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed amendment: options A–D, recommendation B), **owner decides**; no build before the answer |
 | A stored workspace entity | two unrelated conversations must share one tree set and the launch record cannot say so |
 | A scoped read tool for repositories a session does not reach | 0.2 shows no provider grants read-only and an agent needs a sibling's interface often |
-| A project file committed to the main repository; `.code-workspace` export | a second person uses Nexus on the same product — **triggered 2026-12-11 by the owner's answer** (a wrapper repository per project, not the main repository); taken by `road-to-a-wrapper-that-holds-the-project`. The `.code-workspace` export stays deferred here. |
+| A project file committed to the main repository; `.code-workspace` export | a second person uses Nexus on the same product — **triggered 2026-12-11 by the owner's answer** (an environment repository per project (`<project>-environment`), not the main repository); taken by `road-to-an-environment-repository-per-project`. The `.code-workspace` export stays deferred here. |
 | Adding a repository to a running session | 0.2 shows a provider takes it without losing state |
 | Fast-forward / pull from the project view | asked for after "Fetch" is in use |
 | Task links (GitHub, Linear, Jira) and start from a task | a task source is named by the owner |

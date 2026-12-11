@@ -142,22 +142,23 @@ Risk added: two windows drawing the same environment views — answered by movin
 into one package before the own window (environment 11.1).
 
 **Answered 2026-12-11, one per turn:** OQ-1 as recommended · OQ-2 stop · **OQ-3 yes, with a
-confirmation per share** (by a person, 30 min share clock) · **OQ-4 a wrapper repository per
-project** (new roadmap below) · OQ-5 `agent-env`, `agent-environment.yml` · OQ-6 after Phase 0 ·
+confirmation per share** (by a person, 30 min share clock) · **OQ-4 an environment repository
+per project** (new roadmap below) · OQ-5 `agent-env`, `agent-environment.yml` · OQ-6 after Phase 0 ·
 OQ-7 as recommended · OQ-8 wall clock · OQ-9 only if Phase 0 demands · OQ-10 after Nexus's
 window · OQ-11 on request only.
 
-## Round i — wrapper repository, owner questions (2026-12-11)
+## Round i — environment repository, owner answers (2026-12-11)
 
-| Id | Question | Recommendation | Roadmap |
+| Id | Question | Answer | Roadmap |
 |---|---|---|---|
-| WQ-1 | Members as a plain list, submodules, or siblings? | plain list cloned by `setup` | wrapper |
-| WQ-2 | Which agent material moves out of the members? | all of `agents/` except what a build reads; on the 0.1 inventory | wrapper |
-| WQ-3 | Names of the wrapper and its project file? | `<project>-platform`, `agent-project.yml` | wrapper |
-| WQ-4 | Is the wrapper the parent of task folders (ADR-012 amendment)? | decide with ADR-012 | wrapper / tree |
-| WQ-5 | Shared settings as their own layer? | a wrapper layer between user-global and project, after W-H1 | wrapper |
-| WQ-6 | Where `setup` lives? | one package, both CLIs | wrapper |
+| WQ-1 | Members as a plain list, submodules, or siblings? | plain list; `setup` clones | environment repository |
+| WQ-2 | Which agent material moves out of the members? | all except what a build reads; `CLAUDE.md` / `AGENTS.md` stay; plus: reorganise the agents folder (`tmp` → `inbox`, `tmp.old` → `inbox.old`, new `tmp`) and map modules and packages | environment repository |
+| WQ-3 | Names? | `<project>-environment`, **one** file `agent-environment.yml`; `agents/` only with agent-config | environment repository |
+| WQ-4 | Task folders below it (ADR-012 amendment)? | yes, option B, only where members point at each other | environment repository / tree |
+| WQ-5 | Shared settings as their own layer? | yes: user-global → environment repository → member | environment repository |
+| WQ-6 | Where `setup` lives? | settled by WQ-3, not asked: `agent-env setup`, Nexus through the bridge | environment repository |
 
 Reopened by the owner: the projects roadmap's non-goal "no team-shared project file" and its
-deferred "project file committed to the main repository" (now the wrapper's). Blocker found:
-agent-config's root walk stops at a member's `.git` (W-H1).
+deferred "project file committed to the main repository". Answered by the owner: ADR-012's
+proposed amendment (option B). Blocker found: agent-config's root walk stops at a member's `.git`
+(W-H1); settings layer (W-H2) and agents layout (W-H3) are agent-config handovers too.

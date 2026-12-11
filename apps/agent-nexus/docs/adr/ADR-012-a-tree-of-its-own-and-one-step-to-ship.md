@@ -76,6 +76,12 @@ carries no branch in a handoff brief, because `gitFacts` read `.git/HEAD` as a f
 
 ## Proposed amendment (2026-12-07) — a project whose members point at each other
 
+- **Owner answer (2026-12-11):** option **B**, with the project's environment repository
+  (`<project>-environment`, `agents/roadmaps/road-to-an-environment-repository-per-project.md`
+  WQ-4) as the parent of a task folder: `<environment repository>/.worktrees/<task>/<member path>`,
+  only where the reached members point at each other. Where a project has no environment
+  repository, the members' common parent stays the parent, as written below. Built by that
+  roadmap's Phase 5; decision 1 stays the default.
 - **Status:** Proposed. **Owner decides**; nothing below is built, and decision 1 stands until
   the owner answers. Written for the Deferred row "a mirrored task folder" of
   `agents/roadmaps/road-to-projects-that-know-their-repositories.md`, triggered by its step 0.1.
