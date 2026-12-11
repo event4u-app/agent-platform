@@ -75,5 +75,6 @@ test("an answers file with a credential is refused before anything is written", 
   fs.writeFileSync(file, JSON.stringify({ ...answers, who: `aws_access_key_id = ${key}` }));
   const r = run(home, ["init", "--interview", "--answers", file, "--confirm"]);
   assert.equal(r.status, 4);
+  assert.ok(!r.stderr.includes(key) && !r.stdout.includes(key), "the refusal quoted the value");
   assert.equal(fs.existsSync(path.join(home, "index.md")), false);
 });
