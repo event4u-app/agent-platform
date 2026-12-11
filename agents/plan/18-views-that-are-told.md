@@ -1,6 +1,6 @@
 # 18 — Views that are told, and a chat no window owns
 
-> Roadmap: [`NX: road-to-views-that-are-told`](../../apps/agent-nexus/agents/roadmaps/road-to-views-that-are-told.md)
+> Roadmap: `NX: road-to-views-that-are-told` (archived; the archive folder is not tracked)
 > (new) · capabilities Phase 5 (views read
 > capabilities, not provider names). Round `inbox-2026-12-e`, member `m1`, owner turn 1.
 > Verified at `main@f88c7479c`.

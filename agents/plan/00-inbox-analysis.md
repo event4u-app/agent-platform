@@ -213,3 +213,40 @@ harness D18 `held` sentence · skins (`later/`, local) CSP marked stale · plan
 [23](23-a-spawn-the-machine-can-carry.md), [24](24-boards-that-show-what-the-run-recorded.md),
 two graphics. Agent Config share as handovers (writer freeze 6.2). Passes converged at pass 2
 (+0 rows on both lanes); pass 3: 0 adopted-not-found; anchors unaccounted: 0.
+
+## 10. Round `-i` — Agent Environment (2026-12-11)
+
+Scope: one folder named by the owner ("wirklich nur diese"), renamed to the opaque round id before <!-- md-language-check: ignore -->
+the first read; one topic, seven files, about 250 KB — under the lane threshold, one pass.
+Phase 1a: the other inbox entry was not proposed (`unrelated` by the owner's fence).
+
+| File | Genre | Role |
+|---|---|---|
+| `chat.txt` | transcript | 3 owner turns: what replaces devcontainers for agents; eight linked instances, switches, browser and LAN, three loops; then "its own application", Nexus integration, lifetime with a global default |
+| local analysis | benchmark-output / review | 45 days of session logs and the Docker state: five self-built mechanisms, S1–S10, G1–G4 |
+| draft A, rev. 3 | supplied plan | architecture without tree evidence |
+| draft A, rev. 4 | supplied plan (revision of rev. 3) | standalone app, five lifetime settings, editions |
+| draft C | supplied plan | web research, slots, renderer, probe, modes |
+| consolidation + annex | supplied plan, declares lineage (A, B, C) | the merge, pinned at `ca7462b08`; annex holds readable external links and stays out of the tree |
+
+Revision-set diff (A rev. 3 → rev. 4 → consolidation): carried into the roadmap or settled in
+its conflict table, with three exceptions — the own window (rev. 4 had it, the consolidation
+deferred it; **restored**, owner demand), the inactivity timeout (deferred with a trigger), and
+editions (declined: not asked for, § Non-goals).
+
+| Bucket | Extracted | Disposition |
+|---|---:|---|
+| owner demands | 9 (plan [25](25-an-environment-every-tree-can-start.md) §1), 3 of them constraints (own app, usable without Nexus, lifetime with a global default) | 8 adopted · 1 adopted as a phase with its order put to the owner (own window, OQ-10) · 0 declined |
+| claims | 18 tree claims (T1–T11, T1b, N1–N6) checked at `ca7462b08` | 18 hold · 1 ghost path in the consolidation's source line corrected |
+| session facts | S1–S10 | unverifiable here (draft B's own reading, marked as such) |
+| draft items | A 16 chapters · rev. 4 16 · C 13 building blocks · consolidation 70 steps | 70 → 63 product steps (Phase 4 and 5.3 moved out, Phase 11 added) + 22 Nexus steps + 3 steps on owners; declined: editions, Kubernetes locally, a broker as a platform part, a gateway daemon per host |
+
+Passes: pass 2 against the open files added 3 rows (the own window, auto-start with a session
+→ OQ-11, "a changed default leaves running environments alone" from rev. 4) · pass 3: 0
+adopted-not-found · anchors unaccounted: 0. Tree pin equals `origin/main` at the time of the
+round, so no claim was overtaken.
+
+Landed: `road-to-an-environment-every-tree-can-start` (new, platform root) ·
+`NX: road-to-environments-started-from-nexus` (new) · harness 1.13 · spawn 1.5 · tree 4.6 ·
+plan [25](25-an-environment-every-tree-can-start.md), two graphics. The annex with external links
+stays in `agents/tmp.old/` (AGENTS.md § External sources).

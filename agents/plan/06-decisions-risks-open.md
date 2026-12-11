@@ -121,3 +121,22 @@ These are facts at `3039c6608`, not proposals. Each has a fix step.
 
 Recurrence: machine-aware admission arrived a third time; the earlier disposition was right and
 recorded but unreachable behind an unrun measurement — Phase 0 of the spawn roadmap is it.
+
+## Round i — owner questions (2026-12-11)
+
+| Id | Question | Recommendation | Roadmap |
+|---|---|---|---|
+| OQ-1 | Built-in defaults for lifetime, retention, share, warning | 8 h · 7 days · 2 h · 15 min, replaced after Phase 0 | environment |
+| OQ-2 | At the end of the lifetime: stop or remove? | stop; removal is the retention's job | environment |
+| OQ-3 | May an environment with real customer data be shared in the LAN? | no; only `synthetic` | environment |
+| OQ-4 | Manifest in the project's repository or in your home? | the repository | environment |
+| OQ-5 | File name and short command (`agent-env`)? | with the name check (1.1) | environment |
+| OQ-6 | How much memory may the container engine have? | on the reading page | environment |
+| OQ-7 | May an agent extend a lifetime? | yes, up to the project's maximum, never to `never` | environment |
+| OQ-8 | Wall clock or awake time? | wall clock | environment |
+| OQ-9 | Another machine earlier, in the office? | only if Phase 0 says eight do not fit | environment |
+| OQ-10 | Own window after Nexus's or before? | after; components drawn once | environment |
+| OQ-11 | Environment starts with a session, or on request? | on request (button, CLI, agent via MCP) | environment |
+
+Risk added: two windows drawing the same environment views — answered by moving the components
+into one package before the own window (environment 11.1).

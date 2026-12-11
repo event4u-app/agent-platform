@@ -171,3 +171,19 @@ stages above, each in its owner's place:
 | browser 0.9 candidates | A | nothing (a probe) |
 
 The agent-config share ([22 §5](22-what-the-videos-brought.md)) runs in AC's own sequence.
+
+## 7. Environments (round `inbox-2026-12-i`)
+
+| Stage | Roadmap | Waits on |
+|---|---|---|
+| Phase 0 — two environments of the real project by hand, reading page | environment | G1 in the Galawork repositories; nothing in this repository |
+| Phases 1–3 — CLI, one environment start to gone, three clocks | environment | Phase 0 numbers for the defaults (OQ-1); harness 1.13 lands with the contract (1.4) |
+| Nexus 1–2 — bridge and window | NX environments | environment Phase 2 green |
+| Phase 5 — MCP for agents | environment | Phase 2; H1 waits on writer freeze 6.2 |
+| Phases 6–8 — switches, data, sharing in the LAN | environment | OQ-3 before 8.1 |
+| Phase 11 — own window | environment | Nexus Phase 2 (shared components), OQ-10 |
+| Phase 10 — another machine | environment | stop rule 3 or OQ-9 |
+
+Parallel lane: spawn 1.5 and tree 4.6 need no product code and can run before environment
+Phase 1. The shortest path to the owner's picture (eight, linked, gps off, shareable) is
+Phases 0–3, 6, 8.
