@@ -5,7 +5,7 @@ import { setLangForTests } from "../i18n/index.js";
 import type { VoiceSettings, VoiceSettingsResult } from "../ipc.js";
 import { VoiceSettingsPage } from "./settings-voice.js";
 
-const OFF: VoiceSettings = { approvals: "off", hint: false, selfOpen: false };
+const OFF: VoiceSettings = { approvals: "off", hint: false, selfOpen: false, sendOthers: false };
 const ok = (s: VoiceSettings): VoiceSettingsResult => ({ ok: true, settings: s });
 
 beforeEach(() => setLangForTests("en"));
@@ -61,6 +61,22 @@ describe("Settings › Voice", () => {
     expect(write).toHaveBeenLastCalledWith("selfOpen", "on");
   });
 
+  it("the send-to-other-sessions switch is off by default and writes sendOthers on", async () => {
+    const { write } = page({ write: async (k, v) => ok({ ...OFF, [k]: v === "on" }) });
+    const sw = await screen.findByRole("switch", { name: "Send to other sessions by voice" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    expect(write).toHaveBeenLastCalledWith("sendOthers", "on");
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Send to other sessions by voice" }).getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("a refused raise of sendOthers is shown and the switch stays off", async () => {
+    page({ write: async () => ({ ok: false, error: "raising sendOthers allows more by voice: agent output is never a voice caller" }) });
+    fireEvent.click(await screen.findByRole("switch", { name: "Send to other sessions by voice" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("raising sendOthers");
+    expect(screen.getByRole("switch", { name: "Send to other sessions by voice" }).getAttribute("aria-checked")).toBe("false");
+  });
+
   it("a refusal is shown and the screen keeps what was set before", async () => {
     page({ write: async () => ({ ok: false, error: "raising approvals allows more by voice: agent output is never a voice caller" }) });
     fireEvent.click(await screen.findByRole("radio", { name: /^Allowed/ }));
@@ -69,7 +85,7 @@ describe("Settings › Voice", () => {
   });
 
   it("the way out: turning everything off resets the file", async () => {
-    const { reset, onChange } = page({ read: async () => ({ approvals: "allowed", hint: true, selfOpen: true }) });
+    const { reset, onChange } = page({ read: async () => ({ approvals: "allowed", hint: true, selfOpen: true, sendOthers: true }) });
     fireEvent.click(await screen.findByRole("button", { name: "Turn everything off" }));
     expect(reset).toHaveBeenCalled();
     await waitFor(() => expect((screen.getByRole("radio", { name: /^Off/ }) as HTMLInputElement).checked).toBe(true));

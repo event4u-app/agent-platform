@@ -180,6 +180,15 @@ export const COMMANDS: CommandEntry[] = [
     ],
     en: ["later", "ask me later", "remind me later", "ask again later"],
   },
+  {
+    // 2.6: text for another running session. The colon is required, so a sentence that only starts with
+    // "sag"/"tell" stays dictation; refusals are matched first, and an "allow" in the text is only a message.
+    // No bare "an X:" / "to X:": ordinary dictation such as "to do: buy milk" would be taken for a send.
+    id: "send",
+    fields: { kind: "send" },
+    de: ["(sag|sage|schreib|schreibe|schick|schicke) {session}:{text:rest}"],
+    en: ["(tell|message|send to|write to) {session}:{text:rest}"],
+  },
 ];
 
 export interface RefusalEntry {

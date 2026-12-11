@@ -366,7 +366,9 @@ A turn's `input` says how its text arrived when the owner did not type it
   `mode: "voice"`; it has no `seen` flag, see above). The verb is also refused
   when the process table or the environment shows it runs inside an agent
   session (`startersFrom` in `src/start-mode.ts`). A hosted session gets
-  keystrokes and no label. `voice start` runs `run -p` with
+  keystrokes and no label. The window calls it for a session other than the
+  open chat only with the `sendOthers` voice setting on, after naming the target
+  and a spoken yes (`docs/contracts/voice.md`). `voice start` runs `run -p` with
   `AGENT_NEXUS_TURN_INPUT=voice`, which `run -p` does not honour (only `mcp`),
   so that first turn is labelled `remote` today.
 - **Planned:** the SSH door sets its own mode through the same inbox.

@@ -2210,8 +2210,10 @@ export interface VoiceSettings {
   approvals: "off" | "key-held" | "allowed";
   hint: boolean;
   selfOpen: boolean;
+  /** Spoken "tell <session>: <text>" sends to a session other than the open chat, after its target was named and confirmed (2.6). */
+  sendOthers: boolean;
 }
-export type VoiceSettingKey = "approvals" | "hint" | "selfOpen";
+export type VoiceSettingKey = "approvals" | "hint" | "selfOpen" | "sendOthers";
 export type VoiceSettingsResult = { ok: true; settings: VoiceSettings } | { ok: false; error: string };
 
 /** What the CLI answered, read strictly: anything that is not exactly a known value is off. */
@@ -2221,6 +2223,7 @@ export function parseVoiceSettings(raw: unknown): VoiceSettings {
     approvals: o.approvals === "key-held" || o.approvals === "allowed" ? o.approvals : "off",
     hint: o.hint === true,
     selfOpen: o.selfOpen === true,
+    sendOthers: o.sendOthers === true,
   };
 }
 
@@ -2246,7 +2249,7 @@ export async function voiceSettings(): Promise<VoiceSettings> {
 
 /** `voice settings set <key> <value> --json`; a refusal comes back as `{ok:false}`, not as a throw. */
 export function setVoiceSetting(key: "approvals", value: VoiceSettings["approvals"]): Promise<VoiceSettingsResult>;
-export function setVoiceSetting(key: "hint" | "selfOpen", value: "on" | "off"): Promise<VoiceSettingsResult>;
+export function setVoiceSetting(key: "hint" | "selfOpen" | "sendOthers", value: "on" | "off"): Promise<VoiceSettingsResult>;
 export function setVoiceSetting(key: VoiceSettingKey, value: string): Promise<VoiceSettingsResult> {
   return voiceSettingsCall(["set", key, value]);
 }

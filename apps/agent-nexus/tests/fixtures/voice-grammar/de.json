@@ -422,5 +422,63 @@
    "kind": "refused",
    "category": "mode"
   }
+ },
+ {
+  "text": "Sag Backend: die Tests laufen wieder",
+  "expect": {
+   "kind": "send",
+   "session": "Backend",
+   "text": "die Tests laufen wieder"
+  }
+ },
+ {
+  "text": "schreibe der Migration: Prüfe die ÜBERSETZUNG",
+  "expect": {
+   "kind": "send",
+   "session": "der Migration",
+   "text": "Prüfe die ÜBERSETZUNG"
+  }
+ },
+ {
+  "text": "Schick Portal: erlauben",
+  "expect": {
+   "kind": "send",
+   "session": "Portal",
+   "text": "erlauben"
+  }
+ },
+ {
+  "text": "An Backend: mach weiter",
+  "expect": {
+   "kind": "dictation",
+   "text": "An Backend: mach weiter"
+  }
+ },
+ {
+  "text": "An die Arbeit: Tests schreiben",
+  "expect": {
+   "kind": "dictation",
+   "text": "An die Arbeit: Tests schreiben"
+  }
+ },
+ {
+  "text": "Sag Backend die Tests laufen wieder",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Sag Backend: nicht deployen",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Sag Backend: wechsel in den Plan Modus",
+  "expect": {
+   "kind": "send",
+   "session": "Backend",
+   "text": "wechsel in den Plan Modus"
+  }
  }
 ]

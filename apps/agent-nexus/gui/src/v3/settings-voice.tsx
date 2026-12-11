@@ -1,7 +1,7 @@
 /**
  * Settings › Voice (road-to-a-voice-that-stops-when-you-do 3.7, 3.10, OQ-V6;
  * owner 2026-12-09: "everything configurable, default off"): approvals by voice
- * in three states, the voice hint and the self-opening mic. Reads and writes
+ * in three states, the voice hint, the self-opening mic and sending to other sessions. Reads and writes
  * through `agent-nexus voice settings`; every change goes to the window's
  * conversation controller at once, so it counts from the next approval on. Saves go
  * one at a time, so a later answer never lands before an earlier one; the CLI
@@ -19,7 +19,7 @@ import { Switch } from "../ui/Switch.js";
 import { conversation } from "../voice/conversation-store.js";
 
 type Approvals = VoiceSettings["approvals"];
-type Write = (key: "approvals" | "hint" | "selfOpen", value: string) => Promise<VoiceSettingsResult>;
+type Write = (key: "approvals" | "hint" | "selfOpen" | "sendOthers", value: string) => Promise<VoiceSettingsResult>;
 
 /** Each state with the keys of its name and its explanation. */
 const STATES = [
@@ -119,6 +119,9 @@ export function VoiceSettingsPage({
         </SettingRow>
         <SettingRow title={t("voice.settings.selfOpen.title")} detail={t("voice.settings.selfOpen.detail")}>
           <Switch checked={s.selfOpen} onChange={(v) => apply(() => write("selfOpen", v ? "on" : "off"))} label={t("voice.settings.selfOpen.title")} />
+        </SettingRow>
+        <SettingRow title={t("voice.settings.sendOthers.title")} detail={t("voice.settings.sendOthers.detail")}>
+          <Switch checked={s.sendOthers} onChange={(v) => apply(() => write("sendOthers", v ? "on" : "off"))} label={t("voice.settings.sendOthers.title")} />
         </SettingRow>
       </SettingGroup>
       <SettingGroup>

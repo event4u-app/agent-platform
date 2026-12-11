@@ -4304,7 +4304,7 @@
       "name": "voice-settings",
       "path": ".agent-switch/voice/settings.json",
       "root": "home",
-      "format": "json: {v:1, approvals:\"off\"|\"key-held\"|\"allowed\", hint:boolean, selfOpen:boolean}; anything else reads as off",
+      "format": "json: {v:1, approvals:\"off\"|\"key-held\"|\"allowed\", hint:boolean, selfOpen:boolean, sendOthers:boolean}; anything else reads as off",
       "writer": [
         "src/voice/settings.ts"
       ],
