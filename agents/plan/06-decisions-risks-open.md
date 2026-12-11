@@ -140,3 +140,24 @@ recorded but unreachable behind an unrun measurement — Phase 0 of the spawn ro
 
 Risk added: two windows drawing the same environment views — answered by moving the components
 into one package before the own window (environment 11.1).
+
+**Answered 2026-12-11, one per turn:** OQ-1 as recommended · OQ-2 stop · **OQ-3 yes, with a
+confirmation per share** (by a person, 30 min share clock) · **OQ-4 a wrapper repository per
+project** (new roadmap below) · OQ-5 `agent-env`, `agent-environment.yml` · OQ-6 after Phase 0 ·
+OQ-7 as recommended · OQ-8 wall clock · OQ-9 only if Phase 0 demands · OQ-10 after Nexus's
+window · OQ-11 on request only.
+
+## Round i — wrapper repository, owner questions (2026-12-11)
+
+| Id | Question | Recommendation | Roadmap |
+|---|---|---|---|
+| WQ-1 | Members as a plain list, submodules, or siblings? | plain list cloned by `setup` | wrapper |
+| WQ-2 | Which agent material moves out of the members? | all of `agents/` except what a build reads; on the 0.1 inventory | wrapper |
+| WQ-3 | Names of the wrapper and its project file? | `<project>-platform`, `agent-project.yml` | wrapper |
+| WQ-4 | Is the wrapper the parent of task folders (ADR-012 amendment)? | decide with ADR-012 | wrapper / tree |
+| WQ-5 | Shared settings as their own layer? | a wrapper layer between user-global and project, after W-H1 | wrapper |
+| WQ-6 | Where `setup` lives? | one package, both CLIs | wrapper |
+
+Reopened by the owner: the projects roadmap's non-goal "no team-shared project file" and its
+deferred "project file committed to the main repository" (now the wrapper's). Blocker found:
+agent-config's root walk stops at a member's `.git` (W-H1).

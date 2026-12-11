@@ -145,10 +145,23 @@ in the plan (defaults, weights, how many fit) comes from its reading page. The s
 | `road-to-a-spawn-the-machine-can-carry` | step 1.5: how a product outside Nexus finds the verdict; OQ-RA6 note |
 | `road-to-a-tree-of-its-own-and-one-step-to-ship` | step 4.6: a tree whose environment exists stays (one removal rule) |
 
-## 9. Owner questions
+## 9. Owner answers (2026-12-11)
 
-OQ-1 clock defaults · OQ-2 stop or remove at the lifetime · OQ-3 real data in the network ·
-OQ-4 where the manifest lives · OQ-5 names · OQ-6 engine memory · OQ-7 agent may extend ·
-OQ-8 wall clock · OQ-9 office machine earlier · OQ-10 own window order · OQ-11 start with the
-session — options and recommendations in the product roadmap and in
-[06](06-decisions-risks-open.md) § Round i.
+All eleven were asked one per turn and answered the same day.
+
+| # | Answer |
+|---|---|
+| OQ-1 | lifetime 8 h · retention 7 days · share 2 h · warning 15 min |
+| OQ-2 | at the lifetime: stop, keep data, slot and address |
+| OQ-3 | **real data may be shared** — by a person, with a confirmation per share, 30 min share clock; never by an agent |
+| OQ-4 | **a wrapper repository per project** holds the manifest — and, by default, everything platform-related: [26](26-a-wrapper-that-holds-the-project.md) |
+| OQ-5 | alias `agent-env`; manifest `agent-environment.yml` |
+| OQ-6 | engine memory decided after Phase 0 |
+| OQ-7 | an agent may extend up to the project's maximum, never to `never` |
+| OQ-8 | wall clock |
+| OQ-9 | another machine only if Phase 0 demands it |
+| OQ-10 | own window after Nexus's |
+| OQ-11 | environments start on request only |
+
+Two answers went beyond the recommendation (OQ-3, OQ-4); both are written into the roadmaps as
+owner decisions D13 and D14.

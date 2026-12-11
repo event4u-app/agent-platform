@@ -80,7 +80,8 @@ Nexus shows an install hint and nothing else changes.
 - [ ] **2.2 Start dialog**: the lifetime picker preset from the resolved default (global →
       project), the switches with gps off, the weight estimate from the product's reading page.
 - [ ] **2.3 Edit while running**: extend by one step, set an end time, keep indefinitely (a
-      person only), stop now, the retention after stop.
+      person only), stop now, the retention after stop. Share: for a `real` environment the
+      confirmation names the data class, plain HTTP and the 30 min deadline (product OQ-3).
 - [ ] **2.4 Overview** of all environments of the machine with time left, weight and who shares
       what.
 - [ ] **2.5 Settings page** for the global defaults of the three clocks and the warning lead;
@@ -105,7 +106,9 @@ Nexus shows an install hint and nothing else changes.
 ## Phase 5 — Sessions and agents
 
 - [ ] **5.1 The session's environment in its own environment variables** when Nexus starts a
-      session in a tree that has one (address, state command), never its secrets.
+      session in a tree that has one (address, state command), never its secrets. A session
+      start never starts an environment on its own (product OQ-11, owner 2026-12-11): it is
+      started on request — the card's button, the CLI, or the agent through MCP.
 - [ ] **5.2 Nexus MCP** names the session's environment; starting one stays the product's own
       MCP server.
 - [ ] **5.3 `remote rpc`**: read-only status; opening stays a person's act on the machine itself.
@@ -141,10 +144,12 @@ Nexus shows an install hint and nothing else changes.
 | The window and the CLI disagree on a deadline | a person extends and the CLI stops anyway | every value read from `status --json`; nothing cached |
 | The own window (product Phase 11) draws the same components again | drift | product 11.1 moves them into one package |
 
-## Decisions open for the owner
+## Owner answers that shape this file
 
-None of its own; the lifetime defaults and the agent's right to extend are product OQ-1 and
-OQ-7.
+None of its own. From the product roadmap (answered 2026-12-11): defaults 8 h / 7 days / 2 h /
+15 min preset the start dialog and the settings page (OQ-1); a `real` share shows a
+confirmation with the data class and a 30 min deadline (OQ-3); no autostart with a session
+(OQ-11); the own window comes after this file's Phase 2 (OQ-10).
 
 ## Estate reconciliation
 
