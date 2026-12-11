@@ -246,6 +246,15 @@ the platform already has.
       first appears in the item; nothing is removed without 4.3.
       Done 2026-12-07: one rule in `NX:src/worktrees.ts` (`treeStays`, `archivedTree`), which 4.2's `treeCandidates` uses too; `sessions archive` prints one line about the session's own tree (offered under Needs you › System, or why it stays) and `--json` gains `tree`; `libraryRound` returns `trees: {offered, named}` and the daemon logs it; nothing calls `removeTree` there. A tree whose session is past Needs you's own scan is named with its `worktrees remove` command, never reported as offered; one inventory call per repository in the round. `NX:tests/archive-tree.test.ts` (6 cases). The round archives only 24 h after a merged PR, so "unmerged → named" is proven by the pure and by-hand cases, not by the round case. Not built: the app's archive buttons do not show the "stays because" line (CLI and daemon log only), and a "Later" on the item before the archive keeps it hidden until the set of trees changes.
 
+- [ ] **4.6 A tree whose environment still exists stays** (round `inbox-2026-12-i`,
+      `road-to-an-environment-every-tree-can-start`). `treeStays` gains one reason: when
+      `agent-environment status --tree <name> --json` reports an environment for this tree
+      (running or stopped with data), the tree is named with that reason, never offered, and
+      the reason names the command that stops or removes the environment. Without the product
+      installed, nothing changes. No second removal rule: the environment is never removed by
+      a tree removal. verify: a pure case per state (none, running, stopped with data, product
+      absent) in `NX:tests/archive-tree.test.ts`; the round case still offers a tree without one.
+
 ## Phase 5 — Written down
 
 - [x] **5.1 Nexus ADR (next free number):** shape, maker, default, starting

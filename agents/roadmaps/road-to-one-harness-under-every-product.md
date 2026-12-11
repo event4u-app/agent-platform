@@ -3,6 +3,9 @@ complexity: structural
 status: open
 tree_pin: 8b75cc0b1
 relates:
+  - slug: road-to-an-environment-every-tree-can-start
+    relation: informs
+    note: "A new CLI with delete and opening commands; step 1.13 classifies them (round inbox-2026-12-i)."
   - slug: road-to-a-browser-the-agent-enters-by-its-own-door
     relation: informs
     note: "Its Phase 4 wires Nexus to Phase 9 and Phase 1 here; D19-D20 and the browser gate came from it."
@@ -211,6 +214,15 @@ Agent proposals unless marked owner. Ids are this file's.
       verify: one fixture per cell; `production` never yields "run"; a writing
       load on `production` is "refuse".
       Done 2026-12-05: `LOAD_TABLE`, 40 cells.
+
+- [ ] **1.13 Rows for `agent-environment`** (round `inbox-2026-12-i`, product roadmap 5.2),
+      beside the docker rows (`classify.ts:629-630`): `remove --data` and `reset` are class C
+      (delete); `share`, `lifetime … never` and `lifetime … --keep never` open more and take
+      the same class as a remote-access opening; `up`, `start`, `switch`, `logs` are class B;
+      `status`, `url`, `plan`, `doctor`, `--json` reads are class R. The CLI does not exist
+      yet, so the rows land with its contract (product 1.4) and are re-vendored into Nexus.
+      verify: corpus lines for each form, including a `remove` without `--data` (B) beside
+      one with it (C); the parity corpus stays identical in the vendored copy.
 
 ## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
 

@@ -4,6 +4,9 @@ status: open
 tree_pin: 085ea0bb8
 origin: analyze:inbox
 relates:
+  - slug: road-to-an-environment-every-tree-can-start
+    relation: informs
+    note: "A second reader of the verdict outside Nexus (round inbox-2026-12-i); step 1.5 and the OQ-RA6 note."
   - slug: road-to-a-swarm-judged-by-its-work
     relation: amends
     note: "Adds a `waiting` member state (machine hold) and one start per tick; its non-goal on reservations and leases stays."
@@ -166,6 +169,18 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 - [x] **1.4 Probe back-off.** A hung probe yields `unknown` within 1 s and is retried with
       back-off; at most one probe process alive. verify: fixture with a probe that never exits.
       done (2026-12-10): `NX:src/capacity/probe.ts`: unknown within 1 s, the hung process ended, exponential back-off reset by a success, one probe alive at most. `NX:tests/capacity-probe.test.ts` 4 (fixture `hung-probe.mjs` that never exits; no process left).
+
+- [ ] **1.5 A reader outside Nexus** (round `inbox-2026-12-i`). Agent Environment, a separate
+      product, reads the verdict before an environment start and must work without Nexus. The
+      contract gains one section: how a product that does not import `NX:` finds
+      `verdict.json` (the Nexus root's resolution order, stated as data, not code), and that an
+      absent or stale file is `unknown`, never a hold. The product reads the container engine's
+      own limit itself (its finding S8: the engine's 16 GiB bind before the 128 GiB machine);
+      the verdict does not take that on. verify: the contract section exists and a fixture
+      outside `apps/agent-nexus/` resolves the file from it; `pnpm sources:check` passes.
+      Note for OQ-RA6: this is a consumer outside Nexus that is not AC. Option 1's trigger
+      ("once AC consumes it") does not fire on it, because the product reads the file, not the
+      readers; if it ever imports the readers, that is the trigger.
 
 ## Phase 2 — Agent Config writes and reads it in shadow (handover H2, after 6.2)
 

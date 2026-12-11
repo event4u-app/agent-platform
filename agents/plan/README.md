@@ -12,7 +12,9 @@
 > verified against `main@aa5e95ffc`) and `inbox-2026-12-h` (37 short videos, checked tool by tool;
 > verified against `main@5aa7015fc`) and `inbox-2026-12-ra` / `inbox-2026-12-vz` (machine-aware
 spawning; boards that show the recorded run and packs for looks; verified against
-`main@085ea0bb8`). **Nothing here is implemented.** The executable work
+`main@085ea0bb8`) and `inbox-2026-12-i` (Agent Environment: a running copy of a project per
+tree, its own app and driven from Nexus, with a lifetime; verified against `main@ca7462b08`).
+**Nothing here is implemented.** The executable work
 > lives in the roadmaps listed below; this folder is the readable picture above them.
 > Prose is English; German owner quotes are kept verbatim.
 
@@ -41,6 +43,7 @@ spawning; boards that show the recorded run and packs for looks; verified agains
 | 5m | [22-what-the-videos-brought.md](22-what-the-videos-brought.md) | **what 37 short videos brought** — every tool pinned and checked, claims judged, 6 platform steps, 18 agent-config steps, 12 declined with reasons |
 | 5n | [23-a-spawn-the-machine-can-carry.md](23-a-spawn-the-machine-can-carry.md) | **a spawn the machine can carry** — one machine verdict AC and Nexus both read, holds that never drop a review, the owner's 80/90 % as candidates |
 | 5o | [24-boards-that-show-what-the-run-recorded.md](24-boards-that-show-what-the-run-recorded.md) | **boards that show what the run recorded** — the arena is a recorded fight nobody reads yet; council history; packs that carry only looks |
+| 5p | [25-an-environment-every-tree-can-start.md](25-an-environment-every-tree-can-start.md) | **an environment every tree can start** — Agent Environment as its own app: eight linked copies side by side, gps off by default, one address per copy, three clocks for its lifetime, driven from Nexus |
 | 6 | [00-inbox-analysis.md](00-inbox-analysis.md) | how this plan was derived: triage, ledgers, verification, what was dropped and why |
 
 ## The roadmaps this plan sits on
@@ -58,15 +61,17 @@ spawning; boards that show the recorded run and packs for looks; verified agains
 | Doors | [`road-to-one-session-behind-every-door`](../roadmaps/road-to-one-session-behind-every-door.md) | **new**; round `-e`: packages now (OQ-S3 = 2), Phase 10 dropped (OQ-S4 = never) |
 | Worktrees + ship | [`road-to-a-tree-of-its-own-and-one-step-to-ship`](../roadmaps/road-to-a-tree-of-its-own-and-one-step-to-ship.md) | **new** (round `-e`) |
 | Conversation across clears | [`NX: road-to-a-window-that-keeps-its-conversation`](../../apps/agent-nexus/agents/roadmaps/road-to-a-window-that-keeps-its-conversation.md) | **new** (round `-f`) |
-| Views | [`NX: road-to-views-that-are-told`](../../apps/agent-nexus/agents/roadmaps/road-to-views-that-are-told.md) | **new** (round `-e`) |
+| Views | `NX: road-to-views-that-are-told` (archived; the archive folder is not tracked) | **new** (round `-e`) |
 | Projects | [`road-to-projects-that-know-their-repositories`](../roadmaps/road-to-projects-that-know-their-repositories.md) | **new** (round `-g`); takes the multi-repository half of the tree roadmap's Deferred row |
 | Project tree | [`NX: road-to-a-project-tree-that-keeps-its-references`](../../apps/agent-nexus/agents/roadmaps/road-to-a-project-tree-that-keeps-its-references.md) | **new** (round `-g`) |
 | Machine-aware spawning | [`road-to-a-spawn-the-machine-can-carry`](../roadmaps/road-to-a-spawn-the-machine-can-carry.md) | **new** (round `-ra`); swarm 2.7 and harness D18 touched |
 | Boards | [`NX: road-to-boards-that-show-what-the-run-recorded`](../../apps/agent-nexus/agents/roadmaps/road-to-boards-that-show-what-the-run-recorded.md) | **new** (round `-vz`); swarm 4.6 note |
 | Packs | [`NX: road-to-packs-that-carry-only-looks`](../../apps/agent-nexus/agents/roadmaps/road-to-packs-that-carry-only-looks.md) | **new** (round `-vz`); skins (`later/`) re-pointed |
+| Environments | [`road-to-an-environment-every-tree-can-start`](../roadmaps/road-to-an-environment-every-tree-can-start.md) | **new** (round `-i`); harness 1.13, spawn 1.5, tree 4.6 added |
+| Environments in Nexus | [`NX: road-to-environments-started-from-nexus`](../../apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md) | **new** (round `-i`) |
 | Worktree birth | `AC: road-to-a-worktree-that-boots-ready` (agent-config repository) | existing, Phase 6 added |
 | Gate for all | [`road-to-one-harness-under-every-product`](../roadmaps/road-to-one-harness-under-every-product.md) | existing, extended |
-| Privacy for all | [`road-to-privacy-that-holds-in-every-product`](../roadmaps/archive/road-to-privacy-that-holds-in-every-product.md) | existing, extended; archived, open items in [`…-carried`](../roadmaps/road-to-privacy-that-holds-in-every-product-carried.md) |
+| Privacy for all | `road-to-privacy-that-holds-in-every-product` (archived; the archive folder is not tracked) | existing, extended; archived, open items in [`…-carried`](../roadmaps/road-to-privacy-that-holds-in-every-product-carried.md) |
 | Platform frame | [`road-to-one-platform-repo`](../roadmaps/road-to-one-platform-repo.md) | existing, O3/O5/O6 touched |
 
 `NX:` = `apps/agent-nexus/agents/roadmaps/`, `AC:` = `apps/agent-config/agents/roadmaps/`.

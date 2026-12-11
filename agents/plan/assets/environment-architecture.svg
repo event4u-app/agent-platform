@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <title>Agent Environment: one engine, three doors, one environment per tree</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="560" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">Agent Environment — one engine, three doors</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">inbox-2026-12-i · verified at main@ca7462b08 · plan, not implemented</text>
+
+  <!-- doors -->
+  <rect x="40" y="80" width="200" height="64" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="140" y="106" text-anchor="middle" font-weight="600" fill="#1f2937">Agent Nexus</text>
+  <text x="140" y="126" text-anchor="middle" font-size="11" fill="#374151">bridge · window · tray · service</text>
+
+  <rect x="260" y="80" width="200" height="64" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="360" y="106" text-anchor="middle" font-weight="600" fill="#1f2937">Own window (Phase 11)</text>
+  <text x="360" y="126" text-anchor="middle" font-size="11" fill="#374151">same components as Nexus</text>
+
+  <rect x="480" y="80" width="200" height="64" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="580" y="106" text-anchor="middle" font-weight="600" fill="#1f2937">Terminal</text>
+  <text x="580" y="126" text-anchor="middle" font-size="11" fill="#374151">agent-environment … --json</text>
+
+  <rect x="700" y="80" width="220" height="64" rx="10" fill="#ffffff" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="810" y="106" text-anchor="middle" font-weight="600" fill="#1f2937">Agents (MCP)</text>
+  <text x="810" y="126" text-anchor="middle" font-size="11" fill="#374151">no share · no never · no data delete</text>
+
+  <line x1="140" y1="144" x2="400" y2="190" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="360" y1="144" x2="440" y2="190" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="580" y1="144" x2="520" y2="190" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="810" y1="144" x2="560" y2="190" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <!-- engine -->
+  <rect x="300" y="192" width="360" height="104" rx="12" fill="#eef3fd" stroke="#3b6fd8" stroke-width="2"/>
+  <text x="480" y="218" text-anchor="middle" font-weight="700" fill="#1f2937">agent-environment (the only engine)</text>
+  <text x="480" y="240" text-anchor="middle" font-size="11" fill="#374151">manifest · slots · renderer · Compose provider · link probe</text>
+  <text x="480" y="258" text-anchor="middle" font-size="11" fill="#374151">three clocks · sweep (CLI call · supervisor · Nexus service)</text>
+  <text x="480" y="276" text-anchor="middle" font-size="11" fill="#374151">home: ~/.event4u/environment/ — no Nexus store read</text>
+
+  <!-- inputs -->
+  <rect x="40" y="200" width="220" height="88" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-dasharray="4 3"/>
+  <text x="150" y="224" text-anchor="middle" font-weight="600" fill="#1f2937">Reads</text>
+  <text x="150" y="244" text-anchor="middle" font-size="11" fill="#374151">project Compose files + manifest</text>
+  <text x="150" y="260" text-anchor="middle" font-size="11" fill="#374151">trees: &lt;repo&gt;/.worktrees/&lt;name&gt;</text>
+  <text x="150" y="276" text-anchor="middle" font-size="11" fill="#374151">machine verdict (if fresh)</text>
+  <line x1="260" y1="244" x2="298" y2="244" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <rect x="700" y="200" width="220" height="88" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-dasharray="4 3"/>
+  <text x="810" y="224" text-anchor="middle" font-weight="600" fill="#1f2937">Gated by</text>
+  <text x="810" y="244" text-anchor="middle" font-size="11" fill="#374151">harness classifier (1.13)</text>
+  <text x="810" y="260" text-anchor="middle" font-size="11" fill="#374151">opening = a person's act</text>
+  <text x="810" y="276" text-anchor="middle" font-size="11" fill="#374151">data class: real is never shared</text>
+  <line x1="698" y1="244" x2="662" y2="244" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <line x1="400" y1="296" x2="200" y2="338" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="480" y1="296" x2="480" y2="338" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="560" y1="296" x2="760" y2="338" stroke="#6b7280" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <!-- environments -->
+  <g>
+    <rect x="60" y="340" width="260" height="128" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="190" y="362" text-anchor="middle" font-weight="600" fill="#1f2937">env galawork / feature-a · slot 1</text>
+    <rect x="80" y="374" width="220" height="24" rx="6" fill="#dcfce7"/>
+    <text x="190" y="391" text-anchor="middle" font-size="11" fill="#166534">gateway :8101 → / web · /api · /frontend</text>
+    <text x="190" y="416" text-anchor="middle" font-size="11" fill="#374151">api (tree) · web (tree) · js mounted</text>
+    <text x="190" y="434" text-anchor="middle" font-size="11" fill="#374151">cache container · db gw_1_* · gps off</text>
+    <text x="190" y="454" text-anchor="middle" font-size="11" fill="#6b7280">lifetime 8 h · loopback</text>
+  </g>
+  <g>
+    <rect x="350" y="340" width="260" height="128" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="480" y="362" text-anchor="middle" font-weight="600" fill="#1f2937">env galawork / bugfix-c · slot 3</text>
+    <rect x="370" y="374" width="220" height="24" rx="6" fill="#dcfce7"/>
+    <text x="480" y="391" text-anchor="middle" font-size="11" fill="#166534">gateway :8103 → shared in LAN for 2 h</text>
+    <text x="480" y="416" text-anchor="middle" font-size="11" fill="#374151">api (tree) · web (built state)</text>
+    <text x="480" y="434" text-anchor="middle" font-size="11" fill="#374151">cache container · db gw_3_* · gps own</text>
+    <text x="480" y="454" text-anchor="middle" font-size="11" fill="#6b7280">data class synthetic · access protected</text>
+  </g>
+  <g>
+    <rect x="640" y="340" width="260" height="128" rx="10" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="5 3"/>
+    <text x="770" y="362" text-anchor="middle" font-weight="600" fill="#1f2937">… up to 8 · stopped ones keep data</text>
+    <text x="770" y="392" text-anchor="middle" font-size="11" fill="#374151">slot and address stay reserved</text>
+    <text x="770" y="410" text-anchor="middle" font-size="11" fill="#374151">until the retention removes them</text>
+    <text x="770" y="440" text-anchor="middle" font-size="11" fill="#6b7280">engine limit binds first (16 of 128 GiB)</text>
+  </g>
+
+  <!-- shared -->
+  <rect x="60" y="490" width="840" height="46" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="1.3"/>
+  <text x="480" y="510" text-anchor="middle" font-weight="600" fill="#1f2937">Shared, immutable or server-level only</text>
+  <text x="480" y="526" text-anchor="middle" font-size="11" fill="#374151">one database server (a database per environment) · images · build and download caches — never state</text>
+</svg>

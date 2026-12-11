@@ -1,7 +1,7 @@
 # 14 — One bar for launch, copy, drop and shot
 
 > Roadmap: [`NX: road-to-one-bar-for-launch-copy-drop-and-shot`](../../apps/agent-nexus/agents/roadmaps/road-to-one-bar-for-launch-copy-drop-and-shot.md)
-> (new) · two steps on [`road-to-privacy-that-holds-in-every-product`](../roadmaps/archive/road-to-privacy-that-holds-in-every-product.md)
+> (new) · two steps on `road-to-privacy-that-holds-in-every-product` (archived)
 > (register the clip store; clip writes go through the platform guard) · a candidate line
 > under platform O5. Member `m5`, the largest of the round (seven files, ~430 KB).
 
