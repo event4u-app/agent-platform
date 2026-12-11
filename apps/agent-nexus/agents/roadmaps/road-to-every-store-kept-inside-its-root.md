@@ -1,0 +1,80 @@
+---
+complexity: structural
+status: open
+tree_pin: 9dda31fb6
+origin: fix-what-you-see
+relates: []
+---
+
+# Road to every store kept inside its root
+
+> **Source:** the clips-confinement lane (branch `fix/clips-confinement`). It
+> routed the clip store, the bridge inbox (every kind), pending approvals,
+> MCP proposals, screenshot asks and handoff briefs through `src/plain-dir.ts`
+> (`confineDir` / `writeConfined` / `stillConfined`). A read-only sweep of
+> `src/` and an independent review of that diff found the writers and reads
+> below, which the lane left because each is larger than one call site.
+> Pins: `main@9dda31fb6`; paths are under `apps/agent-nexus/`.
+
+## Goal
+
+User content kept below the state root (or a profile's config folder) stays
+there when a folder below the root is swapped for a symlink or junction: no
+write, read, delete or lock leaves it. Each step lands with a test that swaps
+the folder for a link and asserts nothing lands, is read or is removed behind
+it (open-file swaps skipped on Windows with the reason).
+
+## Constraints (acceptance floor)
+
+- One helper: `src/plain-dir.ts`. A step that needs append, exclusive create or
+  a copied tree adds that to the helper with its own tests, never a copy of it.
+- A refused write throws with the folder named; a read through a link returns
+  nothing; a delete through a link deletes nothing.
+
+## Phase 1 — Single writers
+
+- [ ] **1.1** `src/bridge/attachments.ts:74,78` — staged attachments (images,
+  file bytes) under `attachments/<sha>/`; needs exclusive create under
+  `writeConfined` (keep the EEXIST + hash compare).
+- [ ] **1.2** `src/carry.ts:239,248` — the carry-over note; folder and leaf are
+  checked, the parents above `<cfg>/.agent-switch/handoff` are not.
+- [ ] **1.3** `src/desktop-sessions.ts:207-209` — the Desktop session record
+  copied with `COPYFILE_EXCL`.
+- [ ] **1.4** `src/share.ts:162,401` — prompt history backup and unshare copy in
+  `<cfg>/`.
+- [ ] **1.5** `src/sessions.ts:1136-1140` — Codex rollout copied into a nested
+  date path.
+
+## Phase 2 — Appends, trees and bulk moves
+
+- [ ] **2.1** `src/store-guard.ts:117-119,214` — quarantine appends of guarded
+  writes (needs a confined append-open).
+- [ ] **2.2** `src/commands/diff.ts:491-576` — the undo slot (about five sites).
+- [ ] **2.3** `src/commands/shelf.ts:97-109` — shelved files and their message.
+- [ ] **2.4** `src/swarm-bundle.ts:~200-212` — bundle tree when it falls back to
+  the state root.
+- [ ] **2.5** `src/library.ts:227-266` — vault copies of transcripts.
+- [ ] **2.6** `src/sessions.ts:701-723,791-907` — transfer, trash and restore.
+- [ ] **2.7** `src/files/journal.ts:128-154`, `src/files/ops.ts:880` — file
+  journal pre-images and pending writes.
+- [ ] **2.8** `src/commands/profiles.ts:541-545`, `src/profiles.ts:713,845-846`
+  — profile import, rename and the legacy-layout move.
+
+## Phase 3 — Reads, deletes and locks the review found
+
+- [ ] **3.1** `src/bridge/inbox.ts:287,329` — the bridge poller lists, claims,
+  acks and removes through the chat folder by path; a linked folder lets it
+  apply a request planted elsewhere (review finding 3).
+- [ ] **3.2** `src/bridge/pending.ts:80`, `src/link/proposals.ts:166`,
+  `src/link/shots.ts:146,223` — reads after the one check (or with none) can
+  surface records from behind a link; `ShotStore.list()` chmods the unconfined
+  folder (review finding 6).
+- [ ] **3.3** `src/link/proposals.ts:149`, `src/link/shots.ts:159` — the file
+  lock is made and released by path; a store moved while locked can release
+  another writer's lock (review finding 5).
+- [ ] **3.4** `src/commands/bridge.ts:~574,~773` — `writePending` in the
+  approvals callbacks now throws on a linked folder; decide log-and-continue.
+- [ ] **3.5** `src/handoff.ts:254`, `src/commands/takeover.ts:169`,
+  `src/commands/library.ts:617` — a linked handoff folder now refuses, which
+  also stops `--print-only` and resume preflight that write nothing; decide
+  whether those paths may skip the brief instead (review finding 7).
