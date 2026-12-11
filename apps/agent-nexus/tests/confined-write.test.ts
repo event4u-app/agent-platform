@@ -161,7 +161,9 @@ test("crowd evidence is not written behind crowd-runs/ swapped for a link after 
   assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
 });
 
-test("writeConfined: a swap between the open and the write leaves no bytes behind the link", () => {
+const openHandleSkip = { skip: process.platform === "win32" ? "Windows refuses to rename a folder while a file in it is open, so this swap cannot happen there" : false };
+
+test("writeConfined: a swap between the open and the write leaves no bytes behind the link", openHandleSkip, () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   const c = confineDir(root, ["a", "b"], (d) => `${d} is a symlink`);
@@ -191,7 +193,7 @@ test("writeConfined: a swap between the open and the write leaves no bytes behin
   assert.deepEqual(filesBelow(elsewhere), [], "the empty file it made was removed too");
 });
 
-test("writeConfined: a swap right before the rename publishes nothing behind the link and nothing in place", () => {
+test("writeConfined: a swap right before the rename publishes nothing behind the link and nothing in place", openHandleSkip, () => {
   for (const back of [false, true]) {
     const root = realTmp("asw-confined-root-");
     const elsewhere = realTmp("asw-confined-elsewhere-");
