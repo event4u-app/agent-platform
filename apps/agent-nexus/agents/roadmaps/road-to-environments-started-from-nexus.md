@@ -1,0 +1,152 @@
+---
+complexity: structural
+status: open
+tree_pin: ca7462b08
+origin: analyze:inbox
+relates:
+  - slug: road-to-an-environment-every-tree-can-start
+    relation: depends-on
+    note: "The product this file drives. Entry condition: its Phase 2 green (one environment from start to gone through the CLI). Its Phase 11 moves this file's components into a shared package."
+  - slug: road-to-a-tree-of-its-own-and-one-step-to-ship
+    relation: depends-on
+    note: "A tree with an environment stays through that roadmap's one removal rule (its step 4.6); nothing here removes a tree."
+  - slug: road-to-a-spawn-the-machine-can-carry
+    relation: consumes
+    note: "An environment start goes through `admit` (its Phase 3)."
+  - slug: road-to-projects-that-know-their-repositories
+    relation: consumes
+    note: "The project of a folder and the trees of a tree set are what Nexus passes on as `--tree` arguments."
+---
+
+# Road to environments started from Nexus
+
+> **Source:** `agents/tmp.old/inbox-2026-12-i/` — owner turn 3 of 2026-12-11: "Ähnlich wie bei
+> Nexus und switch sollte es aber auch in Nexus integriert sein, so dass man von dort einfach
+> instanzen/environments starten, beenden und verwalten kann. Und man sollte angeben können wie
+> lange ein environment besteht, wenn man es startet. oder eben wenn man es editiert. gerne auch
+> mit einem globalen default wert." <!-- md-language-check: ignore -->
+> This file is the Nexus half of
+> [`road-to-an-environment-every-tree-can-start`](../../../../agents/roadmaps/road-to-an-environment-every-tree-can-start.md)
+> (its former Phase 4 and step 5.3), split off because its owner is Nexus.
+>
+> `NX:` = `apps/agent-nexus/`, `AE:` = `apps/agent-environment/` (does not exist yet), `PL:` =
+> repo root. Tree facts verified at `ca7462b08`.
+
+## Goal
+
+With both products installed, a person starts, switches, extends, shares, stops and removes an
+environment from the Nexus window and tray, sets its lifetime when starting it and while it
+runs, and edits the global default in Nexus's settings. Nexus stores nothing about
+environments; every action is one `agent-environment … --json` call. With the product absent,
+Nexus shows an install hint and nothing else changes.
+
+## Constraints
+
+- **Start, end and manage from Nexus** (owner) — AC-N1.
+- **Lifetime at start and when editing, with a global default** (owner) — AC-N2.
+- Nexus stores nothing about environments; the CLI is the only engine (product D3).
+- Opening more (share, `never`, removal of data) is a person's act (`NX:src/remote.ts:24`).
+- Every surface in AGENTS.md § Every surface is walked (Phase 6).
+
+## What the tree says (verified at ca7462b08)
+
+- **N1** The bridge shape: `NX:src/space.ts:1-11` — no shell, argument array, `--name=value`, 10 s,
+  output cap, neutral working folder, contract number; `NX:gui/src/space-bridge.ts` on the window
+  side.
+- **N2** Nexus already drives a second product with its own window (`NX:src/other-product.ts`).
+- **N3** Tree sets name the trees per repository (`NX:src/tree-set.ts:1-10`).
+- **N4** One removal rule for trees (`NX:src/worktrees.ts`, `treeStays`, tree roadmap 4.3).
+- **N5** `admit(tier)` exists (`NX:src/capacity/index.ts:92`).
+- **N6** What the window may run is listed in `NX:gui/src-tauri/cli-allowlist.json` with a cases
+  file.
+
+## Phase 1 — The bridge (entry: product Phase 2 green)
+
+- [ ] **1.1 `NX:src/environment.ts`** in the shape of `NX:src/space.ts`: absent, unavailable, json;
+      the contract number; the install hint when absent. Long operations: the operation id comes
+      back at once; progress is read with `status --json`, never by holding one call open past
+      its timeout. verify: tests for absent, wrong contract, timeout, a progress sequence.
+- [ ] **1.2 `agent-nexus environment …`** passes through, and adds what only Nexus knows: the
+      project of a folder and the trees of a tree set as `--tree` arguments. verify:
+      `tests/cli-snapshot.test.ts` pins the `--json` shape.
+- [ ] **1.3 What the app may run**: `agent-environment` and its subcommands in
+      `cli-allowlist.json` and its cases file; `share`, `lifetime … never` and `remove --data`
+      only from a person's click.
+
+## Phase 2 — The window
+
+- [ ] **2.1 Environment card** on the project, on the tree and in the session header: state per
+      part, address (open, copy), time left, switches, logs.
+- [ ] **2.2 Start dialog**: the lifetime picker preset from the resolved default (global →
+      project), the switches with gps off, the weight estimate from the product's reading page.
+- [ ] **2.3 Edit while running**: extend by one step, set an end time, keep indefinitely (a
+      person only), stop now, the retention after stop.
+- [ ] **2.4 Overview** of all environments of the machine with time left, weight and who shares
+      what.
+- [ ] **2.5 Settings page** for the global defaults of the three clocks and the warning lead;
+      writes through `agent-environment settings`; a changed default never touches a running
+      environment, and the page says so.
+- [ ] **2.6 Warnings** from `status --json` shown as Nexus notices, with the one-step extend.
+- [ ] **2.7 Languages**: every new key in English and German; no inline text (`gui/src/i18n/lint.test.ts`).
+
+## Phase 3 — Tray and pet
+
+- [ ] **3.1 Tray**: running environments, copy address, extend, stop.
+- [ ] **3.2 Pet**: nothing, unless a held start should show there (decide with 4.2).
+
+## Phase 4 — The service
+
+- [ ] **4.1 The Nexus service calls `sweep`** on its interval when the product is installed.
+- [ ] **4.2 Capacity**: an environment start goes through `admit`; a held start shows the reason;
+      a person's start never waits.
+- [ ] **4.3 A tree with an environment** is kept by the tree roadmap's rule (its 4.6); the
+      window's remove action shows why and offers to stop or remove the environment first.
+
+## Phase 5 — Sessions and agents
+
+- [ ] **5.1 The session's environment in its own environment variables** when Nexus starts a
+      session in a tree that has one (address, state command), never its secrets.
+- [ ] **5.2 Nexus MCP** names the session's environment; starting one stays the product's own
+      MCP server.
+- [ ] **5.3 `remote rpc`**: read-only status; opening stays a person's act on the machine itself.
+
+## Phase 6 — Every other surface
+
+- [ ] **6.1** Platforms: macOS, Linux, Windows rows (paths through `fileURLToPath`, no `"` in
+      file names).
+- [ ] **6.2** Stores: none added (Nexus stores nothing about environments); `node
+      scripts/check-stores.mjs` unchanged.
+- [ ] **6.3** Docs: a page in `NX:starlight/` that points at the product's docs.
+- [ ] **6.4** The Switch bridge: nothing (it passes commands on) — stated, not built.
+
+## Acceptance criteria
+
+| # | Criterion | Phase |
+|---|---|---|
+| AC-N1 | With both installed, start, switch, extend, share, stop and remove work from the window and the tray; with the product absent, Nexus shows the install hint and nothing else changes. | 1–3 |
+| AC-N2 | A lifetime picked in the start dialog holds; one changed on the card holds; the settings page changes the default for the next start only. | 2 |
+| AC-N3 | Nexus's stores hold nothing about environments after a full start-to-remove cycle. | 1–6 |
+| AC-N4 | An agent session sees its environment's address in its variables and cannot share it through Nexus. | 5 |
+
+## Stop rules
+
+- An environment state appears in a Nexus store → stop; the CLI is the only source.
+- A start path in the window that does not go through 1.1 → stop.
+
+## Risk register
+
+| Risk | Effect | Answer |
+|---|---|---|
+| `up` takes minutes and the bridge has a 10 s timeout | the window freezes or reports failure | operation id at once, progress by polling `status` (1.1) |
+| The window and the CLI disagree on a deadline | a person extends and the CLI stops anyway | every value read from `status --json`; nothing cached |
+| The own window (product Phase 11) draws the same components again | drift | product 11.1 moves them into one package |
+
+## Decisions open for the owner
+
+None of its own; the lifetime defaults and the agent's right to extend are product OQ-1 and
+OQ-7.
+
+## Estate reconciliation
+
+`grep -rIl -i -E "agent-environment|running copy|environment lifetime"` over
+`NX:agents/roadmaps` and `NX:src` at `ca7462b08`: no hit. Nothing in Nexus owns environments.

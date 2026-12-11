@@ -1,0 +1,565 @@
+---
+complexity: structural
+status: open
+tree_pin: ca7462b08
+origin: analyze:inbox
+relates:
+  - slug: road-to-environments-started-from-nexus
+    relation: informs
+    note: "The Nexus surface of this product (bridge, window, tray, settings, service sweep, session variables) lives there, in `NX:agents/roadmaps/`. This file owns the product and its contract; that one only calls it."
+  - slug: road-to-projects-that-know-their-repositories
+    relation: consumes
+    note: "A project, its main member and tree sets (4.5) are what an environment is started for. Agent Environment reads none of Nexus's stores; Nexus passes the trees on the command line."
+  - slug: road-to-a-tree-of-its-own-and-one-step-to-ship
+    relation: extends
+    note: "`.worktreeinclude` stays the copy of static files; values that differ per environment are rendered here, outside the tree. Its step 4.6 (added by this round) keeps a tree whose environment still exists."
+  - slug: road-to-a-spawn-the-machine-can-carry
+    relation: consumes
+    note: "Reads the verdict file. Its step 1.5 (added by this round) says how a product that is not Nexus finds the verdict, and reopens OQ-RA6 with a second consumer outside Nexus."
+  - slug: road-to-one-harness-under-every-product
+    relation: informs
+    note: "Its step 1.13 (added by this round) classifies the `agent-environment` commands beside the docker rows."
+  - slug: road-to-a-memory-that-travels-with-its-owner
+    relation: informs
+    note: "Same product shape: a headless CLI with a `--json` contract, Nexus as a surface through a bridge."
+  - slug: road-to-agent-config-in-the-platform
+    relation: waits-on
+    note: "The agent-side rule (handover H1) is an agent-config change until writer freeze 6.2."
+---
+
+# Road to an environment every tree can start
+
+> **Source:** `agents/tmp.old/inbox-2026-12-i/` — one owner transcript of 2026-12-11 (three owner
+> turns), three parallel drafts answering it, a consolidation of the three (pinned at this
+> file's `tree_pin`), and the local analysis of 45 days of session logs and the running Docker
+> state. Owner, turn 2:
+> "ich will, dass wenn wir 8 sessions haben, wir auch 8 instanzen nebeneinander laufen lassen
+> können. und ich will da dinge ein uns aus schalten können. z.b. brauchen wir gps nicht immer
+> und es kann default aus." <!-- md-language-check: ignore -->
+> Owner, turn 3: "dann sollte es auch eine eigene Anwendung sein. Agent Environment, was in
+> Agent Platform ist. So dass es andere auch ohne Nexus verwenden können. Ähnlich wie bei Nexus
+> und switch sollte es aber auch in Nexus integriert sein, so dass man von dort einfach
+> instanzen/environments starten, beenden und verwalten kann. Und man sollte angeben können wie
+> lange ein environment besteht, wenn man es startet. oder eben wenn man es editiert. gerne auch
+> mit einem globalen default wert." <!-- md-language-check: ignore -->
+>
+> The drafts: **A** a general architecture ("project environments and a preview gateway", no
+> tree or session evidence), **B** the local analysis of the session logs and the Docker state,
+> **C** a general roadmap from web research ("a stack every session can start"). A fourth file
+> merged them; this roadmap is that merge, re-verified and corrected by the inbox round (§ What
+> the round changed).
+>
+> `NX:` = `apps/agent-nexus/`, `AE:` = `apps/agent-environment/` (does not exist yet), `PL:` =
+> repo root. Tree facts verified at `ca7462b08`. Session and machine facts are draft B's and
+> were not re-read; they are marked as such. External systems the drafts studied are described,
+> not named (AGENTS.md § External sources).
+
+## Goal
+
+From any tree of a project, one command or one click starts a running copy of the product in
+which every part reaches the right other part, optional parts are off until switched on, and a
+browser opens it. Eight of them run side by side without sharing data. Each one has a lifetime
+that is set when it starts, can be changed while it runs, and falls back to a global default.
+It is a product of its own: usable without Agent Nexus, and driven from Agent Nexus when both
+are installed.
+
+## Constraints (acceptance floor)
+
+- **A product of its own, usable without Nexus** (owner, turn 3) — AC-6.
+- **Like Nexus and Switch: its own app, and integrated into Nexus** (owner, turn 3) — AC-6, AC-7
+  (in `road-to-environments-started-from-nexus`), AC-12.
+- **A lifetime at start, editable later, with a global default** (owner, turn 3) — AC-4.
+- **Eight side by side when the machine carries them** (owner, turn 2) — AC-1.
+- **Parts can be switched; gps is off by default** (owner, turn 2) — AC-3.
+- **A browser reaches it; better, a colleague in the company network by address and port**
+  (owner, turn 2) — AC-5.
+- **Fits Galawork, variable for other projects, little setup** (owner, turn 2) — AC-9, AC-10.
+- **Local first, quickly; the cloud later** (owner, turn 2) — Phase 10 deferred with a trigger.
+- Every way in has a way out (AGENTS.md § Every surface).
+- Opening more is a person's act, never an agent's (the rule Nexus already applies to remote
+  access, `NX:src/remote.ts:24`).
+- An agent never has to read a secret to get a running environment (draft B, P3).
+
+## Non-goals
+
+- A container engine, a sandbox for the agent, or a hypervisor. Where the agent runs is a
+  different question from where the product copy runs; this file answers only the second.
+- Kubernetes on the developer machine.
+- A message broker for this product's own events. A broker the project itself uses is one more
+  service of the environment.
+- A second description of the service topology. The project's Compose files stay the source.
+- A scheduler or lease store. Admission reads the existing machine verdict.
+- Public tunnels to the internet.
+- Editions, billing or a hosted offer (draft A). Not asked for; the lifetime and cleanup that
+  any later offer would need are in the base product anyway.
+
+## What the tree says (verified at ca7462b08)
+
+- **T1 The product shape exists once already.** Agent Space is a headless CLI in `apps/` with no
+  window; Nexus is its only graphical surface (`README.md:48`, `AGENTS.md:3-6`). Nexus reaches it
+  through a bridge that stores nothing, runs one `agent-space … --json` per call with no shell,
+  an argument array, a timeout and a contract number (`NX:src/space.ts:1-11`,
+  `NX:src/commands/space.ts`, `NX:gui/src/space-bridge.ts`). It offers `mcp serve` over stdio
+  (`apps/agent-space/README.md:34`).
+- **T1b The other shape exists too.** Agent Switch is a product with its own window
+  (`apps/agent-switch/gui/`) that Nexus also drives (`NX:src/other-product.ts`,
+  `apps/agent-switch/src/nexus-bridge.ts`). The owner's "ähnlich wie bei Nexus und Switch" names
+  this shape; T1 is how this file starts, Phase 11 is how it arrives there. <!-- md-language-check: ignore -->
+- **T2 Projects with several repositories exist.** `projects.json` under Nexus's root, members,
+  exactly one marked main (`NX:src/projects.ts:30`, `:41`, `:169-175`).
+- **T3 Tree sets exist.** One tree per reached repository, `<repo>/.worktrees/<name>`, the same
+  name and branch everywhere; a failure in one repository does not take back the others
+  (`NX:src/tree-set.ts:1-10`, `:64`).
+- **T4 `.worktreeinclude` copies static files into a new tree** (`NX:src/start-choice.ts:343-353`).
+  It copies; it cannot give two trees two different values.
+- **T5 A tree is removed only when nothing unreproducible is lost**
+  (`NX:src/worktrees.ts:311`, `:349`).
+- **T6 One machine verdict exists.** `<Nexus ROOT>/capacity/verdict.json`, written by the Nexus
+  service, `go | hold | unknown`; unknown never holds (`docs/contracts/machine-capacity.md:46`);
+  `admit(tier)` at `NX:src/capacity/index.ts:92`. The readers move to a package "once AC consumes
+  it" (`docs/contracts/machine-capacity.md:18`). A product outside Nexus has no documented way to
+  find the file — closed by spawn step 1.5.
+- **T7 The classifier already knows Docker.** `docker compose down -v` is class C, delete
+  (`packages/harness/src/classify.ts:629`); other compose operations are class B (`:630`).
+- **T8 Every product declares its stores** with a delete path, checked by
+  `scripts/check-stores.mjs` (`docs/contracts/store-manifest.md`).
+- **T9 A new folder under `apps/` joins the workspace** (`pnpm-workspace.yaml`, `apps/*`).
+- **T10 agent-config is not edited from here** until cutover 6.2 (`AGENTS.md:96-97`).
+- **T11 Nothing owns this yet.** See § Estate reconciliation.
+
+## What the sessions and the machine say (draft B, not re-read here)
+
+- **S1 The need recurs and is reinvented each time.** Five different self-built mechanisms in
+  three weeks: a script of five `docker run` calls with fixed ports; a Compose file in a session
+  scratch folder; wrappers that read the environment out of running containers; a private Docker
+  network with its own test database; an env file pointing at the shared database. One owner
+  line names the cost: a session could not do what a parallel session had just done.
+- **S2 Ports were handed out by hand** and a collision was repaired by rewriting a port in place.
+- **S3 Env files were mounted, copied, or read out of containers.** The credential hook forbids
+  reading `.env`, so the agents went around it.
+- **S4 Data was shared.** Instances used the main stack's database, cache and queue workers.
+- **S5 Copied configuration drifted.** A copied proxy template had already lost a rule the
+  original has.
+- **S6 Addresses were absolute.** An API address of `localhost:<port>` reaches the colleague's
+  own machine; the allowed-origin list named two fixed ports; the dev server's allowed hosts
+  name one domain.
+- **S7 Nothing was cleaned up.** Containers of one self-built instance were still running when
+  the analysis was written, with their Compose file gone.
+- **S8 The engine binds before the machine.** The container engine had 16 GiB of a 128 GiB
+  machine; images and build cache took about 157 GB. Each instance runs two dev servers, two PHP
+  services and two web servers.
+- **S9 The parts.** The web part calls the API by one address variable; the API hands the web
+  part the customer database; the tenant is forced by one variable locally. The JavaScript
+  repository is mounted into the web part's dev server under a path, not run as its own service.
+  The gps part is a separate stack with two databases of its own; the API reaches it by address
+  variables. All of today's containers share one external Docker network. Every repository
+  already carries a development-container file (one container per repository).
+- **S10 Local databases may hold real customer data** (dumps from production).
+
+## How it works
+
+**The product.** `AE:` is a CLI, `agent-environment`, published as its own package, with a
+`--json` contract (`AE:docs/contracts/environment.md`), a stdio MCP server and its own home
+(`$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`). It never reads a Nexus store.
+Nexus reaches it through a bridge shaped like T1. A window of its own follows in Phase 11, built
+from the same components Nexus shows.
+
+**The unit.** An *environment* is one running copy of one project for one tree name. Its key is
+`(project, tree)`; the main checkouts are the tree `main`. Sessions do not own environments:
+every session working in that tree sees the same one, and an environment outlives a chat.
+
+**The manifest.** One thin file in the project's main repository says what Compose cannot:
+which repositories play which role, which Compose files make one environment, which parts are
+switchable and what the others see while a part is off, where the browser enters and which
+path goes to which service, which values are rendered per environment, which keys are secrets
+and where they come from, how data is made, and the project's default lifetime. The service
+topology stays in Compose.
+
+**The slot.** Each environment takes a small number that is reserved in the home until the
+environment is removed. The entry port and every name (Compose project, databases, files) come
+from it, so an address given to a colleague stays the same across stop and start.
+
+**The entry.** One gateway container per environment, generated into its Compose project,
+publishes exactly one host port and routes by path to the services. The product then has one
+origin: addresses can be relative, no allowed-origin list is needed, and a colleague needs one
+address. It binds to loopback until the environment is shared. No other container publishes a
+port.
+
+**Values, not copies.** Env values are rendered from a template in the repository, the
+environment's own coordinates, the switches, and the named secret keys. The result lives in the
+home, outside every tree, and reaches the containers as container environment. Where a service
+only reads a file in its tree, a marked file is written there and removed with the environment;
+a hand-edited one is reported, not overwritten.
+
+**Data.** A database per environment in one shared server, made from a template; a cache
+container per environment. A part with its own stack (gps) has three modes: off, shared with
+the main stack, own.
+
+**Source per part.** A part whose repository has a tree of this name runs from that tree in
+development mode. Every other part runs from the main checkout's built state without a watcher.
+
+**Linked means probed.** An environment is `ready` only after each declared edge was checked
+from inside the calling service. A broken edge is shown as that edge.
+
+**Lifetime: three clocks.**
+
+| Clock | Starts | When it runs out | Default source |
+|---|---|---|---|
+| lifetime | at `up`, or when edited | the environment is stopped; slot, data and address stay | `--for` → manifest → global setting → built-in |
+| retention | when the environment stops, by clock or by hand | the environment is removed with its data | same chain |
+| share | when sharing is turned on | the entry binds to loopback again | same chain; never longer than the lifetime |
+
+Each clock takes a duration, a point in time, or `never`. All three can be changed while the
+environment exists (`agent-environment lifetime <env> --for 4h`, `--extend 2h`, `--keep 14d`).
+A changed global default never touches a running environment: it keeps the values it resolved
+at start until someone edits it. The deadline is shown wherever the environment is shown, and a
+warning goes out a set time before a clock strikes, with the way to extend it.
+
+**Who enforces it.** One idempotent command, `sweep`, stops what is past its lifetime, removes
+what is past its retention, and lists what it does not own. The deadlines are also written as
+labels on the containers, so the state can be rebuilt from the engine alone. Three callers: a
+supervisor process that lives only while at least one environment runs and ends with the last
+one; every `agent-environment` call, before it does its own work; and the Nexus service when
+Nexus is installed. There is no login item and no permanent service.
+
+**Capacity.** Before a start, the product reads the machine verdict when a fresh one exists (spawn
+step 1.5 says where) and its own reading of the container engine (the engine's memory limit and
+the measured weight of running environments), because the engine's limit binds first (S8). A
+person's own start never waits and says what it would have held on; an agent's start may wait.
+Unknown never holds.
+
+**Opening.** Sharing, a lifetime of `never`, sharing an environment whose data is marked real,
+and removal that deletes data need a caller that is not an agent session. Stopping, shortening
+and un-sharing are open to every caller.
+
+## Draft conflicts and how this file settles them
+
+| # | Question | A | B | C | Settled |
+|---|---|---|---|---|---|
+| X1 | Where it lives | a platform module | a concept on the Nexus project | a building block in the platform | **Its own app** (owner, turn 3). Shape of T1 first, T1b in Phase 11. |
+| X2 | What it is bound to | a workspace with a revision vector, never a chat | one tree set | one session | **`(project, tree)`**. Sessions attach. The commits each part ran from are recorded at start as evidence, not as identity. |
+| X3 | Browser entry | one gateway per host, driven by its admin interface | one port per instance with path routing | one router per machine giving every service a name and a port | **One gateway container per environment, one port, paths.** No shared daemon, no admin interface, ends with the environment, single origin (S6). A host-level gateway with names is deferred. |
+| X4 | Ports | assigned by the engine, read back | derived from a slot | reserved block per stack | **One reserved port per slot.** The address is told to people, so it must not change on restart. |
+| X5 | State | a durable store with operation records | a JSON file with a lock | a state file plus container labels | **JSON in the home with a lock, plus labels.** Operation records as files beside it. |
+| X6 | Where secrets come from | references into protected local storage | named keys from the main checkout's `.env` | a machine store outside all trees | **B first** (no setup), read by the product process only. Other sources later. |
+| X7 | Does the agent see env values | redacted display | never | yes, in the rendered file | **Rendered outside the trees.** Stated limit: whoever may talk to the container engine can read a container's environment; so only development credentials, and the guard in D9. |
+| X8 | Data by default | own database volume and own cache per environment | shared server, database per environment, cache index | slices in a shared server | **Shared database server, own database; own cache container.** The engine limit (S8) rules out eight database servers. Own server stays an option. |
+| X9 | When nobody uses it | idle stop, opt-in | not covered | idle stop by default | **The owner's lifetime replaces both.** Idle stop is deferred. |
+| X10 | Real data | synthetic by default | real dumps exist; asks the owner | not covered | **A data class per environment**; sharing a `real` one is refused unless the owner rules otherwise (OQ-3). |
+| X11 | Plain `http://address:port` in the network | only as a diagnostic | the simplest answer | first of three ways | **Allowed, behind access protection, for class `synthetic`.** Stated limit: features that need a secure context do not work for the colleague. |
+| X12 | Agent sandbox | a separate execution provider | not now | a later driver | **Out of this file** (non-goal), with a trigger in § Deferred. |
+| X13 | Order | window in the first slice | CLI, then Nexus and MCP | CLI, router, probe, then window | **The CLI comes first; Nexus and MCP follow as soon as one environment works end to end; the own window after Nexus's.** |
+| X14 | A window of its own | standalone app sharing components with Nexus | — | — | **Yes, Phase 11** (owner, turn 3: "ähnlich wie bei Nexus und switch"). The consolidation had deferred it to "a named user without Nexus"; the owner is that user. <!-- md-language-check: ignore --> |
+
+## What the round changed against the consolidation
+
+- **Own window restored** (X14, Phase 11, AC-12): an owner demand may not be declined by the run.
+- **Nexus phase moved** to `NX:agents/roadmaps/road-to-environments-started-from-nexus.md`
+  (its owner is Nexus); the former 4.1–4.10 and 5.3 live there.
+- **Classifier rows** moved to the harness roadmap's step 1.13, which owns `classify.ts`.
+- **Tree removal** goes through the tree roadmap's one removal rule (its new step 4.6), not a
+  second rule in Nexus.
+- **Verdict location** for a product outside Nexus: spawn roadmap step 1.5.
+- **A ghost source path** in the consolidation (a folder that never existed) replaced by this
+  round's codename.
+- **Two owner questions added** (OQ-10, OQ-11), both carried from the drafts without an answer.
+
+## Phase 0 — Measure and clear the ground (blocks every default and threshold)
+
+- [ ] **0.1 What runs now.** List every container, network and volume on the owner's machine
+      that belongs to none of the project's Compose projects, with its age. List only; nothing
+      is removed by this step. → the first input of `doctor` (2.9).
+- [ ] **0.2 One environment by hand.** One Compose file for one environment (G1): the existing
+      images, no fixed container names, no published ports except one gateway, no membership in
+      the shared external network. Path routes at the gateway. Write down every change the
+      project needed (G2).
+- [ ] **0.3 A second one beside it.** Different marker rows in both databases, a different key
+      in both caches, a queued job in each, a login in each in the same browser. Record which
+      of the five crossed.
+- [ ] **0.4 Weight.** Memory and CPU of one environment in each mode (own dev servers, shared
+      built assets), against the engine's limit; cold and warm start times.
+- [ ] **0.5 Data.** Time to make one environment's databases from a template by each candidate
+      strategy; whether a copy at volume level is possible on this engine at all.
+- [ ] **0.6 Env delivery.** For each service: does it run with values given as container
+      environment only, or does it need a file in its tree?
+- [ ] **0.7 A second device** in the company network opens the gateway by address and port.
+      Record what breaks: addresses, origins, cookies, the dev server's host check, features
+      that need a secure context.
+- [ ] **0.8 Reading page** `PL:docs/evidence/environment-baseline-reading.md` with 0.1–0.7. Every
+      number in later phases cites it.
+
+## Phase 1 — The product and its contract
+
+- [ ] **1.1 Name check** for the package and the command before anything is published, the
+      same gate Agent Space is held behind (`README.md:48`).
+- [ ] **1.2 Scaffold `AE:`** in the shape of `apps/agent-space/`: `package.json` with the `bin`,
+      `project.json`, `store-manifest.json`, isolated tests, `help`, `--json` on every command.
+- [ ] **1.3 The home and its stores**, each with a delete path; a secret-shaped value is refused
+      in every store except the rendered env files, which are declared as such (D9).
+- [ ] **1.4 Contract** `AE:docs/contracts/environment.md`: the manifest schema with a version,
+      the states, the `--json` shapes, the operation record, the labels, exit codes.
+- [ ] **1.5 `init`**: reads Compose files, env templates, package manifests and an existing
+      development-container file. Runs nothing. Writes a proposed manifest with the source path
+      of every line and a list of what it could not decide.
+- [ ] **1.6 `plan`**: what would be started, under which names, on which port, from which tree
+      or checkout per part, with which lifetime. Writes nothing.
+- [ ] **1.7 `doctor`, first rows**: fixed container names, published ports, external networks,
+      absolute host paths, privileged services, template variables without a source.
+
+## Phase 2 — One environment, from start to gone
+
+- [ ] **2.1 Slots**: reserved in the home under a lock; released only by `remove`.
+- [ ] **2.2 Trees per part**: given on the command line (`--tree api=<dir>`), else found by the
+      tree name under each repository's `.worktrees/`, else the main checkout. Never a
+      similarly named branch.
+- [ ] **2.3 Renderer** (template, coordinates, switches, named secrets) with the forbidden-host
+      guard; delivery as container environment, file fallback per 0.6.
+- [ ] **2.4 Compose provider**: a generated overlay beside the project's files, a project name
+      from the slot, ownership labels on everything it creates, the rendered model validated
+      before start, leftover published ports refused.
+- [ ] **2.5 Gateway container** from the manifest's routes; loopback only.
+- [ ] **2.6 Database per environment** in the shared server from the template (the strategy
+      0.5 picked); a cache container per environment.
+- [ ] **2.7 Operations**: `up` returns an operation id at once; progress as `--json` lines; a
+      second `up` for the same environment joins the first.
+- [ ] **2.8 The link probe** and the `ready` state.
+- [ ] **2.9 `status`, `url`, `logs`, `stop`, `start`, `remove`**; `remove` names what it deletes
+      and keeps data unless told otherwise; `doctor` lists what `sweep` would not touch.
+- [ ] **2.10 Lifetime, minimal**: `up --for <duration|never>`, the built-in default, the
+      deadline in `status`, `sweep` on every call. (Its full form is Phase 3.)
+
+## Phase 3 — Lifetime
+
+- [ ] **3.1 The three clocks** with the precedence chain; `lifetime <env>` to read and change
+      them; `--extend`.
+- [ ] **3.2 Settings**: `agent-environment settings` with the global defaults for lifetime,
+      retention, share and the warning lead; the manifest's project default; a changed default
+      leaves running environments as they resolved.
+- [ ] **3.3 The supervisor**: starts with the first running environment, ends with the last,
+      runs `sweep` on its interval; one per home (a pid file elects it).
+- [ ] **3.4 Labels carry the deadlines**; `sweep` rebuilds a lost state file from them.
+- [ ] **3.5 Warnings** before each clock strikes, as a line in `status --json` that every
+      surface can show; the operating system's notification when no surface is open.
+- [ ] **3.6 After a restart of the machine or the engine**: the next call, the supervisor's
+      start or the Nexus service enforces what ran out meanwhile.
+- [ ] **3.7 Opening rules** for `never` and for extending past a project's maximum, if the
+      manifest sets one.
+
+## Agent Nexus — in its own roadmap (the former Phase 4)
+
+Lives in `NX:agents/roadmaps/road-to-environments-started-from-nexus.md`: bridge, pass-through
+commands, environment cards, start dialog with the lifetime picker, overview, settings page,
+tray, the service's `sweep`, capacity through `admit`, the session's environment in its
+variables, and every other Nexus surface. Its entry condition is this file's Phase 2 green.
+
+## Phase 5 — Agents
+
+- [ ] **5.1 `agent-environment mcp serve`**: plan, up, status, url, logs, switch, stop. No
+      share, no `never`, no removal of data.
+- [ ] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
+      1.13; this step is done when that one is and the vendored copy in Nexus is refreshed.
+- [ ] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
+      `agent-environment`, never built by hand".
+- [ ] **5.4 A reviewer gets the address and the logs read-only** unless it asks for its own.
+
+## Phase 6 — Switches and modes
+
+- [ ] **6.1 Switches** in the manifest with the off-meaning for every dependent part; `switch
+      <env> <name> on|off` on a running environment restarts only the parts whose values changed.
+- [ ] **6.2 gps**: off (default), shared, own.
+- [ ] **6.3 Dev servers**: own watcher or shared built assets, chosen by whether the tree changed
+      the front end; the default from 0.4.
+- [ ] **6.4 Dependencies per tree** with shared download caches; never the main checkout's
+      installed dependencies mounted into another tree.
+- [ ] **6.5 The dependency graph refuses impossible selections** and names the reason.
+
+## Phase 7 — Data
+
+- [ ] **7.1 The template**: built once from the project's seed, rebuilt when the seed or the
+      migrations change (keyed by their content).
+- [ ] **7.2 The faster strategy**, only if 0.5 showed the simple one is too slow.
+- [ ] **7.3 Queues and mail** isolated per environment or switched off.
+- [ ] **7.4 Outbound effects** (mail, payments, webhooks, the gps integration) blocked or
+      pointed at a catcher by default.
+- [ ] **7.5 The data class** on every environment, from its data source.
+- [ ] **7.6 `reset`**: a fresh copy of the template; a person's act.
+
+## Phase 8 — Sharing in the company network
+
+- [ ] **8.1 `share <env> --for <duration>`**: the gateway binds to the chosen interface, access
+      protection is switched on, the address is printed; un-sharing binds to loopback again.
+- [ ] **8.2 The rule on data class** (X10) and the secure-context notice (X11).
+- [ ] **8.3 What the product must read from its environment** for this to work (G2): relative
+      addresses, origins and the dev server's allowed hosts from env, host-only cookies with a
+      name per environment.
+- [ ] **8.4 Debug output**: a shared environment warns while debug pages are on.
+- [ ] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
+- [ ] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
+      person's firewall by the product.
+
+## Phase 9 — A second project
+
+- [ ] **9.1 One unrelated single-repository Compose project** runs after `init` with no change to
+      its Compose file.
+- [ ] **9.2 What `init` could not decide there** becomes a `doctor` row or a manifest field.
+- [ ] **9.3 Docs**: a start page, the manifest reference, "why is my environment not ready".
+
+## Phase 10 — Another machine (deferred; trigger in § Deferred)
+
+- [ ] **10.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
+      arrive by Git and an explicit patch of uncommitted work, never by mounting laptop paths.
+- [ ] **10.2 Lifetime and retention there** are enforced by that machine's own `sweep`.
+- [ ] **10.3 A managed cloud provider**, one, chosen by demand.
+
+## Phase 11 — A window of its own (owner, turn 3)
+
+Starts when the Nexus roadmap's window phase (its Phase 2) is green, so the components exist
+once and are moved, not drawn twice.
+
+- [ ] **11.1 Shared components.** The environment card, start dialog with the lifetime picker,
+      overview and settings page move from `NX:gui/` into one package both windows import;
+      Nexus keeps rendering them unchanged. verify: Nexus's existing view tests stay green;
+      the package has no Nexus import (`check-boundaries`).
+- [ ] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
+      that call the same CLI (`--json`), never a second engine. verify: the window shows an
+      environment that the CLI started, and the CLI sees one the window started.
+- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an
+      edit in one is visible in the other on its next read. Nexus stays the place where
+      environments meet sessions; the own window never reads a Nexus store.
+- [ ] **11.4 Every surface for the new app**: languages (English, German), three platforms,
+      stores, what the app may run, a way to remove the app and everything it made, docs.
+
+## Acceptance criteria
+
+| # | Criterion | Phase |
+|---|---|---|
+| AC-1 | Eight environments on a machine the reading page (0.8) qualifies: distinct database rows, cache keys, queued jobs, files and logins in each; a change in one tree shows only in its own. | 2, 6, 7 |
+| AC-2 | `ready` is shown only after every declared edge was probed; a broken edge is named. | 2 |
+| AC-3 | gps is off after a plain `up`; on and off again in a running environment; no other environment changes. | 6 |
+| AC-4 | A lifetime given at `up` holds; one changed later holds; with none given the global default holds; a changed default leaves running environments alone; at the deadline the environment stops and keeps its data and address; after the retention it is gone; both are announced before they happen; all of it also after a reboot and with Nexus not installed. | 2, 3 |
+| AC-5 | A second device opens a shared environment by address and port, is asked for access, and loses it at the share deadline; no database or cache port answers from the network. | 8 |
+| AC-6 | With Nexus not installed, every command works. | 1–3 |
+| AC-7 | (Nexus) — see `road-to-environments-started-from-nexus` AC-N1. | 4 |
+| AC-8 | An agent starts and stops an environment through MCP and is refused sharing, `never` and removal of data. | 5 |
+| AC-9 | `remove` leaves no container, volume, database, rendered file, route or slot; `doctor` lists what it does not own and deletes none of it. | 2 |
+| AC-10 | A second project runs with a generated manifest. | 9 |
+| AC-11 | No secret value in the state, the logs, the operation records or a tracked file. | 1, 2 |
+| AC-12 | With Nexus not installed, the own window starts, extends and stops an environment; with both installed, both windows agree. | 11 |
+
+## Stop rules
+
+- 0.3 shows a crossing that only a change in the project can close → that change (G) comes
+  before the phase that needs it; nothing is built around it.
+- The manifest for the first project grows longer than the Compose file it sits beside → cut
+  the schema before Phase 3.
+- 0.4 shows that eight do not fit under any engine limit the owner accepts → Phase 10.1 moves
+  in front of Phase 6; no further local tuning.
+- A second way of starting an environment appears in Nexus or in the own window that does not
+  go through the CLI → stop; the CLI is the only engine.
+
+## Handovers
+
+**To the project's repositories (Galawork), small and once:**
+
+| # | Change | Needed by |
+|---|---|---|
+| G1 | One Compose file for one environment: existing images, no fixed names, no fixed host ports, no shared external network | 0.2 |
+| G2 | Addresses relative where the browser uses them; allowed origins and the dev server's allowed hosts from env; session cookie host-only with a name from env | 0.3, 8.3 |
+| G3 | A template database or a reproducible seed | 2.6 |
+| G4 | A health address for the web part and the API | 2.8 |
+
+**To agent-config (after its writer freeze, or as a change in its own repository):**
+
+| # | Change |
+|---|---|
+| H1 | The rule in 5.3, and the command in the agent's list of things it may run |
+
+## Deferred, each with its trigger
+
+| Item | Trigger |
+|---|---|
+| A host-level gateway with a name per environment and trusted certificates | a project that cannot be made single-origin, or a feature the colleague needs that requires a secure context (0.7) |
+| Idle stop | the reading page shows running environments nobody touched for most of their lifetime |
+| An agent sandbox as a place to run the environment | unattended runs on code the owner does not trust |
+| A development-container file as a provider target | a named user who works in one |
+| Sharing running parts between environments | 0.4 shows that eight built-state parts still do not fit |
+| Secrets from a keychain or a password manager | a second machine or a second user of one manifest |
+| Phase 10 (another machine, the cloud) | stop rule 3, or the owner names an office machine (OQ-9) |
+
+## Risk register
+
+| Risk | Effect | Answer |
+|---|---|---|
+| The project has more fixed assumptions than S6 lists | Phase 2 stalls | 0.2–0.3 first; G before code |
+| A deadline strikes in the middle of work | lost flow, not lost data | stop keeps data and address; warning with one-step extend; `never` for a person |
+| Nothing runs `sweep` (no Nexus, no call, supervisor killed) | an environment outlives its lifetime | labels on the containers; the next call enforces; stated in the docs as the limit of a product without a service |
+| The engine restarts containers by their own restart policy after a reboot | an expired environment is up again | the overlay sets the restart policy; 3.6 |
+| Env values are readable through the engine | a secret reaches an agent | development credentials only; forbidden-host guard; stated limit (X7) |
+| A shared environment shows real customer data | a data-protection incident | data class; refusal by default; access protection; OQ-3 |
+| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3 |
+| The state file and the engine disagree | wrong status, wrong cleanup | labels decide what runs, the file decides what is reserved; `doctor` shows both |
+| Copy at volume level does not exist on this engine | 7.2 has no fast path | 0.5 decides before anything is planned on it |
+| The product grows a service | breaks "no permanent service" | the supervisor ends with the last environment; a test holds it |
+| Two windows draw the same thing twice | drift between Nexus and the own window | 11.1 moves the components into one package before 11.2 |
+
+## Surfaces
+
+| Surface | Change |
+|---|---|
+| `AE:` CLI text and `--json` | all of it; snapshots pin the shapes Nexus and the own window read |
+| `AE:` MCP | 5.1 |
+| `AE:` stores | `store-manifest.json`: slots, environments, operations, settings, rendered env files, templates — each with a delete path |
+| `AE:` docs | contract, Starlight pages (9.3) |
+| `AE:` window and tray | Phase 11 |
+| Nexus (all surfaces) | `road-to-environments-started-from-nexus` |
+| Harness classifier | `road-to-one-harness-under-every-product` 1.13 |
+| Languages | every new key in English and German |
+| Platforms | macOS first (the owner's machine); Linux; Windows paths in the overlay and the home |
+| Providers | none |
+| The Switch bridge | none |
+
+## Decisions
+
+| # | Decision | Made by |
+|---|---|---|
+| D1 | A product of its own, `apps/agent-environment`, command `agent-environment` | owner, 2026-12-11 |
+| D2 | Lifetime at start, editable, with a global default | owner, 2026-12-11 |
+| D3 | Nexus reaches it only through a bridge and stores nothing | agent (T1; settles X1) |
+| D4 | An environment belongs to `(project, tree)`, not to a session | agent (settles X2) |
+| D5 | Compose is the first and, until Phase 10, the only provider | agent (all three drafts agree) |
+| D6 | One gateway container and one port per environment, path routes | agent (settles X3, X4) |
+| D7 | Three clocks; the lifetime stops, the retention removes | agent (settles X9) |
+| D8 | `sweep` with three callers; no permanent service | agent |
+| D9 | Values rendered outside the trees; the rendered files are the one declared store that may hold a secret | agent (settles X6, X7) |
+| D10 | Shared database server with a database per environment; a cache container per environment | agent (settles X8), confirmed or overturned by 0.4–0.5 |
+| D11 | Opening is a person's act | agent (the existing Nexus rule) |
+| D12 | A window of its own, after Nexus's, from shared components | owner, 2026-12-11 (turn 3); the order is OQ-10 |
+
+## Decisions open for the owner
+
+| # | Question | Recommendation |
+|---|---|---|
+| OQ-1 | Built-in defaults for the three clocks | lifetime 8 h, retention 7 days, share 2 h, warning 15 min — numbers to replace after 0.8 |
+| OQ-2 | What the lifetime does when it runs out: stop (keep data), or remove | stop; removal is the retention's job |
+| OQ-3 | May an environment with real customer data be shared in the network at all | no; only `synthetic` |
+| OQ-4 | Where the manifest lives: the project's main repository, or the owner's home | the repository, so the team has it and it works without Nexus |
+| OQ-5 | The file's name and the command's short form (`agent-env`) | decide with the name check (1.1) |
+| OQ-6 | How much memory the container engine may have | decide on the reading page |
+| OQ-7 | May an agent extend a lifetime, and up to what | yes, up to the project's maximum; never to `never` |
+| OQ-8 | Does a lifetime count wall-clock time or only time the machine is awake | wall clock; it is what a person expects from "until 18:00" |
+| OQ-9 | Phase 10.1 earlier, on a machine in the office | only if 0.4 says so (stop rule 3) |
+| OQ-10 | When the own window comes: after Nexus's window (Phase 11 as written), or before it | after; one set of components, drawn once |
+| OQ-11 | Does an environment start with a session on its own, or only on request | on request (button, CLI, or an agent through MCP); a session start never pulls 2 GB on its own |
+
+## Estate reconciliation
+
+At `ca7462b08`: `grep -rIl -i -E "docker compose|compose\.ya?ml|stack up|agent-environment|worktreeinclude"`
+over `NX:src`, `apps/agent-switch/src`, `packages`, `docs`, `agents` and `NX:agents`
+(`*.ts`, `*.md`, `*.json`) returns `NX:src/start-choice.ts` and `NX:src/worktrees.ts`
+(`.worktreeinclude`), `packages/harness/src/classify.ts` and its vendored copy and corpus (the
+docker rows, T7), `NX:src/commands/needs.ts`, `agents/plan/17-worktrees-and-ship.md` and
+`road-to-a-tree-of-its-own-and-one-step-to-ship.md` (`.worktreeinclude`). Re-run by the round
+with `agent-environment|running copy|preview gateway|environment lifetime|stack up` over every
+roadmap folder: no hit. No roadmap owns a running copy of a project, a slot, a gateway or a
+lifetime. The touching roadmaps are named in `relates`; the three steps this round added to them
+(harness 1.13, spawn 1.5, tree 4.6) are the only overlap, and each is owned there, not here.
