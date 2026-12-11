@@ -258,8 +258,9 @@ lines and the ear's lines, and carries out what it asks for.
   (`visibilitychange`, `pagehide`), or a gap between two ticks longer than
   `SLEEP_GAP_MS` (30 s: the computer slept or the window was frozen) ends it; a closed or restarted chat is
   forgotten (`session.gone`), so a question from a dead bridge is never read out
-  again. By default the mic opens only on Talk; the self-opening window of D8
-  is the `selfOpen` voice setting (see below).
+  again. By default the mic opens only on Talk, or once for a heard
+  confirmation (see Confirmations); the self-opening window of D8 after a
+  question is the `selfOpen` voice setting (see below).
 - **Only live lines.** Only events a ready bridge appends count (`live`);
   history pages and a reopened chat's replay are never read out.
 - **Questions.** A `question.requested` is read out once with its numbered
@@ -271,7 +272,13 @@ lines and the ear's lines, and carries out what it asks for.
 - **Confirmations.** A start announcement or an interrupt confirmation is
   confirmable only after its speech finished: a `voice.said` for its last
   sentence, with no OS-voice error before it, and not cut by a `hush`. A "yes"
-  before that, or one with a negation or cancel word, confirms nothing. An
+  before that, or one with a negation or cancel word ("don't" with any
+  apostrophe, any "-n't", a "don t" the recogniser split), confirms nothing. A
+  "yes" counts only in a recording opened for that confirmation: its own (once
+  heard, it opens the mic once, without a tone, whatever `selfOpen` says), or
+  Talk when the confirmation is what was asked last. A recording opened for a
+  question (by Talk, or by itself after it) answers the question and confirms
+  nothing. An
   interrupt confirmation ends with the turn it named; a start result is paired
   with its request by `rid`. While a start waits for "yes", the window shows its
   agent, project, folder and account.
@@ -281,9 +288,52 @@ lines and the ear's lines, and carries out what it asks for.
   speaker: quiet hours, no code, no secret hit, no path (a Windows or spaced
   path takes the rest of its sentence).
 
+## Sending to another session by voice (2.6, window half)
+
+Only in conversation mode, only in the window, and only with the `sendOthers`
+voice setting on (off by default):
+
+- **The phrase needs a verb and a colon.** "sag/schreib/schick ‹Sitzung›:
+  ‹Text›"; "tell/message/send to/write to ‹session›: ‹text›". Without the colon
+  the sentence is dictation, as before; a bare "an ‹X›:" or "to ‹X›:" is
+  dictation too, so "to do: buy milk" stays text. A negated sentence is dictation; an allow, an approval or
+  a mode, model or account change inside the text stays text and never answers
+  or changes anything ("tell Backend: switch to Opus" sends "switch to Opus");
+  only the session's name is checked against the refusals, and the same phrase
+  alone is still refused.
+- **Setting off:** nothing is sent; the window says sending to other sessions is
+  off and that Settings › Voice turns it on.
+- **The target** is found among the sessions the window lists
+  (`src/voice/target.ts`): two similar names lead to a question, no match to a
+  note, never all. On a speaker the question says only how many match; the
+  names are on the screen (D11, AC9); headphones may read them. The open chat
+  itself gets the text in its composer, never sent (D4).
+- **Named before sending.** A speaker hears only the target's name and the word
+  count (D11); the window shows target and text. Unlike a status answer, the
+  single target's name is spoken, here and in the receipt: the person must hear
+  whom it goes to before saying yes (4.2). A name the speech filter would drop
+  or change (a path, a secret-shaped run) cannot be heard, so it is never armed;
+  the note says to send from the session itself. "Yes" counts only after that
+  announcement was heard to its end, within the confirmation window, only for
+  its own request (`rid`) and only as Confirmations above say; lock, sleep, the
+  mode ending, the target going away or `sendOthers` turned off drop it with a
+  note. In quiet hours nothing can be announced, and a yes heard in them
+  confirms nothing.
+- **The send** is `agent-nexus voice send <key> <text> --json` (allowlist
+  `voice-send`), run only after the voice settings, read again after the yes,
+  still say `sendOthers` is on (off, or a failed read, sends nothing and says
+  so). Each confirmed send keeps its own receipt until its answer (by `rid`): a chat gets a turn labelled `{mode:"voice",seen:false}`, a
+  hosted session gets the text in its input line without Enter, a draft or open
+  menu refuses with `continue`'s sentence. What is spoken afterwards comes from
+  the CLI's answer only: sent, put into the input line (press Enter there),
+  queued, or could not send with the reason on the screen. An older CLI without
+  `voice send` is a "could not send".
+- **Not covered:** a hosted terminal's keystrokes carry no origin label; that
+  half of 2.6 waits for a label channel into hosted sessions.
+
 ## Voice settings
 
-`<ROOT>/voice/settings.json`: `{"v":1,"approvals":"off"|"key-held"|"allowed","hint":bool,"selfOpen":bool}`
+`<ROOT>/voice/settings.json`: `{"v":1,"approvals":"off"|"key-held"|"allowed","hint":bool,"selfOpen":bool,"sendOthers":bool}`
 (owner 2026-12-09: "everything configurable, default off"). Code:
 `src/voice/settings.ts`; CLI `agent-nexus voice settings [set <key> <value>|reset] [--json]`;
 the window's Settings › Voice (`gui/src/v3/settings-voice.tsx`) reads and writes
