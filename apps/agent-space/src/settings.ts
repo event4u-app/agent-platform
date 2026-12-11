@@ -26,6 +26,10 @@ export const KNOWN: Readonly<Record<string, Known>> = {
     default: "off",
     description: "agents may add notes and to-dos to items/ of the default vault through agent-space mcp serve (space_add)",
   },
+  "projects.origins_travel": {
+    default: "off",
+    description: "project origins (repos:) are written into the vault entry, so they travel with the vault's remote; off keeps them in this machine's local map only",
+  },
 };
 
 export interface SettingView {

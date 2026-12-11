@@ -28,7 +28,7 @@
         "space.items"
       ],
       "session_text": true,
-      "note": "The owner's notes, to-dos, filed text and entries agents make for the owner; never loaded into a session on its own. Every write passes writeGuarded (store space.items) over the full file text; a hit refuses (exit 4)."
+      "note": "The owner's notes, to-dos, filed text and entries agents make for the owner; never loaded into a session on its own. Every write passes writeGuarded (store space.items) over the full file text; a hit refuses (exit 4). A new entry is published by a hard link (a checked rename without hard links), so a second writer of the same id is refused, never overwritten."
     },
     {
       "name": "space-shared",
@@ -72,7 +72,7 @@
       "markers": [
         "index.md"
       ],
-      "note": "The index an agent reads first (roadmap 1.9): who the owner is, the vaults, zones, kinds and project origins. Outside every vault, so it never travels with one."
+      "note": "The index an agent reads first (roadmap 1.9): who the owner is, the vaults, zones, kinds and projects; project origins only while projects.origins_travel is on (with it off they live in projects.json alone). Outside every vault, so it never travels with one."
     },
     {
       "name": "space-vault-meta",
@@ -167,7 +167,7 @@
       "name": "space-settings",
       "path": ".event4u/space/settings.json",
       "root": "home",
-      "format": "json: {schema: 1, \"mcp.agent_write\": on|off} (space-items.md, Settings); only keys that were set",
+      "format": "json: {schema: 1, \"mcp.agent_write\": on|off, \"projects.origins_travel\": on|off} (space-items.md, Settings); only keys that were set",
       "writer": [
         "src/settings.ts"
       ],
@@ -176,7 +176,7 @@
       ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "agent-space settings set mcp.agent_write off, or delete the file (no file is every default: off); everything at once: remove the Space home (README, Remove everything)",
+      "delete_path": "agent-space settings set <key> off, or delete the file (no file is every default: off); everything at once: remove the Space home (README, Remove everything)",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
@@ -185,6 +185,30 @@
       ],
       "session_text": false,
       "note": "What agents may do on their own; every setting ships off. Outside every vault, so it never travels. Written only by agent-space settings set (never over MCP) through writeGuarded (store space.settings); the MCP server reads it on every request."
+    },
+    {
+      "name": "space-projects",
+      "path": ".event4u/space/projects.json",
+      "root": "home",
+      "format": "json: {schema: 1, origins: {<canonical origin>: [project id]}, active: {<checkout real path>: {origin, projects, project, at}}} (space-items.md, Projects)",
+      "writer": [
+        "src/projects.ts"
+      ],
+      "readers": [
+        "src/projects.ts",
+        "src/doctor.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-space project forget <id> (a project's origins and choices), agent-space project use --clear --repo <checkout> (one choice), or delete the file; everything at once: remove the Space home (README, Remove everything)",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "space.projects"
+      ],
+      "session_text": false,
+      "note": "This machine's project origins (E14: by default they never enter a vault) and each checkout's choice of an active project (D10, E11). Outside every vault and every checkout, so it never travels. Written through writeGuarded (store space.projects) under projects.json.lock/."
     }
   ]
 }

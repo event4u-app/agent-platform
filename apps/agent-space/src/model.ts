@@ -7,6 +7,8 @@ import { RepoRefused, repoValue } from "./origin.js";
 import type { Zone } from "./vault.js";
 
 export const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
+/** File names Windows reserves for devices; a chosen id never names one. */
+export const DEVICE_NAME = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 export const KINDS = ["note", "todo", "project", "product", "knowledge"] as const;
 export const STATES = ["open", "done", "dropped"] as const;
 /** Who may read is the vault, never a header field (F16). */

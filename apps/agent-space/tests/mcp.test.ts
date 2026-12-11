@@ -134,7 +134,10 @@ test("settings: mcp.agent_write ships off; set on and off; unknown keys and valu
   const list = () => json(cli(w, ["settings", "--json"]));
   assert.deepEqual(
     list().settings.map((s: { key: string; value: string; default: string }) => [s.key, s.value, s.default]),
-    [["mcp.agent_write", "off", "off"]],
+    [
+      ["mcp.agent_write", "off", "off"],
+      ["projects.origins_travel", "off", "off"],
+    ],
   );
   assert.equal(fs.existsSync(w.home), false, "reading the settings creates nothing");
   const set = json(cli(w, ["settings", "set", "mcp.agent_write", "on", "--json"]));
