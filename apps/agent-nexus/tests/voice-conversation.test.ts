@@ -472,7 +472,8 @@ test("2.7: no confirm-carrying start without a preceding announcement for that s
   let confirmed = 0;
   let lastSaid = "c1";
   const lastRid: Record<string, string> = {};
-  for (let round = 0; round < 6000; round++) {
+  // A yes confirms only in a recording opened for or after its announcement, so fewer walks reach one: more rounds.
+  for (let round = 0; round < 15000; round++) {
     let s = initialConversation({ lang: "en", output: "headphones", autoOpen: rnd(2) === 0 });
     s = step(s, { t: "mode", session: "s1", name: "s1", on: true, at: T0 }, deps).state;
     const seen: Record<string, Set<string>> = {};

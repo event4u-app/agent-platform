@@ -3,7 +3,7 @@ import { createHub } from "./hub.js";
 import { createConversation, lineOf, pageHidden, SLEEP_GAP_MS, provideWindowSessions, statusSession, windowSessions, type OpenChat } from "./conversation-store.js";
 import type { StatusSession } from "../../../src/voice/conversation.js";
 import type { VoiceEvent, VoiceLang } from "./protocol.js";
-import type { VoiceSettings, VoiceStartResult } from "../ipc.js";
+import { CliLacksCommand, type VoiceSendResult, type VoiceSettings, type VoiceStartResult } from "../ipc.js";
 
 // Noon, local time: quiet hours are read in local time.
 const NOON = new Date(2026, 0, 5, 12, 0, 0).getTime();
@@ -22,14 +22,16 @@ function fakeEar() {
   return ear;
 }
 
-function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void; voiceSettings?: () => Promise<VoiceSettings>; tone?: () => Promise<void> } = {}) {
+function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang; quiet?: string | null; quietHours?: () => Promise<string | null>; start?: (x: unknown) => Promise<VoiceStartResult>; lockSignals?: (onLock: () => void) => () => void; voiceSettings?: () => Promise<VoiceSettings>; tone?: () => Promise<void>; send?: (key: string, text: string) => Promise<VoiceSendResult> } = {}) {
   const ear = fakeEar();
   const hub = createHub(ear);
   let now = NOON;
   const voiceStart = vi.fn(o.start ?? (async () => ({ status: "failed", reason: "unset" }) as VoiceStartResult));
+  const voiceSend = vi.fn(o.send ?? (async (): Promise<VoiceSendResult> => ({ status: "delivered", via: "chat", reason: "" })));
   const c = createConversation({
     hub,
     voiceStart: voiceStart as never,
+    voiceSend,
     quietHours: o.quietHours ?? (async () => o.quiet ?? null),
     now: () => now,
     lang: () => o.lang ?? "en",
@@ -57,7 +59,7 @@ function setup(o: { sessions?: () => readonly StatusSession[]; lang?: VoiceLang;
   };
   const advance = (ms: number) => (now += ms);
   const flush = () => new Promise((r) => setTimeout(r, 0));
-  return { ear, hub, c, chat, detach, says, sayIds, cmds, final, advance, flush, voiceStart, at: () => now };
+  return { ear, hub, c, chat, detach, says, sayIds, cmds, final, advance, flush, voiceStart, voiceSend, at: () => now };
 }
 
 const question = { t: "question.requested" as const, id: "q1", questions: [{ question: "Which database?", options: ["Postgres", "SQLite"] }] };
@@ -627,7 +629,7 @@ describe("lineOf", () => {
 
 describe("3.7 approvals by voice and OQ-V6 self-open, over the voice settings", () => {
   const K = "claude/w/s1";
-  const S = (o: Partial<VoiceSettings>): VoiceSettings => ({ approvals: "off", hint: false, selfOpen: false, ...o });
+  const S = (o: Partial<VoiceSettings>): VoiceSettings => ({ approvals: "off", hint: false, selfOpen: false, sendOthers: false, ...o });
   const approval = (id = "a1") => ({ t: "approval.requested" as const, id, tool: "Bash" });
 
   async function on(s: ReturnType<typeof setup>) {
@@ -856,5 +858,184 @@ describe("3.7 approvals by voice and OQ-V6 self-open, over the voice settings", 
       await vi.advanceTimersByTimeAsync(250);
     }
     expect(s.c.isOn(K)).toBe(true);
+  });
+});
+
+describe("2.6: voice to other running sessions, from the window", () => {
+  const K = "claude/w/s1";
+  const SET = (o: Partial<VoiceSettings>): VoiceSettings => ({ approvals: "off", hint: false, selfOpen: false, sendOthers: false, ...o });
+  const rows: StatusSession[] = [
+    { key: K, name: "Alpha", state: "idle" },
+    { key: "claude/w/beta", name: "Beta", state: "working" },
+    { key: "codex/w/gamma", name: "Gamma", state: "idle" },
+    { key: "claude/w/web1", name: "Web App", state: "idle" },
+    { key: "claude/w/web2", name: "Web Api", state: "idle" },
+  ];
+
+  async function on(s: ReturnType<typeof setup>) {
+    s.c.setMode(K, "Alpha", true);
+    await s.flush();
+    await s.flush();
+  }
+  /** Every sentence queued so far was spoken to its end. */
+  const heardAll = (s: ReturnType<typeof setup>) => {
+    for (const id of s.sayIds()) s.ear.line({ v: 1, t: "voice.said", id });
+  };
+
+  it("off by default: nothing is sent and the note says where to turn it on", async () => {
+    const s = setup({ sessions: () => rows });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Beta: run the tests");
+    await s.flush();
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("send.off");
+  });
+
+  it("on: the target is named first, the window shows target and text, and voice send runs once on a heard yes", async () => {
+    const s = setup({ sessions: () => rows, voiceSettings: async () => SET({ sendOthers: true }) });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Beta: run the tests again");
+    await s.flush();
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note).toEqual({ session: K, code: "send.announced", params: { name: "Beta", text: "run the tests again", words: "4" } });
+    expect(s.says().join(" ")).not.toMatch(/run the tests/);
+    heardAll(s);
+    s.advance(1000);
+    s.c.speak(K);
+    s.final("yes");
+    await s.flush();
+    expect(s.voiceSend).toHaveBeenCalledTimes(1);
+    expect(s.voiceSend).toHaveBeenCalledWith("claude/w/beta", "run the tests again");
+    expect(s.says().at(-1)).toBe("Sent to Beta.");
+    expect(s.c.snapshot().note?.code).toBe("send.sent");
+    // A replayed yes is no second send.
+    s.c.speak(K);
+    s.final("yes");
+    await s.flush();
+    expect(s.voiceSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hosted session with a draft: the CLI's refusal is shown and spoken as could not send", async () => {
+    const reason = "Gamma has a draft in its input line; send it or clear it there first.";
+    const s = setup({ sessions: () => rows, voiceSettings: async () => SET({ sendOthers: true }), send: async () => ({ status: "refused", via: null, reason }) });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Gamma: hello");
+    await s.flush();
+    heardAll(s);
+    s.advance(1000);
+    s.c.speak(K);
+    s.final("yes");
+    await s.flush();
+    expect(s.says().slice(-2).join(" ")).toBe("Could not send to Gamma. The reason is on the screen.");
+    expect(s.c.snapshot().note).toEqual({ session: K, code: "send.failed", params: { name: "Gamma", reason } });
+  });
+
+  it("a CLI without voice send, and a call that fails, are said as could not send", async () => {
+    for (const [err, code] of [[new CliLacksCommand("voice send"), "send.unsupported"], [new Error("spawn failed"), "send.failed"]] as const) {
+      const s = setup({ sessions: () => rows, voiceSettings: async () => SET({ sendOthers: true }), send: async () => Promise.reject(err) });
+      await on(s);
+      s.c.speak(K);
+      s.final("tell Beta: hello");
+      await s.flush();
+      heardAll(s);
+      s.advance(1000);
+      s.c.speak(K);
+      s.final("yes");
+      await s.flush();
+      expect(s.c.snapshot().note?.code).toBe(code);
+      if (code === "send.failed") expect(s.c.snapshot().note?.params).toEqual({ name: "Beta", reason: "spawn failed" });
+      expect(s.says().join(" ")).toMatch(/Could not send to Beta\. The reason is on the screen\./);
+    }
+  });
+
+  it("names resolve against the window's listed sessions: two similar ones are a question, the open chat gets the composer", async () => {
+    const s = setup({ sessions: () => rows, voiceSettings: async () => SET({ sendOthers: true }) });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell web: deploy");
+    await s.flush();
+    expect(s.c.snapshot().note?.code).toBe("send.ambiguous");
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    s.c.speak(K);
+    s.final("tell Alpha: fix the login");
+    await s.flush();
+    expect(s.chat.insert).toHaveBeenCalledWith("fix the login", expect.anything());
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    s.c.speak(K);
+    s.final("tell Kitchen: hi");
+    await s.flush();
+    expect(s.c.snapshot().note).toEqual({ session: K, code: "send.unknown", params: { name: "Kitchen" } });
+  });
+
+  it("the open chat resolves to itself even when the window lists no sessions", async () => {
+    const s = setup({ voiceSettings: async () => SET({ sendOthers: true }) });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Alpha: hi there");
+    await s.flush();
+    expect(s.chat.insert).toHaveBeenCalledWith("hi there", expect.anything());
+  });
+
+  it("review 5: sending turned off elsewhere, then Talk and yes before the fresh read returns: nothing is sent", async () => {
+    let current = SET({ sendOthers: true });
+    let release: (() => void) | null = null;
+    const s = setup({
+      sessions: () => rows,
+      // Reads made after the change answer only when released: the yes arrives before that answer.
+      voiceSettings: () => (current.sendOthers ? Promise.resolve(current) : new Promise<VoiceSettings>((r) => (release = () => r(current)))),
+    });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Beta: hello");
+    await s.flush();
+    heardAll(s);
+    current = SET({ sendOthers: false });
+    s.advance(1000);
+    s.c.speak(K);
+    s.final("yes");
+    await s.flush();
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    release!();
+    await s.flush();
+    await s.flush();
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("send.off");
+  });
+
+  it("review 5: a settings read that fails at the yes sends nothing", async () => {
+    let fail = false;
+    const s = setup({ sessions: () => rows, voiceSettings: () => (fail ? Promise.reject(new Error("no cli")) : Promise.resolve(SET({ sendOthers: true }))) });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Beta: hello");
+    await s.flush();
+    heardAll(s);
+    fail = true;
+    s.advance(1000);
+    s.c.speak(K);
+    s.final("yes");
+    await s.flush();
+    await s.flush();
+    expect(s.voiceSend).not.toHaveBeenCalled();
+    expect(s.c.snapshot().note?.code).toBe("send.off");
+  });
+
+  it("Settings › Voice turning sending off drops a send that waits for its yes", async () => {
+    const s = setup({ sessions: () => rows, voiceSettings: async () => SET({ sendOthers: true }) });
+    await on(s);
+    s.c.speak(K);
+    s.final("tell Beta: hello");
+    await s.flush();
+    heardAll(s);
+    s.c.voiceSettings(SET({ sendOthers: false }));
+    expect(s.c.snapshot().note?.code).toBe("send.off");
+    s.advance(1000);
+    s.c.speak(K);
+    s.final("yes");
+    await s.flush();
+    expect(s.voiceSend).not.toHaveBeenCalled();
   });
 });

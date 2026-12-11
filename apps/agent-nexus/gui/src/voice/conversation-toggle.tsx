@@ -50,6 +50,20 @@ const NOTES: Record<string, TKey> = {
   "ear.unavailable": "voice.note.ear.unavailable",
   "quiet.unknown": "voice.note.quiet.unknown",
   "voice.busy": "voice.note.voice.busy",
+  "send.off": "voice.note.send.off",
+  "send.no_text": "voice.note.send.no_text",
+  "send.unknown": "voice.note.send.unknown",
+  "send.ambiguous": "voice.note.send.ambiguous",
+  "send.announced": "voice.note.send.announced",
+  "send.quiet": "voice.note.send.quiet",
+  "send.cancelled": "voice.note.send.cancelled",
+  "send.target_gone": "voice.note.send.target_gone",
+  "send.sent": "voice.note.send.sent",
+  "send.typed": "voice.note.send.typed",
+  "send.queued": "voice.note.send.queued",
+  "send.failed": "voice.note.send.failed",
+  "send.unsupported": "voice.note.send.unsupported",
+  "send.unspoken": "voice.note.send.unspoken",
 };
 
 const STATES: Record<string, TKey> = {

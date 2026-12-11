@@ -1,4 +1,4 @@
-import type { QuietHours } from "../quiet-hours.js";
+import { inQuietHours, type QuietHours } from "../quiet-hours.js";
 import type { VoiceCommand as EarCommand, VoiceEvent, VoiceLang } from "../protocol/voice.js";
 import { spoken, type SpeechOutput } from "./speech-filter.js";
 import { pickTarget } from "./target.js";
@@ -9,6 +9,8 @@ export type GrammarResult =
   | { kind: "hush" }
   | { kind: "interrupt"; session: string | null; needsConfirm: true }
   | { kind: "start"; project: string; agent: string | null; prompt: string | null }
+  /** Text for a running session named by voice (2.6); sent only behind `sendOthers`, after a heard yes. */
+  | { kind: "send"; session: string; text: string }
   | { kind: "conversation"; on: boolean }
   | { kind: "mute"; on: boolean }
   | { kind: "later" }
@@ -30,6 +32,11 @@ export interface ConversationDeps {
   sessions?: () => readonly StatusSession[];
   /** Whether an allow-once for this session can reach its own bridge now (the window: it is the open chat). Absent: yes. */
   canApprove?: (session: string) => boolean;
+  /**
+   * Resolves a spoken session name for a send (2.6) against the sessions the window lists: one session, the names of
+   * several similar ones, or null for none. Never all. Absent: no session is known, so nothing is ever sent.
+   */
+  resolveSendTarget?: (spoken: string) => { key: string; name: string } | { ask: string[] } | null;
 }
 
 /** One session as a status answer reads it: what the window already shows, nothing fetched for it. */
@@ -69,6 +76,17 @@ export interface StartResult {
   replay?: boolean;
 }
 
+/**
+ * What `agent-nexus voice send … --json` answered (`deliver.ts`), as far as the conversation reads it. `failed`: the
+ * call itself failed (the reason is the error); `unsupported`: this CLI has no `voice send`; `off`: the settings read at
+ * the yes said `sendOthers` is off (or could not be read), so the call was never made.
+ */
+export interface SendResult {
+  status: "delivered" | "queued" | "refused" | "expired" | "failed" | "unsupported" | "off";
+  via?: "chat" | "host" | null;
+  reason?: string;
+}
+
 export type ConversationEvent =
   | { t: "mode"; session: string; name?: string; on: boolean; at: number }
   | { t: "line"; session: string; at: number; line: ConversationLine }
@@ -76,6 +94,8 @@ export type ConversationEvent =
   | { t: "screen.answered"; session: string; at: number; id: string }
   /** The app's answer to a `start` effect: the CLI's result, fed back with the effect's `rid`. */
   | { t: "start.result"; session: string; at: number; rid: string; result: StartResult }
+  /** The app's answer to a `send` effect: the CLI's result, fed back with the effect's `rid`. */
+  | { t: "send.result"; session: string; at: number; rid: string; result: SendResult }
   /** The session's chat closed or its bridge restarted: everything the reducer keeps for it goes. */
   | { t: "session.gone"; session: string; at: number }
   /** The owner opens the mic by key; it only does anything inside conversation mode. */
@@ -87,7 +107,7 @@ export type ConversationEvent =
   /** The app's answer to a `tone` effect, with its `rid`: `ok` only when the tone played to its end. */
   | { t: "tone.done"; at: number; rid: string; ok: boolean }
   /** The voice settings changed (Settings › Voice, or read again): they count from now on. */
-  | { t: "settings"; at: number; approvals: ApprovalsByVoice; autoOpen: boolean }
+  | { t: "settings"; at: number; approvals: ApprovalsByVoice; autoOpen: boolean; sendOthers?: boolean }
   | { t: "ear"; at: number; ev: VoiceEvent }
   | { t: "lock"; at: number }
   | { t: "sleep"; at: number }
@@ -109,6 +129,8 @@ export type Effect =
    * `rid` is unique per request; the app hands it back on the `start.result` it produces.
    */
   | { kind: "start"; session: string; rid: string; project: string; agent: string | null; prompt: string; confirm: string | null }
+  /** Runs `voice send <target> <text>` once, after a heard yes (2.6); the app hands `rid` back on its `send.result`. */
+  | { kind: "send"; session: string; rid: string; target: string; text: string }
   /** Only the mute command is carried out outside the reducer: it belongs to the ear. */
   | { kind: "command"; session: string; command: Extract<GrammarResult, { kind: "mute" }> };
 
@@ -120,6 +142,8 @@ export interface ConversationConfig {
   autoOpen: boolean;
   /** OQ-V3: whether a spoken "allow" may allow a read-out approval once. Off by default. */
   approvals: ApprovalsByVoice;
+  /** 2.6: whether "tell <session>: <text>" may send to a session other than this one. Off by default. */
+  sendOthers: boolean;
   idleMs: number;
   openDelayMs: number;
   windowMs: number;
@@ -154,6 +178,12 @@ export interface SessionVoice {
   pendingStart: { project: string; agent: string | null; prompt: string; token: string; until: number; heard: boolean; sayId: string } | null;
   /** An allow-once sent to the bridge and not yet resolved by it: nothing is confirmed until the bridge allowed it (3.7). */
   applying: { id: string; until: number } | null;
+  /** A send named and announced (2.6, 4.2); `heard` turns true only on the `voice.said` of `sayId`, like a start. */
+  pendingSend: { rid: string; key: string; name: string; text: string; until: number; heard: boolean; sayId: string } | null;
+  /** What was asked aloud last, a question (its id) or a confirmation (its `sayId`): Talk answers that one. */
+  lastAsk: { kind: "question" | "confirm"; id: string } | null;
+  /** The sends that went out after a heard yes, each until its own result (by `rid`) is told; any other result is not. */
+  sending: { rid: string; key: string; name: string }[];
 }
 
 type SpeechKind = "question" | "confirm" | "info" | "approval";
@@ -166,11 +196,16 @@ export interface ConversationState {
   /** The ear reported an OS-voice failure; it belongs to the next `voice.said` (the ear sends them in that order). */
   voiceError: boolean;
   /** `auto`: opened by itself after a question (OQ-V6), not by the person's key. */
-  openAt: { session: string; at: number; questionId: string | null; auto: boolean } | null;
+  openAt: { session: string; at: number; questionId: string | null; auto: boolean; confirms: string[] } | null;
   /** `approvalId`: the newest open approval when the window opened; an "allow" heard in it applies to that one only. */
-  window: { session: string; closesAt: number; questionId: string | null; auto: boolean; approvalId: string | null } | null;
+  /**
+   * `confirms`: the announcements (their `sayId`) a yes heard in this window may confirm: the one heard confirmation that
+   * opened it, or the ones already announced when Talk opened it with no question open (each still only once heard). A window opened for a question
+   * confirms nothing, so a "yes" meant for the question never starts, stops or sends anything.
+   */
+  window: { session: string; closesAt: number; questionId: string | null; auto: boolean; approvalId: string | null; confirms: string[] } | null;
   /** A window that closed on time: the final its `stop` produces still belongs to it, and only that one. */
-  closing: { session: string; questionId: string | null; until: number; auto: boolean; approvalId: string | null } | null;
+  closing: { session: string; questionId: string | null; until: number; auto: boolean; approvalId: string | null; confirms: string[] } | null;
   /** A self-opening mic whose tone is playing: it opens only on that tone's `tone.done` with `ok`. */
   toning: { session: string; questionId: string | null; rid: string } | null;
   /** The Talk key is down (3.7 `key-held`). */
@@ -188,6 +223,7 @@ export function initialConversation(config: Partial<ConversationConfig> = {}): C
       output: "speaker",
       autoOpen: false,
       approvals: "off",
+      sendOthers: false,
       idleMs: 600_000,
       openDelayMs: 1000,
       windowMs: 8000,
@@ -267,6 +303,21 @@ const TEXT = {
     statusWhichNamed: (list: string) => `Which one: ${list}? Ask again with the whole question and its full name.`,
     laterKept: "Okay, later. The question stays on the screen.",
     laterNone: "No question here waits for a spoken answer.",
+    sendOff: "Sending to other sessions by voice is off. Nothing was sent. Turn it on in Settings, Voice.",
+    sendNoText: "Nothing was sent. Say the session's name, then what to send.",
+    sendUnknown: "I don't know a session by that name. Nothing was sent.",
+    sendWhich: (list: string) => `Which one: ${list}? Nothing was sent. Say it again with the full name.`,
+    sendWhichCount: (n: number) => `${n} sessions match that name. Nothing was sent. The names are on the screen; say it again with the full name.`,
+    sendUnspoken: "That session's name cannot be read aloud here, so it cannot be confirmed by voice. Nothing was sent. Send it from the session itself.",
+    sendAnnounce: (name: string, words: number) => `Send ${words === 1 ? "one word" : `${words} words`} to ${name}? Say yes to send.`,
+    sendAnnounceText: (name: string, text: string) => `Send to ${name}: ${text}. Say yes to send.`,
+    sendCancelled: "Nothing was sent.",
+    sendQuiet: "Quiet hours: the confirmation cannot be heard, so nothing was sent.",
+    sendGone: (name: string) => `${name} is gone, so nothing was sent.`,
+    sendSent: (name: string) => `Sent to ${name}.`,
+    sendTyped: (name: string) => `Put into the input line of ${name}. Press Enter there.`,
+    sendQueued: (name: string) => `Queued for ${name}.`,
+    sendFailed: (name: string) => `Could not send to ${name}. The reason is on the screen.`,
   },
   de: {
     question: (name: string, q: string) => `Frage in ${name}: ${q}`,
@@ -324,6 +375,21 @@ const TEXT = {
     statusWhichNamed: (list: string) => `Welche: ${list}? Frag noch einmal mit der ganzen Frage und dem vollen Namen.`,
     laterKept: "Gut, später. Die Frage bleibt am Bildschirm.",
     laterNone: "Hier wartet keine Frage auf eine gesprochene Antwort.",
+    sendOff: "Senden an andere Sitzungen per Stimme ist aus. Nichts wurde gesendet. Schalte es in den Einstellungen unter Stimme ein.",
+    sendNoText: "Nichts wurde gesendet. Sag den Namen der Sitzung und dann, was sie bekommen soll.",
+    sendUnknown: "Eine Sitzung mit diesem Namen kenne ich nicht. Nichts wurde gesendet.",
+    sendWhich: (list: string) => `Welche: ${list}? Nichts wurde gesendet. Sag es noch einmal mit dem vollen Namen.`,
+    sendWhichCount: (n: number) => `${n} Sitzungen passen zu dem Namen. Nichts wurde gesendet. Die Namen stehen am Bildschirm; sag es noch einmal mit dem vollen Namen.`,
+    sendUnspoken: "Der Name dieser Sitzung kann hier nicht vorgelesen werden, deshalb kann er nicht per Stimme bestätigt werden. Nichts wurde gesendet. Sende es aus der Sitzung selbst.",
+    sendAnnounce: (name: string, words: number) => `${words === 1 ? "Ein Wort" : `${words} Wörter`} an ${name} senden? Sag ja zum Senden.`,
+    sendAnnounceText: (name: string, text: string) => `An ${name} senden: ${text}. Sag ja zum Senden.`,
+    sendCancelled: "Nichts wurde gesendet.",
+    sendQuiet: "Ruhezeit: Die Bestätigung kann nicht gehört werden, deshalb wurde nichts gesendet.",
+    sendGone: (name: string) => `${name} ist weg, deshalb wurde nichts gesendet.`,
+    sendSent: (name: string) => `An ${name} gesendet.`,
+    sendTyped: (name: string) => `In die Eingabezeile von ${name} gesetzt. Drück dort Enter.`,
+    sendQueued: (name: string) => `Für ${name} eingereiht.`,
+    sendFailed: (name: string) => `Konnte nicht an ${name} senden. Den Grund siehst du am Bildschirm.`,
   },
 } as const;
 
@@ -341,6 +407,7 @@ const NO_WORDS = new Set([
 function norm(s: string): string[] {
   return s
     .toLowerCase()
+    .replace(/[\u2018\u2019\u02bc`]/g, "'")
     .replace(/ß/g, "ss")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
@@ -405,7 +472,9 @@ function say(c: Ctx, key: string, kind: SpeechKind, text: string, at: number, qu
     speaking: { ...c.s.speaking, [last]: { session: key, kind, questionId, lines: ids, failed: false } },
     lastSpoken: { text: lines.join(" "), until: Number.MAX_SAFE_INTEGER },
   };
-  patch(c, key, { lastExchange: at });
+  if (kind === "confirm") patch(c, key, { lastExchange: at, lastAsk: { kind, id: last } });
+  else if (kind === "question" && questionId) patch(c, key, { lastExchange: at, lastAsk: { kind, id: questionId } });
+  else patch(c, key, { lastExchange: at });
   return last;
 }
 
@@ -437,6 +506,10 @@ function hush(c: Ctx, at: number): void {
       patch(c, key, { pendingStart: null });
       c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
     }
+    if (v.pendingSend && cut.has(v.pendingSend.sayId)) {
+      patch(c, key, { pendingSend: null });
+      c.out.push(note(key, "info", "send.cancelled", t.sendCancelled));
+    }
   }
 }
 
@@ -453,8 +526,10 @@ function closeListening(c: Ctx, why: "window" | "all"): void {
 function endMode(c: Ctx, key: string, code: string, text: string, at: number): void {
   const v = c.s.sessions[key];
   if (!v?.on) return;
+  // A send still waiting for its yes is dropped and said so; one already sent keeps `sending`, so its result is noted.
+  if (v.pendingSend) c.out.push(note(key, "info", "send.cancelled", TEXT[c.s.config.lang].sendCancelled));
   // An open agent question stays open while the mode is off; it is announced again when the mode returns.
-  patch(c, key, { on: false, open: v.open.filter((q) => !q.prose), approvals: [], heardApprovals: [], pendingInterrupt: null, askedStart: null, pendingStart: null, applying: null });
+  patch(c, key, { on: false, open: v.open.filter((q) => !q.prose), approvals: [], heardApprovals: [], pendingInterrupt: null, askedStart: null, pendingStart: null, applying: null, pendingSend: null });
   if (c.s.window?.session === key) closeListening(c, "all");
   if (c.s.openAt?.session === key) c.s = { ...c.s, openAt: null };
   if (c.s.toning?.session === key) c.s = { ...c.s, toning: null };
@@ -526,6 +601,18 @@ function dropInterruptsFor(c: Ctx, target: string, at: number): void {
   }
 }
 
+/** A send waits for a yes to reach `target`; once that session is gone, a yes must not send anything. */
+function dropSendsTo(c: Ctx, target: string, at: number): void {
+  const t = TEXT[c.s.config.lang];
+  for (const [key, v] of Object.entries(c.s.sessions)) {
+    const p = v.pendingSend;
+    if (!p || p.key !== target || key === target) continue;
+    patch(c, key, { pendingSend: null });
+    dropSpeech(c, p.sayId, at);
+    c.out.push(note(key, "info", "send.target_gone", t.sendGone(p.name), { name: p.name }));
+  }
+}
+
 function settle(c: Ctx, key: string, id: string, at: number): void {
   const v = c.s.sessions[key];
   if (!v) return;
@@ -574,7 +661,7 @@ function onLine(c: Ctx, key: string, at: number, line: ConversationLine): void {
   }
 }
 
-function openWindow(c: Ctx, key: string, at: number, questionId: string | null, auto = false, approvalId: string | null = null): void {
+function openWindow(c: Ctx, key: string, at: number, questionId: string | null, auto = false, approvalId: string | null = null, confirms: string[] = []): void {
   if (c.s.window) return;
   if (auto) {
     // The mic opening by itself is announced by a tone first (OQ-V6): it opens only once the app says the tone
@@ -586,12 +673,17 @@ function openWindow(c: Ctx, key: string, at: number, questionId: string | null, 
     c.s = { ...c.s, seq, toning: { session: key, questionId, rid }, openAt: null };
     return;
   }
-  listen(c, key, at, questionId, false, approvalId);
+  listen(c, key, at, questionId, false, approvalId, confirms);
 }
 
-function listen(c: Ctx, key: string, at: number, questionId: string | null, auto: boolean, approvalId: string | null): void {
+function listen(c: Ctx, key: string, at: number, questionId: string | null, auto: boolean, approvalId: string | null, confirms: string[] = []): void {
   c.out.push({ kind: "ear", cmd: { cmd: "listen", lang: c.s.config.lang } });
-  c.s = { ...c.s, window: { session: key, closesAt: at + c.s.config.windowMs, questionId, auto, approvalId }, openAt: null };
+  c.s = { ...c.s, window: { session: key, closesAt: at + c.s.config.windowMs, questionId, auto, approvalId, confirms }, openAt: null };
+}
+
+/** The confirmations a session has announced when Talk opens the mic: a yes in it may answer only these, once heard. */
+function announcedConfirms(v: SessionVoice): string[] {
+  return [v.pendingInterrupt, v.pendingStart, v.pendingSend].flatMap((p) => (p ? [p.sayId] : []));
 }
 
 /** The tone's result: the self-opening mic opens only after a tone that played, and only while it is still wanted. */
@@ -608,8 +700,19 @@ function onToneDone(c: Ctx, at: number, rid: string, ok: boolean): void {
 }
 
 /** Settings › Voice changed: with selfOpen off, a self-open still to come is cancelled and a self-opened capture stops. */
-function onSettings(c: Ctx, approvals: ApprovalsByVoice, autoOpen: boolean): void {
-  c.s = { ...c.s, config: { ...c.s.config, approvals, autoOpen } };
+function onSettings(c: Ctx, at: number, approvals: ApprovalsByVoice, autoOpen: boolean, sendOthers: boolean): void {
+  c.s = { ...c.s, config: { ...c.s.config, approvals, autoOpen, sendOthers } };
+  if (!sendOthers) {
+    // Turned off while a send waits for its yes: it is dropped, and a late yes sends nothing.
+    const t = TEXT[c.s.config.lang];
+    for (const [key, v] of Object.entries(c.s.sessions)) {
+      if (!v.pendingSend) continue;
+      const p = v.pendingSend;
+      patch(c, key, { pendingSend: null });
+      dropSpeech(c, p.sayId, at);
+      c.out.push(note(key, "info", "send.off", t.sendOff));
+    }
+  }
   if (autoOpen) return;
   if (c.s.openAt?.auto) c.s = { ...c.s, openAt: null };
   if (c.s.toning) c.s = { ...c.s, toning: null };
@@ -669,6 +772,8 @@ function onFinal(c: Ctx, at: number, text: string): void {
   const key = heard?.session ?? c.s.openAt?.session ?? c.s.focus;
   const bound = heard?.questionId ?? null;
   const boundApproval = heard?.approvalId ?? null;
+  // A yes confirms only an announcement this recording was opened for, or after (by Talk, with no question open).
+  const confirms = heard?.confirms ?? [];
   const v = key ? session(c, key) : null;
   if (!key || !v) return;
   const echo = c.s.lastSpoken;
@@ -686,11 +791,12 @@ function onFinal(c: Ctx, at: number, text: string): void {
   const t = TEXT[c.s.config.lang];
   const lang = c.s.config.lang;
 
-  if (v.pendingInterrupt) {
+  // Words heard for a question answer that question: a pending confirmation is neither confirmed nor cancelled by them.
+  if (bound === null && v.pendingInterrupt) {
     const pending = v.pendingInterrupt;
     patch(c, key, { pendingInterrupt: null });
     // Words said before the confirmation was heard are not an answer to it.
-    if (pending.heard && isYes(text, at, pending.until)) {
+    if (pending.heard && confirms.includes(pending.sayId) && isYes(text, at, pending.until)) {
       c.out.push({ kind: "interrupt", session: pending.key });
     } else {
       dropSpeech(c, pending.sayId, at);
@@ -699,16 +805,42 @@ function onFinal(c: Ctx, at: number, text: string): void {
     return;
   }
 
-  if (v.pendingStart) {
+  if (bound === null && v.pendingStart) {
     const pending = v.pendingStart;
     patch(c, key, { pendingStart: null });
-    if (pending.heard && isYes(text, at, pending.until)) {
+    if (pending.heard && confirms.includes(pending.sayId) && isYes(text, at, pending.until)) {
       c.out.push({ kind: "start", session: key, rid: nextRid(c), project: pending.project, agent: pending.agent, prompt: pending.prompt, confirm: pending.token });
     } else {
       dropSpeech(c, pending.sayId, at);
       c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
       say(c, key, "info", t.startCancelled, at);
     }
+    return;
+  }
+
+  if (bound === null && v.pendingSend) {
+    const pending = v.pendingSend;
+    patch(c, key, { pendingSend: null });
+    if (!pending.heard || !confirms.includes(pending.sayId) || !isYes(text, at, pending.until)) {
+      dropSpeech(c, pending.sayId, at);
+      c.out.push(note(key, "info", "send.cancelled", t.sendCancelled));
+      say(c, key, "info", t.sendCancelled, at);
+      return;
+    }
+    // A yes inside quiet hours is not taken: nothing said then can be heard, so nothing is confirmed then either.
+    if (inQuietHours(c.s.config.quiet, new Date(at))) {
+      c.out.push(note(key, "refused", "send.quiet", t.sendQuiet, { name: pending.name, text: pending.text }));
+      return;
+    }
+    // The target left the window's list while the yes was awaited: nothing goes to a session that is gone.
+    const listed = c.deps.sessions?.();
+    if (listed && !listed.some((x) => x.key === pending.key)) {
+      c.out.push(note(key, "info", "send.target_gone", t.sendGone(pending.name), { name: pending.name }));
+      say(c, key, "info", t.sendGone(pending.name), at);
+      return;
+    }
+    patch(c, key, { sending: [...c.s.sessions[key]!.sending, { rid: pending.rid, key: pending.key, name: pending.name }] });
+    c.out.push({ kind: "send", session: key, rid: pending.rid, target: pending.key, text: pending.text });
     return;
   }
 
@@ -756,6 +888,9 @@ function onFinal(c: Ctx, at: number, text: string): void {
     case "status":
       answerStatus(c, key, at, cmd.scope, cmd.session);
       return;
+    case "send":
+      askSend(c, key, at, cmd.session, cmd.text);
+      return;
     case "later":
       later(c, key, at, bound);
       return;
@@ -792,6 +927,86 @@ function onFinal(c: Ctx, at: number, text: string): void {
     return;
   }
   c.out.push({ kind: "dictation", session: key, text: cmd.text });
+}
+
+/**
+ * "Tell <session>: <text>" (2.6, 4.2). The open chat itself gets the text in its composer (D4). Any other session only
+ * behind `sendOthers`, named before anything is sent: a speaker hears the name and the word count, never the text
+ * (D11), the window shows both; "yes" counts only after that announcement was heard, within `confirmMs`, for this
+ * request. Two similar names are a question and an unknown name is said; never all sessions.
+ */
+function askSend(c: Ctx, key: string, at: number, spokenName: string, text: string): void {
+  const t = TEXT[c.s.config.lang];
+  const refuse = (code: string, said: string, params?: Record<string, string>) => {
+    c.out.push(note(key, "refused", code, said, params));
+    say(c, key, "info", said, at);
+  };
+  const body = text.trim();
+  if (!body) return refuse("send.no_text", t.sendNoText);
+  const target = c.deps.resolveSendTarget?.(spokenName) ?? null;
+  if (target && "key" in target && target.key === key) {
+    c.out.push({ kind: "dictation", session: key, text: body });
+    return;
+  }
+  if (!c.s.config.sendOthers) return refuse("send.off", t.sendOff);
+  const headphones = c.s.config.output === "headphones";
+  if (target && "ask" in target) {
+    // On a speaker the names stay on the screen (D11, AC9), as for a status question; headphones may read them.
+    const list = target.ask.length > 1 ? `${target.ask.slice(0, -1).join(", ")} ${t.or} ${target.ask.at(-1)}` : target.ask.join(", ");
+    c.out.push(note(key, "refused", "send.ambiguous", t.sendWhich(list), { names: target.ask.join(", ") }));
+    say(c, key, "info", headphones ? t.sendWhich(list) : t.sendWhichCount(target.ask.length), at);
+    return;
+  }
+  if (!target) return refuse("send.unknown", t.sendUnknown, { name: spokenName });
+  const words = norm(body).length;
+  const announcement = headphones ? t.sendAnnounceText(target.name, body) : t.sendAnnounce(target.name, words);
+  // The person must hear whom it goes to (4.2): a name the speech filter would drop or replace (a path, a secret-shaped
+  // run) can never be confirmed by voice. Quiet hours say nothing at all and are told below.
+  const lines = spoken(announcement, { quiet: c.s.config.quiet, now: new Date(at), output: c.s.config.output, lang: c.s.config.lang });
+  const flat = (x: string) => x.replace(/\s+/g, " ").trim();
+  if (lines.length && !flat(lines.join(" ")).includes(flat(target.name))) return refuse("send.unspoken", t.sendUnspoken, { name: target.name });
+  const rid = nextRid(c);
+  c.out.push(note(key, "info", "send.announced", t.sendAnnounce(target.name, words), { name: target.name, text: body, words: String(words) }));
+  const sayId = say(c, key, "confirm", announcement, at);
+  // An announcement nobody can hear (quiet hours) can not be confirmed.
+  if (!sayId) {
+    c.out.push(note(key, "refused", "send.quiet", t.sendQuiet, { name: target.name, text: body }));
+    return;
+  }
+  patch(c, key, { pendingSend: { rid, key: target.key, name: target.name, text: body, until: at + c.s.config.confirmMs, heard: false, sayId } });
+}
+
+/** The CLI's answer to a send: only the request that went out counts, and what is said comes from this answer alone. */
+function onSendResult(c: Ctx, key: string, at: number, rid: string, r: SendResult): void {
+  const v = c.s.sessions[key];
+  const sent = v?.sending.find((x) => x.rid === rid);
+  if (!v || !sent) return;
+  patch(c, key, { sending: v.sending.filter((x) => x.rid !== rid) });
+  const t = TEXT[c.s.config.lang];
+  const name = sent.name;
+  let code: string;
+  let text: string;
+  let level: "info" | "refused" = "info";
+  let params: Record<string, string> | undefined = { name };
+  if (r.status === "delivered") {
+    code = r.via === "host" ? "send.typed" : "send.sent";
+    text = r.via === "host" ? t.sendTyped(name) : t.sendSent(name);
+  } else if (r.status === "queued") {
+    code = "send.queued";
+    text = t.sendQueued(name);
+  } else if (r.status === "off") {
+    level = "refused";
+    code = "send.off";
+    text = t.sendOff;
+    params = undefined;
+  } else {
+    level = "refused";
+    code = r.status === "unsupported" ? "send.unsupported" : "send.failed";
+    text = t.sendFailed(name);
+    if (r.status !== "unsupported") params = { name, reason: r.reason || r.status };
+  }
+  c.out.push(note(key, level, code, text, params));
+  if (session(c, key)) say(c, key, "info", text, at);
 }
 
 /**
@@ -857,9 +1072,14 @@ function later(c: Ctx, key: string, at: number, bound: string | null): void {
   say(c, key, "info", t.laterKept, at);
 }
 
+/** Any negation or cancel word: "don't" in any apostrophe, any "-n't", and a "don t" the recogniser split in two. */
+function negated(words: readonly string[]): boolean {
+  return words.some((w, i) => NO_WORDS.has(w) || w.endsWith("n't") || (w.endsWith("n") && words[i + 1] === "t"));
+}
+
 function isYes(text: string, at: number, until: number): boolean {
   const words = norm(text);
-  return at <= until && words.length <= 3 && words.some((w) => YES_WORDS.has(w)) && !words.some((w) => NO_WORDS.has(w));
+  return at <= until && words.length <= 3 && words.some((w) => YES_WORDS.has(w)) && !negated(words);
 }
 
 function onStartResult(c: Ctx, key: string, at: number, rid: string, r: StartResult): void {
@@ -953,6 +1173,15 @@ function onSaid(c: Ctx, at: number, id: string): void {
       armed = true;
     }
   }
+  if (v.pendingSend?.sayId === id) {
+    if (m.failed) {
+      patch(c, m.session, { pendingSend: null });
+      c.out.push(note(m.session, "info", "send.cancelled", t.sendCancelled));
+    } else {
+      patch(c, m.session, { pendingSend: { ...v.pendingSend, heard: true, until: at + c.s.config.confirmMs } });
+      armed = true;
+    }
+  }
   if (v.pendingInterrupt?.sayId === id) {
     if (m.failed) {
       patch(c, m.session, { pendingInterrupt: null });
@@ -965,20 +1194,20 @@ function onSaid(c: Ctx, at: number, id: string): void {
   // Speech that failed was not heard: it opens no follow-up window.
   if (m.failed) return;
   const opens = (m.kind === "confirm" && armed) || (m.kind === "question" && c.s.config.autoOpen);
-  if (opens && !c.s.window) c.s = { ...c.s, openAt: { session: m.session, at: at + c.s.config.openDelayMs, questionId: m.questionId, auto: m.kind === "question" } };
+  if (opens && !c.s.window) c.s = { ...c.s, openAt: { session: m.session, at: at + c.s.config.openDelayMs, questionId: m.questionId, auto: m.kind === "question", confirms: m.kind === "confirm" ? [id] : [] } };
 }
 
 function onTick(c: Ctx, at: number): void {
   const o = c.s.openAt;
   if (o && at >= o.at) {
     // The setting is checked again at the moment the mic would open by itself.
-    if (session(c, o.session) && !c.s.window && (!o.auto || c.s.config.autoOpen)) openWindow(c, o.session, at, o.questionId, o.auto);
+    if (session(c, o.session) && !c.s.window && (!o.auto || c.s.config.autoOpen)) openWindow(c, o.session, at, o.questionId, o.auto, null, o.confirms);
     else c.s = { ...c.s, openAt: null };
   }
   const w = c.s.window;
   if (w && at >= w.closesAt) {
     closeListening(c, "window");
-    c.s = { ...c.s, closing: { session: w.session, questionId: w.questionId, until: at + c.s.config.windowMs, auto: w.auto, approvalId: w.approvalId } };
+    c.s = { ...c.s, closing: { session: w.session, questionId: w.questionId, until: at + c.s.config.windowMs, auto: w.auto, approvalId: w.approvalId, confirms: w.confirms } };
   }
   const t = TEXT[c.s.config.lang];
   // A self-opened window whose stop brought no final at all within its grace was not answered either.
@@ -997,6 +1226,10 @@ function onTick(c: Ctx, at: number): void {
       patch(c, key, { pendingStart: null });
       c.out.push(note(key, "info", "start.cancelled", t.startCancelled));
     }
+    if (v.pendingSend && at > v.pendingSend.until) {
+      patch(c, key, { pendingSend: null });
+      c.out.push(note(key, "info", "send.cancelled", t.sendCancelled));
+    }
     // The bridge never resolved the allow-once in time: as far as anyone knows, it was not applied.
     if (v.applying && at > v.applying.until) {
       patch(c, key, { applying: null });
@@ -1014,6 +1247,7 @@ function onTick(c: Ctx, at: number): void {
  */
 function forget(c: Ctx, key: string, at: number): void {
   dropInterruptsFor(c, key, at);
+  dropSendsTo(c, key, at);
   if (!c.s.sessions[key]) return;
   const speaks = Object.values(c.s.speaking).some((m) => m.session === key);
   if (c.s.window?.session === key) c.out.push({ kind: "ear", cmd: { cmd: "cancel" } });
@@ -1052,6 +1286,9 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
           askedStart: null,
           pendingStart: null,
           applying: null,
+          pendingSend: null,
+          lastAsk: null,
+          sending: cur?.sending ?? [],
         };
         c.s = { ...c.s, sessions: { ...c.s.sessions, [event.session]: next }, focus: c.s.focus ?? event.session };
         if (!cur?.on) {
@@ -1080,6 +1317,9 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
     case "start.result":
       onStartResult(c, event.session, event.at, event.rid, event.result);
       break;
+    case "send.result":
+      onSendResult(c, event.session, event.at, event.rid, event.result);
+      break;
     case "session.gone":
       forget(c, event.session, event.at);
       break;
@@ -1088,7 +1328,12 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
       const v = key ? session(c, key) : null;
       if (key && v) {
         patch(c, key, { lastExchange: event.at });
-        openWindow(c, key, event.at, v.open.at(-1)?.id ?? null, false, v.approvals.at(-1) ?? null);
+        // Talk answers what was asked last: a confirmation announced after the newest question binds the recording to
+        // itself; otherwise it binds to the newest open question, and then its yes confirms nothing (2.6 review).
+        const pending = announcedConfirms(v);
+        const confirmLast = v.lastAsk?.kind === "confirm" && pending.includes(v.lastAsk.id) ? v.lastAsk.id : null;
+        const q = confirmLast ? null : (v.open.at(-1)?.id ?? null);
+        openWindow(c, key, event.at, q, false, v.approvals.at(-1) ?? null, confirmLast ? [confirmLast] : q === null ? pending : []);
       }
       break;
     }
@@ -1111,7 +1356,7 @@ export function step(state: ConversationState, event: ConversationEvent, deps: C
       onToneDone(c, event.at, event.rid, event.ok);
       break;
     case "settings":
-      onSettings(c, event.approvals, event.autoOpen);
+      onSettings(c, event.at, event.approvals, event.autoOpen, event.sendOthers === true);
       break;
     case "lock":
     case "sleep":

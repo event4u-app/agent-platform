@@ -444,5 +444,71 @@
    "kind": "refused",
    "category": "mode"
   }
+ },
+ {
+  "text": "Tell backend: the tests pass again",
+  "expect": {
+   "kind": "send",
+   "session": "backend",
+   "text": "the tests pass again"
+  }
+ },
+ {
+  "text": "send to the migration: Check the TRANSLATION",
+  "expect": {
+   "kind": "send",
+   "session": "the migration",
+   "text": "Check the TRANSLATION"
+  }
+ },
+ {
+  "text": "Message Portal: allow",
+  "expect": {
+   "kind": "send",
+   "session": "Portal",
+   "text": "allow"
+  }
+ },
+ {
+  "text": "To backend: carry on",
+  "expect": {
+   "kind": "dictation",
+   "text": "To backend: carry on"
+  }
+ },
+ {
+  "text": "to do: buy milk",
+  "expect": {
+   "kind": "dictation",
+   "text": "to do: buy milk"
+  }
+ },
+ {
+  "text": "write to Portal: a: b",
+  "expect": {
+   "kind": "send",
+   "session": "Portal",
+   "text": "a: b"
+  }
+ },
+ {
+  "text": "Tell backend the tests pass again",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Tell backend: don't deploy",
+  "expect": {
+   "kind": "dictation"
+  }
+ },
+ {
+  "text": "Tell backend: switch to plan mode",
+  "expect": {
+   "kind": "send",
+   "session": "backend",
+   "text": "switch to plan mode"
+  }
  }
 ]

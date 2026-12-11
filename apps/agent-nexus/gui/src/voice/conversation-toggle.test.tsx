@@ -68,3 +68,28 @@ describe("3.7 and OQ-V6 in the window", () => {
     expect(held.at(-1)).toBe(false);
   });
 });
+
+describe("2.6 in the window: voice to other sessions", () => {
+  const CODES = [
+    "send.off", "send.no_text", "send.unknown", "send.ambiguous", "send.announced", "send.quiet", "send.cancelled",
+    "send.target_gone", "send.sent", "send.typed", "send.queued", "send.failed", "send.unsupported", "send.unspoken",
+  ];
+
+  it("every send note has its own sentence in English and German", () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      const generic = noteText("no.such.code");
+      for (const code of CODES) expect(noteText(code, { name: "Beta", text: "x", words: "1", names: "A, B", reason: "r" }), `${lang} ${code}`).not.toBe(generic);
+    }
+  });
+
+  it("the note shows the target and the text that would be sent, and the CLI's reason", () => {
+    setLangForTests("en");
+    expect(noteText("send.announced", { name: "Beta", text: "run the tests", words: "3" })).toBe("Send to Beta: “run the tests”. Say yes to send it.");
+    expect(noteText("send.off")).toMatch(/Settings › Voice/);
+    expect(noteText("send.failed", { name: "Gamma", reason: "Gamma has a draft." })).toBe("Could not send to Gamma: Gamma has a draft.");
+    expect(noteText("send.typed", { name: "Gamma" })).toMatch(/press Enter there/);
+    setLangForTests("de");
+    expect(noteText("send.announced", { name: "Beta", text: "mach weiter", words: "2" })).toBe("An Beta senden: „mach weiter“. Sag ja, um es zu senden.");
+  });
+});

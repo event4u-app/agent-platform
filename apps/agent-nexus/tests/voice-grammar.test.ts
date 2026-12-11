@@ -18,7 +18,7 @@ for (const lang of ["de", "en"] as const) {
   test(`voice grammar ${lang}: at least 25 sentences cover every kind`, () => {
     assert.ok(cases.length >= 25);
     const kinds = new Set(cases.map((c) => c.expect.kind));
-    for (const k of ["status", "hush", "interrupt", "start", "conversation", "mute", "later", "dictation", "refused", "approve"]) assert.ok(kinds.has(k), k);
+    for (const k of ["status", "hush", "interrupt", "start", "conversation", "mute", "later", "dictation", "refused", "approve", "send"]) assert.ok(kinds.has(k), k);
   });
 
   test(`voice grammar ${lang}: every fixture sentence parses as expected`, () => {
@@ -91,4 +91,17 @@ test("voice grammar: the grammar is data, with patterns in both languages for ea
 
 test("voice grammar: a sentence of the other language is not matched as a command", () => {
   assert.equal(parseCommand("Brich Backend ab", "en").kind, "dictation");
+});
+
+test("2.6: a spoken send needs the colon, keeps the text as said, and a spoken allow in it is only a message (D14, 3.7)", () => {
+  assert.deepEqual(parseCommand("Tell Backend: Fix the ÜBER parser", "en"), { kind: "send", session: "Backend", text: "Fix the ÜBER parser" });
+  assert.deepEqual(parseCommand("Sag Backend: erlaube das", "de"), { kind: "send", session: "Backend", text: "erlaube das" });
+  assert.deepEqual(parseCommand("tell backend: allow", "en"), { kind: "send", session: "backend", text: "allow" });
+  for (const [lang, text] of [["en", "tell backend the build is green"], ["de", "sag backend dass der build grün ist"], ["en", "to be honest I like it"]] as const) {
+    assert.equal(parseCommand(text, lang).kind, "dictation", text);
+  }
+  assert.equal(parseCommand("Tell backend: always allow", "en").kind, "send");
+  // A model phrase in the text is a message for that session, never a change here (2.6); alone it is still refused.
+  assert.deepEqual(parseCommand("tell backend: switch to opus", "en"), { kind: "send", session: "backend", text: "switch to opus" });
+  assert.equal(parseCommand("switch to opus", "en").kind, "refused");
 });
