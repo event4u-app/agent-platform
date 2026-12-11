@@ -64,9 +64,18 @@ const log = (...a) => console.log("[v3-clipcheck]", ...a);
 /** Accessible names hold a doubled space before a shortcut ("Settings  ⌘,"); the browser collapses it. */
 const exact = (s) => new RegExp(`^${s.replace(/\s+/g, " ").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 
+/** What the walk could not do since the last frame; it lands in the next frame, so a missed click never reads as clean. */
+let missed = [];
+
+/** Clicks like a person; a control that cannot be clicked is a finding, not a silent skip. */
+async function click(locator, what) {
+  await locator.click({ timeout: 5000 }).catch(() => missed.push(`click failed: ${what}`));
+}
+
 async function frame(page, report, name, settle = 600) {
   await page.waitForTimeout(settle);
-  const findings = await page.evaluate(inspect, { paths: true });
+  const findings = [...missed, ...(await page.evaluate(inspect, { paths: true }))];
+  missed = [];
   report[name] = findings;
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
   log(`${name}: ${findings.length ? findings.length + " finding(s)" : "clean"}`);
@@ -83,8 +92,15 @@ async function walkWindow(page, T, prefix, report) {
   let n = 0;
   // A session open: the view a person spends most time in.
   const row = page.locator('[aria-label="' + T["sessionList.zone"] + '"] [role="button"]').first();
-  if (await row.count().catch(() => 0)) await row.click().catch(() => {});
-  else await page.locator("nav").nth(0).locator("~ * [role=button]").first().click().catch(() => {});
+  if (await row.count().catch(() => 0)) await click(row, "session row");
+  else {
+    // A narrow window starts with the Sessions window shut: open it from the stripe, pick, shut it again.
+    const sessions = page.locator("nav").first().locator("button").first();
+    await click(sessions, "sessions stripe");
+    await click(row, "session row");
+    await page.waitForTimeout(300);
+    if (await row.isVisible().catch(() => false)) await click(sessions, "sessions stripe (close)");
+  }
   n += await frame(page, report, `${prefix}-session`, 1200);
 
   // Right tool windows: each opened, checked, closed again.
@@ -93,26 +109,27 @@ async function walkWindow(page, T, prefix, report) {
   for (let i = 0; i < rightCount; i++) {
     const b = right.locator("button").nth(i);
     if ((await b.getAttribute("aria-disabled")) === "true") continue;
-    await b.click().catch(() => {});
+    await click(b, `right tool ${i}`);
     n += await frame(page, report, `${prefix}-right${i}`);
-    await b.click().catch(() => {});
+    await click(b, `right tool ${i} (close)`);
   }
 
   // Left stripe: tool windows and page tabs, in stripe order.
   const left = page.locator("nav").first();
   const leftCount = await left.locator("button").count();
   for (let i = 1; i < leftCount; i++) {
-    await left.locator("button").nth(i).click().catch(() => {});
+    await click(left.locator("button").nth(i), `left stripe \${i}`);
     n += await frame(page, report, `${prefix}-left${i}`);
   }
 
   // Settings and every section of it.
-  await page.getByRole("button", { name: exact(T["frame.settings"]) }).first().click().catch(() => {});
+  await click(page.getByRole("button", { name: exact(T["frame.settings"]) }).first(), "settings");
   n += await frame(page, report, `${prefix}-settings`);
   const sections = page.getByRole("navigation", { name: exact(T["settings.v3.nav.label"]) }).locator("button");
   const sectionCount = await sections.count();
+  if (sectionCount < 2) missed.push("control not found: settings sections");
   for (let i = 1; i < sectionCount; i++) {
-    await sections.nth(i).click().catch(() => {});
+    await click(sections.nth(i), `settings section \${i}`);
     n += await frame(page, report, `${prefix}-settings${i}`);
   }
 
@@ -130,7 +147,7 @@ async function walkWindow(page, T, prefix, report) {
       n++;
       continue;
     }
-    await b.click().catch(() => {});
+    await click(b, name);
     n += await frame(page, report, `${prefix}-${name}`);
     await escape(page);
   }
@@ -138,7 +155,11 @@ async function walkWindow(page, T, prefix, report) {
 }
 
 /** Not a layout finding: the walk itself went wrong, so it fails in every language. */
-const ALWAYS = /^(control not found|page error|the window never|window renders)/;
+const ALWAYS = /^(control not found|click failed|frame missing|page error|the window never|window renders)/;
+/** Frames that exist only when something went wrong; their absence in one language is no gap. */
+const ONLY_ON_TROUBLE = /-(load|errors)$/;
+/** Kind and text without the place: data (names, percentages) reads the same in both languages, wherever it sits. */
+const kindText = (finding) => { const at = finding.lastIndexOf(" @ "); return at < 0 ? finding : finding.slice(0, at); };
 const kindAt = (finding) => {
   const at = finding.lastIndexOf(" @ ");
   return `${finding.slice(0, finding.indexOf(":"))}${at < 0 ? "" : finding.slice(at)}`;
@@ -156,13 +177,27 @@ export function judge(report, base, strict = false) {
     const dash = name.indexOf("-");
     const lang = name.slice(0, dash);
     const twin = report[`${base}${name.slice(dash)}`];
-    const there = new Set(lang !== base && twin ? twin.map(kindAt) : []);
+    const there = new Set(lang !== base && twin ? [...twin.map(kindAt), ...twin.map(kindText)] : []);
     for (const f of findings) {
-      const mine = !ALWAYS.test(f) && (lang === base ? !!twin : there.has(kindAt(f)));
+      const mine = !ALWAYS.test(f) && (lang === base ? !!twin : there.has(kindAt(f)) || there.has(kindText(f)));
       if (mine) (shared[name] ??= []).push(f);
       if (!mine || strict) (failing[name] ??= []).push(f);
     }
   }
+  // A view one language reached and the other did not is a gap in the walk, not a clean frame.
+  const names = Object.keys(report);
+  const langs = new Set(names.map((n) => n.slice(0, n.indexOf("-"))));
+  if (langs.has(base))
+    for (const name of names) {
+      if (ONLY_ON_TROUBLE.test(name)) continue;
+      const dash = name.indexOf("-");
+      const lang = name.slice(0, dash);
+      const rest = name.slice(dash);
+      if (lang !== base && !(`${base}${rest}` in report)) (failing[name] ??= []).push(`frame missing: ${lang} has it, ${base} does not`);
+      if (lang === base)
+        for (const other of langs)
+          if (other !== base && !(`${other}${rest}` in report)) (failing[`${other}${rest}`] ??= []).push(`frame missing: ${base} has it, ${other} does not`);
+    }
   return { failing, shared };
 }
 
@@ -173,13 +208,13 @@ async function main() {
   const port = await freePort();
   const vite = await createServer({ root: GUI, configFile: path.join(GUI, "vite.config.ts"), logLevel: "warn", clearScreen: false, server: { port, strictPort: true, host: "127.0.0.1", hmr: false } });
   await vite.listen();
+  // Set up inside the try below, so a missing browser or language table still closes Vite.
   const tables = {};
-  for (const lang of LANGS) tables[lang] = (await vite.ssrLoadModule(`/src/i18n/${lang}/index.ts`))[lang];
-  const browser = await chromium.launch();
+  let browser;
+  let seed;
+  let handle;
   const statics = fx.invokeStatic(Date.now());
   delete statics._now;
-  const seed = seedHome(CLI, Date.now());
-  const handle = bridge(seed, "seeded");
   const appearance = JSON.stringify({ mode: "dark", dark: THEME, light: "github-light", accent: "theme", terminalFollows: true });
   const report = {};
   let failed = 0;
@@ -196,6 +231,10 @@ async function main() {
     return { context, page, errors };
   };
   try {
+    for (const lang of LANGS) tables[lang] = (await vite.ssrLoadModule(`/src/i18n/${lang}/index.ts`))[lang];
+    browser = await chromium.launch();
+    seed = seedHome(CLI, Date.now());
+    handle = bridge(seed, "seeded");
     for (const lang of LANGS) {
       const T = tables[lang];
       for (const [w, h] of SIZES) {
@@ -215,15 +254,19 @@ async function main() {
         await context.close();
       }
       if (TRAY) {
-        const { context, page } = await open(lang, { width: TRAY_W, height: 720 }, true);
+        const { context, page, errors } = await open(lang, { width: TRAY_W, height: 720 }, true);
         failed += await frame(page, report, `${lang}-tray${TRAY_W}`, 6000);
+        const trayLang = await page.evaluate(() => document.documentElement.lang);
+        const trayText = await page.evaluate(() => document.body.innerText.trim().length);
+        const trouble = [...errors.map((e) => `page error: ${e}`), ...(trayLang !== lang ? [`window renders ${trayLang}, not ${lang}`] : []), ...(trayText ? [] : ["the window never drew: the tray is empty"])];
+        if (trouble.length) (report[`${lang}-tray${TRAY_W}-load`] = trouble), (failed += trouble.length);
         await context.close();
       }
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     await vite.close();
-    seed.cleanup?.();
+    seed?.cleanup?.();
   }
   const verdict = judge(report, BASE, STRICT);
   fs.writeFileSync(path.join(OUT, "report.json"), JSON.stringify(report, null, 2) + "\n");

@@ -229,7 +229,9 @@ export function inspect(opts = {}) {
   };
   const push = (el, finding) => out.push(opts.paths ? `${finding} @ ${Array.isArray(el) ? el.map(where).join(" × ") : where(el)}` : finding);
   const de = document.documentElement;
-  if (de.scrollWidth > innerWidth + 1 || de.scrollHeight > innerHeight + 1) push(null, `page scrolls: ${de.scrollWidth}×${de.scrollHeight}`);
+  // Each way apart: a page that already scrolls down must not hide one that newly scrolls sideways.
+  if (de.scrollWidth > innerWidth + 1) push(null, `page scrolls sideways: ${de.scrollWidth}`);
+  if (de.scrollHeight > innerHeight + 1) push(null, `page scrolls down: ${de.scrollHeight}`);
   // The chosen theme reaches the window: the `.as-ac` root's stylesheet defaults must not win.
   const root = document.querySelector(".as-ac");
   const want = getComputedStyle(de).getPropertyValue("--ac-bg").trim();

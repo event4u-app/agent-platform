@@ -76,3 +76,8 @@ test("with paths on, a finding names where it is, the same in every language", a
   assert.match(de[0], /^wrapped: <button> "Jetzt übernehmen" @ /);
   assert.equal(de[0].split(" @ ")[1], en[0].split(" @ ")[1]);
 });
+
+test("a page that scrolls names the way it scrolls", async () => {
+  const out = await findings(`<div style="width:1200px;height:10px"></div>`);
+  assert.deepEqual(out.filter((f) => f.startsWith("page scrolls")), ["page scrolls sideways: 1200"]);
+});
