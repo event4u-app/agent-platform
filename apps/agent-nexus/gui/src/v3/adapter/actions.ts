@@ -9,7 +9,8 @@ import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
 import { CliLacksCommand, ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
-import { compactArgs, sessionArgs, ShipRefusedError, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
+import { compactArgs, sessionArgs, ShipRefusedError, type BranchDeletion, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
+import { offerBranchDelete } from "./branch-offer.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
@@ -82,6 +83,10 @@ export interface DispatchIpc {
   setTerminalSync(on: boolean): Promise<void>;
   /** Removes merged worktrees: only those of `keys` when given; says what it removed and skipped. */
   cleanupMerged(keys?: string[]): Promise<CleanupJson>;
+  /** Whether Clean up offers the removed trees' merged branches (`worktree-branch-offer`); absent: never. */
+  getBranchOffer?(): Promise<boolean>;
+  /** Deletes one merged branch Agent Nexus made (`worktrees delete-branch … --yes`, git branch -d). */
+  deleteMergedBranch?(main: string, branch: string, tip: string): Promise<BranchDeletion>;
   /** What Create PR would do (commit, destination ref, base, title), or why it cannot; for `base` when given. */
   prCreatePlan(key: string, base?: string): Promise<PrPlanJson>;
   /** Pushes what was confirmed and creates the PR (refused when it changed since); the PR's URL. */
@@ -217,7 +222,26 @@ export function cleanupToast(r: CleanupJson): { tone: "ok" | "info"; text: strin
   return { tone: r.skipped.length || !n ? "info" : "ok", text: [removed, ...skipped].join(" ") };
 }
 /** Runs Clean up and says what it did. */
-const cleanUp = (deps: DispatchDeps, keys?: string[]) => run(deps, t("actions.what.cleanUp"), deps.ipc.cleanupMerged(keys).then((r) => deps.toast(cleanupToast(r))));
+const cleanUp = (deps: DispatchDeps, keys?: string[]) =>
+  run(
+    deps,
+    t("actions.what.cleanUp"),
+    deps.ipc.cleanupMerged(keys).then((r) => {
+      deps.toast(cleanupToast(r));
+      const { getBranchOffer, deleteMergedBranch } = deps.ipc;
+      if (!getBranchOffer || !deleteMergedBranch || !r.branches?.length) return;
+      // Its own question, after the toast; a cancelled dialog leaves the branches as they are.
+      void offerBranchDelete(
+        {
+          readOffer: () => getBranchOffer.call(deps.ipc),
+          confirm: (q) => new Promise<boolean>((done) => deps.open({ kind: "confirm", title: q.title, body: q.body, confirm: q.ok, danger: true, onConfirm: () => done(true) })),
+          deleteBranch: (main, branch, tip) => deleteMergedBranch.call(deps.ipc, main, branch, tip),
+          toast: deps.toast,
+        },
+        r.branches,
+      );
+    }),
+  );
 
 /** `dir` is `root` or below it: a start the person aimed below a member (a folder in the tree) stays there. Pure. */
 export function within(dir: string, root: string): boolean {

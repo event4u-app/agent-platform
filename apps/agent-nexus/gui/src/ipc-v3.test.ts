@@ -34,6 +34,9 @@ describe("v3 IPC calls", () => {
     [() => ipc.setAutoKeep(false), ["sessions", "keep", "auto", "off"]],
     [() => ipc.dismissLaunch("l_abc123"), ["launches", "dismiss", "l_abc123"]],
     [() => ipc.setPromptSuggestions(false), ["prompt-suggestions", "off"]],
+    [() => ipc.setBranchOffer(true), ["worktree-branch-offer", "on"]],
+    [() => ipc.deleteMergedBranch("/r", "worktree-a", "0123456789abcdef0123456789abcdef01234567"), ["worktrees", "delete-branch", "/r", "worktree-a", "--tip", "0123456789abcdef0123456789abcdef01234567", "--yes", "--json"]],
+    [() => ipc.setActiveCliRepair(true), ["active-cli-repair", "on"]],
     [() => ipc.sessionChanges("k"), ["changes", "k", "--json"]],
     [() => ipc.hostStart("claude", "/r", "work"), ["host", "start", "work", "--provider", "claude", "--cwd", "/r", "--json"]],
     [() => ipc.hostStart("claude", "/r", "work", { model: "opus", effort: "high", worktree: true }), ["host", "start", "work", "--provider", "claude", "--cwd", "/r", "--model", "opus", "--effort", "high", "--worktree", "--json"]],
@@ -55,6 +58,12 @@ describe("v3 IPC calls", () => {
     execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ ok: true, url: "https://github.com/o/r/pull/1" }), stderr: "" });
     await ipc.prCreate("k", { branch: "feat", head: "abc", remote: "origin", ref: "refs/heads/feat", pushUrl: "git@github.com:o/r.git", repo: "o/r", base: "main", title: "T" });
     expect(create).toHaveBeenCalledWith("agent-nexus", ["pr", "create", "k", "--base", "main", "--title", "T", "--expect-branch", "feat", "--expect-head", "abc", "--expect-remote", "origin", "--expect-ref", "refs/heads/feat", "--expect-push-url", "git@github.com:o/r.git", "--expect-repo", "o/r", "--yes", "--json"]);
+  });
+
+  it("Clean up's branches are kept only with a path, a branch, a main checkout and a head", async () => {
+    const head = "0123456789abcdef0123456789abcdef01234567";
+    execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ removed: ["/r/.worktrees/a"], skipped: [], branches: [{ path: "/r/.worktrees/a", branch: "worktree-a", main: "/r", head }, { path: "/r/.worktrees/b", branch: "worktree-b", main: "/r" }] }), stderr: "" });
+    expect((await ipc.cleanupMerged()).branches).toEqual([{ path: "/r/.worktrees/a", branch: "worktree-a", main: "/r", head }]);
   });
 
   it("a failing engine call reads as a stopped engine", async () => {

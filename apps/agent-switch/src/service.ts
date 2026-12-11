@@ -17,7 +17,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ROOT, die } from "./profiles.js";
+import { ROOT, die, readServiceReturnOffer, setServiceReturnOffer } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { guardProcessOutput, runDaemon } from "./daemon.js";
 import { NEXUS, OTHER, SELF, findProduct, guardInstall, machineProbeEnv } from "./other-product.js";
@@ -28,6 +28,32 @@ const LABEL = "com.event4u.agent-switch";
 const LOG = path.join(ROOT, "daemon.log");
 const MANIFEST = path.join(ROOT, "service-manifest.json");
 const LOG_CAP_BYTES = 1_000_000; // 1 MB, single-generation rotation
+/** Written when the step-down beside Agent Nexus removed this product's own
+ *  registration; read for the offer to bring the service back once Nexus is gone. */
+export const SERVICE_STEPPED_DOWN = path.join(ROOT, "service-stepped-down");
+
+/** The operating system the service manager runs on, injected so tests never
+ *  start launchctl, systemctl or schtasks, nor write into the real home. */
+export interface ServiceOs {
+  platform: NodeJS.Platform;
+  home: string;
+  /** Runs a tool and waits; `out` is its stdout and stderr. */
+  run(cmd: string, args: string[]): { status: number | null; out: string };
+  /** Starts a tool and does not wait for it. */
+  runDetached(cmd: string, args: string[]): void;
+}
+
+export function machineServiceOs(): ServiceOs {
+  return {
+    platform: process.platform,
+    home: os.homedir(),
+    run: (cmd, args) => {
+      const r = spawnSync(cmd, args, { encoding: "utf8" });
+      return { status: r.error ? null : r.status, out: `${r.stderr ?? ""}${r.stdout ?? ""}` };
+    },
+    runDetached: (cmd, args) => spawn(cmd, args, { stdio: "ignore", detached: true }).unref(),
+  };
+}
 
 /** The command a service manager runs: this node + this index.js + `service run`. */
 function runInvocation(): { exec: string; args: string[] } {
@@ -37,21 +63,24 @@ function runInvocation(): { exec: string; args: string[] } {
 
 // ---------- per-OS service files (pure, golden-tested) ----------
 
+/** A path may hold `&` or `<`: raw in the plist, launchd cannot read it. */
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
 export function launchdPlist(exec: string, args: string[], log: string, label = LABEL): string {
-  const argv = [exec, ...args].map((a) => `    <string>${a}</string>`).join("\n");
+  const argv = [exec, ...args].map((a) => `    <string>${xml(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>${label}</string>
+  <key>Label</key><string>${xml(label)}</string>
   <key>ProgramArguments</key>
   <array>
 ${argv}
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>${log}</string>
-  <key>StandardErrorPath</key><string>${log}</string>
+  <key>StandardOutPath</key><string>${xml(log)}</string>
+  <key>StandardErrorPath</key><string>${xml(log)}</string>
 </dict>
 </plist>
 `;
@@ -168,55 +197,61 @@ export function serviceInstallFromDisk(): number {
 
 // ---------- install / uninstall ----------
 
-export function serviceInstall(log: (line: string) => void = console.log): void {
+export function serviceInstall(log: (line: string) => void = console.log, sys: ServiceOs = machineServiceOs()): void {
   const { exec, args } = runInvocation();
   fs.mkdirSync(ROOT, { recursive: true });
 
-  if (process.platform === "darwin") {
-    const plist = path.join(os.homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
+  if (sys.platform === "darwin") {
+    const plist = ownRegistration("darwin", sys.home)!;
     fs.mkdirSync(path.dirname(plist), { recursive: true });
     fs.writeFileSync(plist, launchdPlist(exec, args, LOG));
-    spawnSync("launchctl", ["unload", plist], { stdio: "ignore" }); // idempotent
-    const r = spawnSync("launchctl", ["load", plist], { encoding: "utf8" });
-    if (r.status !== 0) die(`launchctl load failed: ${r.stderr || r.stdout}`);
+    sys.run("launchctl", ["unload", plist]); // idempotent
+    const r = sys.run("launchctl", ["load", plist]);
+    if (r.status !== 0) die(`launchctl load failed: ${r.out}`);
     writeManifest([plist]);
     log(`Installed LaunchAgent ${plist} (loaded).`);
-  } else if (process.platform === "linux") {
-    const unit = path.join(os.homedir(), ".config", "systemd", "user", "agent-switch.service");
+  } else if (sys.platform === "linux") {
+    const unit = ownRegistration("linux", sys.home)!;
     fs.mkdirSync(path.dirname(unit), { recursive: true });
     fs.writeFileSync(unit, systemdUnit(exec, args));
-    spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
-    const r = spawnSync("systemctl", ["--user", "enable", "--now", "agent-switch.service"], { encoding: "utf8" });
-    if (r.status !== 0) log(`(note: \`systemctl --user enable --now\` returned nonzero — unit written to ${unit}; enable manually if needed)`);
+    // A failed systemctl leaves no service running: no manifest, and the offer stays.
+    for (const step of [["daemon-reload"], ["enable", "--now", "agent-switch.service"]]) {
+      const r = sys.run("systemctl", ["--user", ...step]);
+      if (r.status !== 0) die(`systemctl --user ${step.join(" ")} failed (unit written to ${unit}): ${r.out}`);
+    }
     writeManifest([unit]);
     log(`Installed systemd user unit ${unit}.`);
-  } else if (process.platform === "win32") {
-    const r = spawnSync("schtasks", schtasksCreateArgs(exec, args), { encoding: "utf8" });
-    if (r.status !== 0) die(`schtasks /create failed: ${r.stderr || r.stdout}`);
+  } else if (sys.platform === "win32") {
+    const r = sys.run("schtasks", schtasksCreateArgs(exec, args));
+    if (r.status !== 0) die(`schtasks /create failed: ${r.out}`);
     writeManifest([`schtasks:${LABEL}`]); // a task, not a file
     log(`Installed Task Scheduler logon task ${LABEL}.`);
   } else {
-    die(`service install is not supported on ${process.platform}`);
+    die(`service install is not supported on ${sys.platform}`);
   }
+  // The service is back: nothing is left to offer.
+  dismissServiceReturn();
 }
 
-export function serviceUninstall(): void {
+export function serviceUninstall(sys: ServiceOs = machineServiceOs()): void {
   const owner = manifestOwner(readManifestRaw());
   if (owner !== "own" && owner !== "none") return notOurs(owner, "registered background service");
   const files = readManifest();
-  if (process.platform === "darwin") {
+  if (sys.platform === "darwin") {
     for (const f of files) {
-      spawnSync("launchctl", ["unload", f], { stdio: "ignore" });
+      sys.run("launchctl", ["unload", f]);
       fs.rmSync(f, { force: true });
     }
-  } else if (process.platform === "linux") {
-    spawnSync("systemctl", ["--user", "disable", "--now", "agent-switch.service"], { stdio: "ignore" });
+  } else if (sys.platform === "linux") {
+    sys.run("systemctl", ["--user", "disable", "--now", "agent-switch.service"]);
     for (const f of files) fs.rmSync(f, { force: true });
-    spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
-  } else if (process.platform === "win32") {
-    spawnSync("schtasks", ["/delete", "/tn", LABEL, "/f"], { stdio: "ignore" });
+    sys.run("systemctl", ["--user", "daemon-reload"]);
+  } else if (sys.platform === "win32") {
+    sys.run("schtasks", ["/delete", "/tn", LABEL, "/f"]);
   }
   fs.rmSync(MANIFEST, { force: true });
+  // Removed on purpose: no offer to bring it back.
+  dismissServiceReturn();
   console.log(files.length ? `Uninstalled service (removed: ${files.join(", ")}).` : "Nothing installed.");
 }
 
@@ -314,25 +349,111 @@ export function ownRegistration(platform: NodeJS.Platform = process.platform, ho
  * manifest goes only while it is ours. The registration is removed last: on
  * macOS and Linux that also ends the daemon calling this.
  */
-export function serviceStepDown(log: (line: string) => void = console.log): void {
-  removeOwnManifest();
-  const own = ownRegistration();
-  if (process.platform === "darwin" && own) {
+export function serviceStepDown(log: (line: string) => void = console.log, sys: ServiceOs = machineServiceOs()): void {
+  if (sys.platform !== "win32") removeOwnManifest();
+  const own = ownRegistration(sys.platform, sys.home);
+  if (sys.platform === "darwin" && own) {
+    const removed = fs.existsSync(own);
     fs.rmSync(own, { force: true });
+    if (removed) recordSteppedDown(sys.platform);
     log(`Removed the Agent Switch LaunchAgent ${own}; Agent Nexus runs the background service.`);
     // Not waited for: removing the job signals this very daemon, which exits next anyway.
-    spawn("launchctl", ["remove", LABEL], { stdio: "ignore", detached: true }).unref();
-  } else if (process.platform === "linux" && own) {
+    sys.runDetached("launchctl", ["remove", LABEL]);
+  } else if (sys.platform === "linux" && own) {
     // Disabled and gone, not stopped: a synchronous stop of its own unit would
     // wait for this daemon, which exits by itself right after.
-    spawnSync("systemctl", ["--user", "disable", "agent-switch.service"], { stdio: "ignore" });
+    const removed = fs.existsSync(own);
+    sys.run("systemctl", ["--user", "disable", "agent-switch.service"]);
     fs.rmSync(own, { force: true });
-    spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });
+    sys.run("systemctl", ["--user", "daemon-reload"]);
+    if (removed) recordSteppedDown(sys.platform);
     log(`Removed the Agent Switch systemd unit ${own}; Agent Nexus runs the background service.`);
-  } else if (process.platform === "win32") {
-    spawnSync("schtasks", ["/delete", "/tn", LABEL, "/f"], { stdio: "ignore" });
+  } else if (sys.platform === "win32") {
+    const removed = sys.run("schtasks", ["/query", "/tn", LABEL]).status === 0;
+    const del = sys.run("schtasks", ["/delete", "/tn", LABEL, "/f"]);
+    // Refused (a task of another user, a policy): it still runs, so the manifest stays and no offer is recorded.
+    if (removed && del.status !== 0) return log(`The Agent Switch logon task ${LABEL} was not removed: ${del.out.trim() || `schtasks exited ${del.status}`}`);
+    removeOwnManifest();
+    if (removed) recordSteppedDown(sys.platform);
     log(`Removed the Agent Switch logon task ${LABEL}; Agent Nexus runs the background service.`);
   }
+}
+
+// ---------- the service after Agent Nexus is gone ----------
+
+/** Temp file + rename, so a reader never sees half a record. */
+function recordSteppedDown(platform: NodeJS.Platform): void {
+  fs.mkdirSync(ROOT, { recursive: true });
+  const tmp = `${SERVICE_STEPPED_DOWN}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString(), platform }) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, SERVICE_STEPPED_DOWN);
+}
+
+/** Drops the step-down record: the offer is not made again. */
+export function dismissServiceReturn(): void {
+  fs.rmSync(SERVICE_STEPPED_DOWN, { force: true });
+}
+
+export interface ServiceReturnDeps {
+  nexusFound(): boolean;
+  /** Whose service the shared manifest describes (manifestOwner). */
+  owner(): string;
+  /** Why this CLI may not change the service now (owner record, replace); null when it may. */
+  fence(): string | null;
+}
+
+export interface ServiceReturn {
+  /** The setting "offer the service again after Agent Nexus is gone". */
+  enabled: boolean;
+  /** Whether the app offers it now. */
+  due: boolean;
+  /** When the step-down removed the service; null without a readable record. */
+  since: string | null;
+  /** The refusal `service install` would give now: an owner record that still
+   *  names Agent Nexus survives `npm uninstall -g`. Null when it would install. */
+  fenced: string | null;
+}
+
+/** Due while the setting is on, the step-down removed this product's service,
+ *  Agent Nexus is gone, and this product's own service is not installed again.
+ *  A manifest Nexus left behind (its registration outlives an npm uninstall) is not this product's. */
+export function serviceReturnStatus(over: Partial<ServiceReturnDeps> = {}): ServiceReturn {
+  const deps: ServiceReturnDeps = { nexusFound: nexusInstalled, owner: () => manifestOwner(readManifestRaw()), fence: () => fenceRefusal(ROOT), ...over };
+  const enabled = readServiceReturnOffer();
+  const recorded = fs.existsSync(SERVICE_STEPPED_DOWN);
+  let since: string | null = null;
+  if (recorded) {
+    try {
+      const at = JSON.parse(fs.readFileSync(SERVICE_STEPPED_DOWN, "utf8"))?.at;
+      since = typeof at === "string" ? at : null;
+    } catch {
+      /* unreadable: the service was still removed */
+    }
+  }
+  const due = enabled && recorded && !deps.nexusFound() && deps.owner() !== "own";
+  return { enabled, due, since, fenced: due ? deps.fence() : null };
+}
+
+/** The line `service status` prints while the offer is due. */
+export const SERVICE_RETURN_HINT = "Agent Nexus is gone and the background service was removed when it stepped down: agent-switch service install";
+
+/** The hint, or while fenced why `service install` would be refused. */
+function serviceReturnHint(s: ServiceReturn): string {
+  if (!s.fenced) return SERVICE_RETURN_HINT;
+  return `Agent Nexus is gone and the background service was removed when it stepped down, but it cannot be installed until the owner record is resolved:\n${s.fenced}`;
+}
+
+/** `agent-switch service return [status|on|off|dismiss] [--json]`. Runs here
+ *  also beside Agent Nexus (src/index.ts keeps it from the bridge). */
+export function cmdServiceReturn(sub: string | undefined, json: boolean, deps: Partial<ServiceReturnDeps> = {}): void {
+  if (sub === "on" || sub === "off") setServiceReturnOffer(sub === "on");
+  else if (sub === "dismiss") dismissServiceReturn();
+  else if (sub !== undefined && sub !== "status") die("usage: agent-switch service return [status|on|off|dismiss] [--json]");
+  const s = serviceReturnStatus(deps);
+  if (json) return void console.log(JSON.stringify(s));
+  console.log(`Offer the service again after Agent Nexus is gone: ${s.enabled ? "ON" : "OFF"}.`);
+  if (s.due) console.log(serviceReturnHint(s));
+  else if (s.since && s.enabled) console.log(`The service was removed when Agent Nexus stepped down (${s.since}); offered once Nexus is gone and no service is installed.`);
 }
 
 export function serviceStart(): void {
@@ -390,6 +511,8 @@ export function serviceStatus(): void {
   } catch {
     /* no log */
   }
+  const back = serviceReturnStatus();
+  if (back.due) console.log(serviceReturnHint(back));
 }
 
 /** A pending replace registers and stops services itself; this CLI must not undo that meanwhile. */
@@ -398,7 +521,7 @@ function fenced(): void {
   if (refusal) die(refusal);
 }
 
-export function cmdService(sub?: string): void {
+export function cmdService(sub?: string, arg?: string, json = false): void {
   switch (sub) {
     case "run": return serviceRun();
     case "start": guardInstall(); return serviceStart();
@@ -406,6 +529,7 @@ export function cmdService(sub?: string): void {
     case "status": return serviceStatus();
     case "install": guardInstall(); return serviceInstall();
     case "uninstall": fenced(); return serviceUninstall();
-    default: die("usage: agent-switch service run|start|stop|status|install|uninstall");
+    case "return": return cmdServiceReturn(arg, json);
+    default: die("usage: agent-switch service run|start|stop|status|install|uninstall|return");
   }
 }

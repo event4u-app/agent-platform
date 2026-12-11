@@ -57,6 +57,12 @@ is moved and nothing has to be signed in again. With both installed:
   `check-update`, `nexus-bridge`, `replace` and `uninstall` stay with Agent Switch, and
   `agent-switch uninstall` refuses, because it would delete the shared folder.
   `agent-switch nexus-bridge` shows the state.
+  A command passed on carries `AGENT_NEXUS_VIA_BRIDGE=agent-switch`, so Agent
+  Nexus knows where it came from. When your terminals still call Agent Switch's
+  CLI, each prompt starts one extra Node process: `agent-nexus doctor` says so,
+  and `agent-nexus activate` points them at Agent Nexus. With
+  `agent-nexus active-cli-repair on` (default off) the next command passed on
+  does that by itself; Agent Switch's `activate` points them back.
 - **Both apps keep working.** The Agent Switch app opens as usual and works
   through Agent Nexus; Agent Nexus' app shows a bar that Agent Switch is
   installed too. One of the two is enough, so each app says how to remove the

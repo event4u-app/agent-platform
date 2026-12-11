@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Trash2, TriangleAlert } from "lucide-react";
 import { t, type TKey } from "../../../i18n/index.js";
 import { tx } from "../../../i18n/react.js";
+import * as ipc from "../../../ipc.js";
 import { Button } from "../../../ui/Button.js";
 import { Segmented } from "../../../ui/Segmented.js";
 import { SettingGroup, SettingRow } from "../../../ui/Setting.js";
+import { Switch } from "../../../ui/Switch.js";
 import { TextInput } from "../../../ui/TextInput.js";
 import { useAS } from "../../../vm/store.js";
 import type { GuardPolicy } from "../../../vm/types.js";
@@ -71,6 +73,7 @@ export function AdvancedSettings() {
           </Button>
         </SettingRow>
       </SettingGroup>
+      <ServiceReturnGroup />
       <SettingGroup title={t("settings.advanced.dangerZone")}>
         <SettingRow
           tone="danger"
@@ -105,5 +108,33 @@ export function AdvancedSettings() {
         </SettingRow>
       </SettingGroup>
     </>
+  );
+}
+
+/** "Offer the background service again after Agent Nexus is gone" — `agent-switch
+ *  service return` (default on). It only asks; nothing installs without the click.
+ *  Stays disabled with an older CLI that has no such setting. */
+function ServiceReturnGroup() {
+  const run = useRun();
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    ipc
+      .serviceReturnStatus()
+      .then((s) => setOn(s ? s.enabled : null))
+      .catch(() => setOn(null));
+  }, []);
+
+  async function toggle(next: boolean) {
+    setOn(next);
+    const ok = await run(async () => (await ipc.setServiceReturnOffer(next), true));
+    if (!ok) setOn(!next);
+  }
+
+  return (
+    <SettingGroup title={t("settings.advanced.backgroundService")}>
+      <SettingRow title={t("settings.advanced.serviceReturn")} detail={t("settings.advanced.serviceReturnDetail")}>
+        <Switch label={t("settings.advanced.serviceReturn")} checked={on ?? false} disabled={on === null} onChange={(v) => void toggle(v)} />
+      </SettingRow>
+    </SettingGroup>
   );
 }

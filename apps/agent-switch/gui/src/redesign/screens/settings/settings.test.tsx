@@ -48,6 +48,8 @@ const ipcMock = vi.hoisted(() => ({
   petHide: vi.fn(),
   createPool: vi.fn(),
   addPoolMember: vi.fn(),
+  serviceReturnStatus: vi.fn(),
+  setServiceReturnOffer: vi.fn(),
 }));
 
 vi.mock("../../../ipc.js", async (orig) => ({ ...(await orig<typeof import("../../../ipc.js")>()), ...ipcMock }));
@@ -152,6 +154,8 @@ beforeEach(() => {
   ipcMock.petHide.mockResolvedValue(undefined);
   ipcMock.createPool.mockResolvedValue({ id: "work", label: "Work", members: [] });
   ipcMock.addPoolMember.mockResolvedValue({ id: "work", label: "Work", members: [] });
+  ipcMock.serviceReturnStatus.mockResolvedValue({ enabled: true, due: false, since: null, fenced: null });
+  ipcMock.setServiceReturnOffer.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -485,6 +489,24 @@ describe("Quit", () => {
 });
 
 describe("Advanced", () => {
+  it("reads Offer the service again from the CLI (on by default) and writes a change back", async () => {
+    mount("advanced");
+    const sw = () => screen.getByRole("switch", { name: "Offer the background service again after Agent Nexus is gone" }) as HTMLButtonElement;
+    await waitFor(() => expect(sw().disabled).toBe(false));
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw());
+    await waitFor(() => expect(ipcMock.setServiceReturnOffer).toHaveBeenCalledWith(false));
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("keeps the offer switch disabled with an older CLI that cannot report it", async () => {
+    ipcMock.serviceReturnStatus.mockResolvedValue(null);
+    mount("advanced");
+    await new Promise((r) => setTimeout(r, 20));
+    const sw = screen.getByRole("switch", { name: "Offer the background service again after Agent Nexus is gone" }) as HTMLButtonElement;
+    expect(sw.disabled).toBe(true);
+  });
+
   it("sets the guard and gates uninstall behind the typed word", async () => {
     const setGuard = vi.fn(() => Promise.resolve());
     const uninstall = vi.fn(() => Promise.resolve());

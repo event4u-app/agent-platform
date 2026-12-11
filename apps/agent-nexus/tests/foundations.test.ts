@@ -473,6 +473,22 @@ test("doctor: API-key overrides are reported by NAME only (D5)", () => {
   assert.doesNotMatch(JSON.stringify(c), /sk-ant|CCCC/);
 });
 
+test("doctor: active-cli naming Agent Switch's installed CLI warns in both setting states; otherwise ok or info", () => {
+  const sw = "/usr/lib/node_modules/@event4u/agent-switch/dist/index.js";
+  for (const on of [false, true]) {
+    const c = DR.activeCliCheck({ cli: sw, switchCli: true }, on);
+    assert.equal(c.id, "active-cli");
+    assert.equal(c.status, "warn");
+    assert.match(c.detail, /one extra Node process/);
+    assert.equal(c.fix, "agent-nexus activate (or agent-nexus active-cli-repair on, to fix it at the next prompt)");
+    assert.match(c.detail, on ? /active-cli-repair is on/ : /active-cli-repair is off/);
+  }
+  assert.equal(DR.activeCliCheck({ cli: "/usr/lib/node_modules/@event4u/agent-nexus/dist/index.js", switchCli: false }, false).status, "ok");
+  const none = DR.activeCliCheck({ cli: null, switchCli: false }, false);
+  assert.equal(none.status, "info");
+  assert.equal(none.fix, "agent-nexus activate");
+});
+
 test("doctor: shell integration, CLI on PATH, autostart, antigravity OS, isolation", () => {
   const rc: Record<string, string> = { [path.join("/h", ".zshrc")]: 'eval "$(agent-nexus shellenv)"' };
   assert.equal(DR.shellIntegrationCheck("/h", (p) => rc[p] ?? null).status, "ok");

@@ -107,7 +107,7 @@ import { ASProvider, useAS } from "./vm/store.js";
 import { emptyViewModel } from "./vm/load.js";
 import { pollFeeds, realDeps as feedDeps } from "./v3/adapter/useFeeds.js";
 import { FollowCard, SuggestionsCard } from "./redesign/screens/settings/claude.js";
-import { DebugLogRow } from "./redesign/screens/settings/general.js";
+import { ActiveCliRepairRow, BranchOfferRow, DebugLogRow } from "./redesign/screens/settings/general.js";
 import { QuietHoursRow } from "./redesign/screens/settings/notifications.js";
 import { PaceSuggestGroup, ProtectNewRow } from "./redesign/screens/settings/protection.js";
 import { StoredDataGroup } from "./redesign/screens/settings/privacy.js";
@@ -189,6 +189,8 @@ const CURRENT: Record<string, unknown> = {
   "capacity status": { verdict: "go", reason: "ok", sampledAt: 1765360000000, ageMs: 900, stale: false, writer: null, hold: false, sample: null, candidates: { r10: "go", r15: "go", r20: "go" }, active: "r15", waiting: 0 },
   "privacy status": { stores: [], totals: { by_privacy: {} }, hits: [], quarantine: { total: 0, stores: {} } },
   "prompt-suggestions status": { enabled: true },
+  "worktree-branch-offer status": { enabled: false },
+  "active-cli-repair status": { enabled: false },
   "protection default": { enabled: true, thresholdPct: 90 },
   "swarm list": { hostable: true, swarms: [] },
   "swarm lineup list": { lineups: [] },
@@ -641,6 +643,16 @@ const LACKS: Record<string, () => Promise<void>> = {
     inWindow(h(SuggestionsCard));
     await asked("prompt-suggestions status");
     expect(switchNamed(t("settings.claude.suggestions.title")).disabled).toBe(true);
+  },
+  "worktree-branch-offer status": async () => {
+    inWindow(h(BranchOfferRow));
+    await asked("worktree-branch-offer status");
+    expect(switchNamed(t("worktrees.branchOffer.title")).disabled).toBe(true);
+  },
+  "active-cli-repair status": async () => {
+    inWindow(h(ActiveCliRepairRow));
+    await asked("active-cli-repair status");
+    expect(switchNamed(t("settings.general.activeCliRepair")).disabled).toBe(true);
   },
   "protection default": async () => {
     inWindow(h(ProtectNewRow));

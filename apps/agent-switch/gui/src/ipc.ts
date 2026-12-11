@@ -401,6 +401,35 @@ export async function bridgeStatus(): Promise<{ active: boolean; nexus: string |
   }
 }
 
+/** `service return status`: whether to offer the background service again now
+ *  that Agent Nexus is gone (its step-down removed it). Null from a CLI that
+ *  predates the command: then nothing is offered. */
+export async function serviceReturnStatus(): Promise<{ enabled: boolean; due: boolean; since: string | null; fenced: string | null } | null> {
+  try {
+    const o = JSON.parse(await runCli(["service", "return", "status", "--json"]));
+    if (typeof o?.enabled !== "boolean" || typeof o?.due !== "boolean") return null;
+    // `fenced`: an owner record that still names Agent Nexus refuses `service install`.
+    return { enabled: o.enabled, due: o.due, since: typeof o.since === "string" ? o.since : null, fenced: typeof o.fenced === "string" ? o.fenced : null };
+  } catch {
+    return null;
+  }
+}
+
+/** The setting "offer the service again after Agent Nexus is gone" (default on). */
+export async function setServiceReturnOffer(on: boolean): Promise<void> {
+  await runCli(["service", "return", on ? "on" : "off"]);
+}
+
+/** "No" to the offer: the step-down record goes, so it is not made again. */
+export async function dismissServiceReturn(): Promise<void> {
+  await runCli(["service", "return", "dismiss"]);
+}
+
+/** Registers the background service with the OS (`service install`). */
+export async function installService(): Promise<void> {
+  await runCli(["service", "install"]);
+}
+
 /** Beside Agent Nexus: `agent-switch gui` reaches `agent-nexus gui`, which opens its app. */
 export async function openNexus(): Promise<void> {
   await runCli(["gui"]);
