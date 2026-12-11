@@ -97,7 +97,7 @@ door can widen its own permission.
       verify: a dated quote; headless depends on it.
       blocked: read and dated by the owner on the day (account terms).
 - [ ] **0.6 Owner answers** OQ-S1 to OQ-S7.
-      blocked: owner answers; OQ-S3 and OQ-S4 are answered, OQ-S1, S2, S5, S6, S7 are open.
+      blocked: OQ-S1 (the short name) is open. OQ-S3 and OQ-S4 are answered by the owner; OQ-S2, S5, S6 and S7 carry a decided default from a two-provider panel (2026-12-11, each recorded at its question), which the owner can overturn; their owner-reserved parts are listed there.
 
 ## Phase 1 — Front door from what exists
 
@@ -309,6 +309,15 @@ Recommendation: 1.
 1. The provider's own UI, plus a plain line view `nexus chat` for cases without one.
 2. A Nexus full-screen TUI for every provider.
 Recommendation: 1.
+**Decided default 2026-12-11: 1** (two-provider panel, both seats; record:
+`agents/runtime/council/responses/2026-12-11-one-session-oq-s2-s5-s6-s7-panel.md`,
+local only — `council:run` seated no member that day). Built as it stands:
+the provider's own UI plus `agent-nexus chat` over the session contract. No setting:
+`chat` is an explicit command, so nothing turns on by itself; if a default attach
+view is ever added it is `terminal.view` = `provider`. Owner-reserved: only a wish
+for a Nexus TUI of its own (product meaning). The deferred row "Full-screen TUI"
+keeps both its triggers, so two regularly used providers without a usable UI
+reopen it even without the owner choosing 2.
 
 **OQ-S3 — "Agent Core / Agent SDK".** The tree already plans `packages/core` as the account layer and defers publishing an SDK.
 > **Arrivals:** 4 — `inbox-2026-12-e/m1` (2026-12-05: Core / Runtime / SDK as
@@ -335,16 +344,46 @@ Recommendation: 1 now; 2 after Phase 5.
 2. The same, with cloud hosts via a public endpoint (decides O6).
 3. Everything, including the "never" class.
 Recommendation: 1. If a door can turn its own switches, the tiers mean nothing.
+**Decided default 2026-12-11: 1** (the same panel, both seats); it is what
+`docs/contracts/mcp.md` § Tiers and `NX:src/link/door.ts` already enforce. The
+settings, as they stand: no MCP door exists until a host config registers
+`mcp serve` (Nexus writes no host config); once registered, Nexus's link setting
+"Let agent-config connect" (`linkAutoConnect`) ships **on** and is read on every
+request — the one place this departs from "default off", left to the owner below;
+`agent-nexus mcp config` prints a new entry at tier 1; tier 2 is
+a per-setup choice at registration; the cap (`agent-nexus mcp cap`,
+`<root>/mcp.json`) defaults to no cap and is read on every call; the never class
+is fixed in code, no setting; cloud hosts get no door. One divergence, left to the
+owner: both seats proposed a cap default of 1, while a server without `--tier`
+runs at tier 2 so agent-config's existing link entry keeps `switch_decide`
+approve (§ `switch_decide` audit, recommendation 2) — shipping cap 1 would refuse
+approve while decline and snooze stay (they are tier 1).
+Owner-reserved: whether the link setting and the cap ship as they are or
+default off / at 1, raising a setup above tier 1, the never class's membership,
+reopening O6 (public endpoint), and whether a proposal counts as "controllable"
+for the never verbs.
 
 **OQ-S6 — Nexus manages your outbound MCP servers** (one registry projected into Claude, Codex, Cursor)?
 1. No; Nexus keeps reading them only.
 2. Yes, as opt-in; needs a NON-GOALS change.
 Recommendation: 1.
+**Decided default 2026-12-11: 1** (the same panel, both seats): Nexus keeps reading
+outbound MCP configs and does not manage them as one registry. (Copying Claude
+Desktop settings between accounts already carries their `mcpServers` along; that
+is account transfer, not management, and is unchanged.) No setting now; if the owner ever
+chooses 2, it ships as `mcp.manage_outbound` = off, per host, with a backup and an
+un-project path (every way in has a way out). Owner-reserved: the NON-GOALS change
+and writing into other vendors' configs on the owner's machine.
 
 **OQ-S7 — "MCP readiness" rule:** every new feature records its MCP tier, or "never", when it is built?
 1. Yes, as a line in the roadmap template.
 2. No.
 Recommendation: 1.
+**Decided default 2026-12-11: 1** (the same panel, both seats). A process rule, no
+setting. Its carrier, the roadmap template, is agent-config's and waits for the
+writer freeze (OQ-S8); until then each new feature step in this repository names
+its MCP tier or "never" by hand. Owner-reserved: none for the rule; a feature that
+records "never" adds to the never class (OQ-S5).
 
 **OQ-S8 — Do agent-config changes wait for the writer freeze?**
 1. Yes.
