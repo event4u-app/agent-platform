@@ -23,7 +23,8 @@ import * as path from "node:path";
 
 import { replaceRetrying, withRemoteLock } from "../remote.js";
 import type { Starter } from "../start-mode.js";
-import { voiceDir } from "./control.js";
+import { writeConfined } from "../plain-dir.js";
+import { voiceStore } from "./control.js";
 import { callerRefusal } from "./deliver.js";
 
 export const SETTINGS_FILE = "settings.json";
@@ -106,14 +107,16 @@ export function settingRefusal(key: VoiceSettingKey, value: string, starters: re
  */
 export function setVoiceSetting(root: string, key: string, value: string): VoiceSettings {
   const change = valueOf(key, value);
-  const dir = voiceDir(root);
-  const file = path.join(dir, SETTINGS_FILE);
+  const store = voiceStore(root);
+  const file = path.join(store.dir, SETTINGS_FILE);
   return withRemoteLock(file, () => {
     const next = { ...readVoiceSettings(root), ...change };
-    const tmp = path.join(dir, `.settings.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`);
-    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-    // rename replaces a planted link itself instead of writing through it.
-    replaceRetrying(tmp, file);
+    // The rename inside replaces a planted link itself instead of writing through it,
+    // and the folder is checked again around the write.
+    writeConfined(store, SETTINGS_FILE, `${JSON.stringify(next, null, 2)}\n`, {
+      tmpName: `.settings.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`,
+      rename: replaceRetrying,
+    });
     return next;
   });
 }
