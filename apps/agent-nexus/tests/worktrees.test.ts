@@ -4,8 +4,9 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { inventoryVerdicts, nativeTreeRows, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
+import { deleteMergedBranch, inventoryVerdicts, nativeTreeRows, nexusBranch, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
 import { newWorktree } from "../src/start-choice.js";
 
 const MAIN = "/code/app";
@@ -115,6 +116,31 @@ test("removeTree: a clean tree whose work is on the trunk is removed and journal
   assert.equal(fs.existsSync(t.dir), false);
   assert.equal(g("branch", "--list", t.branch).replace(/^[*+ ]+/, ""), t.branch, "the branch is never deleted");
   assert.deepEqual(d.journal, [{ path: t.dir, action: "worktree removed" }]);
+  assert.equal(res.main, r, "the main checkout is named, so the branch can be offered afterwards");
+  assert.equal(res.nexusBranch, true);
+  assert.equal(res.head, g("rev-parse", t.branch), "the tree's head is the tip the app passes to delete-branch");
+});
+
+test("removeTree: a branch with Nexus's name in a tree Nexus did not make there is not offered (provenance by location)", () => {
+  const { repo: r, g } = repo();
+  // agent-switch/<…> in a folder of its own, not <repo>.worktrees/: the branch prefix alone is no proof.
+  const elsewhere = path.join(path.dirname(r), "elsewhere");
+  g("worktree", "add", "-q", "-b", "agent-switch/foo", elsewhere);
+  const a = removeTree(elsewhere, { yes: true }, deps());
+  assert.equal(a.removed, true, a.refused ?? "");
+  assert.equal(a.nexusBranch, false);
+  // worktree-<name> in Claude's own .claude/worktrees: Claude made it.
+  const claude = path.join(r, ".claude", "worktrees", "bar");
+  g("worktree", "add", "-q", "-b", "worktree-bar", claude);
+  const b = removeTree(claude, { yes: true }, deps());
+  assert.equal(b.removed, true, b.refused ?? "");
+  assert.equal(b.nexusBranch, false);
+  // The earlier Nexus shape, by its folder <repo>.worktrees/<name>: offered.
+  const earlier = path.join(path.dirname(r), "app.worktrees", "claude-1");
+  g("worktree", "add", "-q", "-b", "agent-switch/claude-1", earlier);
+  const c = removeTree(earlier, { yes: true }, deps());
+  assert.equal(c.removed, true, c.refused ?? "");
+  assert.equal(c.nexusBranch, true);
 });
 
 test("removeTree: a dirty tree is refused by git itself, and git's words are shown as they are", () => {
@@ -287,4 +313,213 @@ test("nativeTreeRows: a tree path as git prints it (forward slashes on Windows; 
   fs.symlinkSync(real, alias, "junction");
   const rows = nativeTreeRows(parseWorktreeList(`worktree ${alias}\nHEAD abc\nbranch refs/heads/main\n`));
   assert.deepEqual(rows.map((r) => [r.path, r.branch, r.main]), [[real, "main", true]]);
+});
+
+// ---------- the merged branch after a removal (second pass 3.4), against real git ----------
+
+/** Real git that records every call's args. */
+function spyGit(calls: string[][]): RemoveDeps["git"] {
+  return (cwd, args) => (calls.push(args), RealGit(cwd, args));
+}
+const noForce = (calls: string[][]) => calls.map((a) => a.join(" ")).filter((a) => /branch .*-D|--force|-f\b|push .*--delete|push .*:/.test(a));
+
+/** The GUI allowlist's NEXUS_BRANCH class (gui/src-tauri/cli-allowlist.json): the app never offers a branch it cannot run. */
+const ALLOWLIST = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../gui/src-tauri/cli-allowlist.json"), "utf8")) as { classes: Record<string, string> };
+const allowlisted = (b: string) => new RegExp(`^(?:${ALLOWLIST.classes.NEXUS_BRANCH})$`).test(b);
+/** The same samples as gui/src/cli-allowlist.test.ts. */
+const BRANCH_SAMPLES: readonly [string, boolean][] = [
+  ["worktree-event-store-k3x9", true],
+  ["worktree-a.b_c", true],
+  ["agent-switch/claude-20261123-090507", true],
+  ["agent-switch/a/b", true],
+  ["agent-switch/überarbeitung", false],
+  ["worktree-über", false],
+  ["worktree-a b", false],
+  ["agent-switch/a b", false],
+  ["worktree-a..b", false],
+  ["agent-switch/../x", false],
+  ["worktree--x", false],
+  ["agent-switch/-x", false],
+  ["worktree-a/b", false],
+  ["worktree-", false],
+  ["feat/login", false],
+  ["-D", false],
+];
+
+test("nexusBranch accepts exactly what the GUI allowlist's NEXUS_BRANCH accepts", () => {
+  for (const [b, ok] of BRANCH_SAMPLES) {
+    assert.equal(nexusBranch(b), ok, `nexusBranch ${b}`);
+    assert.equal(allowlisted(b), ok, `allowlist ${b}`);
+  }
+});
+
+test("nexusBranch: worktree-<name> and agent-switch/<…> only", () => {
+  assert.equal(nexusBranch("worktree-done"), true);
+  assert.equal(nexusBranch("agent-switch/claude-20261123-090507"), true);
+  assert.equal(nexusBranch("worktree-a/b"), false, "no further / after worktree-");
+  assert.equal(nexusBranch("worktree-"), false);
+  assert.equal(nexusBranch("agent-switch/"), false);
+  assert.equal(nexusBranch("feat/login"), false);
+  assert.equal(nexusBranch("main"), false);
+  assert.equal(nexusBranch("-D"), false);
+});
+
+test("deleteMergedBranch: a merged Nexus branch whose tree is gone — a plan without yes, then git branch -d, journalled", () => {
+  const { repo: r, g } = repo();
+  const t = newWorktree(r, "claude", { name: "merged", base: "fresh" });
+  assert.equal(removeTree(t.dir, { yes: true }, deps()).removed, true);
+  const calls: string[][] = [];
+  const journal: { action: string; ok: boolean }[] = [];
+  const d: RemoveDeps = { ...deps(), git: spyGit(calls), record: (e) => void journal.push({ action: e.action, ok: e.ok }) };
+  const plan = deleteMergedBranch(r, t.branch, { yes: false }, d);
+  assert.equal(plan.deleted, false);
+  assert.match(plan.plan ?? "", /git branch -d/);
+  assert.equal(plan.refused, undefined);
+  assert.equal(g("branch", "--list", t.branch).replace(/^[*+ ]+/, ""), t.branch, "without yes nothing happens");
+  const res = deleteMergedBranch(r, t.branch, { yes: true }, d);
+  assert.equal(res.deleted, true, res.refused ?? "");
+  assert.equal(g("branch", "--list", t.branch), "");
+  assert.ok(calls.some((a) => a.join(" ") === `branch -d ${t.branch}`), calls.map((a) => a.join(" ")).join("\n"));
+  assert.deepEqual(noForce(calls), []);
+  assert.deepEqual(journal, [{ action: "branch deleted", ok: true }]);
+  assert.equal(g("ls-remote", "origin", "main").length > 0, true, "the remote is never touched");
+});
+
+test("deleteMergedBranch: the result carries the deleted tip and the journal says how to restore it, never that the reflog keeps it", () => {
+  const { repo: r, g } = repo();
+  const t = newWorktree(r, "claude", { name: "tipped", base: "fresh" });
+  const sha = g("rev-parse", t.branch);
+  assert.equal(removeTree(t.dir, { yes: true }, deps()).removed, true);
+  const reasons: string[] = [];
+  const res = deleteMergedBranch(r, t.branch, { yes: true, tip: sha }, { ...deps(), record: (e) => void reasons.push(e.reason) });
+  assert.equal(res.deleted, true, res.refused ?? "");
+  assert.equal(res.tip, sha);
+  assert.equal(reasons.length, 1);
+  assert.doesNotMatch(reasons[0]!, /reflog/, "git branch -d deletes the branch's own reflog");
+  assert.match(reasons[0]!, new RegExp(`git branch ${t.branch} ${sha}`));
+  // The restore line works: the commit is still there.
+  g("branch", t.branch, sha);
+  assert.equal(g("rev-parse", t.branch), sha);
+});
+
+test("deleteMergedBranch: --tip that is not the branch's tip is refused before any git write", () => {
+  const { repo: r, g } = repo();
+  const t = newWorktree(r, "claude", { name: "moved", base: "fresh" });
+  const sha = g("rev-parse", t.branch);
+  assert.equal(removeTree(t.dir, { yes: true }, deps()).removed, true);
+  for (const tip of ["0".repeat(40), "not-a-sha"]) {
+    const calls: string[][] = [];
+    const res = deleteMergedBranch(r, t.branch, { yes: true, tip }, { ...deps(), git: spyGit(calls) });
+    assert.equal(res.deleted, false, tip);
+    assert.match(res.refused ?? "", /moved since it was offered/, tip);
+    assert.equal(calls.some((a) => a[0] === "branch"), false, "no branch command at all");
+  }
+  assert.equal(g("rev-parse", t.branch), sha);
+  assert.equal(deleteMergedBranch(r, t.branch, { yes: true, tip: sha.toUpperCase() }, deps()).deleted, true, "the same sha in capitals is the same tip");
+});
+
+test("deleteMergedBranch: a branch that moves between the check and the deletion is kept (the tip is read again right before git branch -d)", () => {
+  const { repo: r, g, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "racy", base: "fresh" });
+  const sha = g("rev-parse", t.branch);
+  assert.equal(removeTree(t.dir, { yes: true }, deps()).removed, true);
+  g("branch", "other", sha);
+  const calls: string[][] = [];
+  // Someone moves the branch while Nexus checks the merge.
+  const git: RemoveDeps["git"] = (cwd, args) => {
+    calls.push(args);
+    if (args[0] === "for-each-ref") {
+      gIn(r, "checkout", "-q", "other");
+      fs.writeFileSync(path.join(r, "late.txt"), "z");
+      gIn(r, "add", ".");
+      gIn(r, "commit", "-qm", "late");
+      gIn(r, "branch", "-f", t.branch, "HEAD");
+      gIn(r, "checkout", "-q", "main");
+    }
+    return RealGit(cwd, args);
+  };
+  const res = deleteMergedBranch(r, t.branch, { yes: true, tip: sha }, { ...deps(), git });
+  assert.equal(res.deleted, false);
+  assert.match(res.refused ?? "", /moved since it was offered/);
+  assert.equal(calls.some((a) => a[0] === "branch"), false, "git branch -d never ran");
+  assert.notEqual(g("rev-parse", t.branch), sha);
+});
+
+test("deleteMergedBranch: a branch whose commits are on no remote and in no merged PR is refused before git is asked", () => {
+  const { repo: r, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "local", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, "new.txt"), "y");
+  gIn(t.dir, "add", ".");
+  gIn(t.dir, "commit", "-qm", "work");
+  gIn(r, "worktree", "remove", t.dir);
+  const calls: string[][] = [];
+  const res = deleteMergedBranch(r, t.branch, { yes: true }, { ...deps(), git: spyGit(calls) });
+  assert.equal(res.deleted, false);
+  assert.match(res.refused ?? "", /not merged/);
+  assert.equal(calls.some((a) => a[0] === "branch"), false, "no branch command at all");
+  assert.equal(gIn(r, "branch", "--list", t.branch).replace(/^[*+ ]+/, ""), t.branch);
+});
+
+test("deleteMergedBranch: a branch pushed but not merged (its tip only on its own remote copy) is refused before git is asked", () => {
+  const { repo: r, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "pushed", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, "new.txt"), "y");
+  gIn(t.dir, "add", ".");
+  gIn(t.dir, "commit", "-qm", "work");
+  gIn(t.dir, "push", "-q", "-u", "origin", t.branch);
+  gIn(r, "worktree", "remove", t.dir);
+  const calls: string[][] = [];
+  const res = deleteMergedBranch(r, t.branch, { yes: true }, { ...deps(), git: spyGit(calls) });
+  assert.equal(res.deleted, false);
+  assert.match(res.refused ?? "", /not merged/);
+  assert.equal(calls.some((a) => a[0] === "branch"), false, "no branch command at all");
+  assert.equal(gIn(r, "branch", "--list", t.branch).replace(/^[*+ ]+/, ""), t.branch);
+});
+
+test("deleteMergedBranch: git's own refusal (a squash-merged tip, 'not fully merged') is returned as it is, never retried with -D", () => {
+  const { repo: r, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "squashed", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, "new.txt"), "y");
+  gIn(t.dir, "add", ".");
+  gIn(t.dir, "commit", "-qm", "work");
+  const tip = gIn(t.dir, "rev-parse", "HEAD");
+  gIn(r, "worktree", "remove", t.dir);
+  const calls: string[][] = [];
+  const journal: { action: string; ok: boolean }[] = [];
+  // A merged PR has its head (a squash merge): Nexus's gate passes, git still says no.
+  const res = deleteMergedBranch(r, t.branch, { yes: true }, { ...deps(), git: spyGit(calls), mergedHead: (sha) => sha === tip, record: (e) => void journal.push({ action: e.action, ok: e.ok }) });
+  assert.equal(res.deleted, false);
+  assert.match(res.refused ?? "", /not fully merged/);
+  assert.equal(gIn(r, "branch", "--list", t.branch).replace(/^[*+ ]+/, ""), t.branch);
+  assert.equal(calls.filter((a) => a[0] === "branch").length, 1, "asked once");
+  assert.deepEqual(noForce(calls), []);
+  assert.deepEqual(journal, [{ action: "branch kept", ok: false }]);
+});
+
+test("deleteMergedBranch: a branch checked out in a tree (or the main checkout) is refused", () => {
+  const { repo: r, g } = repo();
+  const t = newWorktree(r, "claude", { name: "busy", base: "fresh" });
+  const calls: string[][] = [];
+  const res = deleteMergedBranch(r, t.branch, { yes: true }, { ...deps(), git: spyGit(calls) });
+  assert.equal(res.deleted, false);
+  assert.match(res.refused ?? "", /checked out/);
+  assert.equal(calls.some((a) => a[0] === "branch"), false);
+  assert.ok(fs.existsSync(t.dir));
+  g("worktree", "remove", t.dir);
+  g("checkout", "-q", t.branch);
+  assert.match(deleteMergedBranch(r, t.branch, { yes: true }, deps()).refused ?? "", /checked out/);
+});
+
+test("deleteMergedBranch: a branch Nexus did not make is refused, whatever its state", () => {
+  const { repo: r, g } = repo();
+  g("branch", "feat-login");
+  g("branch", "worktree-a/b");
+  for (const b of ["feat-login", "worktree-a/b", "main", "-D"]) {
+    const res = deleteMergedBranch(r, b, { yes: true }, deps());
+    assert.equal(res.deleted, false, b);
+    assert.match(res.refused ?? "", /not a branch Agent Nexus made/, b);
+  }
+  assert.equal(g("branch", "--list", "feat-login").replace(/^[*+ ]+/, ""), "feat-login");
+  assert.match(deleteMergedBranch(r, "worktree-gone", { yes: true }, deps()).refused ?? "", /no branch/);
+  assert.match(deleteMergedBranch(path.join(r, "..", "nowhere"), "worktree-x", { yes: true }, deps()).refused ?? "", /not .*git/);
 });

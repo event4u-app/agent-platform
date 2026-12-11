@@ -143,6 +143,16 @@ async function main(): Promise<void> {
     console.error(`error: not starting a session here. ${fenced}`);
     process.exit(GUARD_REFUSED_EXIT);
   }
+  // Passed on by Agent Switch's CLI: with `active-cli-repair` on, point the shell wrapper at this
+  // CLI so the next prompt starts one Node process, not two. Silent; never fails the command.
+  if (!fenced && process.env.AGENT_NEXUS_VIA_BRIDGE === "agent-switch") {
+    try {
+      const repair = await import("./active-cli-repair.js");
+      repair.repairFromBridge(process.env, () => repair.machineRepairDeps(ROOT));
+    } catch {
+      /* the forwarded command runs as it would have */
+    }
+  }
   if (cmd === "launch") return (await mod.launch()).cmdLaunch(rest); // the shell wrapper's call; claude's own flags follow --, never parsed here
   if (cmd === "__program-status") { // internal: a hosted window's pipe-pane reader
     const stateFile = positional[0] ?? die("usage: agent-nexus __program-status <state file>");
@@ -211,6 +221,8 @@ async function main(): Promise<void> {
     case "terminal-sync": return (await mod.settings()).cmdTerminalSync(positional[0], !!flags.json);
     case "auto-reset": return (await mod.settings()).cmdAutoReset(positional[0], !!flags.json);
     case "prompt-suggestions": return (await mod.settings()).cmdPromptSuggestions(positional[0], !!flags.json);
+    case "worktree-branch-offer": return (await mod.settings()).cmdWorktreeBranchOffer(positional[0], !!flags.json);
+    case "active-cli-repair": return (await mod.settings()).cmdActiveCliRepair(positional[0], !!flags.json);
     case "uninstall": {
       // The folder is Agent Switch's as much as ours while it is installed.
       const { findProduct, uninstallRefusal } = await mod.otherProduct();

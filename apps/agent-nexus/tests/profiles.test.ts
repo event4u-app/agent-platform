@@ -62,6 +62,8 @@ test("activeFor / setActive are per-provider", () => {
     terminalSync: true,
     codexAutoReset: false,
     promptSuggestions: true,
+    offerBranchDelete: false,
+    activeCliRepair: false,
     linkAutoConnect: true,
     linkExecutor: "app",
     paceSuggest: true,
@@ -154,6 +156,8 @@ test("legacy global auto-switch migrates onto every provider", () => {
     terminalSync: true,
     codexAutoReset: false,
     promptSuggestions: true,
+    offerBranchDelete: false,
+    activeCliRepair: false,
     linkAutoConnect: true,
     linkExecutor: "app",
     paceSuggest: true,
@@ -418,6 +422,32 @@ test("terminal sync: on by default, also for a state file written before it exis
   assert.equal(JSON.parse(fs.readFileSync(P.STATE_FILE, "utf8")).terminalSync, false);
   P.setTerminalSync(true);
   assert.equal(P.readTerminalSync(), true);
+});
+
+test("activeCliRepair defaults OFF — the shell wrapper's record stays as it is unless asked — and persists a change", () => {
+  fs.rmSync(P.STATE_FILE, { force: true });
+  assert.equal(P.readActiveCliRepair(), false);
+  fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, activeCliRepair: "true" }));
+  assert.equal(P.readActiveCliRepair(), false, "only a literal true turns it on");
+  P.setActiveCliRepair(true);
+  assert.equal(P.readActiveCliRepair(), true);
+  P.setActive("codex", null); // survives an unrelated state write
+  assert.equal(P.readActiveCliRepair(), true);
+  P.setActiveCliRepair(false);
+  assert.equal(P.readActiveCliRepair(), false);
+});
+
+test("offerBranchDelete defaults OFF — removal never deletes a branch unless asked — and persists a change", () => {
+  fs.rmSync(P.STATE_FILE, { force: true });
+  assert.equal(P.readOfferBranchDelete(), false);
+  fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, offerBranchDelete: "yes" }));
+  assert.equal(P.readOfferBranchDelete(), false, "only a literal true turns it on");
+  P.setOfferBranchDelete(true);
+  assert.equal(P.readOfferBranchDelete(), true);
+  P.setActive("codex", null); // survives an unrelated state write
+  assert.equal(P.readOfferBranchDelete(), true);
+  P.setOfferBranchDelete(false);
+  assert.equal(P.readOfferBranchDelete(), false);
 });
 
 test("promptSuggestions defaults ON — the chat suggests the next prompt like the terminal — and persists a change", () => {

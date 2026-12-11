@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { setLangForTests } from "../i18n/index.js";
+import { setLangForTests, t } from "../i18n/index.js";
 import type { ProjectJson, WorktreesJson } from "../ipc.js";
 import { shapeFor } from "../cli-allowlist-match.js";
 import { WorktreesPage, groupByProject } from "./worktrees.js";
@@ -110,6 +110,124 @@ describe("Worktrees view (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4)", 
     await waitFor(() => expect(remove).toHaveBeenCalledWith("/code/app/.worktrees/event-store-k3x9"));
     expect(confirm).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ tone: "alert", text: expect.stringContaining("contains modified or untracked files, use --force to delete it") }));
+  });
+
+  describe("the merged branch, as its own second question (second pass 3.4)", () => {
+    const TREE = "/code/app/.worktrees/event-store-k3x9";
+    const BRANCH = "worktree-event-store-k3x9";
+    const HEAD = "0123456789abcdef0123456789abcdef01234567";
+    const removed = vi.fn(async () => ({ path: TREE, branch: BRANCH, removed: true, by: "git" as const, main: "/code/app", nexusBranch: true, head: HEAD }));
+    async function removeWith(o: { offer: boolean; answers: boolean[]; deleteBranch?: ReturnType<typeof vi.fn> }) {
+      const answers = [...o.answers];
+      const confirm = vi.fn(async (_r: { title: string; body: string; ok: string }) => answers.shift() ?? false);
+      const toast = vi.fn();
+      const deleteBranch = o.deleteBranch ?? vi.fn(async (main: string, branch: string, tip: string) => ({ main, branch, deleted: true, tip }));
+      const readOffer = vi.fn(async () => o.offer);
+      render(<WorktreesSlot open={vi.fn()} openUrl={vi.fn()} toast={toast} confirm={confirm} read={vi.fn(async () => FIXTURE)} remove={removed} openIn={vi.fn(async () => {})} readOffer={readOffer} deleteBranch={deleteBranch} />);
+      await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(5));
+      fireEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: /^(Remove tree|Worktree entfernen)$/ }));
+      await waitFor(() => expect(removed).toHaveBeenCalled());
+      await waitFor(() => expect(toast).toHaveBeenCalled());
+      return { confirm, toast, deleteBranch, readOffer };
+    }
+
+    it("with the setting off, removing a tree asks once and never touches its branch", async () => {
+      const { confirm, deleteBranch } = await removeWith({ offer: false, answers: [true, true] });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(deleteBranch).not.toHaveBeenCalled();
+    });
+
+    it("with the setting on, a second, separate question; declined, the branch stays", async () => {
+      const { confirm, deleteBranch } = await removeWith({ offer: true, answers: [true, false] });
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+      expect(confirm.mock.calls[1]![0]).toMatchObject({ title: `Delete the branch ${BRANCH} too?`, ok: "Delete branch" });
+      expect(confirm.mock.calls[1]![0].body).toContain("git checks again");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(deleteBranch).not.toHaveBeenCalled();
+    });
+
+    it("confirmed, it deletes that branch in the main checkout and says so; git's refusal is shown as it is", async () => {
+      const ok = await removeWith({ offer: true, answers: [true, true] });
+      await waitFor(() => expect(ok.deleteBranch).toHaveBeenCalledWith("/code/app", BRANCH, HEAD));
+      // git branch -d deletes the branch's reflog too: the toast names the tip and the way back.
+      await waitFor(() => expect(ok.toast).toHaveBeenLastCalledWith({ tone: "info", text: `Deleted the branch ${BRANCH}. To restore it: git branch ${BRANCH} ${HEAD}` }));
+      cleanup();
+      const refusal = "error: the branch 'worktree-event-store-k3x9' is not fully merged.";
+      const no = await removeWith({ offer: true, answers: [true, true], deleteBranch: vi.fn(async (main: string, branch: string, _tip: string) => ({ main, branch, deleted: false, refused: refusal })) });
+      await waitFor(() => expect(no.toast).toHaveBeenLastCalledWith({ tone: "alert", text: expect.stringContaining(refusal) }));
+    });
+
+    it("a removal that names no head is never offered: there is no tip to bind the deletion to", async () => {
+      removed.mockResolvedValueOnce({ path: TREE, branch: BRANCH, removed: true, by: "git" as const, main: "/code/app", nexusBranch: true, head: undefined as unknown as string });
+      const { confirm, readOffer } = await removeWith({ offer: true, answers: [true, true] });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(readOffer).not.toHaveBeenCalled();
+    });
+
+    it("the settings text never claims the reflog keeps the branch", () => {
+      for (const lang of ["en", "de"] as const) {
+        setLangForTests(lang);
+        expect(t("worktrees.branchOffer.detail")).not.toMatch(/reflog/i);
+      }
+    });
+
+    it("in German too", async () => {
+      setLangForTests("de");
+      const { confirm } = await removeWith({ offer: true, answers: [true, false] });
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+      expect(confirm.mock.calls[1]![0].title).toBe(`Auch den Branch ${BRANCH} löschen?`);
+    });
+
+    it("a tree whose branch Agent Nexus did not make is never offered", async () => {
+      removed.mockResolvedValueOnce({ path: TREE, branch: "feat/login", removed: true, by: "git" as const, main: "/code/app", nexusBranch: false, head: HEAD });
+      const { confirm, readOffer } = await removeWith({ offer: true, answers: [true, true] });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(readOffer).not.toHaveBeenCalled();
+    });
+  });
+
+  it("NEXUS_BRANCH accepts the same sample names as the CLI's nexusBranch (tests/worktrees.test.ts)", () => {
+    const samples: [string, boolean][] = [
+      ["worktree-event-store-k3x9", true],
+      ["worktree-a.b_c", true],
+      ["agent-switch/claude-20261123-090507", true],
+      ["agent-switch/a/b", true],
+      ["agent-switch/überarbeitung", false],
+      ["worktree-über", false],
+      ["worktree-a b", false],
+      ["agent-switch/a b", false],
+      ["worktree-a..b", false],
+      ["agent-switch/../x", false],
+      ["worktree--x", false],
+      ["agent-switch/-x", false],
+      ["worktree-a/b", false],
+      ["worktree-", false],
+      ["feat/login", false],
+      ["-D", false],
+    ];
+    for (const [b, ok] of samples) expect(!!shapeFor({ window: "main", args: ["worktrees", "delete-branch", "/code/app", b, "--tip", "0123456789abcdef0123456789abcdef01234567", "--yes", "--json"] }), b).toBe(ok);
+  });
+
+  it("the branch calls it makes are allowed in the main window only, never with -D or --force", () => {
+    const tip = "0123456789abcdef0123456789abcdef01234567";
+    const del = (branch: string, ...rest: string[]) => ["worktrees", "delete-branch", "/code/app", branch, ...rest];
+    expect(shapeFor({ window: "main", args: del("worktree-x", "--tip", tip, "--yes", "--json") })).toBeDefined();
+    expect(shapeFor({ window: "main", args: del("agent-switch/claude-1", "--tip", tip, "--yes", "--json") })).toBeDefined();
+    expect(shapeFor({ window: "main", args: del("worktree-x", "--tip", "a".repeat(64), "--yes", "--json") })).toBeDefined();
+    expect(shapeFor({ window: "main", args: del("worktree-x", "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: del("worktree-x", "--tip", "not-a-sha", "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: del("worktree-x", "--tip", tip.slice(1), "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "tray", args: del("worktree-x", "--tip", tip, "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: del("worktree-x", "--tip", tip, "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: del("-D", "--tip", tip, "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: del("--force", "--tip", tip, "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: del("feat/login", "--tip", tip, "--yes", "--json") })).toBeUndefined();
+    expect(shapeFor({ window: "main", args: ["worktree-branch-offer", "status", "--json"] })).toBeDefined();
+    expect(shapeFor({ window: "main", args: ["worktree-branch-offer", "on"] })).toBeDefined();
+    expect(shapeFor({ window: "tray", args: ["worktree-branch-offer", "on"] })).toBeUndefined();
   });
 
   it("the CLI calls it makes are allowed in the main window only", () => {

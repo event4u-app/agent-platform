@@ -945,10 +945,12 @@
       "root": "home",
       "format": "text path",
       "writer": [
+        "src/active-cli-repair.ts",
         "src/commands/profiles.ts",
         "src/replace.ts"
       ],
       "readers": [
+        "src/active-cli-repair.ts",
         "src/commands/profiles.ts",
         "src/replace.ts"
       ],
