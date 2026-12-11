@@ -22,7 +22,9 @@
  * V3_THEMES=a,b, V3_CASES=worktrees (two live sessions in two worktrees of one repository,
  * grouped by project), V3_CASES=tree / tree-comfortable (a council tree three levels deep on two accounts,
  * open under the active row, a collapsed parent with a waiting seat, a quiet busy session), V3_WAIT=ms (real data loads slower), V3_STACK=1 (stacks for
- * page errors), V3_CALLS=1 (log every CLI call).
+ * page errors), V3_CALLS=1 (log every CLI call), V3_LOCALE=de-DE (the browser language the window
+ * follows; default en-US; the forty and tree cases still open their groups by English names), V3_SPACE=1 (an Agent Space home with made-up entries in the seeded home and
+ * the package's own `agent-space` on its PATH, so the Space page shows data, not the install card).
  */
 
 import { execFile, execFileSync, spawnSync } from "node:child_process";
@@ -176,6 +178,56 @@ const LONG = [
   "Investigate why the hook relay drops a SubagentStop event when two helpers end in the same millisecond",
   "Write the migration that moves every library entry into the event store without losing tags",
 ];
+
+const SPACE_CLI = path.resolve(ROOT, "..", "agent-space", "dist", "index.js");
+
+/**
+ * V3_SPACE=1: a Space home inside the seeded home (the default `~/.event4u/space` under its HOME),
+ * filled through the real `agent-space` CLI with made-up entries, and that CLI first on the seed's
+ * PATH. Nothing here reaches the person's own Space: HOME is the temp home.
+ */
+function seedSpace(seed) {
+  if (!fs.existsSync(SPACE_CLI)) throw new Error("apps/agent-space/dist/index.js missing — build agent-space first");
+  // The shim is a POSIX script; on Windows Nexus finds agent-space only through npm's .cmd layout.
+  if (process.platform === "win32") throw new Error("V3_SPACE runs on macOS and Linux only");
+  const bin = path.join(seed.home, ".shots-bin");
+  fs.mkdirSync(bin, { recursive: true });
+  // Single-quoted, so a checkout path holding `$`, backticks or `"` is never read by the shell.
+  const sq = (p) => `'${p.replaceAll("'", `'\\''`)}'`;
+  fs.writeFileSync(path.join(bin, "agent-space"), `#!/bin/sh\nexec ${sq(process.execPath)} ${sq(SPACE_CLI)} "$@"\n`, { mode: 0o755 });
+  seed.env.PATH = `${bin}${path.delimiter}${seed.env.PATH ?? ""}`;
+  const space = (...args) => execFileSync(process.execPath, [SPACE_CLI, ...args], { env: seed.env, encoding: "utf8", cwd: seed.home, timeout: 30_000 });
+  space("init");
+  const add = (...args) => space("add", ...args, "--json");
+  add("--kind", "note", "--title", "Release checklist lives in the wiki now", "--body", "Moved from the old README; link it from the release issue.");
+  add("--kind", "note", "--title", "Ask about the staging database size before the migration", "--body", "Demo note for the render check.");
+  add("--kind", "note", "--title", "Tray icon reads badly on light menu bars");
+  add("--kind", "todo", "--title", "Rename the demo project folder", "--due", "2026-12-20");
+  add("--kind", "todo", "--title", "Write the onboarding page for new members");
+  const done = JSON.parse(add("--kind", "todo", "--title", "Update the screenshot fixtures"));
+  if (done?.id) space("done", done.id);
+  add("--kind", "knowledge", "--title", "How the demo service starts", "--body", "Three steps, all local.");
+  add("--kind", "note", "--title", "Naming rules for demo branches", "--project", "demo-app", "--zone", "shared", "--owner");
+  // One entry handed to a demo repository, so the Handed tab has a row.
+  const repo = path.join(seed.home, "dev", "demo-repo");
+  fs.mkdirSync(repo, { recursive: true });
+  // The seed's env only (no GIT_DIR / GIT_WORK_TREE from the caller; HOME is the temp home, so no
+  // global hooks or signing), and no system config either.
+  const g = (...args) =>
+    execFileSync("git", ["-C", repo, "-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      env: { ...seed.env, GIT_CONFIG_NOSYSTEM: "1" },
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 30_000,
+    });
+  if (!fs.existsSync(path.join(repo, ".git"))) {
+    g("init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(repo, ".gitignore"), "agents/tmp/\n");
+    g("add", ".");
+    g("commit", "-qm", "init");
+  }
+  const handed = JSON.parse(add("--kind", "note", "--title", "Context for the tray redesign", "--body", "Made-up note handed to the demo repository."));
+  if (handed?.id) space("hand", handed.id, "--repo", repo, "--as", "note", "--confirm", "--json");
+}
 
 /** Shape the seeded home for a case. */
 function shape(seed, kind) {
@@ -332,10 +384,18 @@ async function main() {
     for (const kind of CASES) {
       const seed = REAL ? null : seedHome(CLI, Date.now());
       if (seed) shape(seed, kind);
+      if (seed && process.env.V3_SPACE) {
+        try {
+          seedSpace(seed);
+        } catch (e) {
+          seed.cleanup?.();
+          throw e;
+        }
+      }
       const handle = REAL ? realBridge() : bridge(seed, kind);
       for (const [theme, a] of THEMES.filter(([t]) => !ONLY_THEMES || ONLY_THEMES.includes(t))) {
         const name = `${kind}-${theme}`;
-        const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: Number(process.env.V3_DSF || 1), colorScheme: a.mode === "light" ? "light" : "dark", locale: "en-US", timezoneId: "Europe/Berlin" });
+        const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: Number(process.env.V3_DSF || 1), colorScheme: a.mode === "light" ? "light" : "dark", locale: process.env.V3_LOCALE || "en-US", timezoneId: "Europe/Berlin" });
         await context.route(/^(?!http:\/\/127\.0\.0\.1).*/, (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
         const page = await context.newPage();
         const errors = [];
@@ -346,17 +406,18 @@ async function main() {
         const appearance = JSON.stringify({ ...a, accent: "theme", terminalFollows: true });
         await page.addInitScript(installTauriShim, { statics, windowLabel: TRAY ? "tray" : "main", storage: { "agent-switch-ui-window": "v3", "agent-switch-appearance": appearance, ...(kind === "worktrees" ? { "agent-switch-v3-layout": JSON.stringify({ tabs: [], active: null, comfortable: false, pinnedOnly: false, group: "project" }) } : {}), ...(kind === "tree-comfortable" ? { "agent-switch-v3-layout": JSON.stringify({ tabs: [], active: null, comfortable: true, pinnedOnly: false }) } : {}) } });
         await page.goto(`http://127.0.0.1:${port}/${TRAY ? "tray.html" : "index.html"}`);
-        // The window marks when its first read settled; wait for that, not a fixed time:
+        // The window marks when its first read settled (the sessions aside, found by its attribute,
+        // not its label, so V3_LOCALE works); wait for that, not a fixed time:
         // a slow first load used to be photographed as an empty home and pass as clean.
         const missing = [];
         if (TRAY) await page.waitForTimeout(Number(process.env.V3_WAIT || 6000));
         else {
           await page
-            .waitForSelector('[aria-label="Sessions window"][data-loaded="true"]', { timeout: Number(process.env.V3_WAIT || 60_000) })
+            .waitForSelector('aside[data-loaded="true"]', { timeout: Number(process.env.V3_WAIT || 60_000) })
             .catch(() => missing.push("first read never settled (Sessions window stays data-loaded=false)"));
           await page.waitForTimeout(1000);
           // A home with sessions must show them: an empty list there is a regression, not a clean frame.
-          if (kind !== "empty" && !(await page.locator('[aria-label="Sessions"] [role="button"]').count())) missing.push("no session rows on a home that has sessions");
+          if (kind !== "empty" && !(await page.locator('aside[data-loaded] [role="button"]').count())) missing.push("no session rows on a home that has sessions");
         }
         const first = page.locator("[aria-label='Sessions'] button, nav button").filter({ hasText: /\w/ }).first();
         const row = page.getByRole("button").filter({ hasText: kind === "forty" ? /Refactor|Investigate|Write/ : kind === "worktrees" ? /Knowledge/ : kind.startsWith("tree") ? /Council/ : /Knowledge|agent|data|galawork/ }).first();
@@ -378,7 +439,8 @@ async function main() {
         } else void first;
         // V3_CLICKS="Settings ⌘,|Agents": open a page by the accessible names of its buttons.
         for (const name of (process.env.V3_CLICKS ?? "").split("|").filter(Boolean)) {
-          await page.getByRole("button", { name, exact: true }).first().click().catch(() => {});
+          // A click that finds no button is a finding: the frame would show the page before it.
+          await page.getByRole("button", { name, exact: true }).first().click({ timeout: 10_000 }).catch(() => missing.push(`V3_CLICKS: no button named "${name}"`));
           await page.waitForTimeout(800);
         }
         if (process.env.V3_EVAL) log(JSON.stringify(await page.evaluate(process.env.V3_EVAL)));
@@ -408,5 +470,6 @@ async function main() {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]))
   main().catch((e) => {
     console.error(e);
-    process.exitCode = 1;
+    // Exit outright: an error mid-run can leave the dev server's handles open, and the run would hang.
+    process.exit(1);
   });
