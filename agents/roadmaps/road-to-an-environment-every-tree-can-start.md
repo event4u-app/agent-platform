@@ -4,6 +4,9 @@ status: open
 tree_pin: ca7462b08
 origin: analyze:inbox
 relates:
+  - slug: road-to-a-wrapper-that-holds-the-project
+    relation: consumes
+    note: "OQ-4 (owner, 2026-12-11): the manifest `agent-environment.yml` lives in the project's wrapper repository. Until a project has one, the main repository holds it."
   - slug: road-to-environments-started-from-nexus
     relation: informs
     note: "The Nexus surface of this product (bridge, window, tray, settings, service sweep, session variables) lives there, in `NX:agents/roadmaps/`. This file owns the product and its contract; that one only calls it."
@@ -168,7 +171,9 @@ from the same components Nexus shows.
 `(project, tree)`; the main checkouts are the tree `main`. Sessions do not own environments:
 every session working in that tree sees the same one, and an environment outlives a chat.
 
-**The manifest.** One thin file in the project's main repository says what Compose cannot:
+**The manifest.** One thin file, `agent-environment.yml`, in the project's wrapper repository
+(OQ-4; `road-to-a-wrapper-that-holds-the-project`), or in its main repository while the project
+has no wrapper, says what Compose cannot:
 which repositories play which role, which Compose files make one environment, which parts are
 switchable and what the others see while a part is off, where the browser enters and which
 path goes to which service, which values are rendered per environment, which keys are secrets
@@ -245,8 +250,8 @@ and un-sharing are open to every caller.
 | X7 | Does the agent see env values | redacted display | never | yes, in the rendered file | **Rendered outside the trees.** Stated limit: whoever may talk to the container engine can read a container's environment; so only development credentials, and the guard in D9. |
 | X8 | Data by default | own database volume and own cache per environment | shared server, database per environment, cache index | slices in a shared server | **Shared database server, own database; own cache container.** The engine limit (S8) rules out eight database servers. Own server stays an option. |
 | X9 | When nobody uses it | idle stop, opt-in | not covered | idle stop by default | **The owner's lifetime replaces both.** Idle stop is deferred. |
-| X10 | Real data | synthetic by default | real dumps exist; asks the owner | not covered | **A data class per environment**; sharing a `real` one is refused unless the owner rules otherwise (OQ-3). |
-| X11 | Plain `http://address:port` in the network | only as a diagnostic | the simplest answer | first of three ways | **Allowed, behind access protection, for class `synthetic`.** Stated limit: features that need a secure context do not work for the colleague. |
+| X10 | Real data | synthetic by default | real dumps exist; asks the owner | not covered | **A data class per environment.** Sharing a `real` one is a person's act with a confirmation per share and a shorter share clock (OQ-3, owner 2026-12-11). |
+| X11 | Plain `http://address:port` in the network | only as a diagnostic | the simplest answer | first of three ways | **Allowed, behind access protection.** Stated limit: features that need a secure context do not work for the colleague, and a `real` share travels over plain HTTP — said in its confirmation. |
 | X12 | Agent sandbox | a separate execution provider | not now | a later driver | **Out of this file** (non-goal), with a trigger in § Deferred. |
 | X13 | Order | window in the first slice | CLI, then Nexus and MCP | CLI, router, probe, then window | **The CLI comes first; Nexus and MCP follow as soon as one environment works end to end; the own window after Nexus's.** |
 | X14 | A window of its own | standalone app sharing components with Nexus | — | — | **Yes, Phase 11** (owner, turn 3: "ähnlich wie bei Nexus und switch"). The consolidation had deferred it to "a named user without Nexus"; the owner is that user. <!-- md-language-check: ignore --> |
@@ -263,6 +268,9 @@ and un-sharing are open to every caller.
 - **A ghost source path** in the consolidation (a folder that never existed) replaced by this
   round's codename.
 - **Two owner questions added** (OQ-10, OQ-11), both carried from the drafts without an answer.
+- **All eleven owner questions answered** on 2026-12-11 (§ Owner answers). OQ-3 and OQ-4 went
+  beyond the recommendation: real data may be shared with a confirmation, and the manifest
+  moves into a wrapper repository with its own roadmap.
 
 ## Phase 0 — Measure and clear the ground (blocks every default and threshold)
 
@@ -290,7 +298,8 @@ and un-sharing are open to every caller.
 
 ## Phase 1 — The product and its contract
 
-- [ ] **1.1 Name check** for the package and the command before anything is published, the
+- [ ] **1.1 Name check** for the package, the command `agent-environment`, its alias `agent-env`
+      and the manifest name `agent-environment.yml` (OQ-5) before anything is published, the
       same gate Agent Space is held behind (`README.md:48`).
 - [ ] **1.2 Scaffold `AE:`** in the shape of `apps/agent-space/`: `package.json` with the `bin`,
       `project.json`, `store-manifest.json`, isolated tests, `help`, `--json` on every command.
@@ -299,8 +308,9 @@ and un-sharing are open to every caller.
 - [ ] **1.4 Contract** `AE:docs/contracts/environment.md`: the manifest schema with a version,
       the states, the `--json` shapes, the operation record, the labels, exit codes.
 - [ ] **1.5 `init`**: reads Compose files, env templates, package manifests and an existing
-      development-container file. Runs nothing. Writes a proposed manifest with the source path
-      of every line and a list of what it could not decide.
+      development-container file. Runs nothing. Writes a proposed `agent-environment.yml` into
+      the wrapper repository when the project has one (else the main repository), with the
+      source path of every line and a list of what it could not decide.
 - [ ] **1.6 `plan`**: what would be started, under which names, on which port, from which tree
       or checkout per part, with which lifetime. Writes nothing.
 - [ ] **1.7 `doctor`, first rows**: fixed container names, published ports, external networks,
@@ -334,7 +344,9 @@ and un-sharing are open to every caller.
       them; `--extend`.
 - [ ] **3.2 Settings**: `agent-environment settings` with the global defaults for lifetime,
       retention, share and the warning lead; the manifest's project default; a changed default
-      leaves running environments as they resolved.
+      leaves running environments as they resolved. Built-in values (OQ-1): lifetime 8 h,
+      retention 7 days, share 2 h (30 min for class `real`), warning 15 min; clocks count wall
+      time, also while the machine sleeps (OQ-8).
 - [ ] **3.3 The supervisor**: starts with the first running environment, ends with the last,
       runs `sweep` on its interval; one per home (a pid file elects it).
 - [ ] **3.4 Labels carry the deadlines**; `sweep` rebuilds a lost state file from them.
@@ -388,7 +400,10 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 
 - [ ] **8.1 `share <env> --for <duration>`**: the gateway binds to the chosen interface, access
       protection is switched on, the address is printed; un-sharing binds to loopback again.
-- [ ] **8.2 The rule on data class** (X10) and the secure-context notice (X11).
+- [ ] **8.2 The rule on data class** (X10, OQ-3): a `real` environment is shared only by a
+      person, after a confirmation that names the data class, the plain-HTTP limit and the
+      deadline; its share clock defaults to 30 min; an agent's share is refused for every
+      class. The secure-context notice (X11) on every share.
 - [ ] **8.3 What the product must read from its environment** for this to work (G2): relative
       addresses, origins and the dev server's allowed hosts from env, host-only cookies with a
       name per environment.
@@ -437,7 +452,7 @@ once and are moved, not drawn twice.
 | AC-2 | `ready` is shown only after every declared edge was probed; a broken edge is named. | 2 |
 | AC-3 | gps is off after a plain `up`; on and off again in a running environment; no other environment changes. | 6 |
 | AC-4 | A lifetime given at `up` holds; one changed later holds; with none given the global default holds; a changed default leaves running environments alone; at the deadline the environment stops and keeps its data and address; after the retention it is gone; both are announced before they happen; all of it also after a reboot and with Nexus not installed. | 2, 3 |
-| AC-5 | A second device opens a shared environment by address and port, is asked for access, and loses it at the share deadline; no database or cache port answers from the network. | 8 |
+| AC-5 | A second device opens a shared environment by address and port, is asked for access, and loses it at the share deadline; no database or cache port answers from the network; a `real` environment is shared only after the person's confirmation and ends at its shorter deadline. | 8 |
 | AC-6 | With Nexus not installed, every command works. | 1–3 |
 | AC-7 | (Nexus) — see `road-to-environments-started-from-nexus` AC-N1. | 4 |
 | AC-8 | An agent starts and stops an environment through MCP and is refused sharing, `never` and removal of data. | 5 |
@@ -495,7 +510,7 @@ once and are moved, not drawn twice.
 | Nothing runs `sweep` (no Nexus, no call, supervisor killed) | an environment outlives its lifetime | labels on the containers; the next call enforces; stated in the docs as the limit of a product without a service |
 | The engine restarts containers by their own restart policy after a reboot | an expired environment is up again | the overlay sets the restart policy; 3.6 |
 | Env values are readable through the engine | a secret reaches an agent | development credentials only; forbidden-host guard; stated limit (X7) |
-| A shared environment shows real customer data | a data-protection incident | data class; refusal by default; access protection; OQ-3 |
+| A shared environment shows real customer data | a data-protection incident | data class; a person's act with a confirmation per share; 30 min share clock; access protection; never an agent (OQ-3) |
 | Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3 |
 | The state file and the engine disagree | wrong status, wrong cleanup | labels decide what runs, the file decides what is reserved; `doctor` shows both |
 | Copy at volume level does not exist on this engine | 7.2 has no fast path | 0.5 decides before anything is planned on it |
@@ -533,23 +548,25 @@ once and are moved, not drawn twice.
 | D9 | Values rendered outside the trees; the rendered files are the one declared store that may hold a secret | agent (settles X6, X7) |
 | D10 | Shared database server with a database per environment; a cache container per environment | agent (settles X8), confirmed or overturned by 0.4–0.5 |
 | D11 | Opening is a person's act | agent (the existing Nexus rule) |
-| D12 | A window of its own, after Nexus's, from shared components | owner, 2026-12-11 (turn 3); the order is OQ-10 |
+| D12 | A window of its own, after Nexus's, from shared components | owner, 2026-12-11 (turn 3; order OQ-10) |
+| D13 | The manifest lives in the project's wrapper repository | owner, 2026-12-11 (OQ-4) |
+| D14 | `real` data may be shared, by a person, with a confirmation per share | owner, 2026-12-11 (OQ-3) |
 
-## Decisions open for the owner
+## Owner answers (2026-12-11, asked one per turn)
 
-| # | Question | Recommendation |
-|---|---|---|
-| OQ-1 | Built-in defaults for the three clocks | lifetime 8 h, retention 7 days, share 2 h, warning 15 min — numbers to replace after 0.8 |
-| OQ-2 | What the lifetime does when it runs out: stop (keep data), or remove | stop; removal is the retention's job |
-| OQ-3 | May an environment with real customer data be shared in the network at all | no; only `synthetic` |
-| OQ-4 | Where the manifest lives: the project's main repository, or the owner's home | the repository, so the team has it and it works without Nexus |
-| OQ-5 | The file's name and the command's short form (`agent-env`) | decide with the name check (1.1) |
-| OQ-6 | How much memory the container engine may have | decide on the reading page |
-| OQ-7 | May an agent extend a lifetime, and up to what | yes, up to the project's maximum; never to `never` |
-| OQ-8 | Does a lifetime count wall-clock time or only time the machine is awake | wall clock; it is what a person expects from "until 18:00" |
-| OQ-9 | Phase 10.1 earlier, on a machine in the office | only if 0.4 says so (stop rule 3) |
-| OQ-10 | When the own window comes: after Nexus's window (Phase 11 as written), or before it | after; one set of components, drawn once |
-| OQ-11 | Does an environment start with a session on its own, or only on request | on request (button, CLI, or an agent through MCP); a session start never pulls 2 GB on its own |
+| # | Question | Answer | Lands in |
+|---|---|---|---|
+| OQ-1 | Built-in defaults for the three clocks | lifetime 8 h, retention 7 days, share 2 h, warning 15 min (as recommended); still replaced by measured values if 0.8 argues for it | 3.2 |
+| OQ-2 | What the lifetime does when it runs out | stop and keep data, slot and address; removal is the retention's job | D7, 3.1 |
+| OQ-3 | May an environment with real customer data be shared in the network | **yes, with a confirmation per share** by a person, never an agent; the share clock for `real` is 30 min (agent's call, from the owner's "shorter deadline") | X10, 8.2, AC-5 |
+| OQ-4 | Where the manifest lives | **in a wrapper repository per project**, the default for everything platform-related — its own roadmap, `road-to-a-wrapper-that-holds-the-project` | How it works, 1.5 |
+| OQ-5 | Names | alias `agent-env`; manifest `agent-environment.yml` | 1.1 |
+| OQ-6 | Memory for the container engine | decided on the reading page after Phase 0 | 0.4, 0.8 |
+| OQ-7 | May an agent extend a lifetime | yes, up to the project's maximum; never to `never`; without a maximum, once by the default lifetime | 3.7, 5.1 |
+| OQ-8 | Wall clock or awake time | wall clock | 3.2 |
+| OQ-9 | Phase 10.1 earlier | only if Phase 0 says so (stop rule 3) | Phase 10 |
+| OQ-10 | When the own window comes | after Nexus's window | Phase 11 |
+| OQ-11 | Start with a session on its own | on request only (button, CLI, an agent through MCP) | Nexus 5.1 |
 
 ## Estate reconciliation
 
