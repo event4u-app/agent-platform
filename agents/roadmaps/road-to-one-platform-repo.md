@@ -514,6 +514,31 @@ now), the other did not, so R17 stands.
       account modules by name (history, notify and the `link/` files belong to
       other roadmaps' surfaces), so whether they belong in `packages/accounts`
       is a placement question for the owner; nothing was moved.
+      Re-screen 2026-12-11 (`scripts/divergence.mjs`): `history.ts` has diverged
+      (33 lines) and `session-pin.ts` is newly identical. Closed imports measured
+      by hand, because the script's column only follows runtime chains into
+      engine directories. Of the not-yet-moved identical modules, only
+      `keep-unknown.ts`, `notify.ts` (imports `keep-unknown`) and
+      `release-notes.ts` import nothing from a module that differs between the
+      apps. `privacy-status.ts` and `session-pin.ts` import only a type from a
+      diverged module (`QuarantineState` from `store-guard`, `ProviderId` from
+      `providers`), and that type is identical in both apps, so they could move
+      together with the type. `link/candidates.ts` (type `AccountLimits`, which
+      differs), `link/pace.ts` and `link/summary.ts` (runtime imports of `raise`
+      and `requests`, which differ) cannot move yet.
+      Placement of the three closed modules was put to a panel (the lane brief
+      reports the AI council's seats not answering since 2026-12-07, an
+      agent-config issue; one independent Opus agent and Codex, same
+      neutral prompt, options "1 packages/accounts, 2 a new shared package,
+      3 leave per app"). Split: Opus chose 1 for `keep-unknown` (the account
+      modules `profiles`, `rebind`, `pools`, `mappings` import it, and today's
+      `vendor.mjs` rewrites only package-local imports) and 3 for `notify`
+      (session telemetry, one module) and `release-notes` (four copies, CLI and
+      GUI per app; moving the CLI copy alone removes no duplicate). Codex chose 2,
+      `packages/app-support`, for all three, with `release-notes` vendored into
+      both CLI and GUI trees. Split verdict, so nothing moved; the placement is an
+      owner question. Record: `agents/runtime/council/panel-6-3-placement-prompt.md`
+      and `responses/panel-6-3-placement-{opus,codex}.md` (machine-local).
 
 ## Deferred, each with its trigger
 
