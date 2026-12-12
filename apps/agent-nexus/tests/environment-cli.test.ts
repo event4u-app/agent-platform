@@ -186,19 +186,22 @@ function based(arg: string, from: string): string {
   return m ? `${m[1]}${path.resolve(from, m[2]!)}` : arg;
 }
 
-test("--tree and --manifest: a drive-less or UNC path resolves like a relative one, against the caller's folder and its drive", gate, () => {
+test("--tree and --manifest: relative paths resolve against the caller's folder, drive-less ones onto the caller's drive root, UNC paths stay as given", gate, () => {
   const s = stub();
   const home = tmp("env-home-");
   const unc = "\\\\srv\\share\\b";
-  const r = run(home, s.bin, ["environment", "plan", "--tree", "a=/work/a", "--tree", `b=${unc}`, "--manifest", "/m.yml", "--json"], { log: s.log });
+  // Drive-relative (`C:wt`) on the caller's own drive: against the caller's folder, not a drive root.
+  const driveRel = `${path.win32.parse(home).root.slice(0, 2)}wt`;
+  const r = run(home, s.bin, ["environment", "plan", "--tree", "a=/work/a", "--tree", `b=${unc}`, "--tree", `c=${driveRel}`, "--manifest", "/m.yml", "--json"], { log: s.log });
   assert.equal(r.status, 0, r.stderr);
   const args = calls(s)[0]!.args;
-  assert.deepEqual(args, ["plan", "--json", `--tree=a=${path.resolve(home, "/work/a")}`, `--tree=b=${path.resolve(home, unc)}`, `--manifest=${path.resolve(home, "/m.yml")}`]);
+  assert.deepEqual(args, ["plan", "--json", `--tree=a=${path.resolve(home, "/work/a")}`, `--tree=b=${path.resolve(home, unc)}`, `--tree=c=${path.resolve(home, driveRel)}`, `--manifest=${path.resolve(home, "/m.yml")}`]);
   if (process.platform === "win32") {
     const drive = path.win32.parse(home).root.toLowerCase();
     assert.ok(args[2]!.slice("--tree=a=".length).toLowerCase().startsWith(drive), `${args[2]} is on the caller's drive ${drive}`);
-    assert.ok(args[4]!.slice("--manifest=".length).toLowerCase().startsWith(drive), `${args[4]} is on the caller's drive ${drive}`);
+    assert.ok(args[5]!.slice("--manifest=".length).toLowerCase().startsWith(drive), `${args[5]} is on the caller's drive ${drive}`);
     assert.equal(args[3], `--tree=b=${unc}`, "a UNC path stays as it is");
+    assert.equal(args[4], `--tree=c=${path.win32.join(home, "wt")}`, "a drive-relative path on the caller's drive is inside the caller's folder");
   }
 });
 
