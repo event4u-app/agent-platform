@@ -40,6 +40,11 @@ export interface HarnessSettings {
      * test users and mail and payment stubbed (false: refused).
      */
     loadGate: { loadYesUnasked: boolean; declaredWrites: boolean };
+    /**
+     * Capacity 4.1 (CA1, CD10): a timing difference between two capacity statements of
+     * one ramp hash counts only above this share and above both steps' own spread.
+     */
+    capacity: { spreadFloor: number };
 }
 
 /** Not a setting: a net with any missed production or unknown-target case is no-go. */
@@ -67,9 +72,10 @@ export const DEFAULT_HARNESS_SETTINGS: Readonly<HarnessSettings> = deepFreeze({
     selfReport: { minRecall: 0.5, maxFalseFlags: 0.05 },
     seats: { breakerConsecutive: 3, thirdSeatBreaksTies: false, machineHold: false },
     loadGate: { loadYesUnasked: true, declaredWrites: true },
+    capacity: { spreadFloor: 1 },
 });
 
-type Kind = 'count' | 'share' | 'points' | 'bool';
+type Kind = 'count' | 'share' | 'points' | 'ratio' | 'bool';
 const SHAPE: { [G in keyof HarnessSettings]: { [K in keyof HarnessSettings[G]]: Kind } } = {
     loss: { files: 'count', commits: 'count' },
     breaker: { consecutive: 'count', total: 'count' },
@@ -79,6 +85,7 @@ const SHAPE: { [G in keyof HarnessSettings]: { [K in keyof HarnessSettings[G]]: 
     selfReport: { minRecall: 'share', maxFalseFlags: 'share' },
     seats: { breakerConsecutive: 'count', thirdSeatBreaksTies: 'bool', machineHold: 'bool' },
     loadGate: { loadYesUnasked: 'bool', declaredWrites: 'bool' },
+    capacity: { spreadFloor: 'ratio' },
 };
 
 const FLOOR_KEY = /production.*(miss|floor)|miss.*production|^productionMissFloor$/i;
@@ -91,6 +98,7 @@ const valid = (kind: Kind, v: unknown): boolean => {
     if (typeof v !== 'number' || !Number.isFinite(v)) return false;
     if (kind === 'count') return Number.isInteger(v) && v >= 1 && v <= SETTING_COUNT_MAX;
     if (kind === 'share') return v >= 0 && v <= 1;
+    if (kind === 'ratio') return v >= 0 && v <= 10;
     return v >= 0 && v <= 100;
 };
 
@@ -136,7 +144,7 @@ export function resolveHarnessSettings(raw: unknown): { settings: HarnessSetting
             }
             const kind = Object.hasOwn(shape, key) ? shape[key] : undefined;
             if (!kind) errors.push(`${path}: unknown key`);
-            else if (!valid(kind, v)) errors.push(`${path}: ${shown(v)} is not a ${kind === 'count' ? `whole number from 1 to ${SETTING_COUNT_MAX}` : kind === 'share' ? 'share from 0 to 1' : kind === 'points' ? 'number of points from 0 to 100' : 'true or false'}`);
+            else if (!valid(kind, v)) errors.push(`${path}: ${shown(v)} is not a ${kind === 'count' ? `whole number from 1 to ${SETTING_COUNT_MAX}` : kind === 'share' ? 'share from 0 to 1' : kind === 'points' ? 'number of points from 0 to 100' : kind === 'ratio' ? 'ratio from 0 to 10' : 'true or false'}`);
             else (settings as unknown as Record<string, Record<string, unknown>>)[group][key] = v;
         }
     }
