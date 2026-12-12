@@ -667,7 +667,7 @@ function agentEnvironment(name: string, argv: string[]): Part {
     const never = [...opts.values()].some((v) => v.trim().toLowerCase() === 'never');
     if (flagSet.has('version') || flagSet.has('help') || !sub || sub === 'help') return read(`${name} prints its help or version`);
     // --machine runs the command on another host; from a project folder these send its trees and named secret keys there first.
-    if (opts.has('machine') && ['plan', 'up', 'start', 'doctor', 'switch', 'reset'].includes(sub)) return opens(`${key} --machine sends the trees and the named secret keys to another machine`);
+    if (opts.has('machine') && ['plan', 'up', 'start', 'doctor', 'switch'].includes(sub)) return opens(`${key} --machine sends the trees and the named secret keys to another machine`);
     switch (sub) {
         case 'status':
         case 'url':

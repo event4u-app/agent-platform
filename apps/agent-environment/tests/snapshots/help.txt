@@ -126,8 +126,8 @@ Options
                        stop, remove, status, url, logs, lifetime, settings,
                        doctor, sweep, unshare, switch, reset, caches, whoami,
                        home. From a project folder its trees go first, by Git
-                       (one snapshot commit each, uncommitted and untracked
-                       work included, an untracked .env never), with the secret
+                       (one snapshot commit each, no history, uncommitted and
+                       untracked work included, a .env never), with the secret
                        keys the manifest names on standard input. share stays
                        here: on a rented host its network is the internet
   --json               the contract (docs/contracts/environment.md); up prints

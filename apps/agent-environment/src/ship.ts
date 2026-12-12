@@ -11,7 +11,9 @@ import * as path from "node:path";
 
 import { refused } from "./errors.js";
 import { firstLine, runGit } from "./git.js";
-import { type Env, ensureDir, exists, gitTreeOf, layout, openHome, writeMachineSecrets } from "./home.js";
+import { parse as parseYaml } from "yaml";
+
+import { type Env, ensureDir, exists, gitTreeOf, layout, openHome, realOrPlanned, withLock, writeMachineSecrets } from "./home.js";
 import { type Manifest } from "./manifest.js";
 import { parseDotenv } from "./render.js";
 import { resolveTrees } from "./trees.js";
@@ -61,6 +63,11 @@ export function secretNames(m: Manifest): string[] {
 
 /** What a call for `tree` of `m` sends: the Git trees it reads, the manifest's place, the named secrets. */
 export function planShip(m: Manifest, tree: string, treeDirs: Readonly<Record<string, string>>, cwd: string, env: Env): ShipPlan {
+  // The manifest travels as it is: a repository path it states absolutely would point at this laptop there.
+  const raw = parseYaml(fs.readFileSync(m.file, "utf8")) as { repositories?: Record<string, { path?: unknown }> } | null;
+  for (const [k, r] of Object.entries(raw?.repositories ?? {})) {
+    if (typeof r?.path === "string" && (path.isAbsolute(r.path) || path.win32.isAbsolute(r.path))) throw refused(`repositories.${k}.path is ${r.path}, a path of this laptop; a machine needs it relative to the manifest`, { needs: "relative-paths" });
+  }
   const resolved = resolveTrees(m, tree, treeDirs, cwd);
   const used = new Set<string>([m.dir, ...Object.values(m.repositories).map((r) => r.path), ...Object.values(resolved).map((r) => r.dir)]);
   const roots = new Map<string, string>();
@@ -81,15 +88,19 @@ export function planShip(m: Manifest, tree: string, treeDirs: Readonly<Record<st
   const names = secretNames(m);
   const secrets: ShipPlan["secrets"] = [];
   const leftOut: string[] = [];
+  // Every main checkout gets its .env written on each send, empty when nothing is named or set:
+  // a key removed here is gone there too.
   for (const d of new Set([m.dir, ...Object.values(m.repositories).map((r) => r.path)])) {
+    const rel = path.relative(base, d);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
     const file = path.join(d, ".env");
-    if (!exists(file)) continue;
-    leftOut.push(file);
-    if (!names.length) continue;
-    const all = parseDotenv(fs.readFileSync(file, "utf8"));
     const values: Record<string, string> = {};
-    for (const k of names) if (typeof all[k] === "string" && all[k] !== "") values[k] = all[k] as string;
-    if (Object.keys(values).length) secrets.push({ rel: toPosix(path.relative(base, d)) || ".", values });
+    if (exists(file)) {
+      leftOut.push(file);
+      const all = parseDotenv(fs.readFileSync(file, "utf8"));
+      for (const k of names) if (typeof all[k] === "string" && all[k] !== "") values[k] = all[k] as string;
+    }
+    secrets.push({ rel: toPosix(rel) || ".", values });
   }
   return { base, trees, manifest: toPosix(path.relative(base, m.file)), secrets, leftOut };
 }
@@ -115,13 +126,14 @@ const isEnvFile = (p: string): boolean => {
 };
 
 /**
- * The snapshot commit of `dir`: HEAD plus its uncommitted and untracked-not-ignored files, without
- * a `.env` file HEAD does not already hold. Only a temporary index is written; the person's index,
- * branch and files stay as they are.
+ * The snapshot commit of `dir`: the files of HEAD plus its uncommitted and untracked-not-ignored
+ * ones, without any `.env` file, tracked or not. It has no parent, so a push carries this one tree
+ * and none of the history (a secret committed once and deleted since stays here). Only a temporary
+ * index is written; the person's index, branch and files stay as they are.
  */
 export function snapshot(dir: string, env: Env): { commit: string; left: string[] } {
   const idx = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "aenv-ship-")), "index");
-  const e: Env = { ...env, ...IDENT, GIT_INDEX_FILE: idx };
+  const e: Env = { ...env, ...IDENT, GIT_INDEX_FILE: idx, GIT_LITERAL_PATHSPECS: "1" };
   const git = (args: string[]): string => {
     const r = runGit(args, { cwd: dir, env: e });
     if (r.status !== 0) throw refused(`${dir}: git ${args[0]}: ${firstLine(r.stderr)}`);
@@ -131,11 +143,10 @@ export function snapshot(dir: string, env: Env): { commit: string; left: string[
     if (runGit(["rev-parse", "--verify", "-q", "HEAD"], { cwd: dir, env: e }).status !== 0) throw refused(`${dir} has no commit yet; a machine receives a tree from its first commit on`);
     git(["read-tree", "HEAD"]);
     git(["add", "-A"]);
-    const added = git(["diff", "--cached", "--name-only", "--diff-filter=A", "-z", "HEAD"]).split("\0").filter(Boolean);
-    const left = added.filter(isEnvFile);
+    const left = git(["ls-files", "-z"]).split("\0").filter(Boolean).filter(isEnvFile);
     if (left.length) git(["rm", "--cached", "-q", "--", ...left]);
     const tree = git(["write-tree"]);
-    const commit = git(["commit-tree", tree, "-p", "HEAD", "-m", "agent-environment snapshot"]);
+    const commit = git(["commit-tree", tree, "-m", "agent-environment snapshot"]);
     return { commit, left };
   } finally {
     fs.rmSync(path.dirname(idx), { recursive: true, force: true });
@@ -168,11 +179,14 @@ function sourcesRoot(env: Env, project: string): { root: string; stores: string 
   return { root: path.join(sources, project), stores: path.join(sources, ".stores", project) };
 }
 
-/** A relative path below `root` that cannot leave it. */
+/** A relative path below `root` that cannot leave it, by its name or through a link on the way. */
 function below(root: string, rel: string): string {
-  if (rel === ".") return root;
-  if (path.posix.isAbsolute(rel) || rel.split("/").some((s) => s === ".." || s === "")) throw refused(`${JSON.stringify(rel)} is not a path below the project`);
-  return path.join(root, ...rel.split("/"));
+  if (path.posix.isAbsolute(rel) || (rel !== "." && rel.split("/").some((s) => s === ".." || s === "" || s === "."))) throw refused(`${JSON.stringify(rel)} is not a path below the project`);
+  const p = rel === "." ? root : path.join(root, ...rel.split("/"));
+  const realRoot = realOrPlanned(root);
+  const real = realOrPlanned(p);
+  if (!realRoot || !real || (real !== realRoot && !real.startsWith(realRoot + path.sep))) throw refused(`${JSON.stringify(rel)} leads out of the project through a link`);
+  return p;
 }
 
 /** Creates the bare stores the laptop pushes into; answers where they are. */
@@ -197,9 +211,14 @@ const envLine = (k: string, v: string): string => {
   return `${k}='${v}'\n`;
 };
 
-/** Checks out each tree at its commit (outer trees first) and writes the named secrets. */
-export function checkoutOnHost(env: Env, input: CheckoutInput): { root: string; trees: string[] } {
+/** Checks out each tree at its commit (outer trees first) and writes the named secrets, one send at a time. */
+export async function checkoutOnHost(env: Env, input: CheckoutInput): Promise<{ root: string; trees: string[] }> {
   const { root, stores: storesDir } = sourcesRoot(env, input.project);
+  ensureDir(path.dirname(storesDir));
+  return withLock(`${storesDir}.lock`, { what: `the trees of ${input.project}`, waitMs: 120_000 }, () => checkoutLocked(root, storesDir, env, input));
+}
+
+function checkoutLocked(root: string, storesDir: string, env: Env, input: CheckoutInput): { root: string; trees: string[] } {
   const done: string[] = [];
   for (const t of [...input.trees].sort((a, b) => a.rel.split("/").length - b.rel.split("/").length || a.rel.localeCompare(b.rel))) {
     if (!STORE_KEY.test(t.store) || !/^[0-9a-f]{40,64}$/.test(t.commit)) throw refused("a tree names no store or commit");

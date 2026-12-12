@@ -204,6 +204,7 @@ export function mustBeInstalled(m: Machine): Installed {
 export const BOOTSTRAP_SH = `set -eu
 VERSION="$1"; SHA_X64="$2"; SHA_ARM64="$3"
 RUNTIME="$HOME/.event4u/environment-runtime"
+case "$RUNTIME" in *[!A-Za-z0-9/._-]*) echo "agent-environment: the account's home $HOME holds a character a wrapper or crontab line cannot carry safely" >&2; exit 3 ;; esac
 case "$(uname -s)" in Linux) ;; *) echo "agent-environment: a machine runs Linux; this one is $(uname -s)" >&2; exit 3 ;; esac
 case "$(uname -m)" in
   x86_64|amd64) ARCH=x64; SHA="$SHA_X64" ;;
@@ -241,6 +242,7 @@ echo "docker=$DOCKER"
  */
 export const PACKAGE_SH = `set -eu
 RUNTIME="$HOME/.event4u/environment-runtime"
+case "$RUNTIME" in *[!A-Za-z0-9/._-]*) echo "agent-environment: the account's home holds a character a wrapper or crontab line cannot carry safely" >&2; exit 3 ;; esac
 rm -rf "$RUNTIME/pkg.new"
 mkdir -p "$RUNTIME/pkg.new" "$RUNTIME/bin"
 tar -xzf - -C "$RUNTIME/pkg.new" 2>/dev/null
@@ -259,11 +261,17 @@ echo "bin=$BIN"
 "$BIN" --version --json
 `;
 
-/** The way out on the host: the sweep line, the runtime and the home. Argument: the home. */
+/**
+ * The way out on the host: the sweep line, the runtime and the home — only the fixed home install
+ * made, never a path the laptop sends. Argument: require-empty refuses a home that still holds
+ * an environment (an install that stopped half way has no runtime to remove them with).
+ */
 export const UNINSTALL_SH = `set -eu
-HOMEDIR="$1"
+HOMEDIR="$HOME/.event4u/environment"
 RUNTIME="$HOME/.event4u/environment-runtime"
-case "$HOMEDIR" in "$HOME"/*) ;; *) echo "agent-environment: $HOMEDIR is not below the account's home; nothing removed" >&2; exit 3 ;; esac
+if [ "\${1:-}" = require-empty ] && [ -d "$HOMEDIR/environments" ] && [ -n "$(ls -A "$HOMEDIR/environments" 2>/dev/null)" ]; then
+  echo "agent-environment: $HOMEDIR still holds environments and there is no runtime to remove them with; nothing removed" >&2; exit 3
+fi
 { crontab -l 2>/dev/null | grep -vF '${SWEEP_MARK}' || true; } | crontab -
 rm -rf "$RUNTIME" "$HOMEDIR"
 echo removed

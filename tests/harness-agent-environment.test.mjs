@@ -60,3 +60,9 @@ test("another machine: sending trees and installing there are outward C, listing
   assert.equal(run("agent-env machine list").class, "A");
   assert.equal(run("agent-env status --machine box").class, "A");
 });
+
+test("reset on another machine keeps its delete effect", () => {
+  const c = run("agent-env reset shop.main --machine box");
+  assert.equal(c.class, "C");
+  assert.ok(c.effects.some((e) => e.verb === "delete"));
+});

@@ -114,8 +114,8 @@ agent-environment machine connect box                     # http://127.0.0.1:<po
 agent-environment stop --machine box
 ```
 
-The tree travels as a Git snapshot (uncommitted work included, an untracked `.env`
-never); the secret keys the manifest names go separately and only those. The
+The tree travels as a Git snapshot without history (uncommitted work included, a
+`.env` never); the secret keys the manifest names go separately and only those. The
 host's own sweep keeps the clocks while the laptop sleeps. `share` does not run on
 a machine. Details and the trust boundary: `docs/contracts/environment.md`
 § Another machine.

@@ -41,7 +41,7 @@ const transport = (c: Ctx): SshTransport => c.deps.ssh ?? realSsh;
 /** The commands `--machine` forwards. `share` stays on the laptop: on a rented host its network is the internet. */
 export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "settings", "doctor", "sweep", "unshare", "switch", "reset", "caches", "whoami", "home"]);
 /** Forwarded commands that read the project's files: its trees are sent first when the folder has a manifest. */
-const SENDS = new Set(["plan", "up", "start", "doctor", "switch", "reset"]);
+const SENDS = new Set(["plan", "up", "start", "doctor", "switch"]);
 /** Forwarded commands whose environment, when not named, is the one of this folder. */
 const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs"]);
 
@@ -137,16 +137,23 @@ async function install(c: Ctx, m: Machine): Promise<number> {
 
 async function uninstall(c: Ctx, m: Machine): Promise<number> {
   requirePerson(c.deps.caller, "removing Agent Environment from a machine");
-  const inst = mustBeInstalled(m);
   const t = transport(c);
-  const status = await t.exec(m.ssh, remoteCommand([inst.bin, "status", "--json"]));
-  if (status.code === 255) throw unreachable(m, status.stderr);
-  const ids = status.code === 0 ? ((JSON.parse(status.stdout) as { environments?: { id: string }[] }).environments ?? []).map((e) => e.id) : [];
+  const inst = m.installed;
+  let ids: string[] = [];
+  if (inst) {
+    const status = await t.exec(m.ssh, remoteCommand([inst.bin, "status", "--json", "--read-only"]));
+    if (status.code === 255) throw unreachable(m, status.stderr);
+    // An inventory that cannot be read is not an empty one: removing the home would lose what manages the rest.
+    if (status.code === 127) ids = [];
+    else if (status.code !== 0) throw failed(`machine ${m.name} could not list its environments (exit ${status.code}: ${firstLine(status.stderr)}); nothing removed`);
+    else ids = ((JSON.parse(status.stdout) as { environments?: { id: string }[] }).environments ?? []).map((e) => e.id);
+  }
   if (ids.length && !c.a.flags.has("data")) throw refused(`machine ${m.name} still holds ${ids.join(", ")}; machine uninstall ${m.name} --data removes them with their data first`, { environments: ids });
-  for (const id of ids) await onMachine(t, m, remoteCommand([inst.bin, "remove", id, "--data", "--json"]), `removing ${id}`, { timeoutMs: 600_000 });
-  await onMachine(t, m, remoteCommand(["sh", "-s", "--", inst.home]), "removing Agent Environment", { input: UNINSTALL_SH });
+  for (const id of ids) await onMachine(t, m, remoteCommand([(inst as Installed).bin, "remove", id, "--data", "--json"]), `removing ${id}`, { timeoutMs: 600_000 });
+  // Without a working runtime (a first install that stopped half way) the script removes only a home with no environment in it.
+  await onMachine(t, m, remoteCommand(["sh", "-s", "--", inst ? "checked" : "require-empty"]), "removing Agent Environment", { input: UNINSTALL_SH });
   await changeMachines(c.env, c.deps.guard, (list) => list.map((x) => (x.name === m.name ? { ...x, installed: null } : x)));
-  return c.emit({ machine: m.name, removed: ids, home: inst.home, runtime: inst.runtime }, `machine ${m.name}: ${ids.length ? `removed ${ids.join(", ")} with their data, then ` : ""}removed ${inst.runtime}, ${inst.home} and its sweep line\n`);
+  return c.emit({ machine: m.name, removed: ids }, `machine ${m.name}: ${ids.length ? `removed ${ids.join(", ")} with their data, then ` : ""}removed its runtime, its home and its sweep line\n`);
 }
 
 const freePort = (port: number): Promise<boolean> =>
@@ -187,11 +194,11 @@ async function connect(c: Ctx, m: Machine, given: string | undefined): Promise<n
 }
 
 /** The host's half of sending trees: `__ship prepare|checkout`, the input as JSON on standard input. */
-export function shipCommand(c: Ctx, readInput: () => string = () => fs.readFileSync(0, "utf8")): number {
+export async function shipCommand(c: Ctx, readInput: () => string = () => fs.readFileSync(0, "utf8")): Promise<number> {
   const phase = c.a.positional[1];
   const input = JSON.parse(readInput()) as unknown;
   if (phase === "prepare") return c.emit(prepareOnHost(c.env, input as PrepareInput), "");
-  if (phase === "checkout") return c.emit(checkoutOnHost(c.env, input as CheckoutInput), "");
+  if (phase === "checkout") return c.emit(await checkoutOnHost(c.env, input as CheckoutInput), "");
   throw usage("__ship prepare|checkout");
 }
 
@@ -217,7 +224,8 @@ export async function forwardCommand(c: Ctx, command: string, argv: readonly str
     hasManifest = false;
   }
   if (SENDS.has(command) && hasManifest && !(explicitEnv && (command === "up" || command === "start") && !manifestFile)) {
-    const sent = await send(c, m, inst);
+    if (c.a.flags.has("read-only")) throw refused(`${command} --read-only changes nothing, but --machine sends the trees there first; run it with --read-only on this machine, or without it on ${m.name}`);
+    const sent = await send(c, m, inst, vars);
     cwd = sent.cwd;
     args = sent.args(rest);
   } else if (NAMES_ENV.has(command) && !explicitEnv && hasManifest) {
@@ -262,14 +270,14 @@ function withoutTarget(argv: readonly string[]): string[] {
 }
 
 /** Sends the trees this folder's environment reads; answers the host's folder and how to rewrite the arguments. */
-async function send(c: Ctx, m: Machine, inst: Installed): Promise<{ cwd: string; args: (argv: readonly string[]) => string[] }> {
+async function send(c: Ctx, m: Machine, inst: Installed, vars: Readonly<Record<string, string>>): Promise<{ cwd: string; args: (argv: readonly string[]) => string[] }> {
   const t = transport(c);
   const tf = splitTreeFlags(c.a.many.get("tree") ?? []);
   const target = resolveTarget(c.deps, { manifest: c.a.one.get("manifest"), tree: tf.name, treeDirs: tf.dirs });
   const plan = planShip(target.manifest, target.tree, target.treeDirs, c.deps.cwd, c.env);
   const project = target.manifest.project;
   const stores = [...new Set(plan.trees.map((x) => storeKey(x.store)))];
-  const prep = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "prepare", "--json"]), "preparing its stores", { input: JSON.stringify({ project, stores } satisfies PrepareInput) })) as { root: string; stores: Record<string, string> };
+  const prep = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "prepare", "--json"], { vars }), "preparing its stores", { input: JSON.stringify({ project, stores } satisfies PrepareInput) })) as { root: string; stores: Record<string, string> };
   const trees: CheckoutInput["trees"] = [];
   const left: string[] = [];
   for (const tree of plan.trees) {
@@ -278,11 +286,13 @@ async function send(c: Ctx, m: Machine, inst: Installed): Promise<{ cwd: string;
     const key = storeKey(tree.store);
     const dest = prep.stores[key];
     if (!dest) throw failed(`machine ${m.name} prepared no store for ${tree.rel}`);
-    const push = runGit(["push", "--force", "--quiet", t.gitUrl(m.ssh, dest), `${snap.commit}:${refFor(tree.rel)}`], { cwd: tree.dir, env: { ...c.env, ...t.gitEnv() } });
+    // The URL maps to itself, so no url.*.insteadOf or pushInsteadOf of the person's Git configuration sends it elsewhere.
+    const url = t.gitUrl(m.ssh, dest);
+    const push = runGit(["-c", `url.${url}.insteadOf=${url}`, "-c", `url.${url}.pushInsteadOf=${url}`, "push", "--force", "--quiet", url, `${snap.commit}:${refFor(tree.rel)}`], { cwd: tree.dir, env: { ...c.env, ...t.gitEnv() } });
     if (push.status !== 0) throw failed(`sending ${tree.rel} to machine ${m.name}: ${firstLine(push.stderr)}`);
     trees.push({ rel: tree.rel, store: key, commit: snap.commit });
   }
-  const done = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "checkout", "--json"]), "checking out the trees", { input: JSON.stringify({ project, trees, secrets: plan.secrets } satisfies CheckoutInput) })) as { root: string };
+  const done = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "checkout", "--json"], { vars }), "checking out the trees", { input: JSON.stringify({ project, trees, secrets: plan.secrets } satisfies CheckoutInput) })) as { root: string };
   const root = done.root;
   const sentKeys = plan.secrets.reduce((n, s) => n + Object.keys(s.values).length, 0);
   if (!c.json) c.io.err(`agent-environment: sent ${plan.trees.length} tree${plan.trees.length === 1 ? "" : "s"} of ${project} to machine ${m.name}${sentKeys ? ` and ${sentKeys} named secret key${sentKeys === 1 ? "" : "s"}` : ""}\n`);

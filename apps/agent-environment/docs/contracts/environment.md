@@ -901,33 +901,46 @@ unchanged. Any other command with `--machine` is refused (exit 2); `share` names
 rented host the host's network is the internet. Exit 1 with `needs: "ssh"` when the host does
 not answer, with `needs: "install"` before `machine install`.
 
-- `plan`, `up`, `start`, `doctor`, `switch` and `reset` run from a folder with a manifest **send
-  the trees first**: every Git tree the environment reads (the manifest's, each repository's
-  main checkout and the folder each repository runs from) becomes one snapshot commit — HEAD
-  plus the uncommitted and the untracked-but-not-ignored files, built with a temporary index —
-  and is pushed to `refs/heads/ae/<hash>` of a bare store on the host
-  (`<home>/sources/.stores/<project>/<hash>.git`), then checked out detached at
-  `<home>/sources/<project>/<the same path relative to the others>`. An untracked `.env` or
-  `.env.*` (not `*.example`, `*.sample`, `*.dist`, `*.template`, `*.defaults`) is left out and
-  named. The person's index, branch and files are not changed. The command then runs in the
-  host's copy of the folder with `--manifest` and `--tree` pointing there; `--tree
-  <repo>=<dir>` is rewritten to the host's copy of `<dir>`.
+- `plan`, `up`, `start`, `doctor` and `switch` run from a folder with a manifest **send the trees
+  first** (`up <env>` and `start <env>` naming an environment send nothing; `reset` never sends,
+  it starts the trees the host has). Every Git tree the environment reads (the manifest's, each
+  repository's main checkout and the folder each repository runs from) becomes one snapshot
+  commit with **no parent** — the files of HEAD plus the uncommitted and the
+  untracked-but-not-ignored ones, built with a temporary index — so the push carries that one
+  tree and none of the history. It goes to `refs/heads/ae/<hash>` of a bare store on the host
+  (`<home>/sources/.stores/<project>/<hash>.git`) over a URL pinned against the person's
+  `url.*.insteadOf` and `pushInsteadOf`, and is checked out detached at
+  `<home>/sources/<project>/<the same path relative to the others>`, one send per project at a
+  time. Every `.env` and `.env.*`, tracked or not (not `*.example`, `*.sample`, `*.dist`,
+  `*.template`, `*.defaults`), is left out and named. The person's index, branch and files are
+  not changed. The command then runs in the host's copy of the folder with `--manifest` and
+  `--tree` pointing there; `--tree <repo>=<dir>` is rewritten to the host's copy of `<dir>`.
+  Refused before anything is sent: a manifest whose `repositories.*.path` is absolute (it would
+  point at the laptop there), and `--read-only` (sending writes to the host).
 - The secret keys the manifest names (`env.*.secrets`, `compose.env.secrets`,
   `data.server.password_secret`), and only those, are read from the laptop's `.env` of each
-  main checkout and written to the host's copy as `KEY='value'` (mode 0600). They travel on
-  SSH's standard input, never in a command line. A value with `'` or a line break is refused.
+  main checkout and written to the host's copy as `KEY='value'` (mode 0600), on every send and
+  empty when none is set, so a key removed on the laptop is gone there too. They travel on SSH's
+  standard input, never in a command line. A value with `'` or a line break is refused. The host
+  writes no file whose path leads out of the project, by name or through a link.
 - `stop`, `remove`, `url`, `lifetime`, `unshare` and `logs` without an environment, run from a
   project folder, are sent with the folder's environment id.
 - A call whose caller is not a person carries `AGENT_ENVIRONMENT_FORWARDED_FOR_AGENT=1`, an agent
-  marker (§ Who may open), so the host refuses it what it refuses an agent here.
+  marker (§ Who may open), on the sending steps as on the command, so the host refuses it what it
+  refuses an agent here.
 
 **`machine connect <name> [<env>] [--port <n>]`** forwards `127.0.0.1:<port>` on the laptop to
 the environment's gateway on the host (`ssh -N -L`), the same port when it is free, until the
-process ends. `--json` prints `{ "event": "connected", "machine", "env", "url", "remote" }`.
+process ends (also on SIGTERM and SIGHUP). `--json` prints `{ "event": "connected", "machine",
+"env", "url", "remote" }` when the forward starts; an SSH failure after that ends the command
+with exit 1.
 
 **Way out.** `machine uninstall <name> [--data]` (a person's act) refuses while the host holds an
-environment unless `--data`, which removes each with its data first; it then removes the
-crontab line, the runtime and the host's home. `machine remove <name>` forgets the machine on
+environment unless `--data`, which removes each with its data first, and refuses when the host
+cannot list them (exit 1, nothing removed); it then removes the crontab line, the runtime and
+the host's home — always `~/.event4u/environment` of the account, never a path the laptop sends.
+After an install that stopped half way (no runtime recorded) it removes them only while that
+home holds no environment. `machine remove <name>` forgets the machine on
 the laptop; while it is installed only with `--force`, which leaves the host as it is.
 
 **Trust.** The host's account and root can read the sent trees, the sent secret keys and the

@@ -11,7 +11,7 @@ import { test } from "node:test";
 
 import { callerFrom } from "../src/caller.js";
 import type { ExecResult } from "../src/engine.js";
-import { FORWARDED_AGENT, remoteCommand, shQuote, type SshTransport } from "../src/machine.js";
+import { FORWARDED_AGENT, remoteCommand, shQuote, type SshTransport, UNINSTALL_SH } from "../src/machine.js";
 import { checkoutOnHost, planShip, snapshot } from "../src/ship.js";
 import { loadManifest } from "../src/manifest.js";
 import { CLI, cli, fixture, type Fixture, SECRET } from "./helpers.js";
@@ -121,7 +121,7 @@ test("share and init take no --machine; an unknown machine is named", async (t) 
   assert.equal(h.calls.length, 0, "nothing reached the host");
 });
 
-test("a snapshot carries uncommitted and untracked work, never an untracked .env, and leaves the person's index alone", async (t) => {
+test("a snapshot carries uncommitted and untracked work, never a .env, no history, and leaves the person's index alone", async (t) => {
   const f = fixture(t);
   repo(f);
   fs.appendFileSync(path.join(f.main, "compose.yml"), "# changed\n");
@@ -137,10 +137,35 @@ test("a snapshot carries uncommitted and untracked work, never an untracked .env
   assert.ok(files.includes("new-file.txt") && files.includes("sub/.env.example") && files.includes(".gitignore"));
   assert.ok(!files.includes(".env") && !files.includes("sub/.env.local"));
   assert.match(git(f.main, "show", `${s.commit}:compose.yml`), /# changed/);
-  assert.equal(git(f.main, "rev-parse", `${s.commit}^`), before.head);
+  assert.equal(git(f.main, "rev-list", "--count", s.commit), "1", "the snapshot has no parent, so a push carries no history");
   assert.equal(git(f.main, "status", "--porcelain"), before.status);
   assert.equal(git(f.main, "rev-parse", "HEAD"), before.head);
   assert.ok(fs.readFileSync(path.join(f.main, ".git", "index")).equals(before.index), "the person's index is byte for byte the same");
+});
+
+test("a .env HEAD tracks stays out too, and a secret committed once and deleted since is not reachable from the snapshot", (t) => {
+  const f = fixture(t);
+  repo(f);
+  fs.writeFileSync(path.join(f.main, "old-secret.txt"), "INTERNAL_TOKEN=committed-once\n");
+  git(f.main, "add", "old-secret.txt");
+  git(f.main, "commit", "-q", "-m", "oops");
+  git(f.main, "rm", "-q", "old-secret.txt");
+  git(f.main, "commit", "-q", "-m", "gone");
+  fs.writeFileSync(path.join(f.main, ".env.tracked"), "A=1\n");
+  git(f.main, "add", "-f", ".env.tracked");
+  git(f.main, "commit", "-q", "-m", "tracked dotenv");
+  const s = snapshot(f.main, process.env);
+  assert.deepEqual(s.left, [".env.tracked"]);
+  const reachable = git(f.main, "rev-list", "--objects", s.commit);
+  assert.doesNotMatch(reachable, /old-secret\.txt|\.env\.tracked/);
+});
+
+test("a manifest that states a repository path absolutely is refused before anything is sent", (t) => {
+  const f = fixture(t);
+  repo(f);
+  fs.appendFileSync(path.join(f.main, "agent-environment.yml"), `repositories:\n  main: { path: ${f.main}, main: true }\n`);
+  const m = loadManifest(path.join(f.main, "agent-environment.yml"));
+  assert.throws(() => planShip(m, "main", {}, f.main, process.env), /relative to the manifest/);
 });
 
 test("only the secret keys the manifest names leave the laptop", (t) => {
@@ -173,9 +198,27 @@ test("plan --machine sends the tree, checks it out on the host with the named se
   assert.match(last, /'plan' '--json' '--manifest=[^']*\/sources\/shop\/agent-environment\.yml' '--tree=main'$/);
   assert.ok(!h.calls.some((c) => c.includes(SECRET) || c.includes("keep-me-here")), "no secret in any command line");
   assert.ok(!h.calls.some((c) => c.includes(FORWARDED_AGENT)), "a person's call carries no agent marker");
-  // An agent's call carries the marker; the tree is sent again (a second snapshot of the same work).
+  // An agent's call carries the marker, on the sending steps too; a key removed here is gone there.
+  fs.writeFileSync(path.join(f.main, ".env"), "OTHER_TOKEN=keep-me-here\n");
+  const before = h.calls.length;
   await cli(f, ["plan", "--machine", "box", "--json"], { ssh: h.t });
-  assert.match(h.calls.at(-1) as string, new RegExp(`${FORWARDED_AGENT}='1'`));
+  assert.ok(h.calls.slice(before).every((c) => c.includes(`${FORWARDED_AGENT}='1'`)), "every call of an agent's send carries the marker");
+  assert.equal(fs.readFileSync(path.join(checkout, ".env"), "utf8"), "", "the withdrawn key is gone on the host");
+  // --read-only changes nothing, and sending would.
+  const ro = await cli(f, ["plan", "--read-only", "--machine", "box"], { tty: true, ssh: h.t });
+  assert.equal(ro.code, 2);
+  assert.match(ro.stderr, /read-only/);
+});
+
+test("the host writes nothing through a link that leaves the project", async (t) => {
+  const f = fixture(t);
+  const home = path.join(f.root, "h");
+  const outside = path.join(f.root, "outside");
+  fs.mkdirSync(outside);
+  fs.mkdirSync(path.join(home, "sources", "shop"), { recursive: true });
+  fs.symlinkSync(outside, path.join(home, "sources", "shop", "config"));
+  await assert.rejects(checkoutOnHost({ EVENT4U_ENVIRONMENT_HOME: home }, { project: "shop", trees: [], secrets: [{ rel: "config", values: { A: "1" } }] }), /through a link/);
+  assert.deepEqual(fs.readdirSync(outside), []);
 });
 
 test("a command that names an environment by its folder gets the id; one with an id is passed on as it is", async (t) => {
@@ -191,10 +234,40 @@ test("a command that names an environment by its folder gets the id; one with an
   assert.match(h.calls.at(-1) as string, /'lifetime' 'other\.main' '--extend' '2h'$/);
 });
 
-test("the host refuses a sent path that would leave the project", (t) => {
+test("the host refuses a sent path that would leave the project", async (t) => {
   const f = fixture(t);
   const env = { EVENT4U_ENVIRONMENT_HOME: path.join(f.root, "h") };
-  assert.throws(() => checkoutOnHost(env, { project: "shop", trees: [], secrets: [{ rel: "../x", values: { A: "1" } }] }), /not a path below/);
-  assert.throws(() => checkoutOnHost(env, { project: "../shop", trees: [], secrets: [] }), /no project name/);
-  assert.throws(() => checkoutOnHost(env, { project: "shop", trees: [{ rel: "a", store: "zz", commit: "x" }], secrets: [] }), /no store or commit/);
+  await assert.rejects(checkoutOnHost(env, { project: "shop", trees: [], secrets: [{ rel: "../x", values: { A: "1" } }] }), /not a path below/);
+  await assert.rejects(checkoutOnHost(env, { project: "../shop", trees: [], secrets: [] }), /no project name/);
+  await assert.rejects(checkoutOnHost(env, { project: "shop", trees: [{ rel: "a", store: "zz", commit: "x" }], secrets: [] }), /no store or commit/);
+});
+
+test("uninstall removes only the fixed home, and with require-empty never one that holds environments", (t) => {
+  const f = fixture(t);
+  const home = path.join(f.root, "acct");
+  const ae = path.join(home, ".event4u", "environment");
+  fs.mkdirSync(path.join(ae, "environments", "shop.main"), { recursive: true });
+  fs.mkdirSync(path.join(home, "keep"), { recursive: true });
+  const bin = path.join(f.root, "bin");
+  fs.mkdirSync(bin);
+  // Like the real one: -l lists (nothing here) without reading standard input, - reads the new table from it.
+  fs.writeFileSync(path.join(bin, "crontab"), '#!/bin/sh\nif [ "$1" = -l ]; then exit 1; fi\ncat >/dev/null\n', { mode: 0o755 });
+  const run = (arg: string) => spawnSync("sh", ["-s", "--", arg, "/etc"], { input: UNINSTALL_SH, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: home } });
+  assert.equal(run("require-empty").status, 3);
+  assert.ok(fs.existsSync(ae), "a home with environments stays");
+  assert.equal(run("checked").status, 0);
+  assert.ok(!fs.existsSync(ae) && fs.existsSync(path.join(home, "keep")), "the home went, nothing else; a second argument is never a path to remove");
+});
+
+test("uninstall refuses when the host cannot list its environments", async (t) => {
+  const f = fixture(t);
+  const h = host(f);
+  installed(f, h);
+  // The stand-in's docker does not exist: status --json exits 5 there.
+  fs.mkdirSync(path.join(h.home, "environments", "shop.main"), { recursive: true });
+  fs.writeFileSync(path.join(h.home, "environments", "shop.main", "state.json"), "{not json");
+  const r = await cli(f, ["machine", "uninstall", "box"], { tty: true, ssh: h.t });
+  assert.notEqual(r.code, 0);
+  assert.ok(fs.existsSync(h.home), "nothing removed");
+  assert.ok(!h.calls.some((c) => c.includes("'sh' '-s'")), "the removal script never ran");
 });
