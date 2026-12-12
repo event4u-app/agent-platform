@@ -5,3 +5,4 @@ export * from './keychain.ts';
 export * from './agy-keychain.ts';
 export * from './credentials.ts';
 export * from './locks.ts';
+export * from './session-pin.ts';
