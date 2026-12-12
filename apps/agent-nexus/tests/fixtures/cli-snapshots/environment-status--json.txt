@@ -1,0 +1,9 @@
+{
+  "contract": 1,
+  "installed": false,
+  "install": "npm install -g @event4u/agent-environment",
+  "environments": [],
+  "warnings": []
+}
+--- stderr ---
+--- exit 0 ---

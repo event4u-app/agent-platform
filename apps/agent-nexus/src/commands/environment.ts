@@ -1,0 +1,354 @@
+/**
+ * `agent-nexus environment <sub> … [--json]`: the window's and the terminal's way to Agent
+ * Environment (src/environment.ts). Each sub-command is one `agent-environment … --json` call; its
+ * JSON is printed as it came. Without agent-environment, `version` and `status` say so and every
+ * other sub-command exits 6 with the install line; nothing else in Nexus depends on it and nothing
+ * about an environment is kept here.
+ *
+ * What only Nexus knows is the working folder: `--dir <folder>` or `--project <id|name>` (the
+ * project's start folder) decide where agent-environment looks for the manifest and the tree.
+ *
+ * The arguments are read from the raw command line, not from Nexus's own flag parser: that one
+ * keeps only the last of a repeated option, knows no `--name=value`, and reads `--for`, `--data`
+ * or `--tree` by its own meaning of those names.
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { canonical, pathKey } from "../git-facts.js";
+import { findProject, loadProjects } from "../projects.js";
+import { projectStart } from "../project-resolve.js";
+import { callEnvironment, ENVIRONMENT_CONTRACT, ENVIRONMENT_INSTALL, environmentArgs, environmentStatus, watchOperation, type Unavailable } from "../environment.js";
+
+/** Exit codes of their own: 2 a usage error, 6 Agent Environment not installed or not available (0-5 are its own). */
+const USAGE = 2;
+const UNAVAILABLE = 6;
+const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
+/** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
+const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+const USAGE_LINE = "usage: agent-nexus environment version | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> | logs <env> [<service>] | lifetime <env> | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
+
+interface Spec {
+  /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
+  words: [number, number];
+  env: boolean;
+  values: readonly string[];
+  switches: readonly string[];
+}
+
+const FOLDER = ["dir", "project", "manifest", "tree"];
+const spec = (words: [number, number], values: readonly string[], switches: readonly string[] = [], env = true): Spec => ({ words, env, values, switches });
+
+const SUBS: Readonly<Record<string, Spec>> = {
+  version: spec([0, 0], [], [], false),
+  status: spec([0, 1], ["tree", "project", "surface"], ["services", "read-only"]),
+  plan: spec([0, 0], [...FOLDER, "for", "switch"], ["read-only"], false),
+  up: spec([0, 1], [...FOLDER, "for", "switch"], ["wait"]),
+  start: spec([0, 1], FOLDER, ["wait"]),
+  stop: spec([0, 1], FOLDER),
+  unshare: spec([0, 1], FOLDER),
+  reset: spec([0, 1], FOLDER),
+  url: spec([0, 1], FOLDER, ["read-only"]),
+  remove: spec([0, 1], FOLDER, ["data"]),
+  share: spec([0, 1], [...FOLDER, "for", "interface"]),
+  logs: spec([0, 2], [...FOLDER, "tail"], ["read-only"]),
+  lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for"]),
+  switch: spec([2, 3], FOLDER, [], false),
+  doctor: spec([0, 0], ["dir", "project", "manifest"], [], false),
+  settings: spec([0, 3], [], [], false),
+  whoami: spec([0, 0], [], [], false),
+  sweep: spec([0, 0], [], [], false),
+  home: spec([0, 0], [], [], false),
+};
+/** Sub-commands that resolve a manifest and a tree from a folder. */
+const FOLDERED = new Set(Object.entries(SUBS).filter(([, s]) => s.values.includes("dir")).map(([k]) => k));
+
+class Usage extends Error {}
+
+function emit(json: boolean, data: Record<string, unknown>, human: string, toErr = false): void {
+  if (json) process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+  else if (human) (toErr ? process.stderr : process.stdout).write(human);
+}
+
+const UNAVAILABLE_TEXT: Record<Unavailable, string> = {
+  timeout: "it did not answer in time",
+  failed: "it failed to run",
+  "not-json": "it answered with something that is not its JSON",
+  contract: "it speaks a different contract version; update Agent Nexus or Agent Environment",
+};
+
+function absent(json: boolean): void {
+  emit(json, { contract: ENVIRONMENT_CONTRACT, installed: false, install: ENVIRONMENT_INSTALL, error: { reason: "not-installed", message: "Agent Environment is not installed" } }, `error: Agent Environment is not installed. Install it with: ${ENVIRONMENT_INSTALL}\n`, true);
+  process.exitCode = UNAVAILABLE;
+}
+
+function unavailable(json: boolean, reason: Unavailable): void {
+  const message = `Agent Environment is not available: ${UNAVAILABLE_TEXT[reason]}`;
+  emit(json, { contract: ENVIRONMENT_CONTRACT, installed: true, error: { reason, message } }, `error: ${message}\n`, true);
+  process.exitCode = UNAVAILABLE;
+}
+
+interface Parsed {
+  sub: string;
+  words: string[];
+  values: Record<string, string[]>;
+  switches: string[];
+  json: boolean;
+}
+
+/** The raw command line after `environment`: words, `--name value` / `--name=value` options (repeats kept) and switches. */
+function parse(argv: readonly string[]): Parsed {
+  const sub = argv[0];
+  const s = sub === undefined ? undefined : SUBS[sub];
+  if (sub === undefined || sub.startsWith("-") || !s) throw new Usage(sub ? `unknown environment command "${sub}"` : "an environment command is needed");
+  const words: string[] = [];
+  const values: Record<string, string[]> = {};
+  const switches: string[] = [];
+  let json = false;
+  const rest = argv.slice(1);
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (!a.startsWith("-")) {
+      words.push(a);
+      continue;
+    }
+    if (!a.startsWith("--") || a === "--") throw new Usage(a === "--" ? "-- is not understood here" : `"${a}" is not an option`);
+    const eq = a.indexOf("=");
+    const name = eq < 0 ? a.slice(2) : a.slice(2, eq);
+    if (name === "json") {
+      if (eq >= 0) throw new Usage("--json takes no value");
+      json = true;
+    } else if (s.values.includes(name)) {
+      const v = eq >= 0 ? a.slice(eq + 1) : rest[++i];
+      // As agent-environment: an option is never another option's value.
+      if (v === undefined || v === "" || v.startsWith("--")) throw new Usage(`--${name} needs a value`);
+      (values[name] ??= []).push(v);
+    } else if (s.switches.includes(name)) {
+      if (eq >= 0) throw new Usage(`--${name} takes no value`);
+      if (!switches.includes(name)) switches.push(name);
+    } else {
+      throw new Usage(`environment ${sub} takes no --${name}`);
+    }
+  }
+  return { sub, words, values, switches, json };
+}
+
+/** A repo=dir tree gets an absolute dir (a Windows path has no `=`, so it is never read as a repo name). */
+function treeValue(v: string): string {
+  if (TREE_SET.test(v) && !v.includes("=")) return v;
+  const eq = v.indexOf("=");
+  if (eq <= 0 || eq === v.length - 1 || v.startsWith("-")) throw new Usage(`"${v}" is neither a tree-set name nor <repo>=<folder>`);
+  return `${v.slice(0, eq)}=${path.resolve(v.slice(eq + 1))}`;
+}
+
+interface Plan {
+  args: string[];
+  cwd?: string;
+  /** status --project: the member folders to keep. */
+  keep?: string[];
+  wait: boolean;
+}
+
+function one(p: Parsed, name: string): string | undefined {
+  const v = p.values[name];
+  if (!v) return undefined;
+  if (v.length > 1 && name !== "tree" && name !== "switch") throw new Usage(`--${name} is given once`);
+  return v[0];
+}
+
+/** The agent-environment arguments, the folder it runs in and what to filter; a Usage error before any call. */
+function plan(argv: readonly string[], cwdOf: () => string = () => process.cwd()): { parsed: Parsed; plan: Plan } {
+  const p = parse(argv);
+  const s = SUBS[p.sub]!;
+  const [min, max] = s.words;
+  if (p.words.length < min || p.words.length > max) throw new Usage(min === max && max === 0 ? `environment ${p.sub} takes no ${JSON.stringify(p.words[0])}` : `environment ${p.sub} takes ${min === max ? min : `${min} to ${max}`} word${max === 1 ? "" : "s"}`);
+  // The environment id: the first word, except `switch` ([env] name value) and `settings`.
+  const envId = p.sub === "switch" ? (p.words.length === 3 ? p.words[0] : undefined) : s.env ? p.words[0] : undefined;
+  if (envId !== undefined && !ENV_ID.test(envId)) throw new Usage(`"${envId}" is no environment id (<project>.<name>)`);
+  if (p.sub === "settings") {
+    const what = p.words[0];
+    const need = what === undefined ? 0 : what === "get" || what === "unset" ? 2 : what === "set" ? 3 : -1;
+    if (need < 0 || (need > 0 && p.words.length !== need)) throw new Usage("settings takes nothing, get <key>, set <key> <value> or unset <key>");
+    if (need === 0 && p.words.length > 0) throw new Usage("settings takes nothing, get <key>, set <key> <value> or unset <key>");
+  }
+  const dir = one(p, "dir");
+  const project = one(p, "project");
+  if (dir !== undefined && project !== undefined) throw new Usage("give --dir or --project, not both");
+  if (p.sub === "status" && project !== undefined && p.words[0] !== undefined) throw new Usage("status takes an environment id or --project, not both");
+  if (p.sub === "status" && p.values.tree && p.words[0] !== undefined) throw new Usage("status takes an environment id or --tree, not both");
+  // As the product's own status: one tree name, never a repo=dir.
+  if (p.sub === "status" && p.values.tree && (p.values.tree.length > 1 || p.values.tree.some((t) => t.includes("=")))) throw new Usage("status --tree takes one tree name");
+  // --surface records that a surface is open, so it does not go with --read-only (as the product's own status).
+  if (p.sub === "status" && p.values.surface && p.switches.includes("read-only")) throw new Usage("--surface does not go with --read-only");
+
+  const values: Record<string, string | string[]> = {};
+  for (const [name, list] of Object.entries(p.values)) {
+    if (name === "dir" || name === "project") continue;
+    if (name === "tree") values[name] = list.map(treeValue);
+    else if (name === "manifest") values[name] = path.resolve(list[0]!);
+    else values[name] = list.length === 1 && name !== "switch" ? list[0]! : list;
+  }
+
+  let cwd: string | undefined;
+  let keep: string[] | undefined;
+  if (project !== undefined && p.sub === "status") {
+    try {
+      const found = findProject(loadProjects(), project);
+      keep = found.members.map((m) => pathKey(canonical(m.path)));
+    } catch (e) {
+      throw new Usage(e instanceof Error ? e.message : String(e));
+    }
+  } else if (FOLDERED.has(p.sub)) {
+    if (dir !== undefined) {
+      const abs = path.resolve(cwdOf(), dir);
+      let ok = false;
+      try { ok = fs.statSync(abs).isDirectory(); } catch { /* not there */ }
+      if (!ok) throw new Usage(`${dir} is not an existing folder`);
+      cwd = canonical(abs);
+    } else if (project !== undefined) {
+      try {
+        cwd = projectStart(findProject(loadProjects(), project)).cwd;
+      } catch (e) {
+        throw new Usage(e instanceof Error ? e.message : String(e));
+      }
+    } else if (envId === undefined) {
+      cwd = cwdOf();
+    }
+  }
+  const switches = s.switches.filter((x) => p.switches.includes(x) && x !== "wait");
+  return { parsed: p, plan: { args: environmentArgs(p.sub, p.words, values, switches), cwd, keep, wait: p.switches.includes("wait") } };
+}
+
+function inside(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/** status --project: only the environments with a tree inside a member folder, and their warnings. */
+function filtered(json: Record<string, unknown>, keep: readonly string[]): Record<string, unknown> {
+  const envs = (Array.isArray(json.environments) ? json.environments : []) as Record<string, unknown>[];
+  const kept = envs.filter((e) => {
+    const trees = (e.trees ?? {}) as Record<string, { dir?: unknown }>;
+    return Object.values(trees).some((t) => typeof t?.dir === "string" && keep.some((m) => inside(pathKey(canonical(t.dir as string)), m)));
+  });
+  const ids = new Set(kept.map((e) => e.id));
+  const warnings = (Array.isArray(json.warnings) ? json.warnings : []) as Record<string, unknown>[];
+  return { ...json, environments: kept, warnings: warnings.filter((w) => ids.has(w.env)) };
+}
+
+function human(sub: string, json: Record<string, unknown>): string {
+  if (sub === "status" && Array.isArray(json.environments)) {
+    const envs = json.environments as Record<string, unknown>[];
+    if (envs.length === 0) return "No environments.\n";
+    const warnings = (Array.isArray(json.warnings) ? json.warnings : []) as Record<string, unknown>[];
+    // The deadline and the warnings are what a person must not miss (as the product's own status line).
+    const deadline = (e: Record<string, unknown>): string => {
+      const clocks = (e.clocks ?? {}) as Record<string, { deadline?: unknown } | undefined>;
+      const life = clocks.lifetime?.deadline;
+      const keep = clocks.retention?.deadline;
+      return typeof life === "string" ? `stops ${life}` : typeof keep === "string" ? `removed after ${keep}` : "";
+    };
+    const lines = envs.map((e) => `${[String(e.id), String(e.state), e.url ? String(e.url) : "", deadline(e)].filter((x, i) => i < 2 || x).join("  ")}${e.share ? "  (shared)" : ""}\n`);
+    return `${lines.join("")}${warnings.map((w) => `warning: ${String(w.message)}\n`).join("")}`;
+  }
+  const { contract: _contract, ...rest } = json;
+  return `${JSON.stringify(rest, null, 2)}\n`;
+}
+
+function accepted(json: Record<string, unknown>): { text: string; hold: string } {
+  const env = String(json.env ?? "");
+  const cap = (json.capacity ?? {}) as { wouldHold?: unknown };
+  const held = Array.isArray(cap.wouldHold) ? cap.wouldHold.map((h) => (typeof h === "string" ? h : typeof h === "object" && h !== null ? String((h as Record<string, unknown>).name ?? (h as Record<string, unknown>).kind ?? JSON.stringify(h)) : String(h))) : [];
+  return {
+    text: `Starting ${env} (operation ${String(json.op ?? "")}). Follow it with: agent-nexus environment status ${env}\n`,
+    hold: held.length > 0 ? `note: this start would have been held by: ${held.join(", ")}\n` : "",
+  };
+}
+
+function usage(json: boolean, e: unknown): void {
+  if (!(e instanceof Usage)) throw e;
+  emit(json, { contract: ENVIRONMENT_CONTRACT, error: { reason: "usage", message: e.message } }, `error: ${e.message}\n${USAGE_LINE}\n`, true);
+  process.exitCode = USAGE;
+}
+
+export function cmdEnvironment(argv: readonly string[]): void {
+  const json = argv.includes("--json");
+  let call: { parsed: Parsed; plan: Plan };
+  try {
+    call = plan(argv);
+  } catch (e) {
+    return usage(json, e);
+  }
+  const { parsed, plan: pl } = call;
+  const sub = parsed.sub;
+  const neutral = os.tmpdir();
+
+  if (sub === "version") {
+    const s = environmentStatus();
+    if (!s.installed) return emit(json, { contract: ENVIRONMENT_CONTRACT, installed: false, install: ENVIRONMENT_INSTALL }, `Agent Environment is not installed. Install it with: ${ENVIRONMENT_INSTALL}\n`);
+    if ("unavailable" in s) return unavailable(json, s.unavailable);
+    return emit(json, { contract: ENVIRONMENT_CONTRACT, installed: true, version: s.version }, `Agent Environment ${s.version ?? "(version unknown)"}\n`);
+  }
+
+  // A `real` share asks a person's terminal for the environment id; only a terminal gets that question.
+  const r = callEnvironment(pl.args, { cwd: pl.cwd ?? neutral, terminal: process.stdin.isTTY === true });
+  if (r.kind === "absent") {
+    if (sub === "status" && parsed.words.length === 0) return emit(json, { contract: ENVIRONMENT_CONTRACT, installed: false, install: ENVIRONMENT_INSTALL, environments: [], warnings: [] }, `Agent Environment is not installed. Install it with: ${ENVIRONMENT_INSTALL}\n`);
+    return absent(json);
+  }
+  if (r.kind === "unavailable") return unavailable(json, r.reason);
+  if (r.exit !== 0) {
+    const err = (r.json.error ?? {}) as { message?: unknown };
+    emit(json, r.json, `error: agent-environment: ${typeof err.message === "string" ? err.message : `exit ${r.exit}`}\n`, true);
+    process.exitCode = r.exit;
+    return;
+  }
+  if ((sub === "up" || sub === "start") && !pl.wait) {
+    const a = accepted(r.json);
+    emit(json, r.json, a.text);
+    if (a.hold) process.stderr.write(a.hold);
+    return;
+  }
+  if (sub === "up" || sub === "start") return wait(json, r.json, pl.cwd ?? neutral);
+  const out = sub === "status" && pl.keep ? filtered(r.json, pl.keep) : r.json;
+  emit(json, out, human(sub, out));
+}
+
+/** up/start --wait: the accepted line, then the progress, then the end state decides the exit code. */
+function wait(json: boolean, acceptedJson: Record<string, unknown>, cwd: string): void {
+  const env = String(acceptedJson.env ?? "");
+  const a = accepted(acceptedJson);
+  if (!json) process.stdout.write(a.text);
+  if (a.hold) process.stderr.write(a.hold);
+  let last = "";
+  const op = typeof acceptedJson.op === "string" ? acceptedJson.op : undefined;
+  const end = watchOperation(env, { cwd, ...(op ? { op } : {}) }, (reading) => {
+    if (json || reading.state === last) return;
+    last = reading.state;
+    process.stdout.write(`${env}  ${reading.state}${reading.reason ? `  (${reading.reason})` : ""}\n`);
+  });
+  if (end.kind === "absent") return absent(json);
+  if (end.kind === "unavailable") return unavailable(json, end.reason);
+  if (end.kind === "error") {
+    const err = (end.json.error ?? {}) as { message?: unknown };
+    emit(json, end.json, `error: agent-environment: ${typeof err.message === "string" ? err.message : `exit ${end.exit}`}\n`, true);
+    process.exitCode = end.exit;
+    return;
+  }
+  if (json) emit(true, end.json, "");
+  if (end.kind === "superseded") {
+    process.stderr.write(`note: another operation (${end.op}) took ${env} over; how ${op ?? "this start"} ended is not known. Follow it with: agent-nexus environment status ${env}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  if (end.kind === "gave-up") {
+    process.stderr.write(`note: ${env} is still ${end.state}; the start keeps running. Follow it with: agent-nexus environment status ${env}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  // As the product's own up: only ready is a success (degraded means an edge did not answer).
+  process.exitCode = end.state === "ready" ? 0 : 1;
+}
