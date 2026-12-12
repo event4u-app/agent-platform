@@ -325,6 +325,17 @@ test("renameProfile moves the config dir and carries active + label", () => {
   assert.throws(() => P.renameProfile("codex", "ghost", "x"), /does not exist/);
 });
 
+test("renameProfile puts back a profile folder a rename stopped between its two steps left aside", () => {
+  fs.rmSync(P.STATE_FILE, { force: true });
+  fs.mkdirSync(P.configDir("codex", "stuck"), { recursive: true });
+  fs.writeFileSync(path.join(P.configDir("codex", "stuck"), "auth.json"), "{}");
+  // What renameConfined leaves when its process stops after the first of its two renames.
+  fs.renameSync(path.join(HOME, "codex", "stuck"), path.join(HOME, "codex", `.stuck.${process.pid}-0123456789abcdef.aside`));
+  P.renameProfile("codex", "stuck", "freed");
+  assert.equal(fs.readFileSync(path.join(P.configDir("codex", "freed"), "auth.json"), "utf8"), "{}");
+  assert.deepEqual(fs.readdirSync(path.join(HOME, "codex")).filter((n) => n.endsWith(".aside")), []);
+});
+
 test("renameProfile carries the Claude credential across the config-path (keychain-hash) change", () => {
   fs.rmSync(P.STATE_FILE, { force: true });
   const from = P.configDir("claude", "src");

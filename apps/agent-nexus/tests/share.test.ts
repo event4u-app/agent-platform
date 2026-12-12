@@ -282,3 +282,26 @@ test("share off leaves each profile a copy of the shared prompt history", { skip
 test("prompt history is never part of a config export", () => {
   assert.ok(!SHARED_ITEMS.includes("history.jsonl"));
 });
+
+test("applySharing and syncSharing put back what a stopped rename left aside in the profile, and keep it when the name is taken", () => {
+  const { root, source, target } = setup();
+  try {
+    applySharing(source, target, false);
+    const aside = (n: string) => path.join(target, `.${n}.${process.pid}-0123456789abcdef.aside`);
+    // An adopted log on its way to its backup name: the name is free again, so it goes back.
+    fs.writeFileSync(aside("notes.jsonl"), "old\n");
+    assert.ok(syncSharing(source, target).includes("restored notes.jsonl (a stopped rename had left it aside)"));
+    assert.equal(fs.readFileSync(path.join(target, "notes.jsonl"), "utf8"), "old\n");
+    // The prompt history's name is the shared link by now: the aside stays and is named, the link untouched.
+    // (win32 links no prompt history when the source has none.)
+    if (WIN) return;
+    fs.writeFileSync(aside("history.jsonl"), "older\n");
+    const before = fs.lstatSync(path.join(target, "history.jsonl"));
+    const actions = applySharing(source, target, false);
+    assert.ok(actions.some((a) => a.startsWith(`kept ${path.basename(aside("history.jsonl"))}`)), actions.join("; "));
+    assert.equal(fs.lstatSync(path.join(target, "history.jsonl")).ino, before.ino, "never overwritten");
+    assert.equal(fs.readFileSync(aside("history.jsonl"), "utf8"), "older\n");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
