@@ -282,3 +282,26 @@ test("CA8: an address list longer than the cap says it was cut; a reason that is
   assert.equal(g.samples[0]!.reason, "other");
   assert.equal(generatorOf({ os: "linux", cores: 1, addresses: [], target: [], samples: [], missed: 3 })!.missed, 3);
 });
+
+test("a hung lookup or reading still times out when nothing else keeps the process alive", async () => {
+  // The timeout is the only thing that settles the wait: an unref'd timer lets the
+  // process end with the supervisor still waiting, on every Node version.
+  const { spawnSync } = await import("node:child_process");
+  const mod = new URL("../src/crowd-generator.js", import.meta.url).href;
+  const script = `
+    const m = await import(${JSON.stringify(mod)});
+    const target = await m.resolveTarget("x.example", { lookup: () => new Promise(() => undefined), timeoutMs: 30 });
+    const rec = new m.GeneratorRecorder({
+      host: "h:1", intervalMs: 60000, readTimeoutMs: 30,
+      facts: () => ({ os: "linux", cores: 1, memoryMiB: null, addresses: [] }),
+      resolve: async () => [],
+      read: () => new Promise(() => undefined),
+    });
+    await rec.begin();
+    const g = await rec.end();
+    console.log(JSON.stringify({ target, samples: g.samples.length, missed: g.missed }));
+  `;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim()), { target: [], samples: 0, missed: 2 });
+});

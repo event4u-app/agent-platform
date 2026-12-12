@@ -81,9 +81,9 @@ export interface ResolveOptions {
 export async function resolveTarget(host: string, o: ResolveOptions = {}): Promise<string[]> {
   const lookup = o.lookup ?? ((h: string) => dns.lookup(h, { all: true, verbatim: true }));
   let timer: NodeJS.Timeout | undefined;
+  // Not unref'd: while the lookup hangs this timer is all that settles the wait.
   const hung = new Promise<null>((r) => {
     timer = setTimeout(() => r(null), o.timeoutMs ?? RESOLVE_TIMEOUT_MS);
-    timer.unref?.();
   });
   try {
     const got = await Promise.race([lookup(hostPart(host)).catch(() => null), hung]);
@@ -177,9 +177,9 @@ export class GeneratorRecorder {
     let timer: NodeJS.Timeout | undefined;
     try {
       const last = this.samples.length ? this.samples[this.samples.length - 1]!.sampledAt : null;
+      // Not unref'd: while the reading hangs this timer is all that settles the wait.
       const hung = new Promise<null>((r) => {
         timer = setTimeout(() => r(null), this.o.readTimeoutMs ?? READ_TIMEOUT_MS);
-        timer.unref?.();
       });
       const s = await Promise.race([this.read(last, notBefore), hung]);
       // Nothing read, or timed out: a gap in what was seen.
