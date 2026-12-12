@@ -387,3 +387,82 @@ test("a request file over the size cap is refused unread and removed, for every 
   assert.equal(readAck(r, KEY, n)?.status, "applied");
   assert.equal(delivered.length, 1);
 });
+
+// Store-root 3.1: the poller lists, claims, acks and removes only inside the root.
+const realRoot = () => fs.realpathSync.native(root());
+const requestBody = (text: string) => JSON.stringify({ kind: "message", text, source: "planted", at: new Date().toISOString() });
+const filesUnder = (d: string): string[] =>
+  fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(path.join(d, e.name)) : [path.join(d, e.name)]));
+
+test("store-root 3.1: a chat folder that is a link is not drained: nothing behind it is applied, acked or removed", () => {
+  const r = realRoot();
+  const elsewhere = realRoot();
+  const nonce = "cd".repeat(16);
+  fs.writeFileSync(path.join(elsewhere, `${nonce}.json`), requestBody("planted elsewhere"));
+  const dir = inboxDir(r, KEY);
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.symlinkSync(elsewhere, dir, "junction");
+  const applied: string[] = [];
+  assert.equal(drainInbox(r, KEY, (x) => (applied.push(x.kind), { status: "applied", reason: "ok" })), 0);
+  assert.deepEqual(applied, []);
+  assert.deepEqual(fs.readdirSync(elsewhere), [`${nonce}.json`], "the planted request stays as it was, no ack beside it");
+  assert.equal(readAck(r, KEY, nonce), null);
+  dropAck(r, KEY, nonce);
+  assert.equal(withdrawRequest(r, KEY, nonce), false, "a withdrawal deletes nothing behind the link");
+  assert.deepEqual(fs.readdirSync(elsewhere), [`${nonce}.json`]);
+});
+
+test("store-root 3.1: a parent of the chat folder that is a link is not drained", () => {
+  const r = realRoot();
+  const elsewhere = realRoot();
+  const nonce = "ce".repeat(16);
+  const planted = path.join(elsewhere, "inbox", path.basename(inboxDir(r, KEY)));
+  fs.mkdirSync(planted, { recursive: true });
+  fs.writeFileSync(path.join(planted, `${nonce}.json`), requestBody("planted under a linked bridge/"));
+  fs.symlinkSync(elsewhere, path.join(r, "bridge"), "junction");
+  const applied: string[] = [];
+  assert.equal(drainInbox(r, KEY, (x) => (applied.push(x.kind), { status: "applied", reason: "ok" })), 0);
+  assert.deepEqual(applied, []);
+  assert.deepEqual(fs.readdirSync(planted), [`${nonce}.json`]);
+});
+
+test("store-root 3.1: a chat folder swapped for a link during a drain: nothing more is claimed or applied there, no ack lands behind it", (t) => {
+  if (process.platform === "win32") return t.skip("renaming a folder Windows holds open for the listing fails there; the swap cannot be staged");
+  const r = realRoot();
+  const elsewhere = realRoot();
+  const first = submitMessage(r, KEY, { text: "first", source: "cli" });
+  const dir = inboxDir(r, KEY);
+  // The second request, oldest-first order: written later, given a later mtime.
+  const second = submitMessage(r, KEY, { text: "second", source: "cli" });
+  const later = new Date(Date.now() + 5_000);
+  fs.utimesSync(path.join(dir, `${second}.json`), later, later);
+  // What the swapped-in link offers under the second's name.
+  fs.writeFileSync(path.join(elsewhere, `${second}.json`), requestBody("planted under the same name"));
+  const applied: string[] = [];
+  const n = drainInbox(r, KEY, (x) => {
+    applied.push(x.kind === "message" ? x.text : x.kind);
+    if (applied.length === 1) {
+      fs.renameSync(dir, `${dir}.moved`);
+      fs.symlinkSync(elsewhere, dir, "junction");
+    }
+    return { status: "applied", reason: "ok" };
+  });
+  assert.deepEqual(applied, ["first"], "only the request taken before the swap is applied");
+  assert.equal(n, 0, "its ack could not be stored inside the root, so nothing counts as taken");
+  assert.deepEqual(fs.readdirSync(elsewhere).sort(), [`${second}.json`], "behind the link: no claim, no ack, nothing removed");
+  assert.ok(!filesUnder(elsewhere).some((f) => f.endsWith(".ack") || f.endsWith(".taken")));
+  void first;
+});
+
+test("store-root 3.1: an acknowledgement behind a linked chat folder is neither read nor removed", () => {
+  const r = realRoot();
+  const elsewhere = realRoot();
+  const nonce = "cf".repeat(16);
+  fs.writeFileSync(path.join(elsewhere, `${nonce}.ack`), JSON.stringify({ status: "applied", reason: "planted" }));
+  const dir = inboxDir(r, KEY);
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.symlinkSync(elsewhere, dir, "junction");
+  assert.equal(readAck(r, KEY, nonce), null);
+  dropAck(r, KEY, nonce);
+  assert.deepEqual(fs.readdirSync(elsewhere), [`${nonce}.ack`]);
+});

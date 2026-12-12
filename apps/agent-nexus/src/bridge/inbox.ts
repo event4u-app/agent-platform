@@ -38,7 +38,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { inboxVerdict, type DraftAttachment, type InboxAck, type InboxAnswer, type InboxDraft, type InboxItem, type InboxMessage } from "../vendor/agent-core/index.js";
-import { confineDir, writeConfined, type ConfinedDir } from "../plain-dir.js";
+import { confineDir, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
+import { existingConfined, listConfined, readConfinedText, removeConfined } from "../plain-read.js";
 import { refuseSecrets } from "../store-guard.js";
 
 // The request and acknowledgement shapes, the 120 s rule, the outside label and
@@ -122,6 +123,16 @@ function confinedInboxDir(root: string, key: string): ConfinedDir {
   return confineDir(real, parts, (dir) => `${dir} is a symlink; a message is written only inside ${real}`);
 }
 
+/** The chat's inbox folder as it stands, never created; null when missing or reached through a link: nothing is read or removed there. */
+function existingInboxDir(root: string, key: string): ConfinedDir | null {
+  try {
+    const real = fs.realpathSync.native(root);
+    return existingConfined(real, path.relative(real, inboxDir(real, key)).split(path.sep), (dir) => `${dir} is a symlink; the inbox is read only inside ${real}`);
+  } catch {
+    return null;
+  }
+}
+
 /** Every kind goes through the confined folder: a parent swapped for a link after the check does not carry it out of the root. */
 function write(root: string, key: string, item: Omit<InboxAnswer, "at"> | Omit<InboxMessage, "at"> | Omit<InboxDraft, "at">, now: Date): string {
   const nonce = crypto.randomBytes(16).toString("hex");
@@ -179,13 +190,16 @@ export function submitDraft(root: string, key: string, d: { text: string; attach
 /** Remove an acknowledgement once its sender has read it (the way out of the inbox; old ones are swept anyway). */
 export function dropAck(root: string, key: string, nonce: string): void {
   if (!NONCE.test(nonce)) return;
-  fs.rmSync(path.join(inboxDir(root, key), `${nonce}.ack`), { force: true });
+  removeConfined(existingInboxDir(root, key), `${nonce}.ack`);
 }
 
 export function readAck(root: string, key: string, nonce: string): InboxAck | null {
   if (!NONCE.test(nonce)) return null;
+  const c = existingInboxDir(root, key);
+  const raw = c && readConfinedText(c, `${nonce}.ack`, 64 * 1024);
+  if (!raw) return null;
   try {
-    const a = JSON.parse(fs.readFileSync(path.join(inboxDir(root, key), `${nonce}.ack`), "utf8"));
+    const a = JSON.parse(raw);
     return a && (a.status === "applied" || a.status === "rejected" || a.status === "expired") ? { status: a.status, reason: String(a.reason ?? "") } : null;
   } catch {
     return null;
@@ -199,8 +213,13 @@ export function readAck(root: string, key: string, nonce: string): InboxAck | nu
  */
 export function withdrawRequest(root: string, key: string, nonce: string): boolean {
   if (!NONCE.test(nonce)) return false;
+  const c = existingInboxDir(root, key);
+  if (!c || !stillConfined(c)) return false;
   try {
-    fs.rmSync(path.join(inboxDir(root, key), `${nonce}.json`));
+    // Not removeConfined: a request already claimed is gone from this name, and that must read as false.
+    const file = path.join(c.dir, `${nonce}.json`);
+    if (!fs.lstatSync(file).isFile()) return false;
+    fs.rmSync(file);
     return true;
   } catch {
     return false;
@@ -285,13 +304,11 @@ function readRequest(file: string): InboxItem | null {
  * Returns how many requests were taken.
  */
 export function drainInbox(root: string, key: string, apply: (r: InboxItem) => InboxAck | null, now: number = Date.now()): number {
-  const dir = inboxDir(root, key);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    return 0;
-  }
+  // The chat folder as it stands, reached through no link; every step below checks it is still that folder.
+  const c = existingInboxDir(root, key);
+  if (!c) return 0;
+  const dir = c.dir;
+  const names = listConfined(c);
   const started = Date.now();
   let n = 0;
   const reqs = names
@@ -305,6 +322,8 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
     })
     .sort((a, b) => a.at - b.at);
   for (const { f } of reqs) {
+    // Swapped for a link since the listing: claim nothing more there.
+    if (!stillConfined(c)) return n;
     const file = path.join(dir, f);
     const taken = file.replace(/\.json$/, ".taken");
     try {
@@ -313,6 +332,8 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
       continue; // withdrawn, or another take won
     }
     const r = readRequest(taken);
+    // Claimed and read through a folder swapped meanwhile: not ours to answer, left where it is.
+    if (!stillConfined(c)) return n;
     // Age at the moment of the decision, not when this drain began.
     const age = r ? now + (Date.now() - started) - Date.parse(r.at) : Infinity;
     const verdict = inboxVerdict(r !== null, age);
@@ -320,20 +341,24 @@ export function drainInbox(root: string, key: string, apply: (r: InboxItem) => I
     if (ack === null) {
       // Not now: back to waiting, withdrawable again.
       try {
-        fs.renameSync(taken, file);
+        if (stillConfined(c)) fs.renameSync(taken, file);
       } catch {
         /* gone */
       }
       continue;
     }
-    fs.writeFileSync(path.join(dir, f.replace(/\.json$/, ".ack")), JSON.stringify(ack), { mode: 0o600 });
-    fs.rmSync(taken, { force: true });
+    try {
+      writeConfined(c, f.replace(/\.json$/, ".ack"), JSON.stringify(ack));
+    } catch {
+      // The folder changed while the ack was written: nothing stored behind it, nothing more taken.
+      return n;
+    }
+    removeConfined(c, path.basename(taken));
     n++;
   }
   for (const f of names.filter((x) => x.endsWith(".ack") || x.endsWith(".taken"))) {
-    const file = path.join(dir, f);
     try {
-      if (now - fs.lstatSync(file).mtimeMs > ACK_KEEP_MS) fs.rmSync(file, { force: true });
+      if (now - fs.lstatSync(path.join(dir, f)).mtimeMs > ACK_KEEP_MS) removeConfined(c, f);
     } catch {
       /* gone */
     }
