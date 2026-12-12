@@ -3648,7 +3648,23 @@ export interface CrowdCardJson {
   verdict: { verdict: "run" | "ask" | "refuse"; reason: string };
   /** Present only for a target declared in the project's environment file; absent for loopback. */
   environment?: CrowdEnvironmentJson;
+  /** The machine that generates the visitors and what was read of its room; may be absent (no line is shown then; gui/src/older-cli.ts). */
+  generator?: CrowdGeneratorJson;
+  /** The run's visit timings; absent when the run recorded no visits. */
+  timings?: CrowdTimingsJson;
 }
+
+export interface CrowdGeneratorJson {
+  machine: "this";
+  room: "pending" | "seen" | "not-fully-seen" | "not-recorded";
+  /** Readings that showed the generator short of room. */
+  holds: number;
+  samples: number;
+  /** Readings the sending machine could not take during the run. */
+  missed?: number;
+}
+
+export type CrowdTimingsJson = { visits: number; held: boolean } & ({ shown: true; p50Ms: number; p95Ms: number } | { shown: false });
 
 export type CrowdState = "asked" | "declined" | "starting" | "running" | "stopping" | "ended";
 
