@@ -157,7 +157,7 @@ from Compose.
 duration (`30m`, `8h`, `7d`), `never`, or an ISO time; `source` is `flag`,
 `manifest`, `setting` or `built-in`; `deadline` is ISO or null. Precedence:
 `--for` → manifest `lifetime:` → setting (`clock.<name>`) → built-in (8h, 7d, 2h;
-`real` share 30m and warning 15m are reserved for Phases 3 and 8). Values resolve
+warning 15m is reserved for Phase 3; the share clock of a `real` environment, 30m, is in § Sharing). Values resolve
 once and stay; a start runs the lifetime again from its stored value. Wall clock.
 
 In this phase the lifetime is enforced: past its deadline, `sweep` stops the
