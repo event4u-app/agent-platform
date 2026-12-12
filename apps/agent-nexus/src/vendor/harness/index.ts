@@ -20,3 +20,4 @@ export * from './later.js';
 export * from './hints.js';
 export * from './hostrules.js';
 export * from './settings.js';
+export * from './capacity.js';
