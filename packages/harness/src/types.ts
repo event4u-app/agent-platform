@@ -61,6 +61,8 @@ export interface Load {
     seconds: number;
     estimatedRequests: number;
     writes: boolean;
+    /** What a writing load stubs (`mail`, `payment`, ...), as its visit declares; CQ6 needs mail and payment. */
+    stubs?: string[];
 }
 
 /** One thing an action does. verb + object + scope + target is its fingerprint (D7). */
