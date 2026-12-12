@@ -11,7 +11,7 @@
  *   crowd remove <id>
  *   crowd off
  *   crowd on [--from-window]
- *   crowd settings [--json] | settings set heldTimings on|off | settings set rampSteps 1,5,10 | settings reset
+ *   crowd settings [--json] | settings set heldTimings|targetRoom on|off | settings set rampSteps 1,5,10 | settings reset
  *   crowd ramp ask --url U --seconds S --visit FILE [--steps 1,5,10] [--allow-host HOST:PORT]… [--project DIR] [--json]
  *   crowd ramp list [--json] | ramp show <id> [--json] | ramp decline <id> [--from-window] | ramp on | ramp off
  *   crowd supervise <id>        (internal: spawned by `answer --start`; not in the help)

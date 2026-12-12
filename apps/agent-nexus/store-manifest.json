@@ -503,7 +503,7 @@
       "markers": [
         "crowd-settings.json"
       ],
-      "note": "road-to-a-capacity-measured-from-another-machine 1.2: crowd settings, every key off by default. heldTimings: show the visit timings of a run during which the sending machine read hold, marked; off, only the hold is shown. targetRoom (2.1): read the target machine's capacity.status over the owner's own ssh login while a run lives; off, nothing is dialled. rampSteps (capacity 3.1, CA6): the steps of a crowd ramp when `crowd ramp ask` names none, 1,5,10,15,20 by default, never above the crowd ceiling. Absent or unparsable reads as the defaults. Written atomically (tmp + rename), mode 0600."
+      "note": "road-to-a-capacity-measured-from-another-machine 1.2: crowd settings, every switch off by default (rampSteps is a step list, not a switch). heldTimings: show the visit timings of a run during which the sending machine read hold, marked; off, only the hold is shown. targetRoom (2.1): read the target machine's capacity.status over the owner's own ssh login while a run lives; off, nothing is dialled. rampSteps (capacity 3.1, CA6): the steps of a crowd ramp when `crowd ramp ask` names none, 1,5,10,15,20 by default, never above the crowd ceiling. Absent or unparsable reads as the defaults. Written atomically (tmp + rename), mode 0600."
     },
     {
       "name": "crowd-ramps",

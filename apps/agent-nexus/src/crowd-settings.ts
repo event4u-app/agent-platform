@@ -1,6 +1,6 @@
 /**
- * Crowd settings (road-to-a-capacity-measured-from-another-machine 1.2), every key
- * shipping off. The first is `heldTimings`: whether the visit timings of a run during
+ * Crowd settings (road-to-a-capacity-measured-from-another-machine 1.2); every switch
+ * ships off. The first is `heldTimings`: whether the visit timings of a run during
  * which the generator machine was short of room (a `hold` sample) are shown, marked.
  * Off, only the hold is shown. Either way such a run never counts toward a capacity.
  * The second is `targetRoom` (2.1): whether the target machine's `capacity.status` is read
