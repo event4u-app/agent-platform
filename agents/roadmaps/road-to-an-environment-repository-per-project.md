@@ -140,69 +140,90 @@ reaches every member's sessions.
       every other agent-related path (instruction files, `.agent-settings.yml`, `.worktreeinclude`,
       MCP configs), tracked or ignored, with size and reader. Names only. Includes the copies under
       `.tmp/` (T6), marked as candidates for deletion, never moved. → the move list for Phase 3.
+      blocked (2026-12-12): owner-run: it reads the owner's private project checkouts on his machine, and the result names private repositories (local evidence only); no lane reads them.
 - [ ] **0.2 What a provider reads.** Start Claude, Codex and Antigravity in a member below an
       environment repository; record which instruction files each reads. `CLAUDE.md` and
       `AGENTS.md` stay in the members regardless (WQ-2); this probe only decides whether the
       environment repository needs instruction files of its own.
+      blocked (2026-12-12): needs real Claude, Codex and Antigravity sessions (paid accounts, the owner's machine); no lane or test starts a real agent.
 - [ ] **0.3 Sibling references** under an environment repository: all 5 build-relevant ones
       resolve.
+      blocked (2026-12-12): needs the owner's checkouts arranged below an environment repository (the owner's machine) and the reader of 1.2.
 - [ ] **0.4 Reading page** `PL:docs/evidence/environment-repository-baseline-reading.md`.
+      blocked (2026-12-12): reads 0.1–0.3, all owner-run.
 
 ## Phase 1 — The file and its reader
 
 - [ ] **1.1 `project` section of `agent-environment.yml`** in the environment roadmap's contract
       (`AE:docs/contracts/environment.md`, its 1.4): members, main, modules and packages with
       agent material, optional members. One schema version for both sections.
+      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): the contract `AE:docs/contracts/environment.md` (its 1.4) is being written there; `AE:` is not on main yet.
 - [ ] **1.2 Reader** in `AE:`: find the environment repository of a folder (walk upward past
       member repositories to the first folder with `agent-environment.yml` that has a `project`
       section), parse, validate, list members with their state. No writes. Exported as a small
       package only when a second product imports it (Nexus reads it through the CLI).
       verify: fixtures for a nested member, a module path, a missing member, a nested
       environment repository (refused), a Windows path.
+      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): the reader lives in `AE:`, which is not on main yet.
 
 ## Phase 2 — One-step setup
 
 - [ ] **2.1 `agent-env setup`** as in § Setup; `agent-nexus project setup` passes through the
       bridge.
+      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1) and this file's 1.2.
 - [ ] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
       never removed.
+      blocked (2026-12-12): waits for 2.1 (agent-environment Phase 1, lane env1).
 - [ ] **2.3 `agent-env project init`** from an existing Nexus project or a folder of checkouts:
       a proposed `project` section from `projects.json` and the members' remotes; nothing else.
+      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1) and this file's 1.1.
 - [ ] **2.4 A second person**: a clean machine clones `galawork-environment` and gets every
       member at its place with one command. verify: the acceptance run EA-4, recorded.
+      blocked (2026-12-12): needs 2.1–2.3 and a clean second machine (the owner's acceptance run EA-4).
 
 ## Phase 3 — Agent material moves (only with agent-config)
 
 - [ ] **3.1 Move plan per member, module and package** from 0.1, owner-approved before anything
       moves: target path per § Mapping, what stays (files a build reads; `CLAUDE.md`,
       `AGENTS.md`), what is deleted (the `.tmp/` copies).
+      blocked (2026-12-12): needs 0.1's inventory (owner-run) and the owner's approval before anything moves.
 - [ ] **3.2 History**: moved files keep their history in the member; the environment repository's
       first commit names the source commit of each member. No cross-repository history rewrite.
+      blocked (2026-12-12): needs 3.1 (owner-approved move plan).
 - [ ] **3.3 One project first** (Galawork); each member's PR removes its agents folders only after
       the environment repository's copy is merged and agent-config reads it (W-H1).
+      blocked (2026-12-12): needs 3.1 and handover W-H1 (an agent-config change; writer freeze 6.2).
 
 ## Phase 4 — Readers
 
 - [ ] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
       there (as a change to commit), personal parts stay in `projects.json`.
+      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): Nexus reads the file through the product's CLI (1.2 here).
 - [ ] **4.2 Agent Environment** reads its manifest from the same file (environment 1.5).
+      blocked (2026-12-12): the environment roadmap's 1.5, lane env1's own work.
 - [ ] **4.3 Handover W-H1**: agent-config's root walk continues past a member's `.git` when a
       parent holds `agent-environment.yml` with a `project` section, and maps the member's and
       module's agents folder to `agents/<member>/<path>/` there; without one, unchanged.
+      blocked (2026-12-12): an agent-config change (handover W-H1); `AC:` is writer-frozen here until cutover 6.2.
 - [ ] **4.4 Handover W-H2**: agent-config's settings cascade gains the environment repository's
       layer between user-global and the member (WQ-5).
+      blocked (2026-12-12): an agent-config change (handover W-H2); `AC:` is writer-frozen here until cutover 6.2.
 - [ ] **4.5 Every surface** for the new commands: help, `--json` snapshots, what the app may run,
       both languages, three platforms, docs.
+      blocked (2026-12-12): needs Phase 2's commands, which wait for agent-environment Phase 1 (lane env1).
 
 ## Phase 5 — Task folders (WQ-4: ADR-012 option B, below the environment repository)
 
 - [ ] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
       sibling-relative reference between them (the read of the projects roadmap's 0.1)?
+      blocked (2026-12-12): built together with 5.2 (decision 2026-12-12, lane ready2): the detection's only caller is 5.2's placement, which needs the environment repository's location from 1.2 (lane env1); a detector with no caller would be dead code.
 - [ ] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
       path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
       the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
+      blocked (2026-12-12): waits for 1.2 (agent-environment Phase 1, lane env1): the task folder sits below the environment repository the reader finds.
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
+      blocked (2026-12-12): needs 5.2, and agent-config's cleanup root is part of W-H1 (writer freeze 6.2).
 - [x] **5.4 ADR-012** records the owner's answer to its proposed amendment (B, parent =
       environment repository).
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
@@ -217,14 +238,18 @@ agent-config's contract (T5) and lands there; this file names what to change.
 - [ ] **6.1 Rename the inbox**: `tmp/` → `inbox/`, `tmp.old/` → `inbox.old/`; a new `tmp/` for
       everything else temporary that today lands loose at the agents root or in `runtime/`;
       one release reads both names, then the old ones are migrated.
+      blocked (2026-12-12): agent-config's contract (`AC:docs/contracts/agents-layout.md`), writer-frozen here until cutover 6.2.
 - [ ] **6.2 Audit the directory table** against what real agents folders hold (0.1's inventory
       of the owner's projects plus this repository): folders without a row (`plan/`, `docs/`),
       rows marked "merge candidate" (`notes/`, `roadmap-assets/`), rows with no content
       (`templates/`). Proposal per row: keep, merge, move, drop.
+      blocked (2026-12-12): needs 0.1's inventory (owner-run); the contract is agent-config's (writer freeze 6.2).
 - [ ] **6.3 Module and package agents folders** in the contract: what a module's agents folder
       may hold, and how it maps into the environment repository (§ Mapping).
+      blocked (2026-12-12): agent-config's contract, writer-frozen here until cutover 6.2.
 - [ ] **6.4 The contract change** goes through agent-config's own process (after 6.2 writer
       freeze, or in its repository), with the migration and the way back.
+      blocked (2026-12-12): agent-config's own process, after writer freeze 6.2 or in its repository.
 
 ## Acceptance criteria
 

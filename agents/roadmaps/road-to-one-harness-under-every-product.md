@@ -223,6 +223,7 @@ Agent proposals unless marked owner. Ids are this file's.
       yet, so the rows land with its contract (product 1.4) and are re-vendored into Nexus.
       verify: corpus lines for each form, including a `remove` without `--data` (B) beside
       one with it (C); the parity corpus stays identical in the vendored copy.
+      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): the rows land with the CLI's contract (product 1.4), as the step says; the CLI is not on main.
 
 ## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
 
