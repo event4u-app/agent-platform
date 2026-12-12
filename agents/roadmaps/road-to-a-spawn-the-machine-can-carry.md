@@ -268,6 +268,7 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 - [ ] **6.1** A remote host declares its capacity; `remote rpc` reads its verdict read-only.
       Trigger: a session is started on a remote host through `remote rpc`.
       blocked (2026-12-10): deferred until its trigger; no session is started on a remote host through `remote rpc` yet.
+      reader: `NX:src/remote-capacity.ts` (`readRemoteCapacity`, capacity roadmap 2.1, 2026-12-12) reads a remote host's verdict over the owner's SSH login, read only, with a timeout; 6.1 reuses it once its trigger fires. Not ticked: no remote host declares its capacity yet.
 
 ## Acceptance criteria
 
