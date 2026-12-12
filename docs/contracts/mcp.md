@@ -24,7 +24,7 @@ agent behind it can do by other means.
 | Unknown method | error `-32601`. Unparseable line: error `-32700` with `id: null`. |
 | `serverInfo` | `name` and `version`. Nexus and Switch both send `name: "agent-switch"`: it is the server key agent-config writes into `.mcp.json` (link contract 1, `road-to-nexus-beside-switch.md` 3.2). Agent Space sends `name: "agent-space"`. |
 | Capabilities | `tools` with `listChanged: false`. No prompts, resources or tasks on the product servers until the host matrix (step 0.2) shows hosts use them. |
-| Switched off | when the product's "Let agent-config connect" setting is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. Agent Space has no such link setting; its one switch, `mcp.agent_write`, works the same way for `space_add` alone (§ Agent Space). |
+| Switched off | the product's "Let agent-config connect" setting ships off and a person turns it on (`<product> link on`, or Settings › Protection; an earlier "off" is kept, an earlier "on" from before this default must be turned on again). While it is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. Agent Space has no such link setting; its one switch, `mcp.agent_write`, works the same way for `space_add` alone (§ Agent Space). |
 | Streaming | none. A long action returns a handle; `wait` is short-bounded; watching a session stays on the bridge (S-D12). |
 
 ## Names

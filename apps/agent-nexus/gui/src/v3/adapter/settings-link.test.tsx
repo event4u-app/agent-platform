@@ -48,14 +48,14 @@ function mount() {
 }
 
 describe("v3 settings › Protection: Let agent-config connect", () => {
-  it("shows the CLI's value and writes a change back", async () => {
-    ipcMock.getLinkAutoConnect.mockResolvedValue(true);
+  it("shows the CLI's value (off until a person turns it on) and writes a change back", async () => {
+    ipcMock.getLinkAutoConnect.mockResolvedValue(false);
     const sw = mount();
     await waitFor(() => expect(sw().disabled).toBe(false));
-    expect(sw().getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(sw());
-    await waitFor(() => expect(ipcMock.setLinkAutoConnect).toHaveBeenCalledWith(false));
     expect(sw().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw());
+    await waitFor(() => expect(ipcMock.setLinkAutoConnect).toHaveBeenCalledWith(true));
+    expect(sw().getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows off when the link was turned off in a terminal", async () => {

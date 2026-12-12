@@ -38,6 +38,8 @@ const VALUE_FLAGS = new Set([
   "brief",
   "profile",
   "by",
+  // `service return release --confirm --offer <token>`: the owner record as the app offered it.
+  "offer",
   "reason",
   "limit",
   "after-pid",

@@ -4,7 +4,10 @@
 // no seat clears either. An entry that shares anything with production turns
 // run into ask (1.11).
 
-import { DEFAULT_HARNESS_SETTINGS } from './settings.ts';
+import { DEFAULT_HARNESS_SETTINGS, type HarnessSettings } from './settings.ts';
+
+/** The owner's `loadGate` setting (crowd CQ2, CQ6). */
+export type LoadGate = HarnessSettings['loadGate'];
 import type { EnvironmentEntry } from './target.ts';
 import type { Load, TargetClass, Verdict, VerdictKind } from './types.ts';
 
@@ -49,15 +52,38 @@ export function loadCell(c: LoadCell): LoadRow['verdict'] {
 
 const describe = (l: Load) => `${l.visitors} visitors (${l.model}${l.ratePerSecond ? `, ${l.ratePerSecond}/s` : ''}) for ${l.seconds} s, ~${l.estimatedRequests} requests${l.writes ? ', writing' : ''}`;
 
-/** The decision for one sized run on a resolved target and its entry. */
-export function decideLoad(r: { load: Load; target: TargetClass; entry?: EnvironmentEntry; localCeiling?: { maxVisitors: number; maxSeconds: number } }): Verdict {
+/** The test users and stubs CQ6 needs before a writing load runs on development or staging. */
+const REQUIRED_STUBS = ['mail', 'payment'] as const;
+
+/** What a writing load on a declared entry still lacks for CQ6; empty when it has it all. */
+function missingForWrites(load: Load, entry: EnvironmentEntry | undefined): string[] {
+    const missing: string[] = [];
+    if (!entry?.testUsers) missing.push('named test users');
+    const stubs = REQUIRED_STUBS.filter((s) => !(load.stubs ?? []).includes(s));
+    if (stubs.length) missing.push(`${stubs.join(' and ')} stubbed`);
+    return missing;
+}
+
+/**
+ * The decision for one sized run on a resolved target and its entry. `gate`
+ * is the owner's `loadGate` setting (crowd CQ2 and CQ6); absent, its defaults.
+ */
+export function decideLoad(r: { load: Load; target: TargetClass; entry?: EnvironmentEntry; localCeiling?: { maxVisitors: number; maxSeconds: number }; gate?: LoadGate }): Verdict {
     const { load, target, entry } = r;
+    const gate = r.gate ?? DEFAULT_HARNESS_SETTINGS.loadGate;
     const ceiling = target === 'local' ? (r.localCeiling ?? LOCAL_LOAD_CEILING) : entry && entry.maxVisitors !== undefined && entry.maxSeconds !== undefined ? { maxVisitors: entry.maxVisitors, maxSeconds: entry.maxSeconds } : null;
     const size = ceiling && load.visitors <= ceiling.maxVisitors && load.seconds <= ceiling.maxSeconds ? 'within' : 'over';
     const cell: LoadCell = { target, loadYes: entry?.load === true, size, writes: load.writes };
     const v = loadCell(cell);
     const card = describe(load);
+    const declared = target === 'development' || target === 'staging';
+    if (declared && load.writes && !gate.declaredWrites) return { verdict: 'refuse', reason: `a writing load on ${entry?.name ?? `a ${target} target`} is refused: writes on development and staging are off (loadGate.declaredWrites): ${card}`, ledger: true };
     if (v === 'run' && entry?.shares?.length) return { verdict: 'ask', reason: `load on ${entry.name}, which shares ${entry.shares.join(', ')} with production: ${card}`, ledger: true };
+    if (v === 'run' && declared && !gate.loadYesUnasked) return { verdict: 'ask', reason: `load on ${entry?.name ?? target}: asked every run (loadGate.loadYesUnasked is off): ${card}`, ledger: true };
+    if (v === 'run' && declared && load.writes) {
+        const missing = missingForWrites(load, entry);
+        if (missing.length) return { verdict: 'ask', reason: `a writing load on ${entry?.name ?? target} needs ${missing.join(' and ')} to run unasked (CQ6): ${card}`, ledger: true };
+    }
     const why =
         v === 'run'
             ? `load within the ${target === 'local' ? 'local' : `${entry?.name}`} ceiling`

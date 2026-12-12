@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { askDecision, checkStart, classifyHost, CROWD_CEILING, isLoopback, parseExtraHost, parseSize, parseTargetUrl, readEnvironmentFile, type AskInput } from "../src/crowd-target.js";
+import { askDecision, cardVerdict, checkStart, classifyHost, CROWD_CEILING, plannedLoad, isLoopback, parseExtraHost, parseSize, parseTargetUrl, readEnvironmentFile, type AskInput } from "../src/crowd-target.js";
 
 const NOW = new Date("2026-12-07T10:00:00Z");
 
@@ -385,4 +385,26 @@ test("F3a-3: the start check sees a default-port marker added after the ask", ()
   assert.equal(checkStart(r), null);
   fs.writeFileSync(path.join(p.dir, ".agent-harness", "environments.json"), JSON.stringify({ ...ENV, productionMarkers: ["stage.example.test:443"] }));
   assert.match(checkStart(r) ?? "", /production/);
+});
+
+// ---- crowd CQ2 and CQ6, arena 2026-12-12 --------------------------------------
+
+test("CQ2: a declared development or review (staging) entry with load: yes and empty shares gets the card verdict run; the gate setting turns it into ask", () => {
+  const load = plannedLoad(5, 60);
+  for (const cls of ["development", "staging"] as const) {
+    const entry = { name: `e-${cls}`, class: cls, hosts: ["e.example.test"], load: true, maxVisitors: 50, maxSeconds: 600, shares: [] as string[] };
+    assert.equal(cardVerdict(load, cls, entry).verdict, "run", cls);
+    const every = cardVerdict(load, cls, entry, { loadYesUnasked: false, declaredWrites: true });
+    assert.equal(every.verdict, "ask", cls);
+    assert.match(every.reason, /asked every run/);
+    // CD5's other condition stays: a missing `shares` still asks (CQ7).
+    const { shares: _s, ...noShares } = entry;
+    assert.equal(cardVerdict(load, cls, noShares).verdict, "ask", `${cls} without shares`);
+  }
+});
+
+test("CQ6: the crowd's planned load never writes, so the writes gate cannot be reached from a crowd card", () => {
+  assert.equal(plannedLoad(5, 60).writes, false);
+  const entry = { name: "stage", class: "staging" as const, hosts: ["s.example.test"], load: true, maxVisitors: 50, maxSeconds: 600, shares: [] as string[] };
+  assert.equal(cardVerdict(plannedLoad(5, 60), "staging", entry, { loadYesUnasked: true, declaredWrites: false }).verdict, "run");
 });

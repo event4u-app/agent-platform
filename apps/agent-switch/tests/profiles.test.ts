@@ -60,7 +60,8 @@ test("activeFor / setActive are per-provider", () => {
     osNotifications: false,
     keepSignedIn: true,
     codexAutoReset: false,
-    linkAutoConnect: true,
+    linkAutoConnect: false,
+    linkAutoConnectChosen: false,
     paceSuggest: true,
     serviceReturnOffer: true,
     strategy: {},
@@ -149,7 +150,8 @@ test("legacy global auto-switch migrates onto every provider", () => {
     osNotifications: false,
     keepSignedIn: true,
     codexAutoReset: false,
-    linkAutoConnect: true,
+    linkAutoConnect: false,
+    linkAutoConnectChosen: false,
     paceSuggest: true,
     serviceReturnOffer: true,
     strategy: {},
@@ -229,17 +231,28 @@ test("codexAutoReset defaults OFF — redeeming a scarce credit is opt-in — an
   assert.equal(P.readCodexAutoReset(), false);
 });
 
-test("linkAutoConnect defaults ON — also for a state file written before the key — and persists off", () => {
+test("linkAutoConnect ships OFF; only a choice made with this version is kept", () => {
   fs.rmSync(P.STATE_FILE, { force: true });
-  assert.equal(P.readLinkAutoConnect(), true);
+  assert.equal(P.readLinkAutoConnect(), false); // no file
   fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, keepSignedIn: true }));
-  assert.equal(P.readLinkAutoConnect(), true); // upgraded install without the key → on
-  P.setLinkAutoConnect(false);
-  assert.equal(P.readLinkAutoConnect(), false);
-  P.setActive("codex", null); // survives an unrelated state write
+  assert.equal(P.readLinkAutoConnect(), false); // file without the key
+  fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, linkAutoConnect: true }));
+  assert.equal(P.readLinkAutoConnect(), false); // old default true, no marker
+  fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, linkAutoConnect: false }));
+  assert.equal(P.readLinkAutoConnect(), false); // an earlier explicit off is kept
+  fs.rmSync(P.STATE_FILE, { force: true });
+  P.setOsNotifications(true); // an unrelated save on a fresh state does not turn it on
   assert.equal(P.readLinkAutoConnect(), false);
   P.setLinkAutoConnect(true);
   assert.equal(P.readLinkAutoConnect(), true);
+  P.setActive("codex", null); // survives an unrelated state write
+  assert.equal(P.readLinkAutoConnect(), true);
+  P.setOsNotifications(false);
+  assert.equal(P.readLinkAutoConnect(), true);
+  P.setLinkAutoConnect(false);
+  assert.equal(P.readLinkAutoConnect(), false);
+  P.setActive("codex", null);
+  assert.equal(P.readLinkAutoConnect(), false);
 });
 
 test("paceSuggest defaults ON — also for a state file written before the key — and persists off", () => {

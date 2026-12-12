@@ -254,7 +254,7 @@ the platform already has.
       installed, nothing changes. No second removal rule: the environment is never removed by
       a tree removal. verify: a pure case per state (none, running, stopped with data, product
       absent) in `NX:tests/archive-tree.test.ts`; the round case still offers a tree without one.
-      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): `status --tree <name> --json` and its shape come with the product's contract (its 1.4), and `agent-environment` is not on main.
+      blocked (rescreen 2026-12-12): agent-environment Phase 1 is on main (#136), but it has no `status` command (`apps/agent-environment/src/cli.ts` knows `home`, `init`, `plan`, `doctor`, `project`, `setup`); `status --tree <name> --json` comes with Phase 2 (PR #138, open).
 
 ## Phase 5 — Written down
 
