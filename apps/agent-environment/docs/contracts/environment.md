@@ -677,7 +677,8 @@ the full server, or `up`, in its own tree.
 
 `gui/` is a window and a tray over this contract and nothing else: it reads
 `status --json` (and `plan`, `settings`) and changes an environment only through
-`up`, `start`, `stop`, `lifetime … --extend` and `settings set`, run with an
+`up`, `start`, `stop`, `lifetime <env> --extend <d>` and `settings set
+clock.<name> <d>`, run with an
 argument array under a timeout and checked against `gui/src-tauri/cli-allowlist.json`.
 It never reads a file of the home, never a store of Agent Nexus, and starts no
 engine of its own. A lifetime of `never`, `remove --data` and `share` are not on

@@ -19,13 +19,16 @@
     { "window": "main", "args": ["remove", "shop.main", "--data", "--json"], "allowed": false },
     { "window": "main", "args": ["remove", "shop.main", "--json"], "allowed": false },
     { "window": "main", "args": ["share", "shop.main", "--for", "30m", "--json"], "allowed": false },
-    { "window": "tray", "args": ["lifetime", "shop.main", "--extend", "--json"], "allowed": true },
+    { "window": "tray", "args": ["lifetime", "shop.main", "--extend", "1h", "--json"], "allowed": true },
+    { "window": "main", "args": ["lifetime", "shop.main", "--extend", "--json"], "allowed": false },
+    { "window": "main", "args": ["lifetime", "shop.main", "--extend", "never", "--json"], "allowed": false },
     { "window": "main", "args": ["lifetime", "shop.main", "never", "--json"], "allowed": false },
     { "window": "main", "args": ["settings", "--json"], "allowed": true },
-    { "window": "main", "args": ["settings", "set", "lifetime", "4h", "--json"], "allowed": true },
-    { "window": "main", "args": ["settings", "set", "lifetime", "never", "--json"], "allowed": false },
+    { "window": "main", "args": ["settings", "set", "clock.lifetime", "4h", "--json"], "allowed": true },
+    { "window": "main", "args": ["settings", "set", "lifetime", "4h", "--json"], "allowed": false },
+    { "window": "main", "args": ["settings", "set", "clock.lifetime", "never", "--json"], "allowed": false },
     { "window": "main", "args": ["settings", "set", "ports.base", "1", "--json"], "allowed": false },
-    { "window": "tray", "args": ["settings", "set", "warning", "15m", "--json"], "allowed": false },
+    { "window": "tray", "args": ["settings", "set", "clock.warning", "15m", "--json"], "allowed": false },
     { "window": "main", "args": ["logs", "shop.main", "--json"], "allowed": false }
   ]
 }

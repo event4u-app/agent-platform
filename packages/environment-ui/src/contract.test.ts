@@ -25,4 +25,16 @@ describe("the --json shapes", () => {
     expect(s.share).toEqual(BUILT_IN_SETTINGS.share);
     expect(s.warning).toEqual(BUILT_IN_SETTINGS.warning);
   });
+
+  it("reads the CLI's settings rows (clock.<name>), ignoring the keys the window does not show", () => {
+    const rows = [
+      { key: "clock.lifetime", value: "4h", source: "setting", describe: "" },
+      { key: "clock.retention", value: "7d", source: "built-in", describe: "" },
+      { key: "ports.base", value: "47100", source: "built-in", describe: "" },
+    ];
+    const s = parseSettings(JSON.stringify({ contract: 1, settings: rows }));
+    expect(s.lifetime).toEqual({ value: "4h", source: "setting" });
+    expect(s.retention).toEqual({ value: "7d", source: "built-in" });
+    expect(s.share).toEqual(BUILT_IN_SETTINGS.share);
+  });
 });

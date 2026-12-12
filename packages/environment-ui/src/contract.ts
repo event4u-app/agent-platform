@@ -102,7 +102,11 @@ export function parseStatus(text: string): EnvironmentRecord[] {
 export function parseSettings(text: string): EnvironmentSettings {
   const o = answerOf(text);
   if (o.error) throw new ContractError(String((o.error as { message?: unknown }).message ?? "error"));
-  const raw = (o.settings ?? {}) as Record<string, unknown>;
+  // The CLI answers a row per key (`{key: "clock.lifetime", value, source}`); an
+  // object keyed by name is read too.
+  const raw: Record<string, unknown> = Array.isArray(o.settings)
+    ? Object.fromEntries((o.settings as { key?: unknown }[]).filter((r) => typeof r?.key === "string" && (r.key as string).startsWith("clock.")).map((r) => [(r.key as string).slice("clock.".length), r]))
+    : ((o.settings ?? {}) as Record<string, unknown>);
   const out: EnvironmentSettings = { ...BUILT_IN_SETTINGS };
   for (const k of SETTING_KEYS) {
     const v = raw[k];

@@ -66,7 +66,8 @@ function fakeCli(args: string[]) {
       return out({ id: a1 });
     case "settings":
       if (a1 === "set") settings[a2!] = a3!;
-      return out({ settings });
+      // The CLI's shape: a row per key, with its source (contract § Settings).
+      return out({ settings: ["clock.lifetime", "clock.retention", "clock.share", "clock.warning"].map((key) => ({ key, value: settings[key] ?? { "clock.lifetime": "8h", "clock.retention": "7d", "clock.share": "2h", "clock.warning": "15m" }[key], source: key in settings ? "setting" : "built-in", describe: "" })) });
     default:
       return out({ error: { exit: 2, message: `unknown command ${cmd}` } }, 2);
   }
@@ -105,7 +106,7 @@ describe("the window", () => {
     render(<App now={NOW} />);
     const card = await screen.findByRole("region", { name: "Environment shop.main" });
     fireEvent.click(within(card).getByRole("button", { name: "Extend" }));
-    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["lifetime", "shop.main", "--extend", "--json"]));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["lifetime", "shop.main", "--extend", "1h", "--json"]));
     await waitFor(() => expect(screen.getByTestId("env-clock").textContent).toBe("Stops in 10 h 0 min"));
     fireEvent.click(within(screen.getByRole("region", { name: "Environment shop.main" })).getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["stop", "shop.main", "--json"]));
@@ -141,8 +142,8 @@ describe("the window", () => {
     fireEvent.change(lifetime, { target: { value: "4h" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(/Running environments keep the values/);
-    expect(calls.map((c) => c.args)).toContainEqual(["settings", "set", "lifetime", "4h", "--json"]);
-    expect(settings).toEqual({ lifetime: "4h" });
+    expect(calls.map((c) => c.args)).toContainEqual(["settings", "set", "clock.lifetime", "4h", "--json"]);
+    expect(settings).toEqual({ "clock.lifetime": "4h" });
   });
 
   it("shows the CLI's error instead of a list it did not get", async () => {

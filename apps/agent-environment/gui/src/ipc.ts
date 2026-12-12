@@ -23,6 +23,9 @@ export interface CliOut {
   stderr: string;
 }
 
+/** How far one Extend moves a running deadline. */
+export const EXTEND_BY = "1h";
+
 /** The argument lists the window may send. Each matches one shape of
  *  src-tauri/cli-allowlist.json (src/cli-allowlist.test.ts holds the two together). */
 export const ARGS = {
@@ -31,9 +34,11 @@ export const ARGS = {
   up: (manifest: string, tree: string, forValue: string): string[] => ["up", "--manifest", manifest, "--tree", tree, "--for", forValue, "--detach", "--json"],
   start: (id: string): string[] => ["start", id, "--detach", "--json"],
   stop: (id: string): string[] => ["stop", id, "--json"],
-  extend: (id: string): string[] => ["lifetime", id, "--extend", "--json"],
+  /** `lifetime <env> --extend <duration>`: moves the running deadline (an hour, as the warning suggests). */
+  extend: (id: string, by: string = EXTEND_BY): string[] => ["lifetime", id, "--extend", by, "--json"],
   settings: (): string[] => ["settings", "--json"],
-  setSetting: (key: SettingKey, value: string): string[] => ["settings", "set", key, value, "--json"],
+  /** The CLI's keys are `clock.<name>` (contract § Settings). */
+  setSetting: (key: SettingKey, value: string): string[] => ["settings", "set", `clock.${key}`, value, "--json"],
 };
 
 export class CliError extends Error {

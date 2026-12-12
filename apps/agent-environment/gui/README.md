@@ -18,8 +18,8 @@ and the arguments match a shape in `src-tauri/cli-allowlist.json`:
 
 | Window | Calls |
 |---|---|
-| main | `status`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend`, `settings`, `settings set <key> <duration>` (each with `--json`) |
-| tray | `status`, `stop <env>`, `lifetime <env> --extend` |
+| main | `status`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>` (each with `--json`) |
+| tray | `status`, `stop <env>`, `lifetime <env> --extend 1h` |
 
 A lifetime of `never`, `remove --data` and `share` are a person's act (contract
 § Who may open). The window's process has no terminal, so the CLI counts it as an
