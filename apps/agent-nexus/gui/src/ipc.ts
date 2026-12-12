@@ -253,6 +253,63 @@ export async function spaceAdd(a: { kind: SpaceCaptureKind; title: string; body:
   return spaceAnswer({ code, stdout: out, stderr: err }, args, (j) => entryFromShown(parseShown(j)));
 }
 
+// ---- Agent Environment (road-to-environments-started-from-nexus 1.3; src/commands/environment.ts) ----
+// One `environment … --json` call per read or action, each one shape of cli-allowlist.json. share and remove --data
+// are not here: they come with roadmap 2.3, behind a native confirmation.
+
+export type EnvironmentAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string; message: string; code: number | null };
+/** Where a folder-resolving call runs: a folder, or the start folder of a Nexus project. */
+export type EnvironmentPlace = ({ dir: string } | { project: string }) & { tree?: string };
+export type EnvironmentSurface = "nexus" | "nexus-tray";
+export type EnvironmentSwitchState = "on" | "off" | "shared" | "own" | "built" | "watch";
+export type EnvironmentSetting = "clock.lifetime" | "clock.retention" | "clock.share" | "clock.warning";
+
+async function runEnvironment(args: string[]): Promise<EnvironmentAnswer> {
+  let out: { code: number | null; stdout?: string; stderr?: string };
+  try {
+    out = await cli(args).execute();
+  } catch (e) {
+    return { ok: false, reason: "failed", message: e instanceof Error ? e.message : String(e), code: null };
+  }
+  const json = spaceJson(out.stdout);
+  if (!json) return { ok: false, reason: lacksCommand(out, args) !== null ? "lacking" : out.code === 0 ? "not-json" : "failed", message: "", code: out.code };
+  const error = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : null;
+  if (out.code !== 0 || error) return { ok: false, reason: typeof error?.reason === "string" ? error.reason : "failed", message: typeof error?.message === "string" ? error.message : "", code: out.code };
+  return { ok: true, value: json };
+}
+
+const placeArgs = (p: EnvironmentPlace): string[] => [...("dir" in p ? ["--dir", p.dir] : ["--project", p.project]), ...(p.tree ? ["--tree", p.tree] : [])];
+const surfaceArgs = (surface?: EnvironmentSurface): string[] => (surface ? ["--surface", surface] : []);
+
+/** `environment version --json`: whether Agent Environment is installed (not installed is an answer). */
+export const environmentVersion = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "version", "--json"]);
+/** `environment status [--project p] [--tree t] [--surface s] --json`: every environment of the machine, or a project's. */
+export const environmentStatus = (o: { project?: string; tree?: string; surface?: EnvironmentSurface } = {}): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "status", ...(o.project ? ["--project", o.project] : []), ...(o.tree ? ["--tree", o.tree] : []), ...surfaceArgs(o.surface), "--json"]);
+/** `environment status <env> [--surface s] --json`. */
+export const environmentStatusOne = (env: string, surface?: EnvironmentSurface): Promise<EnvironmentAnswer> => runEnvironment(["environment", "status", env, ...surfaceArgs(surface), "--json"]);
+/** `environment whoami --json`: whether this window's calls count as a person's. */
+export const environmentWhoami = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "whoami", "--json"]);
+/** `environment plan --dir d | --project p [--tree t] --json`. */
+export const environmentPlan = (place: EnvironmentPlace): Promise<EnvironmentAnswer> => runEnvironment(["environment", "plan", ...placeArgs(place), "--json"]);
+/** `environment up --dir d | --project p [--tree t] --for f --json`: the operation id at once, never the wait. */
+export const environmentUp = (place: EnvironmentPlace, forValue: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "up", ...placeArgs(place), "--for", forValue, "--json"]);
+export const environmentStart = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "start", env, "--json"]);
+export const environmentStop = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "stop", env, "--json"]);
+/** `environment lifetime <env> --extend <duration> --json`: one step longer. */
+export const environmentExtend = (env: string, by: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, "--extend", by, "--json"]);
+/** `environment lifetime <env> --for|--keep <value> --json`: a new end time, or the retention after stop. */
+export const environmentSetLifetime = (env: string, which: "for" | "keep", value: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, `--${which}`, value, "--json"]);
+export const environmentUrl = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "url", env, "--json"]);
+export const environmentLogs = (env: string, tail: number): Promise<EnvironmentAnswer> => runEnvironment(["environment", "logs", env, "--tail", String(Math.max(0, Math.trunc(tail))), "--json"]);
+/** `environment remove <env> --json`: parks it; its data stays (remove --data is not the window's). */
+export const environmentPark = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, "--json"]);
+export const environmentUnshare = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, "--json"]);
+export const environmentSwitch = (env: string, name: string, state: EnvironmentSwitchState): Promise<EnvironmentAnswer> => runEnvironment(["environment", "switch", env, name, state, "--json"]);
+export const environmentSettings = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "--json"]);
+export const environmentSetSetting = (key: EnvironmentSetting, duration: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "set", key, duration, "--json"]);
+export const environmentUnsetSetting = (key: EnvironmentSetting): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "unset", key, "--json"]);
+
 /** `engine status --json`. A CLI that cannot answer reads as a stopped engine. */
 export async function engineStatus(): Promise<EngineHealth> {
   try {
@@ -3654,6 +3711,8 @@ export interface CrowdCardJson {
   targetMachine?: CrowdTargetMachineJson;
   /** The run's visit timings; absent when the run recorded no visits. */
   timings?: CrowdTimingsJson;
+  /** Set on a child run of a ramp: which ramp, which step, which of its two runs (gui/src/older-cli.ts). */
+  ramp?: { id: string; step: number; rep: number; steps: number[] };
 }
 
 export interface CrowdGeneratorJson {
@@ -3793,6 +3852,87 @@ export async function askCrowd(o: CrowdAsk): Promise<{ run: CrowdRunJson; card: 
 /** `crowd on --from-window`: crowd runs may be asked again. */
 export async function crowdOn(): Promise<void> {
   await runCli(["crowd", "on", "--from-window"]);
+}
+
+/** Why a ramp step or a ramp ended as it did (`RampReason` in src/crowd-ramp.ts); an unknown value reads as unknown. */
+export type CrowdRampReason =
+  | "error-share" | "slow" | "too-many" | "stopped" | "crowd-off" | "supervisor-lost" | "runner-failed" | "ceiling"
+  | "generator-hold" | "declined" | "missing" | "ramps-off" | "ramp-declined" | "ask-refused" | "unknown";
+
+/** One step of a ramp card with its result. */
+export interface RampCardStepJson {
+  step: number;
+  result: "held" | "failed" | "unsettled" | "void" | "waiting" | "running" | "not-run";
+  runs: { run: string; rep: number; hash: string; outcome?: "held" | "failed" | "void"; reason?: CrowdRampReason }[];
+  reason?: CrowdRampReason;
+}
+
+/** The ramp's card of `crowd ramp list --json` / `crowd ramp ask --json` (src/crowd-ramp-card.ts); only what the page reads is typed. */
+export interface RampCardJson {
+  id: string;
+  target: string;
+  host: string;
+  targetClass: CrowdTargetClass;
+  entry?: string;
+  visit: { file: string; sha: string };
+  seconds: number;
+  steps: number[];
+  repetitions: number;
+  runs: number;
+  totalSeconds: number;
+  ceiling: { maxVisitors: number; maxSeconds: number };
+  hash: string;
+  state: "open" | "ended";
+  on: boolean;
+  confirmedBy: "each-run";
+  current?: { run: string; step: number; rep: number; state: CrowdState };
+  stepResults: RampCardStepJson[];
+  result?: { kind: "held" | "failed" | "unsettled" | "void"; step: number; reason?: CrowdRampReason; note?: string };
+  separation: "same-machine" | "not-proven" | "apart";
+  canDecline: boolean;
+  honesty: string;
+}
+
+/** One ramp record; the page reads its card, so only the id is typed. */
+export interface CrowdRampJson {
+  id: string;
+}
+
+/** `crowd ramp list --json`: whether ramps are on, every remembered ramp, and its card. A CLI with `crowd` but no `ramp` gives {@link CliLacksCommand} (gui/src/older-cli.ts). */
+export async function listCrowdRamps(): Promise<{ on: boolean; ramps: CrowdRampJson[]; cards: RampCardJson[] }> {
+  const o = JSON.parse(await runCli(["crowd", "ramp", "list", "--json"])) as Partial<{ on: boolean; ramps: CrowdRampJson[]; cards: RampCardJson[] }>;
+  return { on: o.on === true, ramps: Array.isArray(o.ramps) ? o.ramps : [], cards: Array.isArray(o.cards) ? o.cards : [] };
+}
+
+/** What a New ramp asks with (`crowd ramp ask`): like {@link CrowdAsk} with steps instead of visitors; no steps: the CLI's own setting. */
+export interface CrowdRampAsk {
+  folder: string;
+  url: string;
+  steps: string;
+  seconds: number;
+  visit: string;
+  allowHosts: string[];
+}
+
+/**
+ * `crowd ramp ask … --project <folder> --json`: records the ramp and asks its first child run; starts nothing. Each
+ * child is answered by the person on its own card (`answerCrowd`), never on the ramp card. Ramps off: the CLI refuses.
+ */
+export async function askCrowdRamp(o: CrowdRampAsk): Promise<{ ramp: CrowdRampJson; card: RampCardJson }> {
+  const steps = o.steps.trim() ? ["--steps", o.steps.trim()] : [];
+  return JSON.parse(
+    await runCli(["crowd", "ramp", "ask", "--url", o.url, "--seconds", String(o.seconds), "--visit", inFolder(o.folder, o.visit), ...steps, ...o.allowHosts.flatMap((h) => ["--allow-host", h]), "--project", o.folder, "--json"]),
+  );
+}
+
+/** `crowd ramp decline <id> --from-window`: ends an open ramp and declines the child that waits. */
+export async function declineCrowdRamp(id: string): Promise<void> {
+  await runCli(["crowd", "ramp", "decline", id, "--from-window"]);
+}
+
+/** `crowd ramp off`: refuses new ramps and ends every open ramp. */
+export async function crowdRampOff(): Promise<void> {
+  await runCli(["crowd", "ramp", "off"]);
 }
 
 export async function listPools(): Promise<PoolListRow[]> {

@@ -6,7 +6,13 @@
     "gui/src",
     "gui/src-tauri/src"
   ],
-  "reviewed_not_writers": [],
+  "reviewed_not_writers": [
+    {
+      "file": "src/vendor/app-support/plain-read.ts",
+      "root": ".lock",
+      "reason": "the copy of packages/app-support/src/plain-read.ts; withConfinedLock makes <store>/<name>.lock, the writer lock of a store folder its caller gives it, never another store's .lock. No Agent Environment module calls it today; setup --undo uses only plain-dir's aside, recover and check side"
+    }
+  ],
   "stores": [
     {
       "name": "environment-slots",

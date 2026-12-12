@@ -108,6 +108,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["crowd-list--json", ["crowd", "list", "--json"]],
   // The crowd settings and their defaults (capacity roadmap 1.2): heldTimings off.
   ["crowd-settings--json", ["crowd", "settings", "--json"]],
+  // The ramps the window reads (capacity roadmap 3.1): off by default, none yet.
+  ["crowd-ramp-list--json", ["crowd", "ramp", "list", "--json"]],
   ["swarm-explorers--json", ["swarm", "explorers", "--json"]],
   ["protection--json", ["protection", "--json"]],
   ["picks--json", ["picks", "--json"]],
@@ -143,6 +145,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   // Every `browser` subcommand is named, the agent's own ones too.
   ["usage-error-browser", ["browser"]],
   ["usage-error-capacity", ["capacity", "bogus"]],
+  // `environment` names its subs; a word that is none is a usage error (road-to-environments-started-from-nexus 1.2).
+  ["usage-error-environment", ["environment", "bogus"]],
 ];
 
 for (const [name, args] of HELP_CASES) {
@@ -163,6 +167,18 @@ test("snapshot: agent-nexus space status --json without agent-space", gate, () =
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-path-"));
   try {
     check("space-status--json", render(home, ["space", "status", "--json"], { PATH: empty }));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+// The shape the Environments card reads when Agent Environment is not installed (environments roadmap 1.2).
+test("snapshot: agent-nexus environment status --json without agent-environment", gate, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-"));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "asw-snap-path-"));
+  try {
+    check("environment-status--json", render(home, ["environment", "status", "--json"], { PATH: empty }));
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(empty, { recursive: true, force: true });

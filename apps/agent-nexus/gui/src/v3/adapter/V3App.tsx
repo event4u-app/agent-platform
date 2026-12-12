@@ -661,7 +661,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     // The Crowd runs page: only where the CLI knows `crowd` (older-cli.ts). New crowd run: once
     // the probe confirmed it, and not where a run cannot start (crowdAskOffered).
     ...(crowdKnown ? { crowds: () => <CrowdsSlot toast={s.toast} /> } : {}),
-    ...(crowdKnown && crowdAskOffered(crowdProbe, s.platform) ? { crowdAsk: ipc.askCrowd } : {}),
+    ...(crowdKnown && crowdAskOffered(crowdProbe, s.platform) ? { crowdAsk: ipc.askCrowd, crowdRampAsk: ipc.askCrowdRamp } : {}),
     swarmPlace: ipc.placeSwarm,
     swarmLineups: SWARM_LINEUPS,
     // The project tree and its viewer (road-to-a-project-tree-that-keeps-its-references 1.2–1.5, 2.2, 2.3).

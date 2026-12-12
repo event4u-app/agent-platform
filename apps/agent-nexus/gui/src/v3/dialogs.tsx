@@ -21,7 +21,7 @@ import { LimitBar, type LimitAccount } from "./limits.js";
 import { Anchored } from "./menus.js";
 import { useModalFocus } from "./focus.js";
 import { t, tp } from "../i18n/index.js";
-import type { CrowdAsk, ProjectStartDefaults } from "../ipc.js";
+import type { CrowdAsk, CrowdRampAsk, ProjectStartDefaults } from "../ipc.js";
 import { SwarmFields, swarmMembers, swarmOptions, swarmReady, usePlacement, type PlaceSwarm, type SwarmDraft, type SwarmLineups, type SwarmStart } from "./swarm.js";
 
 export function Modal({ title, kicker, badge, sub, width = 600, children, footer, onClose }: { title: string; kicker?: string; badge?: ReactNode; sub?: ReactNode; width?: number; children: ReactNode; footer: ReactNode; onClose: () => void }) {
@@ -618,6 +618,8 @@ export function NewSessionDialog({
 /** What New crowd run needs from the window: the ask (`crowd ask --json`) and what follows it (the Crowd runs page). */
 export interface CrowdEntry {
   ask: (a: CrowdAsk) => Promise<void>;
+  /** Present: the dialog offers to ask the run as a ramp (`crowd ramp ask --json`), steps instead of visitors. */
+  askRamp?: (a: CrowdRampAsk) => Promise<void>;
   onAsked: () => void;
 }
 
@@ -635,12 +637,23 @@ const extraHostOk = (h: string) => {
 const sizeProblem = (raw: string, max: number): string | undefined =>
   !WHOLE.test(raw) ? t("crowd.ask.bad.number") : Number(raw) > max ? t("crowd.ask.bad.most", { max }) : undefined;
 
+/** The ramp's steps as sent: spaces around commas removed. Pure. */
+export const crowdSteps = (raw: string): string => raw.replace(/\s*,\s*/g, ",").trim();
+/** The ramp's steps as typed: empty (the CLI uses the person's setting) or up to 10 whole numbers, each 1 to the visitor ceiling, strictly rising. Pure. */
+const stepsProblem = (raw: string): string | undefined => {
+  const steps = crowdSteps(raw);
+  if (!steps) return undefined;
+  const parts = steps.split(",");
+  const ok = parts.length <= 10 && parts.every((x) => /^[1-9][0-9]{0,1}$/.test(x) && Number(x) <= CROWD_LIMITS.maxVisitors) && parts.every((x, i) => i === 0 || Number(x) > Number(parts[i - 1]));
+  return ok ? undefined : t("crowd.ask.bad.steps", { max: CROWD_LIMITS.maxVisitors });
+};
+
 /** The extra hosts as typed: split on commas and spaces, empty pieces dropped. Pure. */
 export const crowdHosts = (raw: string): string[] => raw.split(/[\s,]+/).filter(Boolean);
 
 /** Why each New crowd run field cannot be asked with yet, by field; an empty one is missing, not wrong. Pure. */
-export function crowdAskProblems(f: { url: string; visitors: string; seconds: string; visit: string; hosts: string }): { url?: string; visitors?: string; seconds?: string; hosts?: string; missing: boolean } {
-  const out: ReturnType<typeof crowdAskProblems> = { missing: !f.url.trim() || !f.visitors.trim() || !f.seconds.trim() || !f.visit.trim() };
+export function crowdAskProblems(f: { url: string; visitors: string; seconds: string; visit: string; hosts: string; steps?: string; ramp?: boolean }): { url?: string; visitors?: string; steps?: string; seconds?: string; hosts?: string; missing: boolean } {
+  const out: ReturnType<typeof crowdAskProblems> = { missing: !f.url.trim() || (!f.ramp && !f.visitors.trim()) || !f.seconds.trim() || !f.visit.trim() };
   const url = f.url.trim();
   if (url) {
     let ok = false;
@@ -652,8 +665,10 @@ export function crowdAskProblems(f: { url: string; visitors: string; seconds: st
     }
     if (!ok) out.url = t("crowd.ask.bad.url");
   }
-  const visitors = f.visitors.trim() && sizeProblem(f.visitors.trim(), CROWD_LIMITS.maxVisitors);
+  const visitors = !f.ramp && f.visitors.trim() && sizeProblem(f.visitors.trim(), CROWD_LIMITS.maxVisitors);
   if (visitors) out.visitors = visitors;
+  const steps = f.ramp && stepsProblem(f.steps ?? "");
+  if (steps) out.steps = steps;
   const seconds = f.seconds.trim() && sizeProblem(f.seconds.trim(), CROWD_LIMITS.maxSeconds);
   if (seconds) out.seconds = seconds;
   const hosts = crowdHosts(f.hosts);
@@ -664,7 +679,8 @@ export function crowdAskProblems(f: { url: string; visitors: string; seconds: st
 /** New crowd run: the form `crowd ask` needs. Asking records the run and its card; the person starts it on Crowd runs, never here. */
 function CrowdAskDialog({ modeSwitch, folders, folder: initialFolder, home, crowd, onClose }: { modeSwitch: ReactNode; folders: string[]; folder: string; home: string | null; crowd: CrowdEntry; onClose: () => void }) {
   const [folder, setFolder] = useState(initialFolder);
-  const [f, setF] = useState({ url: "", visitors: "", seconds: "", visit: "", hosts: "" });
+  const [f, setF] = useState({ url: "", visitors: "", steps: "", seconds: "", visit: "", hosts: "" });
+  const [ramp, setRamp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // An ask still out when this dialog closes (Cancel, another mode) acts on nothing when it settles.
@@ -674,20 +690,22 @@ function CrowdAskDialog({ modeSwitch, folders, folder: initialFolder, home, crow
     return () => void (open.current = false);
   }, []);
   const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), setError(null));
-  const problems = crowdAskProblems(f);
+  const asRamp = ramp && !!crowd.askRamp;
+  const problems = crowdAskProblems({ ...f, ramp: asRamp });
   const root = expandHome(folder, home);
-  const ready = !busy && !problems.missing && !problems.url && !problems.visitors && !problems.seconds && !problems.hosts && root !== "~";
+  const ready = !busy && !problems.missing && !problems.url && !problems.visitors && !problems.steps && !problems.seconds && !problems.hosts && root !== "~";
   const ask = () => {
     if (!ready) return;
     setBusy(true);
-    crowd
-      .ask({ folder: root, url: f.url.trim(), visitors: Number(f.visitors.trim()), seconds: Number(f.seconds.trim()), visit: f.visit.trim(), allowHosts: crowdHosts(f.hosts) })
-      .then(
+    (asRamp
+      ? crowd.askRamp!({ folder: root, url: f.url.trim(), steps: crowdSteps(f.steps), seconds: Number(f.seconds.trim()), visit: f.visit.trim(), allowHosts: crowdHosts(f.hosts) })
+      : crowd.ask({ folder: root, url: f.url.trim(), visitors: Number(f.visitors.trim()), seconds: Number(f.seconds.trim()), visit: f.visit.trim(), allowHosts: crowdHosts(f.hosts) })
+    ).then(
         () => open.current && crowd.onAsked(),
         (e: unknown) => open.current && (setBusy(false), setError((e instanceof Error ? e.message : String(e)).split("\n")[0]!)),
       );
   };
-  const field = (key: "url" | "visitors" | "seconds" | "visit" | "hosts", label: string, extra: { placeholder?: string; numeric?: boolean; mono?: boolean } = {}) => (
+  const field = (key: "url" | "visitors" | "steps" | "seconds" | "visit" | "hosts", label: string, extra: { placeholder?: string; numeric?: boolean; mono?: boolean } = {}) => (
     <div>
       <Label>{label}</Label>
       <TextInput
@@ -711,7 +729,7 @@ function CrowdAskDialog({ modeSwitch, folders, folder: initialFolder, home, crow
     <Modal
       title={t("crowd.ask.title")}
       kicker={t("crowd.ask.kicker")}
-      sub={t("crowd.ask.sub")}
+      sub={t(asRamp ? "crowd.ask.rampSub" : "crowd.ask.sub")}
       width={620}
       onClose={onClose}
       footer={
@@ -732,7 +750,15 @@ function CrowdAskDialog({ modeSwitch, folders, folder: initialFolder, home, crow
           <Select ariaLabel={t("crowd.ask.folder")} mono value={folder} onChange={setFolder} options={Array.from(new Set([initialFolder, ...folders])).map((x) => ({ value: x, label: x }))} />
         </div>
         <div className="col-span-2">{field("url", t("crowd.ask.url"), { placeholder: t("crowd.ask.urlPlaceholder"), mono: true })}</div>
-        {field("visitors", t("crowd.ask.visitors"), { numeric: true })}
+        {crowd.askRamp && (
+          <div className="col-span-2">
+            <CheckBox checked={ramp} onChange={() => (setRamp((x) => !x), setError(null))} label={t("crowd.ask.ramp")} size={14}>
+              {t("crowd.ask.ramp")}
+            </CheckBox>
+            {asRamp && <p className="mt-1 text-[11px] text-ac-muted">{t("crowd.ask.stepsHint")}</p>}
+          </div>
+        )}
+        {asRamp ? field("steps", t("crowd.ask.steps"), { placeholder: "1,5,10,15,20", mono: true }) : field("visitors", t("crowd.ask.visitors"), { numeric: true })}
         {field("seconds", t("crowd.ask.seconds"), { numeric: true })}
         <div className="col-span-2">
           {field("visit", t("crowd.ask.visit"), { mono: true })}

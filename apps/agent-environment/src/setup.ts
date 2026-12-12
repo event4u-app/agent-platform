@@ -12,6 +12,7 @@ import type { GuardInput } from "./guard.js";
 import { type Env, exists, homePath, openHome, realOrPlanned, writeGuarded } from "./home.js";
 import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
 import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
+import { asideConfined, type ConfinedDir, stillConfined } from "./vendor/app-support/plain-dir.js";
 
 const STORE = "setups";
 
@@ -324,13 +325,15 @@ function clone(env: Env, repo: EnvironmentRepository, m: MemberView): Outcome {
 }
 
 function fetch(env: Env, m: MemberView): Outcome {
+  if (m.remote === null) return { result: "skipped", reason: "no remote" };
   if (gitIsFile(m.dir)) return { result: "skipped", reason: LINKED };
   if (!ownRepository(env, m.dir)) return { result: "skipped", reason: "its .git does not open as a repository of its own; setup never touches it" };
-  if (m.remote !== null && originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
+  if (originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
   const status = inMember(env, m.dir, ["status", "--porcelain=v1", "--untracked-files=normal"]);
   if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
   if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
-  const r = inMember(env, m.dir, ["fetch", "--no-recurse-submodules"]);
+  // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
+  const r = inMember(env, m.dir, ["fetch", "--no-recurse-submodules", "origin"]);
   return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
 }
 
@@ -393,7 +396,8 @@ function localWork(env: Env, dir: string): string | null {
     return r.stdout.trim() === "" ? null : r.stdout;
   };
   try {
-    if (ask(["status", "--porcelain=v1", "--untracked-files=all", "--ignored"]) !== null) return "uncommitted, untracked or ignored files";
+    // --ignore-submodules=none: submodule.<name>.ignore or diff.ignoreSubmodules never hides an edit inside a submodule.
+    if (ask(["status", "--porcelain=v1", "--untracked-files=all", "--ignored", "--ignore-submodules=none"]) !== null) return "uncommitted, untracked or ignored files";
     if (/^(?:[a-z]|S) /m.test(ask(["ls-files", "-v"]) ?? "")) return "files hidden by assume-unchanged or skip-worktree";
     if (ask(["stash", "list"]) !== null) return "a stash";
     if (ask(["rev-list", "-n", "1", "--all", "--reflog", "--not", "--remotes"]) !== null) return "commits not on a remote, the reflog included";
@@ -402,7 +406,14 @@ function localWork(env: Env, dir: string): string | null {
   } catch (err) {
     return `git could not check it (${(err as Error).message})`;
   }
-  return null;
+  // A submodule's stash, commits and reflog live in its own Git folder, which none of the checks above reads.
+  let modules: string[] = [];
+  try {
+    modules = fs.readdirSync(path.join(dir, ".git", "modules"));
+  } catch (err) {
+    if (code(err) !== "ENOENT") return `could not check its submodules (${code(err)})`;
+  }
+  return modules.length > 0 ? "initialised submodules (their stash, commits and reflog are not checked)" : null;
 }
 
 /** Why the checkout at `dir` is not the one setup cloned and left untouched, or null. */
@@ -421,6 +432,24 @@ function checkoutReason(env: Env, e: Entry, dir: string): string | null {
   return localWork(env, dir);
 }
 
+/**
+ * No folder from below `root` down to `p` is a symlink or junction: every segment is checked, not only
+ * the last, and a spelling that differs only in case (a case-insensitive volume) counts as no link.
+ */
+function linkFree(root: string, p: string): boolean {
+  let d = root;
+  for (const seg of path.relative(root, p).split(path.sep).filter(Boolean)) {
+    d = path.join(d, seg);
+    try {
+      if (fs.lstatSync(d).isSymbolicLink()) return false;
+    } catch {
+      return true;
+    }
+  }
+  const real = realOrPlanned(p);
+  return real !== null && within(root, real) && (real === p || real.toLowerCase() === p.toLowerCase());
+}
+
 /** Why a recorded member stays, or null when it may go. */
 function keepReason(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
   const expected = path.join(repo.dir, ...e.path.split("/"));
@@ -433,8 +462,7 @@ function keepReason(env: Env, repo: EnvironmentRepository, e: Entry): string | n
     return "already gone";
   }
   if (e.pending) return "setup did not finish cloning it; check and delete it yourself";
-  if (st.isSymbolicLink()) return "a symlink";
-  if (realOrPlanned(expected) !== expected) return "a symlink";
+  if (st.isSymbolicLink() || !linkFree(repo.dir, expected)) return "a symlink";
   if (!st.isDirectory()) return "no longer a repository";
   return checkoutReason(env, e, expected);
 }
@@ -452,44 +480,196 @@ function recheck(env: Env, repo: EnvironmentRepository, e: Entry, aside: string)
   return checkoutReason(env, e, aside);
 }
 
-/** Removes the folders the clone created, innermost first, while they are empty and no symlink. */
-function removeCreatedFolders(repoDir: string, created: readonly string[]): void {
+/**
+ * The repository's real path and identity, taken once per undo: every checked folder is reached from
+ * it, so the repository itself swapped for a link later stops undo instead of moving it out there.
+ */
+function pinRoot(repoDir: string): ConfinedDir | null {
+  try {
+    const dir = fs.realpathSync.native(repoDir);
+    const st = fs.lstatSync(dir, { bigint: true });
+    return st.isDirectory() ? { dir, message: `${dir} changed while undo worked in it`, dev: st.dev, ino: st.ino } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `dir` as a checked folder (packages/app-support plain-dir): its real path below the pinned repository,
+ * every folder down to it a plain folder, never a link. Each confined call checks it again, so a folder
+ * above swapped for a link afterwards stops the call instead of redirecting it. Null when `dir` is gone,
+ * outside the repository, reached through a link, or the repository is no longer the pinned one.
+ */
+function confinedFolder(root: ConfinedDir, dir: string): ConfinedDir | null {
+  try {
+    if (!stillConfined(root)) return null;
+    const real = fs.realpathSync.native(dir);
+    if (!within(root.dir, real)) return null;
+    let d = root.dir;
+    for (const seg of path.relative(root.dir, real).split(path.sep).filter(Boolean)) {
+      d = path.join(d, seg);
+      const st = fs.lstatSync(d);
+      if (st.isSymbolicLink() || !st.isDirectory()) return null;
+    }
+    const st = fs.lstatSync(d, { bigint: true });
+    const c: ConfinedDir = { dir: d, message: `${d} changed while undo worked in it`, dev: st.dev, ino: st.ino };
+    return stillConfined(c) && stillConfined(root) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The checked folder holding `p`, and `p`'s name in it as the file system spells it; null as `confinedFolder`, or for the repository itself. */
+function confinedAt(root: ConfinedDir, p: string): { c: ConfinedDir; name: string } | null {
+  let real: string;
+  try {
+    real = fs.realpathSync.native(p);
+  } catch {
+    return null;
+  }
+  const c = confinedFolder(root, path.dirname(real));
+  return c && path.join(c.dir, path.basename(real)) === real ? { c, name: path.basename(real) } : null;
+}
+
+/**
+ * Puts an entry moved aside back under its name, only while its folder is still the checked one and the
+ * name is free (a rename would replace an empty folder made there meanwhile). Throws why it could not.
+ */
+function moveBack(c: ConfinedDir, aside: string, name: string): void {
+  const home = path.join(c.dir, name);
+  if (!stillConfined(c)) throw Object.assign(new Error("its folder moved"), { code: "its folder moved" });
+  if (exists(home)) throw Object.assign(new Error("its name is taken"), { code: "its name is taken" });
+  fs.renameSync(aside, home);
+}
+
+/**
+ * Removes the folders the clone created, innermost first, while they are empty and reached through no
+ * symlink. Each goes aside first (a random name in its checked folder) and is removed under that name, so
+ * a folder above it swapped for a link meanwhile has nothing removed out there.
+ */
+function removeCreatedFolders(repoDir: string, root: ConfinedDir, created: readonly string[]): void {
   for (const rel of [...created].reverse()) {
     const d = path.join(repoDir, ...rel.split("/"));
     if (d === repoDir || !within(repoDir, d)) continue;
     try {
-      if (fs.lstatSync(d).isSymbolicLink()) continue;
-      fs.rmdirSync(d);
+      if (!linkFree(repoDir, d) || fs.readdirSync(d).length > 0) continue;
+      const at = confinedAt(root, d);
+      const aside = at && asideConfined(at.c, at.name);
+      if (!at || !aside) continue;
+      try {
+        if (!fs.lstatSync(aside).isDirectory()) throw new Error("not a folder");
+        fs.rmdirSync(aside);
+      } catch {
+        moveBack(at.c, aside, at.name);
+      }
     } catch {
-      // Not empty or already gone: it stays.
+      // Not empty, already gone, or its folder changed: it stays (a stranded aside entry goes back on the next undo).
     }
   }
 }
 
-/** Moves the member aside, checks it again there, and removes it; returns why it stays, or null once it is gone. */
-function removeMember(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
-  const aside = path.join(path.dirname(e.dir), `.${path.basename(e.dir)}.agent-env-undo-${random()}`);
+/**
+ * Moves the member aside in its checked folder, checks it again there, and removes it; returns why it
+ * stays, or null once it is gone. Only the move aside acts on the member's own name; every later step
+ * acts on the random aside name, which a link's target swapped in above does not have.
+ */
+function removeMember(env: Env, repo: EnvironmentRepository, root: ConfinedDir, e: Entry): string | null {
   const back = stepOut(repo, e);
   if (typeof back === "string") return back;
+  const at = confinedAt(root, e.dir);
+  let aside: string | null = null;
   try {
-    fs.renameSync(e.dir, aside);
+    aside = at && asideConfined(at.c, at.name);
   } catch (err) {
     back?.();
     return `could not be moved aside to remove it (${code(err)})`;
   }
+  if (!at || !aside) {
+    back?.();
+    return "moved or replaced by a link while undo checked it";
+  }
   const why = recheck(env, repo, e, aside);
   if (why !== null) {
     try {
-      fs.renameSync(aside, e.dir);
+      moveBack(at.c, aside, at.name);
     } catch (err) {
       return `${why}; it is at ${aside} and could not be moved back (${code(err)})`;
     }
     back?.();
     return why;
   }
+  // Renamed to a removing name first: an undo stopped during the removal leaves an entry the next undo finishes.
+  const removing = aside.replace(/\.aside$/, ".removing");
+  try {
+    fs.renameSync(aside, removing);
+  } catch (err) {
+    return `it is at ${aside} and could not be removed (${code(err)})`;
+  }
   // Residual: a write through a handle opened before the move still lands in the folder removed here.
-  fs.rmSync(aside, { recursive: true, force: true, maxRetries: 3 });
+  fs.rmSync(removing, { recursive: true, force: true, maxRetries: 3 });
   return null;
+}
+
+/** An entry a stopped undo left: `.<name>.<pid>-<tag>.aside` (moved aside) or `.removing` (being removed). */
+const STRANDED = /^\.(.+)\.(\d+)-[0-9a-f]{16}\.(aside|removing)$/;
+
+/** No running undo can still be using an entry of `pid`: this process (undo is synchronous) or one that is gone. */
+function goneProcess(pid: number): boolean {
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return code(err) === "ESRCH";
+  }
+}
+
+/**
+ * Finishes what a stopped undo left in the folders it works in: an entry moved aside goes back under its
+ * name (only while the name is free) and is checked like any other, a removal is finished. Only entries
+ * named after a recorded member or a folder its clone created are touched, never any other aside-shaped
+ * name. Returns, per member, why what a stopped undo left of it could not be finished: that member stays
+ * in the record.
+ */
+function recoverStopped(repoDir: string, root: ConfinedDir, entries: readonly Entry[]): Map<string, string> {
+  const failed = new Map<string, string>();
+  const folders = new Map<string, Map<string, string | null>>();
+  const expect = (p: string, member: string | null): void => {
+    const names = folders.get(path.dirname(p)) ?? new Map<string, string | null>();
+    // A case-insensitive volume may spell the name another way than the record.
+    const key = path.basename(p).toLowerCase();
+    if (!names.has(key) || member !== null) names.set(key, member);
+    folders.set(path.dirname(p), names);
+  };
+  for (const e of entries) {
+    expect(e.dir, e.member);
+    for (const rel of e.created) expect(path.join(repoDir, ...rel.split("/")), null);
+  }
+  for (const [folder, names] of folders) {
+    const c = within(repoDir, folder) ? confinedFolder(root, folder) : null;
+    if (!c) continue;
+    let list: string[];
+    try {
+      list = fs.readdirSync(c.dir).sort();
+    } catch {
+      continue;
+    }
+    for (const entry of list) {
+      const m = STRANDED.exec(entry);
+      const name = m?.[1];
+      if (!m || name === undefined || !names.has(name.toLowerCase()) || !goneProcess(Number(m[2]))) continue;
+      if (!stillConfined(c)) break;
+      const at = path.join(c.dir, entry);
+      try {
+        if (m[3] === "removing") fs.rmSync(at, { recursive: true, force: true, maxRetries: 3 });
+        else moveBack(c, at, name);
+      } catch (err) {
+        const member = names.get(name.toLowerCase());
+        if (member) failed.set(member, `a stopped undo left it at ${at}; it could not be ${m[3] === "removing" ? "removed" : "moved back"} (${code(err)})`);
+      }
+    }
+  }
+  return failed;
 }
 
 /**
@@ -522,6 +702,32 @@ function pinHome(env: Env): Env {
   return env.EVENT4U_ENVIRONMENT_HOME ? { ...env, EVENT4U_ENVIRONMENT_HOME: homePath(env) } : env;
 }
 
+/** `c` and the start of `member` differ only in case and are one folder (a case-insensitive volume). */
+function sameFolder(repoDir: string, c: string, member: string): boolean {
+  const head = member.slice(0, c.length);
+  if (member[c.length] !== "/" || head.toLowerCase() !== c.toLowerCase()) return false;
+  try {
+    const a = fs.statSync(path.join(repoDir, ...c.split("/")), { bigint: true });
+    const b = fs.statSync(path.join(repoDir, ...head.split("/")), { bigint: true });
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A parent folder a removed member's clone created and that still stands (another member is in it) moves
+ * to every member still recorded below it, so the undo that removes the last of them removes it too.
+ */
+function carryParents(repoDir: string, gone: readonly Entry[], left: readonly Entry[]): Entry[] {
+  const standing = [...new Set(gone.flatMap((e) => e.created))].filter((c) => exists(path.join(repoDir, ...c.split("/"))));
+  const depth = (c: string): number => c.split("/").length;
+  return left.map((e) => {
+    const add = standing.filter((c) => !e.created.includes(c) && (e.path.startsWith(`${c}/`) || sameFolder(repoDir, c, e.path)));
+    return add.length ? { ...e, created: [...e.created, ...add].sort((a, b) => depth(a) - depth(b)) } : e;
+  });
+}
+
 /** Removes the members setup cloned that hold nothing of the person's; names every other one and why it stays. */
 export function undoSetup(input: { env: Env; start: string; guard: GuardInput }): UndoResult {
   const env = pinHome(input.env);
@@ -530,11 +736,14 @@ export function undoSetup(input: { env: Env; start: string; guard: GuardInput })
   const name = setupName(repo);
   const entries = readRecord(env, name);
   const recorded = new Set(entries.map((e) => e.member));
+  const root = pinRoot(repo.dir);
+  if (root === null) throw refused(`${repo.dir} is not a folder; undo removes nothing`);
+  const stranded = recoverStopped(repo.dir, root, entries);
   const removed: { name: string; dir: string }[] = [];
   const kept: { name: string; dir: string; reason: string }[] = [];
   const done = new Set<string>();
   for (const e of entries) {
-    const reason = keepReason(env, repo, e) ?? removeMember(env, repo, e);
+    const reason = stranded.get(e.member) ?? keepReason(env, repo, e) ?? removeMember(env, repo, root, e);
     if (reason === null) {
       removed.push({ name: e.member, dir: e.dir });
       done.add(e.member);
@@ -544,9 +753,10 @@ export function undoSetup(input: { env: Env; start: string; guard: GuardInput })
     if (reason === "already gone") done.add(e.member);
   }
   // After every member, so a parent two members shared goes once both are gone, whichever recorded it.
-  for (const e of entries) if (done.has(e.member)) removeCreatedFolders(repo.dir, e.created);
+  for (const e of entries) if (done.has(e.member)) removeCreatedFolders(repo.dir, root, e.created);
   for (const m of view.members) if (!recorded.has(m.name)) kept.push({ name: m.name, dir: m.dir, reason: "not cloned by setup" });
-  const record = done.size > 0 ? updateRecord(env, input.guard, repo, name, (cur) => cur.filter((e) => !done.has(e.member))) : recordPath(env, name);
+  const gone = entries.filter((e) => done.has(e.member));
+  const record = done.size > 0 ? updateRecord(env, input.guard, repo, name, (cur) => carryParents(repo.dir, gone, cur.filter((e) => !done.has(e.member)))) : recordPath(env, name);
   const note = entries.length === 0 ? "no setup record for this environment repository; nothing removed" : null;
   return { repository: repo.dir, name: repo.name, removed, kept, record, note };
 }

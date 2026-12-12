@@ -27,7 +27,7 @@ import { shapeFor } from "../cli-allowlist-match.js";
 import { leftItems } from "./frame.js";
 import { V3Window } from "./window.js";
 import { data, slots } from "./window-fixture.js";
-import type { CrowdCardJson, CrowdRunJson } from "../ipc.js";
+import type { CrowdCardJson, CrowdRunJson, RampCardJson } from "../ipc.js";
 
 const isAllowed = (window: string, args: string[]) => shapeFor({ window, args }) !== undefined;
 
@@ -718,5 +718,238 @@ describe("when New crowd run is offered (crowd 2.4)", () => {
     expect(crowdAskOffered("known", "windows")).toBe(false);
     expect(crowdAskOffered("known", "mac")).toBe(true);
     expect(crowdAskOffered("known", "linux")).toBe(true);
+  });
+});
+
+describe("ramps on the Crowd runs page (capacity ramps 3.1)", () => {
+  const rampCard = (over: Partial<RampCardJson> = {}): RampCardJson => ({
+    id: "rp-20261212-a1b2c3",
+    target: "http://127.0.0.1:4173/shop",
+    host: "127.0.0.1:4173",
+    targetClass: "local",
+    visit: { file: "visits/shop.spec.ts", sha: SHA },
+    seconds: 60,
+    steps: [1, 5, 10],
+    repetitions: 2,
+    runs: 6,
+    totalSeconds: 360,
+    ceiling: { maxVisitors: 20, maxSeconds: 300 },
+    hash: "f".repeat(64),
+    state: "open",
+    on: true,
+    confirmedBy: "each-run",
+    current: { run: "cr-20261212-000001", step: 5, rep: 1, state: "asked" },
+    stepResults: [
+      { step: 1, result: "held", runs: [] },
+      { step: 5, result: "waiting", runs: [] },
+      { step: 10, result: "not-run", runs: [] },
+    ],
+    separation: "same-machine",
+    canDecline: true,
+    honesty: "the CLI's own English",
+    ...over,
+  });
+  const rampPage = (over: Partial<Parameters<typeof CrowdPage>[0]> = {}) => page({ runs: [], cards: [], rampCards: [rampCard()], rampsOn: true, onRampDecline: vi.fn(), onRampOff: vi.fn(), ...over });
+  const box = () => screen.getByRole("group", { name: t("crowd.ramp.label") });
+
+  it("shows what the ramp is, in English, with the honesty line in the window's own words", () => {
+    rampPage();
+    const text = box().textContent ?? "";
+    expect(text).toContain("http://127.0.0.1:4173/shop");
+    expect(text).toContain("This computer");
+    expect(text).toContain("1, 5, 10");
+    expect(text).toContain("each run twice");
+    expect(text).toContain("6 minutes of traffic");
+    expect(text).toContain("20 visitors");
+    expect(text).toContain("f".repeat(12));
+    expect(text).not.toContain("f".repeat(20));
+    expect(text).toContain("visits/shop.spec.ts · 01234567");
+    expect(text).toContain("no capacity statement comes from this ramp");
+    expect(text).toContain("Each step is its own crowd run; you confirm every one on its own card; this card starts nothing.");
+    expect(text).not.toContain("the CLI's own English");
+    expect(text).toContain("waits for your answer below");
+  });
+
+  it("lists each step with its result", () => {
+    rampPage();
+    const items = within(box()).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items).toEqual(["1 visitor: held", "5 visitors: waiting for your answer", "10 visitors: not run"]);
+  });
+
+  it("never offers Start on a ramp card; Decline only when the CLI says it can be", () => {
+    const p = rampPage();
+    expect(within(box()).queryByRole("button", { name: t("crowd.action.start") })).toBeNull();
+    fireEvent.click(within(box()).getByRole("button", { name: t("crowd.action.decline") }));
+    expect(p.onRampDecline).toHaveBeenCalledWith("rp-20261212-a1b2c3");
+    cleanup();
+    rampPage({ rampCards: [rampCard({ canDecline: false })] });
+    expect(within(box()).queryByRole("button")).toBeNull();
+  });
+
+  it("says what each separation means", () => {
+    for (const [separation, words] of [["same-machine", "no capacity statement"], ["not-proven", "no capacity statement"], ["apart", "two machines"]] as const) {
+      rampPage({ rampCards: [rampCard({ separation })] });
+      expect(box().textContent).toContain(words);
+      cleanup();
+    }
+  });
+
+  it("states the end result with its step and reason", () => {
+    rampPage({ rampCards: [rampCard({ state: "ended", canDecline: false, current: undefined, result: { kind: "failed", step: 10, reason: "error-share" } })] });
+    expect(box().textContent).toContain("failed at 10 visitors (too many requests failed)");
+    cleanup();
+    rampPage({ rampCards: [rampCard({ state: "ended", canDecline: false, current: undefined, result: { kind: "held", step: 10 } })] });
+    expect(box().textContent).toContain("every step held up to 10 visitors");
+    cleanup();
+    rampPage({ rampCards: [rampCard({ state: "ended", canDecline: false, current: undefined, result: { kind: "void", step: 5, reason: "something-new" as never } })] });
+    expect(box().textContent).toContain("void at 5 visitors");
+  });
+
+  it("is the same in German", () => {
+    setLangForTests("de");
+    rampPage();
+    const text = box().textContent ?? "";
+    expect(text).toContain("jeder Lauf zweimal");
+    expect(text).toContain("keine Aussage über die Kapazität");
+    expect(text).toContain("wartet unten auf deine Antwort");
+    expect(text).not.toMatch(/each run|waits for/);
+  });
+
+  it("running child: says where the ramp is", () => {
+    rampPage({ rampCards: [rampCard({ current: { run: "cr-1", step: 5, rep: 2, state: "running" } })] });
+    expect(box().textContent).toContain("step 5, run 2 of 2: running");
+  });
+
+  it("has a Turn ramps off button when ramps are on, and a note about the terminal when off", () => {
+    const p = rampPage();
+    fireEvent.click(screen.getByRole("button", { name: t("crowd.ramp.turnOff") }));
+    expect(p.onRampOff).toHaveBeenCalledTimes(1);
+    cleanup();
+    rampPage({ rampsOn: false, rampCards: [] });
+    expect(screen.queryByRole("button", { name: t("crowd.ramp.turnOff") })).toBeNull();
+    expect(screen.getByText(/agent-nexus crowd ramp on/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /turn ramps on/i })).toBeNull();
+  });
+
+  it("on a CLI without ramps, one note; the runs still show", () => {
+    page({ rampsLacking: true });
+    expect(screen.getByText(t("crowd.ramp.lacking"))).toBeTruthy();
+    expect(screen.getByRole("group", { name: t("crowd.card.label") })).toBeTruthy();
+  });
+
+  it("a child's card carries its ramp in one row", () => {
+    page({ cards: [card({ ramp: { id: "rp-20261212-a1b2c3", step: 5, rep: 1, steps: [1, 5, 10] } })] });
+    expect(screen.getByRole("group", { name: t("crowd.card.label") }).textContent).toContain("Ramp rp-20261212-a1b2c3 · step 5, run 1 of 2");
+  });
+});
+
+describe("the ramp's CLI calls (capacity ramps 3.1)", () => {
+  const rampList = { on: true, ramps: [], cards: [] };
+  it("reads ramps with the crowd list, and a ramp list the CLI lacks is a note, not an error", async () => {
+    shell.answers.set("crowd list", { off: false, runs: [], cards: [] });
+    shell.answers.set("crowd ramp", rampList);
+    render(<CrowdsSlot toast={vi.fn()} />);
+    await waitFor(() => expect(shell.calls.some((c) => c.join(" ") === "crowd ramp list --json")).toBe(true));
+  });
+
+  it("Decline and Turn ramps off run the allowed commands; nothing turns ramps on", async () => {
+    shell.answers.set("crowd list", { off: false, runs: [], cards: [] });
+    shell.answers.set("crowd ramp", { on: true, ramps: [], cards: [{ ...(JSON.parse(JSON.stringify({ id: "rp-20261212-a1b2c3", target: "http://127.0.0.1:1/", host: "127.0.0.1:1", targetClass: "local", visit: { file: "v.ts", sha: SHA }, seconds: 30, steps: [1], repetitions: 2, runs: 2, totalSeconds: 60, ceiling: { maxVisitors: 20, maxSeconds: 300 }, hash: "a".repeat(64), state: "open", on: true, confirmedBy: "each-run", stepResults: [], separation: "not-proven", canDecline: true, honesty: "" })) as object) }] });
+    render(<CrowdsSlot toast={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: t("crowd.action.decline") }));
+    await waitFor(() => expect(shell.calls.some((c) => c.join(" ") === "crowd ramp decline rp-20261212-a1b2c3 --from-window")).toBe(true));
+    fireEvent.click(await screen.findByRole("button", { name: t("crowd.ramp.turnOff") }));
+    await waitFor(() => expect(shell.calls.some((c) => c.join(" ") === "crowd ramp off")).toBe(true));
+    expect(shell.calls.some((c) => c.join(" ").startsWith("crowd ramp on"))).toBe(false);
+    for (const c of shell.calls) expect(isAllowed("main", c), c.join(" ")).toBe(true);
+  });
+
+  it("a slow earlier ramp list resolving after a later one is ignored", async () => {
+    vi.useFakeTimers();
+    const resolvers: Array<() => void> = [];
+    let n = 0;
+    const readRamps = vi.fn(() => {
+      const i = n++;
+      if (i === 0) return new Promise<typeof rampList>((res) => resolvers.push(() => res(rampList))); // slow, captured with ramps on
+      return Promise.resolve({ ...rampList, on: false }); // later, after Turn ramps off
+    });
+    render(<CrowdsSlot toast={() => {}} read={async () => ({ off: false, runs: [], cards: [] })} readRamps={readRamps} nowMs={() => 0} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(CROWD_IDLE_POLL_MS)));
+    expect(readRamps).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: t("crowd.ramp.turnOff") })).toBeNull();
+    await act(async () => void resolvers[0]!());
+    expect(screen.queryByRole("button", { name: t("crowd.ramp.turnOff") })).toBeNull();
+  });
+
+  it("the allowlist: ramp list, ask, decline and off from the main window; never `ramp on`, never from the tray", () => {
+    const ask = ["crowd", "ramp", "ask", "--url", "http://127.0.0.1:4173/", "--seconds", "60", "--visit", "/repo/v.ts", "--steps", "1,5,10", "--allow-host", "cdn.example.test:443", "--project", "/repo", "--json"];
+    expect(isAllowed("main", ["crowd", "ramp", "list", "--json"])).toBe(true);
+    expect(isAllowed("main", ask)).toBe(true);
+    expect(isAllowed("main", ask.filter((a, i) => a !== "--steps" && ask[i - 1] !== "--steps"))).toBe(true);
+    expect(isAllowed("main", ["crowd", "ramp", "decline", "rp-20261212-a1b2c3", "--from-window"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "ramp", "off"])).toBe(true);
+    expect(isAllowed("main", ["crowd", "ramp", "on"])).toBe(false);
+    expect(isAllowed("main", ["crowd", "ramp", "on", "--from-window"])).toBe(false);
+    expect(isAllowed("tray", ask)).toBe(false);
+    expect(isAllowed("main", ["crowd", "ramp", "decline", "rp-2026-xx", "--from-window"])).toBe(false);
+    expect(isAllowed("main", ask.map((a) => (a === "1,5,10" ? "1,5,100x" : a)))).toBe(false);
+    expect(isAllowed("main", ask.map((a) => (a === "1,5,10" ? "1,5,100" : a)))).toBe(false);
+  });
+});
+
+describe("New ramp in the New crowd run dialog (capacity ramps 3.1)", () => {
+  const openNew = () => fireEvent.click(screen.getAllByRole("button", { name: /New session/ })[0]!);
+  const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+
+  it("a ramp mode swaps Visitors for Steps and asks through the ramp ask, then shows the Crowd runs page", async () => {
+    const crowdAsk = vi.fn(async (_a: unknown) => undefined);
+    const crowdRampAsk = vi.fn(async (_a: unknown) => undefined);
+    render(<V3Window data={data()} slots={{ ...slots, crowds: () => <p>crowd runs page</p>, crowdAsk, crowdRampAsk }} act={vi.fn()} />);
+    openNew();
+    fireEvent.click(screen.getByRole("radio", { name: "New crowd run" }));
+    expect(screen.getByRole("textbox", { name: "Visitors" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: t("crowd.ask.ramp") }));
+    expect(screen.queryByRole("textbox", { name: "Visitors" })).toBeNull();
+    type("Address", "http://127.0.0.1:5173/");
+    type("Seconds", "30");
+    type("Visit file", "visits/home.js");
+    type("Steps", "1,5,100x");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain(t("crowd.ask.bad.steps", { max: 20 }));
+    expect((screen.getByRole("button", { name: /Ask for this run/ }) as HTMLButtonElement).disabled).toBe(true);
+    type("Steps", "1,5,10");
+    fireEvent.click(screen.getByRole("button", { name: /Ask for this run/ }));
+    await waitFor(() => expect(screen.getByText("crowd runs page")).toBeTruthy());
+    expect(crowdAsk).not.toHaveBeenCalled();
+    expect(crowdRampAsk.mock.calls[0]![0]).toMatchObject({ url: "http://127.0.0.1:5173/", steps: "1,5,10", seconds: 30, visit: "visits/home.js", allowHosts: [] });
+  });
+
+  it("steps: spaces after commas are fine and removed before sending; anything the CLI would refuse keeps Submit disabled", async () => {
+    const crowdRampAsk = vi.fn(async (_a: unknown) => undefined);
+    render(<V3Window data={data()} slots={{ ...slots, crowds: () => <p>crowd runs page</p>, crowdAsk: vi.fn(), crowdRampAsk }} act={vi.fn()} />);
+    openNew();
+    fireEvent.click(screen.getByRole("radio", { name: "New crowd run" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: t("crowd.ask.ramp") }));
+    type("Address", "http://127.0.0.1:5173/");
+    type("Seconds", "30");
+    type("Visit file", "visits/home.js");
+    const submit = () => screen.getByRole("button", { name: /Ask for this run/ }) as HTMLButtonElement;
+    for (const bad of ["5,1", "1,25", "1,,5", "1,1", "1,2,3,4,5,6,7,8,9,10,11", "0,5", "1,", " ,1"]) {
+      type("Steps", bad);
+      expect(submit().disabled, bad).toBe(true);
+      expect(screen.getAllByRole("alert").map((a) => a.textContent), bad).toContain(t("crowd.ask.bad.steps", { max: 20 }));
+    }
+    type("Steps", "1, 5");
+    expect(submit().disabled).toBe(false);
+    fireEvent.click(submit());
+    await waitFor(() => expect(crowdRampAsk).toHaveBeenCalled());
+    expect(crowdRampAsk.mock.calls[0]![0]).toMatchObject({ steps: "1,5" });
+  });
+
+  it("empty steps are fine (the CLI uses the person's setting); no ramp mode without the ramp slot", () => {
+    render(<V3Window data={data()} slots={{ ...slots, crowds: () => <p>x</p>, crowdAsk: vi.fn() }} act={vi.fn()} />);
+    openNew();
+    fireEvent.click(screen.getByRole("radio", { name: "New crowd run" }));
+    expect(screen.queryByRole("checkbox", { name: t("crowd.ask.ramp") })).toBeNull();
   });
 });

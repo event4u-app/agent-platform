@@ -10,8 +10,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { answerRun, crowdOn } from "../src/commands/crowd.js";
+import { answerRun, crowdOn, rampOn } from "../src/commands/crowd.js";
 import { crowdHostFacts, terminalRefusal, windowRefusal, type AnswererFacts } from "../src/crowd-answerer.js";
+import { readRamps } from "../src/crowd-ramp.js";
 import { addRun, findRun, readCrowd, setOff, updateRun, type CrowdRun } from "../src/crowd-runs.js";
 import { NO_FACTS, parsePs, processFacts } from "../src/start-mode.js";
 
@@ -219,6 +220,20 @@ test("crowd on from a terminal below an agent is refused and crowd stays off; a 
   setOff(true, file);
   await quiet(async () => crowdOn({ "from-window": true }, { file, answererFacts: () => with_({ tty: false, host: null }) }));
   assert.equal(!!readCrowd(file).off, false);
+});
+
+test("crowd ramp on (capacity 3.1): a plain terminal turns ramps on; below an agent, without a terminal or from the window they stay off", async () => {
+  const rampFile = path.join(tmp("ramp-on-"), "crowd-ramps.json");
+  for (const f of [with_({ host: { ...NO_FACTS, underAgent: true } }), with_({ env: { AGENT_SWITCH_ORIGIN: "pty" } }), with_({ host: null })]) {
+    const said = await refused(() => rampOn({}, { rampFile, answererFacts: () => f }));
+    assert.match(said, /ramps stay off/);
+    assert.equal(readRamps(rampFile).on, undefined);
+  }
+  assert.match(await refused(() => rampOn({}, { rampFile, answererFacts: () => with_({ tty: false }) })), /needs the person/);
+  assert.match(await refused(() => rampOn({ "from-window": true }, { rampFile, answererFacts: () => plain })), /from your own terminal/);
+  assert.equal(readRamps(rampFile).on, undefined);
+  await quiet(async () => rampOn({}, { rampFile, answererFacts: () => plain }));
+  assert.ok(readRamps(rampFile).on);
 });
 
 // ---- the window path below an agent (roadmap 3.5) -------------------------------------------

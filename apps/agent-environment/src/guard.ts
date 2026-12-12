@@ -28,7 +28,8 @@ function guardRefusal(r: GuardRefusal): EnvError {
 export function guardCheck(store: string, text: string, guard: GuardInput = defaultGuard, falsePositive: readonly number[] = []): void {
   const r = requireGuard(guard)(store, text);
   if (r.ok) return;
-  if (r.reason === "secret-found" && falsePositive.length) {
+  // A refusal that names no finding has no line to name as a false positive: it always refuses.
+  if (r.reason === "secret-found" && falsePositive.length && r.findings.length) {
     const named = new Set(falsePositive);
     const left = r.findings.filter((f) => !named.has(f.line));
     if (left.length === 0) return;
