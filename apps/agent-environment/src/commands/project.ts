@@ -36,8 +36,10 @@ function only(a: Args, command: string, allowed: readonly string[]): void {
 export function projectCommand(c: Ctx): number {
   const sub = c.a.positional[1];
   if (sub === "init") {
-    only(c.a, "project init", ["repo", "name", "into", "write", "false-positive"]);
+    only(c.a, "project init", ["repo", "name", "into", "write", "false-positive", "update", "expect"]);
     const r = projectInit({
+      ...(c.a.flags.has("update") ? { update: true } : {}),
+      ...(c.a.one.has("expect") ? { expect: c.a.one.get("expect") as string } : {}),
       cwd: c.deps.cwd,
       repos: repoArgs(c.a, c.deps.cwd),
       ...(c.a.one.has("name") ? { name: c.a.one.get("name") as string } : {}),

@@ -233,6 +233,20 @@ guard first) and the answer carries `appended: true`. A file that already has a 
 section is never replaced, also not with `--force`. A target that is a symlink is
 refused.
 
+**`project init --update`** (roadmap 4.1) is the one way a project file is edited by a
+tool. It reads the existing file (refused: none, a symlink, no project section, a flow-style
+`project.members`), lists the checkouts as `project init` does, and proposes the file with
+every checkout whose path the file does not list appended to `project.members` **as text**:
+comments, order, quoting and line ends stay byte for byte, and `main`, `modules` and the
+environment section are never touched. A checkout whose path the file lists but whose origin
+remote or branch differs is reported as `differs` and never rewritten. A new member whose name
+the file already uses is a usage error (name it with `--repo <name>=<dir>`). The answer carries
+`version`, the first 16 hex characters of the SHA-256 of the file's bytes; `--write` needs
+`--expect <version>` and is refused (exit 2) when the file changed since, checked again right
+before the file is replaced in one rename. The updated text passes the secret guard first.
+Nothing is committed: the change is the person's to commit in the environment repository
+(`git checkout -- agent-environment.yml` drops it).
+
 **Member states** (`project`, read from disk, no process): `present` (a folder with
 `.git`), `missing`, `not-a-repository`, `not-a-folder`, `outside` (the path, or its real
 path through a symlink, leaves the repository).
@@ -608,6 +622,7 @@ while one runs is refused (exit 3).
 | `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`; + `appended: true` when the environment section was added to an environment repository's file, `project` then its `name`) |
 | `project` | `{repository, file, name, environment, main, here, members[{name, path, dir, remote, branch, role, optional, main, state}], modules[{member, path, dir, agents}]}`; `environment`: the file has an environment section; `here`: the member the starting folder lies in, else `null` |
 | `project init` | `{name, target, written, yaml, members[{name, path, remote, branch}], undecided[{key, reason}], read[]}`; `yaml` holds `schema`, `name` and the project section only; a remote the reader would refuse (a credential, a helper) is left out and named in `undecided`, never echoed |
+| `project init --update` | as `project init`, plus `update: true`, `version` and `changes[]`: `{change: "add", member, path}` or `{change: "differs", member, path, key: "remote"\|"branch", file, disk}`; `members` and `undecided` hold the added members only; `yaml` is the whole updated file; `written` is false when nothing is added |
 | `setup` | `{repository, file, name, members[{name, path, dir, result: cloned\|fetched\|skipped\|failed, reason}], record, ok, unignored[]}`; exit 1 when a member failed |
 | `setup --undo` | `{repository, name, removed[{name, dir}], kept[{name, dir, reason}], record, note}`; `record` is `null` once nothing is left in it |
 | `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
