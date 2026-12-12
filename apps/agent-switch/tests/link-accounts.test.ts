@@ -314,7 +314,7 @@ test("`mcp serve`: every read-only tool, the account tools included, changes not
   const workCfg = profile(home, "claude", "work", { five: 20, week: 30, at: now - 60_000 });
   profile(home, "claude", "home", { five: 60, week: 80, at: now - 60_000 });
   profile(home, "codex", "cx");
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ active: { claude: "home", codex: "cx", antigravity: null } }));
+  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ active: { claude: "home", codex: "cx", antigravity: null }, linkAutoConnect: true, linkAutoConnectChosen: true }));
   // A folder rule for the server's working folder that cannot be served: codex refuses.
   fs.writeFileSync(path.join(home, "mappings.json"), JSON.stringify({ mappings: { [proj]: { codex: "gone" } } }));
 

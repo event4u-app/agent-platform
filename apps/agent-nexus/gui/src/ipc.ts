@@ -2972,7 +2972,7 @@ export async function decideSwitchRequest(
   }
 }
 
-/** "Let agent-config connect" — `agent-nexus link` (default on). */
+/** "Let agent-config connect" — `agent-nexus link` (default off). */
 export async function getLinkAutoConnect(): Promise<boolean> {
   const { enabled } = JSON.parse(await runCli(["link", "status", "--json"]));
   return !!enabled;

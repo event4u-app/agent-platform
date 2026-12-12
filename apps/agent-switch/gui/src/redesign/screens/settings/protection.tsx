@@ -287,7 +287,7 @@ function StartStrategyGroup() {
 
 /** "Redeem Codex resets automatically" — the CLI's `auto-reset`. Off by
  *  default: a banked reset is scarce and cannot be returned. */
-/** "Let agent-config connect" — `agent-switch link` (default on). Off is the
+/** "Let agent-config connect" — `agent-switch link` (default off). Off is the
  *  safety switch: `mcp serve` offers no tools and agent-config unwires itself. */
 function AgentConfigLinkGroup() {
   const run = useRun();

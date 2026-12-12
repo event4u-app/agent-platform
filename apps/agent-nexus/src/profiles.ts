@@ -145,9 +145,12 @@ export interface State {
    *  two Node processes (road-to-nexus-beside-switch 5.1 D). Default false; only a literal true is on. */
   activeCliRepair: boolean;
   /** "Let agent-config connect": `mcp serve` offers its tools and agent-config
-   *  wires itself to it (road-to-the-agent-config-link). Default true — also for
-   *  a state file written before the key existed. Off is the safety switch. */
+   *  wires itself to it (road-to-the-agent-config-link). Ships off; a person turns it on
+   *  (`link on`). Off is the safety switch. */
   linkAutoConnect: boolean;
+  /** True once a person set "Let agent-config connect" with this version. A stored `linkAutoConnect: true` without it is
+   *  only the old default written by an unrelated save, so it reads as off. */
+  linkAutoConnectChosen: boolean;
   /** Who carries out a move answered in the app's near-limit sheet.
    *  `app` (default): the app moves what it hosts and records the answer as executed. `service`: the app only records
    *  the answer and the background service carries it out. */
@@ -396,7 +399,7 @@ export function readState(): State {
   // 2.1.0 install can have profiles and no state file — that user must keep the
   // pre-2.2 default (block), not be treated as new.
   const fresh = !fs.existsSync(STATE_FILE) && listAllProfiles().length === 0;
-  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, terminalSync: true, codexAutoReset: false, promptSuggestions: true, offerBranchDelete: false, activeCliRepair: false, linkAutoConnect: true, linkExecutor: "app", paceSuggest: true, quietHours: null, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
+  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, terminalSync: true, codexAutoReset: false, promptSuggestions: true, offerBranchDelete: false, activeCliRepair: false, linkAutoConnect: false, linkAutoConnectChosen: false, linkExecutor: "app", paceSuggest: true, quietHours: null, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
 }
 
 function stateOf(raw: any): State {
@@ -413,7 +416,8 @@ function stateOf(raw: any): State {
   const promptSuggestions = raw?.promptSuggestions !== false;
   const offerBranchDelete = raw?.offerBranchDelete === true;
   const activeCliRepair = raw?.activeCliRepair === true;
-  const linkAutoConnect = raw?.linkAutoConnect !== false;
+  const linkAutoConnectChosen = raw?.linkAutoConnectChosen === true;
+  const linkAutoConnect = linkAutoConnectChosen ? raw?.linkAutoConnect === true : false;
   const linkExecutor: LinkExecutor = raw?.linkExecutor === "service" ? "service" : "app";
   const paceSuggest = raw?.paceSuggest !== false;
   const quietHours = parseQuietHours(raw?.quietHours) ? (raw.quietHours as string) : null;
@@ -422,12 +426,12 @@ function stateOf(raw: any): State {
   const guard = normalizeGuard(raw?.guard);
   // v1: { active: "<name>" } — a single Claude profile.
   if (typeof raw?.active === "string") {
-    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
   }
   if (raw?.active && typeof raw.active === "object") {
-    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
   }
-  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
 }
 
 export function readOsNotifications(): boolean {
@@ -486,7 +490,8 @@ export function setLinkAutoConnect(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.linkAutoConnect = on;
-    writeState(state, [["linkAutoConnect"]]);
+    state.linkAutoConnectChosen = true;
+    writeState(state, [["linkAutoConnect"], ["linkAutoConnectChosen"]]);
   });
 }
 
