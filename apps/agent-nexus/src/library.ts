@@ -32,6 +32,9 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { confineBelow, confineDir, copyTreeConfined, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { existingConfined, readConfined } from "./plain-read.js";
+import { claudeProjectsRoot } from "./sessions.js";
 import type { Store } from "./store/store.js";
 
 export interface LibraryEntry {
@@ -216,23 +219,7 @@ export function vaultDir(root: string, key: string): string {
   return path.join(root, "vault", provider, account, sessionId);
 }
 
-function sha256File(file: string): string {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-}
-
-function copyTree(src: string, dst: string): number {
-  let bytes = 0;
-  const st = fs.lstatSync(src);
-  if (st.isSymbolicLink()) return 0; // never follow a link out of the session's own files
-  if (st.isDirectory()) {
-    fs.mkdirSync(dst, { recursive: true, mode: 0o700 });
-    for (const n of fs.readdirSync(src)) bytes += copyTree(path.join(src, n), path.join(dst, n));
-    return bytes;
-  }
-  fs.copyFileSync(src, dst);
-  fs.chmodSync(dst, 0o600);
-  return st.size;
-}
+const sha256 = (b: Uint8Array): string => crypto.createHash("sha256").update(b).digest("hex");
 
 export interface SessionFiles {
   /** `<config>/projects/<dir>/<id>.jsonl` */
@@ -243,27 +230,113 @@ export interface SessionFiles {
   fileHistory: string;
 }
 
+/** Where one of a session's files sits: plain folders `parts` below a root, and its name there. */
+interface Anchor {
+  root: string;
+  parts: string[];
+  name: string;
+}
+
+/**
+ * Where a session's files sit, from their paths. Claude: the project folder below the profile's
+ * projects root (`claudeProjectsRoot`: the folder, or the history `share` linked, never another
+ * link), the session folder beside the transcript, the file history in `<config>/file-history`.
+ * Codex: the date folders below the Codex home (`<home>/sessions/YYYY/MM/DD`), and nothing else.
+ * A session folder or file history that is not where the layout keeps one is null.
+ */
+function sessionAnchors(files: SessionFiles): { transcript: Anchor; sessionDir: Anchor | null; fileHistory: Anchor | null } {
+  const tDir = path.dirname(files.transcript);
+  const name = path.basename(files.transcript);
+  if (path.basename(path.dirname(tDir)) === "projects") {
+    const cfg = path.dirname(path.dirname(tDir));
+    const root = claudeProjectsRoot(cfg);
+    const parts = [path.basename(tDir)];
+    return {
+      transcript: { root, parts, name },
+      sessionDir: path.dirname(files.sessionDir) === tDir ? { root, parts, name: path.basename(files.sessionDir) } : null,
+      fileHistory:
+        path.dirname(path.dirname(files.fileHistory)) === cfg && path.basename(path.dirname(files.fileHistory)) === "file-history"
+          ? { root: cfg, parts: ["file-history"], name: path.basename(files.fileHistory) }
+          : null,
+    };
+  }
+  const day = tDir;
+  const month = path.dirname(day);
+  const year = path.dirname(month);
+  const sessions = path.dirname(year);
+  if (path.basename(sessions) === "sessions") {
+    return { transcript: { root: path.dirname(sessions), parts: ["sessions", path.basename(year), path.basename(month), path.basename(day)], name }, sessionDir: null, fileHistory: null };
+  }
+  throw new Error(`${files.transcript} is not where Claude or Codex keeps a session; it is not taken or put back`);
+}
+
+/** Anything at `p`, a link included. */
+function present(p: string): boolean {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const takenFrom = (d: string, real: string) => `${d} is a link; a session is kept only from inside ${real}`;
+
+/**
+ * The folder holding a session file that is there, found as it stands below its root (null when
+ * the file is not there at all). A folder on the way that is a link, or a file outside the layout,
+ * is refused: nothing is read from behind it.
+ */
+function sourceFolder(a: Anchor | null, p: string, what: string): ConfinedDir | null {
+  if (!present(p)) return null;
+  const c = a && existingConfined(a.root, a.parts, takenFrom);
+  if (!c) throw new Error(`the ${what} ${p} is reached through a link or lies outside its profile; nothing is copied from behind it`);
+  return c;
+}
+
 /**
  * Copy one kept session into the vault: into a fresh folder first, checked by
  * hash, then swapped in — an interrupted copy never replaces a good one. The
- * originals are never touched.
+ * originals are never touched, and read only as they stand below their profile.
  */
 export function vaultCopy(store: Store, root: string, key: string, files: SessionFiles): { bytes: number; sha256: string } {
   const dst = vaultDir(root, key);
-  const tmp = `${dst}.tmp-${process.pid}`;
-  fs.rmSync(tmp, { recursive: true, force: true });
-  fs.mkdirSync(tmp, { recursive: true, mode: 0o700 });
-  let bytes = copyTree(files.transcript, path.join(tmp, "transcript.jsonl"));
-  if (fs.existsSync(files.sessionDir)) bytes += copyTree(files.sessionDir, path.join(tmp, "session"));
-  if (fs.existsSync(files.fileHistory)) bytes += copyTree(files.fileHistory, path.join(tmp, "file-history"));
-  const sha = sha256File(path.join(tmp, "transcript.jsonl"));
-  if (sha !== sha256File(files.transcript)) {
-    fs.rmSync(tmp, { recursive: true, force: true });
-    throw new Error(`the transcript of ${key} changed while it was copied; try again`);
+  const [provider, account, sessionId] = key.split("/") as [string, string, string];
+  const anchors = sessionAnchors(files);
+  const from = sourceFolder(anchors.transcript, files.transcript, "transcript");
+  if (!from) throw new Error(`${files.transcript} is not there; nothing to copy`);
+  const sessionFrom = sourceFolder(anchors.sessionDir, files.sessionDir, "session folder");
+  const historyFrom = sourceFolder(anchors.fileHistory, files.fileHistory, "file history");
+  // Every folder from the vault down to the account is a plain folder below the root, and the copy
+  // is built and swapped in only there: nothing lands, and nothing is removed, behind a link.
+  const acc = confineDir(root, ["vault", provider, account], (d, real) => `${d} is a link; the vault is kept only inside ${real}`);
+  const tmpName = `${sessionId}.tmp-${process.pid}`;
+  removeConfined(acc, tmpName, { recursive: true });
+  const tmp = confineBelow(acc, [tmpName], (d) => `${d} is a link; ${acc.message}`);
+  let bytes: number;
+  let sha: string;
+  let sourceMtime: number;
+  try {
+    const original = readConfined(from, anchors.transcript.name, Number.MAX_SAFE_INTEGER);
+    if (original === null) throw new Error(`${files.transcript} could not be read where it is kept; nothing was kept`);
+    sourceMtime = fs.lstatSync(path.join(from.dir, anchors.transcript.name)).mtimeMs;
+    // A link in the session's own files is never followed out of them.
+    bytes = copyTreeConfined(tmp, "transcript.jsonl", path.join(from.dir, anchors.transcript.name), { links: "skip" });
+    if (sessionFrom && anchors.sessionDir) bytes += copyTreeConfined(tmp, "session", path.join(sessionFrom.dir, anchors.sessionDir.name), { links: "skip" });
+    if (historyFrom && anchors.fileHistory) bytes += copyTreeConfined(tmp, "file-history", path.join(historyFrom.dir, anchors.fileHistory.name), { links: "skip" });
+    for (const c of [from, sessionFrom, historyFrom]) if (c && !stillConfined(c)) throw new Error(`${c.message} (the folder changed while ${key} was copied; nothing was kept)`);
+    const copied = readConfined(tmp, "transcript.jsonl", Number.MAX_SAFE_INTEGER);
+    if (copied === null) throw new Error(`${tmp.message} (the copy of ${key} could not be read back; nothing was kept)`);
+    // The hash of the bytes kept, matched against the bytes read from the source as it stands.
+    sha = sha256(copied);
+    if (sha !== sha256(original)) throw new Error(`the transcript of ${key} changed while it was copied; try again`);
+    writeConfined(tmp, "manifest.json", JSON.stringify({ key, sha256: sha, bytes, copiedAt: now(), source: files }, null, 2));
+    removeConfined(acc, sessionId, { recursive: true });
+    renameConfined(acc, tmpName, sessionId);
+  } catch (err) {
+    removeConfined(acc, tmpName, { recursive: true });
+    throw err;
   }
-  fs.writeFileSync(path.join(tmp, "manifest.json"), JSON.stringify({ key, sha256: sha, bytes, copiedAt: now(), source: files }, null, 2), { mode: 0o600 });
-  fs.rmSync(dst, { recursive: true, force: true });
-  fs.renameSync(tmp, dst);
   store.db.run(
     `INSERT INTO vault (key, path, sha256, bytes, copied_at, source_mtime) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET path = excluded.path, sha256 = excluded.sha256, bytes = excluded.bytes, copied_at = excluded.copied_at, source_mtime = excluded.source_mtime`,
@@ -272,7 +345,7 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
     sha,
     bytes,
     now(),
-    fs.statSync(files.transcript).mtimeMs,
+    sourceMtime,
   );
   return { bytes, sha256: sha };
 }
@@ -286,17 +359,53 @@ export function vaultBytes(store: Store): number {
   return Number(store.db.get<{ n: number | null }>("SELECT sum(bytes) AS n FROM vault")?.n ?? 0);
 }
 
-/** Put a vaulted session back where Claude looks for it. Refuses to overwrite a transcript that is still there. */
+/**
+ * Put a vaulted session back where Claude (or Codex) looks for it. Refuses to overwrite a transcript
+ * that is still there. The session folder and file history go back first and the transcript last
+ * (it is what makes the session visible); when anything fails, what this call wrote is taken back,
+ * so a retry is never blocked by a half-restored session.
+ */
 export function vaultRestore(store: Store, key: string, files: SessionFiles): void {
   const v = vaultEntry(store, key);
   if (!v) throw new Error(`${key} is not in the vault`);
   if (fs.existsSync(files.transcript)) throw new Error(`${key} still has its transcript; nothing to restore`);
-  const src = path.join(v.path, "transcript.jsonl");
-  if (sha256File(src) !== v.sha256) throw new Error(`the vault copy of ${key} does not match its hash; not restoring it`);
-  fs.mkdirSync(path.dirname(files.transcript), { recursive: true });
-  copyTree(src, files.transcript);
-  if (fs.existsSync(path.join(v.path, "session")) && !fs.existsSync(files.sessionDir)) copyTree(path.join(v.path, "session"), files.sessionDir);
-  if (fs.existsSync(path.join(v.path, "file-history")) && !fs.existsSync(files.fileHistory)) copyTree(path.join(v.path, "file-history"), files.fileHistory);
+  const kept = (d: string, real: string) => `${d} is a link; a session is restored only inside ${real}`;
+  // The copy is read only as it stands below the vault (`<root>/vault/<provider>/<account>/<id>`), never through a link.
+  const vaultRoot = path.dirname(path.dirname(path.dirname(path.dirname(v.path))));
+  const parts = path.relative(vaultRoot, v.path).split(path.sep);
+  const src = existingConfined(vaultRoot, parts, kept);
+  if (!src) throw new Error(`the vault copy of ${key} (${v.path}) is missing or reached through a link; not restoring it`);
+  const transcript = readConfined(src, "transcript.jsonl", Number.MAX_SAFE_INTEGER);
+  if (transcript === null || sha256(transcript) !== v.sha256) throw new Error(`the vault copy of ${key} does not match its hash; not restoring it`);
+  const anchors = sessionAnchors(files);
+  const sessionSrc = fs.existsSync(files.sessionDir) || !anchors.sessionDir ? null : existingConfined(vaultRoot, [...parts, "session"], kept);
+  const historySrc = fs.existsSync(files.fileHistory) || !anchors.fileHistory ? null : existingConfined(vaultRoot, [...parts, "file-history"], kept);
+  // Every destination folder is a plain folder below the profile's projects root (or the Codex home)
+  // and config folder, checked before a byte is written.
+  const into = (a: Anchor) => confineDir(a.root, a.parts, kept);
+  const project = into(anchors.transcript);
+  const sessionDst = sessionSrc && anchors.sessionDir ? into(anchors.sessionDir) : null;
+  const historyDst = historySrc && anchors.fileHistory ? into(anchors.fileHistory) : null;
+  const written: [ConfinedDir, string][] = [];
+  try {
+    const copy = (from: ConfinedDir, to: ConfinedDir, name: string) => {
+      written.push([to, name]);
+      copyTreeConfined(to, name, from.dir, { links: "skip", exclusive: true });
+      // A vault folder swapped while it was copied: what came from it is taken back out.
+      if (!stillConfined(from) || !stillConfined(src)) throw new Error(`${from.message} (the vault copy changed while it was restored)`);
+    };
+    if (sessionSrc && sessionDst) copy(sessionSrc, sessionDst, anchors.sessionDir!.name);
+    if (historySrc && historyDst) copy(historySrc, historyDst, anchors.fileHistory!.name);
+    written.push([project, anchors.transcript.name]);
+    writeConfined(project, anchors.transcript.name, transcript, { exclusive: true });
+  } catch (err) {
+    // Only what this call made: the step that hit an existing name (EEXIST) made nothing there.
+    const exists = (err as NodeJS.ErrnoException).code === "EEXIST";
+    written.forEach(([to, name], i) => {
+      if (!(exists && i === written.length - 1)) removeConfined(to, name, { recursive: true });
+    });
+    throw err;
+  }
 }
 
 // ---------- retention and deletion ----------

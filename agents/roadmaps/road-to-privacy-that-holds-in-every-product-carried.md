@@ -81,6 +81,13 @@ status: open
       dependencies and no watcher crate is in its lock or available offline, so the test takes either a
       dev-dependency (supply-chain intake, owner question) or per-OS FFI (FSEvents, inotify,
       ReadDirectoryChangesW).
+      decided (panel 2026-12-12, voice roadmap 1.6, Opus + Codex, 2 of 2): the watcher runs outside the
+      crate; the ear crate keeps no dependencies — so neither a dev-dependency nor FFI is needed.
+      progress (2026-12-12, stand-in half): `NX:voice/watch/no-audio.test.mjs` watches every dir of a
+      sandbox (fixture, `--dir`, home, tmp, cache, cwd) with one `fs.watch` each while the release ear
+      hears a fixture utterance, and fails on any name but the lease — a file created and deleted again
+      included; it runs on the Linux and Windows voice rows (`.github/workflows/module-ci.yml`). Seen red with
+      a planted write in the ear. The live-path half stays blocked (above).
 
 ## Phase 2 — Writers that arrive later
 

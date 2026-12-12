@@ -126,14 +126,16 @@ test("import: a symlinked ~/.claude/settings.json is not rewritten through the l
 
 test("import: interrupted right after the copy, the profile holds no plaintext token", gate, () => {
   const { home, fakeHome } = plantHome();
-  // Stands in for a kill between the copy and anything after it: the process ends as the copy returns.
+  // Stands in for a kill between the copy and anything after it: the process ends when the
+  // filtered settings.json is about to be opened, the first write after the tree copy.
   const preload = path.join(home, "interrupt-after-copy.mjs");
   fs.writeFileSync(
     preload,
     `import { createRequire, syncBuiltinESMExports } from "node:module";
+import * as path from "node:path";
 const fs = createRequire(import.meta.url)("node:fs");
-const cp = fs.cpSync;
-fs.cpSync = (...a) => { cp(...a); process.exit(137); };
+const open = fs.openSync;
+fs.openSync = (p, ...a) => { if (typeof p === "string" && path.basename(p).startsWith(".settings.json.")) process.exit(137); return open(p, ...a); };
 syncBuiltinESMExports();
 `,
   );

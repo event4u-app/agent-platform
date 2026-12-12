@@ -3871,10 +3871,12 @@
       "root": "home",
       "format": "json",
       "writer": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "readers": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "privacy": "personal",
       "owner": "machine",
@@ -3895,10 +3897,12 @@
       "root": "home",
       "format": "jsonl",
       "writer": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "readers": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "privacy": "personal",
       "owner": "user",

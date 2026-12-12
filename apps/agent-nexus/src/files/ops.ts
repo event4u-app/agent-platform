@@ -236,7 +236,7 @@ function act(d: OpsDeps, e: JournalEntry, i: number): void {
       if (treeHash(s.from) !== s.pre) throw new FileRefused("stale", `${path.basename(s.from)} changed since it was shown`);
       s.tmp = tmpBeside(s.from, `${e.id}-${i}`);
       save();
-      writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, `${s.preImage}.new`)), s.tmp, (id) => {
+      writeAtomic(s.from, d.journal.readPre(e.id, `${s.preImage}.new`), s.tmp, (id) => {
         s.madeId = id;
         save();
       });
@@ -335,7 +335,9 @@ function classify(d: OpsDeps, e: JournalEntry, s: Step): Cls {
         return "foreign";
       }
       if (present(s.from)) return isOurs(s.from, s.undoMadeId) || treeHash(s.from) === s.pre ? "pre" : "foreign";
-      return s.preImage && treeHash(d.journal.preImagePath(e.id, s.preImage)) === s.pre ? "post" : "foreign";
+      if (!s.preImage) return "foreign";
+      const kept = d.journal.preImageFound(e.id, s.preImage);
+      return kept !== null && treeHash(kept) === s.pre ? "post" : "foreign";
     }
     case "write": {
       const h = treeHash(s.from);
@@ -404,13 +406,18 @@ function undoStep(d: OpsDeps, e: JournalEntry, s: Step, cls: Cls, tag: string): 
       if (s.trashPath) {
         moveNoReplace(s.trashPath, s.from, { reserved });
         d.trash.forget?.(s.trashPath, s.from);
-      } else restoreCopy(d, e, s, d.journal.preImagePath(e.id, s.preImage!), tag);
+      } else {
+        // Only from the entry's own plain `pre/` folder; the copy is then checked against the recorded hash.
+        const kept = d.journal.preImageFound(e.id, s.preImage!);
+        if (kept === null) throw new FileRefused("conflict", `the journal's copy of ${path.basename(s.from)} is gone or behind a link; nothing was put back`);
+        restoreCopy(d, e, s, kept, tag);
+      }
       break;
     case "write":
       guardTo(s.from, s.fromParentId);
       s.undoTmp = tmpBeside(s.from, `${e.id}-u${tag}`);
       d.journal.save(e);
-      writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, s.preImage!)), s.undoTmp, (id) => {
+      writeAtomic(s.from, d.journal.readPre(e.id, s.preImage!), s.undoTmp, (id) => {
         s.undoMadeId = id;
         d.journal.save(e);
       });
@@ -440,7 +447,7 @@ function redo(d: OpsDeps, e: JournalEntry, s: Step, i: number): boolean {
     if (h !== s.pre) return false;
     s.tmp = tmpBeside(s.from, `${e.id}-r${i}`);
     d.journal.save(e);
-    writeAtomic(s.from, fs.readFileSync(d.journal.preImagePath(e.id, `${s.preImage}.new`)), s.tmp, (id) => {
+    writeAtomic(s.from, d.journal.readPre(e.id, `${s.preImage}.new`), s.tmp, (id) => {
       s.madeId = id;
       d.journal.save(e);
     });
@@ -936,7 +943,7 @@ export function writeFiles(d: OpsDeps, edits: readonly { root: string; path: str
       steps,
       preImages,
       result: edits.map((x, i) => ({ root: x.root, path: items[i].path })),
-      afterBegin: (e) => edits.forEach((x, i) => fs.writeFileSync(d.journal.preImagePath(e.id, `write-${i}.new`), x.content, { flag: "wx", mode: 0o600 })),
+      afterBegin: (e) => edits.forEach((x, i) => d.journal.writePre(e.id, `write-${i}.new`, x.content)),
     };
   });
 }
@@ -1029,7 +1036,7 @@ export function moveWith(d: OpsDeps, m: { fromRoot: string; from: string; toRoot
       steps,
       preImages,
       result: [{ root: m.fromRoot, path: s.rel, toRoot: m.toRoot, to: t.rel, ...(cross && !caseRename ? { crossVolume: true } : {}) }, ...others.map((o) => ({ root: o.x.root, path: o.rel }))],
-      afterBegin: (e) => news.forEach((n) => fs.writeFileSync(d.journal.preImagePath(e.id, n.name), n.content, { flag: "wx", mode: 0o600 })),
+      afterBegin: (e) => news.forEach((n) => d.journal.writePre(e.id, n.name, n.content)),
     };
   });
 }

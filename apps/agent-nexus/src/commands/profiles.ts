@@ -9,10 +9,12 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { agentConfigRootFor, sessionAgentConfigEnv, setOwnAgentConfigRoot } from "../agent-config-root.js";
 import { refuseSecrets } from "../store-guard.js";
+import { confineDir, copyTreeConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import {
   HOME,
   browserDir,
   configDir,
+  keptBelowRoot,
   die,
   ensureRoot,
   identity,
@@ -503,7 +505,7 @@ function loginInPlace(p: Provider, n: string, args: string[], env: NodeJS.Proces
  * target is the owner's own settings file. A file that is not a JSON object
  * stays behind whole. Returns the names left behind, never their values.
  */
-function writeShareableSettings(src: string, dst: string): string[] {
+function writeShareableSettings(src: string, dst: ConfinedDir): string[] {
   let raw = "";
   let parsed: unknown;
   try {
@@ -515,12 +517,53 @@ function writeShareableSettings(src: string, dst: string): string[] {
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return ["settings.json"];
   const { value, withheld } = shareable(parsed as SettingsObj);
-  const tmp = `${dst}.import-${process.pid}`;
-  fs.rmSync(tmp, { force: true });
   // Nothing withheld: the owner's file as it was written, formatting and all.
-  fs.writeFileSync(tmp, withheld.length ? JSON.stringify(value, null, 2) + "\n" : raw, { mode: 0o600, flag: "wx" });
-  fs.renameSync(tmp, dst);
+  writeConfined(dst, "settings.json", withheld.length ? JSON.stringify(value, null, 2) + "\n" : raw);
   return withheld.sort();
+}
+
+/** The profile's config folder, each folder on the way below the state root plain; a link there ends the command. */
+function confinedConfig(id: ProviderId, name: string): ConfinedDir {
+  try {
+    return confineDir(ROOT, [id, name, "config"], keptBelowRoot);
+  } catch (e) {
+    die((e as Error).message);
+  }
+}
+
+/**
+ * Copies every entry of `src` but `skip` into the profile's config through
+ * `copyTreeConfined`: a link in the install is left out (never followed, never
+ * carried into the profile), and an entry whose copy fails (a file that grew
+ * while it was copied, a link planted in the profile) is tried once more. Returns
+ * what was not copied, as paths below `src`.
+ */
+function copyInstall(src: string, dst: ConfinedDir, skip: ReadonlySet<string>): string[] {
+  const notCopied: string[] = [];
+  const links = (dir: string, rel: string): void => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (!rel && skip.has(e.name)) continue;
+      if (e.isSymbolicLink()) notCopied.push(r);
+      else if (e.isDirectory()) links(path.join(dir, e.name), r);
+    }
+  };
+  links(src, "");
+  for (const n of fs.readdirSync(src).sort()) {
+    if (skip.has(n)) continue;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        copyTreeConfined(dst, n, path.join(src, n), { links: "skip", keepExecutable: true });
+        break;
+      } catch {
+        if (attempt >= 1) {
+          if (!notCopied.includes(n)) notCopied.push(n);
+          break;
+        }
+      }
+    }
+  }
+  return notCopied.sort();
 }
 
 /**
@@ -535,39 +578,38 @@ async function importClaude(name: string, json: boolean): Promise<void> {
   }
   ensureRoot();
   const dst = configDir("claude", name);
+  const dstC = confinedConfig("claude", name);
 
   const done = await withProperLock(CLAUDE_HOME, () =>
     withProperLock(CLAUDE_JSON, () => {
       credentials.clearStale(dst); // a stale hashed entry would shadow the seed (darwin)
-      fs.mkdirSync(dst, { recursive: true, mode: 0o700 });
       let left: string[] = [];
+      let notCopied: string[] = [];
       if (fs.existsSync(CLAUDE_HOME)) {
-        const settings = path.join(CLAUDE_HOME, "settings.json");
-        fs.cpSync(CLAUDE_HOME, dst, { recursive: true, filter: (src) => src !== settings });
-        left = writeShareableSettings(settings, path.join(dst, "settings.json"));
+        notCopied = copyInstall(CLAUDE_HOME, dstC, new Set(["settings.json"]));
+        left = writeShareableSettings(path.join(CLAUDE_HOME, "settings.json"), dstC);
       }
 
       const config = (fs.existsSync(CLAUDE_JSON) && readJson(CLAUDE_JSON)) || {};
       config.hasCompletedOnboarding = true;
       config.theme = config.theme || "dark";
-      fs.writeFileSync(path.join(dst, ".claude.json"), JSON.stringify(config, null, 2) + "\n", {
-        mode: 0o600,
-      });
+      writeConfined(dstC, ".claude.json", JSON.stringify(config, null, 2) + "\n");
 
       const creds = credentials.readDefault(CLAUDE_HOME);
-      if (creds) fs.writeFileSync(path.join(dst, ".credentials.json"), creds, { mode: 0o600 });
-      return { seeded: creds !== null, left };
+      if (creds) writeConfined(dstC, ".credentials.json", creds);
+      return { seeded: creds !== null, left, notCopied };
     }),
   );
-  const { seeded, left } = done;
+  const { seeded, left, notCopied } = done;
   if (seeded) setSharesDefaultLogin("claude", name, true);
 
   if (json) {
-    console.log(JSON.stringify({ provider: "claude", profile: name, seeded, leftBehind: left }));
+    console.log(JSON.stringify({ provider: "claude", profile: name, seeded, leftBehind: left, notCopied }));
     return;
   }
   console.log(`Imported default Claude setup into profile "${name}".`);
   if (left.length) console.log(`Left behind in ~/.claude/settings.json (account-scoped, kept out of profiles): ${left.join(", ")}.`);
+  if (notCopied.length) console.log(`Not copied from ~/.claude (a link, which is never copied into a profile, or a file that changed while it was copied): ${notCopied.join(", ")}.`);
   console.log(
     seeded
       ? "Credentials were seeded — no re-login needed. Claude Code migrates the seed into\n" +
@@ -584,15 +626,19 @@ async function importClaude(name: string, json: boolean): Promise<void> {
 function importFileProvider(p: Provider, name: string, json: boolean): void {
   const srcDir = p.defaultConfigDir();
   if (!fs.existsSync(srcDir)) die(`no default ${p.binary} install (${srcDir}) found to import`);
-  const dstDir = p.configDirFor(configDir(p.id, name));
-  fs.mkdirSync(dstDir, { recursive: true, mode: 0o700 });
+  if (p.configDirFor(configDir(p.id, name)) !== configDir(p.id, name)) die(`${p.id} keeps its config below the profile's config folder; import does not know that layout`);
+  const dst = confinedConfig(p.id, name);
 
   let seeded = false;
   for (const file of p.importFiles) {
     const src = path.join(srcDir, file);
     if (!fs.existsSync(src)) continue;
-    fs.copyFileSync(src, path.join(dstDir, file));
-    fs.chmodSync(path.join(dstDir, file), 0o600);
+    // 0600, and a link at the source is refused rather than followed.
+    try {
+      writeConfined(dst, file, { copyOf: src });
+    } catch (e) {
+      die((e as Error).message);
+    }
     if (path.join(srcDir, file) === p.credentialPath(srcDir)) seeded = true;
   }
   if (seeded) setSharesDefaultLogin(p.id, name, true);

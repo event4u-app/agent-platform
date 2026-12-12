@@ -12,18 +12,16 @@
 // quarantine instead of being written unguarded or dropped; `rearmGuard` runs
 // the guard over every held entry once it works again (2.7). No setting turns
 // the guard off. The same file is in Agent Switch; keep the two equal.
-import * as fs from "node:fs";
-import * as path from "node:path";
+// Its file access lives in ./store-guard-io.ts, one per product.
+import { randomBytes } from "node:crypto";
 
+import { appendHeld, claimHeld, heldReadable, listHeld, readHeld, readHitsText, removeHeld, writeHitsText } from "./store-guard-io.js";
 import { describeRefusal, type GuardRefusal, guardWrite, REDACTED, redactForWrite, requireGuard, type WriteGuard } from "./vendor/secret-guard/index.js";
 
 const PRODUCT = "agent-nexus";
 
-const root = (): string => process.env.AGENT_SWITCH_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? ".", ".agent-switch");
-export const guardDir = (): string => path.join(root(), "guard");
-const hitsFile = (): string => path.join(guardDir(), "hits.json");
 // Both products share the root; each holds and replays only its own entries.
-export const quarantineDir = (): string => path.join(guardDir(), "quarantine", PRODUCT);
+export { guardDir, quarantineDir } from "./store-guard-io.js";
 
 /** A write a person asked for was refused; the message names store and category only. */
 export class StoreRefused extends Error {
@@ -62,7 +60,9 @@ type Hits = Record<string, { count: number; categories: Record<string, number>; 
 /** Hits per store, kept on this machine; no value, no text. */
 export function readGuardHits(): Hits {
   try {
-    const v = JSON.parse(fs.readFileSync(hitsFile(), "utf8"));
+    const t = readHitsText();
+    if (!t) return {};
+    const v = JSON.parse(t);
     return v && typeof v === "object" ? (v as Hits) : {};
   } catch {
     return {};
@@ -77,8 +77,7 @@ function count(refusal: GuardRefusal): void {
     for (const f of refusal.findings) h.categories[f.kind] = (h.categories[f.kind] ?? 0) + 1;
     h.last = new Date().toISOString();
     hits[refusal.store] = h;
-    fs.mkdirSync(guardDir(), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(hitsFile(), JSON.stringify(hits, null, 2) + "\n", { mode: 0o600 });
+    writeHitsText(JSON.stringify(hits, null, 2) + "\n");
   } catch {
     // the counter is a convenience; the redaction already happened
   }
@@ -114,11 +113,9 @@ export function onRearm(store: string, replay: (text: string) => void): void {
 
 function hold(store: string, text: string): void {
   try {
-    fs.mkdirSync(quarantineDir(), { recursive: true, mode: 0o700 });
-    const file = path.join(quarantineDir(), `${store.replace(/[^A-Za-z0-9._-]/g, "_")}.jsonl`);
-    fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), store, text } satisfies Held) + "\n", { mode: 0o600 });
+    appendHeld(`${store.replace(/[^A-Za-z0-9._-]/g, "_")}.jsonl`, JSON.stringify({ at: new Date().toISOString(), store, text } satisfies Held) + "\n");
   } catch {
-    // nowhere to hold it: the write is dropped rather than stored unguarded
+    // nowhere to hold it (a link on the way included): the write is dropped rather than stored unguarded
   }
   tell(`${PRODUCT}: the credential check is not working; writes to ${store} are held in quarantine until it does (${PRODUCT} privacy status)`);
 }
@@ -166,21 +163,40 @@ export function cleanJson<T>(store: string, value: T): T | null {
 
 export type QuarantineState = { stores: Record<string, number>; total: number };
 
-/** What is held, per store; no text. */
+/** `<store>.jsonl.draining-<pid>-<tag>`: a held file a re-arm claimed and has not finished. */
+const DRAINING = /^(.+\.jsonl)\.draining-(\d+)(?:-[0-9a-f]+)?$/;
+
+/** The held file a quarantine entry belongs to (`<store>.jsonl`), or null for anything else. */
+const heldFile = (f: string): string | null => DRAINING.exec(f)?.[1] ?? (f.endsWith(".jsonl") ? f : null);
+
+/** A drain this process or a gone one left: taken up again. One a live process holds is its own. */
+function leftOver(f: string): boolean {
+  const m = DRAINING.exec(f);
+  if (!m) return false;
+  const pid = Number(m[2]);
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
+/** What is held, per store; no text. A file a re-arm claimed but has not finished still counts. */
 export function quarantineState(): QuarantineState {
   const stores: Record<string, number> = {};
   let total = 0;
-  try {
-    for (const f of fs.readdirSync(quarantineDir())) {
-      if (!f.endsWith(".jsonl")) continue;
-      const n = fs.readFileSync(path.join(quarantineDir(), f), "utf8").split("\n").filter(Boolean).length;
-      if (n) {
-        stores[f.slice(0, -".jsonl".length)] = n;
-        total += n;
-      }
+  // No quarantine folder (or one the io module will not read): nothing held here.
+  for (const f of listHeld()) {
+    const base = heldFile(f);
+    if (!base) continue;
+    const n = (readHeld(f) ?? "").split("\n").filter(Boolean).length;
+    if (n) {
+      const store = base.slice(0, -".jsonl".length);
+      stores[store] = (stores[store] ?? 0) + n;
+      total += n;
     }
-  } catch {
-    // no quarantine folder: nothing held
   }
   return { stores, total };
 }
@@ -193,29 +209,27 @@ export type Rearm = { working: boolean; replayed: number; refused: number; super
  * replay, or dropped as superseded where the store is rewritten whole on its
  * next write; one the guard fails on again stays held. Each file is renamed
  * before it is read, so a write held meanwhile lands in a fresh file and is
- * never removed with the drained one. While the guard still fails, everything
- * stays held.
+ * never removed with the drained one. A file a re-arm of this process or of a
+ * gone one claimed and did not finish is taken up again; one that cannot be
+ * read is not claimed. While the guard still fails, everything stays held.
  */
 export function rearmGuard(): Rearm {
   const out: Rearm = { working: false, replayed: 0, refused: 0, superseded: 0, kept: 0 };
   const probe = guard()("guard.probe", "probe");
   if (!probe.ok) return out;
   out.working = true;
-  let files: string[] = [];
-  try {
-    files = fs.readdirSync(quarantineDir()).filter((f) => f.endsWith(".jsonl"));
-  } catch {
-    return out;
-  }
-  for (const f of files) {
-    const file = path.join(quarantineDir(), f);
-    const draining = `${file}.draining-${process.pid}`;
-    try {
-      fs.renameSync(file, draining);
-    } catch {
-      continue;
-    }
-    for (const line of fs.readFileSync(draining, "utf8").split("\n").filter(Boolean)) {
+  for (const f of listHeld()) {
+    const base = heldFile(f);
+    if (!base || (base !== f && !leftOver(f))) continue;
+    // One that cannot be read (past the size limit, no permission) keeps its name and stays
+    // counted: claimed, it would sit under a draining name nothing looks at again.
+    if (!heldReadable(f)) continue;
+    const draining = `${base}.draining-${process.pid}-${randomBytes(4).toString("hex")}`;
+    if (!claimHeld(f, draining)) continue;
+    const body = readHeld(draining);
+    // Unreadable after all: left draining, never removed unread; the next re-arm takes it up again.
+    if (body === null) continue;
+    for (const line of body.split("\n").filter(Boolean)) {
       let held: Held;
       try {
         held = JSON.parse(line) as Held;
@@ -240,7 +254,7 @@ export function rearmGuard(): Rearm {
         out.replayed++;
       } else out.superseded++;
     }
-    fs.rmSync(draining, { force: true });
+    removeHeld(draining);
   }
   return out;
 }
