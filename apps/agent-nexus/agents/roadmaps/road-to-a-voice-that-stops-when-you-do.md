@@ -140,10 +140,11 @@ here makes an action possible that needs a confirmation today.
       verify: muted → no system mic indicator; nothing hangs.
       progress: `NSMicrophoneUsageDescription` in `Info.plist` (English only); mute closes the source in the ear (`ear.rs` tests), from the window, the tray and the CLI flag (`voice mute`).
       blocked: the explanation before the system prompt, the system mic indicator, lock/sleep/device change and revocation need the microphone engine (0.5) and the owner's machine; neither Tauri nor the app exposes a lock or sleep hook today.
-- [ ] **1.6 Nothing stays:** no audio on disk; the diagnostic switch ≤24 h.
-      verify: a file-system watcher finds no audio file; with the switch exactly one, gone after expiry.
+- [ ] **1.6 Nothing stays:** no audio on disk. (The diagnostic switch ≤24 h is dropped: AC1 holds, arena 2026-12-12, below.)
+      verify: a file-system watcher finds no audio file.
       progress: no audio on disk: the ear's only write is its lease (`voice/tests/confinement.rs`, file snapshots before, during and after a run); the webview never touches audio (`csp.test.ts`).
-      blocked: the diagnostic switch contradicts AC1 ("No step … writes audio to disk"); it is not built until the owner says which holds.
+      decided: the diagnostic switch contradicted AC1 ("No step … writes audio to disk"). arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change), options "AC1 holds: no audio written to disk, no diagnostic switch" / "The diagnostic switch (off by default, ≤24 h) is built and AC1 is amended": **AC1 holds, 16 of 16** — no diagnostic switch; the step's "switch ≤24 h" half and its verify half ("with the switch exactly one, gone after expiry") are dropped. Reason: keeps the test-proven guarantee that no audio is ever written. Dissent: none. Revisit if a voice defect cannot be diagnosed without a recording (then the owner decides, since it lowers a floor).
+      open: the file-system watcher test on the live path (`PL:agents/roadmaps/road-to-privacy-that-holds-in-every-product-carried.md` 1.7).
 - [ ] **1.7 Models on first use** with size, checksum and delete; none in npm or Switch.
       verify: installer and `agent-switch` do not grow; an aborted download leaves no partial file.
       progress: `NX:src/voice/models.ts`: https only with manual redirect checks, size cap, sha256, `.partial` then atomic rename, an aborted or wrong download leaves no file, delete one or all, path confinement (`tests/voice-models.test.ts`, 38 tests); `voice models list|rm` as the way out; store rows `voice-owner`, `voice-models`, `voice-mute`; the npm `files` list and Agent Switch carry no model.
@@ -251,7 +252,7 @@ Needs road-to-one-session-behind-every-door Phase 3 for 2.6.
       progress: `agent-nexus voice status|doctor|mute|models` (`NX:src/voice/control.ts`, `tests/voice-control.test.ts`); `doctor` names model and owner.
       blocked: device and permission are known only to the app with a microphone engine; `doctor` says "checked by the app" until then.
 
-## Phase 5 — "Hey Nexus" (opens only after 0.6 passes and OQ-V2 is answered)
+## Phase 5 — "Hey Nexus" (opens only after 0.6 passes; OQ-V2 answered by the arena 2026-12-12: option 1)
 
 - [ ] **5.1 Wake in the ear** with the 0.6 winner.
       verify: (d) and (e) hold the 0.6 values in the shipped build.
@@ -392,6 +393,7 @@ Owner 2026-12-09: option 1, with everything beyond it a setting, default off: pr
 3. No wake word; key and button only.
 Recommendation: 1.
 Council 2026-12-08: option 1, both seats (see 0.1); both phrases still pass 0.6 first, and wake stays off until enabled.
+**Arena 2026-12-12**: (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **1, 11 of 16** (2: 5). Reason: a two-word default against false wakes, the bare name only if 0.6 passes for it. Dissent (5): "Hey Nexus" only, more robust. Revisit if 0.6 fails for bare "Nexus" (then option 2 holds by itself).
 
 **OQ-V3 — Positive approvals by voice.**
 1. Allow-once while a key is held, after the announcement.

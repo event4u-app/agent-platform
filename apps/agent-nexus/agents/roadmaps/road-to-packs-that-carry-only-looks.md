@@ -96,7 +96,7 @@ three operating systems.
 - [ ] **1.1** `agent-nexus pack add <folder> | list | remove <id> [--json]`; packs folder
       under the state folder plus `packs.lock` (source, hash); store-manifest row with
       `delete_path`; uninstall removes it. Zip input (`pack add <zip>`) only after O-C is
-      answered.
+      answered (arena 2026-12-12: an own minimal reader, no dependency).
 - [ ] **1.1a** The selected theme or figure resolves in every window that shows it — main
       window, tray (it applies the main window's appearance, `NX:gui/src/tray-main.tsx:13`) and
       pet; removing the selected pack falls back to the default in all three. verify: tests per
@@ -123,6 +123,10 @@ three operating systems.
       "default off" also a reason to build trigger-gated phases before demand? A "yes, I want own looks"
       fires trigger 1. Fact for when a trigger fires: 1.2's precondition, the boards roadmap's 1.4
       (in-app sheets ≤ 0.75 MB decoded), is done.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change), on that owner question with the options "Keep waiting for the triggers" / "Build now behind a
+      setting that ships off": **keep waiting, 16 of 16.** Reason: "default off" governs how a behaviour
+      ships, not a bypass of the demand triggers. Dissent: none. Revisit if the owner says he wants own looks
+      (trigger 1) — that stays his to say — or on the review date 2027-03-10.
 
 ## Phase 2 — A list by PR with a backlink (trigger: the first outside author)
 
