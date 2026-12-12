@@ -1,3 +1,3 @@
-{"settings":{"heldTimings":false},"defaults":{"heldTimings":false}}
+{"settings":{"heldTimings":false,"targetRoom":false},"defaults":{"heldTimings":false,"targetRoom":false}}
 --- stderr ---
 --- exit 0 ---

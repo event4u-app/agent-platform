@@ -569,6 +569,56 @@ describe("card honesty lines", () => {
     });
   });
 
+  describe("target machine line", () => {
+    const group = () => document.querySelector("[data-crowd]")?.textContent ?? "";
+    const ended = { runs: [run({ state: "ended", stopReason: "planned-end" })] };
+    const tm = (over: Partial<NonNullable<CrowdCardJson["targetMachine"]>>): NonNullable<CrowdCardJson["targetMachine"]> => ({ room: "seen", holds: 0, samples: 2, ...over });
+
+    it("shows no target-machine line for a card from an older CLI", () => {
+      page({ cards: [card({})] });
+      expect(group()).not.toContain(t("crowd.target.label"));
+    });
+
+    it("says nothing is read over SSH for a loopback target", () => {
+      page({ cards: [card({ targetMachine: tm({ room: "local", samples: 0 }) })] });
+      expect(group()).toContain(t("crowd.target.label"));
+      expect(group()).toContain("this machine (loopback); nothing is read over SSH");
+    });
+
+    it("says not seen with the reason words", () => {
+      page({ cards: [card({ targetMachine: tm({ room: "not-seen", samples: 0, notSeen: "ssh-failed" }) })] });
+      expect(group()).toContain("not seen \u2014 the SSH login failed");
+    });
+
+    it("says the room was seen over the SSH login", () => {
+      page({ ...ended, cards: [card({ targetMachine: tm({ room: "seen", samples: 3 }) })] });
+      expect(group()).toContain("over your SSH login; room seen (3 readings)");
+    });
+
+    it("says not fully seen, the missed readings with the last reason, and the holds, warning", () => {
+      page({ ...ended, cards: [card({ targetMachine: tm({ room: "not-fully-seen", samples: 4, missed: 1, notSeen: "timeout", holds: 2 }) })] });
+      expect(group()).toContain(
+        "over your SSH login; room not fully seen (4 readings); 1 reading missed (last: the SSH login did not answer in time); short of room in 2 of 4 (hold)",
+      );
+      const row = [...document.querySelectorAll("span")].find((e) => e.textContent?.includes("over your SSH login"));
+      expect(row?.className).toContain("text-ac-warn-text");
+    });
+
+    it("has no warning colour without holds", () => {
+      page({ ...ended, cards: [card({ targetMachine: tm({ room: "seen", samples: 3 }) })] });
+      const row = [...document.querySelectorAll("span")].find((e) => e.textContent?.startsWith("over your SSH login"));
+      expect(row?.className ?? "").not.toContain("text-ac-warn-text");
+    });
+
+    it("renders in German with the same pieces", () => {
+      setLangForTests("de");
+      page({ ...ended, cards: [card({ targetMachine: tm({ room: "not-seen", samples: 0, notSeen: "no-ssh" }) })] });
+      expect(group()).toContain(t("crowd.target.label"));
+      expect(group()).toContain(t("crowd.target.reason.no-ssh"));
+      expect(t("crowd.target.label")).not.toBe("Target machine");
+    });
+  });
+
   it("shows its own words, not the CLI's text, when the system cannot start the run", () => {
     page({ cards: [card({ canAnswer: false, answerBlocked: "crowd runs are not supported on Windows yet", verdict: { verdict: "run", reason: "load within the local ceiling" } })] });
     const c = screen.getByRole("group", { name: t("crowd.card.label") });

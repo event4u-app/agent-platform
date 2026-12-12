@@ -12,8 +12,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { answerRun } from "../src/commands/crowd.js";
 import { addRun, claimHost, evidenceDir, findRun, processStart, readCrowd, setOff, updateRun, type CrowdRun } from "../src/crowd-runs.js";
-import { awaitStart, crowdOff, crowdSupported, groupAlive, maySignal, reapLost, stopRun, superviseRun, type RunnerCommand } from "../src/crowd-supervise.js";
+import { awaitStart, crowdOff, crowdSupported, groupAlive, maySignal, reapLost, stopRun, superviseRun, targetReadsAllowed, type RunnerCommand } from "../src/crowd-supervise.js";
 import { GeneratorRecorder } from "../src/crowd-generator.js";
+import { TargetMachineRecorder } from "../src/crowd-target-machine.js";
+import { readRemoteCapacity } from "../src/remote-capacity.js";
 import { NO_FACTS } from "../src/start-mode.js";
 import { setGuardForTests } from "../src/store-guard.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
@@ -164,6 +166,79 @@ test("capacity 1.1: a supervised run records its generator, with a sample before
   await superviseRun(off.id, node(script(d, "quick.cjs", QUICK)), { file, graceMs: GRACE, pollMs: 25, generator: () => assert.fail("no recording for a refused start") });
   assert.equal(findRun(off.id, file)!.generator, undefined);
   setOff(false, file);
+});
+
+const quietGenerator = (host: string) =>
+  new GeneratorRecorder({ host, intervalMs: 1000, facts: () => ({ os: "linux", cores: 2, memoryMiB: 2048, addresses: ["10.0.0.2"] }), resolve: async () => [], read: async () => null });
+const noProxy = async () => ({ port: 1, stats: () => ({ requests: 0, blocked: 0, refusedWrites: 0, throttled: 0, tooMany: 0, statuses: {}, paths: {} }), close: async () => undefined });
+
+test("capacity 2.1: a hung SSH login to the target machine ends within its timeout and never stops the run", { skip: posix }, async () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file);
+  // A stand-in for `ssh` that never answers and never ends by itself.
+  const hang = script(d, "ssh-hang.mjs", "setInterval(() => {}, 1000);\n");
+  const logins: string[] = [];
+  const t0 = Date.now();
+  await superviseRun(r.id, node(script(d, "quick.cjs", QUICK)), {
+    file,
+    graceMs: GRACE,
+    pollMs: 25,
+    startProxy: noProxy,
+    generator: quietGenerator,
+    target: () =>
+      new TargetMachineRecorder({
+        login: "staging.example",
+        intervalMs: 20,
+        read: (h) => (logins.push(h), readRemoteCapacity(h, { ssh: { command: process.execPath, args: [hang] }, timeoutMs: 300 })),
+      }),
+  });
+  const back = findRun(r.id, file)!;
+  assert.equal(back.state, "ended");
+  assert.equal(back.stopReason, "planned-end", "the run ends as planned, not stopped by the hung login");
+  assert.ok(Date.now() - t0 < 10_000, `the run took ${Date.now() - t0} ms`);
+  assert.equal(back.targetMachine?.notSeen, "timeout");
+  assert.deepEqual(back.targetMachine?.samples, []);
+  assert.ok(logins.length >= 2 && logins.every((h) => h === "staging.example"));
+});
+
+test("capacity 2.1: a target machine that answers is recorded beside the generator; off by default nothing is dialled", { skip: posix }, async () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file);
+  let k = 0;
+  await superviseRun(r.id, node(script(d, "quick.cjs", QUICK)), {
+    file,
+    graceMs: GRACE,
+    pollMs: 25,
+    startProxy: noProxy,
+    generator: quietGenerator,
+    target: () => new TargetMachineRecorder({ login: "staging.example", intervalMs: 20, read: async () => ({ seen: true, verdict: k++ ? "go" : "hold", reason: k > 1 ? "ok" : "memory-low", sampledAt: 100 + k, readAt: Date.now(), cpu: "known", source: "file" }) }),
+  });
+  const back = findRun(r.id, file)!;
+  assert.equal(back.state, "ended");
+  assert.ok((back.targetMachine?.samples.length ?? 0) >= 2);
+  assert.equal(back.targetMachine?.samples[0]!.verdict, "hold");
+  // The default reads the crowd settings (this test's isolated state): targetRoom is off, so no target machine.
+  const plain = started(file);
+  await superviseRun(plain.id, node(script(d, "quick.cjs", QUICK)), { file, graceMs: GRACE, pollMs: 25, startProxy: noProxy, generator: quietGenerator });
+  assert.equal(findRun(plain.id, file)!.targetMachine, undefined);
+});
+
+test("capacity 2.1 (review): the target machine is read only while targetRoom is on, the crowd on, and the run neither stopping nor ended", () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file);
+  const on = () => ({ heldTimings: false, targetRoom: true });
+  assert.equal(targetReadsAllowed(r.id, file, on), true);
+  assert.equal(targetReadsAllowed(r.id, file, () => ({ heldTimings: false, targetRoom: false })), false, "targetRoom turned off during the run");
+  updateRun(r.id, (x) => ({ ...x, state: "stopping", stopReason: "stopped" }), file);
+  assert.equal(targetReadsAllowed(r.id, file, on), false, "stop pressed");
+  const o = started(file);
+  setOff(true, file);
+  assert.equal(targetReadsAllowed(o.id, file, on), false, "crowd off");
+  setOff(false, file);
+  assert.equal(targetReadsAllowed("cr-20261212-ffffff", file, on), false, "no such run");
 });
 
 test("capacity 1.1 (review): a stop that ends the record first keeps the generator the supervisor writes after it", { skip: posix }, async () => {
