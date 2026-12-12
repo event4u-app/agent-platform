@@ -38,7 +38,7 @@ import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
 import { restoreCommand } from "../lease.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
-import { acVerdicts, agentConfig, treeKey, treesCanGo, treeStays, type AcRunner } from "../worktrees.js";
+import { acVerdicts, agentConfig, onceEnvironments, treeKey, treesCanGo, treeStays, type AcRunner, type EnvironmentsReader } from "../worktrees.js";
 import { offerCandidate, readTreeDefaults } from "../worktree-default.js";
 import { driftCandidates } from "../ide-links.js";
 import { loadProjects, relinkCandidates, type Project } from "../projects.js";
@@ -457,10 +457,10 @@ export function ciCandidates(rows = sessionsWithGit(), cache = readPrCache(prCac
  * is installed its inventory (offline: no forge call on a poll) has the last
  * word; it is asked only when there is a candidate at all.
  */
-export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(), cache = readPrCache(prCacheFile(ROOT)), ac: AcRunner | null = agentConfig): Candidate[] {
+export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(), cache = readPrCache(prCacheFile(ROOT)), ac: AcRunner | null = agentConfig, environments: EnvironmentsReader = onceEnvironments()): Candidate[] {
   const trees = new Map<string, string>();
   for (const r of rows) {
-    if (!r.git?.worktree || treeStays(r, rows, cache)) continue;
+    if (!r.git?.worktree || treeStays(r, rows, cache, environments)) continue;
     trees.set(r.git.toplevel, r.git.repoRoot);
   }
   if (!trees.size) return [];

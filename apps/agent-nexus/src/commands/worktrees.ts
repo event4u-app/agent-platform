@@ -5,6 +5,8 @@
  * road-to-a-tree-of-its-own-and-one-step-to-ship 1.4, 4.1, 4.3). `worktrees
  * delete-branch <main-checkout> <branch> [--tip <sha>] [--yes] [--json]` deletes one merged
  * Nexus-made branch whose tree is gone, by `git branch -d` (second pass 3.4).
+ * A tree an Agent Environment environment still uses stays, with the command that
+ * stops or removes the environment (4.6).
  */
 
 import { spawnSync } from "node:child_process";
@@ -16,7 +18,7 @@ import { carriedLaunch, defaultCarryDeps, type CarryDeps } from "../launch-carry
 import { die, ROOT } from "../profiles.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache, type PullRequest } from "../pr-facts.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
-import { acVerdicts, agentConfig, deleteMergedBranch, nativeTreeRows, parseWorktreeList, removeTree, restoreBranch, treeRows, type AcRunner, type RemoveDeps, type TreeJson } from "../worktrees.js";
+import { acVerdicts, agentConfig, deleteMergedBranch, nativeTreeRows, onceEnvironments, parseWorktreeList, removeTree, restoreBranch, treeRows, type AcRunner, type EnvironmentsReader, type RemoveDeps, type TreeJson } from "../worktrees.js";
 
 const USAGE = "usage: agent-nexus worktrees [--json] | worktrees remove <path> [--yes] [--json] | worktrees delete-branch <main-checkout> <branch> [--tip <sha>] [--yes] [--json]";
 
@@ -33,7 +35,9 @@ export function launchReachOf(key: string, deps: CarryDeps = defaultCarryDeps())
 }
 
 /** The trees of every repository a recent session works in or reaches through its launch, grouped by the main checkout. */
-export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig, reachOf: (key: string) => readonly string[] = ((deps) => (key: string) => launchReachOf(key, deps))(defaultCarryDeps())): RepoTrees[] {
+export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac: AcRunner | null = agentConfig, reachOf: (key: string) => readonly string[] = ((deps) => (key: string) => launchReachOf(key, deps))(defaultCarryDeps()), environments: EnvironmentsReader = onceEnvironments()): RepoTrees[] {
+  // One read of Agent Environment for the whole listing, and only when a linked tree is listed.
+  const envs = onceEnvironments(environments);
   const byRepo = new Map<string, SessionGitRow[]>();
   const remotes = new Map<string, string>();
   for (const r of rows) {
@@ -64,7 +68,7 @@ export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac
     return {
       repository: main,
       verdicts: verdicts ? "agent-config" : "unknown",
-      worktrees: treeRows(nativeTreeRows(parseWorktreeList(out)), main, verdicts, (p) => sessions.filter((s) => s.git!.toplevel === p).map((s) => s.key)).map((t) => {
+      worktrees: treeRows(nativeTreeRows(parseWorktreeList(out)), main, verdicts, (p) => sessions.filter((s) => s.git!.toplevel === p).map((s) => s.key), envs).map((t) => {
         const p = pr(t.head);
         return { ...t, pr: p ? { number: p.number, url: p.url, lifecycle: p.lifecycle, ci: p.ci } : null };
       }),
@@ -76,6 +80,8 @@ export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac
 export function removeDeps(): RemoveDeps {
   const cache = readPrCache(prCacheFile(ROOT));
   return {
+    // One read of Agent Environment per operation, however many trees it removes (swarm).
+    environments: onceEnvironments(),
     mergedHead: (sha) => Object.values(cache).some((r) => r.prs.some((p) => p.headSha === sha && p.lifecycle === "MERGED")),
     record: (e) => void appendActivity({ kind: "remove", target: e.path, action: e.branch && e.action.startsWith("branch ") ? `${e.action}: ${e.branch}` : e.action, reason: e.reason, ok: e.ok }),
   };
@@ -109,7 +115,7 @@ export function cmdWorktrees(positional: string[], flags: Record<string, string 
   for (const r of result) {
     console.log(r.repository);
     for (const w of r.worktrees) {
-      const can = w.main ? "" : w.removable === true ? "  can go" : w.removable === false ? `  stays: ${w.reasons.join(", ") || "not removable"}` : "";
+      const can = w.main ? "" : w.environment ? `  stays: ${w.environment.reason}` : w.removable === true ? "  can go" : w.removable === false ? `  stays: ${w.reasons.join(", ") || "not removable"}` : "";
       console.log(`  ${w.path}  ${w.branch ?? "(detached)"}  [${w.maker}]${w.locked ? "  locked" : ""}${can}${w.sessions.length ? `  ← ${w.sessions.join(", ")}` : ""}`);
     }
   }
