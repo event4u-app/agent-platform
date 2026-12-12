@@ -293,3 +293,133 @@ describe("Worktrees by project (road-to-projects-that-know-their-repositories 4.
     await waitFor(() => expect(screen.getByRole("heading", { name: /Shop/ })).toBeTruthy());
   });
 });
+
+describe("A tree an environment uses (environments roadmap 2.4)", () => {
+  const TREE = "/code/app/.worktrees/env-tree";
+  const envRow = (environments: { id: string; state: string }[]) =>
+    row(TREE, { maker: "nexus", branch: "worktree-env-tree", removable: false, environment: { reason: "environment app.env runs in it", environments } });
+  const repo = (w: ReturnType<typeof row>): WorktreesJson => [{ repository: "/code/app", verdicts: "agent-config", worktrees: [row("/code/app", { main: true, branch: "main", removable: false }), w] }];
+  const gone = { path: TREE, branch: "b", removed: true, by: "git" as const };
+  async function mount(w: ReturnType<typeof row>, o: { answers?: boolean[]; remove?: ReturnType<typeof vi.fn> } = {}) {
+    const answers = [...(o.answers ?? [true, true])];
+    const confirm = vi.fn(async (_r: { title: string; body: string; ok: string }) => answers.shift() ?? false);
+    const toast = vi.fn();
+    const remove = o.remove ?? vi.fn(async () => gone);
+    const stop = vi.fn(async (_id: string) => ({ ok: true as const, value: {} }));
+    const copy = vi.fn(async (_t: string) => {});
+    const read = vi.fn(async () => repo(w));
+    render(<WorktreesSlot open={vi.fn()} openUrl={vi.fn()} toast={toast} confirm={confirm} read={read} remove={remove} stop={stop} copy={copy} openIn={vi.fn(async () => {})} readOffer={vi.fn(async () => false)} />);
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    return { confirm, toast, remove, stop, copy, read };
+  }
+  const clickRemove = () => fireEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: /^(Remove tree|Worktree entfernen)$/ }));
+
+  it("review: the list is read again before acting — an environment gone since the page loaded removes as usual", async () => {
+    const m = await mount(envRow([{ id: "app.env", state: "ready" }]), { answers: [true] });
+    m.read.mockResolvedValue(repo(row(TREE, { maker: "nexus", branch: "worktree-env-tree", removable: true })));
+    clickRemove();
+    await waitFor(() => expect(m.remove).toHaveBeenCalledWith(TREE));
+    expect(m.stop).not.toHaveBeenCalled();
+    expect(m.confirm.mock.calls[0]![0].ok).toBe("Remove");
+  });
+
+  it("review: no answer from Agent Environment reads the list again", async () => {
+    const m = await mount(envRow([]));
+    const before = m.read.mock.calls.length;
+    clickRemove();
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ tone: "alert", text: expect.stringContaining("did not answer") }));
+    await waitFor(() => expect(m.read.mock.calls.length).toBeGreaterThan(before + 1));
+  });
+
+  it("the verdict names the environment and its state, and Remove stays offered", () => {
+    render(<WorktreesPage repos={repo(envRow([{ id: "app.env", state: "ready" }]))} error={null} on={on()} />);
+    const text = screen.getAllByRole("listitem")[0]!.textContent ?? "";
+    expect(text).toContain("Stays · an environment uses it");
+    expect(text).toContain("app.env");
+    expect(text).toContain("running");
+    expect(text).not.toContain("Can go");
+    expect(screen.getByRole("button", { name: "Remove tree" })).toBeTruthy();
+  });
+
+  it("a running environment: Remove offers to stop it, stops it, never calls remove", async () => {
+    const m = await mount(envRow([{ id: "app.env", state: "ready" }]), { answers: [true, false] });
+    clickRemove();
+    await waitFor(() => expect(m.stop).toHaveBeenCalledWith("app.env"));
+    expect(m.confirm.mock.calls[0]![0].body).toContain(TREE);
+    expect(m.confirm.mock.calls[0]![0].body).toContain("app.env");
+    expect(m.confirm.mock.calls[0]![0].ok).toBe("Stop environment");
+    await waitFor(() => expect(m.confirm).toHaveBeenCalledTimes(2));
+    expect(m.remove).not.toHaveBeenCalled();
+    expect(m.copy).not.toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledWith({ tone: "info", text: expect.stringContaining("app.env") });
+  });
+
+  it("declining the stop stops nothing", async () => {
+    const m = await mount(envRow([{ id: "app.env", state: "degraded" }]), { answers: [false, false] });
+    clickRemove();
+    // Declined stop, then the copy offer (also declined).
+    await waitFor(() => expect(m.confirm).toHaveBeenCalledTimes(2));
+    expect(m.copy).not.toHaveBeenCalled();
+    expect(m.stop).not.toHaveBeenCalled();
+    expect(m.remove).not.toHaveBeenCalled();
+  });
+
+  it("a failing stop says why", async () => {
+    const m = await mount(envRow([{ id: "app.env", state: "ready" }]), { answers: [true, false] });
+    m.stop.mockResolvedValueOnce({ ok: false, reason: "failed", message: "docker is down", code: 1 } as never);
+    clickRemove();
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ tone: "alert", text: expect.stringContaining("docker is down") }));
+  });
+
+  it("a stopped environment: only the copy offer, copying the exact command", async () => {
+    const m = await mount(envRow([{ id: "app.env", state: "stopped" }]));
+    clickRemove();
+    await waitFor(() => expect(m.copy).toHaveBeenCalledWith("agent-environment remove app.env --data"));
+    expect(m.confirm).toHaveBeenCalledTimes(1);
+    expect(m.confirm.mock.calls[0]![0].ok).toBe("Copy command");
+    expect(m.stop).not.toHaveBeenCalled();
+    expect(m.remove).not.toHaveBeenCalled();
+  });
+
+  it("two environments: one command per line", async () => {
+    const m = await mount(envRow([{ id: "a.env", state: "parked" }, { id: "b.env", state: "failed" }]));
+    clickRemove();
+    await waitFor(() => expect(m.copy).toHaveBeenCalledWith("agent-environment remove a.env --data\nagent-environment remove b.env --data"));
+  });
+
+  it("a removal refused with environments (row had none) goes to the same flow", async () => {
+    const remove = vi.fn(async () => ({ path: TREE, branch: "b", removed: false, by: "git" as const, refused: "environment app.env runs in it", environments: [{ id: "app.env", state: "stopped" }] }));
+    const m = await mount(row(TREE, { maker: "nexus", removable: true }), { remove, answers: [true, true] });
+    clickRemove();
+    await waitFor(() => expect(m.copy).toHaveBeenCalledWith("agent-environment remove app.env --data"));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(m.stop).not.toHaveBeenCalled();
+  });
+
+  it("no answer from Agent Environment: an alert, no stop, no remove", async () => {
+    const m = await mount(envRow([]));
+    clickRemove();
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ tone: "alert", text: "Agent Environment did not answer; the tree stays." }));
+    expect(m.confirm).not.toHaveBeenCalled();
+    expect(m.stop).not.toHaveBeenCalled();
+    expect(m.remove).not.toHaveBeenCalled();
+  });
+
+  it("a tree without an environment removes as before", async () => {
+    const m = await mount(row(TREE, { maker: "nexus", removable: true }), { answers: [true] });
+    clickRemove();
+    await waitFor(() => expect(m.remove).toHaveBeenCalledWith(TREE));
+    expect(m.stop).not.toHaveBeenCalled();
+    expect(m.copy).not.toHaveBeenCalled();
+  });
+
+  it("speaks German", async () => {
+    setLangForTests("de");
+    const m = await mount(envRow([{ id: "app.env", state: "ready" }]), { answers: [true, false] });
+    expect(screen.getAllByRole("listitem")[0]!.textContent).toContain("Bleibt · eine Umgebung nutzt ihn");
+    expect(screen.getAllByRole("listitem")[0]!.textContent).toContain("läuft");
+    clickRemove();
+    await waitFor(() => expect(m.stop).toHaveBeenCalledWith("app.env"));
+    expect(m.confirm.mock.calls[0]![0].ok).toBe("Umgebung stoppen");
+  });
+});
