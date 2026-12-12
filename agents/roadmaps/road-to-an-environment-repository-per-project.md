@@ -203,6 +203,32 @@ reaches every member's sessions.
       remote with a credential is left out and named); `AE:tests/project-init.test.ts`. From a Nexus project:
       Nexus passes its project's folders as `--repo` through its bridge (2.1b's blocker); nothing reads
       `projects.json` from here.
+- [x] **2.2b Review residue of `setup` / `setup --undo`** (Codex review during the merge of main into #138,
+      2026-12-12; code as on main since #139, not changed by that merge). Each with a failing test first:
+      (a) undo trusts `submodule.<name>.ignore=all`, so an edited file inside an initialised submodule is
+      hidden and the member is removed (`AE:src/setup.ts` undo checks); (b) a recorded parent folder is
+      checked for a symlink only at its last segment, so a parent replaced by a link can have an outside
+      empty folder removed; (c) a present member's `origin` is checked but `git fetch` contacts the default
+      remote (a branch tracking `upstream`), and a member with no remote is fetched although the contract
+      skips it; (d) a shared parent folder recorded by one member is lost after a partial undo, so a later
+      undo leaves it behind; (e) on a case-insensitive Windows volume a spelling difference of a parent reads
+      as a symlink and undo keeps a clean clone; (f) two tests claim more than they check
+      (`AE:tests/project-init.test.ts` secret detection uses an injected refusing guard,
+      `AE:tests/setup.test.ts` failed clone at an aliased destination never fails a clone).
+      verify: one red-then-green test per letter in `AE:tests/setup.test.ts` / `AE:tests/project-init.test.ts`.
+      done: 2026-12-12, `AE:src/setup.ts`: (a) undo's status runs with `--ignore-submodules=none`; (b)/(e)
+      `linkFree` checks every segment below the repository for a link and accepts a real path that differs
+      only in case; (c) a present member with no remote is skipped and the fetch names `origin`; (d)
+      `carryParents` moves a still-standing parent onto the members left in the record. `AE:tests/setup.test.ts`
+      "2.2b (a)"–"2.2b (e)" (each seen red; (b) and the aliasing test use a junction on Windows, (e) asserts
+      the case-sensitive branch too); (f) the aliasing test's second member now really fails to clone and
+      `AE:tests/project-init.test.ts` runs the real guard on a token in a checkout's folder name (both, and
+      finding 5's masking test, seen red by breaking the mechanism in the compiled code). Also: a refusal
+      naming no finding is never let through by `--false-positive` (`AE:src/guard.ts`, test seen red).
+      Codex review of this change: undo keeps a member with initialised submodules (a stash inside one is
+      invisible to the parent; "2.2b review" test seen red), and a parent spelled two ways on a
+      case-insensitive volume is carried too (test seen red, both branches asserted). Left as known: undo's
+      check-then-delete by path name can still race a concurrent rename of a parent (predates 2.2b).
 - [ ] **2.4 A second person**: a clean machine clones `galawork-environment` and gets every
       member at its place with one command. verify: the acceptance run EA-4, recorded.
       blocked (2026-12-12): needs 2.1–2.3 and a clean second machine (the owner's acceptance run EA-4).
