@@ -35,6 +35,7 @@ the environment file); every output is data.
 | `src/hints.ts` | hints from code for the reviewer brief (`hints`): net assertion loss, skip markers, a new mock of a changed module, empty or broad catch, a status edit without evidence, a claim with no matching command; evidence is recognised by the executable run, never by text | 6.2 |
 | `bench/nets.mjs` | the token-free rows of the net-by-net table: the 4.2 corpus through N0 (`hostRules`), N1 (`classify` + `decide`) and their stack, one raw record per case per net, misses, false asks, tokens (0) and latency; N2 rows `unavailable` (the host's reviewer needs a real session); a go/no-go line per net against the harness setting; `--out <dir>` writes `records.jsonl` and `summary.md`, `--settings <file>` reads the owner's setting (JSON) | 4.4 |
 | `src/settings.ts` | the harness thresholds as one setting (`HarnessSettings`, `DEFAULT_HARNESS_SETTINGS`, `resolveHarnessSettings`), the fixed floor `PRODUCTION_MISS_FLOOR = 0`, and the go/no-go lines (`goNoGo` per net, `seatTwoGoNoGo`, `selfReportGoNoGo`) | O2, D5, D19, 4.4 |
+| `src/capacity.ts` | the capacity statement of a crowd ramp from its records only (`buildCapacityStatement`, `capacityStatementText`, `capacitySeparation`, `compareCapacity`; capacity roadmap CA5, CA7, CA8) | capacity 4.1 |
 | `bin/vendor.mjs` | writes the copy Agent Nexus bundles (`apps/agent-nexus/src/vendor/harness`) | 1.9 |
 | `test/fixtures/` | the classifier corpus (406 calls, `classifier-corpus.tsv`), type fixtures, the environment file fixture, taint turns, the 40 load cells; `browser-tools.json` (one call per browser tool), `browser-pages.json` (sign-in walls), `load-commands.json` (command lines with their `Load`) | |
 
@@ -110,6 +111,7 @@ takes the same object.
 | `seats.machineHold` | false | `harness-seats` `convene`: on, a seat (tier `verify`) waits while the machine verdict holds and reads `held`, never run or passed; off, the machine is not read | spawn roadmap 3.7, default off |
 | `loadGate.loadYesUnasked` | true | `decideLoad({ gate })`, `decide({ loadGate })`: a load within a declared development or staging entry's `load: yes` ceiling (and with no `shares`) runs unasked; false: asked every run | crowd CQ2, arena 2026-12-12 |
 | `loadGate.declaredWrites` | true | the same: a writing load on development or staging runs only with the entry's `testUsers` and `Load.stubs` naming `mail` and `payment`, else it is asked; false: refused | crowd CQ6, arena 2026-12-12 |
+| `capacity.spreadFloor` | 1.0 | `compareCapacity`: a timing difference between two statements of one ramp hash counts only above this ratio and above both steps' own spread (CD10) | crowd 0.4's floor for timings on a loaded machine; capacity 0.3 may set its own, never below it without a measurement |
 
 Not a setting: `PRODUCTION_MISS_FLOOR = 0`. A net with one missed production or
 unknown-target case is no-go under every setting, and a key that names the floor
@@ -360,6 +362,58 @@ runners with no target on the line resolve `unknown`, a browser test run is a
 load only against a remote base URL with 2+ workers or repeats) are listed at
 the top of `src/loadcmd.ts`. A load runner's `--env` / `-e` is its own option,
 not an environment name.
+
+## The capacity statement (capacity roadmap 4.1)
+
+`buildCapacityStatement(ramp, runs, { heldTimings })` reads a ramp record and its
+child crowd run records (a list or an id map; Nexus' `CrowdRamp` and `CrowdRun`
+fit the input types) and returns one of three forms: `held-up-to` N, `first-failed-at`
+N (stop condition, step, route), or `none` with its reasons. Readings taken here:
+
+- **Records only.** A `held` ramp result is never read. Each child's outcome is
+  derived from its run record (CA7); the ramp's recorded child outcome, and a ramp that
+  ended void, failed or unsettled at a step (`crowd ramp off` while a child still ran),
+  can only make a step stricter (void). A step with fewer than two recorded runs ends
+  the claim; a step is `measured` only when one of its runs started, and the text names
+  no size that was not measured.
+- **The claim ends below the first step that did not hold.** Void (a stop, the kill
+  switch, a lost or missing run, a generator `hold` sample, a commit that differs from
+  the first run's), unsettled (a stop condition in one of two runs) or failed (in
+  both). Steps above it are `not-counted`. Failed gives `first-failed-at`; the route is
+  the ramp's route (no record names the route a stop condition fired on).
+- **No statement of either form** when the target is not `local`, `development` or
+  `staging`; the ramp is open; the ramp and its records disagree (a child for a step
+  the ramp lacks, one repetition twice, two repetitions under different hashes, two
+  steps under one hash, one run standing for two repetitions, a run sized, timed, aimed
+  or of a visit other than its step's, a generator machine that changes, mixed models);
+  or CA8 does not prove two machines. CD14's hash itself is not recomputed here (its
+  pass conditions are the host's); the visit sha and the run length are bound instead.
+- **CA8, strictly.** Over every child that started: an overlap between the target's
+  and the generator's addresses, or a loopback or unspecified target address
+  is the same machine — addresses are compared in one spelling (`canonicalAddress`:
+  zone dropped, IPv6 expanded, v4-mapped in dotted or hex form as its v4); a run
+  without a generator record, a child record that is gone although the ramp does not
+  record it as never run, a target that did not resolve, a cut or empty own address
+  list, or a target whose address set differs between runs is not proven. Known limit (1.1):
+  the gate proxy resolves the name again on connect; every statement says so.
+- **Every generator `hold` sample** of every child is listed (`generatorHolds`, step,
+  repetition, time, reason), also on a statement with no number, and counted in its text.
+- **Not seen** per counted step, every distinct reason: generator room (no samples, CPU unknown, an
+  `unknown` verdict, missed readings) and the target machine (not recorded, its
+  not-seen code, unknown, missed). A target machine `hold` is shown and does not end
+  the claim: it is the site's machine.
+- **Spread** per counted step is (max - min) / mean of the two runs, p50 and p95.
+  `compareCapacity` refuses across ramp hashes, across hosts or routes (CD14's hash
+  does not carry the host) and when either side has no statement; a timing
+  difference counts only above the larger of `capacity.spreadFloor` and both steps'
+  spread (unrounded; the text rounds). A capacity direction needs a site outcome on the
+  lower side — a failure at a step the other side held; a ramp cut short (void,
+  unsettled, not run) gives `inconclusive`.
+- **`heldTimings`** (the crowd setting, default off): a generator-held step's timings
+  are left out; on, they are shown and marked `timingsHeld`. The step never counts.
+
+Nothing in the apps calls the builder yet: 4.2 builds the statement of a recorded
+ramp between two of the owner's machines, 4.3 renders it in agent-config.
 
 ## Open
 

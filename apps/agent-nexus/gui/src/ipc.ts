@@ -253,6 +253,63 @@ export async function spaceAdd(a: { kind: SpaceCaptureKind; title: string; body:
   return spaceAnswer({ code, stdout: out, stderr: err }, args, (j) => entryFromShown(parseShown(j)));
 }
 
+// ---- Agent Environment (road-to-environments-started-from-nexus 1.3; src/commands/environment.ts) ----
+// One `environment … --json` call per read or action, each one shape of cli-allowlist.json. share and remove --data
+// are not here: they come with roadmap 2.3, behind a native confirmation.
+
+export type EnvironmentAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string; message: string; code: number | null };
+/** Where a folder-resolving call runs: a folder, or the start folder of a Nexus project. */
+export type EnvironmentPlace = ({ dir: string } | { project: string }) & { tree?: string };
+export type EnvironmentSurface = "nexus" | "nexus-tray";
+export type EnvironmentSwitchState = "on" | "off" | "shared" | "own" | "built" | "watch";
+export type EnvironmentSetting = "clock.lifetime" | "clock.retention" | "clock.share" | "clock.warning";
+
+async function runEnvironment(args: string[]): Promise<EnvironmentAnswer> {
+  let out: { code: number | null; stdout?: string; stderr?: string };
+  try {
+    out = await cli(args).execute();
+  } catch (e) {
+    return { ok: false, reason: "failed", message: e instanceof Error ? e.message : String(e), code: null };
+  }
+  const json = spaceJson(out.stdout);
+  if (!json) return { ok: false, reason: lacksCommand(out, args) !== null ? "lacking" : out.code === 0 ? "not-json" : "failed", message: "", code: out.code };
+  const error = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : null;
+  if (out.code !== 0 || error) return { ok: false, reason: typeof error?.reason === "string" ? error.reason : "failed", message: typeof error?.message === "string" ? error.message : "", code: out.code };
+  return { ok: true, value: json };
+}
+
+const placeArgs = (p: EnvironmentPlace): string[] => [...("dir" in p ? ["--dir", p.dir] : ["--project", p.project]), ...(p.tree ? ["--tree", p.tree] : [])];
+const surfaceArgs = (surface?: EnvironmentSurface): string[] => (surface ? ["--surface", surface] : []);
+
+/** `environment version --json`: whether Agent Environment is installed (not installed is an answer). */
+export const environmentVersion = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "version", "--json"]);
+/** `environment status [--project p] [--tree t] [--surface s] --json`: every environment of the machine, or a project's. */
+export const environmentStatus = (o: { project?: string; tree?: string; surface?: EnvironmentSurface } = {}): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "status", ...(o.project ? ["--project", o.project] : []), ...(o.tree ? ["--tree", o.tree] : []), ...surfaceArgs(o.surface), "--json"]);
+/** `environment status <env> [--surface s] --json`. */
+export const environmentStatusOne = (env: string, surface?: EnvironmentSurface): Promise<EnvironmentAnswer> => runEnvironment(["environment", "status", env, ...surfaceArgs(surface), "--json"]);
+/** `environment whoami --json`: whether this window's calls count as a person's. */
+export const environmentWhoami = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "whoami", "--json"]);
+/** `environment plan --dir d | --project p [--tree t] --json`. */
+export const environmentPlan = (place: EnvironmentPlace): Promise<EnvironmentAnswer> => runEnvironment(["environment", "plan", ...placeArgs(place), "--json"]);
+/** `environment up --dir d | --project p [--tree t] --for f --json`: the operation id at once, never the wait. */
+export const environmentUp = (place: EnvironmentPlace, forValue: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "up", ...placeArgs(place), "--for", forValue, "--json"]);
+export const environmentStart = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "start", env, "--json"]);
+export const environmentStop = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "stop", env, "--json"]);
+/** `environment lifetime <env> --extend <duration> --json`: one step longer. */
+export const environmentExtend = (env: string, by: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, "--extend", by, "--json"]);
+/** `environment lifetime <env> --for|--keep <value> --json`: a new end time, or the retention after stop. */
+export const environmentSetLifetime = (env: string, which: "for" | "keep", value: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, `--${which}`, value, "--json"]);
+export const environmentUrl = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "url", env, "--json"]);
+export const environmentLogs = (env: string, tail: number): Promise<EnvironmentAnswer> => runEnvironment(["environment", "logs", env, "--tail", String(Math.max(0, Math.trunc(tail))), "--json"]);
+/** `environment remove <env> --json`: parks it; its data stays (remove --data is not the window's). */
+export const environmentPark = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, "--json"]);
+export const environmentUnshare = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, "--json"]);
+export const environmentSwitch = (env: string, name: string, state: EnvironmentSwitchState): Promise<EnvironmentAnswer> => runEnvironment(["environment", "switch", env, name, state, "--json"]);
+export const environmentSettings = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "--json"]);
+export const environmentSetSetting = (key: EnvironmentSetting, duration: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "set", key, duration, "--json"]);
+export const environmentUnsetSetting = (key: EnvironmentSetting): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "unset", key, "--json"]);
+
 /** `engine status --json`. A CLI that cannot answer reads as a stopped engine. */
 export async function engineStatus(): Promise<EngineHealth> {
   try {
