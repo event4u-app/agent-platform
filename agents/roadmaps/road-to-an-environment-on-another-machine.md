@@ -34,10 +34,12 @@ Before the first step: name the credential and host trust boundary for the SSH t
 stop criterion. A test against a local container standing in for the remote host is not
 evidence that the real path works.
 
-**Started 2026-12-12 by the owner's word**, ahead of the trigger: "arbeite die remote environment
-roadmap … ab", and in the same session, asked which machine: "hostinger-ac verwenden" (the one
-host in the owner's SSH configuration; Docker environments may run there and the agent may reach
-it over SSH). <!-- md-language-check: ignore -->
+**Started 2026-12-12 by the owner's word**, ahead of the trigger:
+"arbeite die remote environment roadmap … ab" <!-- md-language-check: ignore -->
+and in the same session, asked which machine:
+"hostinger-ac verwenden" <!-- md-language-check: ignore -->
+(the one host in the owner's SSH configuration; Docker environments may run there and the agent
+may reach it over SSH).
 
 **Credential and trust boundary (named before step 1.1):**
 
@@ -70,9 +72,18 @@ agent does not hold. A stand-in container is not evidence.
 
 ## Phase 1 — Another machine
 
-- [ ] **1.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
+- [x] **1.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
       arrive by Git and an explicit patch of uncommitted work, never by mounting laptop paths.
-- [ ] **1.2 Lifetime and retention there** are enforced by that machine's own `sweep`.
+      done (2026-12-12): `machine add/install/connect/uninstall/remove` and `--machine` on the
+      commands that start, read and end an environment (`apps/agent-environment/src/machine.ts`,
+      `apps/agent-environment/src/ship.ts`, `apps/agent-environment/src/commands/machine.ts`); trees as parentless Git snapshot commits,
+      only the named secret keys on standard input. Run on the owner's host: AC-1 row by row in
+      `docs/evidence/environment-on-another-machine.md`. Tests: `apps/agent-environment/tests/machine.test.ts`.
+- [x] **1.2 Lifetime and retention there** are enforced by that machine's own `sweep`.
+      done (2026-12-12): `machine install` adds one crontab line running `sweep` every minute.
+      On the owner's host, with the laptop running nothing of the product, an environment
+      stopped at its lifetime and was removed with its containers and volume at its retention
+      (`docs/evidence/environment-on-another-machine.md` § AC-2).
 - [~] **1.3 A managed cloud provider**, one, chosen by demand.
       carried (2026-12-12) to
       [`road-to-an-environment-on-a-managed-cloud.md`](road-to-an-environment-on-a-managed-cloud.md),
