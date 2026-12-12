@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -725,4 +726,185 @@ test("2.2b review: on a case-insensitive volume a parent spelled two ways still 
   fs.rmSync(path.join(web, "mine"));
   assert.deepEqual(undoSetup({ env: b.env, start: repo, guard: guardWrite }).removed.map((x) => x.name), ["web"]);
   assert.deepEqual(fs.readdirSync(repo).filter((n) => n.toLowerCase() === "group"), [], insensitive ? "the one shared parent is gone" : "both parents are gone");
+});
+
+// Step 2.2c: undo acts on a folder through the checked-folder helper (packages/app-support plain-dir), so a
+// parent swapped for a link between undo's check and its removal never reaches the link's target.
+
+const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
+const WATCHED = ["lstatSync", "statSync", "renameSync", "rmSync", "rmdirSync", "readdirSync", "existsSync"] as const;
+
+/**
+ * Runs `fn`, calling `after(i)` right after the i-th call (from 1) to a watched fs function or
+ * `realpathSync.native` returns. Returns how many such calls `fn` made.
+ */
+function stepped(after: (i: number) => void, fn: () => void): number {
+  const saved = new Map<string, unknown>(WATCHED.map((k) => [k, nodeFs[k]]));
+  const savedNative = nodeFs.realpathSync.native;
+  let i = 0;
+  let inside = false;
+  const wrap = <F extends (...a: never[]) => unknown>(real: F): F =>
+    function (this: unknown, ...a: Parameters<F>) {
+      try {
+        return real.apply(this, a);
+      } finally {
+        // The swap itself goes through the same functions and is not a step of `fn`.
+        if (!inside) {
+          inside = true;
+          try {
+            after(++i);
+          } finally {
+            inside = false;
+          }
+        }
+      }
+    } as F;
+  for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = wrap(saved.get(k) as (...a: never[]) => unknown);
+  nodeFs.realpathSync.native = wrap(savedNative);
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = saved.get(k);
+    nodeFs.realpathSync.native = savedNative;
+    syncBuiltinESMExports();
+  }
+  return i;
+}
+
+/** Every folder and file below `dir` with the files' bytes: an empty folder removed out there shows. */
+function tree(dir: string): string {
+  const out: string[] = [];
+  const walk = (d: string): void => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      const rel = path.relative(dir, p).split(path.sep).join("/");
+      if (e.isDirectory()) {
+        out.push(`${rel}/`);
+        walk(p);
+      } else out.push(`${rel}=${e.isFile() ? fs.readFileSync(p, "utf8") : "?"}`);
+    }
+  };
+  walk(dir);
+  return out.sort().join("|");
+}
+
+/**
+ * Sets up a member at `group/deep/api` in a fresh environment repository, then swaps `swapped` (relative to
+ * the repository) for a link to an outside folder after step k of undo, for every k. Returns the steps after
+ * which the outside folder was left changed.
+ */
+function undoSweep(t: T, swapped: string, outsideLayout: (outside: string) => void): { steps: number; acted: number[] } {
+  const b = box(t);
+  const url = remote(b, "api").url;
+  let n = 0;
+  const fresh = (): string => {
+    const repo = envRepo(b, member("api", "group/deep/api", url), `s${++n}`);
+    setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+    return repo;
+  };
+  const plain = fresh();
+  const steps = stepped(() => {}, () => undoSetup({ env: b.env, start: plain, guard: guardWrite }));
+  assert.equal(fs.existsSync(path.join(plain, "group")), false, "without a swap undo removes the member and its parents");
+  const acted: number[] = [];
+  for (let k = 1; k <= steps; k++) {
+    const repo = fresh();
+    const outside = path.join(b.root, `outside-${k}`);
+    fs.mkdirSync(outside);
+    outsideLayout(outside);
+    const before = tree(outside);
+    const at = path.join(repo, ...swapped.split("/"));
+    stepped((i) => {
+      if (i !== k || !fs.existsSync(at)) return;
+      nodeFs.renameSync(at, `${at}.moved`);
+      dirLink(outside, at);
+    }, () => {
+      try {
+        undoSetup({ env: b.env, start: repo, guard: guardWrite });
+      } catch {
+        /* a refusal is a fine outcome; the outside folder decides */
+      }
+    });
+    if (tree(outside) !== before) acted.push(k);
+  }
+  return { steps, acted };
+}
+
+function linksAvailable(t: T): boolean {
+  const probe = tempDir(t, "link-probe-");
+  try {
+    dirLink(probe, path.join(probe, "l"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("2.2c: a parent swapped for a link after any step of undo never has an empty folder removed out there", (t) => {
+  if (!linksAvailable(t)) return t.skip("directory links are not available here");
+  const r = undoSweep(t, "group", (outside) => fs.mkdirSync(path.join(outside, "deep")));
+  assert.ok(r.steps >= 10, `${r.steps} steps`);
+  assert.deepEqual(r.acted, [], `steps that changed the outside folder: ${r.acted.join(", ")} of ${r.steps}`);
+});
+
+test("2.2c: the member's own folder swapped for a link after any step of undo never has anything removed or moved out there", (t) => {
+  if (!linksAvailable(t)) return t.skip("directory links are not available here");
+  const r = undoSweep(t, "group/deep", (outside) => {
+    fs.mkdirSync(path.join(outside, "api"));
+    fs.writeFileSync(path.join(outside, "api", "theirs"), "theirs\n");
+  });
+  assert.deepEqual(r.acted, [], `steps that changed the outside folder: ${r.acted.join(", ")} of ${r.steps}`);
+});
+
+test("2.2c review: the repository itself swapped for a link after any step of undo never has a folder removed out there", (t) => {
+  if (!linksAvailable(t)) return t.skip("directory links are not available here");
+  const r = undoSweep(t, "", (outside) => fs.mkdirSync(path.join(outside, "group", "deep"), { recursive: true }));
+  assert.deepEqual(r.acted, [], `steps that changed the outside folder: ${r.acted.join(", ")} of ${r.steps}`);
+});
+
+// A pid no system hands out (above Linux's pid_max): its process is gone.
+const DEAD = 4194305 + 7;
+
+test("2.2c: undo finishes what a stopped undo left of a recorded member, and leaves every other aside-shaped entry alone", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, ["api", "web", "cut"].map((n) => member(n, `group/${n}`, remote(b, n).url)).join(""));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const group = path.join(repo, "group");
+  fs.writeFileSync(path.join(group, "web", "mine"), "mine\n");
+  fs.renameSync(path.join(group, "web"), path.join(group, `.web.${DEAD}-0123456789abcdef.aside`));
+  fs.renameSync(path.join(group, "cut"), path.join(group, `.cut.${DEAD}-0123456789abcdef.removing`));
+  const other = path.join(group, `.notes.${DEAD}-fedcba9876543210.removing`);
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, "f"), "not undo's\n");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed.map((x) => x.name), ["api"]);
+  assert.match(byName(u.kept).web?.reason ?? "", /uncommitted, untracked or ignored files/);
+  assert.equal(read(path.join(group, "web", "mine")), "mine\n", "the stopped undo's member is back under its name, with the person's file");
+  assert.equal(read(path.join(other, "f")), "not undo's\n", "an entry no record names is never removed");
+  assert.deepEqual(fs.readdirSync(group).sort(), [path.basename(other), "web"].sort());
+  assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned.map((c: { member: string }) => c.member), ["web"]);
+});
+
+test("2.2c review: a stopped removal undo cannot finish keeps its member in the record", (t) => {
+  if (process.platform === "win32") return t.skip("a folder's mode does not stop a removal on Windows");
+  if (process.getuid?.() === 0) return t.skip("root removes regardless of a folder's mode");
+  const b = box(t);
+  const repo = envRepo(b, member("cut", "group/cut", remote(b, "cut").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const stranded = path.join(repo, "group", `.cut.${DEAD}-0123456789abcdef.removing`);
+  fs.renameSync(path.join(repo, "group", "cut"), stranded);
+  const locked = path.join(stranded, "locked");
+  fs.mkdirSync(locked);
+  fs.writeFileSync(path.join(locked, "f"), "f\n");
+  fs.chmodSync(locked, 0o500);
+  let u: ReturnType<typeof undoSetup>;
+  try {
+    u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  } finally {
+    // Before the temp folder's own cleanup, which cannot remove a folder it may not write.
+    fs.chmodSync(locked, 0o700);
+  }
+  assert.deepEqual(u.removed, []);
+  assert.match(byName(u.kept).cut?.reason ?? "", /stopped undo/);
+  assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned.map((c: { member: string }) => c.member), ["cut"]);
 });
