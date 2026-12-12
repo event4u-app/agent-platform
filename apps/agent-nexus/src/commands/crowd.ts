@@ -366,7 +366,8 @@ async function crowdRamp(argv: readonly string[], flags: Record<string, string |
       const card = rampCardOf(out.ramp, runsById(), !!readRamps().on);
       if (flags.json) return void console.log(JSON.stringify({ ramp: out.ramp, card }));
       for (const line of rampCardText(card)) console.log(line);
-      console.log(`\nRecorded; nothing has started. Its first run ${out.ramp.children[0]!.run} waits for your answer: agent-nexus crowd answer ${out.ramp.children[0]!.run} --start (on a terminal) or the Agent Nexus window.`);
+      const first = out.ramp.children[0]!.run;
+      console.log(card.answerBlocked ? `\nRecorded; nothing has started. Its first run ${first} cannot start here: ${card.answerBlocked}.` : `\nRecorded; nothing has started. Its first run ${first} waits for your answer: agent-nexus crowd answer ${first} --start (on a terminal) or the Agent Nexus window.`);
       return;
     }
     case "list": {
@@ -442,7 +443,7 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
       const card = cardOf(added.run, false);
       if (flags.json) return void console.log(JSON.stringify({ run: added.run, card }));
       for (const line of cardText(card)) console.log(line);
-      console.log(`\nRecorded as asked; nothing has started. The person starts it with: agent-nexus crowd answer ${added.run.id} --start (on a terminal) or from the Agent Nexus window.`);
+      console.log(card.answerBlocked ? `\nRecorded as asked; nothing has started. It cannot start here: ${card.answerBlocked}.` : `\nRecorded as asked; nothing has started. The person starts it with: agent-nexus crowd answer ${added.run.id} --start (on a terminal) or from the Agent Nexus window.`);
       return;
     }
     case "list": {

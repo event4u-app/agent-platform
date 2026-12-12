@@ -3886,6 +3886,8 @@ export interface RampCardJson {
   on: boolean;
   confirmedBy: "each-run";
   current?: { run: string; step: number; rep: number; state: CrowdState };
+  /** Why the waiting child cannot start on this system (Windows today); the child's own card says it too. */
+  answerBlocked?: string;
   stepResults: RampCardStepJson[];
   result?: { kind: "held" | "failed" | "unsettled" | "void"; step: number; reason?: CrowdRampReason; note?: string };
   separation: "same-machine" | "not-proven" | "apart";
