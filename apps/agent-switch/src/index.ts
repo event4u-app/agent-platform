@@ -22,7 +22,7 @@ import { runDoctor } from "./doctor.js";
 import { TOOL_IDS } from "./tooling.js";
 import { currentVersion } from "./updates.js";
 import { printCswapList } from "./cswap-list.js";
-import { cmdService, wideNexusEntry } from "./service.js";
+import { cmdService, cmdServiceReturn, wideNexusEntry } from "./service.js";
 import { cmdReplace } from "./replace.js";
 import { cmdAppSettings, cmdApps, cmdDesktop, cmdLauncher, cmdOpen, cmdWeb } from "./commands/desktop.js";
 import { usage } from "./commands/help.js";
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
   // before the bridge, which would pass it on (src/nexus-bridge.ts keeps only `service run`).
   if (argv[0] === "service" && argv.slice(1).find((a) => !a.startsWith("-")) === "return") {
     const { positional, flags } = parseArgs(argv);
-    return cmdService("return", positional[1], !!flags.json);
+    return cmdServiceReturn(positional[1], !!flags.json, {}, { confirm: flags.confirm === true, offer: typeof flags.offer === "string" ? flags.offer : null });
   }
   // Beside Agent Nexus every command goes to it (src/nexus-bridge.ts).
   const nexus = bridgeTarget(argv, machineBridgeEnv());

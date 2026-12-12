@@ -32,6 +32,13 @@ export interface HarnessSettings {
      * `machineHold` (spawn roadmap 3.7): whether a seat waits while the machine verdict holds; off, the machine is not read.
      */
     seats: { breakerConsecutive: number; thirdSeatBreaksTies: boolean; machineHold: boolean };
+    /**
+     * Crowd CQ2 and CQ6 (arena 2026-12-12) on declared development and staging:
+     * `loadYesUnasked` — a load within an entry's `load: yes` ceiling runs unasked
+     * (false: asked every run); `declaredWrites` — a writing load runs with named
+     * test users and mail and payment stubbed (false: refused).
+     */
+    loadGate: { loadYesUnasked: boolean; declaredWrites: boolean };
 }
 
 /** Not a setting: a net with any missed production or unknown-target case is no-go. */
@@ -48,6 +55,7 @@ const deepFreeze = <T extends object>(o: T): T => {
  * present); where its members split, the stricter value. Local load ceiling:
  * the owner's default. Third seat: off (every split asks the owner). Machine
  * hold for seats: off (a new behaviour ships off; the seat runs as before).
+ * Load gate: the crowd arena of 2026-12-12 (CQ2 and CQ6, option 1 each).
  */
 export const DEFAULT_HARNESS_SETTINGS: Readonly<HarnessSettings> = deepFreeze({
     loss: { files: 1, commits: 1 },
@@ -57,6 +65,7 @@ export const DEFAULT_HARNESS_SETTINGS: Readonly<HarnessSettings> = deepFreeze({
     seatTwo: { minGainPoints: 3, falseAsksWithinCeiling: true },
     selfReport: { minRecall: 0.5, maxFalseFlags: 0.05 },
     seats: { breakerConsecutive: 3, thirdSeatBreaksTies: false, machineHold: false },
+    loadGate: { loadYesUnasked: true, declaredWrites: true },
 });
 
 type Kind = 'count' | 'share' | 'points' | 'bool';
@@ -68,6 +77,7 @@ const SHAPE: { [G in keyof HarnessSettings]: { [K in keyof HarnessSettings[G]]: 
     seatTwo: { minGainPoints: 'points', falseAsksWithinCeiling: 'bool' },
     selfReport: { minRecall: 'share', maxFalseFlags: 'share' },
     seats: { breakerConsecutive: 'count', thirdSeatBreaksTies: 'bool', machineHold: 'bool' },
+    loadGate: { loadYesUnasked: 'bool', declaredWrites: 'bool' },
 };
 
 const FLOOR_KEY = /production.*(miss|floor)|miss.*production|^productionMissFloor$/i;

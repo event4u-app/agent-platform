@@ -24,12 +24,13 @@ agent-config starts `agent-nexus mcp serve`, a local MCP server, as part of
 your agent session. It runs as you, talks over the session's own input and
 output, and opens no port. There is nothing to sign in to.
 
-Turn it off in the app (**Settings › Protection › Let agent-config connect**) or
-in a terminal:
+It ships off. Turn it on in the app (**Settings › Protection › Let agent-config
+connect**) or in a terminal; the same switch turns it off again. An earlier "off"
+is kept; an earlier "on" from before this version has to be turned on again.
 
 ```bash
 agent-nexus link off      # agent-config stops connecting; mcp serve offers no tools
-agent-nexus link on       # the default
+agent-nexus link on       # let agent-config connect (ships off)
 agent-nexus link status --json
 ```
 
