@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { chooseAddress, dataClassOf, shareClock } from "../src/share.js";
 import { parseManifest } from "../src/manifest.js";
-import { cli, type Clock, fixture, MANIFEST, START } from "./helpers.js";
+import { cli, type Clock, fixture, MANIFEST, START, TEMPLATE } from "./helpers.js";
 
 const SYNTHETIC = MANIFEST.replace("  caches: [redis]\n", "  caches: [redis]\n  class: synthetic\n");
 const PERSON = { tty: true, env: { USER: "mathias" } };
@@ -334,7 +334,9 @@ test("sharing reads the record's data class (7.5); a record without one counts a
   const declared = parseManifest(SYNTHETIC, "/p/agent-environment.yml");
   const silent = parseManifest(MANIFEST, "/p/agent-environment.yml");
   assert.deepEqual(dataClassOf({ dataClass: "synthetic", dataClassSource: "the manifest's data.class" }, declared), { dataClass: "synthetic", declared: true, source: "the manifest's data.class" });
-  assert.deepEqual(dataClassOf({ dataClass: "synthetic", dataClassSource: "built from the seed (data.template)" }, silent), { dataClass: "synthetic", declared: false, source: "built from the seed (data.template)" });
+  const seeded = parseManifest(MANIFEST.replace("  caches: [redis]\n", `  caches: [redis]\n${TEMPLATE}`), "/p/agent-environment.yml");
+  assert.deepEqual(dataClassOf({ dataClass: "synthetic", dataClassSource: "built from the seed (data.template)" }, seeded), { dataClass: "synthetic", declared: false, source: "built from the seed (data.template)" });
+  assert.equal(dataClassOf({ dataClass: "synthetic", dataClassSource: "no databases" }, silent).dataClass, "real", "no class declared and not seeded: sharing keeps real");
   assert.equal(dataClassOf({}, declared).dataClass, "real", "no recorded class (rebuilt, never started): real, even when the manifest says synthetic");
   assert.equal(dataClassOf({}, null).declared, false);
 });

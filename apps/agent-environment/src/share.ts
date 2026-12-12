@@ -171,14 +171,18 @@ export function shareClock(m: Manifest, env: Env, forFlag: string | undefined, d
 
 /**
  * The data class sharing reads: the record's (roadmap 7.5, written at every
- * start: the manifest's data.class, else derived from the data source). A record
- * without one (written before a start, or rebuilt from labels) counts as `real`,
- * the dangerous class. `declared`: the manifest names the class itself.
+ * start: the manifest's data.class, else derived from the data source). With no
+ * class declared, sharing keeps `real` as its default: it trusts a derived
+ * `synthetic` only for data built from the seed (data.template); "no databases"
+ * proves nothing about what caches and queues hold. A record without a class
+ * (written before a start, or rebuilt from labels) counts as `real`.
+ * `declared`: the manifest names the class itself.
  */
 export function dataClassOf(rec: Pick<EnvRecord, "dataClass" | "dataClassSource">, m: Manifest | null): { dataClass: DataClass; declared: boolean; source: string } {
   const declared = (m?.data.class ?? null) !== null;
-  if (rec.dataClass) return { dataClass: rec.dataClass, declared, source: rec.dataClassSource ?? (declared ? "the manifest's data.class" : "derived") };
-  return { dataClass: "real", declared: false, source: "no data class is recorded for this environment, so it counts as real" };
+  if (!rec.dataClass) return { dataClass: "real", declared: false, source: "no data class is recorded for this environment, so it counts as real" };
+  if (rec.dataClass === "synthetic" && !declared && !m?.data.template) return { dataClass: "real", declared: false, source: "the manifest declares no data.class and the data is not built from the seed, so it counts as real" };
+  return { dataClass: rec.dataClass, declared, source: rec.dataClassSource ?? (declared ? "the manifest's data.class" : "derived") };
 }
 
 const TRUTHY = /^(1|true|yes|on)$/i;

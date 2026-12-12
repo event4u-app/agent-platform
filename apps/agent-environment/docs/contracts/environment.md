@@ -598,8 +598,11 @@ recreate only the gateway with its share binding, so the share stays open.
 Lengthening a running share is a person's act; shortening it is open to everyone.
 
 **Data class**: the record's `dataClass` (§ Data, roadmap 7.5: the manifest's
-`data.class`, else derived from the data source; a record without one counts as
-`real`), so the class a share reads is the one `status` shows. A `real` share asks on the terminal, after
+`data.class`, else derived from the data source). With no `data.class`
+declared, sharing keeps `real` as its default and trusts a derived `synthetic`
+only for data built from the seed (`data.template`); "no databases" says
+nothing about what caches and queues hold. A record without a class counts as
+`real`. A `real` share asks on the terminal, after
 naming the data class, the plain-HTTP limit and the deadline, for the
 environment id to be typed. Anything else refuses (exit 2).
 
