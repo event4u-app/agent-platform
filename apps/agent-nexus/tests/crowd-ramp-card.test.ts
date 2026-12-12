@@ -71,6 +71,22 @@ test("rampCardOf: the child waiting for an answer is named, and the step shows i
   assert.equal(c.canDecline, true);
 });
 
+test("rampCardOf/rampCardText: on Windows the waiting child is said to be unstartable here, never pointed at --start", () => {
+  const ramp: CrowdRamp = { ...RAMP, children: [{ step: 1, rep: 1, run: "cr-20261212-000001", hash: "d".repeat(64) }] };
+  const runs = new Map([["cr-20261212-000001", run("cr-20261212-000001")]]);
+  const win = rampCardOf(ramp, runs, true, "win32");
+  assert.match(win.answerBlocked ?? "", /not supported on Windows/);
+  const winText = rampCardText(win).join("\n");
+  assert.match(winText, /Cannot start here: crowd runs are not supported on Windows/);
+  assert.doesNotMatch(winText, /--start/);
+  const mac = rampCardOf(ramp, runs, true, "darwin");
+  assert.equal(mac.answerBlocked, undefined);
+  assert.match(rampCardText(mac).join("\n"), /waits for your answer \(agent-nexus crowd answer cr-20261212-000001 --start/);
+  const running = rampCardOf(ramp, new Map([["cr-20261212-000001", run("cr-20261212-000001", { state: "running" })]]), true, "win32");
+  assert.equal(running.answerBlocked, undefined, "only an asked child is blocked from an answer");
+  assert.equal(rampCardOf(RAMP, new Map(), true, "win32").answerBlocked, undefined, "no child, nothing to answer");
+});
+
 test("rampCardOf: a running child cannot be declined through the ramp (stop it instead)", () => {
   const ramp: CrowdRamp = { ...RAMP, children: [{ step: 1, rep: 1, run: "cr-20261212-000001", hash: "d".repeat(64) }] };
   const c = rampCardOf(ramp, new Map([["cr-20261212-000001", run("cr-20261212-000001", { state: "running" })]]), true);
