@@ -10,8 +10,8 @@ import { useEnvironments } from "./environments.js";
 type Slots = ComponentProps<typeof V3Window>["slots"];
 
 export function EnvironmentsSlot() {
-  const { view, now, busy, actions } = useEnvironments();
-  return <EnvironmentsPage view={view} now={now} busy={busy} actions={actions} />;
+  const { view, now, busy, actions, credentials } = useEnvironments();
+  return <EnvironmentsPage view={view} now={now} busy={busy} actions={actions} credentials={credentials} />;
 }
 
 /** The window's slots plus the Environments page, once Agent Environment has answered: with the product absent or too

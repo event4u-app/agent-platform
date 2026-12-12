@@ -220,3 +220,108 @@ describe("review findings (roadmap 3.1)", () => {
   });
 });
 
+
+describe("sharing from the tray (roadmap 2.3)", () => {
+  const sharedEnv = (id: string) => env(id, { bind: { address: "192.168.1.20", shared: true } });
+
+  it("a running, unshared environment has a Share entry; a shared one has Stop sharing instead", () => {
+    const on = { ...handlers(), share: vi.fn(), unshare: vi.fn() };
+    render(<TrayEnvironments envs={[env("shop.main"), sharedEnv("shop.s")]} warned={new Set()} now={NOW} busy={new Set()} copied={null} error={null} on={on} />);
+    fireEvent.click(screen.getByRole("button", { name: "Share shop.main…" }));
+    expect(on.share).toHaveBeenCalledWith("shop.main");
+    expect(screen.queryByRole("button", { name: "Share shop.s…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop sharing shop.main" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop sharing shop.s" }));
+    expect(on.unshare).toHaveBeenCalledWith("shop.s");
+  });
+
+  it("offers neither without their callbacks, and disables them while a row is busy", () => {
+    const { rerender } = render(<TrayEnvironments envs={[env("shop.main")]} warned={new Set()} now={NOW} busy={new Set()} copied={null} error={null} on={handlers()} />);
+    expect(screen.queryByRole("button", { name: "Share shop.main…" })).toBeNull();
+    rerender(<TrayEnvironments envs={[env("shop.main")]} warned={new Set()} now={NOW} busy={new Set(["shop.main"])} copied={null} error={null} on={{ ...handlers(), share: vi.fn(), unshare: vi.fn() }} />);
+    expect((screen.getByRole("button", { name: "Share shop.main…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("speaks German when the tray does", () => {
+    setLangForTests("de");
+    render(<TrayEnvironments envs={[env("shop.main")]} warned={new Set()} now={NOW} busy={new Set()} copied={null} error={null} on={{ ...handlers(), share: vi.fn(), unshare: vi.fn() }} />);
+    expect(screen.getByRole("button", { name: "shop.main teilen…" })).toBeTruthy();
+  });
+
+  it("the tray's share is environmentShare(id, 'share', 30) and nothing else; a read follows; a declined dialog says nothing, a refusal says its text", async () => {
+    const io = { ...fakeIo(), share: vi.fn(async (): Promise<EnvironmentAnswer> => ({ ok: false, reason: "cancelled", message: "", code: null })), unshare: vi.fn(async (): Promise<EnvironmentAnswer> => ({ ok: true, value: {} })) };
+    const { result } = renderHook(() => useTrayEnvironments(io, 0));
+    await waitFor(() => expect(result.current.envs).toHaveLength(1));
+    await act(async () => void (await result.current.share("shop.main")));
+    expect(io.share).toHaveBeenCalledWith("shop.main");
+    expect(result.current.error).toBeNull();
+    expect(io.status).toHaveBeenCalledTimes(2);
+    io.share.mockImplementationOnce(async () => ({ ok: false, reason: "refused", message: "Kein Teilen aus dem Fenster.", code: null }));
+    await act(async () => void (await result.current.share("shop.main")));
+    expect(result.current.error).toBe("Kein Teilen aus dem Fenster.");
+    await act(async () => void (await result.current.unshare("shop.main")));
+    expect(io.unshare).toHaveBeenCalledWith("shop.main");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("the default io reaches the native share with 30 minutes and the CLI's unshare, and no other write", async () => {
+    vi.resetModules();
+    const ipc = await import("../ipc.js");
+    const share = vi.spyOn(ipc, "environmentShare").mockResolvedValue({ ok: true, value: {} });
+    const unshare = vi.spyOn(ipc, "environmentUnshare").mockResolvedValue({ ok: true, value: {} });
+    const { TRAY_ENVIRONMENTS_IO } = await import("./tray-environments.js");
+    await TRAY_ENVIRONMENTS_IO.share!("shop.main");
+    await TRAY_ENVIRONMENTS_IO.unshare!("shop.main");
+    expect(share).toHaveBeenCalledWith("shop.main", "share", 30);
+    expect(unshare).toHaveBeenCalledWith("shop.main");
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(unshare).toHaveBeenCalledTimes(1);
+    expect(Object.keys(TRAY_ENVIRONMENTS_IO).sort()).toEqual(["extend", "share", "status", "stop", "unshare"]);
+  });
+});
+
+describe("the credential of a share made from the tray", () => {
+  const credential = { url: "http://192.168.1.20:8101", user: "me", password: "tr4y-secret-9", until: "2099-12-12T12:30:00.000Z" };
+  const sharedEnv = env("shop.main", { bind: { address: "192.168.1.20", shared: true } });
+  const shareOk: EnvironmentAnswer = { ok: true, value: { contract: 1, id: "shop.main", ...credential } };
+  const dummy = (): TrayEnvironmentsIo => ({ ...fakeIo(), unshare: vi.fn(async (): Promise<EnvironmentAnswer> => ({ ok: true, value: {} })) });
+
+  it("is kept after a share, drawn inline in that environment's row, and dropped on dismiss", async () => {
+    const spy = vi.spyOn(Storage.prototype, "setItem");
+    const answers = [okAnswer([env("shop.main")]), okAnswer([sharedEnv])];
+    const io: TrayEnvironmentsIo = { ...dummy(), status: vi.fn(async () => answers.shift() ?? okAnswer([sharedEnv])), share: vi.fn(async () => shareOk) };
+    const { result } = renderHook(() => useTrayEnvironments(io, 0));
+    await waitFor(() => expect(result.current.envs).toHaveLength(1));
+    await act(async () => void (await result.current.share("shop.main")));
+    expect(result.current.credentials["shop.main"]).toEqual(credential);
+    const { rerender } = render(<TrayEnvironments envs={result.current.envs} warned={new Set()} now={NOW} busy={new Set()} copied={null} error={null} credentials={result.current.credentials} on={{ ...handlers(), dismissCredential: result.current.dismissCredential }} />);
+    const row = screen.getByText("shop.main").closest("li")!;
+    for (const v of [credential.url, credential.user, credential.password]) expect(within(row).getByText(v)).toBeTruthy();
+    expect(within(row).getByText(/Shown only once/)).toBeTruthy();
+    act(() => result.current.dismissCredential("shop.main"));
+    expect(result.current.credentials["shop.main"]).toBeUndefined();
+    rerender(<TrayEnvironments envs={result.current.envs} warned={new Set()} now={NOW} busy={new Set()} copied={null} error={null} credentials={result.current.credentials} on={handlers()} />);
+    expect(screen.queryByText(credential.password)).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("is dropped when the next reading says the environment is not shared", async () => {
+    const answers = [okAnswer([env("shop.main")]), okAnswer([env("shop.main")])];
+    const io: TrayEnvironmentsIo = { ...dummy(), status: vi.fn(async () => answers.shift() ?? okAnswer([env("shop.main")])), share: vi.fn(async () => shareOk) };
+    const { result } = renderHook(() => useTrayEnvironments(io, 0));
+    await waitFor(() => expect(result.current.envs).toHaveLength(1));
+    await act(async () => void (await result.current.share("shop.main")));
+    expect(result.current.credentials).toEqual({});
+  });
+
+  it("is dropped after stop sharing", async () => {
+    const io: TrayEnvironmentsIo = { ...dummy(), status: vi.fn(async () => okAnswer([sharedEnv])), share: vi.fn(async () => shareOk) };
+    const { result } = renderHook(() => useTrayEnvironments(io, 0));
+    await waitFor(() => expect(result.current.envs).toHaveLength(1));
+    await act(async () => void (await result.current.share("shop.main")));
+    expect(result.current.credentials["shop.main"]).toEqual(credential);
+    await act(async () => void (await result.current.unshare("shop.main")));
+    expect(result.current.credentials).toEqual({});
+  });
+});

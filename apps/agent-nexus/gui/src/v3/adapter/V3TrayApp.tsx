@@ -200,7 +200,8 @@ function V3TrayFrame() {
             busy={envs.busy}
             copied={envs.copied}
             error={envs.error}
-            on={{ copy: (url, id) => envs.copy(id, url), extend: (id) => void envs.extend(id), stop: (id) => void envs.stop(id) }}
+            credentials={envs.credentials}
+            on={{ dismissCredential: envs.dismissCredential, copy: (url, id) => envs.copy(id, url), extend: (id) => void envs.extend(id), stop: (id) => void envs.stop(id), share: (id) => void envs.share(id), unshare: (id) => void envs.unshare(id) }}
           />
         }
         on={trayHandlers()}

@@ -11,6 +11,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { shareCredentialOf, type ShareCredential } from "@event4u/environment-ui";
+
 import * as ipc from "../../ipc.js";
 import { t, type TKey } from "../../i18n/index.js";
 import { EXTEND_STEP, followNexusLanguage, freshWarnings, viewOf, type EnvironmentView, type StatusWarning } from "../../environment-bridge.js";
@@ -32,6 +34,13 @@ export interface EnvironmentsIo {
   stop(id: string): Promise<ipc.EnvironmentAnswer>;
   extend(id: string, by: string): Promise<ipc.EnvironmentAnswer>;
   park(id: string): Promise<ipc.EnvironmentAnswer>;
+  /** The editor's calls (roadmap 2.3); absent: ipc.ts's. `setLifetime` is a new end time (`for`) or the retention after stop (`keep`). */
+  setLifetime?(id: string, which: "for" | "keep", value: string): Promise<ipc.EnvironmentAnswer>;
+  /** Keeps it running with no end, after the app's own dialog. */
+  keepForever?(id: string): Promise<ipc.EnvironmentAnswer>;
+  /** Shares it, or lengthens a share, after the app's own dialog with the product's facts. */
+  share?(id: string, operation: "share" | "share-for", minutes: 15 | 30): Promise<ipc.EnvironmentAnswer>;
+  unshare?(id: string): Promise<ipc.EnvironmentAnswer>;
   /** The start dialog's calls (environment-start.tsx); absent: ipc.ts's. */
   plan?: EnvironmentStartIo["plan"];
   up?: EnvironmentStartIo["up"];
@@ -43,6 +52,10 @@ export const ENVIRONMENTS_IO: EnvironmentsIo = {
   stop: ipc.environmentStop,
   extend: ipc.environmentExtend,
   park: ipc.environmentPark,
+  setLifetime: ipc.environmentSetLifetime,
+  keepForever: ipc.environmentKeepForever,
+  share: (id, operation, minutes) => ipc.environmentShare(id, operation, minutes),
+  unshare: ipc.environmentUnshare,
   plan: START_IO.plan,
   up: START_IO.up,
 };
@@ -61,6 +74,19 @@ export interface EnvironmentActions {
   extend(id: string): Promise<void>;
   /** `remove <env>`: parks it, its data stays. Removing the data is a person's act in a terminal (roadmap 2.3). */
   park(id: string): Promise<void>;
+  /** `lifetime --for <ISO until>`: a new end time. */
+  setEnd(id: string, until: string): Promise<void>;
+  /** `lifetime --keep <duration>`: how long it is kept after it stops. */
+  setRetention(id: string, duration: string): Promise<void>;
+  /** Keeps it running with no end, behind the app's own dialog. */
+  keepForever(id: string): Promise<void>;
+  /** Shares it for 15 or 30 minutes, behind the app's own dialog. */
+  share(id: string, minutes: 15 | 30): Promise<void>;
+  /** Keeps a running share 15 or 30 minutes longer, behind the app's own dialog. */
+  lengthen(id: string, minutes: 15 | 30): Promise<void>;
+  unshare(id: string): Promise<void>;
+  /** Drops the credential a new share showed; it is never shown again. */
+  dismissCredential(id: string): void;
 }
 
 export interface EnvironmentsState {
@@ -69,20 +95,28 @@ export interface EnvironmentsState {
   now: Date;
   /** The environments an action of this window is under way for. */
   busy: ReadonlySet<string>;
+  /** The credential of a share this window just made, by environment: memory only, shown once. */
+  credentials: Readonly<Record<string, ShareCredential>>;
   refresh(): Promise<void>;
   actions: EnvironmentActions;
   /** What the start dialog calls. */
   startIo: EnvironmentStartIo;
 }
 
-const NOOP_ACTIONS: EnvironmentActions = { open: () => {}, copy: () => {}, start: async () => {}, stop: async () => {}, extend: async () => {}, park: async () => {} };
-const OUTSIDE: EnvironmentsState = { view: { kind: "loading" }, now: new Date(0), busy: new Set(), refresh: async () => {}, actions: NOOP_ACTIONS, startIo: START_IO };
+const NOOP_ACTIONS: EnvironmentActions = { open: () => {}, copy: () => {}, start: async () => {}, stop: async () => {}, extend: async () => {}, park: async () => {}, setEnd: async () => {}, setRetention: async () => {}, keepForever: async () => {}, share: async () => {}, lengthen: async () => {}, unshare: async () => {}, dismissCredential: () => {} };
+const OUTSIDE: EnvironmentsState = { view: { kind: "loading" }, now: new Date(0), busy: new Set(), credentials: {}, refresh: async () => {}, actions: NOOP_ACTIONS, startIo: START_IO };
 
 const Ctx = createContext<EnvironmentsState>(OUTSIDE);
 
 /** The window's environment reading; outside a provider: loading, and every action does nothing. */
 export function useEnvironments(): EnvironmentsState {
   return useContext(Ctx);
+}
+
+function dropped(c: Readonly<Record<string, ShareCredential>>, id: string): Readonly<Record<string, ShareCredential>> {
+  if (!(id in c)) return c;
+  const { [id]: _gone, ...rest } = c;
+  return rest;
 }
 
 const NOTICE_KEYS: Record<StatusWarning["clock"], TKey> = {
@@ -120,6 +154,7 @@ export function EnvironmentsProvider({
   const [view, setView] = useState<EnvironmentView>({ kind: "loading" });
   const [now, setNow] = useState(() => new Date());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [credentials, setCredentials] = useState<Readonly<Record<string, ShareCredential>>>({});
   const seen = useRef(new Set<string>());
   const live = useRef(true);
   const extendRef = useRef<(id: string) => Promise<void>>(async () => {});
@@ -168,6 +203,11 @@ export function EnvironmentsProvider({
     const next = viewOf(answer);
     setView(next);
     setNow(new Date());
+    // A credential outlives nothing: once the reading says an environment is not shared (or is gone), it goes.
+    if (next.kind === "ok") {
+      const shared = new Set(next.environments.filter((e) => e.bind.shared).map((e) => e.id));
+      setCredentials((c) => (Object.keys(c).every((id) => shared.has(id)) ? c : Object.fromEntries(Object.entries(c).filter(([id]) => shared.has(id)))));
+    }
     // Shown when the product counted the window as open for this reading: it named itself now, or within
     // SURFACE_OPEN_MS before (switched off since). Otherwise the product's desktop notice went out, and the warning
     // stays unseen for when the window is shown and on again. A hidden window shows no notice either.
@@ -189,7 +229,11 @@ export function EnvironmentsProvider({
       setBusy((b) => new Set(b).add(id));
       try {
         const a = await call();
-        if (!a.ok) say({ tone: "alert", text: refusedCapacityOf(a) ?? t("environments.error.action", { message: a.message || a.reason }) });
+        // A dialog the person did not confirm is their answer, not a failure. The app's own refusal (Windows, a busy
+        // environment, a bad id) already speaks the window's language, so it is shown as it came.
+        if (!a.ok && a.reason === "cancelled") return;
+        if (!a.ok && a.reason === "refused" && a.message) say({ tone: "alert", text: a.message });
+        else if (!a.ok) say({ tone: "alert", text: refusedCapacityOf(a) ?? t("environments.error.action", { message: a.message || a.reason }) });
         else {
           const held = heldStartOf(a);
           if (held) say({ tone: "ok", text: t("environments.capacity.startedAnyway", { reason: held }) });
@@ -216,6 +260,25 @@ export function EnvironmentsProvider({
       stop: (id) => run(id, () => io.stop(id)),
       extend: (id) => run(id, () => io.extend(id, EXTEND_STEP)),
       park: (id) => run(id, () => io.park(id)),
+      setEnd: (id, until) => run(id, () => (io.setLifetime ?? ENVIRONMENTS_IO.setLifetime!)(id, "for", until)),
+      setRetention: (id, duration) => run(id, () => (io.setLifetime ?? ENVIRONMENTS_IO.setLifetime!)(id, "keep", duration)),
+      keepForever: (id) => run(id, () => (io.keepForever ?? ENVIRONMENTS_IO.keepForever!)(id)),
+      share: (id, minutes) =>
+        run(id, async () => {
+          const a = await (io.share ?? ENVIRONMENTS_IO.share!)(id, "share", minutes);
+          // Only a new share carries a credential; it is kept here, in memory, until dismissed or unshared.
+          const credential = a.ok ? shareCredentialOf(a.value) : null;
+          if (credential && live.current) setCredentials((c) => ({ ...c, [id]: credential }));
+          return a;
+        }),
+      lengthen: (id, minutes) => run(id, () => (io.share ?? ENVIRONMENTS_IO.share!)(id, "share-for", minutes)),
+      unshare: (id) =>
+        run(id, async () => {
+          const a = await (io.unshare ?? ENVIRONMENTS_IO.unshare!)(id);
+          if (a.ok && live.current) setCredentials((c) => dropped(c, id));
+          return a;
+        }),
+      dismissCredential: (id) => setCredentials((c) => dropped(c, id)),
     }),
     [io, run, say],
   );
@@ -241,6 +304,6 @@ export function EnvironmentsProvider({
   }, [now, quiet, refresh, known]);
 
   const startIo = useMemo<EnvironmentStartIo>(() => ({ plan: io.plan ?? START_IO.plan, up: io.up ?? START_IO.up }), [io]);
-  const state = useMemo<EnvironmentsState>(() => ({ view, now, busy, refresh, actions, startIo }), [view, now, busy, refresh, actions, startIo]);
+  const state = useMemo<EnvironmentsState>(() => ({ view, now, busy, credentials, refresh, actions, startIo }), [view, now, busy, credentials, refresh, actions, startIo]);
   return <Ctx.Provider value={state}>{children}</Ctx.Provider>;
 }

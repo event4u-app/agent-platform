@@ -128,3 +128,18 @@ export function errorOf(text: string): string | null {
     return null;
   }
 }
+
+/** What a new share hands out, once: the address, the sign-in and when it ends (`share --json`). */
+export interface ShareCredential {
+  url: string;
+  user: string;
+  password: string;
+  until: string;
+}
+
+/** The credential in a successful `share` answer; null when the answer carries none (a lengthening, or an older product). */
+export function shareCredentialOf(value: Record<string, unknown>): ShareCredential | null {
+  const { url, user, password, until } = value;
+  if (typeof url !== "string" || typeof user !== "string" || typeof password !== "string" || typeof until !== "string") return null;
+  return { url, user, password, until };
+}

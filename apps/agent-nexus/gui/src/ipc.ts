@@ -321,6 +321,29 @@ export const environmentLogs = (env: string, tail: number): Promise<EnvironmentA
 /** `environment remove <env> --json`: parks it; its data stays (remove --data is not the window's). */
 export const environmentPark = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, "--json"]);
 export const environmentUnshare = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, "--json"]);
+/** What a native-confirmed environment call gave back, as an answer: the person did not confirm (`reason: "cancelled"`),
+ *  the app refused before anything ran (`reason: "refused"`, its text already in the window's language), or the
+ *  CLI ran and answered like any other `environment` call. */
+async function nativeEnvironment(command: string, args: Record<string, unknown>): Promise<EnvironmentAnswer> {
+  let r: CrowdStartResult;
+  try {
+    r = await invoke<CrowdStartResult>(command, { ...args, lang: getLang() });
+  } catch (e) {
+    return { ok: false, reason: "refused", message: e instanceof Error ? e.message : String(e), code: null };
+  }
+  if (r.kind === "cancelled") return { ok: false, reason: "cancelled", message: "", code: null };
+  const json = spaceJson(r.stdout);
+  if (!json) return { ok: false, reason: r.code === 0 ? "not-json" : "failed", message: r.stderr?.trim() ?? "", code: r.code };
+  const error = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : null;
+  if (r.code !== 0 || error) return { ok: false, reason: typeof error?.reason === "string" ? error.reason : "failed", message: typeof error?.message === "string" ? error.message : "", code: r.code, ...(error ? { detail: error } : {}) };
+  return { ok: true, value: json };
+}
+/** Shares an environment, or lengthens its share, for 15 or 30 minutes: the app shows its own dialog with the
+ *  product's facts and runs the act itself (`environment_share`). The window sends no token and no proof. */
+export const environmentShare = (id: string, operation: "share" | "share-for", minutes: 15 | 30, iface?: string): Promise<EnvironmentAnswer> =>
+  nativeEnvironment("environment_share", { id, operation, minutes, iface: iface ?? null });
+/** Keeps an environment running with no end, after the app's own dialog (`environment_keep_forever`). */
+export const environmentKeepForever = (id: string): Promise<EnvironmentAnswer> => nativeEnvironment("environment_keep_forever", { id });
 export const environmentSwitch = (env: string, name: string, state: EnvironmentSwitchState): Promise<EnvironmentAnswer> => runEnvironment(["environment", "switch", env, name, state, "--json"]);
 export const environmentSettings = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "--json"]);
 export const environmentSetSetting = (key: EnvironmentSetting, duration: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "set", key, duration, "--json"]);
