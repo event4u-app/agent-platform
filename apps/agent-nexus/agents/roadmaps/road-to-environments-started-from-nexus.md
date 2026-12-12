@@ -112,8 +112,9 @@ The card, start dialog, overview and settings page come from `packages/environme
 
 ## Phase 3 — Tray and pet
 
-- [ ] **3.1 Tray**: running environments, copy address, extend, stop.
+- [x] **3.1 Tray**: running environments, copy address, extend, stop.
       ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
+      done (2026-12-12): `NX:gui/src/v3/tray-environments.tsx` — the v3 tray lists each running environment above its footer (name, address, time left, the warning colour while its lifetime warns) with Copy address, Extend (`lifetime --extend 1h`, the window's step) and Stop; nothing while none runs or the product is absent. The tray is its own webview and cannot share the window's reading, and Nexus stores nothing, so it reads `status --json` once each time it is shown (the popover's focus tick) and after each extend or stop — no timer, so no second poller. It never names itself a surface (`--surface nexus-tray`): the popover is open for seconds and a surface counts as open for 3 min, which would hold back the product's desktop warning (Codex review). An older answer never overwrites a newer one; one action per environment at a time, the row busy until the reading after it; Extend off for an environment kept without an end; a failed action or copy said in the section; the list scrolls above the footer. The 2.11 tray is unchanged. No allowlist or Rust change: the tray's shapes came with 1.3. Pinned by `NX:gui/src/v3/tray-environments.test.tsx` 16 (seen red: module missing; the stale-answer and once-at-a-time cases red with their guard removed) and `NX:gui/src/v3/adapter/tray-calls.test.ts` (the tray's calls inside its allowlist). Docs: `NX:starlight/…/guides/environments.mdx` § In the tray, `guides/desktop-app.mdx`.
 - [ ] **3.2 Pet**: nothing, unless a held start should show there (decide with 4.2).
       blocked (rescreen 2026-12-12): decided with 4.2.
 

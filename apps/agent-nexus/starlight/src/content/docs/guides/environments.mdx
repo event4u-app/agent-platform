@@ -85,6 +85,18 @@ three minutes after it last named itself; until then the window keeps showing th
 warnings, so none is lost in between. A change made in a terminal reaches an open
 window when it comes back to the front.
 
+## In the tray
+
+While an environment runs, the tray lists it above its footer: its name, its
+address and the time left (marked once a lifetime warning is due). Each row can
+copy the address, extend the environment by one hour (not one kept without an
+end) and stop it. The tray reads `agent-environment status` each time you open
+it and after an extend or a stop, never on a timer of its own; with no
+environment running, or Agent Environment absent, the tray shows nothing new.
+Opening the tray does not hold back Agent Environment's own desktop warning.
+Starting, removing and everything else stay in the window. The list is part of
+the current tray; the older 2.11 window keeps its tray as it was.
+
 ## Who may do what
 
 Agent Environment decides on every call whether a person or an agent asks: an

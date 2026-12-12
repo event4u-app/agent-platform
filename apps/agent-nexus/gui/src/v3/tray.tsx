@@ -7,7 +7,7 @@
  * as in v2). "Open Agent Nexus" on the left, "Start session" on the right.
  */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { t } from "../i18n/index.js";
 import { cn } from "../lib/utils.js";
@@ -63,8 +63,11 @@ export function V3Tray({
   picks,
   maxHeight = trayMaxHeight(),
   pressure,
+  environments,
   on,
 }: {
+  /** The running environments (tray-environments.tsx), above the footer; nothing while none runs. */
+  environments?: ReactNode;
   /** `capacity status`: a line under the head while the machine holds starts or anything waits. */
   pressure?: CapacityStatusJson | null;
   /** The card's tallest height: the window follows the card and stops there, so the card stops first and its
@@ -248,6 +251,7 @@ export function V3Tray({
           )}
         </div>
       </div>
+      {environments}
       <div className="flex items-center gap-2 border-t border-ac-line px-3 py-2">
         <Button variant="ghost" size="sm" onClick={on.open}>
           {t("v3tray.openApp")}
