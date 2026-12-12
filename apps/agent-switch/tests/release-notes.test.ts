@@ -129,12 +129,12 @@ test("clampText cuts on a word boundary and marks the cut", () => {
   assert.equal(clampText("  padded  ", 40), "padded");
 });
 
-// ---------- the mirror contract ----------
+// ---------- the bundling contract ----------
 //
-// `src/release-notes.ts` and `gui/src/release-notes.ts` are the same module
-// twice, because the GUI tsconfig includes only `gui/src` and cannot import
-// across that boundary. Two guards keep the duplication honest, and both live
-// HERE: this suite is the one that legitimately has Node types.
+// The code lives in `packages/app-support` and is bundled into `src/vendor/` and
+// `gui/src/vendor/` (step 6.3); `tests/app-support-vendor.test.mjs` at the repo
+// root fails when a copy drifts. Here: both entry files are only the re-export.
+// This suite is the one that legitimately has Node types.
 
 function repoFile(rel: string): string {
   // Walk up: the suite compiles into `dist-test/` and runs from there, so a
@@ -148,23 +148,18 @@ function repoFile(rel: string): string {
   throw new Error(`not found walking up from ${fileURLToPath(import.meta.url)}: ${rel}`);
 }
 
-/** Everything after the leading block comment — the header is the one part
- *  allowed to differ (each mirror names the other one). */
-function bodyAfterHeader(source: string): string {
-  const end = source.indexOf("*/");
-  return end === -1 ? source : source.slice(end + 2).trim();
+/** The code lines of a file: no blanks, no `//` comments. */
+function codeLines(rel: string): string[] {
+  return fs
+    .readFileSync(repoFile(rel), "utf8")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.trim().startsWith("//"));
 }
 
-test("the two release-notes mirrors are byte-identical below their header", () => {
-  const cli = fs.readFileSync(repoFile(path.join("src", "release-notes.ts")), "utf8");
-  const gui = fs.readFileSync(repoFile(path.join("gui", "src", "release-notes.ts")), "utf8");
-  // Stronger than testing both against one shared fixture: a fix applied to one
-  // mirror and not the other fails here, whatever the inputs happen to cover.
-  assert.equal(
-    bodyAfterHeader(gui),
-    bodyAfterHeader(cli),
-    "gui/src/release-notes.ts drifted from src/release-notes.ts — copy the change across",
-  );
+test("the CLI and the GUI release-notes files are each only the re-export of the bundled copy", () => {
+  assert.deepEqual(codeLines(path.join("src", "release-notes.ts")), ['export * from "./vendor/app-support/release-notes.js";']);
+  assert.deepEqual(codeLines(path.join("gui", "src", "release-notes.ts")), ['export * from "./vendor/app-support/release-notes.js";']);
 });
 
 test("no gui/src file imports a node: builtin", () => {

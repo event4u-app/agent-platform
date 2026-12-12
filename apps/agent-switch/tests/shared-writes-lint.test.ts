@@ -24,7 +24,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   "hooks.ts": { count: 1, reason: "writes a settings.json in a Claude config dir, not an agent-switch root file" },
   "launchers.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
   "mappings.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
-  "notify.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
+  "vendor/app-support/notify.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
   "profiles.ts": { count: 5, reason: "profile layout work: first-run state seed, import marker, credential copies into a new config dir, layout marker; each runs once in a command that owns the profile" },
   "protection.ts": { count: 2, reason: "writes a settings.json in a Claude config dir, not an agent-switch root file" },
   "rebind.ts": { count: 1, reason: "injected writer for the credential rebind; targets files in the profile's config dir" },
@@ -44,7 +44,9 @@ function sourceFiles(dir: string): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
+      // Vendored libraries are skipped; app-support is this app's own code moved into a shared package (step 6.3), so its writes still count.
       if (e.name !== "vendor") out.push(...sourceFiles(p));
+      else if (fs.existsSync(path.join(p, "app-support"))) out.push(...sourceFiles(path.join(p, "app-support")));
     } else if (e.name.endsWith(".ts") && e.name !== "shared-json.ts") out.push(p);
   }
   return out;
