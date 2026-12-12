@@ -2,7 +2,10 @@
  *  returns, and how the page groups it. One file (~/.claude/settings.json)
  *  applies to every Claude account; the CLI does the merge. Pure. */
 
+import { broadRule, type BroadKind, type BroadRule } from "./broad-rule.js";
 import type { TKey } from "./i18n/index.js";
+
+export { broadRule, type BroadKind, type BroadRule };
 
 export type ProfileState = "in-sync" | "pending" | "linked" | "invalid";
 
@@ -102,6 +105,21 @@ export function groupToggle(g: RuleGroupView, on: boolean): string[] {
 export function validRule(s: string): boolean {
   return /^[A-Za-z][\w.-]*(\(.+\))?$/.test(s.trim()) && !/[\r\n]/.test(s);
 }
+
+/** The allowed rules that cover every use of their tool, in file order. Pure. */
+export function broadAllowed(allow: string[]): BroadRule[] {
+  return allow.map(broadRule).filter((b): b is BroadRule => b !== null);
+}
+
+/** What the warning says each kind of broad rule lets Claude do. */
+export const BROAD_WARNING: Record<BroadKind, TKey> = {
+  shell: "settings.claude.rules.broad.shell",
+  write: "settings.claude.rules.broad.write",
+  read: "settings.claude.rules.broad.read",
+  web: "settings.claude.rules.broad.web",
+  search: "settings.claude.rules.broad.search",
+  any: "settings.claude.rules.broad.any",
+};
 
 /** Keys the page shows as controls; everything else is listed as "more in the file". */
 const MANAGED = new Set(["env", "permissions", "model", "enabledPlugins", "hooks"]);

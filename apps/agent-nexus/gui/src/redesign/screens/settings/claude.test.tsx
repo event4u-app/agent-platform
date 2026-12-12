@@ -132,6 +132,50 @@ describe("Settings › Claude Code", () => {
     await waitFor(() => expect(ipcMock.setClaudeRules).toHaveBeenCalledWith("allow", ["Bash(cargo *)"], true));
   });
 
+  it("a broad rule in the add field is still accepted, with a warning that names what it allows (arena 2026-12-12)", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Allowed commands/ }));
+    const field = screen.getByRole("textbox", { name: "Add rule" });
+    const add = screen.getByRole("button", { name: "Add rule" }) as HTMLButtonElement;
+    fireEvent.change(field, { target: { value: "Bash(make *)" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(field, { target: { value: "Bash(*)" } });
+    expect(screen.getByRole("alert").textContent).toContain("Bash(*) lets Claude run any shell command without asking you first, unless an ask or deny rule covers it.");
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    await waitFor(() => expect(ipcMock.setClaudeRules).toHaveBeenCalledWith("allow", ["Bash(*)"], true));
+  });
+
+  it("a broad rule already in the file is named with what it allows, and the section summary says so", async () => {
+    ipcMock.claudeSettings.mockResolvedValue(status({ settings: { permissions: { allow: ["Bash(git *)", "Edit", "mcp__github"] } } }));
+    mount();
+    expect(await screen.findByText(/2 broad/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Allowed commands/ }));
+    const note = screen.getByRole("status");
+    expect(note.textContent).toContain("Edit lets Claude change any file without asking you first, unless an ask or deny rule covers it.");
+    expect(note.textContent).toContain("mcp__github lets Claude use every part of mcp__github without asking you first, unless an ask or deny rule covers it.");
+    expect(note.textContent).not.toContain("Bash(git");
+  });
+
+  it("a rule named like an inherited Object property does not break the screen", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Allowed commands/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Add rule" }), { target: { value: "constructor" } });
+    expect(screen.getByRole("alert").textContent).toContain("constructor lets Claude use every part of constructor without asking you first, unless an ask or deny rule covers it.");
+    fireEvent.change(screen.getByRole("textbox", { name: "Add rule" }), { target: { value: "WebSearch" } });
+    expect(screen.getByRole("alert").textContent).toContain("WebSearch lets Claude search the web without asking you first, unless an ask or deny rule covers it.");
+    fireEvent.change(screen.getByRole("textbox", { name: "Add rule" }), { target: { value: "Edit(**)" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("the warning reads in German when the window is German", async () => {
+    setLangForTests("de");
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Erlaubte Befehle/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Regel hinzufügen" }), { target: { value: "Bash(*)" } });
+    expect(screen.getByRole("alert").textContent).toContain("Bash(*) erlaubt Claude, jeden Shell-Befehl auszuführen, ohne dich vorher zu fragen – es sei denn, eine Nachfrage- oder Verbotsregel greift.");
+  });
+
   it("the filter opens every matching section and hides the rest", async () => {
     mount();
     await screen.findByText("/Users/me/.claude/settings.json");

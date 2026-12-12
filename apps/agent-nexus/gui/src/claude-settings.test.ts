@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RULE_GROUPS, groupToggle, hookSummary, otherValues, parseClaudeSettings, ruleGroups, validRule } from "./claude-settings.js";
+import { BROAD_WARNING, RULE_GROUPS, broadAllowed, broadRule, groupToggle, hookSummary, otherValues, parseClaudeSettings, ruleGroups, validRule } from "./claude-settings.js";
 
 describe("claude settings model", () => {
   it("parses the CLI status defensively", () => {
@@ -27,6 +27,36 @@ describe("claude settings model", () => {
   it("validRule accepts Tool and Tool(spec), nothing multi-line or loose", () => {
     for (const ok of ["Read", "Bash(git *)", "WebFetch(domain:example.com)", "mcp__srv__tool"]) expect(validRule(ok)).toBe(true);
     for (const bad of ["", "not a rule", "Bash(", "Bash(x)\nRead", "(x)"]) expect(validRule(bad)).toBe(false);
+  });
+
+  it("broadRule names what a rule allows when it covers its whole tool; scoped rules pass", () => {
+    expect(broadRule("Bash(*)")).toEqual({ rule: "Bash(*)", tool: "Bash", kind: "shell" });
+    expect(broadRule("Edit(//**)")?.kind).toBe("write");
+    expect(broadRule("Read(//**)")?.kind).toBe("read");
+    expect(broadRule("WebFetch")?.kind).toBe("web");
+    expect(broadRule("mcp__github")).toEqual({ rule: "mcp__github", tool: "mcp__github", kind: "any" });
+    expect(broadRule("WebSearch")?.kind).toBe("search");
+    expect(broadRule("PowerShell")?.kind).toBe("shell");
+    expect(broadRule("mcp__github__*")?.kind).toBe("any");
+    for (const narrow of ["Bash(make *)", "Bash(git *)", "Edit(src/**)", "Edit(**)", "Read(**)", "Read(~/**)", "mcp__github(*)", "WebFetch(domain:example.com)", "not a rule"]) expect(broadRule(narrow)).toBeNull();
+  });
+
+  it("broadRule treats names of inherited Object properties as an ordinary tool", () => {
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(broadRule(name)).toEqual({ rule: name, tool: name, kind: "any" });
+      expect(BROAD_WARNING[broadRule(name)!.kind]).toBe("settings.claude.rules.broad.any");
+    }
+  });
+
+  it("the app's own read catalog raises no warning: Read(**) is scoped to the current directory", () => {
+    const read = RULE_GROUPS.find((g) => g.rules.includes("Read(**)"));
+    expect(read).toBeTruthy();
+    expect(broadAllowed(read!.rules)).toEqual([]);
+  });
+
+  it("broadAllowed lists the broad rules among the allowed ones, in file order", () => {
+    expect(broadAllowed(["Bash(git *)", "Bash(*)", "Edit"]).map((b) => [b.rule, b.kind])).toEqual([["Bash(*)", "shell"], ["Edit", "write"]]);
+    expect(broadAllowed(["Bash(git *)"])).toEqual([]);
   });
 
   it("hookSummary counts commands per event; otherValues lists the rest compactly", () => {

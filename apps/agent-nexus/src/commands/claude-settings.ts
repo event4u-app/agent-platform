@@ -7,7 +7,20 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { configDir, die, listProfiles } from "../profiles.js";
 import { masked, mergeSettings, parsePath, profileExtras, readJson, setPath, shareable, SNAPSHOT, syncProfileSettings, toggleListEntries, withLock, writeGlobal, type SettingsJson, type SettingsObj, type SyncResult } from "../claude-settings.js";
+import { broadRule, type BroadKind, type BroadRule } from "../broad-rule.js";
 import { CLAUDE_HOME } from "./shared.js";
+
+/** What a broad allow rule lets Claude do; the settings screen says the same (gui/src/i18n).
+ *  An ask or deny rule still wins over it, so the text never says otherwise. */
+const UNLESS = "without asking you first, unless an ask or deny rule covers it.";
+const ALLOWS: Record<BroadKind, (b: BroadRule) => string> = {
+  shell: (b) => `${b.rule} lets Claude run any shell command ${UNLESS}`,
+  write: (b) => `${b.rule} lets Claude change any file ${UNLESS}`,
+  read: (b) => `${b.rule} lets Claude read any file ${UNLESS}`,
+  web: (b) => `${b.rule} lets Claude reach any website ${UNLESS}`,
+  search: (b) => `${b.rule} lets Claude search the web ${UNLESS}`,
+  any: (b) => `${b.rule} lets Claude use every part of ${b.tool} ${UNLESS}`,
+};
 
 export const GLOBAL_SETTINGS = path.join(CLAUDE_HOME, "settings.json");
 const LISTS = new Set(["allow", "deny", "ask"]);
@@ -85,6 +98,8 @@ export function cmdClaudeSettings(sub: string | undefined, args: string[], flags
   }
 
   let change: (current: SettingsObj) => SettingsObj;
+  // Arena 2026-12-12: a broad allow rule is written as asked, and named with what it allows.
+  let broad: BroadRule[] = [];
   if (sub === "set") {
     const at = pathArg(args[0], "usage: agent-nexus claude-settings set <path> <json-value>");
     const value = parseValue(args[1]);
@@ -98,6 +113,7 @@ export function cmdClaudeSettings(sub: string | undefined, args: string[], flags
     const rules = args.slice(1, -1);
     if (!list || !LISTS.has(list) || rules.length === 0 || (onOff !== "on" && onOff !== "off")) die("usage: agent-nexus claude-settings rule allow|deny|ask <rule>… on|off");
     change = (c) => toggleListEntries(c, ["permissions", list], rules, onOff === "on");
+    if (list === "allow" && onOff === "on") broad = rules.map(broadRule).filter((b): b is BroadRule => b !== null);
   } else die(USAGE);
 
   // Read, change and write under one lock, so two quick edits cannot overwrite each other.
@@ -109,7 +125,8 @@ export function cmdClaudeSettings(sub: string | undefined, args: string[], flags
   });
   if (!written) die(`${globalFile} is not valid JSON — fix it first, nothing was changed`);
   const rows = syncAllClaudeSettings(globalFile);
-  if (json) return void console.log(JSON.stringify({ profiles: rows }));
+  if (json) return void console.log(JSON.stringify(broad.length ? { profiles: rows, warnings: broad.map((b) => ({ rule: b.rule, allows: b.kind })) } : { profiles: rows }));
+  for (const b of broad) console.error(`warning: ${ALLOWS[b.kind](b)}`);
   console.log(`Updated ${globalFile}; applied to every Claude profile:`);
   report(rows);
 }
