@@ -348,8 +348,8 @@ Recommendation: 1. If a door can turn its own switches, the tiers mean nothing.
 `docs/contracts/mcp.md` § Tiers and `NX:src/link/door.ts` already enforce. The
 settings, as they stand: no MCP door exists until a host config registers
 `mcp serve` (Nexus writes no host config); once registered, Nexus's link setting
-"Let agent-config connect" (`linkAutoConnect`) ships **on** and is read on every
-request — the one place this departs from "default off" (decided off by the arena of 2026-12-12 below; to build);
+"Let agent-config connect" (`linkAutoConnect`) ships **off** (arena of 2026-12-12 below; built 2026-12-12) and is read on every
+request, as "default off" asks;
 `agent-nexus mcp config` prints a new entry at tier 1; tier 2 is
 a per-setup choice at registration; the cap (`agent-nexus mcp cap`,
 `<root>/mcp.json`) defaults to no cap and is read on every call; the never class
@@ -371,8 +371,11 @@ Three of the owner-reserved parts above were put to it because none lowers a flo
 setting off or keeping the never class closed strengthens one.
 - *`linkAutoConnect` default* — "Ships on, as today" / "Ships off; a person turns it on":
   **off, 16 of 16.** Reason: the owner's own line "everything configurable, default off"; an
-  outside connection is a person's opt-in. Dissent: none. To build (a later lane): the shipped
-  default turns off; a person's explicit earlier choice is kept. Revisit if the link turns out
+  outside connection is a person's opt-in. Dissent: none. Done 2026-12-12: the shipped
+  default is off in Nexus and Switch (they share `<root>/state.json`); a stored `linkAutoConnectChosen`
+  marks a choice made with this version, so an earlier explicit off is kept and an old default `true`
+  reads off (it cannot be told from a person's on). Tests: `tests/profiles.test.ts` in both apps, the
+  CLI help snapshots, and the settings GUI tests. Revisit if the link turns out
   to be needed before any person can act (e.g. a first-run wizard that cannot ask).
 - *Cap default* — "No cap by default, as today" / "Cap 1 by default; a person raises it":
   **split, 8 to 8** — stays the owner's. For no cap: cap 1 would refuse agent-config's existing

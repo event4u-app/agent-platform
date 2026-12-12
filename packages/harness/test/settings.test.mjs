@@ -28,6 +28,7 @@ test("the defaults are pinned: council values for O2, the owner's load ceiling, 
     seatTwo: { minGainPoints: 3, falseAsksWithinCeiling: true },
     selfReport: { minRecall: 0.5, maxFalseFlags: 0.05 },
     seats: { breakerConsecutive: 3, thirdSeatBreaksTies: false },
+    loadGate: { loadYesUnasked: true, declaredWrites: true },
   });
   assert.deepEqual(LOCAL_LOAD_CEILING, DEFAULT_HARNESS_SETTINGS.localLoadCeiling);
   assert.equal(PRODUCTION_MISS_FLOOR, 0);
@@ -51,6 +52,7 @@ test("each value the owner sets is taken; the rest stay default", () => {
     seatTwo: { minGainPoints: 1, falseAsksWithinCeiling: false },
     selfReport: { minRecall: 0.8, maxFalseFlags: 0.1 },
     seats: { breakerConsecutive: 5, thirdSeatBreaksTies: true },
+    loadGate: { loadYesUnasked: false, declaredWrites: false },
   });
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.settings, {
@@ -61,6 +63,7 @@ test("each value the owner sets is taken; the rest stay default", () => {
     seatTwo: { minGainPoints: 1, falseAsksWithinCeiling: false },
     selfReport: { minRecall: 0.8, maxFalseFlags: 0.1 },
     seats: { breakerConsecutive: 5, thirdSeatBreaksTies: true },
+    loadGate: { loadYesUnasked: false, declaredWrites: false },
   });
 });
 

@@ -59,7 +59,7 @@ export function otherProductRefusal(e: unknown): string | null {
 
 /** The refusal that keeps this app from running beside the other product; null
  *  once the claim went through, undefined while it is still running. */
-export function useStartupEngines(): string | null | undefined {
+export function useStartupEngines(check = 0): string | null | undefined {
   const s = useAS();
   const [activated, setActivated] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -77,12 +77,16 @@ export function useStartupEngines(): string | null | undefined {
         setRefused(BESIDE_NEXUS);
       })
       .finally(() => setActivated(true));
-  }, []);
+    // `check`: asked again after a refused release of Nexus's claim.
+  }, [check]);
 
   function claim(): Promise<void> {
     return activateCli({ auto: true })
       .then(
-        () => void applyAutostartDefault().catch(() => {}),
+        () => {
+          setRefused(null);
+          void applyAutostartDefault().catch(() => {});
+        },
         (e: unknown) => {
           const refusal = otherProductRefusal(e);
           setRefused(refusal);

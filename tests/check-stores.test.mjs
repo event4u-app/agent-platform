@@ -181,3 +181,19 @@ test("a planted clip-store path under a tracked folder fails the check", () => {
     assert.deepEqual(checkManifest(root, home, pm), [], `${s.name} ignored`);
   }
 });
+
+// road-to-privacy-that-holds-in-every-product-carried 1.7: the stores that
+// arrive with Nexus Voice and the MCP tiers are registered, each with its way
+// out; raw audio is a declared non-store (no row may hold audio).
+test("privacy 1.7: the voice model directory, the MCP call log and the start-receipt ledger are registered", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "apps/agent-nexus/store-manifest.json"), "utf8").replace(/^﻿/, ""));
+  const rows = new Map(manifest.stores.map((s) => [s.name, s]));
+  const want = { "voice-models": ".agent-switch/voice/models/", "mcp-audit": ".agent-switch/mcp/audit.jsonl", "mcp-starts": ".agent-switch/mcp/act-starts.json" };
+  for (const [name, at] of Object.entries(want)) {
+    const row = rows.get(name);
+    assert.ok(row, `${name} is registered`);
+    assert.equal(row.path, at, name);
+    assert.ok(typeof row.delete_path === "string" && row.delete_path.length > 0, `${name} names its way out`);
+  }
+  for (const row of manifest.stores) assert.doesNotMatch(`${row.path} ${row.format ?? ""}`, /\.(wav|flac|ogg|mp3|m4a|pcm)\b|recording/i, `${row.name} holds no audio`);
+});

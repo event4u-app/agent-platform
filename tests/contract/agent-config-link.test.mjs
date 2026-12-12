@@ -45,7 +45,10 @@ for (const module of MODULES) {
     assert.ok(fs.existsSync(bin), `${bin} is not built`);
   });
 
-  test(`${module}: link status names contract 1 and the MCP command`, () => {
+  test(`${module}: link status names contract 1 and the MCP command; the link ships off and a person turns it on`, () => {
+    // Arena 2026-12-12: "Let agent-config connect" ships off; `link on` is the way in, `link off` the way out.
+    assert.equal(json(["link", "status", "--json"]).enabled, false);
+    assert.equal(run(["link", "on"]).status, 0);
     const status = json(["link", "status", "--json"]);
     assert.equal(status.contract, 1);
     assert.equal(status.enabled, true);

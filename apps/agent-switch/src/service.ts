@@ -18,11 +18,11 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ROOT, die, readServiceReturnOffer, setServiceReturnOffer } from "./profiles.js";
-import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
+import { PIDFILE, POOL_POLL_INTERVAL_MS, STATE_FILE, readDaemonState, readPid, processAlive } from "./daemon.js";
 import { guardProcessOutput, runDaemon } from "./daemon.js";
 import { NEXUS, OTHER, SELF, findProduct, guardInstall, machineProbeEnv } from "./other-product.js";
-import { bridgeOff, nexusTakesOver } from "./nexus-bridge.js";
-import { fenceRefusal } from "./ownership.js";
+import { bridgeOff, findNexus, machineBridgeEnv, nexusTakesOver } from "./nexus-bridge.js";
+import { fenceRefusal, ownerToken, readIntent, readOwner, releaseOtherClaim, type ReleaseCode, type ReleaseRefusal } from "./ownership.js";
 
 const LABEL = "com.event4u.agent-switch";
 const LOG = path.join(ROOT, "daemon.log");
@@ -137,10 +137,13 @@ export function manifestOwner(m: { label?: string; files: string[] }): string {
   return foreign.includes(OTHER.label) || foreign.endsWith(OTHER.unit) ? OTHER.name : foreign;
 }
 
+/** The longest one service-manager or process probe may take. */
+const PROBE_TIMEOUT_MS = 5_000;
+
 /** The product whose CLI a running process is, from its command line; null when unknown. */
 function processProduct(pid: number): string | null {
   if (process.platform === "win32") return null;
-  const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
+  const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
   if (r.status !== 0 || r.error) return null;
   const script = r.stdout.trim().split(/\s+/).find((a) => /index\.js$/.test(a));
   if (!script) return null;
@@ -400,6 +403,12 @@ export interface ServiceReturnDeps {
   owner(): string;
   /** Why this CLI may not change the service now (owner record, replace); null when it may. */
   fence(): string | null;
+  /** Whether Agent Nexus's CLI is found, whatever the bridge setting (nexusCliFound). */
+  nexusCli(): boolean;
+  /** Why Agent Nexus may still be running (nexusStillRuns); null when nothing says so. */
+  nexusRuns(): ReleaseRefusal | null;
+  /** The probes the release runs itself: the slow ones before its locks, the file checks under them. */
+  runsDeps: Partial<NexusRunsDeps>;
 }
 
 export interface ServiceReturn {
@@ -412,13 +421,245 @@ export interface ServiceReturn {
   /** The refusal `service install` would give now: an owner record that still
    *  names Agent Nexus survives `npm uninstall -g`. Null when it would install. */
   fenced: string | null;
+  /** `due`: offer the install. `fenced`: due, but refused. `fenced-stale`: refused
+   *  by a Nexus record although nothing says Nexus runs; the release is offered. */
+  state: "none" | "due" | "fenced" | "fenced-stale";
+  /** While `fenced-stale`: the owner record as offered, for `release --offer`. */
+  release: string | null;
+}
+
+/** One place Agent Nexus's service may be registered, and the script it runs; null when that cannot be told. */
+export interface NexusRegistration {
+  where: string;
+  script: string | null;
+}
+
+export interface NexusRunsDeps {
+  now(): number;
+  /** The service manager's own answers (launchctl, schtasks): slow, asked before the release's locks. */
+  registrations(): NexusRegistration[];
+  /** The registration files (LaunchAgent plist, systemd units): cheap, asked again under the locks. */
+  fileRegistrations(): NexusRegistration[];
+  pidAlive(pid: number): boolean;
+  /** The product a running process is; null when it cannot be told. */
+  pidProduct(pid: number): string | null;
+}
+
+export interface ProbeSys {
+  platform: NodeJS.Platform;
+  home: string;
+  env: NodeJS.ProcessEnv;
+  uid: number | null;
+  /** Runs a tool and waits at most `timeoutMs`. */
+  run(cmd: string, args: string[], timeoutMs: number): { status: number | null; out: string };
+}
+
+function machineProbeSys(): ProbeSys {
+  return {
+    platform: process.platform,
+    home: os.homedir(),
+    env: process.env,
+    uid: typeof process.getuid === "function" ? process.getuid() : null,
+    run: (cmd, args, timeoutMs) => {
+      const r = spawnSync(cmd, args, { encoding: "utf8", timeout: timeoutMs, windowsHide: true });
+      return { status: r.error ? null : r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    },
+  };
+}
+
+/** XML text as written: named and numeric entities decoded. */
+function decodeXml(text: string): string {
+  const named: Record<string, string> = { quot: '"', amp: "&", lt: "<", gt: ">", apos: "'" };
+  return text.replace(/&(#x[0-9a-f]+|#\d+|quot|amp|lt|gt|apos);/gi, (whole, e: string) => {
+    if (e[0] === "#") {
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+    }
+    return named[e.toLowerCase()] ?? whole;
+  });
+}
+
+const SCRIPT = /index\.[cm]?js$/i;
+
+/** The script among command-line words, quoted ("…") or bare. */
+function scriptInWords(line: string): string | null {
+  for (const m of line.matchAll(/"([^"]*)"|(\S+)/g)) {
+    const word = m[1] ?? m[2];
+    if (SCRIPT.test(word)) return word;
+  }
+  return null;
+}
+
+/** LaunchAgent plist: the `<string>` that is a script. */
+function scriptInPlist(xml: string): string | null {
+  for (const m of xml.matchAll(/<string>([^<]*)<\/string>/g)) {
+    const word = decodeXml(m[1]).trim();
+    if (SCRIPT.test(word)) return word;
+  }
+  return null;
+}
+
+/** systemd unit: the script on its ExecStart line. */
+function scriptInUnit(text: string): string | null {
+  const line = /^\s*ExecStart\s*=\s*-?(.*)$/m.exec(text.replace(/\r/g, ""));
+  return line ? scriptInWords(line[1]) : null;
+}
+
+/** `launchctl print`: one argument per line. */
+function scriptInLaunchctl(out: string): string | null {
+  for (const raw of out.split(/\r?\n/)) {
+    const word = raw.trim();
+    if (SCRIPT.test(word)) return word;
+  }
+  return null;
+}
+
+/** `schtasks /query /xml`: the task's `<Command>` and `<Arguments>`, entities decoded. */
+function scriptInTask(xml: string): string | null {
+  const element = (name: string) => {
+    const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml);
+    return m ? decodeXml(m[1]).trim() : "";
+  };
+  const command = element("Command");
+  if (SCRIPT.test(command.replace(/^"|"$/g, ""))) return command.replace(/^"|"$/g, "");
+  return scriptInWords(element("Arguments"));
+}
+
+/** A registration file: absent only on ENOENT or ENOTDIR; any other failure
+ *  (a folder in its place, no permission) is a registration of unknown script. */
+function fileProbe(found: NexusRegistration[], file: string, scriptOf: (text: string) => string | null): void {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e: any) {
+    if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") found.push({ where: file, script: null });
+    return;
+  }
+  found.push({ where: file, script: scriptOf(text) });
+}
+
+/** The registration files of Agent Nexus by its fixed label: the LaunchAgent
+ *  plist, the systemd unit under $XDG_CONFIG_HOME and ~/.config. Cheap. */
+export function nexusRegistrationFiles(sys: ProbeSys = machineProbeSys()): NexusRegistration[] {
+  const found: NexusRegistration[] = [];
+  if (sys.platform === "darwin") fileProbe(found, path.join(sys.home, "Library", "LaunchAgents", `${OTHER.label}.plist`), scriptInPlist);
+  if (sys.platform === "linux") {
+    const dirs = [sys.env.XDG_CONFIG_HOME, path.join(sys.home, ".config")].filter((d): d is string => !!d);
+    for (const d of [...new Set(dirs)]) fileProbe(found, path.join(d, "systemd", "user", OTHER.unit), scriptInUnit);
+  }
+  return found;
+}
+
+/**
+ * What the service manager itself answers for Agent Nexus's label: a loaded job
+ * `launchctl print` still knows after its plist went, the logon task. Each is
+ * bounded by a timeout. Only a clean "not found" counts as absent (launchctl's
+ * exit 113, schtasks's exit 1 saying it cannot find the task); a timeout, a
+ * failed start or any other answer is a registration of unknown script, which
+ * keeps the fence. A schtasks speaking another language than English therefore
+ * keeps it too: fail closed.
+ */
+export function nexusRegistrationTools(sys: ProbeSys = machineProbeSys()): NexusRegistration[] {
+  const unknown = (where: string): NexusRegistration[] => [{ where, script: null }];
+  if (sys.platform === "darwin") {
+    const where = `launchctl gui/${sys.uid ?? "?"}/${OTHER.label}`;
+    if (sys.uid === null) return unknown(where);
+    const r = sys.run("launchctl", ["print", `gui/${sys.uid}/${OTHER.label}`], PROBE_TIMEOUT_MS);
+    if (r.status === 0) return [{ where, script: scriptInLaunchctl(r.out) }];
+    return r.status === 113 ? [] : unknown(where);
+  }
+  if (sys.platform === "win32") {
+    const where = `schtasks:${OTHER.label}`;
+    const r = sys.run("schtasks", ["/query", "/tn", OTHER.label, "/xml"], PROBE_TIMEOUT_MS);
+    if (r.status === 0) return [{ where, script: scriptInTask(r.out) }];
+    return r.status === 1 && /cannot find/i.test(r.out) ? [] : unknown(where);
+  }
+  return [];
+}
+
+/** Every registration of Agent Nexus's service the service manager holds: its files and its own answers. */
+export function nexusRegistrations(sys: ProbeSys = machineProbeSys()): NexusRegistration[] {
+  return [...nexusRegistrationFiles(sys), ...nexusRegistrationTools(sys)];
+}
+
+/** Agent Nexus's CLI, found whatever `AGENT_SWITCH_BRIDGE` says: that setting
+ *  chooses where commands go, not whether Nexus is installed. */
+export function nexusCliFound(): boolean {
+  const base = machineBridgeEnv();
+  if (findNexus({ ...base, vars: { ...base.vars, AGENT_SWITCH_BRIDGE: "on" } }) !== null) return true;
+  return wideNexusPackages().length > 0;
+}
+
+function runsDepsOf(over: Partial<NexusRunsDeps>): NexusRunsDeps {
+  return { now: Date.now, registrations: () => nexusRegistrationTools(), fileRegistrations: () => nexusRegistrationFiles(), pidAlive: processAlive, pidProduct: processProduct, ...over };
+}
+
+/**
+ * The file checks: heartbeat and pid file. Cheap, so the release repeats them
+ * under its locks. The heartbeat is `daemon-state.json`, which the running
+ * daemon rewrites every poll: there is no other record a Nexus process keeps
+ * fresh, and the CLI it would need on PATH can be missing for a service started
+ * from another PATH. Stale past three poll intervals, at least 15 minutes, so
+ * one slow or missed poll never reads as gone. The file is shared with this
+ * product's daemon, so a fresh one keeps the fence also when it was Switch's:
+ * the safe side. A live pid counts unless it is proven this product's.
+ */
+function nexusBeatOrPid(d: NexusRunsDeps): ReleaseRefusal | null {
+  const state = readDaemonState();
+  let beat = Number.NaN;
+  try {
+    beat = fs.statSync(STATE_FILE).mtimeMs;
+  } catch {
+    /* no heartbeat: stale, if nothing else says Nexus runs */
+  }
+  const polled = Date.parse(state?.lastPoll ?? "");
+  if (!Number.isNaN(polled)) beat = Number.isNaN(beat) ? polled : Math.max(beat, polled);
+  const interval = typeof state?.pollIntervalMs === "number" && state.pollIntervalMs > 0 ? state.pollIntervalMs : 0;
+  const now = d.now();
+  if (!Number.isNaN(beat) && now - beat < Math.max(3 * interval, 3 * POOL_POLL_INTERVAL_MS)) {
+    return { code: "heartbeat", reason: `the background service wrote ${STATE_FILE} ${Math.max(0, Math.round((now - beat) / 60_000))} min ago` };
+  }
+  const pid = readPid(PIDFILE);
+  if (pid !== null && d.pidAlive(pid) && d.pidProduct(pid) !== SELF.npm) return { code: "running", reason: `a background process (pid ${pid}) that is not ${SELF.name}'s is running` };
+  return null;
+}
+
+/** A registration counts while the script it runs exists, or cannot be told:
+ *  Nexus's manifest in the shared state folder and every service-manager probe. */
+function nexusRegistered(d: NexusRunsDeps, tools = true): ReleaseRefusal | null {
+  const m = readManifestRaw();
+  const manifest: NexusRegistration[] = manifestOwner(m) === OTHER.name ? [{ where: MANIFEST, script: m.invocation?.args[0] ?? null }] : [];
+  const live = [...manifest, ...d.fileRegistrations(), ...(tools ? d.registrations() : [])].find((r) => r.script === null || fs.existsSync(r.script));
+  return live ? { code: "registered", reason: `its background service is registered (${live.where})` } : null;
+}
+
+/** Why Agent Nexus may still be running; null when nothing says so. */
+export function nexusStillRuns(over: Partial<NexusRunsDeps> = {}): ReleaseRefusal | null {
+  const d = runsDepsOf(over);
+  return nexusBeatOrPid(d) ?? nexusRegistered(d);
+}
+
+/** The owner record as offered for release, while it names Agent Nexus, no
+ *  replace is pending, Nexus's CLI is not found and nothing says Nexus runs. */
+function staleClaim(deps: ServiceReturnDeps): string | null {
+  // A replace that holds its lock would refuse the release: no offer.
+  if (readIntent(ROOT) || fs.existsSync(path.join(ROOT, "replace.lock"))) return null;
+  const owner = readOwner(ROOT);
+  if (owner === null || owner === "unreadable" || owner.product !== OTHER.npm) return null;
+  if (deps.nexusCli() || deps.nexusRuns() !== null) return null;
+  return ownerToken(ROOT);
+}
+
+function returnDeps(over: Partial<ServiceReturnDeps>): ServiceReturnDeps {
+  const runsDeps = over.runsDeps ?? {};
+  return { nexusFound: nexusInstalled, nexusCli: nexusCliFound, owner: () => manifestOwner(readManifestRaw()), fence: () => fenceRefusal(ROOT), nexusRuns: () => nexusStillRuns(runsDeps), ...over, runsDeps };
 }
 
 /** Due while the setting is on, the step-down removed this product's service,
  *  Agent Nexus is gone, and this product's own service is not installed again.
  *  A manifest Nexus left behind (its registration outlives an npm uninstall) is not this product's. */
 export function serviceReturnStatus(over: Partial<ServiceReturnDeps> = {}): ServiceReturn {
-  const deps: ServiceReturnDeps = { nexusFound: nexusInstalled, owner: () => manifestOwner(readManifestRaw()), fence: () => fenceRefusal(ROOT), ...over };
+  const deps = returnDeps(over);
   const enabled = readServiceReturnOffer();
   const recorded = fs.existsSync(SERVICE_STEPPED_DOWN);
   let since: string | null = null;
@@ -431,28 +672,86 @@ export function serviceReturnStatus(over: Partial<ServiceReturnDeps> = {}): Serv
     }
   }
   const due = enabled && recorded && !deps.nexusFound() && deps.owner() !== "own";
-  return { enabled, due, since, fenced: due ? deps.fence() : null };
+  const release = enabled ? staleClaim(deps) : null;
+  const fenced = due || release ? deps.fence() : null;
+  const state = release && fenced ? "fenced-stale" : due && fenced ? "fenced" : due ? "due" : "none";
+  return { enabled, due, since, fenced, state, release: state === "fenced-stale" ? release : null };
 }
 
 /** The line `service status` prints while the offer is due. */
 export const SERVICE_RETURN_HINT = "Agent Nexus is gone and the background service was removed when it stepped down: agent-switch service install";
 
+const releaseCommand = (token: string) => `agent-switch service return release --confirm --offer ${token}`;
+
 /** The hint, or while fenced why `service install` would be refused. */
 function serviceReturnHint(s: ServiceReturn): string {
+  if (s.state === "fenced-stale" && s.release) {
+    return `Agent Nexus is gone: its CLI is not found, its background service has not run for a while and none is registered. Its owner record still fences ${SELF.name}:\n${s.fenced}\nTo release Nexus's claim: ${releaseCommand(s.release)}`;
+  }
   if (!s.fenced) return SERVICE_RETURN_HINT;
   return `Agent Nexus is gone and the background service was removed when it stepped down, but it cannot be installed until the owner record is resolved:\n${s.fenced}`;
 }
 
-/** `agent-switch service return [status|on|off|dismiss] [--json]`. Runs here
+export interface ReleaseResult {
+  released: boolean;
+  /** Why it was refused; null when released or only explained. */
+  code: ReleaseCode | null;
+  message: string;
+}
+
+/**
+ * Releases an owner record that still names Agent Nexus, on a person's
+ * confirmation. Without `confirm` it explains and changes nothing. With it,
+ * `offer` (the token `status` showed) is required. The slow probes run first
+ * (CLI search, service manager), then releaseOtherClaim checks the files again
+ * under the locks and refuses when anything changed.
+ */
+export function releaseNexusClaim(opts: { confirm: boolean; offer: string | null }, over: Partial<ServiceReturnDeps> = {}): ReleaseResult {
+  const deps = returnDeps(over);
+  if (!opts.confirm) {
+    const offered = staleClaim(deps);
+    const message = offered
+      ? `Agent Nexus's CLI is not found, its background service has not run for a while and none is registered, yet its owner record (${path.join(ROOT, "owner.json")}) still fences ${SELF.name}. Releasing the claim makes ${SELF.name} the owner, so \`agent-switch activate\` and \`agent-switch service install\` work again. Nothing was changed. To release it, run:\n  ${releaseCommand(offered)}`
+      : `There is no claim of Agent Nexus to release: ${deps.fence() ?? "the owner record does not name Agent Nexus"}. Nothing was changed.`;
+    return { released: false, code: null, message };
+  }
+  const refuse = (r: ReleaseRefusal): ReleaseResult => ({ released: false, code: r.code, message: `The claim of Agent Nexus was not released: ${r.reason}. Nothing was changed.` });
+  if (!opts.offer) return refuse({ code: "offer-missing", reason: "--confirm needs --offer <token>, as `agent-switch service return status` prints it" });
+  const d = runsDepsOf(deps.runsDeps);
+  const cli = (): ReleaseRefusal | null => (deps.nexusCli() ? { code: "cli-found", reason: "its CLI is found" } : null);
+  const before = cli() ?? nexusBeatOrPid(d) ?? nexusRegistered(d);
+  if (before) return refuse(before);
+  // Under the locks everything cheap again; only launchctl and schtasks stay outside.
+  const refusal = releaseOtherClaim(ROOT, opts.offer, () => cli() ?? nexusBeatOrPid(d) ?? nexusRegistered(d, false));
+  if (refusal) return refuse(refusal);
+  return { released: true, code: null, message: `Released Agent Nexus's claim: ${SELF.name} owns ${ROOT} now. Install the background service with \`agent-switch service install\`.` };
+}
+
+/** `agent-switch service return [status|on|off|dismiss|release] [--json]`. Runs here
  *  also beside Agent Nexus (src/index.ts keeps it from the bridge). */
-export function cmdServiceReturn(sub: string | undefined, json: boolean, deps: Partial<ServiceReturnDeps> = {}): void {
+export function cmdServiceReturn(
+  sub: string | undefined,
+  json: boolean,
+  deps: Partial<ServiceReturnDeps> = {},
+  opts: { confirm: boolean; offer: string | null } = { confirm: false, offer: null },
+): void {
+  if (sub === "release") {
+    const r = releaseNexusClaim(opts, deps);
+    const refused = opts.confirm && !r.released;
+    // A refusal goes to stderr: the app shows a failed command's stderr.
+    if (json) console.log(JSON.stringify(r));
+    else if (refused) console.error(r.message);
+    else console.log(r.message);
+    if (refused) process.exitCode = 1;
+    return;
+  }
   if (sub === "on" || sub === "off") setServiceReturnOffer(sub === "on");
   else if (sub === "dismiss") dismissServiceReturn();
-  else if (sub !== undefined && sub !== "status") die("usage: agent-switch service return [status|on|off|dismiss] [--json]");
+  else if (sub !== undefined && sub !== "status") die("usage: agent-switch service return [status|on|off|dismiss|release [--confirm --offer <token>]] [--json]");
   const s = serviceReturnStatus(deps);
   if (json) return void console.log(JSON.stringify(s));
   console.log(`Offer the service again after Agent Nexus is gone: ${s.enabled ? "ON" : "OFF"}.`);
-  if (s.due) console.log(serviceReturnHint(s));
+  if (s.due || s.state === "fenced-stale") console.log(serviceReturnHint(s));
   else if (s.since && s.enabled) console.log(`The service was removed when Agent Nexus stepped down (${s.since}); offered once Nexus is gone and no service is installed.`);
 }
 
@@ -512,7 +811,7 @@ export function serviceStatus(): void {
     /* no log */
   }
   const back = serviceReturnStatus();
-  if (back.due) console.log(serviceReturnHint(back));
+  if (back.due || back.state === "fenced-stale") console.log(serviceReturnHint(back));
 }
 
 /** A pending replace registers and stops services itself; this CLI must not undo that meanwhile. */

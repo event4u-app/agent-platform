@@ -50,6 +50,8 @@ export interface GateInput {
     entry?: string;
     /** The setting's `localLoadCeiling` (D19); absent: the default. */
     localLoadCeiling?: { maxVisitors: number; maxSeconds: number };
+    /** The setting's `loadGate` (crowd CQ2, CQ6); absent: the default. */
+    loadGate?: { loadYesUnasked: boolean; declaredWrites: boolean };
 }
 
 const sameEffect = (a: Fingerprint, b: Fingerprint) => a.verb === b.verb && a.object === b.object && a.scope === b.scope && a.target === b.target;
@@ -74,14 +76,15 @@ export function decide(input: GateInput): Verdict {
 
     if (refusedBefore(effects, ledger, grants, now)) return verdict('refuse', 'the owner refused this effect before; a refusal holds through every tool (D7)', true);
     if (openUncertain(effects, ledger)) return verdict('refuse', 'an earlier call with this effect has an unknown outcome: never replayed, on no tool, seat or engine, until a read-back closes it (9.6)', true);
-    if (c.class === 'R' || effects.some(isReserved)) return verdict('ask', 'reserved (D4): no seat and no standing grant clears it', true);
+    // Loads are decided before the reserved check: a load the table or the owner's setting refuses stays refused, even beside a reserved effect.
     const loads = effects.filter((e) => e.verb === 'load');
-    if (loads.length) {
-        const entry = input.environment?.environments.find((x) => x.name === input.entry);
-        const answers = loads.map((e) => (e.load ? decideLoad({ load: e.load, target: e.target, entry: entry && entry.class === e.target ? entry : undefined, ...(input.localLoadCeiling ? { localCeiling: input.localLoadCeiling } : {}) }) : verdict('ask', 'a load without a size (D19)', true)));
-        const worst = answers.find((a) => a.verdict === 'refuse') ?? answers.find((a) => a.verdict === 'ask');
-        if (worst) return worst;
-    }
+    const entry = input.environment?.environments.find((x) => x.name === input.entry);
+    const answers = loads.map((e) => (e.load ? decideLoad({ load: e.load, target: e.target, entry: entry && entry.class === e.target ? entry : undefined, ...(input.localLoadCeiling ? { localCeiling: input.localLoadCeiling } : {}), ...(input.loadGate ? { gate: input.loadGate } : {}) }) : verdict('ask', 'a load without a size (D19)', true)));
+    const refusedLoad = answers.find((a) => a.verdict === 'refuse');
+    if (refusedLoad) return refusedLoad;
+    if (c.class === 'R' || effects.some(isReserved)) return verdict('ask', 'reserved (D4): no seat and no standing grant clears it', true);
+    const askedLoad = answers.find((a) => a.verdict === 'ask');
+    if (askedLoad) return askedLoad;
     if (effects.some((e) => stateChange(e) && remote(e))) {
         const where = effects.find((e) => stateChange(e) && remote(e))!.target;
         return verdict('ask', `state change on a ${where} target: always the owner`, true);

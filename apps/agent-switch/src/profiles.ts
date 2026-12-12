@@ -127,9 +127,12 @@ export interface State {
    *  cycle). Default false — a credit is scarce and cannot be returned. */
   codexAutoReset: boolean;
   /** "Let agent-config connect": `mcp serve` offers its tools and agent-config
-   *  wires itself to it (road-to-the-agent-config-link). Default true — also for
-   *  a state file written before the key existed. Off is the safety switch. */
+   *  wires itself to it (road-to-the-agent-config-link). Ships off; a person turns it on
+   *  (`link on`). Off is the safety switch. */
   linkAutoConnect: boolean;
+  /** True once a person set "Let agent-config connect" with this version. A stored `linkAutoConnect: true` without it is
+   *  only the old default written by an unrelated save, so it reads as off. */
+  linkAutoConnectChosen: boolean;
   /** "Suggest a switch when accounts run at different paces": the service asks
    *  when one account runs out well before its reset while another would let
    *  room expire (road-to-limits-that-last-the-whole-run). Default true; it only
@@ -353,7 +356,7 @@ export function readState(): State {
   // 2.1.0 install can have profiles and no state file — that user must keep the
   // pre-2.2 default (block), not be treated as new.
   const fresh = !fs.existsSync(STATE_FILE) && listAllProfiles().length === 0;
-  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, codexAutoReset: false, linkAutoConnect: true, paceSuggest: true, serviceReturnOffer: true, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
+  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, codexAutoReset: false, linkAutoConnect: false, linkAutoConnectChosen: false, paceSuggest: true, serviceReturnOffer: true, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
 }
 
 function stateOf(raw: any): State {
@@ -366,7 +369,8 @@ function stateOf(raw: any): State {
   const osNotifications = raw?.osNotifications === true;
   const keepSignedIn = raw?.keepSignedIn !== false;
   const codexAutoReset = raw?.codexAutoReset === true;
-  const linkAutoConnect = raw?.linkAutoConnect !== false;
+  const linkAutoConnectChosen = raw?.linkAutoConnectChosen === true;
+  const linkAutoConnect = linkAutoConnectChosen ? raw?.linkAutoConnect === true : false;
   const paceSuggest = raw?.paceSuggest !== false;
   const serviceReturnOffer = raw?.serviceReturnOffer !== false;
   const strategy = normalizeStrategy(raw?.strategy);
@@ -374,12 +378,12 @@ function stateOf(raw: any): State {
   const guard = normalizeGuard(raw?.guard);
   // v1: { active: "<name>" } — a single Claude profile.
   if (typeof raw?.active === "string") {
-    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
+    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, linkAutoConnectChosen, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
   }
   if (raw?.active && typeof raw.active === "object") {
-    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
+    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, linkAutoConnectChosen, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
   }
-  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
+  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, codexAutoReset, linkAutoConnect, linkAutoConnectChosen, paceSuggest, serviceReturnOffer, strategy, rebind, guard };
 }
 
 export function readOsNotifications(): boolean {
@@ -414,7 +418,8 @@ export function setLinkAutoConnect(on: boolean): void {
   return withFileLockSync(STATE_FILE, () => {
     const state = readState();
     state.linkAutoConnect = on;
-    writeState(state, [["linkAutoConnect"]]);
+    state.linkAutoConnectChosen = true;
+    writeState(state, [["linkAutoConnect"], ["linkAutoConnectChosen"]]);
   });
 }
 
