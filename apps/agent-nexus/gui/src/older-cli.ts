@@ -178,6 +178,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "pin", since: "next", absent: "no pin control on a message; a pin the CLI refuses as unknown is taken back" },
   { readout: "launches", since: "next", absent: "no session reads as paused (no launch record), so no Dismiss is drawn" },
   { readout: "worktree-default", since: "next", absent: "New session shows no repository default line; no one-time offer arrives (its `needs` item is the CLI's); the project settings sit on the Projects page, hidden by `project list`" },
+  { readout: "worktree-default task-folders", since: "next", absent: "the Task folders switch in Settings › Environments stays disabled, and every tree stays in its own repository" },
   { readout: "ship", since: "next", absent: "Ship says this CLI cannot ship yet and to update it; no sheet opens, nothing is sent" },
   { readout: "workflows", field: "brackets[].cwd", since: "next", absent: "a match's exchange text is read from the session row's folder" },
   { readout: "workflows", field: "brackets[].matches[].exchange", since: "next", absent: "a match shows no step strip, no exchange in its flyout and no exchange marks" },

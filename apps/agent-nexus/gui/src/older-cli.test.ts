@@ -121,7 +121,7 @@ import { SwarmFields } from "./v3/swarm.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
 import { SpaceSlot } from "./v3/adapter/space.js";
 import { EnvironmentsProvider, useEnvironments } from "./v3/adapter/environments.js";
-import { EnvironmentAutosweepRow, EnvironmentNoticesRow, EnvironmentSessionRow } from "./v3/environment-settings.js";
+import { EnvironmentAutosweepRow, EnvironmentNoticesRow, EnvironmentSessionRow, TaskFoldersRow } from "./v3/environment-settings.js";
 import { withEnvironmentsPage } from "./v3/adapter/environments-page.js";
 import { BoardPage } from "./v3/board/BoardPage.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
@@ -670,6 +670,11 @@ const LACKS: Record<string, () => Promise<void>> = {
     inWindow(h(EnvironmentAutosweepRow));
     await asked("environment autosweep status");
     expect(switchNamed(t("environments.settings.autosweep")).disabled).toBe(true);
+  },
+  "worktree-default task-folders": async () => {
+    inWindow(h(TaskFoldersRow));
+    await asked("worktree-default task-folders");
+    expect(switchNamed(t("environments.settings.taskFolders")).disabled).toBe(true);
   },
   "active-cli-repair status": async () => {
     inWindow(h(ActiveCliRepairRow));
