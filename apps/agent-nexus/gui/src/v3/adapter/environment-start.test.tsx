@@ -102,6 +102,36 @@ describe("StartEnvironmentDialog", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("a start that would have been held does not close at once: it says why, with a Close button, and still reads status", async () => {
+    const capacity = { verdict: "hold", wouldHold: ["the machine holds new starts (memory-low)"], machine: { verdict: "hold", reason: "memory-low", source: "nexus", holds: true }, engine: { verdict: "go", reason: "ok" } };
+    const fake = io(planAnswer(), { ok: true, value: { contract: 1, op: "op-1", capacity } });
+    const { onClose, refresh } = await open(fake);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Start" })));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("Started. It would have waited: The machine is short of memory.");
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a start with nothing holding closes at once, as before", async () => {
+    const capacity = { verdict: "go", wouldHold: [], machine: { verdict: "go", reason: "ok" }, engine: { verdict: "go", reason: "ok" } };
+    const fake = io(planAnswer(), { ok: true, value: { contract: 1, capacity } });
+    const { onClose } = await open(fake);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Start" })));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a start refused for capacity shows the translated reason, not the product's sentence, in German too", async () => {
+    setLangForTests("de");
+    const detail = { exit: 3, needs: "capacity", capacity: { wouldHold: ["the machine holds new starts (memory-low)"], machine: { verdict: "hold", reason: "memory-low" }, engine: { verdict: "go", reason: "ok" } } };
+    const fake = io(planAnswer(), { ok: false, reason: "failed", message: "shop.main is not started: the machine holds new starts (memory-low)", code: 3, detail });
+    await open(fake);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /Start/i })));
+    expect(screen.getByRole("alert").textContent).toBe("Nicht gestartet: Der Rechner hat zu wenig Arbeitsspeicher.");
+  });
+
   it("one start at a time: a second click while the first runs sends nothing", async () => {
     const fake = io(planAnswer());
     let finish: () => void = () => {};

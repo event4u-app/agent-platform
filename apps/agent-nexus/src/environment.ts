@@ -34,6 +34,13 @@ export const READ_TIMEOUT_MS = 10_000;
  * behind the engine, so an act gets more than that.
  */
 export const ACT_TIMEOUT_MS = 180_000;
+/**
+ * `sweep` stops or removes every environment past its clock, one after another, and the product gives a single
+ * Compose teardown 600 s; a sweep that removes several must not be cut off by this bridge first (the product's own
+ * records would then lag the engine). 30 minutes covers three such teardowns plus the rest; the bridge never times
+ * out before the product does, so nothing is killed half-way.
+ */
+export const SWEEP_TIMEOUT_MS = 30 * 60_000;
 /** Far above any status of one machine; a larger answer is not Agent Environment's. */
 export const ENVIRONMENT_OUTPUT_CAP = 8 * 1024 * 1024;
 
@@ -114,6 +121,7 @@ export function environmentArgs(
 /** The timeout of one call: an act waits on the container engine, a read does not. */
 export function timeoutFor(args: readonly string[]): number {
   const sub = args[0] ?? "";
+  if (sub === "sweep") return SWEEP_TIMEOUT_MS;
   if (ACTS.has(sub)) return ACT_TIMEOUT_MS;
   if (sub === "settings" && (args[1] === "set" || args[1] === "unset")) return ACT_TIMEOUT_MS;
   // --services asks the engine for every part's state.

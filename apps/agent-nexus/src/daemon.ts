@@ -92,6 +92,7 @@ import { cleanForStore, refuseSecrets, StoreRefused } from "./store-guard.js";
 
 const FENCE_CHECK_MS = 2_000;
 import { builtAt, checkoutOf } from "./build-freshness.js";
+import { defaultAutosweepDeps, startEnvironmentAutosweep } from "./environment-autosweep.js";
 
 export interface NotifyDeps {
   osOn: () => boolean;
@@ -1461,6 +1462,7 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   const stopFollowSync = startFollowSync(log);
   // The verdict file's only writer is this process, which owns daemon.pid (spawn roadmap 3.1).
   const stopCapacityTick = startCapacityTick(capacityTickDeps(log));
+  const stopEnvironmentAutosweep = startEnvironmentAutosweep(defaultAutosweepDeps(log));
   if (opts.prs !== false) {
     // The first round needs facts too: list the sessions once (each folder a
     // miss, no git) and read their folders before the loop starts.
@@ -1512,5 +1514,6 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
   stopRequestExecutor();
   stopFollowSync();
   stopCapacityTick();
+  stopEnvironmentAutosweep();
   releaseSingleInstance(process.pid);
 }

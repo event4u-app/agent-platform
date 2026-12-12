@@ -14,6 +14,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as ipc from "../../ipc.js";
 import { t, type TKey } from "../../i18n/index.js";
 import { EXTEND_STEP, followNexusLanguage, freshWarnings, viewOf, type EnvironmentView, type StatusWarning } from "../../environment-bridge.js";
+import { heldStartOf, refusedCapacityOf } from "../../environment-capacity.js";
 import { ENVIRONMENT_NOTICES, type NoticesStore } from "./environment-notices.js";
 import { START_IO, type EnvironmentStartIo } from "./environment-start.js";
 
@@ -188,7 +189,11 @@ export function EnvironmentsProvider({
       setBusy((b) => new Set(b).add(id));
       try {
         const a = await call();
-        if (!a.ok) say({ tone: "alert", text: t("environments.error.action", { message: a.message || a.reason }) });
+        if (!a.ok) say({ tone: "alert", text: refusedCapacityOf(a) ?? t("environments.error.action", { message: a.message || a.reason }) });
+        else {
+          const held = heldStartOf(a);
+          if (held) say({ tone: "ok", text: t("environments.capacity.startedAnyway", { reason: held }) });
+        }
       } finally {
         inFlight.current.delete(id);
         if (live.current)

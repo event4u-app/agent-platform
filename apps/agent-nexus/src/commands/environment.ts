@@ -20,6 +20,7 @@ import * as path from "node:path";
 import { canonical, pathKey } from "../git-facts.js";
 import { findProject, loadProjects } from "../projects.js";
 import { projectStart } from "../project-resolve.js";
+import { AUTOSWEEP_MS, readAutosweepSetting, setAutosweepSetting } from "../environment-autosweep.js";
 import { callEnvironment, ENVIRONMENT_CONTRACT, ENVIRONMENT_INSTALL, environmentArgs, environmentStatus, watchOperation, type Unavailable } from "../environment.js";
 
 /** Exit codes of their own: 2 a usage error, 6 Agent Environment not installed or not available (0-5 are its own). */
@@ -29,7 +30,7 @@ const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
 /** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
 const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-const USAGE_LINE = "usage: agent-nexus environment version | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> | logs <env> [<service>] | lifetime <env> | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
+const USAGE_LINE = "usage: agent-nexus environment version | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> | logs <env> [<service>] | lifetime <env> | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off]   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
 
 interface Spec {
   /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
@@ -62,6 +63,8 @@ const SUBS: Readonly<Record<string, Spec>> = {
   whoami: spec([0, 0], [], [], false),
   sweep: spec([0, 0], [], [], false),
   home: spec([0, 0], [], [], false),
+  // Nexus's own: whether the service sweeps on an interval (src/environment-autosweep.ts); no agent-environment call.
+  autosweep: spec([0, 1], [], [], false),
 };
 /** Sub-commands that resolve a manifest and a tree from a folder. */
 const FOLDERED = new Set(Object.entries(SUBS).filter(([, s]) => s.values.includes("dir")).map(([k]) => k));
@@ -277,6 +280,17 @@ function usage(json: boolean, e: unknown): void {
   process.exitCode = USAGE;
 }
 
+/** `autosweep [on|off|status]`: whether the Agent Nexus service sweeps environments every five minutes. */
+function autosweep(json: boolean, word: string | undefined): void {
+  if (word !== undefined && word !== "on" && word !== "off" && word !== "status") return usage(json, new Usage(`autosweep takes on, off or status, not "${word}"`));
+  if (word === "on" || word === "off") setAutosweepSetting(word === "on");
+  const enabled = readAutosweepSetting();
+  const human = enabled
+    ? "The Agent Nexus service runs agent-environment sweep every 5 minutes (on). Turn it off: agent-nexus environment autosweep off\n"
+    : "The Agent Nexus service does not sweep environments (off); Agent Environment's own supervisor sweeps while one runs. Turn it on: agent-nexus environment autosweep on\n";
+  emit(json, { contract: ENVIRONMENT_CONTRACT, autosweep: { enabled, everyMs: AUTOSWEEP_MS } }, human);
+}
+
 export function cmdEnvironment(argv: readonly string[]): void {
   const json = argv.includes("--json");
   let call: { parsed: Parsed; plan: Plan };
@@ -288,6 +302,8 @@ export function cmdEnvironment(argv: readonly string[]): void {
   const { parsed, plan: pl } = call;
   const sub = parsed.sub;
   const neutral = os.tmpdir();
+
+  if (sub === "autosweep") return autosweep(json, parsed.words[0]);
 
   if (sub === "version") {
     const s = environmentStatus();
