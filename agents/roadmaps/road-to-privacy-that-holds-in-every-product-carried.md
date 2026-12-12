@@ -40,13 +40,13 @@ status: open
       check neutralised.
 
 - [ ] **1.7 Stores that arrive with Nexus Voice and the MCP tiers.** Register:
-      the voice model directory (no user data); the opt-in diagnostic
-      recording (one file, ≤24 h, off by default); the MCP call log (caller
+      the voice model directory (no user data); ~~the opt-in diagnostic
+      recording (one file, ≤24 h, off by default)~~ (dropped: AC1 holds, arena 2026-12-12); the MCP call log (caller
       session, tool, tier, result — no arguments or contents by default); the
       start-receipt ledger. Raw audio is a declared non-store: the text secret
       guard does not claim to clean audio.
-      verify: the registry check lists all four; a test that watches the file
-      system during a voice run finds no audio file unless the switch is on.
+      verify: the registry check lists all three; a test that watches the file
+      system during a voice run finds no audio file (there is no switch: AC1 holds, arena 2026-12-12).
       Arrivals: `inbox-2026-12-d/m7` (voice M-D12, 1.6, 1.8; MCP MC-D12).
       progress (2026-12-07): the two that exist are registered in
       `NX:store-manifest.json` — the MCP call log as `mcp-audit`
@@ -68,13 +68,13 @@ status: open
       file-system watcher: a file created and removed between snapshots, a
       write into an existing file, or a raw `libc` write is not caught; the
       watcher test stays open with the live path.
-      blocked: the opt-in diagnostic recording has no switch, no store and no
-      writer in `NX:src` or `NX:voice/src`, and is gated on an owner decision
-      (voice roadmap 1.6: it contradicts AC1, no audio on disk); so its row and
-      the switch-on half of the watch test cannot exist yet. Trigger: the owner
-      allows the recording and its first writer lands; its row is added in the
-      same change (`check-stores` matches writers by markers of existing rows,
-      so a new path is not refused by itself).
+      decided (arena 2026-12-12, voice roadmap 1.6; record
+      `agents/runtime/council/arena-2026-12-12/`, local): AC1 holds, 16 of 16 — there is no opt-in
+      diagnostic recording, so it gets no row and the watch test has no switch-on half.
+      blocked: the file-system watcher test on the live voice path needs the microphone engine
+      (voice roadmap 0.5) and the owner's machine. Revisit if the owner allows a recording after
+      all: its row is added in the same change as its first writer (`check-stores` matches
+      writers by markers of existing rows, so a new path is not refused by itself).
 
 ## Phase 2 — Writers that arrive later
 
@@ -168,7 +168,8 @@ status: open
       `redact.ts` pattern guard. A future OCR text or send goes through
       `checkTexts` / `checkOutgoing` the same way. `clip get`, `stack next` and
       `transform` print to the caller's stdout unchecked again: that belongs
-      to the open "may agents read clips" question, not to this step.
+      to the "may agents read clips" question (one-bar O8: arena 2026-12-12, never — `clip_add` only),
+      not to this step.
 
 ## Phase 3 — Shared stores
 

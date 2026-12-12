@@ -360,6 +360,9 @@ in `road-to-packs-that-carry-only-looks`. Option 3 and the looks-only scope stay
 
 **O-C — Zip reader** (asked when zip is scheduled): 1. own minimal reader (CLI has no runtime
 dependencies). 2. a reviewed library as the first runtime dependency. Recommendation: 1.
+**Arena 2026-12-12 on O-C** (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **1, own minimal reader, 16 of 16.** Reason: keeps the CLI's
+no-runtime-dependency rule (`NX:NON-GOALS.md:88-89`). Dissent: none. Revisit if the own reader needs
+more than a stored/deflate subset (e.g. zip64 or encryption) to read real packs.
 
 **O-D — Time axis for workflow runs:** 1. on trigger. 2. now. Recommendation: 1.
 
