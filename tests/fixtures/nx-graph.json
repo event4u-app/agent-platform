@@ -137,6 +137,13 @@
       ],
       "dependsOn": []
     },
+    "packages-app-support": {
+      "root": "packages/app-support",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-harness": {
       "root": "packages/harness",
       "tags": [

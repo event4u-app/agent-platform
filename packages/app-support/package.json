@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/app-support",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared account layer of the event4u agent tools: Claude Code's keychain contract, the per-profile Antigravity keychain, the read-only credential store and Claude Code's lock. Bundled into each product at build time, never a runtime dependency.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

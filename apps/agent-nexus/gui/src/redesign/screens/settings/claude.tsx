@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, FileCog, Plus, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronRight, FileCog, Plus, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import {
+  BROAD_WARNING,
   ENV_FLAGS,
+  broadAllowed,
+  broadRule,
   MODELS,
   MODES,
   groupToggle,
@@ -12,6 +15,7 @@ import {
   readPlugins,
   ruleGroups,
   validRule,
+  type BroadRule,
   type ClaudeSettingsStatus,
   type ProfileState,
   type RuleGroupView,
@@ -105,6 +109,9 @@ function RuleGroup({ g, busy, onRule, onGroup }: { g: RuleGroupView; busy: boole
     </div>
   );
 }
+
+/** What a broad rule lets Claude do, in the window's language. */
+const allows = (b: BroadRule) => t(BROAD_WARNING[b.kind], { rule: b.rule, tool: b.tool });
 
 const matches = (q: string, ...texts: string[]) => !q || texts.some((x) => x.toLowerCase().includes(q));
 
@@ -226,6 +233,9 @@ export function ClaudeSettings({ load = ipc.claudeSettings }: { load?: () => Pro
   const env = readEnv(s);
   const perms = readPermissions(s);
   const groups = useMemo(() => ruleGroups(perms.allow), [perms.allow.join("\n")]);
+  // Arena 2026-12-12: a rule that allows a whole tool stays the person's choice, shown with what it allows.
+  const broadInFile = useMemo(() => broadAllowed(perms.allow), [perms.allow.join("\n")]);
+  const draftBroad = validRule(draft) ? broadRule(draft) : null;
   const plugins = readPlugins(s);
   const hooks = hookSummary(s);
   const more = otherValues(s);
@@ -306,8 +316,29 @@ export function ClaudeSettings({ load = ipc.claudeSettings }: { load?: () => Pro
       )}
 
       {(shownGroups.length > 0 || !q) && (
-        <Section id="commands" title={t("settings.claude.section.commands")} summary={tp("settings.claude.allowedCount", allowedTotal)} open={isOpen("commands")} onToggle={toggle}>
+        <Section id="commands" title={t("settings.claude.section.commands")} summary={
+            broadInFile.length ? (
+              <>
+                {tp("settings.claude.allowedCount", allowedTotal)} · <span className="text-ac-warn-text">{tp("settings.claude.rules.broadCount", broadInFile.length)}</span>
+              </>
+            ) : (
+              tp("settings.claude.allowedCount", allowedTotal)
+            )
+          } open={isOpen("commands")} onToggle={toggle}>
           <div className="flex flex-col divide-y divide-ac-line">
+            {broadInFile.length > 0 && (
+              <div role="status" className="flex items-start gap-2 bg-ac-warn-tint px-4 py-2.5 text-[11px] text-ac-warn-text">
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                <div className="min-w-0">
+                  <p>{tp("settings.claude.rules.broadInFile", broadInFile.length)}</p>
+                  <ul className="mt-1 flex flex-col gap-0.5">
+                    {broadInFile.map((b) => (
+                      <li key={b.rule}>{allows(b)}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
             {shownGroups.map((g) => (
               <RuleGroup
                 key={g.id}
@@ -317,11 +348,19 @@ export function ClaudeSettings({ load = ipc.claudeSettings }: { load?: () => Pro
                 onGroup={(grp, on) => void change(() => ipc.setClaudeRules("allow", groupToggle(grp, on), on))}
               />
             ))}
-            <div className="flex items-center gap-2 px-4 py-3">
-              <TextInput mono className="flex-1" placeholder={RULE_EXAMPLE} aria-label={t("settings.claude.rules.add")} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addRule()} />
-              <Button size="sm" disabled={busy || !validRule(draft)} onClick={addRule}>
-                <Plus /> {t("settings.claude.rules.add")}
-              </Button>
+            <div className="flex flex-col gap-2 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <TextInput mono className="flex-1" placeholder={RULE_EXAMPLE} aria-label={t("settings.claude.rules.add")} aria-describedby={draftBroad ? "claude-rule-broad" : undefined} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addRule()} />
+                <Button size="sm" disabled={busy || !validRule(draft)} onClick={addRule}>
+                  <Plus /> {t("settings.claude.rules.add")}
+                </Button>
+              </div>
+              {draftBroad && (
+                <p id="claude-rule-broad" role="alert" className="flex items-start gap-2 rounded-md border border-ac-warn bg-ac-warn-tint px-3 py-2 text-xs text-ac-warn-text">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  {allows(draftBroad)}
+                </p>
+              )}
             </div>
             {(perms.deny.length > 0 || perms.ask.length > 0) && <p className="px-4 py-2.5 text-[11px] text-ac-muted">{t("settings.claude.rules.denyAsk", { deny: perms.deny.length, ask: perms.ask.length })}</p>}
           </div>

@@ -1,5 +1,5 @@
 {
-  "$comment": "Where Agent Environment stores data (docs/contracts/store-manifest.md; apps/agent-environment/docs/contracts/environment.md § Home and stores). Home paths assume the default root ~/.event4u/environment, which $EVENT4U_ENVIRONMENT_HOME moves. Atomic-write temps (.<file>.<pid>.<hex>.tmp) beside a file carry its row. Folders 0700, files 0600 on POSIX. The home stores are parked until the roadmap step named in each row writes them; every one passes src/stores.ts writeStore, which runs the secret guard over the full text except for the rendered env files (D9).",
+  "$comment": "Where Agent Environment stores data (docs/contracts/store-manifest.md; apps/agent-environment/docs/contracts/environment.md \u00a7 Home and stores). Home paths assume the default root ~/.event4u/environment, which $EVENT4U_ENVIRONMENT_HOME moves. Atomic-write temps (.<file>.<pid>.<hex>.tmp) beside a file carry its row. Folders 0700, files 0600 on POSIX. The home stores are parked until the roadmap step named in each row writes them; every one passes src/stores.ts writeStore, which runs the secret guard over the full text except for the rendered env files (D9).",
   "product": "agent-environment",
   "scan_dirs": [
     "src"
@@ -10,7 +10,7 @@
       "name": "environment-environments",
       "path": ".event4u/environment/environments/<env>/environment.json",
       "root": "home",
-      "format": "json: one environment, its key (project, tree), slot, parts, switches and the three clocks as resolved at start (environment.md § Environment record)",
+      "format": "json: one environment, its key (project, tree), slot, parts, switches and the three clocks as resolved at start (environment.md \u00a7 Environment record)",
       "writer": [
         "src/stores.ts"
       ],
@@ -32,7 +32,7 @@
       "name": "environment-slots",
       "path": ".event4u/environment/slots.json",
       "root": "home",
-      "format": "json: {schema: 1, slots: {<slot>: <env>}} (environment.md § Slots)",
+      "format": "json: {schema: 1, slots: {<slot>: <env>}} (environment.md \u00a7 Slots)",
       "writer": [
         "src/stores.ts"
       ],
@@ -54,7 +54,7 @@
       "name": "environment-operations",
       "path": ".event4u/environment/operations/<operation>.json",
       "root": "home",
-      "format": "json: one operation record (environment.md § Operation record)",
+      "format": "json: one operation record (environment.md \u00a7 Operation record)",
       "writer": [
         "src/stores.ts"
       ],
@@ -76,7 +76,7 @@
       "name": "environment-settings",
       "path": ".event4u/environment/settings.json",
       "root": "home",
-      "format": "json: the global defaults of the three clocks and the warning lead (environment.md § Lifetime)",
+      "format": "json: the global defaults of the three clocks and the warning lead (environment.md \u00a7 Lifetime)",
       "writer": [
         "src/stores.ts"
       ],
@@ -142,12 +142,35 @@
       "note": "Written from roadmap step 7.1 on."
     },
     {
+      "name": "environment-setups",
+      "path": ".event4u/environment/setups/<setup>.json",
+      "root": "home",
+      "format": "json: {schema: 1, repository, name, cloned: [{member, path, dir, remote, branch, at}]}, which members setup cloned into one environment repository",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment setup --undo; else delete the file",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "setups"
+      ],
+      "note": "Written by setup (environment-repository roadmap 2.1, 2.2) through writeStore (store environment.setups); setup --undo shrinks it to the members it kept and deletes it when none is left."
+    },
+    {
       "name": "environment-manifest",
       "path": "agent-environment.yml",
       "root": "workspace",
-      "format": "yaml: the manifest, schema 1 (environment.md § Manifest), with a # from <role>:<path>:<line> comment on every line init read",
+      "format": "yaml: the manifest, schema 1 (environment.md \u00a7 Manifest), with a # from <role>:<path>:<line> comment on every line init read",
       "writer": [
-        "src/init.ts"
+        "src/init.ts",
+        "src/project-init.ts"
       ],
       "readers": [
         "src/manifest.ts"
@@ -162,7 +185,7 @@
         "agent-environment.yml"
       ],
       "session_text": true,
-      "note": "Written only by init --write, into the environment repository given by --into, else the first repository; meant to be committed. Holds key names, never values; the full text passes the secret guard (store environment.manifest) before it lands."
+      "note": "Written by init --write (into --into, else the environment repository above, else the first repository; init adds the environment section to an environment repository's file that has only a project section) and by project init --write (the project section, into --into, else this folder); never over an existing file otherwise; meant to be committed. Holds key names, never values; the full text passes the secret guard (store environment.manifest) before it lands."
     }
   ]
 }

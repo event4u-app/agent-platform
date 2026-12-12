@@ -827,7 +827,7 @@ Every `space` command takes `--vault <name>` (except `status`) and `--json`. Wit
 | `sync confirm on\|off` / `sync approve [<profile>]` | Off (the default): new plugins and Desktop extensions reach every account automatically. On: they wait for `sync approve`; updates of what an account already has always go through. |
 | `sync follow <profile> [--from <profile\|default>]` / `sync unfollow <profile>` [`--app claude-desktop`] | Choose what an account follows, or stop it following. An account that stops keeps what it has. |
 | `claude-settings set <path> <json>` / `unset <path>` | Change one value in `~/.claude/settings.json` (`set env.DISABLE_AUTOUPDATER '"1"'`) and apply it everywhere. A path is dotted, or a JSON array for keys that contain a dot (`'["enabledPlugins","lsp@acme.tools"]'`). |
-| `claude-settings rule allow\|deny\|ask <rule>… on\|off` | Add or remove permission rules, such as `Bash(git *)`, for every account. |
+| `claude-settings rule allow\|deny\|ask <rule>… on\|off` | Add or remove permission rules, such as `Bash(git *)`, for every account. An allow rule that covers a whole tool (`Bash(*)`, `Edit`, `Read(//**)`, `WebFetch`, `mcp__github`) is written as asked, with a warning on stderr naming what it allows (`--json`: a `warnings` list); an ask or deny rule still wins over it. |
 | `config export <profile>` <Badge text="Claude only" variant="note" /> | Write a settings-only bundle to stdout. Never contains logins. |
 | `config import <profile>` <Badge text="Claude only" variant="note" /> | Read such a bundle from stdin. |
 

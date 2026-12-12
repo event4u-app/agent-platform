@@ -154,29 +154,46 @@ reaches every member's sessions.
 
 ## Phase 1 — The file and its reader
 
-- [ ] **1.1 `project` section of `agent-environment.yml`** in the environment roadmap's contract
+- [x] **1.1 `project` section of `agent-environment.yml`** in the environment roadmap's contract
       (`AE:docs/contracts/environment.md`, its 1.4): members, main, modules and packages with
       agent material, optional members. One schema version for both sections.
-      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): the contract `AE:docs/contracts/environment.md` (its 1.4) is being written there; `AE:` is not on main yet.
-- [ ] **1.2 Reader** in `AE:`: find the environment repository of a folder (walk upward past
+      done: 2026-12-12, `AE:docs/contracts/environment.md` § Environment repository (members with path, remote,
+      branch, role, optional; `main`; `modules` as `<member>:<path>`; a file with only a project section is
+      valid, plan and doctor need the environment section); `AE:src/manifest.ts` (`parseProjectFile`,
+      `remoteProblem`: no credential, no helper, no leading `-`); `AE:tests/project.test.ts`.
+- [x] **1.2 Reader** in `AE:`: find the environment repository of a folder (walk upward past
       member repositories to the first folder with `agent-environment.yml` that has a `project`
       section), parse, validate, list members with their state. No writes. Exported as a small
       package only when a second product imports it (Nexus reads it through the CLI).
       verify: fixtures for a nested member, a module path, a missing member, a nested
       environment repository (refused), a Windows path.
-      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): the reader lives in `AE:`, which is not on main yet.
+      done: 2026-12-12, `AE:src/project.ts` (`findEnvironmentRepository`, `readProject`; nested refused, a broken
+      file on the walk refuses, a symlinked member is `outside`), `agent-environment project [--dir]`;
+      `AE:tests/project.test.ts` (nested member, module path, missing member, nested repository, forward-slash
+      paths and a backslash refused), `AE:tests/no-exec.test.ts` (runs no process).
 
 ## Phase 2 — One-step setup
 
-- [ ] **2.1 `agent-env setup`** as in § Setup; `agent-nexus project setup` passes through the
+- [x] **2.1 `agent-env setup`** as in § Setup; `agent-nexus project setup` passes through the
       bridge.
-      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1) and this file's 1.2.
-- [ ] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
+      done: 2026-12-12, `AE:src/setup.ts`, `AE:src/git.ts` (no shell, `GIT_ALLOW_PROTOCOL`, a member's git never
+      reaches the parent repository); `AE:tests/setup.test.ts` (clone at a nested path on the named branch,
+      optional only with `--with`, fetch without touching the tree, dirty and not-a-repository untouched,
+      outside skipped, idempotent, CLI exit 1 on a failed member). The Nexus pass-through is 2.1b.
+- [ ] **2.1b `agent-nexus project setup`** passes `setup` through Nexus's bridge to Agent Environment.
+      blocked (2026-12-12): the bridge is `NX:agents/roadmaps/road-to-environments-started-from-nexus.md` 1.1–1.3, not built; Nexus reads Agent Environment only through its CLI (D3).
+- [x] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
       never removed.
-      blocked (2026-12-12): waits for 2.1 (agent-environment Phase 1, lane env1).
-- [ ] **2.3 `agent-env project init`** from an existing Nexus project or a folder of checkouts:
+      done: 2026-12-12, store `setups` (`AE:src/stores.ts`, `AE:store-manifest.json`), `setup --undo`;
+      `AE:tests/setup.test.ts` (removes a clean clone; keeps one with a change, an ignored file, a local commit,
+      a stash, another worktree, a symlink, and every member setup did not clone; each check seen red).
+- [x] **2.3 `agent-env project init`** from an existing Nexus project or a folder of checkouts:
       a proposed `project` section from `projects.json` and the members' remotes; nothing else.
-      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1) and this file's 1.1.
+      done: 2026-12-12, `AE:src/project-init.ts` (`project init [--repo [<name>=]<dir>]… [--write [--into]]`:
+      members from a folder of checkouts or `--repo`, remote and branch read from `.git` files, no process; a
+      remote with a credential is left out and named); `AE:tests/project-init.test.ts`. From a Nexus project:
+      Nexus passes its project's folders as `--repo` through its bridge (2.1b's blocker); nothing reads
+      `projects.json` from here.
 - [ ] **2.4 A second person**: a clean machine clones `galawork-environment` and gets every
       member at its place with one command. verify: the acceptance run EA-4, recorded.
       blocked (2026-12-12): needs 2.1–2.3 and a clean second machine (the owner's acceptance run EA-4).
@@ -198,9 +215,12 @@ reaches every member's sessions.
 
 - [ ] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
       there (as a change to commit), personal parts stay in `projects.json`.
-      blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): Nexus reads the file through the product's CLI (1.2 here).
-- [ ] **4.2 Agent Environment** reads its manifest from the same file (environment 1.5).
-      blocked (2026-12-12): the environment roadmap's 1.5, lane env1's own work.
+      blocked (2026-12-12, rescreened): the reader it calls is built (`agent-environment project --json`, 1.2); Nexus calls it only through its bridge, `NX:agents/roadmaps/road-to-environments-started-from-nexus.md` 1.1–1.3, not built.
+- [x] **4.2 Agent Environment** reads its manifest from the same file (environment 1.5).
+      done: 2026-12-12, `plan` and `doctor` without `--manifest` read the environment repository's file when the
+      folder has none; `init` without `--into` writes into it and adds the environment section to a file with
+      only a project section (prefix unchanged, validated, guarded) — #136's kept finding 6; `AE:tests/walk.test.ts`
+      (each of the three seen red with the walk taken out).
 - [ ] **4.3 Handover W-H1**: agent-config's root walk continues past a member's `.git` when a
       parent holds `agent-environment.yml` with a `project` section, and maps the member's and
       module's agents folder to `agents/<member>/<path>/` there; without one, unchanged.
@@ -208,19 +228,23 @@ reaches every member's sessions.
 - [ ] **4.4 Handover W-H2**: agent-config's settings cascade gains the environment repository's
       layer between user-global and the member (WQ-5).
       blocked (2026-12-12): an agent-config change (handover W-H2); `AC:` is writer-frozen here until cutover 6.2.
-- [ ] **4.5 Every surface** for the new commands: help, `--json` snapshots, what the app may run,
+- [x] **4.5 Every surface** for the new commands: help, `--json` snapshots, what the app may run,
       both languages, three platforms, docs.
-      blocked (2026-12-12): needs Phase 2's commands, which wait for agent-environment Phase 1 (lane env1).
+      done: 2026-12-12, for Agent Environment's own surfaces: help + `AE:tests/snapshots/help.txt`, `--json` shapes
+      in the contract and CLI tests, store `setups` in `AE:store-manifest.json`, README; languages: a CLI with
+      English output only, no GUI text; platforms: forward-slash member paths, backslash and drive letters
+      refused, symlink cases skip only where Windows lacks the privilege. What the app may run (Nexus's
+      allowlist), Nexus's languages and tray arrive with the bridge (2.1b's blocker).
 
 ## Phase 5 — Task folders (WQ-4: ADR-012 option B, below the environment repository)
 
 - [ ] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
       sibling-relative reference between them (the read of the projects roadmap's 0.1)?
-      blocked (2026-12-12): built together with 5.2 (decision 2026-12-12, lane ready2): the detection's only caller is 5.2's placement, which needs the environment repository's location from 1.2 (lane env1); a detector with no caller would be dead code.
+      blocked (2026-12-12): built together with 5.2 (decision 2026-12-12, lane ready2): the detection's only caller is 5.2's placement; a detector with no caller would be dead code.
 - [ ] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
       path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
       the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
-      blocked (2026-12-12): waits for 1.2 (agent-environment Phase 1, lane env1): the task folder sits below the environment repository the reader finds.
+      blocked (2026-12-12, rescreened): 1.2 is built (`agent-environment project --json` names the repository), but Nexus places trees and reads Agent Environment only through its bridge (`NX:agents/roadmaps/road-to-environments-started-from-nexus.md` 1.1–1.3, not built).
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
       blocked (2026-12-12): needs 5.2, and agent-config's cleanup root is part of W-H1 (writer freeze 6.2).

@@ -50,7 +50,8 @@ crowd.
 
 - A load generator of our own (CD3).
 - A capacity statement ("handles N users") (CD9; RQ9).
-- Load from several machines, a cloud or proxies.
+- Load from several machines, a cloud or proxies (several of the owner's own machines:
+  `road-to-a-capacity-measured-from-another-machine.md`, RQ9).
 - Any crowd on a host the project does not own (CD6).
 - A model call in the timed path (CD2).
 - Light engines for the crowd: they do not measure the user's browser.
@@ -132,7 +133,8 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
       - RQ9 — 1 defects under concurrency only (this file) / 2 also capacity, as its own roadmap with more than
         one machine: **2, 10 of 16.** Reason: honours the owner's "Last … verbessern" without widening this
         file; capacity gets its own roadmap. Dissent (6): keep to defects only. Revisit if that roadmap finds
-        no second machine to run on. To do (a later lane): draft the capacity roadmap.
+        no second machine to run on. Drafted 2026-12-12: `road-to-a-capacity-measured-from-another-machine.md`
+        (its steps that need the owner's machines stay open there).
       - CQ4 — 1 fixed number at once / 2 arrivals per second: **split, 8 to 8** — stays the owner's.
 - [x] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
       fixture site: generator memory and CPU, per-step reporting, host
@@ -340,7 +342,7 @@ blocked (5.1–5.4): owner (CQ8, CQ3's production row); until then the crowd com
 | Crowd as a step before a merge | 0.4's spread small enough on one review system for three weeks |
 | Persona and accessibility explorers | the swarm roadmap adopts roles; accessibility through the existing audit skill |
 | Findings kept across projects | the memory roadmap carries a project-scoped class for them |
-| Load from a second machine / capacity | RQ9 option 2; then its own roadmap |
+| Load from a second machine / capacity | RQ9 option 2 (arena 2026-12-12): `road-to-a-capacity-measured-from-another-machine.md` |
 
 ## Risk register
 
