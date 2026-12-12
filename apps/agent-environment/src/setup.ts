@@ -184,25 +184,45 @@ const random = (): string => randomBytes(6).toString("hex");
 
 const code = (err: unknown): string => (err as NodeJS.ErrnoException).code ?? (err as Error).message;
 
-/** Removes `from` and its parents up to `top` while they are empty folders this run created. */
-function removeCreated(from: string, top: string | undefined): void {
-  if (top === undefined) return;
-  for (let d = from; within(top, d); d = path.dirname(d)) {
+/**
+ * Creates `parent` one folder at a time and returns the folders this call created, outermost first.
+ * Not `mkdirSync(recursive)`'s return value: on Windows it does not compare equal to the path passed in.
+ */
+function makeParents(parent: string): string[] {
+  const missing: string[] = [];
+  for (let d = parent; !exists(d); d = path.dirname(d)) {
+    if (path.dirname(d) === d) break;
+    missing.unshift(d);
+  }
+  const made: string[] = [];
+  for (const d of missing) {
+    try {
+      fs.mkdirSync(d);
+      made.push(d);
+    } catch (err) {
+      if (code(err) !== "EEXIST") {
+        removeCreated(made);
+        throw err;
+      }
+    }
+  }
+  return made;
+}
+
+/** Removes the folders this run created, innermost first, while they are empty. */
+function removeCreated(made: readonly string[]): void {
+  for (const d of [...made].reverse()) {
     try {
       fs.rmdirSync(d);
     } catch {
       return;
     }
-    if (d === top) return;
   }
 }
 
-/** The folders from `top` (the first one mkdir created) down to `parent`, relative to the repository, outermost first. */
-function createdList(repoDir: string, top: string | undefined, parent: string): string[] {
-  if (top === undefined) return [];
-  const out: string[] = [];
-  for (let d = parent; within(top, d) && within(repoDir, d) && d !== repoDir; d = path.dirname(d)) out.unshift(path.relative(repoDir, d).split(path.sep).join("/"));
-  return out;
+/** The created folders inside the repository, relative to it, outermost first. */
+function createdList(repoDir: string, made: readonly string[]): string[] {
+  return made.filter((d) => d !== repoDir && within(repoDir, d)).map((d) => path.relative(repoDir, d).split(path.sep).join("/"));
 }
 
 interface Outcome {
@@ -226,23 +246,23 @@ function clone(env: Env, repo: EnvironmentRepository, m: MemberView): Outcome {
   const problem = cloneProblem(m);
   if (problem !== null) return problem;
   const parent = path.dirname(m.dir);
-  const top = fs.mkdirSync(parent, { recursive: true });
-  const created = createdList(repo.dir, top, parent);
+  const made = makeParents(parent);
+  const created = createdList(repo.dir, made);
   const real = realOrPlanned(m.dir);
   if (real === null || !within(repo.dir, real)) {
-    removeCreated(parent, top);
+    removeCreated(made);
     return { result: "skipped", reason: "outside the environment repository; setup only places members below it" };
   }
   const tmp = path.join(parent, `.${path.basename(m.dir)}.agent-env-clone-${random()}`);
   try {
     fs.mkdirSync(tmp);
   } catch (err) {
-    removeCreated(parent, top);
+    removeCreated(made);
     return { result: "failed", reason: `could not create a folder beside it (${code(err)})` };
   }
   const drop = (): void => {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
-    removeCreated(parent, top);
+    removeCreated(made);
   };
   const args = ["clone", "--quiet", "--no-recurse-submodules", ...(m.branch ? ["--branch", m.branch] : []), "--", m.remote as string, tmp];
   let r;
@@ -418,6 +438,10 @@ function removeCreatedFolders(repoDir: string, created: readonly string[]): void
 /** Moves the member aside, checks it again there, and removes it; returns why it stays, or null once it is gone. */
 function removeMember(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
   const aside = path.join(path.dirname(e.dir), `.${path.basename(e.dir)}.agent-env-undo-${random()}`);
+  // Windows refuses to move a folder that is this process's current folder; undo started inside the member steps out first.
+  const here = realOrPlanned(process.cwd());
+  const dir = realOrPlanned(e.dir);
+  if (here !== null && dir !== null && within(dir, here)) process.chdir(repo.dir);
   try {
     fs.renameSync(e.dir, aside);
   } catch (err) {
