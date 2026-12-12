@@ -29,7 +29,9 @@ one line in `package.json` `bin`.
 `store-manifest.json` with its delete path.
 
 ```
-settings.json                         global settings (read only in this phase)
+settings.json, settings.json.lock     global settings (agent-environment settings) and their lock
+surfaces.json                         surfaces that read status lately (status --surface)
+supervisor.pid                        the supervisor's pid while it runs
 slots.json, slots.lock                the slot table and its lock
 environments/<id>.lock                one lock per environment
 environments/<id>/state.json          the environment record
@@ -99,7 +101,7 @@ links:
   - { from: web, to: api, probe: "wget -q -O- http://api/health", timeout: 60 }
 switches:                        # read and kept in the state; enforced in roadmap Phase 6
   gps: { default: off, services: [gps], off: { GPS_URL: "" } }
-lifetime: { lifetime: 8h, retention: 7d, share: 2h }
+lifetime: { lifetime: 8h, retention: 7d, share: 2h, maximum: 3d }   # maximum: the longest one run lasts for an agent
 forbidden_hosts: [shop.example.com]
 debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sharing)
 ```
@@ -148,21 +150,93 @@ Database `ae_<project>_<slot>_<name>`. Address `http://127.0.0.1:<port>/`.
 reason, trees{repo: {dir, source: flag|tree|main}}, clocks, databases[{name,
 database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
 links[{from, to, ok, detail}], switches{name: on|off}, bind{address, shared},
-share (§ Sharing), op, created, updated`; with `--services`, `services[{service, state, health}]`
-from Compose.
+share (§ Sharing), op, rebuilt (only on a record sweep wrote from labels), created, updated`; with
+`--services`, `services[{service, state, health}]` from Compose.
 
-### Clocks
+### Clocks (roadmap Phase 3)
 
-`clocks.<lifetime|retention|share> = {value, source, deadline}`; `value` is a
-duration (`30m`, `8h`, `7d`), `never`, or an ISO time; `source` is `flag`,
-`manifest`, `setting` or `built-in`; `deadline` is ISO or null. Precedence:
-`--for` → manifest `lifetime:` → setting (`clock.<name>`) → built-in (8h, 7d, 2h;
-warning 15m is reserved for Phase 3; the share clock of a `real` environment, 30m, is in § Sharing). Values resolve
-once and stay; a start runs the lifetime again from its stored value. Wall clock.
+`clocks.<lifetime|retention|share> = {value, source, deadline}`, and on the
+lifetime also `started` (when this run began) and `extensions` (how often an
+agent extended it). `value` is a duration (`30m`, `8h`, `7d`), `never`, or an
+ISO time; `source` is `flag`, `manifest`, `setting`, `built-in`, or `labels` (a
+record rebuilt from the engine); `deadline` is ISO or null. Precedence: `--for`
+→ manifest `lifetime:` → setting (`clock.<name>`) → built-in (8h, 7d, 2h; the
+share clock of a `real` environment, 30m, is in § Sharing). A default (not a
+flag) longer than the manifest's `lifetime.maximum` is cut to it (source
+`manifest`). Values resolve once and stay, so a changed setting never touches a
+running environment; a start runs the lifetime again from its stored value.
+Wall clock, also while the machine sleeps (OQ-8). The share clock's deadline is
+set only while shared, and equals `share.until`.
 
-In this phase the lifetime is enforced: past its deadline, `sweep` stops the
-environment and starts the retention; past the retention, `sweep` removes it with
-its data. A stop by hand starts the retention too.
+The lifetime stops the environment and starts the retention; the retention
+removes it with its data; a stop by hand starts the retention too. The share
+clock runs only while shared (Phase 8).
+
+`agent-environment lifetime [<env>]` reads them; it changes them with:
+
+| Flag | Effect |
+|---|---|
+| `--for <d>` | the lifetime's value (source `flag`); while it runs, its deadline is `<d>` from now |
+| `--extend <d>` | a duration added to the running deadline; the value stays for the next start; refused when it is not running |
+| `--keep <d>` | the retention's value; while it runs (stopped, parked), its deadline from now |
+| `--share-for <d>` | the share's value; while shared, its deadline from now |
+
+`<d>` is a duration, an ISO time or `never` (`--extend`: a duration only). A
+change of a running environment rewrites the labels in its overlay and
+recreates the gateway alone (`compose up -d --no-deps ae-gateway`), so the
+gateway carries the current deadlines; the other services take them at their
+next start, and networks and volumes keep the labels of their creation.
+
+### Settings (roadmap 3.2)
+
+`agent-environment settings` lists, `settings get <key>` reads, `settings set
+<key> <value>` and `settings unset <key>` write `settings.json` (under
+`settings.json.lock`, through the secret guard). Keys: `clock.lifetime`,
+`clock.retention`, `clock.share` (a duration, an ISO time or `never`),
+`clock.warning` (a duration; built-in 15m), `ports.base` (1024–65000; 47100),
+`slots.max` (1–500; 64). A key not set is its built-in value; an unknown or
+malformed value in the file is ignored as if not set. A change reaches only
+environments started afterwards: their slot, port and clocks resolved at start
+stay.
+
+### Warnings (roadmap 3.5)
+
+`status --json` (and `status <env> --json`, `lifetime --json`) carries
+`warnings: [{env, clock, deadline, minutes, message}]`: one per running clock
+whose deadline is no further away than the warning lead (`clock.warning`, 15m).
+The share clock warns only while shared. A surface that shows them (a window, a
+tray, a watching terminal) calls `status --json --surface <name>`, which records
+it in `surfaces.json`; a surface counts as open for 3 minutes after that. The
+supervisor sends the operating system's notification for a warning, once per
+clock and deadline, only while no surface is open: macOS `osascript` (title and
+body as arguments, never as script text), Linux `notify-send`, Windows none yet
+(the warning stays in `status`).
+
+### The supervisor (roadmap 3.3, 3.6)
+
+A detached `agent-environment __supervise`, started by `up` and `start` when an
+environment runs and no supervisor is alive. One per home: it takes
+`supervisor.pid` with O_EXCL; a pid file whose process is gone is taken over,
+one whose process lives wins and the newcomer exits. Every 60 s it runs `sweep`
+(its first round with the rebuild below), then warns; it exits as soon as no
+environment is `starting`, `ready` or `degraded`, and after 5 rounds in a row
+whose sweep failed (an engine that stays down), removing its pid file. It is no
+service: nothing starts it at login, and without a running environment it does
+not run. After a restart of the machine or the engine (every part has
+`restart: "no"`, so nothing comes back on its own), the next command, or the
+supervisor's first round, enforces what ran out meanwhile.
+
+### Opening rules (roadmap 3.7, OQ-7)
+
+| Change | A person | An agent |
+|---|---|---|
+| a lifetime, retention, share or default (`settings`) of `never` | yes | refused |
+| shortening a clock | yes | yes |
+| a lifetime past `started + lifetime.maximum` (`up --for`, `lifetime --for`, `--extend`) | yes | refused |
+| extending without a maximum | yes | once per run, by at most the default lifetime (manifest, else setting, else 8h) |
+
+A refusal exits 2 with `needs: "person"` (and `maximum` when that was the
+limit) in the JSON error.
 
 ## Labels
 
@@ -173,10 +247,19 @@ On every service, network and volume the overlay creates:
 | `dev.event4u.environment.id` | `<project>.<tree>` |
 | `dev.event4u.environment.project` / `.tree` / `.slot` | the key and slot |
 | `dev.event4u.environment.lifetime-deadline` / `.retention-deadline` / `.share-deadline` | ISO, or `none` |
+| `dev.event4u.environment.lifetime` / `.retention` / `.share` | the clock values |
+| `dev.event4u.environment.manifest` | the manifest's path |
 
 The labels decide what runs; the state file decides what is reserved. `doctor`
-names a labelled resource without a state (`orphaned`); `sweep` lists them and
-removes none.
+names a labelled resource without a state (`orphaned`). `sweep` (the command,
+and the supervisor's first round) writes such a state again from the labels
+(roadmap 3.4): the gateway's labels first (they are the newest), the slot
+claimed again (refused when another environment holds it), the port from the
+gateway's published port, the clocks with source `labels`, the databases from
+the manifest; state `degraded` when a part runs, else `stopped` (`parked` with
+no container). Its retention runs from the lifetime's deadline when that passed.
+A resource without the id, project, tree and slot labels stays an orphan:
+listed, never removed.
 
 ## The overlay
 
@@ -231,15 +314,17 @@ while one runs is refused (exit 3).
 | Command | Answer |
 |---|---|
 | `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url}`, then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
-| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, links[]}}` |
-| `status` | `{environments: [record…]}`; with `<env>`: `{environment: record}` |
+| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[]}}` |
+| `status` | `{environments: [record…], warnings[]}`; with `<env>`: `{environment: record, warnings[]}` |
+| `lifetime` | `{id, state, clocks, maximum, defaultLifetime, changed[], relabelled, warnings[]}` |
+| `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
 | `url` | `{env, url, state, shared, shareUrl}` |
 | `logs` | `{env, service, logs}` |
 | `stop` | `{id, state, retentionDeadline}` |
 | `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
 | `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`) |
 | `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
-| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|failed-op\|error, detail}], opsDropped, orphans[]}` |
+| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
 | any error | `{error: {exit, message, …}}` |
 
@@ -257,7 +342,9 @@ them); `null` with `engine` set when the engine did not answer.
 
 ## Who may open
 
-A lifetime of `never`, `remove --data` and `share` (every data class) need a person: stdin and stdout are a
+A clock or default of `never`, a lifetime past the manifest's maximum, an
+agent's extension beyond § Opening rules, `remove --data`, `share` (every data
+class) and lengthening a running share need a person: stdin and stdout are a
 terminal and none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_THREAD_ID`,
 `CODEX_SANDBOX`, `AGENT_SWITCH_HOST_PANE`, `AGENT_SWITCH_PARENT_SESSION`,
 `ANTIGRAVITY_AGENT`, `GEMINI_CLI` is set. No flag claims to be a person; a pipe or
@@ -267,8 +354,10 @@ the retention was set when the environment started.
 
 ## `sweep`
 
-Runs before every command (except `help` and the detached worker) when a deadline
-passed or an operation is open, and as `agent-environment sweep`. Idempotent; an
+Runs before every command (except `help`, the detached worker, the supervisor
+and `mcp serve`, and a command given `--read-only`) when a deadline passed or an
+operation is open, and as `agent-environment sweep`, which also rebuilds lost
+state files (§ Labels). Idempotent; an
 engine error on one environment is reported and the others go on. Finished
 operation records older than 7 days are dropped.
 
@@ -324,9 +413,15 @@ of them carries, or `0.0.0.0` / `::` for every interface; without it, the one
 private IPv4 address of a non-virtual interface, refused when there are none or
 several. Loopback is refused (it is the default already).
 
-The share clock: `--for`, else the manifest's `lifetime.share`, else the setting
-`clock.share`, else 2h; for a `real` environment without `--for`, at most 30m.
-`never` is refused. The deadline is never past the lifetime's.
+The share clock: `--for`, else a value set with `lifetime --share-for`, else the
+manifest's `lifetime.share`, else the setting `clock.share`, else 2h; for a
+`real` environment without `--for`, at most 30m. `never` is refused. The
+deadline is never past the lifetime's.
+
+While shared, `lifetime --share-for <d>` moves the share's deadline to now + d
+and a lifetime change that ends earlier cuts it to the lifetime's deadline; both
+recreate only the gateway with its share binding, so the share stays open.
+Lengthening a running share is a person's act; shortening it is open to everyone.
 
 **Data class** (`data.class` in the manifest: `synthetic` or `real`; missing
 counts as `real` and says so): a `real` share asks on the terminal, after
@@ -380,10 +475,50 @@ its interface has another one now; `gone` when none has it) and `asks-for-access
 (the share address answers 401). A failed share check is a finding too
 (`share-address`, `share-open`, `share-unreachable`).
 
+## Agents: `mcp serve` (roadmap 5.1)
+
+`agent-environment mcp serve [--read-only]`: a stdio MCP server, JSON-RPC 2.0
+one message per line, no SDK, no port, no network, after the repository's
+`docs/contracts/mcp.md` (tool register, annotations, caps). Each tool runs this
+CLI in the server's process with `--json`, and its caller is always an agent,
+whatever the process looks like: a lifetime of `never` and a lifetime past the
+rules of § Opening rules are refused exactly as for an agent in a terminal.
+
+| Tool | Command | Tier |
+|---|---|---|
+| `environment_plan {tree?, for?}` | `plan --read-only` | 0 |
+| `environment_status {env?}` | `status [<env>] --read-only` | 0 |
+| `url_get {env?}` | `url [<env>] --read-only` | 0 |
+| `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
+| `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
+| `environment_stop {}` | `stop` | 2 |
+| `environment_toggle {name, value}` | `switch <env> <name> on\|off` once that command exists (roadmap Phase 6); until then `isError: true`, "not available until switches land" | 2 |
+| `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
+
+The acting tools take no environment id and no tree: they act on the
+environment of the folder the server was started in. Not offered: `share`,
+`remove` (with or without `--data`), `reset`, `settings`, a lifetime of `never`.
+A refusal is `isError: true` with the CLI's sentence.
+
+## A reviewer reads, never acts (roadmap 5.4)
+
+A reviewer gets the address and the logs of another's environment without
+starting or changing anything:
+
+- **CLI:** `plan`, `status`, `url` and `logs` take `--read-only`: the sweep that
+  runs before every command is skipped, and nothing is written (`status
+  --surface` is refused with it). The command answers what the state file says,
+  also for an environment past its deadline.
+- **MCP:** `agent-environment mcp serve --read-only` serves the four reads alone
+  (with their own instructions); a call of an acting tool answers `isError: true`.
+  The full server's reads pass `--read-only` as well.
+
+A reviewer that needs an environment of its own asks for it like every agent:
+the full server, or `up`, in its own tree.
+
 ## Not in this contract yet
 
-Settings writes, `lifetime <env>`, warnings and the supervisor (Phase 3); `mcp
-serve` (Phase 5); switching a running environment (Phase 6); `reset` and the data
-class taken from the data source (Phase 7; sharing reads `data.class` from the
-manifest until then). Their seams: the three clocks in every record, `switches`
-in the manifest and the state.
+Switching a running environment (Phase 6); `reset` and the data class taken
+from the data source (Phase 7; sharing reads `data.class` from the manifest
+until then). Their seams: the three clocks in every record, `switches` in the
+manifest and the state.

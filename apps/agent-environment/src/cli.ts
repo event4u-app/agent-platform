@@ -9,6 +9,10 @@ import { type Args, checkCommand, parseArgs } from "./args.js";
 import { callerFrom } from "./caller.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { initCommand } from "./commands/init.js";
+import { lifetimeCommand } from "./commands/lifetime.js";
+import { mcpCommand } from "./commands/mcp.js";
+import { settingsCommand } from "./commands/settings.js";
+import { superviseCommand } from "./commands/supervise.js";
 import { planCommand } from "./commands/plan.js";
 import { logsCommand, statusCommand, urlCommand } from "./commands/status.js";
 import { removeCommand, stopCommand } from "./commands/stop.js";
@@ -20,6 +24,7 @@ import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
 import { EnvError, EXIT } from "./errors.js";
 import { HELP } from "./help.js";
+import { osNotifier } from "./notify.js";
 import { fetchProbe } from "./probe.js";
 import { hostRunner } from "./share.js";
 import { sweep, sweepDue } from "./sweep.js";
@@ -49,6 +54,7 @@ export function realDeps(io: Io): Deps {
     http: fetchProbe,
     caller: callerFrom(io.env, io.tty),
     cwd: process.cwd(),
+    notifier: osNotifier(),
     spawnDetached(args) {
       const child = spawn(process.execPath, [fileURLToPath(new URL("./index.js", import.meta.url)), ...args], { detached: true, stdio: "ignore", env: { ...process.env, ...io.env }, windowsHide: true });
       child.unref();
@@ -72,7 +78,8 @@ async function askTerminal(question: string): Promise<string | null> {
   }
 }
 
-const NO_SWEEP = new Set(["help", "__op"]);
+// The supervisor sweeps on its own; mcp serve sweeps per acting call, never for a read.
+const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -102,6 +109,14 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return shareCommand(c);
     case "unshare":
       return unshareCommand(c);
+    case "lifetime":
+      return lifetimeCommand(c);
+    case "settings":
+      return settingsCommand(c);
+    case "mcp":
+      return mcpCommand(c, main, packageVersion());
+    case "__supervise":
+      return superviseCommand(c);
     case "__op":
       return opWorker(c);
     default:
@@ -137,7 +152,8 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
         return EXIT.ok;
       },
     };
-    if (!NO_SWEEP.has(command) && command !== "sweep" && sweepDue(io.env, d.now())) {
+    // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce.
+    if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && sweepDue(io.env, d.now())) {
       const r = await sweep(io.env, d);
       for (const x of r.actions) io.err(`agent-environment: sweep: ${x.env}: ${x.action} — ${x.detail}\n`);
     }

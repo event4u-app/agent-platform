@@ -48,6 +48,8 @@ export interface EnvRecord {
   /** The running share (roadmap Phase 8), null or absent when not shared. */
   share?: ShareInfo | null;
   op: string | null;
+  /** Set when sweep wrote this record again from the engine's labels (roadmap 3.4). */
+  rebuilt?: string;
   created: string;
   updated: string;
 }

@@ -148,6 +148,9 @@ export interface RunOpts {
   confirm?: Deps["confirm"];
   host?: Deps["host"];
   platform?: string;
+  /** Collects every detached start (`__op <id>`, `__supervise`). */
+  spawned?: string[][];
+  notifier?: Deps["notifier"];
 }
 
 export interface Result {
@@ -174,7 +177,11 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
     caller: callerFrom(env, o.tty ?? false),
     cwd: o.cwd ?? f.main,
     // A pid no process has, so the "worker" is gone as soon as anyone looks.
-    spawnDetached: () => 2147483646,
+    spawnDetached: (args) => {
+      o.spawned?.push(args);
+      return 2147483646;
+    },
+    ...(o.notifier ? { notifier: o.notifier } : {}),
     interfaces: o.interfaces ?? (() => ({ lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }], en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }] })),
     ...(o.confirm ? { confirm: o.confirm } : {}),
     ...(o.host ? { host: o.host, platform: o.platform ?? "darwin" } : {}),

@@ -1,9 +1,9 @@
 // Argument parsing shared by every command.
 import { usage } from "./errors.js";
 
-const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services"]);
+const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only"]);
 const MULTI = new Set(["tree"]);
-const VALUE = new Set(["manifest", "for", "out", "tail", "interface"]);
+const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface"]);
 
 export interface Args {
   readonly positional: string[];
@@ -50,20 +50,24 @@ export function parseArgs(argv: readonly string[]): Args {
 /** Which options each command takes, beyond --json; and how many positionals (the command included). */
 export const COMMANDS: Readonly<Record<string, { options: readonly string[]; positionals: readonly [number, number] }>> = {
   init: { options: ["out", "force", "print"], positionals: [1, 1] },
-  plan: { options: ["manifest", "tree", "for"], positionals: [1, 1] },
+  plan: { options: ["manifest", "tree", "for", "read-only"], positionals: [1, 1] },
   up: { options: ["manifest", "tree", "for", "detach"], positionals: [1, 2] },
   start: { options: ["manifest", "tree", "detach"], positionals: [1, 2] },
   stop: { options: ["manifest", "tree"], positionals: [1, 2] },
   remove: { options: ["manifest", "tree", "data"], positionals: [1, 2] },
-  status: { options: ["services"], positionals: [1, 2] },
-  url: { options: ["manifest", "tree"], positionals: [1, 2] },
-  logs: { options: ["manifest", "tree", "tail"], positionals: [1, 3] },
+  status: { options: ["services", "read-only", "surface"], positionals: [1, 2] },
+  url: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
+  logs: { options: ["manifest", "tree", "tail", "read-only"], positionals: [1, 3] },
+  lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for"], positionals: [1, 2] },
+  settings: { options: [], positionals: [1, 4] },
+  mcp: { options: ["read-only"], positionals: [2, 2] },
   doctor: { options: ["manifest"], positionals: [1, 1] },
   sweep: { options: [], positionals: [1, 1] },
   share: { options: ["manifest", "tree", "for", "interface"], positionals: [1, 2] },
   unshare: { options: ["manifest", "tree"], positionals: [1, 2] },
   help: { options: [], positionals: [0, 1] },
   __op: { options: [], positionals: [2, 2] },
+  __supervise: { options: [], positionals: [1, 1] },
 };
 
 export function checkCommand(command: string, a: Args): void {

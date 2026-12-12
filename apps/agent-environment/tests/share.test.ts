@@ -277,3 +277,55 @@ test("the share clock: manifest, setting, built-in; a real environment's is cut 
   assert.equal(shareClock(m, env, "1h", "real", null, now).value, "1h", "the person named it, and the confirmation names it");
   assert.throws(() => parseManifest("version: 1\nproject: p\ncompose: { files: [c.yml] }\ngateway: { routes: [ { path: /, service: w, port: 80 } ] }\ndata: { class: secret }\n", "/x/a.yml"), /data\.class: synthetic or real/);
 });
+
+test("a lifetime change while shared recreates the gateway with its share: binding, credential and a deadline never past the lifetime", async (t) => {
+  const f = fixture(t, SYNTHETIC);
+  const clock: Clock = { t: START };
+  assert.equal((await cli(f, ["up"], { clock })).code, 0);
+  const h = homeFiles(f.home);
+  const shared = (await cli(f, ["share", "--for", "2h", "--json"], { ...PERSON, http, clock })).json();
+  assert.equal(h.state().clocks.share.deadline, shared.until, "the share clock is the share's deadline");
+  const bound = (): string[] => (published(h.overlay())[0]?.[1] ?? []).map((p: any) => `${p.host_ip}:${p.target}`);
+  assert.deepEqual(bound(), ["127.0.0.1:80", "192.168.1.20:81"]);
+  const shareLabel = () => h.overlay().services["ae-gateway"].labels["dev.event4u.environment.share-deadline"];
+
+  // An agent shortens the lifetime below the share: the gateway is recreated, still shared, the share cut to the lifetime.
+  clock.t += 30 * 60_000;
+  const r = await cli(f, ["lifetime", "--for", "1h", "--json"], { clock, env: { CLAUDECODE: "1" } });
+  assert.equal(r.code, 0, r.stderr);
+  const cut = new Date(START + 90 * 60_000).toISOString();
+  assert.equal(r.json().relabelled, true);
+  assert.deepEqual(bound(), ["127.0.0.1:80", "192.168.1.20:81"], "the share binding survives the recreate");
+  assert.equal(fs.existsSync(h.credential), true, "the credential stays");
+  assert.equal(h.state().bind.shared, true);
+  assert.equal(h.state().share.until, cut, "never past the lifetime");
+  assert.equal(h.state().clocks.share.deadline, cut);
+  assert.equal(shareLabel(), cut);
+  assert.match(h.conf(), /auth_basic/, "the network listener still asks for access");
+
+  // --share-for while shared: shortening is open to an agent, lengthening is a person's act, never is refused.
+  const shorter = await cli(f, ["lifetime", "--share-for", "15m", "--json"], { clock, env: { CLAUDECODE: "1" } });
+  assert.equal(shorter.code, 0, shorter.stderr);
+  assert.equal(h.state().share.until, new Date(clock.t + 15 * 60_000).toISOString());
+  assert.equal(shareLabel(), h.state().share.until);
+  const longer = await cli(f, ["lifetime", "--share-for", "45m"], { clock, env: { CLAUDECODE: "1" } });
+  assert.equal(longer.code, 2);
+  assert.match(longer.stderr, /a person's act/);
+  assert.equal((await cli(f, ["lifetime", "--share-for", "never"], { ...PERSON, clock })).code, 2);
+  const person = await cli(f, ["lifetime", "--share-for", "4h", "--json"], { ...PERSON, clock });
+  assert.equal(person.code, 0, person.stderr);
+  assert.equal(h.state().share.until, cut, "a person's longer share still ends with the lifetime");
+  assert.deepEqual(bound(), ["127.0.0.1:80", "192.168.1.20:81"]);
+
+  // Unshare ends the share clock too.
+  assert.equal((await cli(f, ["unshare"], { clock })).code, 0);
+  assert.equal(h.state().clocks.share.deadline, null);
+});
+
+test("a value set with lifetime --share-for before sharing is the share's clock", async (t) => {
+  const f = fixture(t, SYNTHETIC);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  assert.equal((await cli(f, ["lifetime", "--share-for", "45m"], { env: { CLAUDECODE: "1" } })).code, 0);
+  const j = (await cli(f, ["share", "--json"], { ...PERSON, http })).json();
+  assert.equal(j.until, new Date(START + 45 * 60_000).toISOString());
+});

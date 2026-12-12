@@ -1,7 +1,9 @@
 import { allStates, logs, pickId, statusOf } from "../environment.js";
 import { usage } from "../errors.js";
+import { warningLead } from "../settings.js";
 import { shareWarnings } from "../share.js";
 import { mustState, type EnvRecord } from "../state.js";
+import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
 import { targetOptions } from "./context.js";
 
@@ -17,16 +19,27 @@ function withShare<T extends EnvRecord>(c: Ctx, s: T): T {
 
 export async function statusCommand(c: Ctx): Promise<number> {
   const given = c.a.positional[1];
+  const surface = c.a.one.get("surface");
+  if (surface !== undefined) {
+    if (c.a.flags.has("read-only")) throw usage("--surface records that a surface is open, so it does not go with --read-only");
+    touchSurface(c.env, checkSurface(surface), c.deps.now(), c.deps.guard);
+  }
+  const now = c.deps.now();
+  const lead = warningLead(c.env);
+  const warnText = (w: { message: string }[]): string => w.map((x) => `warning: ${x.message}\n`).join("");
   if (given === undefined) {
     const all = allStates(c.env).map((s) => withShare(c, s));
-    return c.emit({ environments: all }, all.length ? all.map(row).join("") : "no environments\n");
+    const warnings = warningsOf(all, now, lead);
+    return c.emit({ environments: all, warnings }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
   }
-  const v = withShare(c, await statusOf(c.env, c.deps, mustState(c.env, given), c.a.flags.has("services")));
+  const rec = mustState(c.env, given);
+  const warnings = warningsOf([rec], now, lead);
+  const v = withShare(c, await statusOf(c.env, c.deps, rec, c.a.flags.has("services")));
   const human = `${row(v)}  tree ${v.tree}, slot ${v.slot}, compose project ${v.composeProject}
 ${Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n")}
 ${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
 `;
-  return c.emit({ environment: v }, human);
+  return c.emit({ environment: v, warnings }, `${human}${warnText(warnings)}`);
 }
 
 export function urlCommand(c: Ctx): number {

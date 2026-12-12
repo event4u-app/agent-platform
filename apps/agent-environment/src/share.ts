@@ -17,7 +17,7 @@ import { failed, refused, usage } from "./errors.js";
 import { ALL_INTERFACES, type Binding, GATEWAY_SERVICE, gatewayService, loopback, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, writeGuarded, writeRendered } from "./home.js";
-import { BUILT_IN_REAL_SHARE, checkClockValue, type Clock, type ClockSource, deadlineOf, parseDuration, past } from "./lifetime.js";
+import { BUILT_IN_REAL_SHARE, checkClockValue, type Clock, type ClockSource, deadlineOf, endShare, parseDuration, past } from "./lifetime.js";
 import type { Manifest } from "./manifest.js";
 import { parseDotenv } from "./render.js";
 import { readSettings } from "./settings.js";
@@ -143,12 +143,15 @@ export interface ShareClock extends Clock {
  * environment without --for gets at most 30m. Never `never`, never past the
  * lifetime's deadline.
  */
-export function shareClock(m: Manifest, env: Env, forFlag: string | undefined, dataClass: DataClass, lifetimeDeadline: string | null, now: Date): ShareClock {
+export function shareClock(m: Manifest, env: Env, forFlag: string | undefined, dataClass: DataClass, lifetimeDeadline: string | null, now: Date, recorded?: Clock): ShareClock {
   if (forFlag !== undefined) checkClockValue(forFlag, "--for");
-  const chain: [ClockSource, string | undefined][] = [["flag", forFlag], ["manifest", m.lifetime.share], ["setting", readSettings(env).clocks.share], ["built-in", "2h"]];
+  // A value set earlier with `lifetime --share-for` is the environment's own and comes before the defaults.
+  const own = recorded?.source === "flag" ? recorded.value : undefined;
+  const chain: [ClockSource, string | undefined][] = [["flag", forFlag], ["flag", own], ["manifest", m.lifetime.share], ["setting", readSettings(env).clocks.share], ["built-in", "2h"]];
   let [source, value] = chain.find(([, v]) => v !== undefined) as [ClockSource, string];
-  if (value === "never") throw refused(`a share always ends; ${source === "flag" ? "--for" : `the ${source} share clock`} says never. Give a duration (--for 1h)`);
-  if (dataClass === "real" && source !== "flag") {
+  if (value === "never") throw refused(`a share always ends; ${forFlag !== undefined ? "--for" : source === "flag" ? "lifetime --share-for" : `the ${source} share clock`} says never. Give a duration (--for 1h)`);
+  // Only --for typed at this share lifts the short clock for real data; a recorded value does not.
+  if (dataClass === "real" && forFlag === undefined) {
     const ms = parseDuration(value);
     const until = ms === null ? new Date(value).getTime() - now.getTime() : ms;
     if (until > (parseDuration(BUILT_IN_REAL_SHARE) as number)) {
@@ -265,7 +268,7 @@ export async function shareEnv(env: Env, deps: Deps, id: string, o: ShareOptions
   if (!m) throw refused(`the manifest of ${id} (${pre.manifest}) cannot be read`);
   const now = deps.now();
   const { dataClass, declared } = dataClassOf(m);
-  const clock = shareClock(m, env, o.forFlag, dataClass, pre.clocks.lifetime.deadline, now);
+  const clock = shareClock(m, env, o.forFlag, dataClass, pre.clocks.lifetime.deadline, now, pre.clocks.share);
   const ifaces = (deps.interfaces ?? (os.networkInterfaces as Interfaces))();
   const chosen = chooseAddress(ifaces, o.iface);
   const told = tellAddress(chosen, ifaces);
@@ -315,7 +318,7 @@ Type ${id} to share it, anything else to stop: `;
     if (!status) warnings.push(`this machine could not reach ${url} (${p.detail}); a firewall may block it (agent-environment doctor reads its state)`);
     const on = debugOn(env, rec, m);
     if (on.length) warnings.push(debugWarning(on));
-    writeState(env, { ...rec, bind: { address: chosen.address, shared: true }, share }, now, deps.guard);
+    writeState(env, { ...rec, bind: { address: chosen.address, shared: true }, share, clocks: { ...rec.clocks, share: { ...rec.clocks.share, value: clock.value, source: clock.source, deadline: share.until } } }, now, deps.guard);
     return { id, url, address: chosen.address, interface: chosen.interface, user: cred.user, password: cred.password, until: share.until, by: o.by, dataClass, dataClassDeclared: declared, notices, warnings, probe: p.detail };
   });
 }
@@ -335,7 +338,7 @@ export async function unshareEnv(env: Env, deps: Deps, id: string): Promise<Unsh
     const home = openHome(env) as string;
     dropCredential(env, id);
     if (RUNNING.includes(rec.state) && m && fs.existsSync(layout(home).overlay(id)) && (rec.bind.shared || was)) await rebind(env, deps, rec, m, loopback(rec.port), null);
-    writeState(env, { ...rec, bind: { address: "127.0.0.1", shared: false }, share: null }, deps.now(), deps.guard);
+    writeState(env, { ...rec, bind: { address: "127.0.0.1", shared: false }, share: null, clocks: endShare(rec.clocks) }, deps.now(), deps.guard);
     return { id, url: rec.url, shared: false, was };
   });
 }

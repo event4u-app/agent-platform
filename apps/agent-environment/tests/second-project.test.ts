@@ -63,7 +63,9 @@ test("9.1: a second project runs after init with no change to its Compose file; 
   let offset = 0;
   const io = { env, tty: true, out: (s: string) => (out += s), err: (s: string) => (out += s) };
   // The real-data prompt is answered here; every other dependency is the real one.
-  const deps = { ...realDeps(io), cwd: project, now: () => new Date(Date.now() + offset), confirm: async () => ID };
+  const real = realDeps(io);
+  // The supervisor is tested as a process of its own (supervisor.test.ts); here it would outlive the run.
+  const deps = { ...real, cwd: project, now: () => new Date(Date.now() + offset), confirm: async () => ID, spawnDetached: (args: string[]) => (args[0] === "__supervise" ? null : real.spawnDetached(args)) };
   const run = async (args: string[]): Promise<number> => {
     out = "";
     return main(args, io, deps);

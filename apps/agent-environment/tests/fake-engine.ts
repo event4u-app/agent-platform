@@ -13,6 +13,7 @@ interface Container extends Obj {
   name: string;
   service: string;
   state: "created" | "running" | "exited";
+  ports?: string;
 }
 
 export interface Call {
@@ -37,6 +38,8 @@ export class FakeEngine implements Engine {
   holdUp: Promise<void> | null = null;
   /** Answers for `docker <args>` the fake does not know: null keeps the default. */
   down = false;
+  /** Containers recreated by an `up` that named its services (the gateway after a lifetime change). */
+  recreated: string[] = [];
 
   constructor(model: Record<string, any>) {
     this.model = model;
@@ -71,7 +74,7 @@ export class FakeEngine implements Engine {
     if (args[0] === "compose") return this.compose(args.slice(1));
     switch (args[0]) {
       case "ps":
-        return ok(this.lines([...this.containers.values()].filter((c) => this.match(args, c.labels)).map((c) => ({ ID: `id-${c.name}`, Names: c.name, State: c.state, Labels: labelText(c.labels) }))));
+        return ok(this.lines([...this.containers.values()].filter((c) => this.match(args, c.labels)).map((c) => ({ ID: `id-${c.name}`, Names: c.name, State: c.state, Labels: labelText(c.labels), Ports: c.ports ?? "" }))));
       case "volume":
         if (args[1] === "ls") return ok(this.lines([...this.volumes].filter(([, v]) => this.match(args, v.labels)).map(([k, v]) => ({ Name: k, Labels: labelText(v.labels) }))));
         if (args[1] === "rm") {
@@ -89,6 +92,12 @@ export class FakeEngine implements Engine {
         break;
       case "rm":
         for (const id of args.slice(2)) this.containers.delete(id.replace(/^id-/, ""));
+        return ok();
+      case "stop":
+        for (const id of args.slice(1)) {
+          const c = this.containers.get(id.replace(/^id-/, ""));
+          if (c) c.state = "exited";
+        }
         return ok();
       case "exec":
         return this.db(args, opts);
@@ -149,11 +158,17 @@ export class FakeEngine implements Engine {
         for (const [k, v] of Object.entries((model.volumes ?? {}) as Record<string, any>)) if (!v?.external) this.volumes.set(`${project}_${k}`, { labels: v?.labels ?? {}, project });
         const start = !args.includes("--no-start");
         if (start && this.holdUp) await this.holdUp;
+        const named = args.slice(args.indexOf("up") + 1).filter((a) => !a.startsWith("-"));
         for (const [svc, s] of Object.entries(model.services as Record<string, any>)) {
+          if (named.length && !named.includes(svc)) continue;
           const name = `${project}-${svc}-1`;
-          const c = this.containers.get(name) ?? { name, service: svc, state: "created" as const, labels: s.labels ?? {}, project };
+          const c: Container = this.containers.get(name) ?? { name, service: svc, state: "created", labels: s.labels ?? {}, project };
+          c.labels = s.labels ?? {};
+          const p = Array.isArray(s.ports) ? s.ports[0] : undefined;
+          if (p) c.ports = `${p.host_ip ?? "0.0.0.0"}:${p.published}->${p.target}/tcp`;
           if (start) c.state = "running";
           this.containers.set(name, c);
+          if (named.length) this.recreated.push(name);
         }
         return ok();
       }

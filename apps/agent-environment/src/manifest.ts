@@ -90,6 +90,8 @@ export interface Manifest {
   links: Link[];
   switches: Record<string, SwitchSpec>;
   lifetime: Partial<Record<ClockName, string>>;
+  /** lifetime.maximum: the longest one run may last (a duration); extending past it is a person's act. */
+  lifetimeMaximum: string | null;
   forbiddenHosts: string[];
   /** Keys that switch a service's debug pages on; a share warns while one is on (roadmap 8.4). */
   debugKeys: string[];
@@ -104,6 +106,11 @@ const ROUTE = /^\/[A-Za-z0-9._~\/-]*$/;
 export const CLOCK_VALUE = /^(never|\d+(m|h|d)|\d{4}-\d{2}-\d{2}T[0-9:.]+Z)$/;
 
 type Obj = Record<string, unknown>;
+
+function durationMs(v: string): number | null {
+  const m = /^(\d+)(m|h|d)$/.exec(v);
+  return m ? Number(m[1]) * (m[2] === "m" ? 60_000 : m[2] === "h" ? 3_600_000 : 86_400_000) : null;
+}
 
 class Reader {
   constructor(readonly file: string) {}
@@ -272,15 +279,21 @@ export function parseManifest(text: string, file: string): Manifest {
     switches[k] = { default: dflt as "on" | "off", services: r.list(o.services, `switches.${k}.services`).map((s, i) => r.str(s, `switches.${k}.services[${i}]`, NAME)), off };
   }
 
-  const l = r.obj(top.lifetime, "lifetime", CLOCK_NAMES);
+  const l = r.obj(top.lifetime, "lifetime", [...CLOCK_NAMES, "maximum"]);
   const lifetime: Partial<Record<ClockName, string>> = {};
   for (const k of CLOCK_NAMES) if (l[k] !== undefined) lifetime[k] = r.str(l[k], `lifetime.${k}`, CLOCK_VALUE);
+  const lifetimeMaximum = l.maximum === undefined ? null : r.str(l.maximum, "lifetime.maximum", /^[1-9]\d*(m|h|d)$/);
+  if (lifetimeMaximum && lifetime.lifetime) {
+    const max = durationMs(lifetimeMaximum) as number;
+    const own = durationMs(lifetime.lifetime);
+    if (lifetime.lifetime === "never" || (own !== null && own > max)) r.bad("lifetime.lifetime", `longer than lifetime.maximum (${lifetimeMaximum})`);
+  }
 
   const forbiddenHosts = r.list(top.forbidden_hosts, "forbidden_hosts").map((h, i) => r.str(h, `forbidden_hosts[${i}]`, /^[A-Za-z0-9.-]+$/).toLowerCase());
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, class: dataClass as "synthetic" | "real" | null }, links, switches, lifetime, forbiddenHosts, debugKeys };
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, class: dataClass as "synthetic" | "real" | null }, links, switches, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys };
 }
 
 export function loadManifest(file: string): Manifest {

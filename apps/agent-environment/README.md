@@ -27,9 +27,14 @@ agent-environment start shop.main       # the same address again
 agent-environment remove                # containers go, data and slot stay
 agent-environment remove --data         # everything goes (a person's act)
 agent-environment doctor                # what keeps environments apart; what it does not own
-agent-environment sweep                 # stop what ran out, remove what is past its retention
+agent-environment sweep                 # stop what ran out, remove what is past its retention, rebuild a lost state
 agent-environment share --for 1h        # open it to the network behind a password (a person's act)
 agent-environment unshare               # back to 127.0.0.1 only
+agent-environment lifetime              # the three clocks of this tree's environment
+agent-environment lifetime --extend 1h  # later; --for, --keep and --share-for set a clock
+agent-environment settings set clock.lifetime 4h   # a default for environments started from now on
+agent-environment url shop.main --read-only         # a reviewer's read: no sweep, nothing written
+agent-environment mcp serve             # the MCP server for agents (--read-only: reads alone)
 agent-environment help
 ```
 
@@ -49,6 +54,15 @@ home, reads the project's Compose model and turns it into one environment's
 (`ae-<project>-<slot>`, no published port but the gateway's on 127.0.0.1, no fixed
 names, no shared external networks, labels on everything), makes the databases
 from the template, starts it, and probes every link. It is `ready` only then.
+
+Three clocks keep it from running forever: the lifetime stops it (8 h), the
+retention then removes it with its data (7 days), the share clock ends a share
+(Phase 8). Fifteen minutes before one strikes, `status --json` carries a warning.
+While an environment runs, a small supervisor process sweeps once a minute and
+sends a notification when no window shows the warnings; it exits with the last
+running environment, so nothing runs in the background when nothing is up. A
+lifetime of `never`, and one past the manifest's `lifetime.maximum`, are a
+person's act.
 
 ## Where it keeps things
 
@@ -71,6 +85,7 @@ removes everything carrying its label.
 ## Remove everything
 
 `agent-environment remove <env> --data` for each environment
-(`agent-environment status` lists them), then
+(`agent-environment status` lists them; the supervisor exits by itself once
+none runs), then
 `rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`), then
 `npm uninstall -g @event4u/agent-environment`.
