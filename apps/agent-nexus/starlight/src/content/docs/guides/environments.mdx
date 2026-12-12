@@ -1,0 +1,72 @@
+---
+title: Environments from Agent Nexus
+description: Start, follow, extend, stop and remove a running copy of a project for a tree, through Agent Environment, from the same place you start your sessions.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Agent Environment (`@event4u/agent-environment`) is a separate product: one
+command starts a running copy of a project for a tree, beside the others, on its
+own port, with its own data, for a lifetime you set. Agent Nexus drives it from
+the same place you start your sessions. Its own documentation:
+
+- [Getting started](https://github.com/event4u-app/agent-platform/blob/main/apps/agent-environment/docs/start.md)
+  — the manifest, the first start, the lifetime.
+- [The manifest](https://github.com/event4u-app/agent-platform/blob/main/apps/agent-environment/docs/manifest.md)
+  and [why is my environment not ready](https://github.com/event4u-app/agent-platform/blob/main/apps/agent-environment/docs/not-ready.md).
+- [The contract](https://github.com/event4u-app/agent-platform/blob/main/apps/agent-environment/docs/contracts/environment.md)
+  — every command and its `--json` answer.
+
+<Aside type="note">
+Agent Nexus keeps nothing about environments. Every action is one
+`agent-environment … --json` call, and every state, address and deadline you see
+is read from `agent-environment status` again. Without Agent Environment
+installed, `agent-nexus environment status` says so and names the install line;
+nothing else in Agent Nexus changes.
+</Aside>
+
+## Start one for a tree
+
+```bash
+agent-nexus environment up --project shop --tree feature-x --for 4h
+agent-nexus environment up --dir ~/work/shop/.worktrees/feature-x --wait
+```
+
+`--project` takes a project you set up in Agent Nexus and starts from its main
+folder; `--dir` starts from a folder you name; without either, from the folder
+you are in. `--tree <name>` names a tree set: Agent Environment takes
+`<repository>/.worktrees/<name>` in every repository of the project that has it,
+and the main checkout in the others. A start takes minutes, so it comes back at
+once with its operation; `--wait` follows it, reading `status` every two seconds,
+and exits 0 only when the environment is ready.
+
+## Follow, extend and stop
+
+```bash
+agent-nexus environment status --project shop
+agent-nexus environment lifetime shop.feature-x --extend 2h
+agent-nexus environment stop shop.feature-x
+agent-nexus environment remove shop.feature-x
+```
+
+`status --project` lists only the environments with a part in one of the
+project's folders. `stop` keeps the slot, the data and the address; the
+retention clock then removes the environment with its data later. `remove`
+without `--data` parks it (containers gone, data kept); `remove --data` deletes
+its data too.
+
+## Who may do what
+
+Agent Environment decides on every call whether a person or an agent asks: an
+agent in a session cannot set a lifetime of `never`, extend past the project's
+maximum, share an environment or delete its data. Agent Nexus passes your
+environment on unchanged, so a command an agent runs through Agent Nexus is
+still an agent's. The desktop app may run only the calls listed in its
+allowlist; sharing, deleting data and a lifetime of `never` are not on it.
+
+## Undo
+
+Everything an environment start makes is Agent Environment's and is removed with
+`agent-nexus environment remove <env> --data` (or `agent-environment remove <env> --data`;
+without `--data` both only park it).
+Agent Nexus adds no file, setting or process of its own for it.
