@@ -121,6 +121,8 @@ export function environmentArgs(
 /** The timeout of one call: an act waits on the container engine, a read does not. */
 export function timeoutFor(args: readonly string[]): number {
   const sub = args[0] ?? "";
+  // A share preview (`share --preview`, `lifetime --share-for … --preview`) computes the facts and changes nothing.
+  if ((sub === "share" || sub === "lifetime") && args.includes("--preview")) return READ_TIMEOUT_MS;
   if (sub === "sweep") return SWEEP_TIMEOUT_MS;
   if (ACTS.has(sub)) return ACT_TIMEOUT_MS;
   if (sub === "settings" && (args[1] === "set" || args[1] === "unset")) return ACT_TIMEOUT_MS;
@@ -188,7 +190,9 @@ function parse(stdout: string): unknown {
 export function callEnvironment(args: string[], deps: EnvironmentDeps = {}): EnvironmentReply {
   const s = start(deps);
   if (!s.cmd) return { kind: "absent" };
-  const r = s.spawn(s.cmd, args, s.cwd, s.env, deps.timeoutMs ?? timeoutFor(args), deps.terminal === true && args[0] === "share");
+  // Only the terminal's own share asks there; a preview asks nothing and the window's act carries its proof.
+  const asks = args[0] === "share" && !args.includes("--preview") && !args.includes("--from-window");
+  const r = s.spawn(s.cmd, args, s.cwd, s.env, deps.timeoutMs ?? timeoutFor(args), deps.terminal === true && asks);
   if (r.timedOut) return { kind: "unavailable", reason: "timeout" };
   if (r.failed || r.status === null) return { kind: "unavailable", reason: "failed" };
   let json: unknown;

@@ -173,6 +173,35 @@ test("share from a terminal keeps the terminal: the product asks for the typed i
   assert.equal(calls[1]?.terminal, false);
 });
 
+test("a share preview is a read: the short timeout, for share and for a lengthening alike (road 2.3)", () => {
+  assert.equal(timeoutFor(["share", "shop.main", "--json", "--for=15m", "--preview"]), 10_000);
+  assert.equal(timeoutFor(["share", "shop.main", "--json", "--preview", "--interface=192.168.1.5"]), 10_000);
+  assert.equal(timeoutFor(["lifetime", "shop.main", "--json", "--share-for=30m", "--preview"]), 10_000, "a lengthening preview changes nothing");
+  assert.equal(timeoutFor(["share", "shop.main", "--json", "--for=2026-12-12T10:30:00.000Z", "--interface=192.168.1.5", "--from-window"]), 180_000, "the confirmed act binds the gateway");
+  assert.equal(timeoutFor(["lifetime", "shop.main", "--json", "--share-for=2026-12-12T10:30:00.000Z", "--from-window"]), 180_000);
+  assert.equal(timeoutFor(["share", "shop.main", "--json", "--for=preview"]), 180_000, "only the flag itself makes a preview");
+});
+
+test("the window's confirmation token reaches agent-environment's environment untouched and only there; no terminal on the window's paths", () => {
+  const token = "c0ffee".repeat(10) + "abcd";
+  const { deps: d, calls } = deps(() => ({ status: 0, stdout: json({ contract: 1, id: "shop.main" }) }), { env: { CLAUDECODE: "1", PATH: "/x", AGENT_ENVIRONMENT_SHARE_CONFIRM: token } });
+  const act = ["share", "shop.main", "--json", "--for=2026-12-12T10:30:00.000Z", "--interface=192.168.1.5", "--from-window"];
+  const r = callEnvironment(act, { ...d, terminal: true });
+  assert.deepEqual(calls[0]?.args, act, "the arguments arrive unchanged");
+  assert.equal(calls[0]?.env.AGENT_ENVIRONMENT_SHARE_CONFIRM, token);
+  assert.equal(calls[0]?.terminal, false, "the window path never asks on a terminal");
+  assert.ok(!JSON.stringify(r).includes(token), "the answer passed on does not carry it");
+  callEnvironment(["share", "shop.main", "--json", "--preview"], { ...d, terminal: true });
+  assert.equal(calls[1]?.terminal, false, "a preview asks nothing");
+  callEnvironment(["lifetime", "shop.main", "--json", "--share-for=2026-12-12T10:30:00.000Z", "--from-window"], { ...d, terminal: true });
+  assert.equal(calls[2]?.env.AGENT_ENVIRONMENT_SHARE_CONFIRM, token);
+  assert.equal(calls[2]?.terminal, false);
+  callEnvironment(["share", "shop.main", "--json"], { ...d, terminal: true });
+  assert.equal(calls[3]?.terminal, true, "the terminal's own share still asks there");
+  const text = fs.readFileSync(path.join(SRC, "environment.ts"), "utf8");
+  assert.doesNotMatch(text, /SHARE_CONFIRM/, "the bridge never reads the token by name");
+});
+
 test("findEnvironment on Windows runs npm's shim target with node, never the .cmd through a shell", () => {
   const dir = "C:\\npm";
   const entry = path.win32.join(dir, "node_modules", "@event4u", "agent-environment", "dist", "index.js");

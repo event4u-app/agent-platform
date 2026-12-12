@@ -57,6 +57,8 @@
     "allow-voice-tone",
     "allow-voice-state",
     "allow-crowd-start",
-    "allow-read-exchange-file"
+    "allow-read-exchange-file",
+    "allow-environment-share",
+    "allow-environment-keep-forever"
   ]
 }

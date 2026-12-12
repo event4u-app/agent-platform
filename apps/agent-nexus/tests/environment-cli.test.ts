@@ -21,7 +21,7 @@ const tmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(
 
 const STUB = `import * as fs from "node:fs";
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.ENV_STUB_LOG, JSON.stringify({ args, cwd: process.cwd(), claudecode: process.env.CLAUDECODE ?? null }) + "\\n");
+fs.appendFileSync(process.env.ENV_STUB_LOG, JSON.stringify({ args, cwd: process.cwd(), claudecode: process.env.CLAUDECODE ?? null, confirm: process.env.AGENT_ENVIRONMENT_SHARE_CONFIRM ?? null }) + "\\n");
 const mode = process.env.ENV_STUB_MODE ?? "ok";
 const out = (o) => process.stdout.write(JSON.stringify(o, null, 2) + "\\n");
 if (mode === "sleep") setTimeout(() => {}, 15000);
@@ -67,7 +67,7 @@ function stub(): Stub {
   return { bin, log };
 }
 
-function calls(s: Stub): { args: string[]; cwd: string; claudecode: string | null }[] {
+function calls(s: Stub): { args: string[]; cwd: string; claudecode: string | null; confirm: string | null }[] {
   return fs.readFileSync(s.log, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
 }
 
@@ -158,6 +158,11 @@ const CASES: [string[], string[]][] = [
   [["url", ENV, "--read-only"], ["url", ENV, "--json", "--read-only"]],
   [["remove", ENV, "--data"], ["remove", ENV, "--json", "--data"]],
   [["share", ENV, "--for", "1d", "--interface", "lan"], ["share", ENV, "--json", "--for=1d", "--interface=lan"]],
+  // The window's share (road 2.3): the preview and the confirmed act pass through unchanged.
+  [["share", ENV, "--preview", "--for", "15m", "--interface", "192.168.1.5"], ["share", ENV, "--json", "--for=15m", "--interface=192.168.1.5", "--preview"]],
+  [["share", ENV, "--for", "2026-12-12T10:30:00.000Z", "--interface", "fe80::1%en0", "--from-window"], ["share", ENV, "--json", "--for=2026-12-12T10:30:00.000Z", "--interface=fe80::1%en0", "--from-window"]],
+  [["lifetime", ENV, "--share-for", "30m", "--preview"], ["lifetime", ENV, "--json", "--share-for=30m", "--preview"]],
+  [["lifetime", ENV, "--share-for", "2026-12-12T10:30:00.000Z", "--from-window"], ["lifetime", ENV, "--json", "--share-for=2026-12-12T10:30:00.000Z", "--from-window"]],
   [["logs", ENV, "web", "--tail", "50", "--read-only"], ["logs", ENV, "web", "--json", "--tail=50", "--read-only"]],
   [["lifetime", ENV, "--extend", "1h", "--share-for", "2h"], ["lifetime", ENV, "--json", "--extend=1h", "--share-for=2h"]],
   [["switch", ENV, "db", "own"], ["switch", ENV, "db", "own", "--json"]],
@@ -179,6 +184,37 @@ test("each sub-command is one agent-environment call with --json, values as --na
     const r = run(home, s.bin, ["environment", ...argv, "--json"], { log: s.log });
     assert.equal(r.status, 0, `${argv.join(" ")}: ${r.stderr}`);
     assert.deepEqual(calls(s).map((c) => c.args), [expected.map((a) => based(a, home))], argv.join(" "));
+  }
+});
+
+test("the window's confirmation token passes through to agent-environment's environment and is never printed (road 2.3)", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  const token = "0123456789abcdef".repeat(4);
+  for (const argv of [
+    ["share", ENV, "--for", "2026-12-12T10:30:00.000Z", "--interface", "192.168.1.5", "--from-window", "--json"],
+    ["lifetime", ENV, "--share-for", "2026-12-12T10:30:00.000Z", "--from-window", "--json"],
+    ["share", ENV, "--for", "2026-12-12T10:30:00.000Z", "--from-window"],
+  ]) {
+    fs.writeFileSync(s.log, "");
+    const r = run(home, s.bin, ["environment", ...argv], { log: s.log, env: { AGENT_ENVIRONMENT_SHARE_CONFIRM: token } });
+    assert.equal(r.status, 0, `${argv.join(" ")}: ${r.stderr}`);
+    assert.deepEqual(calls(s).map((c) => c.confirm), [token], argv.join(" "));
+    assert.ok(!r.stdout.includes(token) && !r.stderr.includes(token), `${argv.join(" ")} never prints it`);
+  }
+  fs.writeFileSync(s.log, "");
+  run(home, s.bin, ["environment", "share", ENV, "--from-window", "--json"], { log: s.log, mode: "error", env: { AGENT_ENVIRONMENT_SHARE_CONFIRM: token } });
+  assert.ok(calls(s).every((c) => !c.args.some((a) => a.includes(token))));
+});
+
+test("share and lifetime refuse --preview or --from-window with a value, and other subs refuse them (usage, nothing run)", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  for (const argv of [["share", ENV, "--preview=1"], ["share", ENV, "--from-window=yes"], ["stop", ENV, "--from-window"], ["up", "--preview"], ["lifetime", ENV, "--from-window=x"]]) {
+    fs.writeFileSync(s.log, "");
+    const r = run(home, s.bin, ["environment", ...argv, "--json"], { log: s.log });
+    assert.equal(r.status, 2, argv.join(" "));
+    assert.deepEqual(calls(s), [], argv.join(" "));
   }
 });
 
