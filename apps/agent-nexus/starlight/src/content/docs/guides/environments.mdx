@@ -55,6 +55,20 @@ retention clock then removes the environment with its data later. `remove`
 without `--data` parks it (containers gone, data kept); `remove --data` deletes
 its data too.
 
+## A tree with an environment stays
+
+A tree is never removed while an environment still uses it, running or stopped,
+parked or failed (a stopped or parked one keeps its data and starts again from
+that folder). `worktrees remove` refuses it and names the environment with the
+command that stops it (`agent-environment stop <env>`) or removes it
+(`agent-environment remove <env> --data`); the tree is not offered under
+Needs you › System, and archiving its session names it as staying. A tree
+removal never removes the environment. In the window, **Remove** on such a tree
+offers to stop a running environment and to copy the removal command, which you
+run in a terminal; after that the tree can go. Without Agent Environment
+installed nothing changes; installed but not answering, the tree stays, because
+whether an environment uses it is unknown.
+
 ## In the window
 
 While Agent Environment is installed and answering, the window has an
