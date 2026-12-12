@@ -315,6 +315,9 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
   }
 }
 
+/** What the second step of a call does with the entry it moved aside; it names the aside entry's last part. */
+export type AsideStep = "aside" | "removing" | "unlinking";
+
 /**
  * Moves the entry `<c.dir>/<name>` to a fresh random name in the same folder and
  * returns that path once it is known to hold the entry that was checked: the
@@ -332,20 +335,20 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
  * and moved back. Every later step acts on the random name, which the target
  * does not have. Remaining window: between that rename and its move back the
  * target's entry is missing from its name, and an entry made at that name
- * meanwhile is replaced by the move back. The price: a rename or remove is two
- * steps, not one, so a process that stops between them leaves the entry under
- * the aside name (`.<name>.<pid>-<tag>.aside`) in its own folder. `recoverAsides`
- * puts it back under its name, or keeps and reports it when the name was taken
- * meanwhile; a folder whose entries matter runs it where the folder is opened
- * (the store guard's quarantine on every count and re-arm, the profile folders
- * before a rename, a shared profile before it is linked or synced).
+ * meanwhile is replaced by the move back.
+ *
+ * The price: a rename or remove is two steps, not one. The random name is
+ * `.<name>.<pid>-<tag>.<step>`, so a process that stops between the two steps
+ * leaves an entry `recoverAsides` can finish: `step` says what the call was going
+ * to do (`aside`: rename it on, `removing`: remove it, `unlinking`: remove it
+ * unless it is a folder).
  */
-export function asideConfined(c: ConfinedDir, name: string): string | null {
+export function asideConfined(c: ConfinedDir, name: string, step: AsideStep = "aside"): string | null {
   plainName(name);
   if (!stillConfined(c)) return null;
   const at = path.join(c.dir, name);
   const seen = fs.lstatSync(at, { bigint: true });
-  const aside = path.join(c.dir, `.${name}.${process.pid}-${crypto.randomBytes(8).toString("hex")}.aside`);
+  const aside = path.join(c.dir, `.${name}.${process.pid}-${crypto.randomBytes(8).toString("hex")}.${step}`);
   fs.renameSync(at, aside);
   let now: fs.BigIntStats | null = null;
   try {
@@ -364,103 +367,202 @@ export function asideConfined(c: ConfinedDir, name: string): string | null {
   return null;
 }
 
-/** `.<name>.<pid>-<tag>.aside`: where `asideConfined` of process `pid` moved `<name>`. */
-const ASIDE = /^\.(.+)\.(\d+)-[0-9a-f]{16}\.aside$/;
+const ASIDE = /^\.(.+)\.(\d+)-[0-9a-f]{16}\.(aside|removing|unlinking)$/;
 
-/**
- * The name an aside entry belongs back under, when no running call can still
- * be using it: one made by this process (every call here is synchronous, so none
- * of its own is between its steps while another runs) or by a process that is
- * gone. Null for any other entry, and for an aside a live process holds. A pid
- * reused by an unrelated process keeps its aside until that process ends.
- */
-export function strandedAside(entry: string): string | null {
+/** An aside entry's parts; null for any other name. */
+function parseAside(entry: string): { name: string; pid: number; step: AsideStep } | null {
   const m = ASIDE.exec(entry);
   if (!m || m[1] === "." || m[1] === "..") return null;
-  const pid = Number(m[2]);
-  if (pid === process.pid) return m[1];
+  return { name: m[1], pid: Number(m[2]), step: m[3] as AsideStep };
+}
+
+/**
+ * No running call can still be using an aside entry of `pid`: it is this
+ * process (every call here is synchronous, so none of its own is between its
+ * steps while another runs) or a process that is gone. Liveness is the local
+ * pid space: a folder shared with another host or container sees its pids as
+ * gone, and a pid reused by an unrelated process keeps its entries until that
+ * process ends.
+ */
+function noCallOf(pid: number): boolean {
+  if (pid === process.pid) return true;
   try {
     process.kill(pid, 0);
-    return null;
+    return false;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ESRCH" ? m[1] : null;
+    return (e as NodeJS.ErrnoException).code === "ESRCH";
   }
 }
 
 /**
- * Puts every stranded aside entry of the folder (`strandedAside`: a rename or
- * remove whose process stopped between its two steps) back under its name,
- * which turns that stop into one before the call began. A name taken meanwhile
- * is never overwritten: the aside entry stays and is returned in `kept`, for the
- * caller to report or to read under that name. A file goes back by a hard link
- * and the removal of the aside name, so a file made at the name meanwhile fails
- * the link instead of being replaced; when both names already are the one file
- * (a put-back stopped halfway) only the aside name is removed. A folder goes
- * back by a rename, which a folder with content at the name refuses; an empty
- * folder made at the name in the moment after it was looked at is replaced. On
- * a file system without hard links a file goes back by a rename after the name
- * was seen free, with the same moment. The folder is checked before each entry,
- * by path as every call here: a folder swapped for a link in between would act
- * in the link's target, only on an entry carrying the same random aside name.
+ * The name a stranded rename's aside entry (`.<name>.<pid>-<tag>.aside`, its
+ * process gone or the caller's own) belongs back under, unwrapped through every
+ * aside layer a stopped rename of an aside entry added. Null for any other entry,
+ * for an aside a live process holds, and for a stopped remove's entry, which
+ * `recoverAsides` removes instead.
  */
-export function recoverAsides(c: ConfinedDir): { restored: string[]; kept: string[] } {
-  const out = { restored: [] as string[], kept: [] as string[] };
-  if (!stillConfined(c)) return out;
-  let names: string[];
-  try {
-    names = fs.readdirSync(c.dir).sort();
-  } catch {
-    return out;
-  }
-  for (const entry of names) {
-    const name = strandedAside(entry);
-    if (name === null) continue;
+export function strandedAside(entry: string): string | null {
+  const outer = parseAside(entry);
+  if (!outer || outer.step !== "aside" || !noCallOf(outer.pid)) return null;
+  let name = outer.name;
+  for (let inner = parseAside(name); inner?.step === "aside"; inner = parseAside(name)) name = inner.name;
+  return name;
+}
+
+export interface Recovered {
+  /** Names an entry went back under. */
+  restored: string[];
+  /** Aside entries left as they are: their name is taken by another entry. */
+  kept: string[];
+  /** Names whose stopped remove was finished. */
+  removed: string[];
+  /** Aside entries that could not be put back or removed; they stay, the next sweep tries again. */
+  failed: string[];
+}
+
+/**
+ * Finishes what a rename or remove left when its process stopped between its two
+ * steps (`asideConfined`), for every aside entry of the folder no running call
+ * holds: a stopped remove is done (a `unlinking` entry that is a folder is put back
+ * instead), a stopped rename's entry goes back under its name, which turns that
+ * stop into one before the call began. A name taken meanwhile is never
+ * overwritten: the aside entry stays and is returned in `kept`, for the caller to
+ * report or to read under that name. Nothing is put back by a rename that could
+ * replace an entry: a file goes back by a hard link (a file made at the name fails
+ * it) and the removal of the aside name; where the file system has no hard
+ * links it stays aside and is reported in `failed`. A link goes back by a new
+ * link made at the name (on Windows by a rename after the name was seen free); a
+ * folder by a rename after the name was seen free, which can replace only an
+ * empty folder made there in that moment. Both names holding one file is a put-back stopped halfway, or one
+ * another sweep is doing right now: the aside name is removed. A file linked
+ * back that is not the file seen (the aside name swapped meanwhile) is unlinked
+ * again and kept. Up to four passes, so an aside of an aside unwinds too. The
+ * folder is checked before each entry, by path as every call here: a folder
+ * swapped for a link in between acts in the link's target, and only on an entry
+ * there carrying the same random name.
+ */
+export function recoverAsides(c: ConfinedDir): Recovered {
+  const out: Recovered = { restored: [], kept: [], removed: [], failed: [] };
+  for (let pass = 0; pass < 4; pass++) {
+    // What stays is what the last pass left: an entry kept in one pass may find its name freed by the next.
+    out.kept = [];
+    out.failed = [];
     if (!stillConfined(c)) break;
-    const aside = path.join(c.dir, entry);
-    const at = path.join(c.dir, name);
-    const taken = (): fs.BigIntStats | null => {
-      try {
-        return fs.lstatSync(at, { bigint: true });
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw e;
-      }
-    };
+    let names: string[];
     try {
-      const st = fs.lstatSync(aside, { bigint: true });
-      const there = taken();
-      if (there && there.dev === st.dev && there.ino === st.ino) fs.unlinkSync(aside);
-      else if (there) {
-        out.kept.push(entry);
-        continue;
-      } else if (st.isFile()) {
-        try {
-          fs.linkSync(aside, at);
-        } catch (e) {
-          const code = (e as NodeJS.ErrnoException).code;
-          if (code === "EEXIST") {
-            out.kept.push(entry);
-            continue;
-          }
-          if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "EXDEV") throw e;
-          if (taken()) {
-            out.kept.push(entry);
-            continue;
-          }
-          fs.renameSync(aside, at);
-        }
-        try {
-          fs.unlinkSync(aside);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-        }
-      } else fs.renameSync(aside, at);
-      out.restored.push(name);
+      names = fs.readdirSync(c.dir).sort();
     } catch {
-      /* left as it is; the next sweep looks again */
+      break;
     }
+    let again = false;
+    for (const entry of names) {
+      const a = parseAside(entry);
+      if (!a || !noCallOf(a.pid)) continue;
+      if (!stillConfined(c)) return out;
+      const aside = path.join(c.dir, entry);
+      try {
+        const st = fs.lstatSync(aside, { bigint: true });
+        if (a.step === "removing" || (a.step === "unlinking" && !st.isDirectory())) {
+          fs.rmSync(aside, { force: true, recursive: a.step === "removing" });
+          out.removed.push(a.name);
+          continue;
+        }
+        const put = putBack(c, aside, a.name, st);
+        if (put === "kept") out.kept.push(entry);
+        else {
+          out.restored.push(a.name);
+          again = true;
+        }
+      } catch {
+        out.failed.push(entry);
+      }
+    }
+    // Another pass only when one may help: something went back (it may be an aside itself, or free a kept name).
+    if (!again || (out.kept.length === 0 && !out.restored.some((n) => parseAside(n)))) break;
   }
   return out;
+}
+
+const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
+
+function unlinkIfThere(p: string): void {
+  try {
+    fs.unlinkSync(p);
+  } catch (e) {
+    if (code(e) !== "ENOENT") throw e;
+  }
+}
+
+/** Puts `aside` (seen as `st`) back under `name` without replacing anything there. */
+function putBack(c: ConfinedDir, aside: string, name: string, st: fs.BigIntStats): "restored" | "kept" {
+  const at = path.join(c.dir, name);
+  const there = (): fs.BigIntStats | null => {
+    try {
+      return fs.lstatSync(at, { bigint: true });
+    } catch (e) {
+      if (code(e) === "ENOENT") return null;
+      throw e;
+    }
+  };
+  const same = (s: fs.BigIntStats | null) => !!s && s.dev === st.dev && s.ino === st.ino;
+  const now = there();
+  if (same(now)) {
+    unlinkIfThere(aside);
+    return "restored";
+  }
+  if (now) return "kept";
+  if (st.isFile()) {
+    try {
+      fs.linkSync(aside, at);
+    } catch (e) {
+      if (code(e) === "EEXIST") {
+        if (!same(there())) return "kept";
+        unlinkIfThere(aside);
+        return "restored";
+      }
+      // No hard links here (exFAT on Windows says EISDIR, others EPERM / ENOTSUP / EXDEV): the entry stays aside
+      // and is reported failed. A copy would leave two files with the same content after a stop, a rename could
+      // replace what was made at the name meanwhile.
+      throw e;
+    }
+    const linked = there();
+    if (!same(linked)) {
+      // macOS link() follows a link: the aside name was swapped for one after it was seen. The new name is undone
+      // only while it still is the file that link reached; anything else made there meanwhile stays.
+      let reached: fs.BigIntStats | null = null;
+      try {
+        reached = fs.statSync(aside, { bigint: true });
+      } catch {
+        /* nothing reachable through it any more */
+      }
+      if (linked && reached && linked.dev === reached.dev && linked.ino === reached.ino) unlinkIfThere(at);
+      return "kept";
+    }
+    unlinkIfThere(aside);
+    return "restored";
+  }
+  if (st.isSymbolicLink() && process.platform !== "win32") {
+    try {
+      fs.symlinkSync(fs.readlinkSync(aside), at);
+    } catch (e) {
+      if (code(e) === "EEXIST") return "kept";
+      throw e;
+    }
+    unlinkIfThere(aside);
+    return "restored";
+  }
+  // A folder: a rename after the name was seen free. A rename never replaces a folder with content (and on Windows
+  // no folder at all), nor, for a folder, a file; only an empty folder made at the name in that moment is replaced,
+  // which holds nothing. A link on Windows (Node cannot tell a junction's type from its target here): the same
+  // rename, and a file made at the name in that moment is replaced.
+  if (there()) return "kept";
+  try {
+    fs.renameSync(aside, at);
+  } catch (e) {
+    if (code(e) === "EEXIST" || code(e) === "EPERM" || code(e) === "ENOTEMPTY") return "kept";
+    throw e;
+  }
+  return "restored";
 }
 
 /**
@@ -481,7 +583,7 @@ export function renameConfined(c: ConfinedDir, from: string, to: string): string
     try {
       fs.renameSync(aside, path.join(c.dir, from));
     } catch {
-      /* the folder moved meanwhile; the entry stays under the aside name in it */
+      /* the folder moved meanwhile; the entry stays under the aside name in it, for `recoverAsides` */
     }
     throw e;
   }
@@ -496,19 +598,31 @@ export function renameConfined(c: ConfinedDir, from: string, to: string): string
  * folder is no longer the one checked nothing is removed and it returns false.
  * A recursive remove reads the entries below by path: a folder below the removed
  * one swapped for a link meanwhile is removed as a link, never followed, by
- * Node's `rmSync`.
+ * Node's `rmSync`. A stop before the remove leaves an entry `recoverAsides`
+ * removes (`removing` for a recursive remove; `unlinking` otherwise, which a
+ * folder survives, as it survives this call).
  */
 export function removeConfined(c: ConfinedDir, name: string, opts: { recursive?: boolean } = {}): boolean {
   plainName(name);
   let aside: string | null;
   try {
-    aside = asideConfined(c, name);
+    aside = asideConfined(c, name, opts.recursive ? "removing" : "unlinking");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return stillConfined(c);
     throw e;
   }
   if (aside === null) return false;
-  fs.rmSync(aside, { force: true, recursive: !!opts.recursive });
+  try {
+    fs.rmSync(aside, { force: true, recursive: !!opts.recursive });
+  } catch (e) {
+    // Refused (a folder without `recursive`, a busy file on Windows): the entry goes back under its name.
+    try {
+      fs.renameSync(aside, path.join(c.dir, name));
+    } catch {
+      /* the folder moved meanwhile; the entry stays under the aside name in it, for `recoverAsides` */
+    }
+    throw e;
+  }
   return true;
 }
 

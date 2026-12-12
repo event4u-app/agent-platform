@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
 import {
@@ -412,7 +413,7 @@ function stoppedAfterFirstRename(fn: () => void): void {
   }
 }
 
-test("recoverAsides: a rename or remove stopped between its two steps is put back under its name", () => {
+test("recoverAsides: a rename stopped between its two steps is put back under its name", () => {
   const c = confineDir(realTmp("asw-ops-root-"), ["r"], msg);
   fs.writeFileSync(path.join(c.dir, "from"), "x");
   fs.mkdirSync(path.join(c.dir, "tree"));
@@ -421,11 +422,11 @@ test("recoverAsides: a rename or remove stopped between its two steps is put bac
   stoppedAfterFirstRename(() => renameConfined(c, "tree", "moved"));
   assert.deepEqual(fs.readdirSync(c.dir).filter((n) => !n.endsWith(".aside")), [], "both entries were left under an aside name");
   const r = recoverAsides(c);
-  assert.deepEqual({ restored: r.restored.sort(), kept: r.kept }, { restored: ["from", "tree"], kept: [] });
+  assert.deepEqual({ ...r, restored: r.restored.sort() }, { restored: ["from", "tree"], kept: [], removed: [], failed: [] });
   assert.deepEqual(fs.readdirSync(c.dir).sort(), ["from", "tree"]);
   assert.equal(fs.readFileSync(path.join(c.dir, "from"), "utf8"), "x");
   assert.equal(fs.readFileSync(path.join(c.dir, "tree", "inside"), "utf8"), "y");
-  assert.deepEqual(recoverAsides(c), { restored: [], kept: [] }, "nothing left to do");
+  assert.deepEqual(recoverAsides(c), { restored: [], kept: [], removed: [], failed: [] }, "nothing left to do");
 });
 
 test("recoverAsides: when the name was taken meanwhile both stay, nothing is overwritten, and the aside is reported", () => {
@@ -435,7 +436,7 @@ test("recoverAsides: when the name was taken meanwhile both stay, nothing is ove
   fs.writeFileSync(path.join(c.dir, "held"), "new line\n");
   const aside = fs.readdirSync(c.dir).find((n) => n.endsWith(".aside"))!;
   assert.ok(aside, "left aside");
-  assert.deepEqual(recoverAsides(c), { restored: [], kept: [aside] });
+  assert.deepEqual(recoverAsides(c), { restored: [], kept: [aside], removed: [], failed: [] });
   assert.deepEqual(fs.readdirSync(c.dir).sort(), [aside, "held"].sort());
   assert.equal(fs.readFileSync(path.join(c.dir, "held"), "utf8"), "new line\n");
   assert.equal(fs.readFileSync(path.join(c.dir, aside), "utf8"), "old line\n");
@@ -449,9 +450,88 @@ test("recoverAsides: a put-back stopped halfway (both names one file) is finishe
   fs.linkSync(path.join(c.dir, aside), path.join(c.dir, "f"));
   const theirs = aside.replace(`.${process.pid}-`, `.${process.ppid}-`);
   fs.writeFileSync(path.join(c.dir, theirs), "in flight");
-  assert.deepEqual(recoverAsides(c), { restored: ["f"], kept: [] });
+  assert.deepEqual(recoverAsides(c), { restored: ["f"], kept: [], removed: [], failed: [] });
   assert.deepEqual(fs.readdirSync(c.dir).sort(), ["f", theirs].sort());
   assert.equal(fs.statSync(path.join(c.dir, "f")).nlink, 1);
+});
+
+test("recoverAsides: a remove stopped between its two steps is finished, never put back", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["rm"], msg);
+  fs.writeFileSync(path.join(c.dir, "f"), "x");
+  fs.mkdirSync(path.join(c.dir, "d"));
+  fs.writeFileSync(path.join(c.dir, "d", "inside"), "y");
+  fs.writeFileSync(path.join(c.dir, "g"), "z");
+  // The process stops right after the first rename: neither the remove nor any rename after it happens.
+  const stopRm = (fn: () => void) => {
+    const real = nodeFs.rmSync;
+    (nodeFs as { rmSync: unknown }).rmSync = () => {
+      throw Object.assign(new Error("stopped"), { code: "ESTOPPED" });
+    };
+    try {
+      stoppedAfterFirstRename(fn);
+    } finally {
+      nodeFs.rmSync = real;
+      syncBuiltinESMExports();
+    }
+  };
+  stopRm(() => removeConfined(c, "f"));
+  stopRm(() => removeConfined(c, "d", { recursive: true }));
+  stopRm(() => removeRead(c, "g"));
+  assert.equal(fs.readdirSync(c.dir).length, 3, "three entries left aside");
+  const r = recoverAsides(c);
+  assert.deepEqual({ ...r, removed: r.removed.sort() }, { restored: [], kept: [], removed: ["d", "f", "g"], failed: [] });
+  assert.deepEqual(fs.readdirSync(c.dir), []);
+});
+
+test("recoverAsides: a gone process's aside goes back, an aside of an aside unwinds, a put-back racing another sweep is finished", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["g"], msg);
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid!;
+  fs.writeFileSync(path.join(c.dir, `.held.${gone}-0123456789abcdef.aside`), "theirs");
+  const inner = `.nested.${gone}-0123456789abcdef.aside`;
+  fs.writeFileSync(path.join(c.dir, `.${inner}.${gone}-fedcba9876543210.aside`), "twice");
+  fs.writeFileSync(path.join(c.dir, `.raced.${gone}-0123456789abcdef.aside`), "raced");
+  // Another sweep links `raced` back right before this one does: this link fails with EEXIST on the same file.
+  const real = nodeFs.linkSync;
+  (nodeFs as { linkSync: unknown }).linkSync = function (this: unknown, from: string, to: string) {
+    if (to.endsWith(`${path.sep}raced`)) real(from, to);
+    return real(from, to);
+  };
+  syncBuiltinESMExports();
+  let r;
+  try {
+    r = recoverAsides(c);
+  } finally {
+    nodeFs.linkSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual({ ...r, restored: r.restored.sort() }, { restored: [inner, "held", "nested", "raced"].sort(), kept: [], removed: [], failed: [] });
+  assert.deepEqual(fs.readdirSync(c.dir).sort(), ["held", "nested", "raced"]);
+  assert.equal(fs.readFileSync(path.join(c.dir, "nested"), "utf8"), "twice");
+  assert.equal(fs.statSync(path.join(c.dir, "raced")).nlink, 1);
+});
+
+test("recoverAsides: an outer aside kept in one pass goes back once a later pass frees its name", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["n"], msg);
+  const inner = `.x.${process.pid}-0123456789abcdef.aside`;
+  fs.writeFileSync(path.join(c.dir, inner), "inner");
+  fs.writeFileSync(path.join(c.dir, `.${inner}.${process.pid}-fedcba9876543210.aside`), "outer");
+  const r = recoverAsides(c);
+  // `x` takes the inner one; the outer one reaches the inner one's name and then meets `x` taken: one stays, reported.
+  assert.ok(r.restored.includes("x") && r.restored.includes(inner), JSON.stringify(r));
+  assert.deepEqual(r.kept, [inner]);
+  assert.deepEqual(fs.readdirSync(c.dir).sort(), [inner, "x"].sort());
+  assert.equal(fs.readFileSync(path.join(c.dir, "x"), "utf8"), "inner");
+  assert.equal(fs.readFileSync(path.join(c.dir, inner), "utf8"), "outer");
+});
+
+test("remove (plain-dir): a folder removed without recursive is refused and stays under its name", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["nr"], msg);
+  fs.mkdirSync(path.join(c.dir, "d"));
+  fs.writeFileSync(path.join(c.dir, "d", "inside"), "y");
+  assert.throws(() => removeConfined(c, "d"));
+  assert.deepEqual(fs.readdirSync(c.dir), ["d"]);
+  assert.deepEqual(recoverAsides(c), { restored: [], kept: [], removed: [], failed: [] });
+  assert.equal(fs.readFileSync(path.join(c.dir, "d", "inside"), "utf8"), "y");
 });
 
 test("recoverAsides: a folder swapped for a link puts nothing back behind it", () => {
@@ -463,7 +543,7 @@ test("recoverAsides: a folder swapped for a link puts nothing back behind it", (
   const aside = fs.readdirSync(c.dir).find((n) => n.endsWith(".aside"))!;
   fs.writeFileSync(path.join(victim, aside), "victim's");
   swapForLink(c.dir, victim);
-  assert.deepEqual(recoverAsides(c), { restored: [], kept: [] });
+  assert.deepEqual(recoverAsides(c), { restored: [], kept: [], removed: [], failed: [] });
   assert.deepEqual(fs.readdirSync(victim), [aside]);
 });
 

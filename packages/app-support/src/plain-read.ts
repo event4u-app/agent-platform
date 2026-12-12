@@ -85,13 +85,14 @@ export function readConfinedText(c: ConfinedDir, name: string, maxBytes?: number
  * entry is not a folder; a swapped folder is left alone. The entry is first
  * moved to a random name (`asideConfined`, which states the remaining window)
  * and removed only there; an entry that turns out to be a folder is moved back.
- * True when something was removed.
+ * A stop before the remove leaves an `unlinking` entry that `recoverAsides`
+ * removes, or puts back when it is a folder. True when something was removed.
  */
 export function removeConfined(c: ConfinedDir | null, name: string): boolean {
   if (!c || !plainName(name) || !stillConfined(c)) return false;
   try {
     if (fs.lstatSync(path.join(c.dir, name)).isDirectory()) return false;
-    const aside = asideConfined(c, name);
+    const aside = asideConfined(c, name, "unlinking");
     if (aside === null) return false;
     if (fs.lstatSync(aside).isDirectory()) {
       fs.renameSync(aside, path.join(c.dir, name));
