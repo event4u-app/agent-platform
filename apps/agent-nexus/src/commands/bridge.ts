@@ -28,7 +28,7 @@ import { agentSearchPath } from "../agent-path.js";
 import { CLASS_LABEL, findAgent, type Agent } from "../agents.js";
 import { cleanStaging, MAX_ATTACHMENT_BYTES, sniffImage, stagingDir } from "../bridge/attachments.js";
 import { bridgeApplier, clipBlobPath, drainInbox, type DraftOut } from "../bridge/inbox.js";
-import { clearPending, writePending, type PendingItem } from "../bridge/pending.js";
+import { clearPending, writePending, type PendingFile, type PendingItem } from "../bridge/pending.js";
 import { liveSessions } from "../api.js";
 import { appendEvent, bridgeLineage, childrenOf, clearedRecord, eventFile, lastHookCwd, readEvents } from "../hooks.js";
 import { SUBAGENT_STALE_MS } from "../hook-intake.js";
@@ -358,6 +358,39 @@ function stillRuns(t: Target): boolean {
 }
 
 /**
+ * The Needs-you entry of this bridge's open approvals (src/bridge/pending.ts). A write or clear refused
+ * because the pending folder or a parent is a link must not stop the bridge: the approval still reaches
+ * the person through the bridge itself, nothing is written behind the link, and stderr says so once per
+ * bridge process (one keeper per root, made the first time it is asked for).
+ */
+export interface PendingKeeper {
+  write(next: PendingFile): void;
+  clear(key: string): void;
+}
+
+export function pendingKeeper(root: string, warn: (line: string) => void = (l) => void process.stderr.write(`${l}\n`)): PendingKeeper {
+  let said = false;
+  const keep = (what: string, key: string, step: () => void) => {
+    try {
+      step();
+    } catch (err) {
+      const message = (err as Error).message;
+      logDebug({ kind: "bridge", what: `pending ${what} refused`, key, ok: false, error: message });
+      if (said) return;
+      said = true;
+      warn(`agent-nexus bridge: open approvals are not listed for other windows (${message}); the chat goes on and asks here.`);
+    }
+  };
+  return {
+    write: (next) => keep("write", next.key, () => writePending(root, next)),
+    clear: (key) => keep("clear", key, () => clearPending(root, key)),
+  };
+}
+
+const keepers = new Map<string, PendingKeeper>();
+const keeperFor = (root: string): PendingKeeper => keepers.get(root) ?? (keepers.set(root, pendingKeeper(root)), keepers.get(root)!);
+
+/**
  * Where a chat's session lives while the bridge runs (window roadmap 1.5, D3): its key, its input lease,
  * its pending file, its launch record. A session is named once; a successor (a clear) moves all of it —
  * the edge first, then the launch, then the lease, then the pending file — before the window is told.
@@ -438,7 +471,7 @@ export class SessionPlace {
       }
     }
     // Refused while anything was open, so nothing is pending; the old file goes with the old key.
-    clearPending(this.o.root, oldKey);
+    keeperFor(this.o.root).clear(oldKey);
     if (from) this.o.leases.release(oldKey, this.o.holder);
     this.t.key = s.key;
     this.t.sessionId = s.sessionId;
@@ -571,7 +604,7 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
         const since = new Date().toISOString();
         const prev = new Map(pendingNow.map((i) => [i.id, i.since]));
         pendingNow = items.map((i) => ({ ...i, since: prev.get(i.id) ?? since }));
-        writePending(ROOT, { key, pid: process.pid, items: pendingNow });
+        keeperFor(ROOT).write({ key, pid: process.pid, items: pendingNow });
       },
       onUnknown: (counts) => recordAcpUnknown(t.agent.id, counts),
       onCapabilities: (caps) => recordAcpCapabilities(t.agent.id, caps),
@@ -605,7 +638,7 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
   rl.close();
   clearInterval(renew);
   clearInterval(inbox);
-  clearPending(ROOT, key);
+  keeperFor(ROOT).clear(key);
   if (parseAcpKey(key)) leases.release(key, holder);
 }
 
@@ -770,7 +803,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const since = new Date().toISOString();
     const prev = new Map(pendingNow.map((i) => [i.id, i.since]));
     pendingNow = items.map((i) => ({ ...i, since: prev.get(i.id) ?? since }));
-    writePending(ROOT, { key: t.key, pid: process.pid, items: pendingNow });
+    keeperFor(ROOT).write({ key: t.key, pid: process.pid, items: pendingNow });
   };
   const renew = setInterval(() => {
     try {
@@ -784,7 +817,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   const done = () => {
     clearInterval(renew);
     clearInterval(inbox);
-    clearPending(ROOT, t.key);
+    keeperFor(ROOT).clear(t.key);
     // A hosted session switched to chat gets its terminal back (Phase 4) — while this bridge
     // still holds the lease, so nobody else can bring it back a second time in between.
     // Handed over to a new chat (SIGUSR2): the window stays parked for it.

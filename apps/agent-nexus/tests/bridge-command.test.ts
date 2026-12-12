@@ -474,3 +474,72 @@ test("bridge --new: the repository default gives a new chat a tree; --no-worktre
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /--base and --name need --worktree/);
 });
+
+test("3.4 bridge: a pending folder that is a link refuses the Needs-you entry, said once; the approvals still reach the chat and are answered, nothing lands behind the link", { skip: process.platform === "win32" ? "POSIX signals, and the fake agent is a script with a shebang" : false }, async () => {
+  const h = home();
+  const id = "9f640d3b-0a51-47b5-944c-934d3148a098";
+  const tr = path.join(h, "claude", "work", "config", "projects", "-work-fx", `${id}.jsonl`);
+  fs.writeFileSync(tr, fs.readFileSync(tr, "utf8").replaceAll('"/work/fx"', JSON.stringify(h)));
+  const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-bridge-elsewhere-")));
+  fs.mkdirSync(path.join(h, "bridge"), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(h, "bridge", "pending"), "junction");
+  const answers = path.join(h, "answers");
+  // Two approvals asked one after the other, so the refused write happens twice; the turn ends once both are answered.
+  const asking = path.join(h, "asking-claude.mjs");
+  fs.writeFileSync(
+    asking,
+    `#!${process.execPath}
+import fs from "node:fs";
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+let buf = "";
+let answered = 0;
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1);
+    let m; try { m = JSON.parse(line); } catch { continue; }
+    if (m.type === "user") {
+      out({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "tail daemon.log" } } });
+      out({ type: "control_request", request_id: "r2", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "tail other.log" } } });
+    }
+    if (m.type === "control_response") {
+      fs.appendFileSync(${JSON.stringify(answers)}, JSON.stringify(m.response) + "\\n");
+      if (++answered === 2) out({ type: "result", subtype: "success", is_error: false, duration_ms: 1, total_cost_usd: 0 });
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`,
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(path.join(h, "state.json"), JSON.stringify({ active: {}, binaryPaths: { claude: asking } }));
+  const code = `const { cmdBridge } = await import(${JSON.stringify(mod)}); await cmdBridge("claude", ${JSON.stringify(id)}, {});`;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, AGENT_SWITCH_HOME: h }, stdio: ["pipe", "pipe", "pipe"] });
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+  child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+  const exited = new Promise<number | null>((r) => child.once("close", (c) => r(c)));
+  const until = async (f: () => boolean, ms: number) => {
+    const end = Date.now() + ms;
+    while (!f() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+    return f();
+  };
+  try {
+    assert.ok(await until(() => out.includes('"bridge":"ready"'), 10_000), out);
+    child.stdin.write(JSON.stringify({ cmd: "send", text: "check the logs" }) + "\n");
+    assert.ok(await until(() => out.includes("r1") && out.includes("r2"), 5_000), `both approvals reach the chat: ${out}\n${err}`);
+    child.kill("SIGTERM");
+    const ended = await Promise.race([exited, new Promise((r) => setTimeout(() => r("hung"), 8_000))]);
+    assert.equal(ended, 0, `the bridge closed cleanly: ${out}\n${err}`);
+    const answered = fs.readFileSync(answers, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l).request_id).sort();
+    assert.deepEqual(answered, ["r1", "r2"], "both approvals were answered through the bridge");
+    const warned = err.split(/\r?\n/).filter((l) => l.includes(path.join(h, "bridge", "pending")));
+    assert.equal(warned.length, 1, `one warning line naming the folder, for the whole process: ${err}`);
+    assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing was written behind the link");
+    assert.ok(fs.lstatSync(path.join(h, "bridge", "pending")).isSymbolicLink(), "the link itself is left as it was");
+  } finally {
+    child.kill("SIGKILL");
+  }
+});
