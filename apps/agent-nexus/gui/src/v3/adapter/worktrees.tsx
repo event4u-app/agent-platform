@@ -9,8 +9,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import * as ipc from "../../ipc.js";
-import { t } from "../../i18n/index.js";
-import { WorktreesPage } from "../worktrees.js";
+import { t, tp } from "../../i18n/index.js";
+import { WorktreesPage, isRunningEnv } from "../worktrees.js";
 import { offerBranchDelete } from "./branch-offer.js";
 import { useStoredProjects } from "./projects.js";
 
@@ -23,6 +23,10 @@ export interface WorktreesSlotProps {
   read?: typeof ipc.listWorktrees;
   remove?: typeof ipc.removeWorktree;
   openIn?: typeof ipc.openSessionIn;
+  /** Stops an environment (`environment stop <id> --json`). */
+  stop?: typeof ipc.environmentStop;
+  /** Puts text on the clipboard. */
+  copy?: (text: string) => Promise<void>;
   /** The repositories of the project in the header's scope (projects J13); absent: every one. */
   only?: string[];
   /** The stored projects the trees are listed under (4.5); absent: read from the CLI. */
@@ -34,7 +38,7 @@ export interface WorktreesSlotProps {
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split("\n")[0]! : String(e));
 
-export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWorktrees, remove = ipc.removeWorktree, openIn = ipc.openSessionIn, only, readProjects, readOffer = ipc.getBranchOffer, deleteBranch = ipc.deleteMergedBranch }: WorktreesSlotProps) {
+export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWorktrees, remove = ipc.removeWorktree, openIn = ipc.openSessionIn, stop = ipc.environmentStop, copy = (x) => navigator.clipboard.writeText(x), only, readProjects, readOffer = ipc.getBranchOffer, deleteBranch = ipc.deleteMergedBranch }: WorktreesSlotProps) {
   const { projects } = useStoredProjects(readProjects);
   const [repos, setRepos] = useState<ipc.WorktreesJson | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +51,39 @@ export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWo
     [read],
   );
   useEffect(() => void load(), [load]);
+  type Env = { id: string; state: string };
+  /** A tree an environment uses stays: offer to stop what runs, then to copy the removal command (a person's act in a terminal). */
+  const environmentFlow = async (path: string, envs: Env[]) => {
+    if (envs.length === 0) {
+      toast({ tone: "alert", text: t("worktrees.env.noAnswer.toast") });
+      return void (await load());
+    }
+    const ids = envs.map((e) => e.id).join(", ");
+    const running = envs.filter((e) => isRunningEnv(e.state));
+    if (running.length) {
+      const names = running.map((e) => e.id).join(", ");
+      if (await confirm({ title: tp("worktrees.env.stop.title", running.length), body: t("worktrees.env.stop.body", { path, ids: names }), ok: tp("worktrees.env.stop.ok", running.length) })) {
+        for (const e of running) {
+          try {
+            const a = await stop(e.id);
+            toast(a.ok ? { tone: "info", text: t("worktrees.env.stopped", { id: e.id }) } : { tone: "alert", text: t("worktrees.env.stopFailed", { id: e.id, message: a.message }) });
+          } catch (err) {
+            toast({ tone: "alert", text: t("worktrees.env.stopFailed", { id: e.id, message: message(err) }) });
+          }
+        }
+      }
+    }
+    const commands = envs.map((e) => `agent-environment remove ${e.id} --data`).join("\n");
+    if (await confirm({ title: t("worktrees.env.remove.title"), body: t("worktrees.env.remove.body", { path, ids, commands }), ok: t("worktrees.env.remove.ok") })) {
+      try {
+        await copy(commands);
+        toast({ tone: "info", text: t("worktrees.env.copied") });
+      } catch (err) {
+        toast({ tone: "alert", text: t("worktrees.env.copyFailed", { message: message(err) }) });
+      }
+    }
+    await load();
+  };
   const opened = (p: Promise<void>) => void p.catch((e: unknown) => toast({ tone: "alert", text: `${t("worktrees.toast.open")}: ${message(e)}` }));
   return (
     <WorktreesPage
@@ -59,11 +96,22 @@ export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWo
         openTerminal: (key) => opened(openIn(key, "terminal")),
         openPr: openUrl,
         remove: async (path) => {
-          const branch = repos?.flatMap((r) => r.worktrees).find((w) => w.path === path)?.branch ?? t("worktrees.detached");
+          let row = repos?.flatMap((r) => r.worktrees).find((w) => w.path === path);
+          // What the page showed may be stale (an environment removed or started since): read the trees again before acting.
+          if (row?.environment) {
+            const fresh = await read().catch(() => null);
+            if (fresh) {
+              setRepos(fresh);
+              row = fresh.flatMap((r) => r.worktrees).find((w) => w.path === path);
+            }
+            if (row?.environment) return environmentFlow(path, row.environment.environments);
+          }
+          const branch = row?.branch ?? t("worktrees.detached");
           if (!(await confirm({ title: t("worktrees.confirm.title"), body: t("worktrees.confirm.body", { path, branch }), ok: t("worktrees.confirm.ok") }))) return;
           let left: { main: string; branch: string; head: string } | null = null;
           try {
             const r = await remove(path);
+            if (!r.removed && r.environments) return await environmentFlow(path, r.environments);
             toast(r.removed ? { tone: "info", text: t("worktrees.toast.removed", { path: r.path }) } : { tone: "alert", text: t("worktrees.toast.kept", { path: r.path, reason: r.refused ?? "" }) });
             if (r.removed && r.nexusBranch && r.main && r.branch && r.head) left = { main: r.main, branch: r.branch, head: r.head };
           } catch (e) {
