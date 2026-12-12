@@ -27,9 +27,9 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 export const ACP_PROTOCOL_VERSION = 1;
 
-/** Spawn an ACP agent: argv only, inherited env plus the search PATH. */
-export function spawnAcp(bin: string, args: readonly string[], cwd: string, searchPath: string, spawn: (c: string, a: string[], o: SpawnOptions) => ChildProcess = nodeSpawn): AppServer {
-  return new AppServer(spawn(bin, [...args], { cwd, env: { ...process.env, PATH: searchPath }, stdio: ["pipe", "pipe", "pipe"] }));
+/** Spawn an ACP agent: argv only, inherited env plus `extraEnv` (an `undefined` value removes one) and the search PATH. */
+export function spawnAcp(bin: string, args: readonly string[], cwd: string, searchPath: string, spawn: (c: string, a: string[], o: SpawnOptions) => ChildProcess = nodeSpawn, extraEnv: Record<string, string | undefined> = {}): AppServer {
+  return new AppServer(spawn(bin, [...args], { cwd, env: { ...process.env, ...extraEnv, PATH: searchPath }, stdio: ["pipe", "pipe", "pipe"] }));
 }
 
 /** Text of an ACP content block; images count separately. Pure. */

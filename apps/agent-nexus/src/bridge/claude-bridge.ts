@@ -114,7 +114,8 @@ export interface ClaudeBridgeOptions {
   bin: string;
   configDir: string;
   /** Extra env for the agent (the profile's agent-config root when it has its own). */
-  env?: Record<string, string>;
+  /** A value of `undefined` removes an inherited variable (spawn leaves it out). */
+  env?: Record<string, string | undefined>;
   cwd: string;
   /** Resume this session; null starts a new one. */
   sessionId: string | null;

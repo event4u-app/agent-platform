@@ -45,6 +45,7 @@ import { VOICE_HINT_ENV, voiceHintArgs } from "../voice/hint.js";
 import { resolveDir } from "./routing.js";
 import { gatherCandidates, hereFolder, runningFacts } from "./session-ref.js";
 import { checkSingleLoad, launchEnv } from "./shared.js";
+import { sessionEnvironmentOverlay } from "../environment-session.js";
 
 /** The idempotency store: key hashes, the session each started, when. */
 export function startsFile(root: string = ROOT): string {
@@ -163,7 +164,7 @@ async function pickTarget(pick: NonNullable<NonNullable<RunArgs["print"]>["pick"
 
 function spawnTurn(t: Target, args: string[], turn: HeadlessTurn, prompt: string, format: PrintFormat): Promise<PrintResult> {
   const p = provider(t.provider);
-  const env = launchEnv(p, configDir(t.provider, t.account), sessionAgentConfigEnv(t.provider, t.account));
+  const env = launchEnv(p, configDir(t.provider, t.account), { ...sessionAgentConfigEnv(t.provider, t.account), ...sessionEnvironmentOverlay(t.cwd) });
   const write = (lines: unknown[]) => {
     if (format === "stream-json") for (const l of lines) process.stdout.write(`${JSON.stringify(l)}\n`);
   };
