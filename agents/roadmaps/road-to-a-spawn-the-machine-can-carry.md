@@ -170,7 +170,7 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
       back-off; at most one probe process alive. verify: fixture with a probe that never exits.
       done (2026-12-10): `NX:src/capacity/probe.ts`: unknown within 1 s, the hung process ended, exponential back-off reset by a success, one probe alive at most. `NX:tests/capacity-probe.test.ts` 4 (fixture `hung-probe.mjs` that never exits; no process left).
 
-- [ ] **1.5 A reader outside Nexus** (round `inbox-2026-12-i`). Agent Environment, a separate
+- [x] **1.5 A reader outside Nexus** (round `inbox-2026-12-i`). Agent Environment, a separate
       product, reads the verdict before an environment start and must work without Nexus. The
       contract gains one section: how a product that does not import `NX:` finds
       `verdict.json` (the Nexus root's resolution order, stated as data, not code), and that an
@@ -181,6 +181,7 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
       Note for OQ-RA6: this is a consumer outside Nexus that is not AC. Option 1's trigger
       ("once AC consumes it") does not fire on it, because the product reads the file, not the
       readers; if it ever imports the readers, that is the trigger.
+      done (2026-12-12): `PL:docs/contracts/machine-capacity.md` § Readers outside Nexus — the resolution order as a `json capacity-resolution` block (`AGENT_SWITCH_HOME`, else `~/.agent-switch`; `capacity/verdict.json`; 10 s), absent/unreadable/partial/stale = `unknown` that never holds (a record counts only when whole), read-only, the product's own engine limit stays its own, and the OQ-RA6 note. `PL:tests/capacity-verdict-outside.test.mjs` 8 (resolves the file from the block in a temp folder outside `apps/agent-nexus/`; a fresh partial record reads `unknown`; drift guard against `NX:src/profiles.ts` `ROOT`, `verdict-file.ts`'s path and the writer's and reader's default to it, and `STALE_MS`; seen red with the data changed and with the whole-record check removed); runs in the platform job's `node --test tests/*.test.mjs` on every PR. `node scripts/check-sources.mjs` passes.
 
 ## Phase 2 — Agent Config writes and reads it in shadow (handover H2, after 6.2)
 

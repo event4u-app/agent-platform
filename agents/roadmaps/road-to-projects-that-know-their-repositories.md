@@ -149,6 +149,8 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       trigger: yes** — the build-relevant ones break in an ADR-012 tree (`<repo>/.worktrees/<n>`); they work today
       only because the owner keeps worktrees as siblings. The Deferred row "a mirrored task folder" is triggered and
       still needs its ADR-012 amendment before any build.
+      Answered 2026-12-11 (owner, WQ-4): ADR-012 option B, with the environment repository as the task folder's
+      parent; the build moved to `road-to-an-environment-repository-per-project` Phase 5 (its 5.4 recorded the ADR answer).
 - [ ] **0.2 Added folders under Nexus, per provider and version** (Claude, Codex, Antigravity):
       session id, hooks and status line kept with `--add-dir`; a hook fires for a write in an
       added folder; resume keeps the folders; what
@@ -503,7 +505,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 | What | Trigger |
 |---|---|
-| A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment — **triggered by 0.1 (2026-12-07): 5 build-relevant references**; the amendment is written as a proposal (`apps/agent-nexus/docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed amendment: options A–D, recommendation B), **owner decides**; no build before the answer |
+| A mirrored task folder (members at their relative places, real worktrees) | 0.1 finds sibling-relative references in a project run in trees; needs an ADR-012 amendment — **triggered by 0.1 (2026-12-07): 5 build-relevant references**; the amendment is written as a proposal (`apps/agent-nexus/docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed amendment: options A–D, recommendation B) — **answered 2026-12-11 (WQ-4): B, below the environment repository**; built by `road-to-an-environment-repository-per-project` Phase 5, nothing here |
 | A stored workspace entity | two unrelated conversations must share one tree set and the launch record cannot say so |
 | A scoped read tool for repositories a session does not reach | 0.2 shows no provider grants read-only and an agent needs a sibling's interface often |
 | A project file committed to the main repository; `.code-workspace` export | a second person uses Nexus on the same product — **triggered 2026-12-11 by the owner's answer** (an environment repository per project (`<project>-environment`), not the main repository); taken by `road-to-an-environment-repository-per-project`. The `.code-workspace` export stays deferred here. |
