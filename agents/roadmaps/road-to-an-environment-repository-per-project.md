@@ -227,8 +227,32 @@ reaches every member's sessions.
       naming no finding is never let through by `--false-positive` (`AE:src/guard.ts`, test seen red).
       Codex review of this change: undo keeps a member with initialised submodules (a stash inside one is
       invisible to the parent; "2.2b review" test seen red), and a parent spelled two ways on a
-      case-insensitive volume is carried too (test seen red, both branches asserted). Left as known: undo's
-      check-then-delete by path name can still race a concurrent rename of a parent (predates 2.2b).
+      case-insensitive volume is carried too (test seen red, both branches asserted). Undo's check-then-delete
+      by path name racing a concurrent rename of a parent (predates 2.2b) is step 2.2c.
+- [x] **2.2c Undo removes through the checked-folder helper**: undo checks a folder, then removes it by path;
+      a parent swapped for a link in between redirects the removal (Node has no `unlinkat`). Use
+      `packages/app-support`'s `asideConfined` (#153) for every removal undo makes, and finish what a
+      stopped undo left.
+      verify: a step sweep in `AE:tests/setup.test.ts` swaps a parent for a link after each fs step of undo
+      and finds the outside folder changed before, untouched after.
+      done: 2026-12-12, `packages/app-support` vendored into Agent Environment (`AE:src/vendor/app-support/`,
+      drift-checked by `tests/app-support-vendor.test.mjs`). `AE:src/setup.ts`: the repository's real path
+      and identity are pinned once per undo; the member and every created folder are reached as a checked
+      folder below it, moved aside under a random name (`asideConfined`), checked again and removed only
+      under that name (the member renamed to `.removing` first); a put-back happens only while the folder is
+      still the checked one and the name free. Undo first finishes what a stopped undo left, touching only
+      aside entries named after a recorded member or created folder; one it cannot finish keeps its member
+      in the record. Tests "2.2c": the parent sweep was red (step 70 of 89 removed an empty folder outside,
+      via `removeCreatedFolders`); the member-folder sweep was already green (the member went aside before
+      its recheck) and stays as a guard; the stopped-undo test was red. Codex review: the repository itself
+      swapped for a link (sweep red, steps 112-113 of 162), an unrecorded `.removing`-shaped entry removed
+      (red), and a failed recovery dropping its member from the record (red for that reason, seen by
+      neutralising the fix) are fixed. The carried parents of 2.2b (d) are removed by the same confined path.
+      Left, as in the helper, each needing a second concurrent change: between the move aside and its move
+      back an entry of a link's target is missing from its name (a stop then strands it under the aside
+      name out there); a folder made at a name between the free-name check and the put-back is replaced (an
+      empty one only); a created parent that gains a file and loses its name meanwhile stays aside unreported;
+      a write through a handle opened before the move lands in the folder removed.
 - [ ] **2.4 A second person**: a clean machine clones `galawork-environment` and gets every
       member at its place with one command. verify: the acceptance run EA-4, recorded.
       blocked (2026-12-12): needs 2.1–2.3 and a clean second machine (the owner's acceptance run EA-4).
