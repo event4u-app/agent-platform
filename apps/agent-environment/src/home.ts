@@ -43,9 +43,35 @@ export function ensureDir(dir: string): string {
   return dir;
 }
 
-/** The home's real path, created when `create`; null when absent and not created. */
+/** The Git work tree `dir` lies in (a `.git` folder or file in it or an ancestor, through its real path), or null. */
+export function gitTreeOf(dir: string): string | null {
+  let d = path.resolve(dir);
+  // The first existing ancestor's real path: a symlink into a checkout counts as the checkout.
+  while (!exists(d) && path.dirname(d) !== d) d = path.dirname(d);
+  try {
+    d = fs.realpathSync.native(d);
+  } catch {
+    // keep the path as given
+  }
+  for (;;) {
+    if (exists(path.join(d, ".git"))) return d;
+    const up = path.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+/**
+ * The home's real path, created when `create`; null when absent and not
+ * created. Creating refuses a home inside a Git work tree: it holds rendered
+ * secrets (D9), so it never lies in a checkout. Reading stays allowed.
+ */
 export function openHome(env: Env, create = true): string | null {
   const p = homePath(env);
+  if (create) {
+    const tree = gitTreeOf(p);
+    if (tree !== null) throw refused(`the Environment home ${p} lies inside the Git work tree ${tree}; it holds rendered secrets, so it is never inside a checkout. Set EVENT4U_ENVIRONMENT_HOME to a folder outside every checkout; nothing written`, { home: p, tree });
+  }
   if (!exists(p)) {
     if (!create) return null;
     ensureDir(p);

@@ -171,6 +171,15 @@ test("forwards: flags between service and run keep the step-down local; replace 
   assert.equal(forwards(["list"], { AGENT_SWITCH_BRIDGE: "off" }), false);
 });
 
+// road-to-environments-started-from-nexus 6.4: Switch has no environment command of its own;
+// every `environment …` form, the deleting ones included, goes on to Nexus whole.
+test("environment commands pass on to Nexus whole; Switch keeps none of them", () => {
+  for (const argv of [["environment", "status", "--json"], ["environment", "up", "--tree", "t1"], ["environment", "remove", "--data"], ["environment", "share"]]) {
+    assert.equal(forwards(argv, {}), true, argv.join(" "));
+    assert.deepEqual(forwardedArgv(argv), argv);
+  }
+});
+
 // Agent Nexus reads every `--flag` as its own, also after `--`: a wrapped `codex exec --json`
 // would make its `dir` print JSON where the wrapper expects a path. The start's arguments stay here.
 test("a forwarded dir drops the start's arguments after --; other commands pass on whole", () => {

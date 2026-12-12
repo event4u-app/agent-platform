@@ -23,6 +23,7 @@ import { switchCommand } from "./commands/switch.js";
 import { resetCommand } from "./commands/reset.js";
 import { cachesCommand } from "./commands/caches.js";
 import { whoamiCommand } from "./commands/whoami.js";
+import { homeCommand } from "./commands/home.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
@@ -35,18 +36,21 @@ import { sweep, sweepDue } from "./sweep.js";
 
 export { CONTRACT, type Io };
 
-export function packageVersion(): string {
+/** The folder of this package's package.json (it ships store-manifest.json beside it), or null. */
+export function packageDir(): string | null {
   let dir = path.dirname(fileURLToPath(import.meta.url));
   for (;;) {
     const p = path.join(dir, "package.json");
-    if (fs.existsSync(p)) {
-      const pkg = JSON.parse(fs.readFileSync(p, "utf8")) as { name?: string; version?: string };
-      if (pkg.name === "@event4u/agent-environment") return pkg.version ?? "0.0.0";
-    }
+    if (fs.existsSync(p) && (JSON.parse(fs.readFileSync(p, "utf8")) as { name?: string }).name === "@event4u/agent-environment") return dir;
     const up = path.dirname(dir);
-    if (up === dir) return "0.0.0";
+    if (up === dir) return null;
     dir = up;
   }
+}
+
+export function packageVersion(): string {
+  const dir = packageDir();
+  return dir ? ((JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as { version?: string }).version ?? "0.0.0") : "0.0.0";
 }
 
 /** The dependencies of a real run: docker, the wall clock, fetch, this process's caller. */
@@ -83,7 +87,7 @@ async function askTerminal(question: string): Promise<string | null> {
 }
 
 // The supervisor sweeps on its own; mcp serve sweeps per acting call, never for a read.
-const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami"]);
+const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -131,6 +135,8 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return cachesCommand(c);
     case "whoami":
       return whoamiCommand(c);
+    case "home":
+      return homeCommand(c, packageDir());
     default:
       throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
   }
@@ -142,13 +148,13 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
     const a: Args = parseArgs(argv);
     json = a.flags.has("json");
     if (a.flags.has("version")) {
-      io.out(`${packageVersion()}\n`);
+      io.out(json ? `${JSON.stringify({ contract: CONTRACT, version: packageVersion() }, null, 2)}\n` : `${packageVersion()}\n`);
       return EXIT.ok;
     }
     const command = a.positional[0] ?? "help";
     if (command === "help" || a.flags.has("help")) {
       if (command === "help") checkCommand(command, a);
-      io.out(HELP);
+      io.out(json ? `${JSON.stringify({ contract: CONTRACT, help: HELP }, null, 2)}\n` : HELP);
       return EXIT.ok;
     }
     checkCommand(command, a);

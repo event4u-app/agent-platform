@@ -228,6 +228,7 @@ Agent proposals unless marked owner. Ids are this file's.
       key has a row). The reads are class A: in the classifier's vocabulary R is reserved (D4),
       so "class R" above reads as A. Also C: `caches --remove`, `lifetime --share-for`, and a
       `never` on `up --for` or `settings set`; `logs` is B even with `--read-only`.
+      Earlier note from main, superseded by the Done line above: blocked (2026-12-12): waits for agent-environment Phase 1 (lane env1): the rows land with the CLI's contract (product 1.4), as the step says; the CLI is not on main.
 
 ## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
 

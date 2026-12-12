@@ -9,7 +9,7 @@ import { refused, usage } from "./errors.js";
 import type { GuardInput } from "./guard.js";
 import { exists, writeGuarded } from "./home.js";
 import { MANIFEST_NAME, MANIFEST_VERSION, mainCheckoutOf, PROJECT_ID } from "./manifest.js";
-import { defaultComposeFiles, ENV_TEMPLATES, otherComposeFiles, readJsonc, readTemplate, readYamlSource, type SourceFile } from "./sources.js";
+import { defaultComposeFiles, ENV_TEMPLATES, maskInterpolation, otherComposeFiles, readJsonc, readTemplate, readYamlSource, type SourceFile } from "./sources.js";
 
 export interface Proposal {
   file: string;
@@ -174,7 +174,8 @@ export function propose(cwd: string, out?: string): Proposal {
   lines.push("");
   lines.push("# Undecided — init could not tell:");
   for (const u of undecided) lines.push(`#  - ${u}`);
-  return { file, text: `${lines.join("\n")}\n`, project, undecided, read: [...new Set(read)] };
+  // A Compose default or error word may be a value: the proposal never carries one.
+  return { file, text: maskInterpolation(`${lines.join("\n")}\n`), project, undecided: undecided.map(maskInterpolation), read: [...new Set(read)] };
 }
 
 /** Writes the proposal unless a manifest is already there (then only with `force`). */

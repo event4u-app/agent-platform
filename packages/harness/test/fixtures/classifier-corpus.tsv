@@ -435,6 +435,8 @@ A	Bash	agent-environment plan
 A	Bash	agent-env plan --for 2h --read-only --json
 A	Bash	agent-environment doctor
 A	Bash	agent-env whoami
+A	Bash	agent-environment home --json
+A	Bash	agent-env home
 A	Bash	agent-environment help
 A	Bash	agent-env --help
 A	Bash	agent-environment --version

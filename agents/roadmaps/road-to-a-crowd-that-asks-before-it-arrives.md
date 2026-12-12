@@ -94,15 +94,37 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
 ## Phase 0 — Answers and spikes
 
 - [ ] **0.1 Owner answers CQ1–CQ9.** verify: a dated line per answer.
-      blocked: owner. Council (2026-12-07, both seats, subscription; the api pass got no answer) settled
+      blocked: owner — CQ4, CQ8, CQ3's production row and the per-system `shares` facts of CQ7 (CQ1's
+      explorer name, CQ2, CQ6 and RQ9 were decided by the arena of 2026-12-12 below).
+      Council (2026-12-07, both seats, subscription; the api pass got no answer) settled
       only what is not owner-reserved: CQ1 "crowd run" for replayed visits, "swarm" stays the hosted-agent
       feature (the explorers' name stays open for Phase 4); CQ3 20 visitors / 300 s off production as a
       provisional hard ceiling (production row and explorer ceiling not decided); CQ7 option 1, a missing
-      `shares` asks, and missing, `[]` and listed stay three states. Open for the owner: CQ2, CQ4, CQ6,
+      `shares` asks, and missing, `[]` and listed stay three states. Open for the owner then: CQ2, CQ4, CQ6,
       CQ8, RQ9, CQ3's production row and the per-system `shares` facts of CQ7. CQ5 (council, second pass,
       both seats, after 0.2): R1, `playwright test` replaying the visit spec, because CD3 fixes "replays existing
       Playwright specs" and R2 would be a generator of our own; its memory cost at 20 visitors is a reason to
       re-spike a shared-browser R1, not to switch. The overlay config pins retries, web server and global setup.
+      Arena 2026-12-12 (the owner routes questions to the council or an arena; the council's seats unanswered
+      since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral
+      prompt, the table's options verbatim, no proposal shown; ≥ 60 % decides, a split stays the owner's; record
+      `agents/runtime/council/arena-2026-12-12/`, local; each verdict a default the owner can change):
+      - CQ1 explorers' display name — "explorers" (German "Erkunder") / another word: **"explorers" / "Erkunder",
+        16 of 16**; the internal `EXPLORER_NOUN` stays apart from the label. Reason: says what the members do in
+        both languages and collides with neither "swarm" nor "crowd run". Dissent: none. Revisit if the window
+        shows another feature named "explorer".
+      - CQ2 — 1 unasked once `load: yes` is set / 2 asked every run: **1, 14 of 16.** Reason: `load: yes` is
+        already the target's explicit opt-in; production is excluded. CD5's other condition stays: unasked only
+        with `load: yes` **and** an explicitly empty `shares`; a missing `shares` still asks (CQ7). Dissent (2): consent at the time of use.
+        Revisit if a run hits a shared system whose `load: yes` was stale.
+      - CQ6 — 1 yes, named test users, mail and payment stubbed / 2 never: **1, 14 of 16.** Reason: write paths
+        are where concurrency defects live; stubs keep them off real mail and money. Dissent (2): never write.
+        Revisit if a staging write reaches a real mailbox or payment provider.
+      - RQ9 — 1 defects under concurrency only (this file) / 2 also capacity, as its own roadmap with more than
+        one machine: **2, 10 of 16.** Reason: honours the owner's "Last … verbessern" without widening this
+        file; capacity gets its own roadmap. Dissent (6): keep to defects only. Revisit if that roadmap finds
+        no second machine to run on. To do (a later lane): draft the capacity roadmap.
+      - CQ4 — 1 fixed number at once / 2 arrivals per second: **split, 8 to 8** — stays the owner's.
 - [x] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
       fixture site: generator memory and CPU, per-step reporting, host
       blocking, stop on condition. verify: table in `agents/evidence/`; picks CQ5.
@@ -226,7 +248,8 @@ prompt and answer local under `agents/runtime/council/`): CQ3's explorer row —
 stored as an editable default (`swarm explorers set --max-per-host N`, 1–12); production and unknown are gated by the
 per-start ask, not by a lower number. CQ1's explorer name — "explorers" as a working name a developer may choose, the
 internal identifier kept apart from the display label (`EXPLORER_NOUN`), the owner informed; dissent recorded: the
-openai seat's first round wanted the name put to the owner, so CQ1 stays listed for the owner. Council risk noted and
+openai seat's first round wanted the name put to the owner, so CQ1 stayed listed for the owner (arena 2026-12-12:
+"explorers" / "Erkunder", 16 of 16, step 0.1). Council risk noted and
 built: on production or unknown the members are told to act read-only.
 
 - [x] **4.1 Member ceiling per host** in the swarm start. verify: above it → refused with the number.

@@ -120,8 +120,10 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
       BQ7 → 1 (high) · BQ9 → 2 (low: neither item nor target plan is described).
       Applied in this lane: BQ1 (nothing built beyond the agent seat), BQ3 (the
       agent seat is its own folder the person signs into), BQ7 (no discovery,
-      the `agent-browser` kind stays refused). BQ9's arrivals land on AC plans
-      (writer-frozen): open. Raised by the seats for the owner: the "bei allen
+      the `agent-browser` kind stays refused). BQ9: arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change) → **1, retire, 14 of 16**
+      (2: 2); it replaces the one-seat, low-confidence council verdict 2. Reason: the seat ladder and guard
+      are carried here and AC's plans are frozen, so nothing is left to carry. Dissent (2): keep page-facts and
+      image lookup as arrivals on AC's plans. Revisit if an AC comparison or media plan asks for page-facts. Raised by the seats for the owner: the "bei allen
       Seiten" wish has no BQ line while 1.1 refuses `*`; BQ3/BQ4 answers are
       provisional until 0.3/0.2 run; where no hook sees the URL (0.6) the
       signed-in leg should be off too. <!-- md-language-check: ignore -->

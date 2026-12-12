@@ -671,6 +671,7 @@ function agentEnvironment(name: string, argv: string[]): Part {
         case 'plan':
         case 'doctor':
         case 'whoami':
+        case 'home':
             return read(`${key} reads`);
         case 'caches':
             return flagSet.has('remove') ? part('C', 'delete', `${key} --remove`, 'removes cached images and volumes') : read(`${key} lists the caches`);

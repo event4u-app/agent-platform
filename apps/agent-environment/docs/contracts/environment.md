@@ -26,7 +26,11 @@ one line in `package.json` `bin`.
 
 `$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
 0600 on POSIX. It never reads a store of Agent Nexus. Every store is declared in
-`store-manifest.json` with its delete path.
+`store-manifest.json` with its delete path; `agent-environment home --json`
+lists them (`{home, exists, stores[{name, path, secrets, delete_path}]}`) and
+creates nothing. The home is never inside a Git work tree: it holds rendered
+secrets, so creating it there (also through a symlink) is refused with exit 2;
+reading stays allowed.
 
 ```
 settings.json, settings.json.lock     global settings (agent-environment settings) and their lock
@@ -486,7 +490,16 @@ while one runs is refused (exit 3).
 | `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
 | `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
+| `home` | `{home, exists, stores[{name, path, secrets, delete_path}]}` |
+| `whoami` | `{caller: person\|agent, reason}` |
+| `--version` | `{version}`; `help`: `{help}` |
 | any error | `{error: {exit, message, …}}` |
+
+Compose files are read with YAML merge keys (`<<: *anchor`; an explicit key
+wins). A Compose default or error word (`${NAME:-word}`) may be a value, so no
+output of `init` or `doctor` carries one: it is shown as `${NAME:-…}`.
+`published-port` counts only a fixed host port (a bare container port, or an
+empty host side, publishes nothing fixed).
 
 `doctor` checks: `fixed-container-name`, `published-port`, `external-network`,
 `external-volume`, `absolute-host-path`, `privileged` (also `network_mode: host`,

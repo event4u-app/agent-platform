@@ -72,6 +72,7 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   reset: { options: ["manifest", "tree"], positionals: [1, 2] },
   caches: { options: ["remove"], positionals: [1, 1] },
   whoami: { options: [], positionals: [1, 1] },
+  home: { options: [], positionals: [1, 1] },
 };
 
 export function checkCommand(command: string, a: Args): void {

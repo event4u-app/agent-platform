@@ -256,10 +256,15 @@ field. What Intent proves elsewhere goes into the roadmaps that own the work
 
 - [~] **O1 E1** — filed as O11 in bare price.
 - [~] **O2 Required check** — is 1.6 of agent-config-in-the-platform done now, so its 1.7 can start?
+      fact (2026-12-12): no — `gh api repos/event4u-app/agent-platform/rulesets` returns none and `main` has no
+      branch protection; 1.6 is an owner action on GitHub, so 1.7 keeps waiting.
 - [~] **O3 Apache-2.0 sources**: (1) shapes yes, code no, verbatim only with a ledger row like `NX:ADOPTED.md`; (2) no Intent text at all; (3) case by case.
 - [~] **O4 Setup command for new worktrees**: (1) not wanted; (2) in the owner's own Nexus config, shown with its hash, confirmed once per change; (3) leave to AC `road-to-a-worktree-that-boots-ready.md`.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **split, 9 to 7** ((2) / (3)) — stays the owner's.
 - [~] **O5 Nexus next to Intent**: (1) complementary — accounts and limits under any orchestrator; (2) Nexus grows remote start and phone after O6; (3) both, in that order. Assumed (1) until answered.
-- [~] **O6 AC handover notes** (hot set from usage, clean-fixture ceiling + owner column, rung per rule, text version per session): (1) now into AC roadmaps; (2) after the writer freeze.
+- [x] **O6 AC handover notes** (hot set from usage, clean-fixture ceiling + owner column, rung per rule, text version per session): (1) now into AC roadmaps; (2) after the writer freeze.
+      decided: arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **(2) after the writer freeze, 16 of 16.** Reason: AC's roadmaps are writer-frozen until
+      6.2. Dissent: none. Revisit at cutover 6.2 (then the notes go in).
 
 ## Estate reconciliation
 

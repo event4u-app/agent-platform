@@ -127,19 +127,37 @@ Owner decisions; nothing in the phase each gates starts before its answer.
       gates nothing. The supplied plan's two-week gate (D37/O21) is not taken:
       it would defer an owner demand on a measurement the owner did not ask for.
       <!-- md-language-check: ignore -->
-- [~] **O4 Paste into the app in front** (Accessibility permission) or copy
+- [x] **O4 Paste into the app in front** (Accessibility permission) or copy
       only; and a credential-shaped copy held 2 minutes masked or dropped.
+      decided: arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **paste into the app in front, behind a setting that ships off, 15 of 16**;
+      **a credential-shaped copy is dropped (never stored), 16 of 16.** Reason: paste is the bar's
+      everyday use and Accessibility is asked only on opt-in; dropping keeps secrets out of the history
+      entirely. Dissent (1): copy only, no new permission. Revisit if paste misfires into the wrong app,
+      or if people lose copies the detector wrongly marked as credentials.
 - [~] **O5 Beyond own machines over SSH:** Apple Shortcut over SSH only, or
       a relay (waits for platform listener O6 and paid M1) or a phone app.
 - [~] **O6 Draft into a session on another machine** over SSH (no Enter,
       lease respected), or inbox only.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **split, 9 to 7** (draft behind an off setting / inbox only) — stays the owner's.
 - [~] **O7 Own capture engine and recording.** Own engine with Screen
       Recording permission after spike 0.9, or OS capture only; recording
       (video/GIF): no, or its own roadmap.
-- [~] **O8 Agents reading clips:** never (`clip_add` only), or collections
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): capture — **OS capture only, 11 of 16** (own engine after 0.9: 5); reason: no Screen
+      Recording permission and no engine to maintain; dissent: decide after the spike measures the engine;
+      revisit if OS capture cannot serve a needed case (e.g. a region on a second display). Recording —
+      **split, 9 to 7** (own roadmap / no) — stays the owner's.
+- [x] **O8 Agents reading clips:** never (`clip_add` only), or collections
       marked "agents may read".
-- [~] **O9 Own code:** script commands from one named folder as rows (off by
+      decided: arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **never (`clip_add` only), 12 of 16.** Reason: clipboard history is where
+      secrets land; write-only keeps them off MCP. Dissent (4): opt-in collections marked readable.
+      Revisit if the owner asks for agent-readable collections (that widens a floor: the owner's call).
+- [x] **O9 Own code:** script commands from one named folder as rows (off by
       default) — yes or no; shell transforms on clips — yes or no.
+      decided: arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **script commands — yes, off by default, 15 of 16; shell transforms — no,
+      13 of 16.** Reason: the person's own scripts from one folder are opt-in extensibility; piping
+      arbitrary clip text through a shell invites injection, and script commands already cover custom
+      actions. Dissent: one seat no scripts; three seats allow transforms under the same trust model.
+      Revisit if a script command is wanted that needs the clip as input (then transforms reopen).
 - [x] **O10 Positioning:** one paragraph in `NX:docs/positioning.md` and a
       line in `NX:NON-GOALS.md` for a clipboard/bar area (T16).
       **Council 2026-12-07, 2 of 2: (i), add both now, marked in progress.**
@@ -307,11 +325,12 @@ to show the deny rule holds. 0.11 and 0.16 were measured without a person
       `loadClipMarks(id)` as `seed`, `onMarks` → `keepClipMarks(id, …).save`,
       and flushes on back, apply, send and unmount; today no window opens a
       clip in the editor, so the marks save has no production caller.
-- [ ] **2.4 Paste/copy** per O4.
+- [ ] **2.4 Paste/copy** per O4 (arena 2026-12-12: paste into the app in front behind a setting that ships
+      off; a credential-shaped copy is dropped).
 
 blocked (2.1–2.4): the design is drawn for the owner to approve, and capture
 and the window stand on spikes 0.1, 0.2 and 0.3's resident reader, measured
-on the owner's macOS; 2.4 also waits for O4.
+on the owner's macOS (O4 is decided, arena 2026-12-12).
 
 ## Phase 3 — Keep, find, configure
 
@@ -475,7 +494,7 @@ blocked (7.3–7.4): the overlay and the pin are windows on the owner's macOS
 - [x] **9.1 MCP tools** `clip_add` (and reading only per O8) on the stdio server (T13).
       done: `clip_add` only, tier 1, in the opt-in group `clips` (the default
       door had no byte budget left); refused while clips are off, answers
-      `{id, bytes}` only, refusals name the category; no read tool until O8
+      `{id, bytes}` only, refusals name the category; no read tool (O8: never, arena 2026-12-12)
       (`tests/clips-mcp.test.ts`, `mcp-conformance`, `docs/contracts/mcp.md`).
 - [x] **9.2 Ask the owner for a screenshot** as a "Needs you" item; an agent
       never starts a capture.
@@ -519,12 +538,14 @@ blocked (7.3–7.4): the overlay and the pin are windows on the owner's macOS
 
 ## Phase 10 — Gated
 
-- [ ] **10.1 Own capture engine** only on O7 and 0.9.
+- [ ] **10.1 Own capture engine** only on O7 and 0.9. (O7's capture half: OS capture only, arena 2026-12-12; this
+      step reopens only if that verdict is revisited, whatever 0.9 shows.)
 - [ ] **10.2 Standalone host** only on O1 (b)/(c).
 - [ ] **10.3 Phone / relay** only on O5.
 - [ ] **10.4 Windows and Linux desktop** after macOS is in daily use.
 
-blocked (10.1–10.4): each waits for the owner answer or the use named in it.
+blocked (10.1–10.4): each waits for the owner answer or the use named in it; 10.1 waits for O7's capture
+verdict to be revisited (today: OS capture only).
 
 ## Acceptance criteria
 

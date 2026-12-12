@@ -196,6 +196,7 @@ jobs:
   # module-ci.yml's other app jobs (relay, pets, docs site). Linux only unless the
   # change needs every platform. Its real-engine test runs only with
   # AE_DOCKER_TESTS=1, which this job does not set.
+  # Its one runtime dependency (yaml) comes from the workspace install.
   environment:
     needs: changes
     if: needs.changes.outputs.agent-environment == 'true'

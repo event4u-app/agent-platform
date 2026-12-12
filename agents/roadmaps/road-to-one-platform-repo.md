@@ -337,6 +337,14 @@ old repository is archived last.
       window, terminal operation and CLI-backed screen is tried on macOS, Windows
       and Linux. Open for the owner: the permission-rule field of the settings
       screen still accepts a rule as broad as `Bash(*)`.
+      Arena 2026-12-12 (16 seats, neutral prompt; options "Accept it, as today" /
+      "Accept it with a visible warning that names what it allows" / "Refuse `Bash(*)`
+      and rules equally broad; narrower rules only"; record
+      `agents/runtime/council/arena-2026-12-12/`, local): **accept with a visible warning,
+      14 of 16.** Reason: the person keeps control of their own profile and sees what the
+      rule allows. Dissent (2): refuse, so nobody grants unrestricted shell by accident.
+      Revisit if a broad rule is set without the person reading the warning (a support
+      case). To build (a later lane, en + de): the warning in the settings screen.
 - [x] **4.5 Each product is findable on its own** (R7): README, npm page, docs
       section and release titles for both; the root README opens with both and
       the either/or choice. *Since O7 the root README names the three ways to
@@ -539,6 +547,22 @@ now), the other did not, so R17 stands.
       both CLI and GUI trees. Split verdict, so nothing moved; the placement is an
       owner question. Record: `agents/runtime/council/panel-6-3-placement-prompt.md`
       and `responses/panel-6-3-placement-{opus,codex}.md` (machine-local).
+      Arena 2026-12-12 (the owner routes such questions to the council or an arena; the
+      council's seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles,
+      2 Codex, 2 Antigravity — each alone, neutral prompt, options "`packages/accounts`" / "A new shared package (e.g.
+      `packages/app-support`)" — for `release-notes` "…, vendored into CLI and GUI" — / "Leave a
+      copy per app"; ≥ 60 % decides; record
+      `agents/runtime/council/arena-2026-12-12/`, local): **a new shared package for all
+      three** — `keep-unknown` 2: 12 · 1: 4; `notify` 2: 15 · 3: 1; `release-notes` 2: 16
+      (vendored into CLI and GUI). Reason: none of them is an account module; one neutral
+      package removes every copy, the GUI copies of `release-notes` included. Dissent: 1 for
+      `keep-unknown` (the account modules import it and `vendor.mjs` rewrites only
+      package-local imports, so `packages/accounts` then has to import a sibling package);
+      3 for `notify` (one seat: keep it per app until vendoring resolves cross-package
+      imports). Name proposed by the panel's Codex seat: `packages/app-support`. Revisit if
+      `vendor.mjs` cannot rewrite an import from `packages/accounts` into the new package:
+      then the placement of `keep-unknown` goes back to a vote (no fallback was voted). These three are no longer
+      blocked on the owner; the other modules stay blocked as above.
 
 ## Deferred, each with its trigger
 

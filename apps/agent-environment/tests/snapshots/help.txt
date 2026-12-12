@@ -65,6 +65,7 @@ Commands
   caches [--remove]    the shared download caches (npm, pnpm, yarn, composer)
                        every environment installs from; --remove removes them
   whoami               whether this caller counts as a person here, and why
+  home                 where the home is and every store in it, with its delete path
   help, --help, --version
 
 Options

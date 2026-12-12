@@ -7,7 +7,7 @@ import { CACHE_LABEL, DEPENDENCY_DIRS, L, listResources, type Resource } from ".
 import type { Engine } from "./engine.js";
 import { EnvError } from "./errors.js";
 import type { Manifest } from "./manifest.js";
-import { readTemplate, readYamlSource, variablesWithoutDefault } from "./sources.js";
+import { fixesHostPort, maskInterpolation, readTemplate, readYamlSource, variablesWithoutDefault } from "./sources.js";
 import type { EnvRecord } from "./state.js";
 
 export interface Finding {
@@ -42,7 +42,8 @@ export function fileFindings(m: Manifest, composeDir: string): Finding[] {
     for (const [name, svc] of Object.entries((s.data.services ?? {}) as Record<string, any>)) {
       if (!svc || typeof svc !== "object") continue;
       if (svc.container_name) out.push({ check: "fixed-container-name", file, line: s.line(["services", name, "container_name"]), detail: `${name} is always named ${svc.container_name}; a second environment cannot start beside it (the overlay drops it)` });
-      if (Array.isArray(svc.ports) && svc.ports.length) out.push({ check: "published-port", file, line: s.line(["services", name, "ports"]), detail: `${name} publishes ${svc.ports.map(String).join(", ")}; only the gateway publishes a port in an environment (the overlay drops these)` });
+      const fixed = Array.isArray(svc.ports) ? svc.ports.filter(fixesHostPort) : [];
+      if (fixed.length) out.push({ check: "published-port", file, line: s.line(["services", name, "ports"]), detail: `${name} publishes ${fixed.map((p: unknown) => (typeof p === "object" ? `${(p as { published: unknown }).published}->${(p as { target?: unknown }).target}` : String(p))).join(", ")}; only the gateway publishes a port in an environment (the overlay drops these)` });
       if (svc.privileged === true) out.push({ check: "privileged", file, line: s.line(["services", name, "privileged"]), detail: `${name} runs privileged` });
       if (svc.network_mode === "host" || svc.pid === "host") out.push({ check: "privileged", file, line: s.line(["services", name, svc.network_mode === "host" ? "network_mode" : "pid"]), detail: `${name} shares this machine's ${svc.network_mode === "host" ? "network" : "process table"}; an environment refuses network_mode: host` });
       for (const v of Array.isArray(svc.volumes) ? svc.volumes : []) {
@@ -67,6 +68,8 @@ export function fileFindings(m: Manifest, composeDir: string): Finding[] {
       out.push({ check: "variable-without-source", file, line: v.line, detail: `\${${v.name}} has no default and no source in the manifest (compose.env.values or compose.env.secrets)` });
     }
   }
+  // A Compose default may be a value: no detail carries one.
+  for (const f of out) f.detail = maskInterpolation(f.detail);
   const ob = m.effects.outbound;
   for (const [svc, keys] of Object.entries(ob.keys)) {
     for (const [k, how] of Object.entries(keys)) {

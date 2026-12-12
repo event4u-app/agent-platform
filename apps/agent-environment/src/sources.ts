@@ -21,7 +21,8 @@ export function readYamlSource(file: string): SourceFile | null {
     return null;
   }
   const lc = new LineCounter();
-  const doc = parseDocument(text, { lineCounter: lc, uniqueKeys: false });
+  // merge: Compose files use YAML 1.1 merge keys (`<<: *defaults`); an explicit key wins over a merged one.
+  const doc = parseDocument(text, { lineCounter: lc, uniqueKeys: false, merge: true });
   if (doc.errors.length) return { file, data: null, line: () => 1 };
   return {
     file,
@@ -39,6 +40,57 @@ export function readYamlSource(file: string): SourceFile | null {
       return 1;
     },
   };
+}
+
+/**
+ * `${NAME<op>word}` → `${NAME<op>…}` (op `-`, `:-`, `?`, `:?`, `+`, `:+`), nested
+ * braces included: a Compose default or error word may be a value, and no
+ * output of init or doctor carries one.
+ */
+export function maskInterpolation(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const m = /^\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[-?+])/.exec(text.slice(i));
+    if (!m) {
+      out += text[i++];
+      continue;
+    }
+    let depth = 1;
+    let j = i + m[0].length;
+    for (; j < text.length && depth > 0; j++) {
+      if (text[j] === "{" && text[j - 1] === "$") depth++;
+      else if (text[j] === "}") depth--;
+    }
+    out += `\${${m[1]}${m[2]}…}`;
+    i = j;
+  }
+  return out;
+}
+
+/** Whether a Compose `ports` entry fixes a host port (a bare container port, or an empty host side, does not). */
+export function fixesHostPort(entry: unknown): boolean {
+  if (entry && typeof entry === "object") {
+    const p = (entry as { published?: unknown }).published;
+    return p !== undefined && p !== null && String(p) !== "";
+  }
+  const s = String(entry).replace(/\/(tcp|udp|sctp)$/i, "");
+  // Split on the colons outside `${…}`: [host_ip:]host:container, or a bare container port.
+  const parts: string[] = [];
+  let cur = "";
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i] as string;
+    if (ch === "{" && s[i - 1] === "$") depth++;
+    else if (ch === "}" && depth) depth--;
+    if (ch === ":" && depth === 0) {
+      parts.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  parts.push(cur);
+  if (parts.length < 2) return false;
+  return (parts[parts.length - 2] as string).trim() !== "";
 }
 
 export const COMPOSE_NAMES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];

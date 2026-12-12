@@ -39,6 +39,7 @@ agent-environment switch gps shared     # a switch, a part with its own stack, o
 agent-environment up --switch worker=on # a switch's state from this start on
 agent-environment reset                 # a fresh copy of the template (a person's act)
 agent-environment caches --remove       # the shared npm/pnpm/yarn/composer download caches
+agent-environment home                  # where the home is, every store in it and how to delete it
 agent-environment help
 ```
 
@@ -112,5 +113,7 @@ resets one, and removes the server and everything carrying its labels.
 (`agent-environment status` lists them; the project's last one also drops its
 built templates, and the supervisor exits by itself once none runs), then
 `agent-environment caches --remove`, then
-`rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`), then
+`rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`;
+`agent-environment home` lists what is in it), delete `agent-environment.yml`
+where `init` wrote it if you no longer want it, then
 `npm uninstall -g @event4u/agent-environment`.

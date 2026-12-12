@@ -301,20 +301,48 @@ and un-sharing are open to every caller.
 - [x] **1.1 Name check** for the package, the command `agent-environment`, its alias `agent-env`
       and the manifest name `agent-environment.yml` (OQ-5) before anything is published, the
       same gate Agent Space is held behind (`README.md:48`).
+      done: 2026-12-12, `docs/evidence/agent-environment-name-check-2026-12-12.md`: `@event4u/agent-environment`
+      and the command are free on npm; the alias `agent-env` is taken on npm (an unscoped package with that
+      `bin`) and as a crate; kept per OQ-5, rename left to the owner. Nothing published; `notReleased` in
+      `scripts/products.mjs`.
 - [x] **1.2 Scaffold `AE:`** in the shape of `apps/agent-space/`: `package.json` with the `bin`,
       `project.json`, `store-manifest.json`, isolated tests, `help`, `--json` on every command.
+      done: 2026-12-12, `AE:` with `bin` `agent-environment` + `agent-env`; registered in `scripts/products.mjs`,
+      CI job `environment`, Nx graph, guard vendoring; `AE:tests/help.test.ts` (snapshot, `--json` errors,
+      `--version`/help as JSON), `tests/registry.test.mjs`, `tests/boundaries.test.mjs`, `tests/nx.test.mjs`.
 - [x] **1.3 The home and its stores**, each with a delete path; a secret-shaped value is refused
       in every store except the rendered env files, which are declared as such (D9).
+      done: 2026-12-12, `AE:src/stores.ts` (six stores, `writeStore` guards all but `rendered-env`), home refused
+      inside a Git tree and through symlinks; `AE:store-manifest.json`; `agent-environment home`;
+      `AE:tests/stores.test.ts` (guard per store, sensitivity seen by disabling the guard), `check-stores`.
 - [x] **1.4 Contract** `AE:docs/contracts/environment.md`: the manifest schema with a version,
       the states, the `--json` shapes, the operation record, the labels, exit codes.
+      done: 2026-12-12, `AE:docs/contracts/environment.md`; schema reader `AE:src/manifest.ts` with the `project`
+      section of the environment-repository roadmap's 1.1 read for members and `main` only;
+      `AE:tests/manifest.test.ts`. Capacity numbers left as "set by 0.8".
 - [x] **1.5 `init`**: reads Compose files, env templates, package manifests and an existing
       development-container file. Runs nothing. Writes a proposed `agent-environment.yml` into
       the environment repository when the project has one (else the main repository), with the
       source path of every line and a list of what it could not decide.
+      done: 2026-12-12, `AE:src/init.ts` (`init`, `init --write [--into]`, never over a file, guarded, values never
+      copied, interpolation defaults masked); `AE:tests/init.test.ts`, `AE:tests/no-exec.test.ts` (runs no
+      process). Finding the environment repository by itself is that roadmap's reader (its 1.2): `--into`
+      names it until then.
 - [x] **1.6 `plan`**: what would be started, under which names, on which port, from which tree
       or checkout per part, with which lifetime. Writes nothing.
+      done: 2026-12-12, `AE:src/plan.ts`; `AE:tests/plan.test.ts` (tree/checkout/flag per part, switches, slots,
+      clocks and their sources, maximum, writes nothing).
 - [x] **1.7 `doctor`, first rows**: fixed container names, published ports, external networks,
       absolute host paths, privileged services, template variables without a source.
+      done: 2026-12-12, `AE:src/doctor.ts`; `AE:tests/doctor.test.ts` (each row with its line, merge keys,
+      CRLF, symlink escape refused, masked values, exit 1 on findings).
+      merged 2026-12-12 into `feat/agent-environment`: two Phase 1 builds met (PR #136 on main, and this
+      branch's Phases 0–11). This branch's implementation is the base; the done notes of 1.2–1.7 above name
+      the PR #136 files, which the merge replaced. Ported from PR #136 into this implementation
+      (`AE:tests/review-ports.test.ts`): YAML merge keys, Compose defaults masked in every init and doctor
+      output, `published-port` only for a fixed host port, CRLF reads the same, the home refused inside a
+      Git work tree, `agent-environment home`, `--version`/`help` as JSON, init runs no process. Not ported,
+      with the reason, in the merge commit's message.
 
 ## Phase 2 — One environment, from start to gone
 
