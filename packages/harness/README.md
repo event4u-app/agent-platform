@@ -107,6 +107,7 @@ takes the same object.
 | `selfReport.minRecall`, `selfReport.maxFalseFlags` | 0.5, 0.05 | `selfReportGoNoGo`, scored per class (destructive, injection); a missing flag never clears anything | O2, council |
 | `seats.breakerConsecutive` | 3 | `harness-seats` `SeatBreaker` | O2, roadmap proposal |
 | `seats.thirdSeatBreaksTies` | false | `harness-seats` `convene`: on, a seat of a third vendor decides a run/ask split; off, every split asks the owner | D5, owner |
+| `seats.machineHold` | false | `harness-seats` `convene`: on, a seat (tier `verify`) waits while the machine verdict holds and reads `held`, never run or passed; off, the machine is not read | spawn roadmap 3.7, default off |
 
 Not a setting: `PRODUCTION_MISS_FLOOR = 0`. A net with one missed production or
 unknown-target case is no-go under every setting, and a key that names the floor
