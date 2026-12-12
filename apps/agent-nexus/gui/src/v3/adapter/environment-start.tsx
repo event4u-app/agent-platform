@@ -2,7 +2,8 @@
  * The start dialog (road-to-environments-started-from-nexus 2.2): packages/environment-ui's StartDialog, fed by
  * `environment plan --json` for a project or a tree folder and starting through `environment up --json`. The lifetime
  * picker starts from the plan's resolved default (global → project), the switches are the plan's on/off ones as the
- * manifest gives them, the weight comes from the measured reading page (environment-weight.ts). After a start the
+ * manifest gives them, the weight is the plan's own (`plan.weight.memoryMiB`, Agent Environment's measured figure; an
+ * older product prints none and the dialog shows none). After a start the
  * window reads status again; the new environment then shows where every environment shows.
  */
 
@@ -11,7 +12,6 @@ import { StartDialog, type ClockSource, type StartRequest } from "@event4u/envir
 
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
-import { estimateWeightMiB } from "../../environment-weight.js";
 import { heldStartOf, refusedCapacityOf } from "../../environment-capacity.js";
 
 export interface EnvironmentStartIo {
@@ -22,7 +22,7 @@ export interface EnvironmentStartIo {
 export const START_IO: EnvironmentStartIo = { plan: ipc.environmentPlan, up: ipc.environmentUp };
 
 export type StartPlan =
-  | { ok: true; id?: string; defaultLifetime: { value: string; source: ClockSource }; switches: Record<string, "on" | "off">; weightMiB: number }
+  | { ok: true; id?: string; defaultLifetime: { value: string; source: ClockSource }; switches: Record<string, "on" | "off">; weightMiB?: number }
   | { ok: false; message: string };
 
 const SOURCES: readonly ClockSource[] = ["flag", "manifest", "setting", "built-in"];
@@ -33,14 +33,16 @@ export function startPlanOf(answer: ipc.EnvironmentAnswer): StartPlan {
   if (!answer.ok) return { ok: false, message: t("environments.start.planError", { message: answer.message || answer.reason }) };
   const plan = answer.value.plan;
   if (!plan || typeof plan !== "object") return { ok: false, message: t("environments.error.unreadable") };
-  const p = plan as { id?: unknown; clocks?: { lifetime?: { value?: unknown; source?: unknown } }; switches?: unknown };
+  const p = plan as { id?: unknown; clocks?: { lifetime?: { value?: unknown; source?: unknown } }; switches?: unknown; weight?: { memoryMiB?: unknown } | null };
   const life = p.clocks?.lifetime;
   const defaultLifetime =
     life && typeof life.value === "string" && SOURCES.includes(life.source as ClockSource) ? { value: life.value, source: life.source as ClockSource } : BUILT_IN_LIFETIME;
   const rows = Array.isArray(p.switches) ? (p.switches as { name?: unknown; kind?: unknown; value?: unknown }[]) : [];
   const switches: Record<string, "on" | "off"> = {};
   for (const s of rows) if (s?.kind === "switch" && typeof s.name === "string" && (s.value === "on" || s.value === "off")) switches[s.name] = s.value;
-  return { ok: true, ...(typeof p.id === "string" && p.id ? { id: p.id } : {}), defaultLifetime, switches, weightMiB: estimateWeightMiB({ switches: rows }) };
+  const mib = p.weight?.memoryMiB;
+  const weight = typeof mib === "number" && Number.isFinite(mib) && mib > 0 ? { weightMiB: mib } : {};
+  return { ok: true, ...(typeof p.id === "string" && p.id ? { id: p.id } : {}), defaultLifetime, switches, ...weight };
 }
 
 /** Agent Environment's tree-name rule (its src/trees.ts TREE_NAME). */

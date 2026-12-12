@@ -304,8 +304,13 @@ links[{from, to, ok, detail}], switches{name: state}, switchSources{name: {sourc
 detail}}, joined[], dataClass, dataClassSource, template{database, key, copy},
 bind{address, shared}, share (§ Sharing), op, rebuilt (only on a record sweep
 wrote from labels), created, updated` (the fields from `switchSources` to
-`template` appear after the first start); with `--services`, `services[{service, state, health}]`
-from Compose.
+`template` appear after the first start), `weight: {memoryMiB} | null` (the expected
+memory while the state is starting, ready or degraded, else null: 317 MiB for the
+environment plus 803 MiB for each dev server in `watch`, from the measured reading page
+`docs/evidence/environment-baseline-reading.md` § 0.4); with `--services`,
+`services[{service, state, health}]` from Compose and `switchValues{name: values[]}`
+(the values each switch takes; null when the environment is not running; absent
+without `--services`).
 
 ### Clocks (roadmap Phase 3)
 
@@ -589,11 +594,11 @@ while one runs is refused (exit 3).
 | Command | Answer |
 |---|---|
 | `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url, capacity}` (§ Capacity before a start), then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
-| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
+| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, weight: {memoryMiB}, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
 | `switch` | `{id, switch, value, was, applied, restarted[], started[], stopped[], state}` |
 | `reset` | `{id, databases[{database, from, copy}], template: {database, built}}` |
 | `caches` | `{caches[{volume, manager}], removed[]}` |
-| `status` | `{environments: [record…], warnings[]}`; with `<env>`: `{environment: record, warnings[]}`; `--tree <name>` (and `--project <id>`) lists only that tree's environments (the Nexus reader, `road-to-environments-started-from-nexus`); an id together with them is a usage error |
+| `status` | `{environments: [record…], warnings[]}` (every record carries `weight`; `<env> --services` also `switchValues`); with `<env>`: `{environment: record, warnings[]}`; `--tree <name>` (and `--project <id>`) lists only that tree's environments (the Nexus reader, `road-to-environments-started-from-nexus`); an id together with them is a usage error |
 | `lifetime` | `{id, state, clocks, maximum, defaultLifetime, changed[], relabelled, warnings[]}` |
 | `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
 | `url` | `{env, url, state, shared, shareUrl}` |

@@ -14,6 +14,13 @@ export interface EnvironmentCardProps {
   onStop?: (id: string) => void;
   onExtend?: (id: string) => void;
   onRemove?: (id: string) => void;
+  /** Set one switch of the environment to a value. */
+  onSwitch?: (id: string, name: string, value: string) => void;
+  /** Ask for the log lines of the environment, or of one part. */
+  onLogs?: (id: string, service?: string) => void;
+  /** Log lines to show under the card; the owner of `onLogs` reads and passes them. */
+  logs?: { service: string | null; text: string } | null;
+  onCloseLogs?: () => void;
   /** An operation of this card is under way: its buttons wait. */
   busy?: boolean;
 }
@@ -24,6 +31,16 @@ const WARNING_KEYS: Record<EnvWarning["clock"], TKey> = {
   retention: "env.card.warning.retention",
   share: "env.card.warning.share",
 };
+
+/** The values a switch takes when the record names none: read from its state. */
+export function switchValuesOf(name: string, state: string, named?: Record<string, string[]> | null): string[] {
+  const given = named?.[name];
+  if (given?.length) return given.includes(state) ? given : [state, ...given];
+  if (state === "on" || state === "off") return ["on", "off"];
+  if (state === "built" || state === "watch") return ["built", "watch"];
+  if (state === "shared" || state === "own") return ["off", "shared", "own"];
+  return [state];
+}
 
 function ClockLine({ env, now }: { env: EnvironmentRecord; now: Date }) {
   const active = activeClock(env);
@@ -60,13 +77,14 @@ function SharingLine({ env }: { env: EnvironmentRecord }) {
   );
 }
 
-export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, busy }: EnvironmentCardProps) {
+export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, onSwitch, onLogs, logs, onCloseLogs, busy }: EnvironmentCardProps) {
   useLang();
   const running = RUNNING_STATES.includes(env.state);
   const warnings = env.warnings ?? [];
   const parts = env.services?.length
     ? env.services.map((s) => ({ name: s.service, detail: s.health ? `${s.state} · ${s.health}` : s.state }))
     : Object.entries(env.trees).map(([repo, tr]) => ({ name: repo, detail: t(PART_KEYS[tr.source] ?? "env.card.part.main") }));
+  const switches = Object.entries(env.switches ?? {});
   return (
     <section aria-label={t("env.card.label", { id: env.id })} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-card-foreground">
       <header className="flex items-center justify-between gap-2">
@@ -111,10 +129,43 @@ export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onE
         {parts.map((p) => (
           <li key={p.name} className="flex justify-between gap-2">
             <span>{p.name}</span>
-            <span className="text-muted-foreground">{p.detail}</span>
+            <span className="flex items-center gap-2 text-muted-foreground">
+              {p.detail}
+              {onLogs && env.services?.length ? (
+                <button type="button" className="underline" aria-label={t("env.card.logsOf", { part: p.name })} onClick={() => onLogs(env.id, p.name)}>
+                  {t("env.card.logs")}
+                </button>
+              ) : null}
+            </span>
           </li>
         ))}
       </ul>
+      {switches.length > 0 && (
+        <ul aria-label={t("env.card.switches")} className="flex flex-col gap-1 text-xs">
+          {switches.map(([name, state]) => (
+            <li key={name} className="flex items-center justify-between gap-2">
+              <span>{name}</span>
+              {onSwitch ? (
+                <select
+                  aria-label={t("env.card.switch", { name })}
+                  className="rounded border border-border bg-background px-1 py-0.5 text-xs"
+                  value={state}
+                  disabled={busy}
+                  onChange={(e) => onSwitch(env.id, name, e.target.value)}
+                >
+                  {switchValuesOf(name, state, env.switchValues).map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="text-muted-foreground">{state}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <footer className="flex flex-wrap gap-2">
         {onExtend && running && (
           <button type="button" className="rounded border border-border px-2 py-1 text-xs" disabled={busy} onClick={() => onExtend(env.id)}>
@@ -131,12 +182,36 @@ export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onE
             {t("env.card.start")}
           </button>
         )}
+        {onLogs && (
+          <button type="button" className="rounded border border-border px-2 py-1 text-xs" onClick={() => onLogs(env.id, undefined)}>
+            {t("env.card.logs")}
+          </button>
+        )}
         {onRemove && env.state !== "parked" && (
           <button type="button" className="rounded border border-border px-2 py-1 text-xs" disabled={busy} onClick={() => onRemove(env.id)}>
             {t("env.card.remove")}
           </button>
         )}
       </footer>
+      {logs && (
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-xs">
+            <span>{logs.service ? t("env.card.logsOf", { part: logs.service }) : t("env.card.logs")}</span>
+            {onCloseLogs && (
+              <button type="button" className="underline" onClick={onCloseLogs}>
+                {t("env.card.logsClose")}
+              </button>
+            )}
+          </div>
+          {logs.text ? (
+            <pre data-testid="env-logs" className="max-h-48 overflow-auto rounded bg-muted p-2 text-[11px] leading-snug">
+              {logs.text}
+            </pre>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("env.card.logsEmpty")}</p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

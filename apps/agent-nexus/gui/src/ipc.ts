@@ -290,8 +290,10 @@ export const environmentVersion = (): Promise<EnvironmentAnswer> => runEnvironme
 /** `environment status [--project p] [--tree t] [--surface s] --json`: every environment of the machine, or a project's. */
 export const environmentStatus = (o: { project?: string; tree?: string; surface?: EnvironmentSurface } = {}): Promise<EnvironmentAnswer> =>
   runEnvironment(["environment", "status", ...(o.project ? ["--project", o.project] : []), ...(o.tree ? ["--tree", o.tree] : []), ...surfaceArgs(o.surface), "--json"]);
-/** `environment status <env> [--surface s] --json`. */
-export const environmentStatusOne = (env: string, surface?: EnvironmentSurface): Promise<EnvironmentAnswer> => runEnvironment(["environment", "status", env, ...surfaceArgs(surface), "--json"]);
+/** `environment status <env> [--services] [--surface s] --json`. `services`: the state per part and the values each
+ *  switch takes (an engine reading per environment, so only on demand, never in the window's 30 s reading). */
+export const environmentStatusOne = (env: string, surface?: EnvironmentSurface, services = false): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "status", env, ...(services ? ["--services"] : []), ...surfaceArgs(surface), "--json"]);
 /** `environment whoami --json`: whether this window's calls count as a person's. */
 export const environmentWhoami = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "whoami", "--json"]);
 /** `environment plan --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --json`. */
@@ -317,7 +319,9 @@ export const environmentExtend = (env: string, by: string): Promise<EnvironmentA
 /** `environment lifetime <env> --for|--keep <value> --json`: a new end time, or the retention after stop. */
 export const environmentSetLifetime = (env: string, which: "for" | "keep", value: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, `--${which}`, value, "--json"]);
 export const environmentUrl = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "url", env, "--json"]);
-export const environmentLogs = (env: string, tail: number): Promise<EnvironmentAnswer> => runEnvironment(["environment", "logs", env, "--tail", String(Math.max(0, Math.trunc(tail))), "--json"]);
+/** `environment logs <env> [<service>] --tail <n> --json`. */
+export const environmentLogs = (env: string, tail: number, service?: string): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "logs", env, ...(service ? [service] : []), "--tail", String(Math.max(0, Math.trunc(tail))), "--json"]);
 /** `environment remove <env> --json`: parks it; its data stays (remove --data is not the window's). */
 export const environmentPark = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, "--json"]);
 export const environmentUnshare = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, "--json"]);
