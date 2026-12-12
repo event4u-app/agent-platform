@@ -269,6 +269,25 @@ operation records older than 7 days are dropped.
 3 busy (a lock held by another live process, or an operation running) · 4 refused
 by the secret guard · 5 the container engine does not answer.
 
+## The window (roadmap Phase 11)
+
+`gui/` is a window and a tray over this contract and nothing else: it reads
+`status --json` (and `plan`, `settings`) and changes an environment only through
+`up`, `start`, `stop`, `lifetime … --extend` and `settings set`, run with an
+argument array under a timeout and checked against `gui/src-tauri/cli-allowlist.json`.
+It never reads a file of the home, never a store of Agent Nexus, and starts no
+engine of its own. A lifetime of `never`, `remove --data` and `share` are not on
+its list: its process has no terminal, so it is not a person here (§ Who may open).
+
+Both windows draw the same views from `packages/environment-ui`, whose types
+mirror the shapes above; a change to a shape here changes them in the same change.
+With Agent Nexus installed as well, both windows show the same environments and
+deadlines because both read this CLI; an edit in one shows in the other on its
+next read. **Nexus is where environments meet sessions**: which session works in
+which environment, and the environment's address in a session's variables, live
+there (`apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md`);
+this product and its window know no session.
+
 ## Not in this contract yet
 
 Settings writes, `lifetime <env>`, warnings and the supervisor (Phase 3); `mcp

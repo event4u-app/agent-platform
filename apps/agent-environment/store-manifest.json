@@ -2,7 +2,9 @@
   "$comment": "Where Agent Environment stores data (docs/contracts/store-manifest.md; apps/agent-environment/docs/contracts/environment.md). Home paths assume the default root ~/.event4u/environment, which $EVENT4U_ENVIRONMENT_HOME moves. Atomic-write temps (.<file>.<pid>.<hex>.tmp) beside a file carry its row. Folders 0700, files 0600 on POSIX. Remove everything: agent-environment remove <env> --data for each environment, then remove the home.",
   "product": "agent-environment",
   "scan_dirs": [
-    "src"
+    "src",
+    "gui/src",
+    "gui/src-tauri/src"
   ],
   "reviewed_not_writers": [],
   "stores": [
@@ -194,6 +196,41 @@
       },
       "markers": ["dev.event4u.environment"],
       "session_text": false
+    },
+    {
+      "name": "webview-storage",
+      "path": "Library/WebKit/com.event4u.agent-environment/",
+      "root": "home",
+      "format": "WKWebView data folder (made by the system web view on the window's first start)",
+      "writer": [],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "machine",
+      "delete_path": "quit the window, then remove the folder (gui/README.md § Remove the window names it for every platform)",
+      "hosts": "macos (Linux: ~/.local/share/com.event4u.agent-environment/; Windows: %LOCALAPPDATA%\\com.event4u.agent-environment\\)",
+      "status": "active",
+      "guard": {
+        "reason": "the window keeps nothing of its own (no localStorage, no file); what the web view stores there is its own bookkeeping"
+      },
+      "markers": [],
+      "session_text": false,
+      "note": "The window writes no store: every value it shows is read from agent-environment --json, every change is a CLI call (gui/src/ipc.ts)."
+    },
+    {
+      "name": "webview-cache",
+      "path": "Library/Caches/com.event4u.agent-environment/",
+      "root": "home",
+      "format": "WKWebView web cache (made by the system web view)",
+      "writer": [],
+      "readers": [],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "quit the window, then remove the folder (gui/README.md § Remove the window)",
+      "hosts": "macos",
+      "status": "active",
+      "markers": [],
+      "session_text": false,
+      "note": "Written by WKWebView itself, not by product code (no writer to name)."
     }
   ]
 }
