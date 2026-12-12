@@ -71,7 +71,7 @@ import { askDecision, checkStart } from "../crowd-target.js";
 import { checkVisit } from "../crowd-visit.js";
 
 const USAGE =
-  "usage: agent-nexus crowd ask --url <url> --visitors <n> --seconds <s> --visit <file> [--allow-host <host:port>]... [--project <dir>] [--json] | list [--json] | show <id> [--json] | answer <id> --start|--decline [--from-window] | stop <id> | remove <id> | off | on [--from-window] | settings [--json] | settings set heldTimings on|off | settings reset";
+  "usage: agent-nexus crowd ask --url <url> --visitors <n> --seconds <s> --visit <file> [--allow-host <host:port>]... [--project <dir>] [--json] | list [--json] | show <id> [--json] | answer <id> --start|--decline [--from-window] | stop <id> | remove <id> | off | on [--from-window] | settings [--json] | settings set heldTimings|targetRoom on|off | settings reset";
 
 /** Every `--allow-host` value, in order (the flag repeats; the general parser keeps only the last). A flag without a value is refused. */
 export function allowHosts(argv: readonly string[]): { hosts: string[] } | { refused: string } {
@@ -273,10 +273,10 @@ function crowdSettings(action: string | undefined, argv: readonly string[], flag
     const at = words.indexOf("set");
     const key = words[at + 1];
     const value = words[at + 2];
-    if (!key || value === undefined) die("usage: agent-nexus crowd settings set heldTimings on|off");
+    if (!key || value === undefined) die("usage: agent-nexus crowd settings set heldTimings|targetRoom on|off");
     return show(said(() => setCrowdSetting(key!, value!)));
   }
-  die("usage: agent-nexus crowd settings [--json] | settings set heldTimings on|off | settings reset");
+  die("usage: agent-nexus crowd settings [--json] | settings set heldTimings|targetRoom on|off | settings reset");
 }
 
 export async function cmdCrowd(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, argv: readonly string[] = []): Promise<void> {

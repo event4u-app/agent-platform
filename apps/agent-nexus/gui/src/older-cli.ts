@@ -139,6 +139,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "swarm lineup list", since: "next", absent: "New swarm has no line-ups section: nothing to pick, no Save as line-up" },
   { readout: "crowd list", since: "next", absent: "Crowd runs says a newer CLI is needed; the page is not offered, nor New crowd run" },
   { readout: "crowd list", field: "cards[].generator", since: "next", absent: "a question card shows no generator line" },
+  { readout: "crowd list", field: "cards[].targetMachine", since: "next", absent: "a card shows no target-machine line" },
   { readout: "crowd list", field: "cards[].timings", since: "next", absent: "a question card shows no timings line" },
   { readout: "crowd ask", since: "next", absent: "New crowd run is not offered: it shows only once crowd list answered" },
   { readout: "crowd show", since: "next", absent: "no window screen reads one crowd run; the page that lists them is not offered" },
