@@ -352,3 +352,40 @@ test("a switch on a shared environment keeps the share: the recreated gateway st
   assert.equal(h.state().share.until, shared.until);
   assert.equal(fs.existsSync(h.credential), true);
 });
+
+test("a lost state of a shared environment is rebuilt with its share; past the deadline sweep stops the gateway it cannot bind back", async (t) => {
+  const f = fixture(t, SYNTHETIC);
+  const clock: Clock = { t: START };
+  assert.equal((await cli(f, ["up"], { clock })).code, 0);
+  const shared = (await cli(f, ["share", "--for", "1h", "--json"], { ...PERSON, http, clock })).json();
+  fs.rmSync(path.join(f.home, "environments", "shop.main"), { recursive: true });
+  const s = (await cli(f, ["sweep", "--json"], { clock })).json();
+  assert.deepEqual(s.rebuilt, ["shop.main"]);
+  const rec = (await cli(f, ["status", "shop.main", "--json"], { clock })).json().environment;
+  assert.deepEqual([rec.bind.shared, rec.bind.address, rec.share?.until, rec.clocks.share.deadline, rec.port], [true, "192.168.1.20", shared.until, shared.until, 47100]);
+
+  clock.t += 61 * 60_000;
+  const after = await cli(f, ["status", "shop.main", "--json"], { clock });
+  assert.match(after.stderr, /sweep: shop\.main: unshared/);
+  const back = after.json().environment;
+  assert.deepEqual([back.bind.shared, back.share, back.clocks.share.deadline], [false, null, null]);
+  assert.equal(back.state, "degraded");
+  assert.match(back.reason, /no overlay to bind it back from, so it was stopped/);
+  assert.equal(f.engine.containers.get("ae-shop-0-ae-gateway-1")?.state, "exited", "fail closed: the off-loopback listener is gone");
+});
+
+test("a rebuilt gateway bound off loopback with no share deadline is taken back at once (fail closed)", async (t) => {
+  const f = fixture(t, SYNTHETIC);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  assert.equal((await cli(f, ["share", "--json"], { ...PERSON, http })).code, 0);
+  const gw = f.engine.containers.get("ae-shop-0-ae-gateway-1") as { labels: Record<string, string> };
+  gw.labels = { ...gw.labels, "dev.event4u.environment.share-deadline": "none" };
+  fs.rmSync(path.join(f.home, "environments", "shop.main"), { recursive: true });
+  const s = await cli(f, ["sweep", "--json"]);
+  assert.deepEqual(s.json().rebuilt, ["shop.main"]);
+  assert.deepEqual(s.json().actions.map((x: any) => [x.env, x.action]), [["shop.main", "unshared"]], "the same sweep takes it back");
+  assert.match(s.json().actions[0].detail, /no known share deadline/);
+  const r = await cli(f, ["status", "shop.main", "--json"]);
+  assert.deepEqual([r.json().environment.bind.shared, r.json().environment.share], [false, null]);
+  assert.equal(f.engine.containers.get("ae-shop-0-ae-gateway-1")?.state, "exited");
+});

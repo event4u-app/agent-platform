@@ -208,8 +208,9 @@ export class FakeEngine implements Engine {
           const existed = this.containers.has(name);
           const c: Container = this.containers.get(name) ?? { name, service: svc, state: "created", labels: s.labels ?? {}, project };
           c.labels = s.labels ?? {};
-          const p = Array.isArray(s.ports) ? s.ports[0] : undefined;
-          if (p) c.ports = `${p.host_ip ?? "0.0.0.0"}:${p.published}->${p.target}/tcp`;
+          // docker ps lists every published port: `127.0.0.1:47100->80/tcp, 192.168.1.20:47100->81/tcp`.
+          const ps = Array.isArray(s.ports) ? (s.ports as { host_ip?: string; published: string; target: number }[]) : [];
+          if (ps.length) c.ports = ps.map((p) => `${p.host_ip ?? "0.0.0.0"}:${p.published}->${p.target}/tcp`).join(", ");
           if (start) c.state = "running";
           this.containers.set(name, c);
           if (named.length && existed) this.recreated.push(name);

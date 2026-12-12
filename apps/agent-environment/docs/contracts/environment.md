@@ -409,6 +409,12 @@ claimed again (refused when another environment holds it), the port from the
 gateway's published port, the clocks with source `labels`, the databases from
 the manifest; state `degraded` when a part runs, else `stopped` (`parked` with
 no container). Its retention runs from the lifetime's deadline when that passed.
+A running gateway that also publishes container port 81 was shared: the record
+gets `bind` on that address and `share.until` (and the share clock's deadline)
+from `share-deadline`, its data class `real` and `by` unknown. Without a
+deadline label the same sweep takes it back to 127.0.0.1 (fail closed); a share
+with no overlay to bind back from stops the gateway instead, state `degraded`,
+until `up` starts it on loopback.
 A resource without the id, project, tree and slot labels stays an orphan:
 listed, never removed.
 
@@ -613,7 +619,8 @@ recomputed on read (debug keys on, address gone or changed).
 | `unshare` | `{id, url, shared: false, was}` (`was`: the share that ended, or `null`) |
 | `url` | adds `shareUrl` (`null` unless shared) |
 
-`sweep` actions gain `unshared` (the share clock ran out). The `share-deadline`
+`sweep` actions gain `unshared` (the share clock ran out, or a gateway is bound
+off loopback with no known deadline: § Labels). The `share-deadline`
 label is set on the gateway at each rebind.
 
 **What the product must read from its environment** (roadmap 8.3, G2): every

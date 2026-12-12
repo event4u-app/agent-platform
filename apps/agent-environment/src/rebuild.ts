@@ -10,6 +10,7 @@ import { GATEWAY_SERVICE } from "./gateway.js";
 import type { Env } from "./home.js";
 import { BUILT_IN, type Clocks, deadlineOf, past } from "./lifetime.js";
 import { loadManifest, type Manifest } from "./manifest.js";
+import { urlFor } from "./share.js";
 import { claimSlot, portOf } from "./slots.js";
 import { ENV_ID, type EnvRecord, listStates, type TreeSource, writeState } from "./state.js";
 
@@ -31,8 +32,9 @@ function manifestOr(file: string | undefined): Manifest | null {
 }
 
 /** The gateway's published port, from the engine's ports text (127.0.0.1:47100->80/tcp). */
-function publishedPort(ports: string | undefined): { address: string; port: number } | null {
-  const m = /(\d+\.\d+\.\d+\.\d+|\[[^\]]+\]):(\d+)->80\/tcp/.exec(ports ?? "");
+/** The gateway's listener on container port `target` (80: loopback, open; 81: the share, behind a credential). */
+function publishedPort(ports: string | undefined, target = 80): { address: string; port: number } | null {
+  const m = new RegExp(`(\\d+\\.\\d+\\.\\d+\\.\\d+|\\[[^\\]]+\\]|::):(\\d+)->${target}/tcp`).exec(ports ?? "");
   return m ? { address: (m[1] as string).replace(/^\[|\]$/g, ""), port: Number(m[2]) } : null;
 }
 
@@ -73,9 +75,15 @@ export async function rebuildLost(env: Env, deps: Deps): Promise<RebuildResult> 
       retention: { value: retValue, source: "labels", deadline: running ? null : deadlineOf(retValue, stoppedAt) },
       share: { value: l[L.shareValue] ?? BUILT_IN.share, source: "labels", deadline: null },
     };
+    const gwPorts = containers.find(isGateway)?.ports;
+    // A gateway that also listens off loopback (container port 81) was shared; its
+    // share-deadline label says until when. Without a deadline, sweep takes it back.
+    const sharedOn = running ? publishedPort(gwPorts, 81) : null;
+    const shareUntil = sharedOn ? deadline(l[L.share]) : null;
+    if (shareUntil) clocks.share = { ...clocks.share, deadline: shareUntil };
     const m = manifestOr(l[L.manifest]);
-    const gw = publishedPort(containers.find(isGateway)?.ports);
-    const port = gw?.port ?? portOf(env, slot);
+    const gw = publishedPort(gwPorts);
+    const port = gw?.port ?? sharedOn?.port ?? portOf(env, slot);
     const trees: Record<string, { dir: string; source: TreeSource }> = m ? Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, { dir: r.path, source: "main" as const }])) : {};
     const server = m?.data.server;
     const rec: EnvRecord = {
@@ -97,7 +105,10 @@ export async function rebuildLost(env: Env, deps: Deps): Promise<RebuildResult> 
       secretKeys: [],
       links: [],
       switches: m ? Object.fromEntries(Object.entries(m.switches).map(([k, v]) => [k, v.default])) : {},
-      bind: { address: gw?.address ?? "127.0.0.1", shared: gw !== null && gw.address !== "127.0.0.1" },
+      bind: sharedOn ? { address: sharedOn.address, shared: true } : { address: gw?.address ?? "127.0.0.1", shared: gw !== null && gw.address !== "127.0.0.1" },
+      share: sharedOn && shareUntil
+        ? { address: sharedOn.address, interface: null, url: urlFor(sharedOn.address, port), by: "unknown (rebuilt from labels)", since: now.toISOString(), until: shareUntil, dataClass: "real", dataClassDeclared: false, user: "ae" }
+        : null,
       op: null,
       rebuilt: now.toISOString(),
       created: now.toISOString(),

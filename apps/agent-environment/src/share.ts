@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { requirePerson } from "./caller.js";
-import { composeArgs, L, validateOverlay } from "./compose.js";
+import { composeArgs, L, listResources, validateOverlay } from "./compose.js";
 import { type ExecResult, must } from "./engine.js";
 import { type Deps, loadManifestOr, target, underEnvLock } from "./environment.js";
 import { failed, refused, usage } from "./errors.js";
@@ -343,10 +343,24 @@ export async function unshareEnv(env: Env, deps: Deps, id: string): Promise<Unsh
     const m = loadManifestOr(rec);
     const home = openHome(env) as string;
     dropCredential(env, id);
-    if (RUNNING.includes(rec.state) && m && fs.existsSync(layout(home).overlay(id)) && (rec.bind.shared || was)) await rebind(env, deps, rec, m, loopback(rec.port), null);
-    writeState(env, { ...rec, bind: { address: "127.0.0.1", shared: false }, share: null, clocks: endShare(rec.clocks) }, deps.now(), deps.guard);
+    let next: EnvRecord = { ...rec, bind: { address: "127.0.0.1", shared: false }, share: null, clocks: endShare(rec.clocks) };
+    if (rec.bind.shared || was) {
+      if (RUNNING.includes(rec.state) && m && fs.existsSync(layout(home).overlay(id))) await rebind(env, deps, rec, m, loopback(rec.port), null);
+      else if (await stopSharedGateway(deps, id)) {
+        // No overlay to recreate it from (a record rebuilt from labels): fail closed, the gateway stops.
+        next = { ...next, state: RUNNING.includes(rec.state) ? "degraded" : rec.state, reason: `the gateway listened off loopback with no overlay to bind it back from, so it was stopped; agent-environment up ${id} starts it on 127.0.0.1` };
+      }
+    }
+    writeState(env, next, deps.now(), deps.guard);
     return { id, url: rec.url, shared: false, was };
   });
+}
+
+/** Stops the running gateway container(s) carrying `id`'s label; whether one ran. */
+async function stopSharedGateway(deps: Deps, id: string): Promise<boolean> {
+  const gws = (await listResources(deps.engine, { owned: true, id })).filter((r) => r.kind === "container" && r.state === "running" && (r.labels["com.docker.compose.service"] === GATEWAY_SERVICE || r.name.includes(`-${GATEWAY_SERVICE}-`)));
+  if (gws.length) await must(deps.engine, ["stop", ...gws.map((r) => r.id)], `stopping the shared gateway of ${id}`, { timeoutMs: 300_000 });
+  return gws.length > 0;
 }
 
 /** Warnings about a running share, recomputed on every read (roadmap 8.4, 8.6). */

@@ -62,6 +62,10 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
       if (rec.share && past(rec.share.until, now)) {
         await unshareEnv(env, deps, rec.id);
         actions.push({ env: rec.id, action: "unshared", detail: `the share ran out at ${rec.share.until}; back on 127.0.0.1, its credential deleted` });
+      } else if (rec.bind.shared && !rec.share) {
+        // Fail closed: off loopback with no known deadline (a record rebuilt without a share-deadline label).
+        await unshareEnv(env, deps, rec.id);
+        actions.push({ env: rec.id, action: "unshared", detail: `bound to ${rec.bind.address} with no known share deadline; back on 127.0.0.1` });
       }
       if ((RUNNING.includes(rec.state) || rec.state === "failed") && past(rec.clocks.lifetime.deadline, now)) {
         const r = await stopEnv(env, deps, rec.id, `the lifetime ran out at ${rec.clocks.lifetime.deadline}`);
@@ -95,6 +99,7 @@ export function sweepDue(env: Env, now: Date): boolean {
   return listStates(env).some(
     (rec) =>
       (!!rec.share && past(rec.share.until, now)) ||
+      (rec.bind.shared && !rec.share) ||
       ((RUNNING.includes(rec.state) || rec.state === "failed") && past(rec.clocks.lifetime.deadline, now)) ||
       ((rec.state === "stopped" || rec.state === "parked" || rec.state === "failed") && past(rec.clocks.retention.deadline, now)) ||
       (rec.op !== null && rec.state === "starting"),
