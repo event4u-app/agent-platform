@@ -33,17 +33,33 @@ it (open-file swaps skipped on Windows with the reason).
 
 ## Phase 1 — Single writers
 
-- [ ] **1.1** `src/bridge/attachments.ts:74,78` — staged attachments (images,
+- [x] **1.1** `src/bridge/attachments.ts:74,78` — staged attachments (images,
   file bytes) under `attachments/<sha>/`; needs exclusive create under
   `writeConfined` (keep the EEXIST + hash compare).
-- [ ] **1.2** `src/carry.ts:239,248` — the carry-over note; folder and leaf are
+  done (2026-12-12): staged through `confineDir` + `writeConfined({ exclusive })`; the EEXIST
+  compare reads the planted name without following a link; `cleanStaging` sweeps through
+  `confineBelow` / `removeConfined` and skips a linked folder. Helper: `exclusive`, `{ copyOf }`,
+  `appendConfined`, `renameConfined`, `removeConfined`, `confineBelow`, `copyTreeConfined` in
+  `src/plain-dir.ts`, pinned by `tests/confined-ops.test.ts` (15 cases). Tests: `tests/store-root-phase1.test.ts` 1.1 (5).
+- [x] **1.2** `src/carry.ts:239,248` — the carry-over note; folder and leaf are
   checked, the parents above `<cfg>/.agent-switch/handoff` are not.
-- [ ] **1.3** `src/desktop-sessions.ts:207-209` — the Desktop session record
+  done (2026-12-12): `.agent-switch` and `handoff` are confined from the config folder and
+  checked again once the note is open. Tests: `tests/store-root-phase1.test.ts` 1.2 (2), `tests/carry.test.ts`.
+- [x] **1.3** `src/desktop-sessions.ts:207-209` — the Desktop session record
   copied with `COPYFILE_EXCL`.
-- [ ] **1.4** `src/share.ts:162,401` — prompt history backup and unshare copy in
+  done (2026-12-12): every folder below the window's folder confined; exclusive confined copy.
+  Tests: `tests/store-root-phase1.test.ts` 1.3 (2).
+- [x] **1.4** `src/share.ts:162,401` — prompt history backup and unshare copy in
   `<cfg>/`.
-- [ ] **1.5** `src/sessions.ts:1136-1140` — Codex rollout copied into a nested
+  done (2026-12-12): backup via `renameConfined`; the merge publishes through `writeConfined`
+  (a fresh temp name, no fixed `.agent-switch-merge` to plant a link at) and refuses a linked
+  history; the unshare copy is an exclusive confined copy, retried and reported when it fails;
+  the manifest is not read through a link, names only plain entries and is written confined.
+  Tests: `tests/store-root-phase1.test.ts` 1.4 (6), `tests/share.test.ts`.
+- [x] **1.5** `src/sessions.ts:1136-1140` — Codex rollout copied into a nested
   date path.
+  done (2026-12-12): date folders confined below the target home; exclusive confined copy.
+  Tests: `tests/store-root-phase1.test.ts` 1.5 (3).
 
 ## Phase 2 — Appends, trees and bulk moves
 
