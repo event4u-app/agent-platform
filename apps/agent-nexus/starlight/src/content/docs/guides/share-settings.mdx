@@ -84,6 +84,19 @@ The desktop app has the same in **Settings › Claude Code**: switches for the
 common environment flags, the model and permission mode, allowed commands
 grouped with checkboxes, plugins, and a read-only view of hooks and other values.
 
+A rule that allows a whole tool, such as `Bash(*)`, `Bash`, `Edit`,
+`Read(//**)`, `WebFetch` or `mcp__github`, is accepted like any other: it is your
+profile. The field shows a warning while you type one, naming what it allows
+("`Bash(*)` lets Claude run any shell command without asking you first, unless an
+ask or deny rule covers it"): Claude Code checks deny rules first, then ask
+rules, so an allow rule never overrides either. A file rule anchored in one
+directory, such as `Edit(**)`, `Read(~/**)` or `Edit(./**)`, is scoped and gets
+no warning. **Allowed commands** lists every broad rule already in the file,
+including one written elsewhere.
+`claude-settings rule allow … on` writes it too and prints the same warning to
+stderr; with `--json` it is a `warnings` list (`[{"rule":"Bash(*)","allows":"shell"}]`)
+in the output instead. There is no setting to turn the warning off.
+
 ## What is shared
 
 <FileTree>
