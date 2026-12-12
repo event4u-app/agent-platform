@@ -8,7 +8,7 @@ import { setLangForTests, t } from "../i18n/index.js";
 import { ASProvider } from "../vm/store.js";
 import { emptyViewModel } from "../vm/load.js";
 import { createNoticesStore } from "./adapter/environment-notices.js";
-import { EnvironmentAutosweepRow, EnvironmentDefaults, EnvironmentNoticesRow, type EnvironmentSettingsIo } from "./environment-settings.js";
+import { EnvironmentAutosweepRow, EnvironmentDefaults, EnvironmentNoticesRow, EnvironmentSessionRow, type EnvironmentSettingsIo } from "./environment-settings.js";
 import { ENVIRONMENT_INSTALL_COMMAND } from "./environments.js";
 
 afterEach(() => {
@@ -162,6 +162,67 @@ describe("the warning notices switch", () => {
     await act(async () => void fireEvent.click(sw()));
     expect(sw().getAttribute("aria-checked")).toBe("true");
     expect(store.get()).toBe("on");
+  });
+});
+
+describe("the session variables switch (roadmap 5.1)", () => {
+  const sw = () => screen.getByRole("switch", { name: t("environments.settings.session") }) as HTMLButtonElement;
+
+  it("is disabled until read, shows the setting (off by default) and writes a change", async () => {
+    let answer: (on: boolean) => void = () => {};
+    const write = vi.fn(async () => {});
+    inWindow(<EnvironmentSessionRow read={() => new Promise<boolean>((r) => (answer = r))} write={write} />);
+    expect(sw().disabled).toBe(true);
+    await act(async () => answer(false));
+    expect(sw().disabled).toBe(false);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    await act(async () => void fireEvent.click(sw()));
+    expect(write).toHaveBeenCalledWith(true);
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("names the variables a session gets", async () => {
+    inWindow(<EnvironmentSessionRow read={async () => false} write={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText(/AGENT_NEXUS_ENVIRONMENT_URL/)).toBeTruthy();
+  });
+
+  it("a CLI that cannot answer leaves the switch disabled and off", async () => {
+    inWindow(<EnvironmentSessionRow read={() => Promise.reject(new Error("unknown command"))} write={vi.fn()} />);
+    await act(async () => {});
+    expect(sw().disabled).toBe(true);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("one write at a time, and a refused write turns the switch back", async () => {
+    let fail: (e: Error) => void = () => {};
+    const write = vi.fn((_on: boolean) => new Promise<void>((_r, j) => (fail = j)));
+    inWindow(<EnvironmentSessionRow read={async () => false} write={write} />);
+    await act(async () => {});
+    await act(async () => void fireEvent.click(sw()));
+    expect(sw().disabled).toBe(true);
+    await act(async () => void fireEvent.click(sw()));
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error("no")));
+    expect(sw().disabled).toBe(false);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("a row opened again while a write runs reads after the write, not before it (review finding)", async () => {
+    let finish: () => void = () => {};
+    let stored = true;
+    const write = vi.fn((on: boolean) => new Promise<void>((r) => (finish = () => ((stored = on), r()))));
+    const read = vi.fn(async () => stored);
+    const first = inWindow(<EnvironmentSessionRow read={read} write={write} />);
+    await act(async () => {});
+    await act(async () => void fireEvent.click(sw()));
+    first.unmount();
+    inWindow(<EnvironmentSessionRow read={read} write={write} />);
+    await act(async () => {});
+    expect(sw().disabled).toBe(true);
+    await act(async () => finish());
+    await waitFor(() => expect(sw().disabled).toBe(false));
+    expect(sw().getAttribute("aria-checked")).toBe("false");
   });
 });
 
