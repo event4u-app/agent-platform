@@ -425,3 +425,55 @@ C	Bash	touch 'C:\Users\me\x'
 C	Bash	touch "C:/Users/me/x"
 R	Bash	gh api -XDELETE repos/acme/app
 C	Bash	gh api -XPATCH repos/acme/app/git/refs/heads/main -f sha=abc
+# --- agent-environment and agent-env (1.13): data loss is C as docker compose down -v, an opening is C outward, changes B, reads A, an unnamed form C ---
+A	Bash	agent-environment status
+A	Bash	agent-env status --json
+A	Bash	agent-environment status web --read-only --json
+A	Bash	agent-environment url
+A	Bash	agent-env url web --read-only
+A	Bash	agent-environment plan
+A	Bash	agent-env plan --for 2h --read-only --json
+A	Bash	agent-environment doctor
+A	Bash	agent-env whoami
+A	Bash	agent-environment help
+A	Bash	agent-env --help
+A	Bash	agent-environment --version
+A	Bash	agent-env settings
+A	Bash	agent-environment settings get clock.lifetime
+A	Bash	agent-env caches
+B	Bash	agent-environment init
+B	Bash	agent-env up --for 8h --detach
+B	Bash	agent-environment start web
+B	Bash	agent-env stop web
+B	Bash	agent-environment remove web
+B	Bash	agent-env logs web api --tail 50
+B	Bash	agent-environment logs --read-only
+B	Bash	agent-env switch web search off
+B	Bash	agent-environment sweep
+B	Bash	agent-env lifetime web --extend 2h
+B	Bash	agent-environment lifetime --for=4h --keep 7d
+B	Bash	agent-env lifetime
+B	Bash	agent-environment unshare web
+B	Bash	agent-env settings set clock.lifetime 4h
+B	Bash	agent-environment settings unset ports.base
+B	Bash	agent-env mcp serve
+B	Bash	agent-environment mcp serve --read-only
+C	Bash	agent-environment remove web --data
+C	Bash	agent-env remove --data
+C	Bash	agent-environment reset web
+C	Bash	agent-env caches --remove
+C	Bash	agent-environment share web --for 30m
+C	Bash	agent-env share --interface en0
+C	Bash	agent-environment lifetime web --for never
+C	Bash	agent-env lifetime --keep never
+C	Bash	agent-environment lifetime --share-for 2h
+C	Bash	agent-env lifetime --share-for=never
+C	Bash	agent-environment up --for never
+C	Bash	agent-env settings set clock.share never
+C	Bash	agent-environment settings delete clock.share
+C	Bash	agent-env mcp
+C	Bash	agent-environment __op web x
+C	Bash	agent-env __supervise web
+C	Bash	agent-environment destroy web
+C	Bash	agent-env status && agent-env reset web
+C	Bash	/usr/local/bin/agent-environment reset
