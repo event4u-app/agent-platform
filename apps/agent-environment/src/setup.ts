@@ -324,13 +324,15 @@ function clone(env: Env, repo: EnvironmentRepository, m: MemberView): Outcome {
 }
 
 function fetch(env: Env, m: MemberView): Outcome {
+  if (m.remote === null) return { result: "skipped", reason: "no remote" };
   if (gitIsFile(m.dir)) return { result: "skipped", reason: LINKED };
   if (!ownRepository(env, m.dir)) return { result: "skipped", reason: "its .git does not open as a repository of its own; setup never touches it" };
-  if (m.remote !== null && originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
+  if (originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
   const status = inMember(env, m.dir, ["status", "--porcelain=v1", "--untracked-files=normal"]);
   if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
   if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
-  const r = inMember(env, m.dir, ["fetch", "--no-recurse-submodules"]);
+  // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
+  const r = inMember(env, m.dir, ["fetch", "--no-recurse-submodules", "origin"]);
   return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
 }
 
@@ -393,7 +395,8 @@ function localWork(env: Env, dir: string): string | null {
     return r.stdout.trim() === "" ? null : r.stdout;
   };
   try {
-    if (ask(["status", "--porcelain=v1", "--untracked-files=all", "--ignored"]) !== null) return "uncommitted, untracked or ignored files";
+    // --ignore-submodules=none: submodule.<name>.ignore or diff.ignoreSubmodules never hides an edit inside a submodule.
+    if (ask(["status", "--porcelain=v1", "--untracked-files=all", "--ignored", "--ignore-submodules=none"]) !== null) return "uncommitted, untracked or ignored files";
     if (/^(?:[a-z]|S) /m.test(ask(["ls-files", "-v"]) ?? "")) return "files hidden by assume-unchanged or skip-worktree";
     if (ask(["stash", "list"]) !== null) return "a stash";
     if (ask(["rev-list", "-n", "1", "--all", "--reflog", "--not", "--remotes"]) !== null) return "commits not on a remote, the reflog included";
@@ -402,7 +405,14 @@ function localWork(env: Env, dir: string): string | null {
   } catch (err) {
     return `git could not check it (${(err as Error).message})`;
   }
-  return null;
+  // A submodule's stash, commits and reflog live in its own Git folder, which none of the checks above reads.
+  let modules: string[] = [];
+  try {
+    modules = fs.readdirSync(path.join(dir, ".git", "modules"));
+  } catch (err) {
+    if (code(err) !== "ENOENT") return `could not check its submodules (${code(err)})`;
+  }
+  return modules.length > 0 ? "initialised submodules (their stash, commits and reflog are not checked)" : null;
 }
 
 /** Why the checkout at `dir` is not the one setup cloned and left untouched, or null. */
@@ -421,6 +431,24 @@ function checkoutReason(env: Env, e: Entry, dir: string): string | null {
   return localWork(env, dir);
 }
 
+/**
+ * No folder from below `root` down to `p` is a symlink or junction: every segment is checked, not only
+ * the last, and a spelling that differs only in case (a case-insensitive volume) counts as no link.
+ */
+function linkFree(root: string, p: string): boolean {
+  let d = root;
+  for (const seg of path.relative(root, p).split(path.sep).filter(Boolean)) {
+    d = path.join(d, seg);
+    try {
+      if (fs.lstatSync(d).isSymbolicLink()) return false;
+    } catch {
+      return true;
+    }
+  }
+  const real = realOrPlanned(p);
+  return real !== null && within(root, real) && (real === p || real.toLowerCase() === p.toLowerCase());
+}
+
 /** Why a recorded member stays, or null when it may go. */
 function keepReason(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
   const expected = path.join(repo.dir, ...e.path.split("/"));
@@ -433,8 +461,7 @@ function keepReason(env: Env, repo: EnvironmentRepository, e: Entry): string | n
     return "already gone";
   }
   if (e.pending) return "setup did not finish cloning it; check and delete it yourself";
-  if (st.isSymbolicLink()) return "a symlink";
-  if (realOrPlanned(expected) !== expected) return "a symlink";
+  if (st.isSymbolicLink() || !linkFree(repo.dir, expected)) return "a symlink";
   if (!st.isDirectory()) return "no longer a repository";
   return checkoutReason(env, e, expected);
 }
@@ -452,13 +479,13 @@ function recheck(env: Env, repo: EnvironmentRepository, e: Entry, aside: string)
   return checkoutReason(env, e, aside);
 }
 
-/** Removes the folders the clone created, innermost first, while they are empty and no symlink. */
+/** Removes the folders the clone created, innermost first, while they are empty and reached through no symlink. */
 function removeCreatedFolders(repoDir: string, created: readonly string[]): void {
   for (const rel of [...created].reverse()) {
     const d = path.join(repoDir, ...rel.split("/"));
     if (d === repoDir || !within(repoDir, d)) continue;
     try {
-      if (fs.lstatSync(d).isSymbolicLink()) continue;
+      if (!linkFree(repoDir, d)) continue;
       fs.rmdirSync(d);
     } catch {
       // Not empty or already gone: it stays.
@@ -522,6 +549,32 @@ function pinHome(env: Env): Env {
   return env.EVENT4U_ENVIRONMENT_HOME ? { ...env, EVENT4U_ENVIRONMENT_HOME: homePath(env) } : env;
 }
 
+/** `c` and the start of `member` differ only in case and are one folder (a case-insensitive volume). */
+function sameFolder(repoDir: string, c: string, member: string): boolean {
+  const head = member.slice(0, c.length);
+  if (member[c.length] !== "/" || head.toLowerCase() !== c.toLowerCase()) return false;
+  try {
+    const a = fs.statSync(path.join(repoDir, ...c.split("/")), { bigint: true });
+    const b = fs.statSync(path.join(repoDir, ...head.split("/")), { bigint: true });
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A parent folder a removed member's clone created and that still stands (another member is in it) moves
+ * to every member still recorded below it, so the undo that removes the last of them removes it too.
+ */
+function carryParents(repoDir: string, gone: readonly Entry[], left: readonly Entry[]): Entry[] {
+  const standing = [...new Set(gone.flatMap((e) => e.created))].filter((c) => exists(path.join(repoDir, ...c.split("/"))));
+  const depth = (c: string): number => c.split("/").length;
+  return left.map((e) => {
+    const add = standing.filter((c) => !e.created.includes(c) && (e.path.startsWith(`${c}/`) || sameFolder(repoDir, c, e.path)));
+    return add.length ? { ...e, created: [...e.created, ...add].sort((a, b) => depth(a) - depth(b)) } : e;
+  });
+}
+
 /** Removes the members setup cloned that hold nothing of the person's; names every other one and why it stays. */
 export function undoSetup(input: { env: Env; start: string; guard: GuardInput }): UndoResult {
   const env = pinHome(input.env);
@@ -546,7 +599,8 @@ export function undoSetup(input: { env: Env; start: string; guard: GuardInput })
   // After every member, so a parent two members shared goes once both are gone, whichever recorded it.
   for (const e of entries) if (done.has(e.member)) removeCreatedFolders(repo.dir, e.created);
   for (const m of view.members) if (!recorded.has(m.name)) kept.push({ name: m.name, dir: m.dir, reason: "not cloned by setup" });
-  const record = done.size > 0 ? updateRecord(env, input.guard, repo, name, (cur) => cur.filter((e) => !done.has(e.member))) : recordPath(env, name);
+  const gone = entries.filter((e) => done.has(e.member));
+  const record = done.size > 0 ? updateRecord(env, input.guard, repo, name, (cur) => carryParents(repo.dir, gone, cur.filter((e) => !done.has(e.member)))) : recordPath(env, name);
   const note = entries.length === 0 ? "no setup record for this environment repository; nothing removed" : null;
   return { repository: repo.dir, name: repo.name, removed, kept, record, note };
 }

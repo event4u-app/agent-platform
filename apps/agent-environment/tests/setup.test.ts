@@ -403,18 +403,19 @@ test("CLI: a member setup could not clone makes setup exit 1", (t) => {
 
 test("finding 1: a clone that fails never deletes a checkout at its path (two members aliasing through an in-repo symlink)", (t) => {
   const b = box(t);
-  const repo = envRepo(b, member("a", "x/api", remote(b, "a").url) + member("b", "y/api", remote(b, "b").url));
+  // b's remote does not exist, so b's clone really fails (2.2b (f): it used to succeed and be skipped).
+  const repo = envRepo(b, member("a", "x/api", remote(b, "a").url) + member("b", "y/api", pathToFileURL(path.join(b.root, "remotes", "gone.git")).href));
   fs.mkdirSync(path.join(repo, "x"));
   try {
-    fs.symlinkSync(path.join(repo, "x"), path.join(repo, "y"), "dir");
+    dirLink(path.join(repo, "x"), path.join(repo, "y"));
   } catch {
-    t.skip("symlinks need a privilege here (Windows without developer mode)");
+    t.skip("directory links are not available here");
     return;
   }
   const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
   const m = byName(r.members);
   assert.equal(m.a?.result, "cloned");
-  assert.notEqual(m.b?.result, "cloned");
+  assert.equal(m.b?.result, "failed", "b's clone itself fails");
   assert.ok(fs.existsSync(path.join(repo, "x", "api", ".git")), "a's checkout survives b's failure");
   assert.equal(read(path.join(repo, "x", "api", "README")), "a\n");
   assert.deepEqual(fs.readdirSync(path.join(repo, "x")), ["api"], "no clone temp folder left");
@@ -478,9 +479,12 @@ test("finding 3: undo keeps edits hidden by assume-unchanged or skip-worktree", 
 
 test("finding 5: a credential in Git's error output never reaches a reason or the text", (t) => {
   const b = box(t);
-  const repo = envRepo(b, member("api", "api"));
+  // The file's remote matches origin; an insteadOf rewrite adds the token, so only Git's message carries it.
+  const gone = pathToFileURL(path.join(b.root, "gone.git")).href;
+  const repo = envRepo(b, member("api", "api", gone));
   git(b, repo, "clone", "-q", "--", remote(b, "api").url, path.join(repo, "api"));
-  git(b, path.join(repo, "api"), "remote", "set-url", "origin", `${pathToFileURL(path.join(b.root, "gone.git")).href}?access_token=SECRET`);
+  git(b, path.join(repo, "api"), "remote", "set-url", "origin", gone);
+  git(b, path.join(repo, "api"), "config", `url.${gone}?access_token=SECRET.insteadOf`, gone);
   const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
   assert.equal(r.members[0]?.result, "failed");
   assert.ok(!JSON.stringify(r).includes("SECRET"), JSON.stringify(r));
@@ -579,4 +583,146 @@ test("review b0e3489e4: undo removes a parent folder two cloned members shared o
   const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
   assert.deepEqual(u.removed.map((x) => x.name).sort(), ["api", "web"]);
   assert.equal(fs.existsSync(path.join(repo, "group")), false);
+});
+
+// Step 2.2b: review residue of setup / setup --undo, one test per letter.
+
+/** A directory link that needs no privilege on Windows (a junction); a plain symlink elsewhere. */
+function dirLink(target: string, link: string): void {
+  fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+}
+
+test("2.2b (a): undo keeps a member whose initialised submodule has an edit hidden by submodule.<name>.ignore=all", (t) => {
+  const b = box(t);
+  const sub = remote(b, "sub");
+  const api = remote(b, "api");
+  git(b, api.work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "--", sub.url, "sub");
+  git(b, api.work, "commit", "-q", "-m", "submodule");
+  git(b, api.work, "push", "-q", "origin", "main");
+  const repo = envRepo(b, member("api", "api", api.url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const dir = path.join(repo, "api");
+  git(b, dir, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
+  git(b, dir, "config", "submodule.sub.ignore", "all");
+  fs.writeFileSync(path.join(dir, "sub", "README"), "edited inside the submodule\n");
+  assert.equal(git(b, dir, "status", "--porcelain"), "", "status hides it");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.match(byName(u.kept).api?.reason ?? "", /uncommitted, untracked or ignored files/);
+  assert.equal(read(path.join(dir, "sub", "README")), "edited inside the submodule\n");
+});
+
+test("2.2b (b): a recorded parent folder replaced by a link to an outside folder never lets undo remove a folder out there", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "group/deep/api", remote(b, "api").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const outside = path.join(b.root, "outside");
+  fs.mkdirSync(path.join(outside, "deep"), { recursive: true });
+  fs.renameSync(path.join(repo, "group"), path.join(b.root, "moved-group"));
+  try {
+    dirLink(outside, path.join(repo, "group"));
+  } catch {
+    t.skip("directory links are not available here");
+    return;
+  }
+  undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.ok(fs.existsSync(path.join(outside, "deep")), "the empty folder outside the repository survives");
+  assert.ok(fs.existsSync(path.join(b.root, "moved-group", "deep", "api", ".git")), "the moved clone is untouched");
+});
+
+test("2.2b (c): a present member is fetched from origin, never from the remote its branch tracks", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  const dir = path.join(repo, "api");
+  git(b, repo, "clone", "-q", "--", api.url, dir);
+  // upstream does not exist: any fetch that contacts it fails, so "fetched" proves it was never asked.
+  git(b, dir, "remote", "add", "upstream", pathToFileURL(path.join(b.root, "remotes", "no-upstream.git")).href);
+  git(b, dir, "config", "branch.main.remote", "upstream");
+  const newer = pushCommit(b, api);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.members[0]?.result, "fetched");
+  assert.equal(git(b, dir, "rev-parse", "origin/main"), newer, "origin was fetched");
+  const up = spawnSync("git", ["rev-parse", "--verify", "-q", "refs/remotes/upstream/main"], { cwd: dir, env: b.env, encoding: "utf8" });
+  assert.notEqual(up.status, 0, "upstream was never contacted");
+});
+
+test("2.2b (c): a present member with no remote in the file is skipped, never fetched", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api"));
+  const dir = path.join(repo, "api");
+  git(b, repo, "clone", "-q", "--", api.url, dir);
+  const before = git(b, dir, "rev-parse", "origin/main");
+  pushCommit(b, api);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual([r.members[0]?.result, r.members[0]?.reason], ["skipped", "no remote"]);
+  assert.equal(git(b, dir, "rev-parse", "origin/main"), before, "no fetch");
+});
+
+test("2.2b (d): a parent folder two members shared still goes after a partial undo, whichever member recorded it", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, `${member("api", "group/api", remote(b, "api").url)}${member("web", "group/web", remote(b, "web").url)}`);
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  fs.writeFileSync(path.join(repo, "group", "web", "mine"), "mine\n");
+  const first = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(first.removed.map((x) => x.name), ["api"]);
+  assert.ok(fs.existsSync(path.join(repo, "group", "web")));
+  fs.rmSync(path.join(repo, "group", "web", "mine"));
+  const second = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(second.removed.map((x) => x.name), ["web"]);
+  assert.equal(fs.existsSync(path.join(repo, "group")), false, "the shared parent setup created is gone");
+});
+
+test("2.2b (e): a parent spelled in another case on a case-insensitive volume is no symlink: undo removes the clean clone", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "apps/api", remote(b, "api").url));
+  fs.writeFileSync(path.join(b.root, "case-probe"), "");
+  const insensitive = fs.existsSync(path.join(b.root, "CASE-PROBE"));
+  fs.mkdirSync(path.join(repo, "Apps"));
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.members[0]?.result, "cloned");
+  if (insensitive) {
+    assert.deepEqual(fs.readdirSync(repo).filter((n) => n.toLowerCase() === "apps"), ["Apps"], "one folder, the person's spelling");
+  } else {
+    assert.ok(fs.existsSync(path.join(repo, "apps", "api", ".git")), "a case-sensitive volume holds apps beside Apps");
+  }
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual([u.removed.map((x) => x.name), u.kept.map((x) => x.reason)], [["api"], []]);
+  assert.ok(fs.existsSync(path.join(repo, "Apps")), "the person's folder stays");
+  assert.equal(fs.existsSync(path.join(repo, "Apps", "api")), false);
+});
+
+test("2.2b review: undo keeps a member whose initialised submodule holds a stash the parent's status cannot see", (t) => {
+  const b = box(t);
+  const sub = remote(b, "sub");
+  const api = remote(b, "api");
+  git(b, api.work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "--", sub.url, "sub");
+  git(b, api.work, "commit", "-q", "-m", "submodule");
+  git(b, api.work, "push", "-q", "origin", "main");
+  const repo = envRepo(b, member("api", "api", api.url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const dir = path.join(repo, "api");
+  git(b, dir, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
+  fs.writeFileSync(path.join(dir, "sub", "README"), "stashed inside the submodule\n");
+  git(b, path.join(dir, "sub"), "stash", "-q");
+  assert.equal(git(b, dir, "status", "--porcelain", "--ignore-submodules=none"), "", "the parent sees nothing");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.match(byName(u.kept).api?.reason ?? "", /submodule/);
+  assert.notEqual(git(b, path.join(dir, "sub"), "stash", "list"), "");
+});
+
+test("2.2b review: on a case-insensitive volume a parent spelled two ways still goes after a partial undo", (t) => {
+  const b = box(t);
+  fs.writeFileSync(path.join(b.root, "case-probe"), "");
+  const insensitive = fs.existsSync(path.join(b.root, "CASE-PROBE"));
+  const repo = envRepo(b, `${member("api", "Group/api", remote(b, "api").url)}${member("web", "group/web", remote(b, "web").url)}`);
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const web = insensitive ? path.join(repo, "Group", "web") : path.join(repo, "group", "web");
+  fs.writeFileSync(path.join(web, "mine"), "mine\n");
+  assert.deepEqual(undoSetup({ env: b.env, start: repo, guard: guardWrite }).removed.map((x) => x.name), ["api"]);
+  fs.rmSync(path.join(web, "mine"));
+  assert.deepEqual(undoSetup({ env: b.env, start: repo, guard: guardWrite }).removed.map((x) => x.name), ["web"]);
+  assert.deepEqual(fs.readdirSync(repo).filter((n) => n.toLowerCase() === "group"), [], insensitive ? "the one shared parent is gone" : "both parents are gone");
 });
