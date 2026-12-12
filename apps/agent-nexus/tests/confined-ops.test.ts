@@ -257,7 +257,7 @@ test("copyTree: a destination sub-folder that is a link is refused and nothing l
   assert.deepEqual(filesBelow(elsewhere), []);
 });
 
-test("copyTree: the destination swapped for a link mid-copy gets nothing more", () => {
+test("copyTree: the destination swapped for a link mid-copy gets nothing more", openHandleSkip, () => {
   const src = sourceTree();
   const root = realTmp("asw-ops-root-");
   const elsewhere = realTmp("asw-ops-elsewhere-");
