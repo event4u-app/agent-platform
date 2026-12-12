@@ -21,6 +21,9 @@ export function EnvironmentSettings() {
       <Group title={t("environments.settings.noticesGroup")}>
         <EnvironmentNoticesRow />
       </Group>
+      <Group title={t("environments.settings.sessionGroup")}>
+        <EnvironmentSessionRow />
+      </Group>
       <Group title={t("environments.settings.defaults")}>
         <EnvironmentDefaults />
       </Group>
@@ -74,6 +77,53 @@ export function EnvironmentNoticesRow({
   return (
     <Row title={t("environments.settings.notices")} detail={t("environments.settings.noticesDetail")}>
       <Switch label={t("environments.settings.notices")} checked={state !== "off"} disabled={!readable || state === "unknown" || writing} onChange={(v) => void toggle(v)} />
+    </Row>
+  );
+}
+
+/** The names `environment session status` answers with; shown in the row so a person sees what a session would get. */
+const SESSION_VARIABLES = "AGENT_NEXUS_ENVIRONMENT, AGENT_NEXUS_ENVIRONMENT_URL, AGENT_NEXUS_ENVIRONMENT_STATUS";
+
+/** The `environment session` switch (roadmap 5.1): off unless turned on. Read each time the page opens; a CLI without
+ *  the command (older-cli.ts) leaves it disabled and off. One write at a time; a refused write turns it back. */
+/** A write that is still running, kept outside the row: a row opened again meanwhile reads only after it lands. */
+let sessionWrite: Promise<unknown> | null = null;
+
+export function EnvironmentSessionRow({ read = ipc.getEnvironmentSession, write = ipc.setEnvironmentSession }: { read?: () => Promise<boolean>; write?: (on: boolean) => Promise<void> } = {}) {
+  const run = useRun();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [writing, setWriting] = useState(false);
+  const pending = useRef(false);
+  useEffect(() => {
+    let live = true;
+    (sessionWrite ? sessionWrite.catch(() => {}).then(read) : read()).then(
+      (v) => live && setOn(v),
+      () => live && setOn(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [read]);
+  async function toggle(next: boolean) {
+    if (pending.current || on === null) return;
+    pending.current = true;
+    setWriting(true);
+    const before = on;
+    setOn(next);
+    try {
+      const writing = write(next);
+      sessionWrite = writing;
+      const ok = await run(async () => (await writing, true));
+      setOn(ok ? next : before);
+    } finally {
+      sessionWrite = null;
+      pending.current = false;
+      setWriting(false);
+    }
+  }
+  return (
+    <Row title={t("environments.settings.session")} detail={t("environments.settings.sessionDetail", { variables: SESSION_VARIABLES })}>
+      <Switch label={t("environments.settings.session")} checked={on === true} disabled={on === null || writing} onChange={(v) => void toggle(v)} />
     </Row>
   );
 }

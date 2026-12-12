@@ -3406,6 +3406,17 @@ export async function setEnvironmentNotices(on: boolean): Promise<void> {
   await runCli(["environment-notices", on ? "on" : "off"]);
 }
 
+/** Whether a session Agent Nexus starts gets its environment in its own variables (`environment session`, roadmap 5.1;
+ *  off unless turned on). */
+export async function getEnvironmentSession(): Promise<boolean> {
+  const { session } = JSON.parse(await runCli(["environment", "session", "status", "--json"]));
+  return session?.enabled === true;
+}
+
+export async function setEnvironmentSession(on: boolean): Promise<void> {
+  await runCli(["environment", "session", on ? "on" : "off", "--json"]);
+}
+
 /** "Point terminals at Agent Nexus" (`active-cli-repair`): a command Agent Switch's CLI passes on
  *  moves the shell wrapper's `active-cli` onto Nexus's CLI. Default off. */
 export async function getActiveCliRepair(): Promise<boolean> {

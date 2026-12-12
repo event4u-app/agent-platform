@@ -186,6 +186,7 @@
     { "id": "env-unshare", "windows": ["main", "tray"], "args": ["environment", "unshare", { "v": "ENV_ID" }, "--json"] },
     { "id": "env-switch", "windows": ["main"], "args": ["environment", "switch", { "v": "ENV_ID" }, { "v": "ENV_SWITCH" }, { "one": ["on", "off", "shared", "own", "built", "watch"] }, "--json"] },
     { "id": "env-settings", "windows": ["main"], "args": ["environment", "settings", "--json"] },
+    { "id": "env-session", "windows": ["main"], "args": ["environment", "session", { "one": ["status", "on", "off"] }, "--json"] },
     { "id": "env-settings-set", "windows": ["main"], "args": ["environment", "settings", "set", { "v": "ENV_SETTING" }, { "v": "ENV_DURATION" }, "--json"] },
     { "id": "env-settings-unset", "windows": ["main"], "args": ["environment", "settings", "unset", { "v": "ENV_SETTING" }, "--json"] },
     { "id": "needs-seen", "windows": ["main"], "args": ["needs", "seen"] },
