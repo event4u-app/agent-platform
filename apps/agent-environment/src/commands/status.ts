@@ -1,0 +1,74 @@
+import { allStates, logs, pickId, statusOf } from "../environment.js";
+import { usage } from "../errors.js";
+import { warningLead } from "../settings.js";
+import { shareWarnings } from "../share.js";
+import { PROJECT_ID } from "../manifest.js";
+import { mustState, type EnvRecord } from "../state.js";
+import { TREE_NAME } from "../trees.js";
+import { reconcile } from "../sweep.js";
+import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
+import type { Ctx } from "./context.js";
+import { targetOptions } from "./context.js";
+
+const shareLine = (s: EnvRecord & { share?: { warnings?: string[] } | null }): string =>
+  s.share ? `  shared at ${s.share.url} until ${s.share.until} by ${s.share.by} (data ${s.share.dataClass})\n${(s.share.warnings ?? []).map((w) => `  warning: ${w}\n`).join("")}` : "";
+
+const row = (s: EnvRecord): string => `${s.id.padEnd(28)} ${s.state.padEnd(9)} ${s.url.padEnd(26)} ${s.clocks.lifetime.deadline ? `stops ${s.clocks.lifetime.deadline}` : s.clocks.retention.deadline ? `removed after ${s.clocks.retention.deadline}` : "no deadline"}${s.reason ? `  (${s.reason})` : ""}\n${shareLine(s)}`;
+
+/** The record as status shows it: the share's warnings recomputed on every read (roadmap 8.5). */
+function withShare<T extends EnvRecord>(c: Ctx, s: T): T {
+  return { ...s, share: s.share ? { ...s.share, warnings: shareWarnings(c.env, c.deps, s) } : null };
+}
+
+export async function statusCommand(c: Ctx): Promise<number> {
+  const given = c.a.positional[1];
+  const surface = c.a.one.get("surface");
+  if (surface !== undefined) {
+    if (c.a.flags.has("read-only")) throw usage("--surface records that a surface is open, so it does not go with --read-only");
+    touchSurface(c.env, checkSurface(surface), c.deps.now(), c.deps.guard);
+  }
+  // The engine decides what runs: a read that may write corrects a record whose parts are down (not with --read-only).
+  if (!c.a.flags.has("read-only")) for (const x of await reconcile(c.env, c.deps, given)) c.io.err(`agent-environment: sweep: ${x.env}: ${x.action} — ${x.detail}\n`);
+  const now = c.deps.now();
+  const lead = warningLead(c.env);
+  const warnText = (w: { message: string }[]): string => w.map((x) => `warning: ${x.message}\n`).join("");
+  // --tree <name> [--project <id>] (the Nexus roadmap's reader): the environments of one tree.
+  const trees = c.a.many.get("tree") ?? [];
+  const project = c.a.one.get("project");
+  if (trees.length > 1 || trees.some((x) => x.includes("="))) throw usage("status --tree takes one tree name");
+  if (given !== undefined && (trees.length || project !== undefined)) throw usage("status takes an environment id or --tree/--project, not both");
+  const tree = trees[0];
+  if (tree !== undefined && !TREE_NAME.test(tree)) throw usage(`${JSON.stringify(tree)} is no tree name`);
+  if (project !== undefined && !PROJECT_ID.test(project)) throw usage(`${JSON.stringify(project)} is no project id`);
+  if (given === undefined) {
+    const all = allStates(c.env)
+      .filter((s) => (tree === undefined || s.tree === tree) && (project === undefined || s.project === project))
+      .map((s) => withShare(c, s));
+    const warnings = warningsOf(all, now, lead);
+    return c.emit({ environments: all, warnings }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
+  }
+  const rec = mustState(c.env, given);
+  const warnings = warningsOf([rec], now, lead);
+  const v = withShare(c, await statusOf(c.env, c.deps, rec, c.a.flags.has("services")));
+  const human = `${row(v)}  tree ${v.tree}, slot ${v.slot}, compose project ${v.composeProject}
+${Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n")}
+${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
+`;
+  return c.emit({ environment: v, warnings }, `${human}${warnText(warnings)}`);
+}
+
+export function urlCommand(c: Ctx): number {
+  const id = pickId(c.deps, c.a.positional[1], targetOptions(c));
+  const s = mustState(c.env, id);
+  const shareUrl = s.share?.url ?? null;
+  return c.emit({ env: id, url: s.url, state: s.state, shared: s.bind.shared, shareUrl }, `${s.url}\n${shareUrl ? `${shareUrl}  (shared until ${s.share?.until})\n` : ""}`);
+}
+
+export async function logsCommand(c: Ctx): Promise<number> {
+  const id = pickId(c.deps, c.a.positional[1], targetOptions(c));
+  const tailArg = c.a.one.get("tail") ?? "200";
+  const tail = Number(tailArg);
+  if (!Number.isInteger(tail) || tail < 1 || tail > 100_000) throw usage("--tail takes a number of lines, 1 to 100000");
+  const text = await logs(c.env, c.deps, mustState(c.env, id), c.a.positional[2], tail);
+  return c.emit({ env: id, service: c.a.positional[2] ?? null, logs: text }, text);
+}

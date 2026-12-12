@@ -4,7 +4,7 @@
 // remote helper.
 import { spawnSync } from "node:child_process";
 
-import { EnvironmentError, EXIT } from "./errors.js";
+import { EnvError, EXIT } from "./errors.js";
 import { type Env, exists } from "./home.js";
 
 export interface GitResult {
@@ -17,15 +17,15 @@ export const GIT_ALLOW_PROTOCOL = "https:http:ssh:git:file";
 
 /** Runs `git <args>` in `cwd`. Git missing from PATH is exit 1; a Git error is the caller's to read. */
 export function runGit(args: readonly string[], opts: { cwd: string; env: Env }): GitResult {
-  if (!exists(opts.cwd)) throw new EnvironmentError(EXIT.findings, `${opts.cwd} does not exist; git was not started`);
+  if (!exists(opts.cwd)) throw new EnvError(EXIT.failed, `${opts.cwd} does not exist; git was not started`);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(opts.env)) if (v !== undefined) env[k] = v;
   env.GIT_TERMINAL_PROMPT = "0";
   env.GIT_ALLOW_PROTOCOL = GIT_ALLOW_PROTOCOL;
   const r = spawnSync("git", [...args], { cwd: opts.cwd, env, shell: false, encoding: "utf8", input: "", windowsHide: true });
   if (r.error) {
-    if ((r.error as NodeJS.ErrnoException).code === "ENOENT") throw new EnvironmentError(EXIT.notFound, "git is not installed or not on PATH; setup needs it to clone and fetch members");
-    throw new EnvironmentError(EXIT.findings, `git could not be started: ${r.error.message}`);
+    if ((r.error as NodeJS.ErrnoException).code === "ENOENT") throw new EnvError(EXIT.failed, "git is not installed or not on PATH; setup needs it to clone and fetch members");
+    throw new EnvError(EXIT.failed, `git could not be started: ${r.error.message}`);
   }
   return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }

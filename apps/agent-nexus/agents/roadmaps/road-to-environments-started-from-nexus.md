@@ -78,6 +78,8 @@ Nexus shows an install hint and nothing else changes.
 
 ## Phase 2 — The window
 
+The card, start dialog, overview and settings page come from `packages/environment-ui` (product D15): Nexus consumes them and passes their callbacks to the bridge; it does not draw them.
+
 - [ ] **2.1 Environment card** on the project, on the tree and in the session header: state per
       part, address (open, copy), time left, switches, logs.
       blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1.

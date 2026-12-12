@@ -1,9 +1,0 @@
-services:
-  web:
-    image: node:22
-    ports:
-      - "127.0.0.1:3000:3000/tcp"
-  db:
-    image: postgres:16
-    ports:
-      - "5432:5432"

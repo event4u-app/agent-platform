@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* The token block (packages/theme, the Vite plugin in vite.config.ts) comes in
+ * front of this file; nothing here overrides it. */
+* {
+  border-color: hsl(var(--border));
+}
+
+html,
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  margin: 0;
+}
+
+/* The tray popover: a borderless window that shows only its card. */
+html.tray,
+html.tray body {
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}

@@ -1,131 +1,179 @@
-# Contract: Agent Environment
+# Agent Environment — contract 1
 
-Contract number **1** (`"contract": 1` in every `--json` answer) · manifest
-`schema: 1` · roadmap `agents/roadmaps/road-to-an-environment-every-tree-can-start.md`.
+What `agent-environment` (alias `agent-env`) reads, writes and prints. Every
+`--json` answer carries `"contract": 1`; a change to a shape below raises it.
+Roadmap: `agents/roadmaps/road-to-an-environment-every-tree-can-start.md` at the
+repository root.
 
-Agent Environment is a headless CLI, `agent-environment` (alias `agent-env`), that
-starts running copies of a project, one per tree, side by side. This page is what
-every caller may rely on: the manifest, the environment's identity and states, the
-home and its stores, the `--json` shapes, the operation record, the container
-labels and the exit codes. Nexus and a later window of its own read only this
-contract and the CLI; neither reads the home.
+## Names (roadmap 1.1)
 
-A part of this contract marked **Phase 2** or later is specified now so that the
-manifest and the shapes do not change when the step that implements it lands; the
-CLI of Phase 1 does not offer it yet. A value marked **set by 0.8** waits for the
-roadmap's reading page (`docs/evidence/environment-baseline-reading.md`) and is not
-invented here.
+Checked against the public npm registry on 2026-12-12, nothing published:
 
-## Commands
-
-| Command | Phase | Writes |
+| Name | Registry | Use here |
 |---|---|---|
-| `init [--repo [<role>=]<dir>]… [--name <id>] [--write [--into <dir>]] [--false-positive <line>]…` | 1 | with `--write` only: `agent-environment.yml` |
-| `plan [--manifest <file\|dir>] [--tree <name>] [--tree-dir <part>=<dir>]… [--switch <part>=on\|off]… [--for <clock>]` | 1 | nothing |
-| `doctor [--manifest <file\|dir>] [--repo <dir>]…` | 1 (first rows) | nothing |
-| `home` | 1 | nothing |
-| `project [--dir <dir>]` | ER 1.2 | nothing |
-| `project init [--repo [<name>=]<dir>]… [--name <id>] [--write [--into <dir>]] [--false-positive <line>]…` | ER 2.3 | with `--write` only: `agent-environment.yml` |
-| `setup [--dir <dir>] [--with <member>]…` | ER 2.1 | the members it clones, the remote refs of members it fetches; the `setups` store |
-| `setup --undo [--dir <dir>]` | ER 2.2 | removes the members setup cloned; the `setups` store |
-| `up`, `status`, `url`, `logs`, `stop`, `start`, `remove`, `sweep` | 2 | the home, the engine |
-| `lifetime`, `settings` | 3 | the home |
-| `mcp serve` | 5 | — |
-| `switch` | 6 | the home, the engine |
-| `reset` | 7 | the engine |
-| `share` | 8 | the home, the engine |
+| `@event4u/agent-environment` | free (404) | the package |
+| `agent-environment` | free (404) | the command |
+| `agent-env` | **taken**: an unscoped package `agent-env` 0.1.0 (last change 2026-02-04, another maintainer) whose `bin` is also `agent-env` | the alias |
+| `agent-environment.yml` | a file name, no registry | the manifest |
 
-`ER <n>` marks a step of the environment-repository roadmap
-(`agents/roadmaps/road-to-an-environment-repository-per-project.md`), which owns the
-project section, its reader and `setup`.
+The scoped package name collides with nothing. The alias does: a person who
+installs both packages globally gets one `agent-env` on the PATH, whichever was
+installed last. The product stays held back (`notReleased` in
+`scripts/products.mjs`) until the owner keeps or drops the alias; dropping it is
+one line in `package.json` `bin`.
 
-Every command takes `--json` (`--version --json` is `{contract, version}`, help is
-`{contract, help}`). Without `--manifest`, `plan` and `doctor` read
-`./agent-environment.yml`; when there is none, they read the file of the environment
-repository the current folder lies in (§ Environment repository), when that file has an
-environment section. A file with only a project section (here or above) is refused by
-`plan` (exit 2, pointing to `init`); `doctor` then reads this folder's Compose files.
-`init` without `--into` writes into that environment repository too (§ Environment
-repository). Without an environment repository nothing changes.
+## The home
 
-## Manifest — `agent-environment.yml`, schema 1
+`$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
+0600 on POSIX. It never reads a store of Agent Nexus. Every store is declared in
+`store-manifest.json` with its delete path; `agent-environment home --json`
+lists them (`{home, exists, stores[{name, path, secrets, delete_path}]}`) and
+creates nothing. The home is never inside a Git work tree: it holds rendered
+secrets, so creating it there (also through a symlink) is refused with exit 2;
+reading stays allowed.
 
-One file says what Compose cannot. It lives in the project's environment
-repository (`<project>-environment`, owner answer OQ-4); while a project has none,
-in its main repository. It holds key names and relative paths, never a secret value
-and never an absolute path, so the same file works on every machine.
-
-```yaml
-schema: 1
-name: shop                         # project id: ^[a-z0-9][a-z0-9-]{0,39}$
-project:                           # optional; owned by road-to-an-environment-repository-per-project 1.1
-  main: api
-  members:
-    api: { path: shop-api, remote: "<git remote>", branch: main, optional: false }
-environment:
-  repositories:                    # role → main checkout, relative to this file
-    api: ../shop-api               #   (absent: project.members are the repositories)
-    web: ../shop-web
-  compose:                         # the Compose files of one environment, in order
-    - api:compose.yaml             #   <role>:<path inside that repository>
-  parts:                           # the unit of a switch and of "source per part"
-    api: { repository: api, services: [api, worker, db] }
-    web: { repository: web, services: [web] }
-    maps:
-      repository: api
-      services: [maps-api]
-      switch: off                  # switchable; the default
-      when_off: { MAPS_URL: "" }   # what the other parts see while it is off
-  entry:
-    routes:                        # path → <service>:<container port>
-      /: web:5173
-      /api/: api:8080
-    port_base: 41000               # optional; entry port = port_base + slot
-  values:                          # env templates rendered per environment (Phase 2)
-    - template: api:.env.example
-      parts: [api]
-  secrets:
-    from: main-checkout            # the only source in schema 1 (roadmap X6)
-    keys: [DB_PASSWORD]
-  data:
-    class: synthetic               # or real (roadmap X10, OQ-3)
-  lifetime:                        # project defaults; each 30m | 8h | 7d | never
-    default: 8h
-    maximum: 3d
-    retention: 7d
-    share: 2h
+```
+settings.json, settings.json.lock     global settings (agent-environment settings) and their lock
+surfaces.json                         surfaces that read status lately (status --surface)
+supervisor.pid                        the supervisor's pid while it runs
+slots.json, slots.lock                the slot table and its lock
+environments/<id>.lock                one lock per environment
+environments/<id>/state.json          the environment record
+environments/<id>/compose.overlay.json  the model Compose starts
+environments/<id>/gateway/default.conf  the gateway's routes
+environments/<id>/env/<service>.env   rendered values (may hold secrets, D9)
+environments/<id>/env/compose.env     values for the model's own ${VAR}
+ops/<op>.json, ops/<op>.events.jsonl  operation records and their events
+templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
+setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
 ```
 
-Rules the reader enforces (`src/manifest.ts`):
+**Secrets (D9).** The manifest names secret keys; this process reads their values
+from the main checkout's `.env` and writes them only into `env/*.env`. Every other
+file of the home, and every file written into a tree, passes the secret guard
+(`packages/secret-guard`, vendored) and is refused on a hit (exit 4). An
+operation's event or error text the guard refuses is replaced by
+`(withheld: the text looked like it holds a secret)`. A secret never appears in an
+engine argument: a database password reaches `docker exec` through `-e NAME` and
+the docker process's own environment. Stated limit (roadmap X7): whoever may talk
+to the container engine can read a container's environment, so only development
+credentials belong in a manifest.
 
-- **Strict keys.** An unknown key is an error with its key path and line; a key
-  starting with `x-` is left to its owner and ignored.
-- **Paths.** `repositories` and `project.members.*.path` are relative to the
-  manifest's folder (`..` allowed, so siblings work); absolute and `~` paths are
-  refused. A `<role>:<path>` reference is a forward-slash path inside that
-  repository: never absolute, never through `..`, no backslash.
-- **Names.** Roles, parts, services and members match `^[a-z0-9][a-z0-9_-]{0,62}$`.
-  A service belongs to at most one part; a route and a `values` entry name only
-  declared services and parts.
-- **Switches.** A part without `switch` always runs. `switch: on|off` makes it
-  switchable with that default; `when_off` belongs to switchable parts only.
-- **Clocks.** `<n>m`, `<n>h`, `<n>d` (n from 1) or `never`.
-- **Sections.** A file has an `environment` section, a `project` section, or both. One
-  `schema` covers both. `plan` and `doctor` need the environment section; a file with
-  only a project section is an environment repository whose environment is not described
-  yet.
-- **The project section** is § Environment repository. `plan` reads it only for its
-  members (when `environment.repositories` is absent) and its `main`.
+**Locks.** A lock file is created with O_EXCL and holds the holder's pid and a
+random token. A lock whose pid is gone is moved aside and taken; one held by a
+live pid is waited for (15 s), then refused with exit 3.
 
-An invalid manifest is refused with exit 2 and every error:
-`{"error": {"exit": 2, "message": "…", "file": "…", "errors": [{"key", "line", "message"}]}}`.
+## The manifest
+
+`agent-environment.yml`, YAML, parsed with the `yaml` package (2.9.0, the version
+the root workspace pins; the one runtime dependency: `init` and `doctor` read the
+project's own Compose files, which use the full YAML language). An unknown key is
+refused, never ignored. Found by `--manifest`, else in the folder or a folder
+above (an environment repository's file above a member is found this way), else in
+`<main>-environment/` beside the main checkout of the folder's repository. An
+environment repository's file holds the manifest as its `environment` section
+(§ Environment repository); a file with only a project section is refused by
+`plan`, `up` and the other commands that need a manifest (exit 2, pointing to
+`init`); `doctor` then reports it and reads only the engine.
+
+```yaml
+version: 1                       # required; this contract reads 1
+project: shop                    # [a-z0-9-], ≤ 40
+repositories:                    # default: { main: { path: ., main: true } }
+  api: { path: ../shop-api, main: true }   # relative to the manifest; one is main
+  web: { path: ../shop-web }
+compose:
+  repository: api                # whose folder holds the files; default: the manifest's folder
+  files: [compose.yml]           # required
+  env:                           # values for the model's own ${VAR} (an EnvSpec, below)
+    values: { TAG: latest }
+gateway:
+  image: nginx:alpine            # default
+  routes:                        # required, ≥ 1; longest path wins
+    - { path: /, service: web, port: 3000 }
+    - { path: /api/, service: api, port: 80, strip: true }
+env:                             # service → EnvSpec
+  api:
+    repository: api              # template and file delivery are read in this repository's tree
+    template: .env.example       # a dotenv file in that tree
+    values:                      # override the template; placeholders below
+      APP_URL: "{{env.url}}"
+      DB_HOST: "{{db.main.host}}"
+      DB_DATABASE: "{{db.main.name}}"
+    secrets: [STRIPE_KEY]        # read from the main checkout's .env
+    deliver: environment         # default; or { file: <path in the tree> } (no secrets then)
+data:
+  server: { engine: postgres, container: shop-postgres, user: postgres, password_secret: DB_ROOT_PASSWORD, template: shop_template }
+  #       engine: postgres | mysql | mariadb; copy: server-side (default) | dump, mysql and mariadb only
+  databases: [ { name: main, replaces: db } ]   # replaces: a Compose service left out
+  caches: [redis]                # services that stay one container per environment
+  template:                      # optional (7.1): built from the seed, keyed by its inputs' content
+    repository: api              # default: the compose repository
+    inputs: [database/seeders, database/migrations]
+    build: { service: api, command: [php, artisan, migrate:fresh, --seed], database_key: DB_DATABASE }
+  class: synthetic               # optional (7.5): synthetic | real; else inferred, below (§ Sharing reads the record)
+links:
+  - { from: web, to: api, probe: "wget -q -O- http://api/health", timeout: 60 }
+switches:                        # 6.1, 6.2
+  worker: { default: off, services: [horizon], off: { api: { QUEUE_CONNECTION: sync } } }
+  gps:                           # a part with its own stack: off | shared | own
+    default: off
+    services: [gps-api, gps-db]  # run only in own
+    off:    { api: { GPS_URL: "" } }            # service → what it sees in that state
+    shared: { containers: [gps-api-main], values: { api: { GPS_URL: "http://gps-api-main:8080" } } }
+    own:    { api: { GPS_URL: "http://gps-api:8080" } }
+    requires: []                 # switches that must be engaged while this one is
+dev_servers:                     # 6.3: built | watch
+  assets: { repository: web, paths: [resources/js, package.json], services: [vite], watch: { web: { VITE_DEV: "1" } } }
+dependencies:                    # 6.4: installed per environment, downloaded once
+  vite: { manager: npm, path: /app/node_modules }   # npm | pnpm | yarn | composer
+queues:                          # 7.3
+  servers: [redis]               # must be in data.caches (one per environment)
+  prefix: { api: [REDIS_PREFIX, HORIZON_PREFIX] }   # each gets ae_<project>_<slot>_
+mail:                            # 7.3: a catcher of this environment, or off
+  catcher: { service: mailpit, port: 1025 }        # or catcher: off
+  values: { api: { MAIL_HOST: "{{mail.host}}", MAIL_PORT: "{{mail.port}}" } }
+  off: { api: { MAIL_MAILER: log } }               # what the parts see with catcher: off
+outbound:                        # 7.4
+  catcher: { service: catcher, url: "http://catcher:8080/" }
+  keys: { api: { STRIPE_API_BASE: catcher, SLACK_WEBHOOK_URL: block } }
+lifetime: { lifetime: 8h, retention: 7d, share: 2h, maximum: 3d }   # maximum: the longest one run lasts for an agent
+forbidden_hosts: [shop.example.com]
+debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sharing)
+```
+
+Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
+`{{env.port}}`, `{{env.url}}`, `{{env.compose_project}}`, `{{db.<name>.name}}`,
+`{{db.<name>.host}}`, `{{db.<name>.port}}`, `{{switch.<name>}}` (its state),
+`{{env.prefix}}` (`ae_<project>_<slot>`), and with a mail catcher `{{mail.host}}`,
+`{{mail.port}}`. An unknown one is refused.
+
+**Order of values.** Template, then `values`, then secrets, then what the switches'
+current states give the service, then the effects (queue prefixes, mail, outbound),
+which win over everything: no template value sends mail or money out. A service
+named only by a switch or an effect gets an env file of its own.
+
+**Forbidden hosts.** A rendered value (template, value or secret) is refused, by
+its key, when it holds an `http(s)` address on loopback with a port other than the
+environment's own, the engine's host alias (`host.docker.internal`), or a host in
+`forbidden_hosts` or below it. A value with a line break or a single quote is
+refused (an env file cannot carry it unchanged).
 
 ## Environment repository
 
 `<project>-environment`, a small Git repository that holds `agent-environment.yml` with a
 project section, `env/` (templates with key names), and — only when the project uses
 agent-config — `agents/` and `settings/`. The members are cloned below it by `setup`
-and are not part of its history.
+and are not part of its history. Owned by
+`agents/roadmaps/road-to-an-environment-repository-per-project.md` (steps ER 1.1–2.3).
+
+Its file is a **project file**: `schema`, `name`, a `project` section, an `environment`
+section, or both. A file is read as a project file when it has `schema`, an
+`environment` key or a `project` that is a mapping; otherwise it is the flat manifest
+above. The environment section holds the flat manifest's keys except `version` and
+`project` (the file's `schema` and `name` stand for them; giving them there is refused).
+Without its own `repositories` it takes the project's members as repositories, the
+`main` member as main.
 
 ```yaml
 schema: 1
@@ -144,34 +192,46 @@ project:
       optional: true               # setup clones it only with --with web
   modules:                         # folders in a member that carry agent material
     - api:app/Modules/DailyReport  #   <member>:<path inside that member>
+environment:                       # the manifest above, without version and project
+  compose: { repository: api, files: [compose.yml] }
+  gateway: { routes: [ { path: /, service: web, port: 80 } ] }
 ```
 
-Rules the reader enforces (`src/manifest.ts`):
+Rules the reader enforces (`src/project-file.ts`, `src/manifest.ts`):
 
-- **Member names** match `^[a-z0-9][a-z0-9_-]{0,62}$`; `role` the same pattern.
+- **Member names** match `^[a-z0-9][a-z0-9_-]{0,62}$`; `role` the same pattern. A name of
+  digits only is no member name.
 - **Member paths** are relative, with forward slashes; `..` only at the start (a main
   repository naming its siblings); no `~`, no colon, no backslash, no segment `.git`, no
   character Windows refuses (`<>:"|?*`, control characters), no device name (`con`,
-  `COM1`, `COM¹`…), no segment ending in a dot or space. A name of digits only is no
-  member name. Two members never share a folder or hold one another.
-  `setup` places only members below the repository; one outside (or the repository's
-  own folder, or one holding it) is `outside`.
+  `COM1`, `COM¹`…), no segment ending in a dot or space. Two members never share a
+  folder or hold one another. `setup` places only members below the repository; one
+  outside (or the repository's own folder, or one holding it) is `outside`.
 - **Remotes** are an `https`, `http`, `ssh`, `git` or `file` URL, or `user@host:path`.
-  Refused: a credential in the URL (user or token for `https`/`http`, a password for any,
-  a query or fragment, where tokens hide), a remote helper (`<transport>::…`), a leading `-`, whitespace. A remote reaches Git as
-  an argument; Git runs with `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file` besides.
+  Refused: a credential in the URL (user or token for `https`/`http`, a password for
+  any, a query or fragment, where tokens hide), a remote helper (`<transport>::…`), a
+  leading `-`, whitespace. A remote reaches Git as an argument; Git runs with
+  `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file` besides.
 - **Branches** match `[A-Za-z0-9._/-]+`, no leading `-`, no `..`, no `//`, not ending in
   `/`, `.` or `.lock`.
 - **Modules** are `<member>:<path>` with the path rules of a file reference, once each.
   A module's agents folder lands in the environment repository at
   `agents/<member>/<path>/` (roadmap § Mapping).
+- Errors name the key and its line: `{"error": {"exit": 2, "message": "…", "file": "…", "errors": [{"key", "line", "message"}]}}`.
 
-**Finding it.** From any folder, the reader walks upward past every member's `.git` to
-the nearest folder whose `agent-environment.yml` has a project section. A
-`agent-environment.yml` without one (a main repository's manifest) is passed over; one
-that does not parse stops the walk (exit 2). An environment repository inside another is
-refused (exit 2). None above: `project` exits 1; `plan`, `doctor` and `init` behave as
+**Finding it** (`project`, `setup`, `init`). From any folder, the reader walks upward
+past every member's `.git` to the nearest folder whose `agent-environment.yml` has a
+project section. An `agent-environment.yml` without one (a flat manifest) is passed over;
+one that does not parse stops the walk (exit 2). An environment repository inside
+another is refused (exit 2). None above: `project` and `setup` exit 1; `init` writes as
 without one.
+
+**`init`** without `--out` writes into that environment repository. When its file has
+only a project section, the proposal is appended as the environment section (the file's
+text stays the prefix, unchanged; the merged text is validated and passes the secret
+guard first) and the answer carries `appended: true`. A file that already has a project
+section is never replaced, also not with `--force`. A target that is a symlink is
+refused.
 
 **Member states** (`project`, read from disk, no process): `present` (a folder with
 `.git`), `missing`, `not-a-repository`, `not-a-folder`, `outside` (the path, or its real
@@ -189,7 +249,8 @@ after, with the identity of each clone (its `.git` folder and remote). A member 
 below the repository that the repository's own Git does not ignore is named in
 `unignored`; setup never edits `.gitignore`. Git runs without a shell, with
 `GIT_TERMINAL_PROMPT=0`; a Git message copied into a reason has URL credentials and
-queries masked.
+queries masked. `setup` is the one command of this section that starts a process, and
+only Git; none of them sweeps.
 
 **`setup --undo`** removes only members the record names that are still the checkout
 setup cloned (same `.git` identity and remote), and only when nothing local would be
@@ -201,244 +262,617 @@ other member is kept and named with its reason, and stays in the record so a lat
 can remove it; there is no force. The record is keyed by the repository's real path:
 after moving the repository, undo finds no record.
 
-## Identity
-
-- An **environment** is one running copy of one project for one tree. Its key is
-  `(project, tree)`; its id is `<project>@<tree>`. The main checkouts are the tree
-  `main`. Sessions attach to an environment; they never own one.
-- A **tree name** matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`.
-- **Source per part.** A part runs from `--tree-dir <part>=<dir>` when given (for
-  every tree, `main` included), else
-  from `<main checkout>/.worktrees/<tree>` when that folder exists, else from the
-  main checkout. Never from a branch with a similar name. A part that runs from its
-  tree, or any part of the tree `main`, runs in `development` mode; a part running
-  from the main checkout for another tree runs `built` (no watcher).
-- A **slot** is a whole number from 1, reserved in the home until `remove`
-  (Phase 2.1). Every name comes from it: the Compose project `<project>-env<slot>`,
-  the entry port `port_base + slot` (`port_base` default 41000), database and file
-  names (Phase 2.6). `plan` names the slot the environment holds, else the lowest
-  free one, without reserving it. Only keys of `slots.json` that are positive whole
-  numbers are slots; any other key is a `plan` problem (`slots`) and is ignored.
-- **How many slots fit** on a machine is **set by 0.8** (and read from the machine
-  verdict, spawn roadmap step 1.5); Phase 1 sets no limit.
-
-## States
-
-`planned → starting → ready | broken → stopped → removed`, with `stopped → starting`
-on `start` (same slot, same address). `ready` only after every declared edge was
-probed from inside the calling service (Phase 2.8); `broken` names the edge that
-failed. A lifetime that runs out stops (data, slot and address kept, OQ-2); a
-retention that runs out removes.
-
-## Lifetime — three clocks
-
-| Clock | Starts | Runs out | Chain |
-|---|---|---|---|
-| `lifetime` | at `up`, or when edited | the environment stops | `--for` → manifest `lifetime.default` → global setting (Phase 3.2) → built-in |
-| `retention` | when it stops | the environment is removed with its data | manifest `lifetime.retention` → global setting → built-in |
-| `share` | when sharing is turned on (Phase 8) | the entry binds to loopback again | manifest `lifetime.share` → global setting → built-in; never longer than the lifetime |
-
-Built-in values (owner, OQ-1): lifetime **8h**, retention **7d**, share **2h**
-(**30m** for data class `real`, OQ-3), warning **15m** before a clock strikes. They
-stay until the reading page (0.8) argues for others. Clocks count wall time
-(OQ-8). A changed default never touches a running environment: it keeps the values
-it resolved at start. `plan` names each value's source.
-
-`lifetime.maximum` caps what `--for` and `--extend` may reach. Past it, and for
-`never`, the caller must be a person (Phase 3.7, OQ-7); `plan` reports the excess as
-a problem and still writes nothing.
-
-## Home and stores
-
-The home is `$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment`; folders
-0700, files 0600 on POSIX; every path is built from checked names below the
-home's real path and never through a symlink (`src/home.ts`). It is no Git
-repository and never inside a tree. `agent-environment home --json` lists it.
-
-| Store | Path below the home | From step | May hold a secret | Delete path |
-|---|---|---|---|---|
-| `environments` | `environments/<env>/environment.json` | 2.1 | no | `remove <env>`; or remove the home |
-| `slots` | `slots.json` | 2.1 | no | `remove <env>` releases a slot; or remove the home |
-| `operations` | `operations/<operation>.json` | 2.7 | no | delete the file; or remove the home |
-| `settings` | `settings.json` | 3.2 | no | delete the file; or remove the home |
-| `rendered-env` | `environments/<env>/env/<part>.env` | 2.3 | **yes** (D9) | `remove <env>`; or remove the home |
-| `templates` | `templates/<project>.json` | 7.1 | no | delete the file; or remove the home |
-| `setups` | `setups/<project>-<12 hex>.json` | ER 2.2 | no | `setup --undo`; else delete the file; or remove the home |
-
-Every store is written through one function that runs the secret guard over the
-full text first (exit 4 on a hit) — except `rendered-env`, the one store declared
-to hold the named secret values, outside every tree (D9). The stated limit (X7):
-whoever may talk to the container engine can read a container's environment, so
-only development credentials belong in it. Outside the home, the product writes one
-file: `agent-environment.yml`, by `init --write` only, never over an existing file,
-guarded the same way. `store-manifest.json` declares all of them.
-
-## `--json` shapes
-
-Every answer is one JSON object with `"contract": 1`. An error is
-`{"contract": 1, "error": {"exit": <code>, "message": "<text>", …detail}}` on
-stdout, with the message on stderr too.
-
-**`home`** — `{home, exists, stores: [{name, path, step, secrets, holds, delete_path}]}`.
-
-**`project`** —
-
-```json
-{
-  "contract": 1,
-  "repository": "/abs/shop-environment",
-  "file": "/abs/shop-environment/agent-environment.yml",
-  "name": "shop",
-  "environment": false,
-  "main": "api",
-  "here": "api",
-  "members": [
-    { "name": "api", "path": "shop-api", "dir": "/abs/shop-environment/shop-api", "remote": "git@github.com:acme/shop-api.git", "branch": "main", "role": "backend", "optional": false, "main": true, "state": "present" }
-  ],
-  "modules": [{ "member": "api", "path": "app/Modules/DailyReport", "dir": "/abs/…/DailyReport", "agents": "agents/api/app/Modules/DailyReport" }]
-}
-```
-
-`environment` says whether the file has an environment section; `here` is the member
-the starting folder lies in, else `null`.
-
-**`init`** —
-
-```json
-{
-  "contract": 1,
-  "name": "shop",
-  "target": "/abs/path/agent-environment.yml",
-  "written": false,
-  "yaml": "<the proposed file>",
-  "lines": [{ "line": 7, "source": "api:compose.yaml:3" }],
-  "undecided": [{ "key": "environment.entry.routes", "reason": "…", "sources": ["web:compose.yaml:5"] }],
-  "read": ["api:compose.yaml", "api:.env.example", "web:package.json"]
-}
-```
-
-`appended` is `true` when `--write` added the environment section to an environment
-repository's file that had only a project section (the file's text stays the prefix,
-unchanged); absent otherwise. `--false-positive` lines then count in the written
-file. A target that is a symlink is refused.
-
-`lines` has one entry per line of `yaml`; `source` is `<role>:<path>:<line>` for a
-line init read, `null` for one it decided itself. The same source stands as a
-`# from <role>:<path>:<line>` comment at the end of that line in `yaml`. `undecided`
-lists what init could not decide, with the files that made it undecidable; it is
-also the comment block at the end of `yaml`. Env templates are read for key names
-only; no value is copied.
-
-**`project init`** — `{name, target, written, yaml, members: [{name, path, remote, branch}], undecided: [{key, reason}], read}`.
-`yaml` holds `schema`, `name` and the project section only. A remote the reader would
-refuse (a credential in it, a helper) is left out and named in `undecided`, never echoed.
-
-**`setup`** — `{repository, file, name, members: [{name, path, dir, result, reason}], record, ok}`.
-`result` is `cloned`, `fetched`, `skipped` or `failed`; `reason` says why for every
-result but a plain clone or fetch. `record` is the `setups` file, else `null`. `ok` is
-false when a member failed, and the exit code is then 1. `unignored` lists member paths
-the environment repository's Git does not ignore.
-
 The `setups` record: `{schema: 1, repository, name, cloned: [{member, path, dir, remote, branch, at, identity: {dev, ino}, created: [<folder>], pending?}]}`,
 `identity` the `.git` folder's device and inode as decimal strings, `created` the folders
 the clone created (repository-relative, outermost first), `pending: true` only while a
-clone runs. It never holds a secret value.
+clone runs. It never holds a secret value; it passes the secret guard (store
+`environment.setups`).
 
-**`setup --undo`** — `{repository, name, removed: [{name, dir}], kept: [{name, dir, reason}], record, note}`.
-`record` is `null` once nothing is left in it; `note` says so when there was no record.
+## Environments
 
-**`plan`** —
+The key is `(project, tree)`; the id is `<project>.<tree>` (a tree name outside
+`[a-z0-9-]` becomes a slug and six hex digits of its hash). The tree is `--tree
+<name>`, else the `.worktrees/<name>` folder the command runs in, else `main`.
 
-```json
-{
-  "contract": 1,
-  "manifest": "/abs/agent-environment.yml",
-  "environment": "shop@feature-x",
-  "project": "shop",
-  "tree": "feature-x",
-  "slot": { "number": 1, "reserved": false },
-  "compose_project": "shop-env1",
-  "entry": { "host": "127.0.0.1", "port": 41001, "url": "http://127.0.0.1:41001/", "routes": [{ "path": "/", "service": "web", "port": 5173 }] },
-  "compose_files": ["/abs/shop-api/compose.yaml"],
-  "parts": [
-    { "name": "api", "repository": "api", "on": true, "switch": null, "source": { "kind": "tree", "dir": "/abs/shop-api/.worktrees/feature-x" }, "mode": "development", "services": ["api", "worker", "db"] }
-  ],
-  "clocks": {
-    "lifetime": { "value": "8h", "source": "built-in" },
-    "retention": { "value": "7d", "source": "manifest" },
-    "share": { "value": "2h", "source": "built-in" },
-    "warning": { "value": "15m", "source": "built-in" }
-  },
-  "data": { "class": "synthetic" },
-  "problems": [],
-  "written": false
-}
-```
+**Folders per repository** (roadmap 2.2): `--tree <repo>=<dir>`, else
+`<repo main>/.worktrees/<tree>` when it exists, else the main checkout. No branch
+is looked up. Bind sources and build contexts under a main checkout are moved to
+that repository's folder.
 
-`source.kind` is `flag` (from `--tree-dir`), `tree` or `checkout`; `switch` is `null`
-for an always-on part, else the switch's default; `on` is the value after
-`--switch`. A clock's `source` is `flag`, `manifest` or `built-in` (`setting` from
-Phase 3.2). `problems` are `{key, message}`.
+**Slot and port.** A slot is the lowest free number, reserved under
+`slots.lock`, kept by the environment until `remove --data`. Port =
+`ports.base` (setting, default 47100) + slot. Compose project `ae-<project>-<slot>`.
+Database `ae_<project>_<slot>_<name>`. Address `http://127.0.0.1:<port>/`.
 
-**`doctor`** —
+### States
 
-```json
-{
-  "contract": 1,
-  "ok": false,
-  "files": ["/abs/shop-api/compose.yaml"],
-  "findings": [{ "check": "container-name", "file": "/abs/shop-api/compose.yaml", "line": 5, "service": "api", "detail": "…" }]
-}
-```
+| State | Meaning |
+|---|---|
+| `starting` | an up or start operation runs |
+| `ready` | every declared link and the gateway answered |
+| `degraded` | it runs, and an edge named in `reason` did not answer |
+| `failed` | the operation stopped at the step named in `reason` |
+| `stopped` | containers stopped (by hand or by the lifetime); slot, data and address kept |
+| `parked` | removed without `--data`: containers, networks, gateway and rendered files gone; volumes, databases, slot kept |
 
-`check` is one of `container-name`, `published-port`, `external-network`,
-`absolute-host-path`, `privileged`, `variable-without-source` (the first rows,
-step 1.7). `variable-without-source` counts only what supplies a value: with a
-manifest, the key names of the env templates its `values` declare and `secrets.keys`
-(not `when_off` keys, which are values while a part is off); with `--repo`, the
-repository's env templates. A default in a Compose interpolation is shown as
-`${NAME:-…}` in every detail. Later phases add checks; a caller shows an unknown `check` as text.
+### State record (`status --json` → `environment`)
 
-## Operation record (Phase 2.7)
+`schema, id, project, tree, slot, port, composeProject, manifest, url, state,
+reason, trees{repo: {dir, source: flag|tree|main}}, clocks, databases[{name,
+database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
+links[{from, to, ok, detail}], switches{name: state}, switchSources{name: {source,
+detail}}, joined[], dataClass, dataClassSource, template{database, key, copy},
+bind{address, shared}, share (§ Sharing), op, rebuilt (only on a record sweep
+wrote from labels), created, updated` (the fields from `switchSources` to
+`template` appear after the first start); with `--services`, `services[{service, state, health}]`
+from Compose.
 
-`operations/<operation>.json`:
-`{schema: 1, id, environment, kind: "up" | "start" | "stop" | "remove" | "sweep", by: "person" | "agent", started_at, ended_at | null, state: "running" | "done" | "failed", steps: [{name, state, at, detail}], error: null | {message}}`.
-Times are ISO 8601 in UTC. A record never holds an env value.
+### Clocks (roadmap Phase 3)
 
-## Container labels (Phase 2.4)
+`clocks.<lifetime|retention|share> = {value, source, deadline}`, and on the
+lifetime also `started` (when this run began) and `extensions` (how often an
+agent extended it). `value` is a duration (`30m`, `8h`, `7d`), `never`, or an
+ISO time; `source` is `flag`, `manifest`, `setting`, `built-in`, or `labels` (a
+record rebuilt from the engine); `deadline` is ISO or null. Precedence: `--for`
+→ manifest `lifetime:` → setting (`clock.<name>`) → built-in (8h, 7d, 2h; the
+share clock of a `real` environment, 30m, is in § Sharing). A default (not a
+flag) longer than the manifest's `lifetime.maximum` is cut to it (source
+`manifest`). Values resolve once and stay, so a changed setting never touches a
+running environment; a start runs the lifetime again from its stored value.
+Wall clock, also while the machine sleeps (OQ-8). The share clock's deadline is
+set only while shared, and equals `share.until`.
 
-Every container, volume and network the product creates carries:
+The lifetime stops the environment and starts the retention; the retention
+removes it with its data; a stop by hand starts the retention too. The share
+clock runs only while shared (Phase 8).
+
+`agent-environment lifetime [<env>]` reads them; it changes them with:
+
+| Flag | Effect |
+|---|---|
+| `--for <d>` | the lifetime's value (source `flag`); while it runs, its deadline is `<d>` from now |
+| `--extend <d>` | a duration added to the running deadline; the value stays for the next start; refused when it is not running |
+| `--keep <d>` | the retention's value; while it runs (stopped, parked), its deadline from now |
+| `--share-for <d>` | the share's value; while shared, its deadline from now |
+
+`<d>` is a duration, an ISO time or `never` (`--extend`: a duration only). A
+change of a running environment rewrites the labels in its overlay and
+recreates the gateway alone (`compose up -d --no-deps ae-gateway`), so the
+gateway carries the current deadlines; the other services take them at their
+next start, and networks and volumes keep the labels of their creation.
+
+### Settings (roadmap 3.2)
+
+`agent-environment settings` lists, `settings get <key>` reads, `settings set
+<key> <value>` and `settings unset <key>` write `settings.json` (under
+`settings.json.lock`, through the secret guard). Keys: `clock.lifetime`,
+`clock.retention`, `clock.share` (a duration, an ISO time or `never`),
+`clock.warning` (a duration; built-in 15m), `ports.base` (1024–65000; 47100),
+`slots.max` (1–500; 64). A key not set is its built-in value; an unknown or
+malformed value in the file is ignored as if not set. A change reaches only
+environments started afterwards: their slot, port and clocks resolved at start
+stay.
+
+### Warnings (roadmap 3.5)
+
+`status --json` (and `status <env> --json`, `lifetime --json`) carries
+`warnings: [{env, clock, deadline, minutes, message}]`: one per running clock
+whose deadline is no further away than the warning lead (`clock.warning`, 15m).
+The share clock warns only while shared. A surface that shows them (a window, a
+tray, a watching terminal) calls `status --json --surface <name>`, which records
+it in `surfaces.json`; a surface counts as open for 3 minutes after that. The
+supervisor sends the operating system's notification for a warning, once per
+clock and deadline, only while no surface is open: macOS `osascript` (title and
+body as arguments, never as script text), Linux `notify-send`, Windows none yet
+(the warning stays in `status`).
+
+### The supervisor (roadmap 3.3, 3.6)
+
+A detached `agent-environment __supervise`, started by `up` and `start` when an
+environment runs and no supervisor is alive. One per home: it takes
+`supervisor.pid` with O_EXCL; a pid file whose process is gone is taken over,
+one whose process lives wins and the newcomer exits. Every 60 s it runs `sweep`
+(its first round with the rebuild below), then warns; it exits as soon as no
+environment is `starting`, `ready` or `degraded`, and after 5 rounds in a row
+whose sweep failed (an engine that stays down), removing its pid file. It is no
+service: nothing starts it at login, and without a running environment it does
+not run. After a restart of the machine or the engine (every part has
+`restart: "no"`, so nothing comes back on its own), the next command, or the
+supervisor's first round, enforces what ran out meanwhile.
+
+### Opening rules (roadmap 3.7, OQ-7)
+
+| Change | A person | An agent |
+|---|---|---|
+| a lifetime, retention, share or default (`settings`) of `never` | yes | refused |
+| shortening a clock | yes | yes |
+| a lifetime past `started + lifetime.maximum` (`up --for`, `lifetime --for`, `--extend`) | yes | refused |
+| extending without a maximum | yes | once per run, by at most the default lifetime (manifest, else setting, else 8h) |
+
+A refusal exits 2 with `needs: "person"` (and `maximum` when that was the
+limit) in the JSON error.
+
+## Switches, stacks and dev servers (roadmap 6.1–6.3, 6.5)
+
+| Kind | States | Its `services` run in | Default |
+|---|---|---|---|
+| switch | `on`, `off` | `on` | `default`, else `off` |
+| stack (`shared` or `own` given) | `off`, `shared`, `own` | `own` | `default`, else `off` |
+| dev server (`dev_servers`) | `built`, `watch` | `watch` | decided from the tree, below |
+
+Each state may say, per dependent service, which values it sees then
+(`off: { api: { GPS_URL: "" } }`; a stack's `shared.values`). In `shared` the
+stack's `containers` (the main stack's, already running) join the environment's
+networks the way the database server does, and leave them when the state changes
+or the environment is removed.
+
+**A dev server's default (6.3).** A repository that runs from its main checkout
+gets `built`. One that runs from a tree gets `watch` when `git diff --name-only
+<base>` in the tree, plus its untracked files, names a file under `paths`; `base`
+is the merge base of the tree's HEAD and the main checkout's HEAD. Without git
+history it is `built`. Decided again at every start unless set by hand. Built
+assets are the default from roadmap 0.4: they cost nothing and run on a read-only
+tree; an own watcher costs about 0.8 GiB.
+
+**What a selection leaves out.** The services of every switch not in the state its
+services run in are left out of the overlay, with the `depends_on` entries naming
+them, the gateway routes to them and the links from or to them.
+
+**Refused selections (6.5)**, with every reason, before anything changes: a switch
+naming a service the Compose files do not have; a switch engaged (`on`, `shared`,
+`own`, `watch`) while one in its `requires` is not; a service that runs and
+`depends_on` a left-out one while the switch's current state does not say what it
+sees (`switches.<name>.<state>.<service>`); a selection that leaves the gateway no
+route.
+
+**Set by** `--switch <name>=<value>` on `up` and `plan` (kept from then on), and
+`switch [<env>] <name> <value>`. On a running environment `switch` reads the model,
+refuses an impossible selection, renders again, removes the parts now left out,
+starts the ones now included, recreates only the parts whose rendered env file or
+overlay definition changed (the gateway when its routes changed), and probes again.
+On a stopped or parked one it only records the value. Open to every caller.
+
+`state.switches` holds each state; `state.switchSources[name]` is `{source:
+default|changes|hand, detail}`.
+
+## Dependencies per tree (roadmap 6.4)
+
+`dependencies.<service>` gives the service a volume of its own, `deps-<service>`,
+at `path` (replacing any mount there), and the shared download cache of its manager,
+the external volume `ae-cache-<manager>` at `/ae-cache/<manager>`, with the
+manager's variable set (`npm_config_cache`, `npm_config_store_dir` for pnpm,
+`YARN_CACHE_FOLDER`, `COMPOSER_CACHE_DIR`). Caches carry the label
+`dev.event4u.environment.cache=<manager>` and no environment's id, so no removal of
+an environment touches them; `caches --remove` removes them.
+
+A bind mount whose real path (symlinks followed) lies in a main checkout's
+`node_modules`, `vendor` or `.pnpm-store` is **refused** while that repository runs
+from a tree: a tree's environment never gets the main checkout's installed
+dependencies. `doctor` names a Compose bind of such a folder (`dependency-mount`)
+for a service without `dependencies`.
+
+## Data (roadmap 7.1–7.6)
+
+**Template (7.1).** With `data.template`, the key is the sha256 over every file
+under `inputs` (relative path and content, in a fixed order) in the repository's
+folder of this environment. The template database is
+`<server.template>_<first 10 hex of the key>`. When the server lacks it, an empty
+one is made and filled by `docker compose run --rm --no-deps -T -e
+<database_key>=<template> <service> <command…>` in the environment's own model; a
+failed build drops it. One build per project at a time (`templates/<project>.lock`).
+Built templates are recorded in `templates/<project>.json`; beyond the newest 3
+they are dropped, and the project's last `remove --data` drops them all. Without
+`data.template`, `server.template` is the template, made outside this product.
+
+**Copy (7.2).** Postgres: `CREATE DATABASE … TEMPLATE …`. MySQL and MariaDB
+(clients `mysql`/`mysqldump`, `mariadb`/`mariadb-dump`): by default server-side,
+table by table (`SET FOREIGN_KEY_CHECKS=0; CREATE TABLE <db>.<t> LIKE
+<template>.<t>; INSERT INTO <db>.<t> SELECT * FROM <template>.<t>` in one batch);
+a template holding views, routines or triggers, or a table name outside
+`[A-Za-z0-9_$]`, is copied by dump into restore instead, as is `copy: dump`.
+`state.template` = `{database, key, copy: template|server-side|dump}`.
+
+Roadmap 0.5 measured (MariaDB 11.8, one machine, one run each):
+
+| Strategy | 353 MB / 200 tables | 13.5 MB / 287 tables |
+|---|---|---|
+| Build from seed | — | ≈ 6.4 s |
+| Dump piped into restore | 10.9 s | 3.3 s |
+| Server-side copy per table | 10.0 s | 1.8 s |
+| Tablespace export, copy-on-write, import | ≈ 3 s | not timed |
+| Whole data volume, copy-on-write | 0.9 s (4.3 GB) | — |
+
+At today's size every simple strategy is under 4 s, so **the faster strategy
+(7.2) is not built**. The seam is `DatabaseStrategy.create` in `src/data.ts`
+(one per server engine, returning how it copied): a tablespace-import strategy
+(copy-on-write files inside the shared server) fits there when the data grows by
+an order of magnitude; a whole-volume copy fits only an own server per environment.
+
+**Queues and mail (7.3).** A queue server must be one container per environment
+(`queues.servers` ⊆ `data.caches`, refused otherwise); `queues.prefix` keys get
+`ae_<project>_<slot>_` as well. Workers are a switch, off by default (roadmap 0.4:
+the local worker set alone is 1.7 GiB). Mail goes to the environment's catcher, or
+with `catcher: off` the parts see `mail.off`.
+
+**Outbound (7.4).** Every key in `outbound.keys` is set to the catcher's `url`
+(`catcher`) or to the empty value (`block`); a `catcher` key without
+`outbound.catcher` is blocked, and `doctor` says so (`outbound-without-catcher`).
+
+**Data class (7.5).** `state.dataClass` is `synthetic` or `real`,
+`state.dataClassSource` says why: the manifest's `data.class`; else `synthetic`
+without databases or with a template built from the seed; else `real` (a template
+made by hand may be a copy of production, so real is the safe guess).
+
+**Reset (7.6).** `reset [<env>]`, a person's act: under the environment's lock the
+template is made current (built again when the inputs changed; the environment must
+have its containers then), and every database is dropped and copied again.
+
+## Labels
+
+On every service, network and volume the overlay creates:
 
 | Label | Value |
 |---|---|
-| `com.event4u.environment.schema` | `1` |
-| `com.event4u.environment.project` | project id |
-| `com.event4u.environment.tree` | tree name |
-| `com.event4u.environment.id` | `<project>@<tree>` |
-| `com.event4u.environment.slot` | slot number |
-| `com.event4u.environment.part` | part name (containers only) |
-| `com.event4u.environment.data-class` | `synthetic` or `real` |
-| `com.event4u.environment.lifetime-until` | ISO 8601 UTC or `never` |
-| `com.event4u.environment.retention` | the retention clock as written (`7d`) |
+| `dev.event4u.environment.id` | `<project>.<tree>` |
+| `dev.event4u.environment.project` / `.tree` / `.slot` | the key and slot |
+| `dev.event4u.environment.lifetime-deadline` / `.retention-deadline` / `.share-deadline` | ISO, or `none` |
+| `dev.event4u.environment.lifetime` / `.retention` / `.share` | the clock values |
+| `dev.event4u.environment.manifest` | the manifest's path |
 
-The labels decide what runs; the home decides what is reserved. `sweep` rebuilds a
-lost state file from them (Phase 3.4); `doctor` lists what carries no label and
-removes none of it.
+The labels decide what runs; the state file decides what is reserved. `doctor`
+names a labelled resource without a state (`orphaned`). `sweep` (the command,
+and the supervisor's first round) writes such a state again from the labels
+(roadmap 3.4): the gateway's labels first (they are the newest), the slot
+claimed again (refused when another environment holds it), the port from the
+gateway's published port, the clocks with source `labels`, the databases from
+the manifest; state `degraded` when a part runs, else `stopped` (`parked` with
+no container). Its retention runs from the lifetime's deadline when that passed.
+A running gateway that also publishes container port 81 was shared: the record
+gets `bind` on that address and `share.until` (and the share clock's deadline)
+from `share-deadline`, its data class `real` and `by` unknown. Without a
+deadline label the same sweep takes it back to 127.0.0.1 (fail closed); a share
+with no overlay to bind back from stops the gateway instead, state `degraded`,
+until `up` starts it on loopback.
+A resource without the id, project, tree and slot labels stays an orphan:
+listed, never removed.
 
-## Who may do what
+## The overlay
 
-`plan`, `up`, `status`, `url`, `logs`, `switch`, `stop` and shortening a clock are
-open to every caller. A lifetime of `never`, extending past the project's maximum,
-sharing (and sharing `real` data, with a confirmation per share), removing data and
-`reset` need a caller that is not an agent session (roadmap D11, OQ-3, OQ-7). Phase
-1 commands change nothing, so none of them asks.
+`docker compose -f <files> --env-file env/compose.env --project-directory <dir>
+config --format json --no-interpolate` reads the project's model; no value of a
+tree's `.env` reaches the home. The overlay is that whole model, changed:
+`name` set to the Compose project; `container_name`, `ports`, `external_links`
+and `deploy.restart_policy` removed; `restart: "no"`; external networks left
+out (a service left without one joins `default`); the `name` of every network
+and volume removed so Compose names them by the project; labels added;
+`data.databases[].replaces` services and the `depends_on` entries naming them
+removed; a rendered env file added as `env_file` and its keys removed from the
+service's own `environment:`; the gateway `ae-gateway` added, publishing
+`127.0.0.1:<port>:80`. `network_mode: host` is refused. Started with `docker
+compose -p <project> -f compose.overlay.json --env-file env/compose.env
+--project-directory <dir>` after `config` read the overlay back and found no
+published port but the gateway's, no fixed name and a label on every service,
+network and volume.
+
+A Compose override file passed after the project's files could add to the model
+but never take a published port, a fixed name or an external network away, so the
+overlay is a whole model, not a patch.
+
+**Data.** With `data.server`, the shared server container joins every network of
+the environment (`docker network connect`), so services reach it by its container
+name and no service of one environment is visible to another. Per database the
+strategy of its engine checks for it and makes it: postgres `CREATE DATABASE …
+TEMPLATE …`, mysql `CREATE DATABASE` then `mysqldump <template> | mysql <db>`
+inside the server container. Names are checked against `^[a-z][a-z0-9_]{0,62}$`
+before they reach a command.
+
+## Operations
+
+`up` and `start` create an operation before any engine call:
+
+```json
+{ "schema": 1, "id": "op-20261212090000-a1b2c3", "kind": "up", "env": "shop.main",
+  "state": "running", "pid": 12345, "started": "…", "ended": null, "error": null }
+```
+
+`state` is `running`, `done` or `failed`; a running one whose pid is gone is
+failed by the next reader. Events, one JSON line each in `<op>.events.jsonl`:
+`{op, at, step, status: start|done|failed|info, detail}`. Steps in order:
+`render`, `model`, `create`, `data` (only with databases), `start`, `probe`.
+
+A second `up` or `start` while one runs for the same environment joins it: the
+same operation id, `joined: true`, and its events as they come. A stop or remove
+while one runs is refused (exit 3).
+
+## `--json` shapes
+
+| Command | Answer |
+|---|---|
+| `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url, capacity}` (§ Capacity before a start), then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
+| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
+| `switch` | `{id, switch, value, was, applied, restarted[], started[], stopped[], state}` |
+| `reset` | `{id, databases[{database, from, copy}], template: {database, built}}` |
+| `caches` | `{caches[{volume, manager}], removed[]}` |
+| `status` | `{environments: [record…], warnings[]}`; with `<env>`: `{environment: record, warnings[]}`; `--tree <name>` (and `--project <id>`) lists only that tree's environments (the Nexus reader, `road-to-environments-started-from-nexus`); an id together with them is a usage error |
+| `lifetime` | `{id, state, clocks, maximum, defaultLifetime, changed[], relabelled, warnings[]}` |
+| `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
+| `url` | `{env, url, state, shared, shareUrl}` |
+| `logs` | `{env, service, logs}` |
+| `stop` | `{id, state, retentionDeadline}` |
+| `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
+| `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`; + `appended: true` when the environment section was added to an environment repository's file, `project` then its `name`) |
+| `project` | `{repository, file, name, environment, main, here, members[{name, path, dir, remote, branch, role, optional, main, state}], modules[{member, path, dir, agents}]}`; `environment`: the file has an environment section; `here`: the member the starting folder lies in, else `null` |
+| `project init` | `{name, target, written, yaml, members[{name, path, remote, branch}], undecided[{key, reason}], read[]}`; `yaml` holds `schema`, `name` and the project section only; a remote the reader would refuse (a credential, a helper) is left out and named in `undecided`, never echoed |
+| `setup` | `{repository, file, name, members[{name, path, dir, result: cloned\|fetched\|skipped\|failed, reason}], record, ok, unignored[]}`; exit 1 when a member failed |
+| `setup --undo` | `{repository, name, removed[{name, dir}], kept[{name, dir, reason}], record, note}`; `record` is `null` once nothing is left in it |
+| `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
+| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
+| `share`, `unshare` | § Sharing |
+| `home` | `{home, exists, stores[{name, path, secrets, delete_path}]}` |
+| `whoami` | `{caller: person\|agent, reason}` |
+| `--version` | `{version}`; `help`: `{help}` |
+| any error | `{error: {exit, message, …}}` |
+
+Compose files are read with YAML merge keys (`<<: *anchor`; an explicit key
+wins). A Compose default or error word (`${NAME:-word}`) may be a value, so no
+output of `init` or `doctor` carries one: it is shown as `${NAME:-…}`.
+`published-port` counts only a fixed host port (a bare container port, or an
+empty host side, publishes nothing fixed).
+
+`doctor` checks: `fixed-container-name`, `published-port`, `external-network`,
+`external-volume`, `absolute-host-path`, `privileged` (also `network_mode: host`,
+`pid: host`), `variable-without-source`, `dependency-mount`,
+`outbound-without-catcher`, `orphaned`, `unreadable`, and for a running share
+`share-address`, `share-open`, `share-unreachable`. Shared caches are neither
+orphaned nor in `notOwned`. `undecided[]` (same shape,
+not counted in `ok`) names what the manifest leaves open (roadmap 9.2):
+`no-links` (ready proves only the gateway), `data-class` (none declared, so it
+is derived, and real unless built from the seed), `debug-keys` (a `*DEBUG` key the manifest does not
+list), `env-file-in-tree` (a service requires a `.env` a fresh tree lacks),
+`builds-image` (a build without an image tag). `notOwned`
+lists containers, volumes and networks without the label (sweep never touches
+them); `null` with `engine` set when the engine did not answer.
+
+## Who may open
+
+A clock or default of `never`, a lifetime past the manifest's maximum, an
+agent's extension beyond § Opening rules, `remove --data`, `reset`, `share`
+(every data class) and lengthening a running share need a person. The rule is
+Agent Nexus's (D11): none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`,
+`CODEX_THREAD_ID`, `CODEX_SANDBOX`, `AGENT_SWITCH_HOST_PANE`,
+`AGENT_SWITCH_PARENT_SESSION`, `ANTIGRAVITY_AGENT`, `GEMINI_CLI` is set, and no
+agent program (`claude`, `codex`, or either one's npm package) is among the
+process's parents in the process table (`ps -ax -o pid=,ppid=,args=`). A table
+that cannot be read (Windows, no `ps`) counts as an agent. A terminal is not
+required: a window the person started is a person. The typed confirmation of a
+`real` share still needs a terminal (§ Sharing). No flag claims to be a person.
+`agent-environment whoami --json` answers `{caller: person|agent, reason}`
+without a sweep and without writing anything. Stopping, `unshare`, and `remove` without
+`--data`, are open to every caller. `sweep` removing after the retention is not a caller's act:
+the retention was set when the environment started.
+
+## `sweep`
+
+Runs before every command (except `help`, the detached worker, the supervisor
+and `mcp serve`, and a command given `--read-only`) when a deadline passed or an
+operation is open, and as `agent-environment sweep`, which also rebuilds lost
+state files (§ Labels) and asks the engine what runs. The engine decides: a
+`ready` or `degraded` record whose containers are none running (the engine or
+the machine restarted before the lifetime ran out; every part has `restart:
+"no"`) is stopped as by `stop` (the retention starts, a share ends); one whose
+gateway or a part is down becomes `degraded`, naming them (action `degraded`).
+`status` does the same for what it reads, with one container listing, and not
+with `--read-only`; an engine that does not answer leaves the state as it is. Idempotent; an
+engine error on one environment is reported and the others go on. Finished
+operation records older than 7 days are dropped.
+
+## Capacity before a start
+
+Before `up` or `start` of an environment that does not run, two readings:
+
+- **The machine verdict**, read only at the place `PL:docs/contracts/machine-capacity.md`
+  § Readers outside Nexus names: `$AGENT_SWITCH_HOME/capacity/verdict.json`, else
+  `<home>/.agent-switch/capacity/verdict.json` (the run's `HOME`). A record counts
+  only when it is whole and its `sampledAt` is at most 10 s old; absent,
+  unreadable, partial or stale is `unknown`. It holds only when `verdict` is
+  `hold` and the writer holds starts (`hold: true`; `false` is a shadow readout).
+  Nothing else of Nexus is read, nothing is written, and Nexus is never started.
+- **The engine's own reading**, because its memory limit binds before the
+  machine's (finding S8): `docker info` `MemTotal` and `docker stats --no-stream`
+  of the running containers carrying this product's label. One more environment
+  is expected to weigh the mean of the running ones; it holds when the running
+  ones plus that would leave less than 10 % of the engine's memory free. Nothing
+  running, or a reading that fails, does not hold.
+
+Either holding holds; **unknown never holds**. An agent's start (§ Who may open)
+is refused with exit 3, `needs: "capacity"` and both readings in
+`error.capacity`, before anything is reserved. A person's start never waits: it
+starts, the `accepted` line carries `capacity: {verdict, wouldHold[], machine,
+engine}`, and stderr says what would have held it.
 
 ## Exit codes
 
-| Code | Meaning |
+0 ok · 1 failed, not ready, not found, doctor findings · 2 usage or refused ·
+3 busy (a lock held by another live process, an operation running, or an agent's
+start held on capacity) · 4 refused
+by the secret guard · 5 the container engine does not answer.
+
+## Sharing — threat model (roadmap Phase 8)
+
+Written before the code, and the code is built against it. Sharing turns the
+one port of an environment from this machine's loopback into an address other
+devices of a network can reach (roadmap X11, D14, OQ-3).
+
+**Assets.** The product copy and what it shows (A1), above all an environment
+whose data class is `real`, customer data from a dump (S10, A2); the access
+credential of a share (A3); the environment's database and cache, which hold
+the same data (A4); the person's machine and its other ports (A5).
+
+**Abuse cases and controls.**
+
+| # | Abuse case | Control | Negative test |
+|---|---|---|---|
+| T1 | An agent session (or a script it starts) shares an environment, or shares `real` data | `share` requires a person for every data class (no agent marker, no agent among the parents; § Who may open); no flag claims to be a person | agent share → exit 2, nothing bound; share under an agent program, or with an unreadable process table → exit 2 |
+| T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a typed confirmation on the terminal that names the data class, the plain-HTTP limit and the deadline; no flag replaces the prompt; a class derived from a template made by hand, or no recorded class, counts as `real` | real share without the typed id → exit 2, still on loopback |
+| T3 | A share outlives its deadline (forgotten, the person left) | a share clock always runs (`never` refused), defaults 2h, 30m for `real`, never past the lifetime; `sweep` (before every command, and the supervisor) rebinds to loopback and deletes the credential; a stop ends the share | share past its deadline → after the next command, bound to 127.0.0.1, credential file gone |
+| T4 | Anyone on the network opens the share (no protection), or guesses the credential | HTTP basic auth on the network-facing listener; a credential of 144 random bits per share, rotated on every share, shown once, never stored in plain text (only a salted hash in the declared secret store, `env/share.htpasswd`); after the rebind the product requests the share address and rolls the share back if it answers without asking | unauthenticated request → 401 (fake: the gateway config; real engine: the address) |
+| T5 | The network scans the machine and reaches the database or cache | no service but the gateway publishes a port (overlay, checked before every start and every rebind); the shared database server is reached only over the environment's own networks | after `share`, the overlay publishes only the gateway's port, on the chosen address |
+| T6 | A share binds to every interface, e.g. on a public Wi-Fi | the bind is one interface's address: `--interface <name\|address>`, else the one candidate when exactly one exists; `0.0.0.0` / `::` only when the person names them; an address outside the private ranges needs `--interface`; the notice names the network | several candidates and no `--interface` → refused; no `0.0.0.0` without it |
+| T7 | Debug pages (stack traces, environment dumps) reach a colleague | `debug_keys` in the manifest; a share warns while one of them is on in the rendered values, and `status` keeps warning while it is shared | `share` with `APP_DEBUG=true` prints the warning |
+| T8 | The person's own browser loses the environment, or has to log in to it | the gateway listens twice: loopback without a credential (container port 80) and the shared address with one (container port 81); a share on `0.0.0.0` has only the protected listener | — |
+| T9 | The product changes the firewall, or a share silently does not work | `doctor` reads the firewall state (read only) and checks each share: address still on its interface, the address asks for access; nothing on the firewall is changed | — |
+
+**Stated limits.** Plain HTTP: the credential and every page travel unencrypted
+on the network, and features that need a secure context (`crypto.randomUUID()`,
+clipboard, service workers) do not work for the colleague (0.7). Basic auth has
+no lockout; the credential's length is the control. Whoever is on the same
+network and sees the traffic of a share sees the credential; that is the reason
+for the short `real` clock and the per-share confirmation.
+
+## Sharing (roadmap Phase 8)
+
+```
+agent-environment share [<env>] [--for <d>] [--interface <name|address>]
+agent-environment unshare [<env>]
+```
+
+`share` is a person's act for every data class. The environment must be
+`ready` or `degraded`. The address: `--interface` names an interface (its first
+IPv4 address, else its first IPv6 one that is not link-local) or an address one
+of them carries, or `0.0.0.0` / `::` for every interface; without it, the one
+private IPv4 address of a non-virtual interface, refused when there are none or
+several. Loopback is refused (it is the default already).
+
+The share clock: `--for`, else a value set with `lifetime --share-for`, else the
+manifest's `lifetime.share`, else the setting `clock.share`, else 2h; for a
+`real` environment without `--for`, at most 30m. `never` is refused. The
+deadline is never past the lifetime's.
+
+While shared, `lifetime --share-for <d>` moves the share's deadline to now + d
+and a lifetime change that ends earlier cuts it to the lifetime's deadline; both
+recreate only the gateway with its share binding, so the share stays open.
+Lengthening a running share is a person's act; shortening it is open to everyone.
+
+**Data class**: the record's `dataClass` (§ Data, roadmap 7.5: the manifest's
+`data.class`, else derived from the data source). With no `data.class`
+declared, sharing keeps `real` as its default and trusts a derived `synthetic`
+only for data built from the seed (`data.template`); "no databases" says
+nothing about what caches and queues hold. A record without a class counts as
+`real`. A `real` share asks on the terminal, after
+naming the data class, the plain-HTTP limit and the deadline, for the
+environment id to be typed. Anything else refuses (exit 2).
+
+The credential: user `ae`, a fresh 24-character password per share, printed once
+(human text and `--json`), stored only as a salted SHA-1 (`{SSHA}`) in
+`environments/<id>/env/share.htpasswd`, deleted by `unshare`, by the deadline,
+by `stop` and by `remove`.
+
+The gateway is recreated alone (`up -d --no-deps --force-recreate ae-gateway`)
+from the overlay with a second published port on the share address. A `start` or
+`up` of a shared environment keeps the share until its deadline; a `stop` ends it.
+
+`unshare` is open to every caller.
+
+**State** (`status --json` → `environment`): `bind{address, shared}` and
+`share: {address, interface, url, by, since, until, dataClass, user, warnings[]}`
+or `null`. `by` is the login name of the person who shared; `warnings` are
+recomputed on read (debug keys on, address gone or changed).
+
+| Command | `--json` answer |
 |---|---|
-| 0 | ok |
-| 1 | `doctor` found something, or a file or environment was not found |
-| 2 | usage error, or refused input (invalid manifest, an existing file, a path outside its place) |
-| 3 | the home is busy (another call holds its lock; Phase 2) |
-| 4 | refused by the secret guard |
+| `share` | `{id, url, address, interface, user, password, until, by, dataClass, notices[], warnings[], probe}` |
+| `unshare` | `{id, url, shared: false, was}` (`was`: the share that ended, or `null`) |
+| `url` | adds `shareUrl` (`null` unless shared) |
+
+`sweep` actions gain `unshared` (the share clock ran out, or a gateway is bound
+off loopback with no known deadline: § Labels). The `share-deadline`
+label is set on the gateway at each rebind.
+
+**What the product must read from its environment** (roadmap 8.3, G2): every
+address the browser uses is relative or built from the request's host; allowed
+origins and the dev server's allowed hosts come from env; the session cookie is
+host-only (no fixed domain) with a name per environment. `doctor` reports in
+`shareReadiness[]` (same shape as `findings`, not counted in `ok`):
+
+| Check | What it reads |
+|---|---|
+| `absolute-address` | a template or manifest value that is an `http(s)` address on loopback, `localhost` or a fixed IP (a colleague's browser reaches its own machine); `{{env.url}}` rendered into a browser-facing key counts too |
+| `fixed-origin` | an `*ORIGIN*`, `*CORS*`, `*ALLOWED_HOSTS*`, `*TRUSTED_HOSTS*` or `*STATEFUL*` key with a literal host |
+| `default-session-cookie` | a session-name key (`SESSION_COOKIE`, `SESSION_NAME`, …) missing a placeholder, or a template using a framework default (`laravel_session`, `PHPSESSID`, `connect.sid`, `session`) |
+| `cookie-domain` | a `*SESSION_DOMAIN*` / `*COOKIE_DOMAIN*` key with a value (cookies must be host-only) |
+
+**Diagnostics** (roadmap 8.6): `doctor --json` adds `firewall{platform, state:
+on|off|unknown, detail}` (macOS `socketfilterfw --getglobalstate`, Linux `ufw
+status` then `firewall-cmd --state`, Windows `netsh advfirewall show
+allprofiles state`; read only, never changed) and `shares[{env, url, checks[{check,
+ok, detail}]}]` with the checks `address` (still on an interface; `changed` when
+its interface has another one now; `gone` when none has it) and `asks-for-access`
+(the share address answers 401). A failed share check is a finding too
+(`share-address`, `share-open`, `share-unreachable`).
+
+## Agents: `mcp serve` (roadmap 5.1)
+
+`agent-environment mcp serve [--read-only]`: a stdio MCP server, JSON-RPC 2.0
+one message per line, no SDK, no port, no network, after the repository's
+`docs/contracts/mcp.md` (tool register, annotations, caps). Each tool runs this
+CLI in the server's process with `--json`, and its caller is always an agent,
+whatever the process looks like: a lifetime of `never` and a lifetime past the
+rules of § Opening rules are refused exactly as for an agent in a terminal.
+
+| Tool | Command | Tier |
+|---|---|---|
+| `environment_plan {tree?, for?}` | `plan --read-only` | 0 |
+| `environment_status {env?}` | `status [<env>] --read-only` | 0 |
+| `url_get {env?}` | `url [<env>] --read-only` | 0 |
+| `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
+| `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
+| `environment_stop {}` | `stop` | 2 |
+| `environment_toggle {name, value}` | `switch <env> <name> <value>` (`on\|off`, `off\|shared\|own`, `built\|watch`); recreates only what changes, refuses an impossible selection | 2 |
+| `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
+
+The acting tools take no environment id and no tree: they act on the
+environment of the folder the server was started in. Not offered: `share`,
+`remove` (with or without `--data`), `reset`, `settings`, a lifetime of `never`.
+A refusal is `isError: true` with the CLI's sentence.
+
+## A reviewer reads, never acts (roadmap 5.4)
+
+A reviewer gets the address and the logs of another's environment without
+starting or changing anything:
+
+- **CLI:** `plan`, `status`, `url` and `logs` take `--read-only`: the sweep that
+  runs before every command is skipped, and nothing is written (`status
+  --surface` is refused with it). The command answers what the state file says,
+  also for an environment past its deadline.
+- **MCP:** `agent-environment mcp serve --read-only` serves the four reads alone
+  (with their own instructions); a call of an acting tool answers `isError: true`.
+  The full server's reads pass `--read-only` as well.
+
+A reviewer that needs an environment of its own asks for it like every agent:
+the full server, or `up`, in its own tree.
+
+## The window (roadmap Phase 11)
+
+`gui/` is a window and a tray over this contract and nothing else: it reads
+`status --json` (and `plan`, `settings`) and changes an environment only through
+`up`, `start`, `stop`, `lifetime <env> --extend <d>` and `settings set
+clock.<name> <d>`, run with an
+argument array under a timeout and checked against `gui/src-tauri/cli-allowlist.json`.
+It never reads a file of the home, never a store of Agent Nexus, and starts no
+engine of its own. It asks `whoami --json` and offers a lifetime of `never` (an
+`up --for never`) only when the answer is `person` (§ Who may open); the CLI
+decides again on every call. `remove --data` and `share` are not on its list:
+the window does not offer them.
+
+Both windows draw the same views from `packages/environment-ui`, whose types
+mirror the shapes above; a change to a shape here changes them in the same change.
+With Agent Nexus installed as well, both windows show the same environments and
+deadlines because both read this CLI; an edit in one shows in the other on its
+next read. **Nexus is where environments meet sessions**: which session works in
+which environment, and the environment's address in a session's variables, live
+there (`apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md`);
+this product and its window know no session.
+
+## Not in this contract yet
+
+Nothing yet: every phase up to sharing is described above.

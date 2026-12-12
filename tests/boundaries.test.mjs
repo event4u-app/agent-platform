@@ -97,6 +97,22 @@ for (const [what, [file, text]] of Object.entries(SHARED_PLANTED)) {
   });
 }
 
+// The environment views (road-to-an-environment-every-tree-can-start 11.1, D15)
+// are drawn for Nexus's window too, so they may import nothing of Nexus.
+const INTO_NEXUS_FROM_VIEWS = {
+  "a component importing Nexus by name": ["src/components/Card.tsx", 'import { e } from "@event4u/agent-nexus";\n'],
+  "a component importing Nexus's GUI": ["src/components/Card.tsx", 'import { t } from "../../../../apps/agent-nexus/gui/src/i18n/index.js";\n'],
+  "a dependency on Nexus's GUI": ["package.json", '{"name":"@event4u/environment-ui","dependencies":{"agent-nexus-gui":"workspace:*"}}\n'],
+};
+
+for (const [what, [file, text]] of Object.entries(INTO_NEXUS_FROM_VIEWS)) {
+  test(`the environment views: ${what} is refused`, () => {
+    const r = run("--root", tree({ "apps/agent-nexus/gui/package.json": '{"name":"agent-nexus-gui"}\n', [`packages/environment-ui/${file}`]: text }));
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(r.stderr.includes(`packages/environment-ui/${file}`), r.stderr);
+  });
+}
+
 test("a shared package may import its own files and other packages", () => {
   const r = run("--root", tree({ "packages/theme/src/a.mjs": 'import { b } from "./b.mjs";\nimport { c } from "../../util/src/c.mjs";\n', "packages/util/src/c.mjs": "export const c = 1;\n" }));
   assert.equal(r.status, 0, r.stderr);
@@ -191,7 +207,7 @@ test("a third product is checked with no script change, either way", () => {
   const into = script(plant(base(), { "apps/agent-nexus/src/b.ts": 'import { c } from "@event4u/agent-fixture";\n' }));
   assert.equal(into.status, 1, into.stdout);
   assert.match(into.stderr, /apps\/agent-nexus\/src\/b\.ts/);
-  const missing = script(plant(rootWithThirdProduct(), { "apps/agent-switch/src/a.ts": "", "apps/agent-nexus/src/e.ts": "", "apps/agent-space/src/s.ts": "" }));
+  const missing = script(plant(rootWithThirdProduct(), { "apps/agent-switch/src/a.ts": "", "apps/agent-nexus/src/e.ts": "", "apps/agent-space/src/s.ts": "", "apps/agent-environment/src/v.ts": "" }));
   assert.equal(missing.status, 1, "a registered product without sources fails");
 });
 

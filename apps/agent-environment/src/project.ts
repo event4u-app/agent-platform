@@ -60,12 +60,16 @@ export function within(a: string, b: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
-/** Whether `file` has a top-level project section. A file that does not parse stops the walk: it might be the one. */
+/**
+ * Whether `file` has a top-level project section: a `project` that is a mapping (a flat
+ * manifest's `project: <id>` is a name, not a section). A file that does not parse stops
+ * the walk: it might be the one.
+ */
 function hasProjectSection(file: string): boolean {
   const doc = parseDocument(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"), { prettyErrors: false });
   if (doc.errors.length) throw refused(`${file} does not parse (${(doc.errors[0] as Error).message.split("\n")[0]}); fix it before anything below it is read`, { file });
   const top = doc.contents;
-  return isMap(top) && top.items.some((pair) => isScalar(pair.key) && pair.key.value === "project");
+  return isMap(top) && top.items.some((pair) => isScalar(pair.key) && pair.key.value === "project" && isMap(pair.value));
 }
 
 function errorList(file: string, errors: readonly ManifestError[]): string {

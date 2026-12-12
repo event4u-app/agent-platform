@@ -1,76 +1,148 @@
-export const HELP = `usage: agent-environment <command> [options]   (alias: agent-env)
+export const HELP = `usage: agent-environment <command> [options]    (alias: agent-env)
 
-Agent Environment starts running copies of a project, one per tree, side by
-side: each with its own data, one address and a lifetime. The project's
-Compose files stay the description of its services; agent-environment.yml
-says what Compose cannot. State lives in the Environment home:
-$EVENT4U_ENVIRONMENT_HOME, else ~/.event4u/environment. No service; only setup
-uses the network (Git, to clone and fetch the members).
+Agent Environment starts a running copy of a project for one tree: its own
+Compose project, its own database and one gateway on one port of this machine
+(127.0.0.1). Eight can run side by side. The home is $EVENT4U_ENVIRONMENT_HOME,
+else ~/.event4u/environment. It reads no store of Agent Nexus.
+
+An environment is the pair (project, tree), named <project>.<tree>; the main
+checkouts are the tree main. Its manifest, agent-environment.yml, lives in the
+project's environment repository (the folder above whose agent-environment.yml
+has a project section, else <main>-environment beside the main checkout), else
+in the main checkout. The project section lists the member repositories;
+setup clones them below the environment repository.
 
 Commands
-  init [--repo [<role>=]<dir>]...   read the repositories (default: this folder) and
-       [--name <project id>]        print a proposed agent-environment.yml: every line
-                                    with the file it came from, and what init could not
-                                    decide; reads Compose files, env templates, package
-                                    manifests and a development-container file; runs
-                                    nothing and writes nothing
-       ... --write [--into <dir>]   write the proposal to <dir>/agent-environment.yml
-                                    (default: the first repository); never over an
-                                    existing file; --false-positive <line> as below
-  plan [--manifest <file|dir>]      what up would start for the tree <name> (default:
-       [--tree <name>]              main): names, slot, port, the tree or checkout each
-       [--tree-dir <part>=<dir>]... part runs from, switches and the three clocks;
-       [--switch <part>=on|off]...  writes nothing
-       [--for <30m|8h|7d|never>]
-  doctor [--manifest <file|dir>]    what keeps two environments of this project from
-         [--repo <dir>]...          running side by side: fixed container names,
-                                    published ports, external networks, absolute host
-                                    paths, privileged services, variables without a
-                                    source; reads only
-  home                              the home and every store in it, with its delete path
-
-Environment repository (<project>-environment: agent-environment.yml with a
-project section listing the member repositories)
-  project [--dir <dir>]             the environment repository this folder lies in
-                                    (walking up past each member's .git), its members
-                                    with their state and its modules; reads only
-  project init [--repo [<name>=]<dir>]...
-       [--name <project id>]        propose a project section from the checkouts in
-                                    this folder (or each --repo): paths, remotes and
-                                    branches read from their .git; runs nothing
-       ... --write [--into <dir>]   write it to <dir>/agent-environment.yml (default:
-                                    this folder); never over an existing file
-  setup [--dir <dir>]               clone every missing member at its place, fetch the
-        [--with <member>]...        clean present ones whose origin is the file's
-                                    remote; never touches a member with changes;
-                                    optional members only with --with
-  setup --undo [--dir <dir>]        remove the members setup cloned, only those with
-                                    nothing local (no change, untracked, ignored or
-                                    hidden file, stash, commit on no remote, reflog
-                                    included) and not replaced since; names every
-                                    member kept and keeps its record
+  init [--out <dir|file>] [--force] [--print]
+                       read the project's Compose files, env templates, package
+                       manifests and development-container file (runs nothing);
+                       write a proposed agent-environment.yml with the source of
+                       every line and what it could not decide
+  plan [--for <d>]     what up would start: names, port, tree or checkout per
+                       repository, lifetime; writes nothing
+  up [--for <d>] [--detach]
+                       start (or update) the environment of this folder; prints an
+                       operation id at once, then its progress; a second up for
+                       the same environment follows the running one. Before a
+                       start it reads the machine verdict and the engine's memory:
+                       an agent's start is refused (exit 3) when they hold, a
+                       person's starts and names what would have held it
+  start [<env>]        start a stopped environment again (same slot, address, data)
+  stop [<env>]         stop it; slot, data and address stay
+  remove [<env>] [--data]
+                       remove containers, networks, gateway and rendered files;
+                       volumes, databases and the slot stay unless --data
+  status [<env>] [--services] [--tree <name> [--project <id>]]
+                       every environment, or one with its parts and probed links;
+                       --tree (and --project) lists only that tree's
+  url [<env>]          the address of an environment
+  logs [<env>] [<service>] [--tail <n>]
+  doctor               what in the Compose files keeps environments from running
+                       side by side, and what on the engine this product does not
+                       own; deletes nothing
+  sweep                stop what is past its lifetime, remove what is past its
+                       retention; rebuild a lost state file from the engine's
+                       labels; runs before every other command too
+  share [<env>] [--for <d>] [--interface <name|address>]
+                       open it to the network: the gateway also listens on one
+                       interface's address, behind a new credential printed
+                       once, until the share clock ends (2h; 30m for real
+                       data; never past the lifetime). Plain HTTP
+  unshare [<env>]      back to 127.0.0.1 only; the credential is deleted
+  lifetime [<env>] [--for <d>] [--extend <d>] [--keep <d>] [--share-for <d>]
+                       the three clocks with their source and deadline; --for
+                       sets the lifetime, --extend moves the running deadline,
+                       --keep sets the retention, --share-for the share
+  settings [get <key> | set <key> <value> | unset <key>]
+                       the global defaults clock.lifetime, clock.retention,
+                       clock.share, clock.warning, ports.base and slots.max; a
+                       change reaches only environments started afterwards
+  mcp serve [--read-only]
+                       the MCP server for agents (stdio); --read-only serves
+                       plan, status, url and logs alone and changes nothing
+  switch [<env>] <name> <value>
+                       set a switch (on|off), a part with its own stack
+                       (off|shared|own) or a dev server (built|watch); on a
+                       running environment only the parts whose values changed
+                       are recreated; an impossible selection is refused with
+                       its reason
+  reset [<env>]        replace the environment's databases with a fresh copy of
+                       the template (built again first when the seed changed)
+  caches [--remove]    the shared download caches (npm, pnpm, yarn, composer)
+                       every environment installs from; --remove removes them
+  whoami               whether this caller counts as a person here, and why
+  home                 where the home is and every store in it, with its delete path
+  project [--dir <dir>]
+                       find the environment repository above this folder (past
+                       each member's .git) and list its members with their state;
+                       reads only
+  project init [--repo [<name>=]<dir>]... [--name <id>] [--write [--into <dir>]]
+               [--false-positive <line>]...
+                       propose a project section from a folder of checkouts,
+                       their remotes and branches; runs nothing; --write writes
+                       it, never over an existing file
+  setup [--dir <dir>] [--with <member>]...
+                       clone every missing member at its place, fetch clean
+                       present ones; never touches a member with changes; an
+                       optional member only with --with
+  setup --undo [--dir <dir>]
+                       remove only what setup cloned, and only members with
+                       nothing local; names every member it keeps
   help, --help, --version
 
-Every command takes --json: one JSON answer with "contract": 1.
-Without --manifest, plan and doctor read ./agent-environment.yml, else the
-file of the environment repository above, when it has an environment section
-(plan refuses a file with only a project section; doctor then reads this
-folder's Compose files); doctor without a manifest reads the Compose files of
-each --repo (default: here). init without --into writes into that environment repository, adding the
-environment section to a file that has only a project section.
+Options
+  --manifest <file>    the manifest (default: found from this folder)
+  --tree <name>        the tree name (default: the .worktrees/<name> this folder
+                       is in, else main)
+  --tree <repo>=<dir>  run one repository from <dir> (repeatable); else the tree of
+                       that name under <repo>/.worktrees/, else its main checkout
+  --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
+  --read-only          plan, status, url, logs: change nothing, not even what
+                       sweep would enforce (for a reviewer)
+  --surface <name>     status: a window or tray that shows the warnings; while
+                       one read status in the last 3 minutes, no notification
+  --switch <name>=<value>
+                       up and plan: a switch's state from this start on
+                       (repeatable); else the manifest's default, and a dev
+                       server watches only when the tree changed its paths
+  --json               the contract (docs/contracts/environment.md); up prints
+                       one JSON line per event
 
-agent-environment.yml never holds a secret value: secrets are key names, read
-from the main checkout's .env when an environment starts. Writes are scanned
-and refused on a hit (exit 4); --false-positive <line> lets one named line of
-the proposal through.
+Lifetime: --for, else the manifest's lifetime:, else the global setting, else
+8h. When it runs out the environment is stopped and kept; 7 days later it is
+removed with its data. Values resolved at start stay until changed. Clocks
+count wall time, also while the machine sleeps. 15 minutes before a clock
+strikes, status --json carries a warning; with no surface open the supervisor
+sends a notification. The supervisor runs while an environment runs and exits
+with the last one.
 
-Exit codes: 0 ok · 1 doctor findings, a member setup could not place, or not
-found · 2 usage or refused input
-· 3 the home is busy · 4 refused by the secret guard
+A person's act (no agent marker, no agent program among the parents): a lifetime, retention, share
+or default of never; a lifetime past the manifest's lifetime.maximum; an
+agent's second extension when there is no maximum, or one longer than the
+default lifetime; remove --data; reset; share (every data class; data of class
+real, declared or derived, also asks to type the environment's name), and
+keeping a running share open longer. Stopping, switching and unshare are open
+to everyone.
 
-Remove everything: setup --undo in each environment repository (a member it
-keeps stays in its record: commit, push or delete it yourself, then undo again),
-then rm -rf "$EVENT4U_ENVIRONMENT_HOME" (default ~/.event4u/environment), delete
-agent-environment.yml where init --write or project init --write put it, then
-npm uninstall -g @event4u/agent-environment.
+Data: a database per environment in one shared server, copied from a template
+built once from the seed and again when its inputs change; MySQL and MariaDB copy
+table by table on the server (dump and restore when the template holds views,
+routines or triggers). Every environment says whether its data is synthetic or
+real. Queue keys get the environment's own prefix, mail goes to its catcher, and
+outbound keys point at a catcher or are blocked.
+
+Secrets: the manifest names keys; they are read from the main checkout's .env by
+this process and written only to the rendered env files in the home. No other
+file of the home holds a secret: every write is scanned and refused on a hit
+(exit 4).
+
+Exit codes: 0 ok · 1 failed, not ready, not found or doctor findings · 2 usage
+or refused · 3 busy (another process holds the environment) · 4 refused by the
+secret guard · 5 the container engine does not answer
+
+Remove everything: agent-environment remove <env> --data for each environment
+(agent-environment status lists them), agent-environment setup --undo in each
+environment repository (a member it keeps stays in its record: commit, push or
+delete it, then undo again), then rm -rf "$EVENT4U_ENVIRONMENT_HOME"
+(default ~/.event4u/environment), then npm uninstall -g @event4u/agent-environment.
 `;
