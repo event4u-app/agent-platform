@@ -20,6 +20,7 @@ import { shapeFor } from "../../cli-allowlist-match.js";
 import { reportVisibility } from "../../ipc.js";
 import { loadViewModel } from "../../vm/load.js";
 import { TRAY_DEPS, readPicks } from "./V3TrayApp.js";
+import { TRAY_ENVIRONMENTS_IO } from "../tray-environments.js";
 
 const trayShape = (c: { name: string; args: string[] }) => shapeFor({ window: "tray", program: c.name, args: c.args })?.id;
 
@@ -48,5 +49,17 @@ describe("the tray window stays inside its allowlist", () => {
     expect(calls.length).toBeGreaterThan(5);
     const outside = calls.filter((c) => !trayShape(c)).map((c) => `${c.name}: ${c.args.join(" ")}`);
     expect(outside).toEqual([]);
+  });
+});
+
+describe("the tray's environment calls stay inside its allowlist (roadmap 3.1)", () => {
+  it("status without naming a surface, stop and extend by the one step", async () => {
+    calls.length = 0;
+    await TRAY_ENVIRONMENTS_IO.status();
+    await TRAY_ENVIRONMENTS_IO.stop("shop.main");
+    await TRAY_ENVIRONMENTS_IO.extend("shop.main", "1h");
+    expect(calls.map(trayShape)).toEqual(["env-status", "env-stop", "env-extend"]);
+    // The popover is open for seconds; naming it a surface would hold back the product's desktop notice for 3 min.
+    expect(calls[0]!.args).not.toContain("--surface");
   });
 });

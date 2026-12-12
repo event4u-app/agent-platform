@@ -1,6 +1,8 @@
 /** The v3 tray card on real data. The tray window may only run its read-only
  *  calls (src-tauri/cli-allowlist.json, window "tray"), so it reads the queue, the hosted
- *  sessions and the engine status and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there. */
+ *  sessions and the engine status and nothing else; every action opens or drives the main window; a Needs-you verb goes to its item there.
+ *  The one exception is a running environment (roadmap 3.1): the tray reads its status and may copy its address,
+ *  extend it by one step and stop it, the calls the allowlist gives the tray for that. */
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -20,6 +22,7 @@ import { DEFAULT_APPEARANCE } from "../themes/resolve.js";
 import { allNeeds } from "../tools.js";
 import { useHeldUpdates } from "../update-later.js";
 import { V3Tray, type TrayTool } from "../tray.js";
+import { TrayEnvironments, useTrayEnvironments } from "../tray-environments.js";
 import type { V3Data } from "../window.js";
 import type { Readiness } from "../../vm/types.js";
 import { WebSeatsContext, type WebSeats } from "../web-seat.js";
@@ -127,6 +130,8 @@ function V3TrayFrame() {
   const { feeds, refresh: refreshFeeds } = useV3Feeds(TRAY_DEPS, "feeds.tray");
   const pressure = useCapacityStatus();
   const [picks, setPicks] = useState<Picks>({});
+  // Running environments: read when the tray is shown (`probe` ticks on focus), never on a timer.
+  const envs = useTrayEnvironments(undefined, probe);
   const refresh = () => {
     setProbe((n) => n + 1);
     refreshFeeds();
@@ -187,6 +192,17 @@ function V3TrayFrame() {
         appFor={app}
         picks={picks}
         pressure={pressure}
+        environments={
+          <TrayEnvironments
+            envs={envs.envs}
+            warned={envs.warned}
+            now={envs.now}
+            busy={envs.busy}
+            copied={envs.copied}
+            error={envs.error}
+            on={{ copy: (url, id) => envs.copy(id, url), extend: (id) => void envs.extend(id), stop: (id) => void envs.stop(id) }}
+          />
+        }
         on={trayHandlers()}
       />
       <TrayVoice />
