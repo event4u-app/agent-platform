@@ -585,7 +585,7 @@ now), the other did not, so R17 stands.
       `workspace:`, `dist/vendor/app-support` in the tarball. Tests:
       `packages/app-support/test/package.test.mjs`, `tests/app-support-vendor.test.mjs`, each
       app's `tests/release-notes.test.ts`; Switch 1327, Nexus 4944, GUIs 672 and 3842 pass.
-      Panel 2026-12-12 (store guard): after #148 and #149 (`fix/switch-quarantine-confined`, open),
+      Panel 2026-12-12 (store guard): after #148 and #149 (`fix/switch-quarantine-confined`, since merged),
       each app's `src/store-guard.ts` differs from the other only in `PRODUCT` (line 21) and a comment
       (line 14), and on #149's branch `src/store-guard-io.ts` only in `PRODUCT` and comments, both on
       app-support's `plain-dir` / `plain-read`; `privacy-status.ts` is identical and imports only the
@@ -651,10 +651,6 @@ now), the other did not, so R17 stands.
       verify: a planted change to one code line of Switch's `store-guard-io.ts` (and, separately,
       one line of its `privacy-status.ts`) makes the twin test fail, seen red, then reverted; the
       test passes on both apps as they stand.
-      blocked: waits for #149 to merge; on `origin/main` the two `store-guard-io.ts` still differ
-      in substance, which is what #149 removes. Then the lane that takes
-      `road-to-a-confined-store-that-loses-no-line` 1.1/2.1 builds it, since it edits the same
-      products' store-guard tests.
       done (2026-12-12, after #149 merged): `tests/store-guard-twins.test.mjs` compares each
       app's `src/store-guard-io.ts` with the `const PRODUCT = "agent-…";` line normalised and
       only the leading `//` block above the first `import` set aside (a comment below it still
