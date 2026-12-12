@@ -87,7 +87,8 @@ test("5.2: a member whose branch is taken is that member's failure, named, and t
   assert.equal(set.made.length, 1);
   assert.equal(set.missing.length, 1);
   assert.match(set.missing[0]!.why, /the branch worktree-task-one exists already/);
-  assert.match(treeSetLines(set, folder)[1]!, /git -C .* worktree add '.*task-one.*lib' -b worktree-task-one$/);
+  const qc = process.platform === "win32" ? '"' : "'";
+  assert.match(treeSetLines(set, folder)[1]!, new RegExp(`git -C ${qc}.*${qc} worktree add ${qc}.*task-one.*lib${qc} -b worktree-task-one$`));
 });
 
 test("5.2: a link on the task folder's way is refused, never followed", { skip: process.platform === "win32" ? "a symbolic link needs a privilege on Windows" : false }, () => {
@@ -170,7 +171,7 @@ test("5.2: a task folder whose name is taken is refused whole, so two tasks neve
 
 test("5.2: the line for a tree not made quotes its paths, and offers no command after a refused link", () => {
   const folder = { root: "/env/Client Work", members: [{ name: "api", path: "api", dir: "/env/Client Work/api", reached: true }], links: [] };
-  const lines = treeSetLines({ name: "t", made: [], missing: [{ repo: "/code/My Repo", why: "the branch worktree-t exists already" }, { repo: "/code/b", why: "refused: /code/b/.worktrees is a symbolic link" }] }, folder);
+  const lines = treeSetLines({ name: "t", made: [], missing: [{ repo: "/code/My Repo", why: "the branch worktree-t exists already" }, { repo: "/code/b", why: "refused: /code/b/.worktrees is a symbolic link" }] }, folder, "linux");
   assert.match(lines[0]!, /git -C '\/code\/My Repo' worktree add '\.worktrees\/t' -b worktree-t$/);
   assert.doesNotMatch(lines[1]!, /git -C/);
 });
