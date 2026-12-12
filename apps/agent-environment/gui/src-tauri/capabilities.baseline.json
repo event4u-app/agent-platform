@@ -1,0 +1,80 @@
+{
+  "$comment": "The Tauri authority the first agent-environment window shipped with (road-to-an-environment-every-tree-can-start 11.4). src/capabilities-baseline.test.ts fails when the app grants more, and pins this file by its hash: widening the app means changing this file and that hash in one reviewed change.",
+  "files": [
+    "capabilities/default.json",
+    "capabilities/tray.json",
+    "tauri.conf.json"
+  ],
+  "capabilities": {
+    "default": {
+      "$schema": "../gen/schemas/desktop-schema.json",
+      "identifier": "default",
+      "description": "agent-environment window: shows and hides itself, runs agent-environment through environment_cli (src/cli.rs checks each call against cli-allowlist.json), opens an environment's loopback address.",
+      "windows": [
+        "main"
+      ],
+      "permissions": [
+        "core:default",
+        "core:window:allow-show",
+        "core:window:allow-hide",
+        "core:window:allow-set-focus",
+        "allow-environment-cli",
+        "allow-open-address",
+        "allow-quit"
+      ]
+    },
+    "tray": {
+      "$schema": "../gen/schemas/desktop-schema.json",
+      "identifier": "tray",
+      "description": "Tray popover: reads status, stops and extends through environment_cli (the tray shapes of cli-allowlist.json only), shows the main window, quits.",
+      "windows": [
+        "tray"
+      ],
+      "permissions": [
+        "core:default",
+        "core:window:allow-hide",
+        "allow-environment-cli",
+        "allow-show-window",
+        "allow-tray-hide",
+        "allow-quit"
+      ]
+    }
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "agent-environment",
+        "width": 820,
+        "height": 600,
+        "minWidth": 520,
+        "minHeight": 420,
+        "visible": false,
+        "resizable": true
+      },
+      {
+        "label": "tray",
+        "url": "tray.html",
+        "title": "agent-environment",
+        "width": 340,
+        "height": 440,
+        "visible": false,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "plugins": {},
+  "commands": [
+    "environment_cli",
+    "open_address",
+    "quit",
+    "show_window",
+    "tray_hide"
+  ]
+}

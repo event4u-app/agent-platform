@@ -75,6 +75,8 @@ Nexus shows an install hint and nothing else changes.
 
 ## Phase 2 — The window
 
+The card, start dialog, overview and settings page come from `packages/environment-ui` (product D15): Nexus consumes them and passes their callbacks to the bridge; it does not draw them.
+
 - [ ] **2.1 Environment card** on the project, on the tree and in the session header: state per
       part, address (open, copy), time left, switches, logs.
 - [ ] **2.2 Start dialog**: the lifetime picker preset from the resolved default (global →

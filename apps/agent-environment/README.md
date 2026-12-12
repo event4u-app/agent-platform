@@ -2,8 +2,8 @@
 
 A running copy of a project for every tree: one command starts it beside the
 others, with its own Compose project, its own database and one gateway on one port
-of this machine, for a lifetime you set. A headless command-line tool; it works
-without Agent Nexus and reads none of its stores. Not released yet: the names are
+of this machine, for a lifetime you set. A command-line tool with a small window over it
+(`gui/`); it works without Agent Nexus and reads none of its stores. Not released yet: the names are
 checked first (see the contract § Names).
 
 - [Start](docs/start.md): from a project to an open browser and back.
@@ -84,10 +84,18 @@ own catcher and outbound requests to a catcher or nowhere.
 0600 on macOS and Linux. Only `environments/<id>/env/*.env` may hold a secret;
 every other file is scanned first and refused on a hit.
 
+## Window and tray
+
+`gui/` is a small window and a tray over the same CLI (`--json`), with the views
+Agent Nexus shows too (`packages/environment-ui`). It reads no store; it runs only
+the calls in `gui/src-tauri/cli-allowlist.json`. See [`gui/README.md`](gui/README.md),
+also for how to remove it.
+
 ## Develop
 
 ```bash
 pnpm --filter @event4u/agent-environment test       # unit and end-to-end tests against a fake engine
+pnpm --filter agent-environment-gui test             # the window: views, a stubbed CLI, the allowlist
 DOCKER_CONFIG=~/.docker AE_DOCKER_TESTS=1 pnpm --filter @event4u/agent-environment test   # plus one run on the real engine
 ```
 

@@ -109,6 +109,7 @@ function workspaceNames() {
   const add = (dir) => {
     const name = readJson(path.join(dir, "package.json"))?.name;
     if (name) names.add(name);
+    if (name && inside(dir, path.join(root, "apps"))) APP_PACKAGES.add(name);
   };
   const dirs = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)) : []);
   for (const app of dirs(path.join(root, "apps"))) {
@@ -119,6 +120,8 @@ function workspaceNames() {
   for (const pkg of dirs(shared)) add(pkg);
   return names;
 }
+/** Workspace packages that live under apps/ (a product, its GUI, its docs site): shared code names none of them. */
+const APP_PACKAGES = new Set();
 const WORKSPACE = workspaceNames();
 
 /** The package.json nearest to `file`, looking no higher than `home`. */
@@ -200,6 +203,7 @@ for (const file of walk(shared)) {
   const found = new Set(reaches(file, shared, sharedOthers, false));
   for (const [, value] of fs.readFileSync(file, "utf8").matchAll(QUOTED)) {
     if (/^\.\.?(\/|\\|$)/.test(value) && inside(path.resolve(path.dirname(file), value), apps)) found.add(value);
+    if ([...APP_PACKAGES].some((n) => value === n || value.startsWith(`${n}/`))) found.add(value);
   }
   for (const value of found) problems.push(`${shown(file)}: ${value}`);
   for (const [value, why] of keepsOut(file, shared)) if (!found.has(value)) problems.push(`${shown(file)}: ${value} (${why})`);
