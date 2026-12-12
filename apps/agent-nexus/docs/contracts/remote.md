@@ -75,6 +75,21 @@ answer `bad_request`. Errors: `bad_request`, `not_implemented`, `forbidden`
 (scope, door, caller), `rejected` (the request was valid and refused or failed),
 `off`.
 
+**Reading another machine's verdict** (`src/remote-capacity.ts`, capacity roadmap
+2.1; the reader the spawn roadmap's 6.1 reuses). This side runs the owner's own
+`ssh -o BatchMode=yes -o ConnectTimeout=15 -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no -o RequestTTY=no -- <host> agent-nexus remote rpc`
+(no forwarding the owner's ssh config names opens for a read) and sends
+the one line `{"id":1,"method":"capacity.status"}` on stdin. It adds no method and
+installs nothing there; the far side answers only while its owner gave `remote ssh on`.
+Every failure is an answer, never a throw, and any exit but 0 is a failure whatever
+the output says: `no-ssh`, `ssh-failed` (exit 255),
+`timeout`, `too-large`, `no-nexus` (exit 127), `off`, `not-answered` (any other
+error), `bad-reply`, `bad-host` (a name ssh could read as an option is never dialled).
+A reason outside the verdict's codes is kept as `other`. A reading ends at its timeout
+(10 s by default), and its pipes are closed then, even when the killed `ssh` leaves
+something holding them open. Its only caller today is a crowd run with
+`crowd settings set targetRoom on`.
+
 ## Starting from outside (6.2, 6.4)
 
 Settings in `remote.json` under `start`, all off or empty until you set them:

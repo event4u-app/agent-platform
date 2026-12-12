@@ -3650,6 +3650,8 @@ export interface CrowdCardJson {
   environment?: CrowdEnvironmentJson;
   /** The machine that generates the visitors and what was read of its room; may be absent (no line is shown then; gui/src/older-cli.ts). */
   generator?: CrowdGeneratorJson;
+  /** What was read of the target machine's room over the owner's SSH login; absent when the run did not read it (gui/src/older-cli.ts). */
+  targetMachine?: CrowdTargetMachineJson;
   /** The run's visit timings; absent when the run recorded no visits. */
   timings?: CrowdTimingsJson;
   /** Set on a child run of a ramp: which ramp, which step, which of its two runs (gui/src/older-cli.ts). */
@@ -3664,6 +3666,16 @@ export interface CrowdGeneratorJson {
   samples: number;
   /** Readings the sending machine could not take during the run. */
   missed?: number;
+}
+
+export type CrowdTargetNotSeen = "local" | "bad-host" | "no-ssh" | "ssh-failed" | "timeout" | "too-large" | "no-nexus" | "off" | "not-answered" | "bad-reply";
+
+export interface CrowdTargetMachineJson {
+  room: "local" | "not-seen" | "seen" | "not-fully-seen";
+  holds: number;
+  samples: number;
+  missed?: number;
+  notSeen?: CrowdTargetNotSeen;
 }
 
 export type CrowdTimingsJson = { visits: number; held: boolean } & ({ shown: true; p50Ms: number; p95Ms: number } | { shown: false });

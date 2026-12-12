@@ -13,7 +13,7 @@ import { Power, Users } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { t, tp, type TKey } from "../i18n/index.js";
-import type { CrowdCardJson, CrowdGeneratorJson, CrowdRunJson, CrowdState, CrowdTimingsJson, RampCardJson } from "../ipc.js";
+import type { CrowdCardJson, CrowdGeneratorJson, CrowdTargetMachineJson, CrowdRunJson, CrowdState, CrowdTimingsJson, RampCardJson } from "../ipc.js";
 import { PageBody } from "./pages.js";
 
 /** Runs whose state changes by itself: the page reads them again every few seconds. */
@@ -34,6 +34,11 @@ function CrowdRunFacts({ card }: { card: CrowdCardJson }) {
       {card.generator && (
         <Row label={t("crowd.generator.label")}>
           <span className={card.generator.holds > 0 ? "text-ac-warn-text" : undefined}>{generatorLine(card.generator)}</span>
+        </Row>
+      )}
+      {card.targetMachine && (
+        <Row label={t("crowd.target.label")}>
+          <span className={card.targetMachine.holds > 0 ? "text-ac-warn-text" : undefined}>{targetMachineLine(card.targetMachine)}</span>
         </Row>
       )}
       {card.timings && (
@@ -63,6 +68,18 @@ function generatorLine(g: CrowdGeneratorJson): string {
   const holds = g.holds > 0 ? `; ${t("crowd.generator.holds", { holds: g.holds, samples: g.samples })}` : "";
   const missed = g.missed ? `; ${tp("crowd.generator.missed", g.missed)}` : "";
   return `${t("crowd.generator.machine", { room })}${holds}${missed}`;
+}
+
+function targetMachineLine(m: CrowdTargetMachineJson): string {
+  if (m.room === "local") return t("crowd.target.local");
+  if (m.room === "not-seen") return t("crowd.target.notSeen", { reason: t(`crowd.target.reason.${m.notSeen ?? "bad-reply"}`) });
+  const readings = tp("crowd.generator.readings", m.samples);
+  const room = m.room === "seen" ? t("crowd.generator.seen", { readings }) : t("crowd.generator.notFullySeen", { readings });
+  const missed = m.missed
+    ? `; ${tp("crowd.generator.missed", m.missed)}${m.notSeen ? ` ${t("crowd.target.last", { reason: t(`crowd.target.reason.${m.notSeen}`) })}` : ""}`
+    : "";
+  const holds = m.holds > 0 ? `; ${t("crowd.generator.holds", { holds: m.holds, samples: m.samples })}` : "";
+  return `${t("crowd.target.over", { room })}${missed}${holds}`;
 }
 
 function timingsLine(x: CrowdTimingsJson): string {
@@ -218,7 +235,7 @@ function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: 
         )}
       </header>
       {r.state === "asked" && card && <CrowdCardView card={card} onAnswer={onAnswer} />}
-      {r.state !== "asked" && card && (card.generator || card.timings || card.ramp) && (
+      {r.state !== "asked" && card && (card.generator || card.targetMachine || card.timings || card.ramp) && (
         <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
           <CrowdRunFacts card={card} />
         </dl>

@@ -3,7 +3,10 @@
  * shipping off. The first is `heldTimings`: whether the visit timings of a run during
  * which the generator machine was short of room (a `hold` sample) are shown, marked.
  * Off, only the hold is shown. Either way such a run never counts toward a capacity.
- * The second is `rampSteps` (capacity roadmap CA6): the steps a crowd ramp uses when
+ * The second is `targetRoom` (2.1): whether the target machine's `capacity.status` is read
+ * over the owner's SSH login while a run lives (`crowd-target-machine.ts`). Off, nothing is
+ * dialled and the record has no target machine.
+ * The third is `rampSteps` (capacity roadmap CA6): the steps a crowd ramp uses when
  * `crowd ramp ask` names none, 1,5,10,15,20 by default, never above the crowd ceiling.
  * The ramps switch itself is not here: only the person turns ramps on (`crowd ramp on`),
  * and it lives in the ramp store the crowd seam guards (src/crowd-ramp.ts).
@@ -22,15 +25,16 @@ import { ROOT } from "./profiles.js";
 
 export interface CrowdSettings {
   heldTimings: boolean;
+  targetRoom: boolean;
   rampSteps: number[];
 }
 
 export type CrowdSettingKey = keyof CrowdSettings;
 
-export const CROWD_SETTINGS_DEFAULTS: Readonly<CrowdSettings> = Object.freeze({ heldTimings: false, rampSteps: [...DEFAULT_RAMP_STEPS] });
+export const CROWD_SETTINGS_DEFAULTS: Readonly<CrowdSettings> = Object.freeze({ heldTimings: false, targetRoom: false, rampSteps: [...DEFAULT_RAMP_STEPS] });
 export const CROWD_SETTING_KEYS = Object.keys(CROWD_SETTINGS_DEFAULTS) as CrowdSettingKey[];
 /** The keys that take on / off. */
-const SWITCHES: readonly CrowdSettingKey[] = ["heldTimings"];
+const SWITCHES: readonly CrowdSettingKey[] = ["heldTimings", "targetRoom"];
 
 /** The words a setting is shown with. */
 export function settingText(key: CrowdSettingKey, s: CrowdSettings): string {
@@ -55,7 +59,7 @@ export function readCrowdSettings(file: string = CROWD_SETTINGS_FILE): CrowdSett
   const raw = readRaw(file);
   const list = Array.isArray(raw.rampSteps) && raw.rampSteps.every((n) => Number.isSafeInteger(n)) ? (raw.rampSteps as number[]) : null;
   const steps = list ? parseSteps(list.join(",")) : null;
-  return { heldTimings: raw.heldTimings === true, rampSteps: steps && "steps" in steps ? steps.steps : [...DEFAULT_RAMP_STEPS] };
+  return { heldTimings: raw.heldTimings === true, targetRoom: raw.targetRoom === true, rampSteps: steps && "steps" in steps ? steps.steps : [...DEFAULT_RAMP_STEPS] };
 }
 
 function write(file: string, doc: Record<string, unknown>): void {

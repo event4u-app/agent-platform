@@ -16,28 +16,28 @@ const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "
 test("settings: absent or damaged reads as the defaults; heldTimings ships off", () => {
   const d = tmp();
   const file = path.join(d, "crowd-settings.json");
-  assert.deepEqual(CROWD_SETTINGS_DEFAULTS, { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(CROWD_SETTINGS_DEFAULTS, { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
   fs.writeFileSync(file, "{not json");
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
   fs.writeFileSync(file, JSON.stringify({ heldTimings: "yes" }));
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] }, "only a real true switches it on");
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] }, "only a real true switches it on");
 });
 
 test("settings: set on and off, unknown keys kept, a bad key or value refused; reset returns the default", () => {
   const d = tmp();
   const file = path.join(d, "crowd-settings.json");
   fs.writeFileSync(file, JSON.stringify({ later: 1 }));
-  assert.deepEqual(setCrowdSetting("heldTimings", "on", file), { heldTimings: true, rampSteps: [1, 5, 10, 15, 20] });
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: true, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(setCrowdSetting("heldTimings", "on", file), { heldTimings: true, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: true, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).later, 1);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(setCrowdSetting("heldTimings", "off", file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(setCrowdSetting("heldTimings", "off", file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
   assert.throws(() => setCrowdSetting("heldTimings", "maybe", file), /on or off/);
   assert.throws(() => setCrowdSetting("ceiling", "50", file), /no crowd setting ceiling/);
   setCrowdSetting("heldTimings", "on", file);
-  assert.deepEqual(resetCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(resetCrowdSettings(file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).later, 1, "reset drops only the keys it knows");
 });
 
@@ -121,4 +121,16 @@ test("timings on the record: read back whole, absent on older records, bad value
   assert.equal(runs[1]!.timings, undefined);
   assert.equal(runs[2]!.timings, undefined);
   assert.equal(cardOf(runs[1]!, false).timings, undefined);
+});
+
+test("capacity 2.1: targetRoom ships off, switches on and off, and reset turns it off again", () => {
+  const d = tmp();
+  const file = path.join(d, "crowd-settings.json");
+  assert.equal(readCrowdSettings(file).targetRoom, false);
+  fs.writeFileSync(file, JSON.stringify({ targetRoom: "on" }));
+  assert.equal(readCrowdSettings(file).targetRoom, false, "only a real true switches it on");
+  assert.deepEqual(setCrowdSetting("targetRoom", "on", file), { heldTimings: false, targetRoom: true, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(setCrowdSetting("heldTimings", "on", file), { heldTimings: true, targetRoom: true, rampSteps: [1, 5, 10, 15, 20] }, "one key does not touch the other");
+  assert.deepEqual(resetCrowdSettings(file), { heldTimings: false, targetRoom: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.equal(fs.existsSync(file), false, "reset with nothing else in the file removes it");
 });

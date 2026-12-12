@@ -7,6 +7,7 @@
 
 import { CROWD_HTTPS_WRITES_NOTE, writesCheckedFor } from "./crowd-proxy.js";
 import type { CrowdRun } from "./crowd-runs.js";
+import type { TargetNotSeen } from "./crowd-target-machine-record.js";
 import { CROWD_SETTINGS_DEFAULTS, type CrowdSettings } from "./crowd-settings.js";
 import { crowdSupported } from "./crowd-supervise.js";
 
@@ -44,6 +45,8 @@ export interface CrowdCard {
   extraHostsHonesty?: string;
   /** The machine the crowd is sent from, and whether its room was seen (capacity roadmap 1.1, 1.3). */
   generator: CardGenerator;
+  /** The target machine's room over the owner's SSH login (capacity 2.1); absent when the run did not read it (crowd setting `targetRoom` off). */
+  targetMachine?: CardTargetMachine;
   /**
    * The run's visit timings, absent when it recorded none. `held`: the generator was short
    * of room (a `hold` sample) during the run; then the numbers are shown only with the
@@ -99,6 +102,58 @@ export function generatorOfCard(run: Pick<CrowdRun, "state" | "generator">): Car
   return { machine: "this", room: full ? "seen" : "not-fully-seen", holds: g.samples.filter((s) => s.verdict === "hold").length, samples: g.samples.length, ...(g.missed ? { missed: g.missed } : {}) };
 }
 
+/**
+ * `local`: the target is this machine, nothing is dialled; `not-seen`: no reading answered;
+ * `seen`: at least two readings, one of them while the run went, none missed, each with a verdict and the CPU known;
+ * `not-fully-seen`: otherwise.
+ */
+export type TargetRoom = "local" | "not-seen" | "seen" | "not-fully-seen";
+
+export interface CardTargetMachine {
+  room: TargetRoom;
+  holds: number;
+  samples: number;
+  missed?: number;
+  /** The last reason a reading saw nothing. */
+  notSeen?: TargetNotSeen;
+}
+
+/** The card's target-machine line from the record; undefined when the run did not read it. Pure. */
+export function targetMachineOfCard(run: Pick<CrowdRun, "targetMachine" | "startedAt" | "endedAt">): CardTargetMachine | undefined {
+  const t = run.targetMachine;
+  if (!t) return undefined;
+  const n = t.samples.length;
+  // A reading taken while the run went (by this machine's clock, like startedAt and endedAt): before and after alone can miss a hold during the load.
+  const from = run.startedAt ? Date.parse(run.startedAt) : NaN;
+  const to = run.endedAt ? Date.parse(run.endedAt) : NaN;
+  const during = t.samples.some((s) => s.readAt >= from && s.readAt <= to);
+  const full = n >= 2 && during && !t.missed && t.samples.every((s) => s.verdict !== "unknown" && s.cpu === "known");
+  const room: TargetRoom = t.notSeen === "local" && !n ? "local" : !n ? "not-seen" : full ? "seen" : "not-fully-seen";
+  return { room, holds: t.samples.filter((s) => s.verdict === "hold").length, samples: n, ...(t.missed ? { missed: t.missed } : {}), ...(t.notSeen ? { notSeen: t.notSeen } : {}) };
+}
+
+/** Why a reading of the target machine saw nothing, in words. */
+export const NOT_SEEN_WORDS: Record<TargetNotSeen, string> = {
+  local: "the target is this machine (loopback)",
+  "bad-host": "the target's host name is not one ssh is given",
+  "no-ssh": "ssh was not found on PATH",
+  "ssh-failed": "the SSH login failed",
+  timeout: "the SSH login did not answer in time",
+  "too-large": "the answer was larger than this side reads",
+  "no-nexus": "agent-nexus is not on that machine's PATH",
+  off: "remote rpc is off there (agent-nexus remote ssh on, on that machine)",
+  "not-answered": "it did not answer capacity.status",
+  "bad-reply": "its answer was not readable",
+};
+
+/** The target-machine line in words. */
+export function targetMachineText(t: CardTargetMachine): string {
+  if (t.room === "local") return "this machine (loopback); nothing is read over SSH";
+  if (t.room === "not-seen") return `not seen — ${NOT_SEEN_WORDS[t.notSeen ?? "bad-reply"]}`;
+  const missed = t.missed ? `; ${t.missed} reading${t.missed === 1 ? "" : "s"} missed${t.notSeen ? ` (last: ${NOT_SEEN_WORDS[t.notSeen]})` : ""}` : "";
+  return `over your SSH login; room ${t.room === "seen" ? "seen" : "not fully seen"} (${t.samples} reading${t.samples === 1 ? "" : "s"})${missed}${t.holds ? `; short of room in ${t.holds} of ${t.samples} (hold)` : ""}`;
+}
+
 export const CARD_STOPS: readonly CardStop[] = ["error-share", "slow", "too-many", "planned-end", "stop-button", "crowd-off"];
 
 export const HONESTY =
@@ -139,6 +194,7 @@ export function cardOf(run: CrowdRun, off: boolean, platform: string = process.p
     ...(writesChecked ? {} : { httpsHonesty: HTTPS_HONESTY }),
     ...(run.hosts.length > 1 ? { extraHostsHonesty: EXTRA_HOSTS_HONESTY } : {}),
     generator: generatorOfCard(run),
+    ...(run.targetMachine ? { targetMachine: targetMachineOfCard(run)! } : {}),
     ...(run.timings ? { timings: timingsOfCard(run, settings)! } : {}),
   };
 }
@@ -189,6 +245,7 @@ export function cardText(c: CrowdCard): string[] {
     `  Note:      ${c.honesty}`,
     ...(c.httpsHonesty ? [`  https:     ${c.httpsHonesty}`] : []),
     `  Generator: ${generatorText(c.generator)}`,
+    ...(c.targetMachine ? [`  Target machine: ${targetMachineText(c.targetMachine)}`] : []),
     ...(c.timings ? [`  Timings:   ${timingsText(c.timings)}`] : []),
     ...(c.ramp ? [`  Ramp:      ${c.ramp.id}, step ${c.ramp.step} visitors (of ${c.ramp.steps.join(", ")}), run ${c.ramp.rep} of 2; you confirm this run on its own`] : []),
     ...(c.answerBlocked ? [`  Cannot start here: ${c.answerBlocked}`] : []),

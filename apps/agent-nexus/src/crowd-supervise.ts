@@ -73,6 +73,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { GeneratorRecorder } from "./crowd-generator.js";
+import { readCrowdSettings, type CrowdSettings } from "./crowd-settings.js";
+import { targetRecorderFor, type TargetMachineRecorder } from "./crowd-target-machine.js";
 import { allowedHostsFor, startCrowdProxy, type CrowdProxy, type ProxyRecord } from "./crowd-proxy.js";
 import {
   checkGroup,
@@ -165,6 +167,8 @@ export interface SuperviseOptions {
   afterSpawn?: (o: { pid: number; evidence: string }) => void;
   /** The generator machine's recording for a run to `host` (capacity 1.1); tests pass stand-in readings. */
   generator?: (host: string) => GeneratorRecorder;
+  /** The target machine's recording over SSH for a run to `host` (capacity 2.1); default per the crowd setting `targetRoom`, null when off. */
+  target?: (host: string) => TargetMachineRecorder | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -408,8 +412,24 @@ async function endRun(
   return done();
 }
 
+/**
+ * Whether the target machine may be read for run `id` now (capacity 2.1): `targetRoom` on, the crowd
+ * on, and the run neither stopping nor ended. Asked before every SSH login, so Stop, `crowd off` or
+ * `crowd settings set targetRoom off` ends the logins of a running run too. Never throws.
+ */
+export function targetReadsAllowed(id: string, file: string, settings: () => Pick<CrowdSettings, "targetRoom"> = readCrowdSettings): boolean {
+  try {
+    if (!settings().targetRoom) return false;
+    const doc = readCrowd(file);
+    const r = doc.runs.find((x) => x.id === id);
+    return !doc.off && !!r && r.state !== "stopping" && r.state !== "ended";
+  } catch {
+    return false;
+  }
+}
+
 /** Ends the record (a stop asked for before is the reason); a store that cannot be written is said, not thrown. */
-function finish(id: string, file: string, reason: StopReason, now = new Date(), extra: Partial<Pick<CrowdRun, "load" | "routesHit" | "note" | "generator" | "timings">> = {}): boolean {
+function finish(id: string, file: string, reason: StopReason, now = new Date(), extra: Partial<Pick<CrowdRun, "load" | "routesHit" | "note" | "generator" | "targetMachine" | "timings">> = {}): boolean {
   try {
     withCrowd(file, (doc) => {
       const r = doc.runs.find((x) => x.id === id);
@@ -418,6 +438,7 @@ function finish(id: string, file: string, reason: StopReason, now = new Date(), 
         // A stop wrote the end first (it does not wait for a slow closing reading): what this
         // supervisor measured is still the run's, and nothing else writes it.
         if (extra.generator && !r.generator) r.generator = extra.generator;
+        if (extra.targetMachine && !r.targetMachine) r.targetMachine = extra.targetMachine;
         if (extra.timings && !r.timings) r.timings = extra.timings;
         return;
       }
@@ -428,6 +449,7 @@ function finish(id: string, file: string, reason: StopReason, now = new Date(), 
       if (extra.routesHit) r.routesHit = extra.routesHit;
       if (extra.note && !r.note) r.note = note(extra.note);
       if (extra.generator) r.generator = extra.generator;
+      if (extra.targetMachine) r.targetMachine = extra.targetMachine;
       if (extra.timings) r.timings = extra.timings;
     });
     return true;
@@ -514,6 +536,9 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
   // read before the gate proxy exists, so nothing can have reached the target yet.
   const recorder = (o.generator ?? ((host: string) => new GeneratorRecorder({ host })))(pre.host);
   await recorder.begin();
+  // The target machine's room over the owner's SSH login (capacity 2.1): started here, never waited for.
+  const targetRec = (o.target ?? ((host: string) => targetRecorderFor(host, readCrowdSettings(), { allowed: () => targetReadsAllowed(id, file) })))(pre.host);
+  targetRec?.begin();
 
   const proxyRecords: ProxyRecord[] = [];
   let proxy: CrowdProxy;
@@ -644,6 +669,7 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
   // The group is published: the holder may start the runner now.
   holder.stdin?.end("go\n");
   recorder.running();
+  targetRec?.running();
   const g = { pgid: claimed.pgid!, pgidStart: claimed.pgidStart!, evidence };
   const startedAt = Date.parse(claimed.startedAt!);
   const deadline = startedAt + claimed.load.planned.seconds * 1000;
@@ -824,13 +850,14 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
     say(`${id}: the run's processes are still alive; stop them by hand (ps -g ${g.pgid}; ${path.join(evidence, PROCS_FILE)} lists the others)`);
     await closeProxy();
     await recorder.end();
+    await targetRec?.end();
     return findRun(id, file);
   }
   await closeProxy();
   // After the last request: the runner's processes are gone and the proxy is closed.
-  const generator = await recorder.end();
+  const [generator, targetMachine] = await Promise.all([recorder.end(), targetRec?.end()]);
   const timings = timingsOf(records);
-  finish(id, file, outcome, new Date(), { load: { ...claimed.load, asRun }, ...(routesHit ? { routesHit } : {}), ...(stopNote ? { note: stopNote } : {}), generator, ...(timings ? { timings } : {}) });
+  finish(id, file, outcome, new Date(), { load: { ...claimed.load, asRun }, ...(routesHit ? { routesHit } : {}), ...(stopNote ? { note: stopNote } : {}), generator, ...(targetMachine ? { targetMachine } : {}), ...(timings ? { timings } : {}) });
   return findRun(id, file);
 }
 
