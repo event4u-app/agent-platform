@@ -490,6 +490,7 @@ export const settings: { readonly [K in keyof typeof en]: string } = {
   "settings.v3.nav.openIn": "Öffnen in",
   "settings.v3.nav.agents": "Agenten",
   "settings.v3.nav.remote": "Fernzugriff",
+  "settings.v3.nav.environments": "Umgebungen",
   "settings.v3.appearance.theme": "Farbschema",
   "settings.v3.appearance.themeDetail": "Farben für die ganze App, die Menüleiste, die Pet-Sprechblase und das Terminal-Dock.",
   "settings.v3.appearance.mode": "Modus",

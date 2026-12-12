@@ -4,19 +4,26 @@
  * tree, the session's status bar) reads it from here, so the window asks once and never keeps an answer longer than
  * the next reading. Actions go through ipc.ts's `environment*` calls and read status again after each. Warnings
  * become Nexus notices, each once per environment, clock and deadline; a lifetime warning carries the one-step
- * extend.
+ * extend. With the warning notices setting off (environment-notices.ts) the window no longer names itself as a surface,
+ * so Agent Environment's own desktop notification reaches the person; until the product stops counting the window as
+ * open (SURFACE_OPEN_MS after it last named itself), the window keeps showing them, since then neither would.
  */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import * as ipc from "../../ipc.js";
 import { t, type TKey } from "../../i18n/index.js";
 import { EXTEND_STEP, followNexusLanguage, freshWarnings, viewOf, type EnvironmentView, type StatusWarning } from "../../environment-bridge.js";
+import { ENVIRONMENT_NOTICES, type NoticesStore } from "./environment-notices.js";
+import { START_IO, type EnvironmentStartIo } from "./environment-start.js";
 
 /** How often the window reads status while Agent Environment answers. */
 export const POLL_MS = 30_000;
 /** How often while it is absent, too old or not answering: an install shows up within this long. */
 export const QUIET_POLL_MS = 5 * 60_000;
+/** How long Agent Environment counts a surface as open after its last `status --surface` (its src/warnings.ts
+ *  SURFACE_OPEN_MS, 3 minutes); while it does, it sends no desktop notice of its own. */
+export const SURFACE_OPEN_MS = 3 * 60_000;
 
 export interface EnvironmentsIo {
   status(o: { surface?: ipc.EnvironmentSurface }): Promise<ipc.EnvironmentAnswer>;
@@ -24,6 +31,9 @@ export interface EnvironmentsIo {
   stop(id: string): Promise<ipc.EnvironmentAnswer>;
   extend(id: string, by: string): Promise<ipc.EnvironmentAnswer>;
   park(id: string): Promise<ipc.EnvironmentAnswer>;
+  /** The start dialog's calls (environment-start.tsx); absent: ipc.ts's. */
+  plan?: EnvironmentStartIo["plan"];
+  up?: EnvironmentStartIo["up"];
 }
 
 export const ENVIRONMENTS_IO: EnvironmentsIo = {
@@ -32,6 +42,8 @@ export const ENVIRONMENTS_IO: EnvironmentsIo = {
   stop: ipc.environmentStop,
   extend: ipc.environmentExtend,
   park: ipc.environmentPark,
+  plan: START_IO.plan,
+  up: START_IO.up,
 };
 
 export interface EnvironmentNotice {
@@ -58,10 +70,12 @@ export interface EnvironmentsState {
   busy: ReadonlySet<string>;
   refresh(): Promise<void>;
   actions: EnvironmentActions;
+  /** What the start dialog calls. */
+  startIo: EnvironmentStartIo;
 }
 
 const NOOP_ACTIONS: EnvironmentActions = { open: () => {}, copy: () => {}, start: async () => {}, stop: async () => {}, extend: async () => {}, park: async () => {} };
-const OUTSIDE: EnvironmentsState = { view: { kind: "loading" }, now: new Date(0), busy: new Set(), refresh: async () => {}, actions: NOOP_ACTIONS };
+const OUTSIDE: EnvironmentsState = { view: { kind: "loading" }, now: new Date(0), busy: new Set(), refresh: async () => {}, actions: NOOP_ACTIONS, startIo: START_IO };
 
 const Ctx = createContext<EnvironmentsState>(OUTSIDE);
 
@@ -89,6 +103,7 @@ export function EnvironmentsProvider({
   toast,
   openUrl,
   visible = shown,
+  notices = ENVIRONMENT_NOTICES,
   children,
 }: {
   io?: EnvironmentsIo;
@@ -97,6 +112,8 @@ export function EnvironmentsProvider({
   /** Whether the window is shown: only then does it name itself as a surface, so the product's own desktop
    *  notice still reaches a person whose Nexus window is hidden (AE contract § Warnings). */
   visible?: () => boolean;
+  /** Whether warnings become notices; the first reading waits until it is known. */
+  notices?: NoticesStore;
   children?: ReactNode;
 }) {
   const [view, setView] = useState<EnvironmentView>({ kind: "loading" });
@@ -107,6 +124,8 @@ export function EnvironmentsProvider({
   const extendRef = useRef<(id: string) => Promise<void>>(async () => {});
   /** The number of the newest reading asked for: an older answer that arrives after it is dropped. */
   const asked = useRef(0);
+  /** When the window last named itself as a surface (Date.now() at the answer, at or after the product's record). */
+  const namedAt = useRef<number | null>(null);
   /** The environments an action is under way for, read synchronously: a second click never sends a second call. */
   const inFlight = useRef(new Set<string>());
   // The window's callbacks may be new on every render; the reading must not start again because of that.
@@ -116,21 +135,43 @@ export function EnvironmentsProvider({
   visibleRef.current = visible;
   const openRef = useRef(openUrl);
   openRef.current = openUrl;
+  const noticesState = useSyncExternalStore(notices.subscribe, notices.get);
+  const noticesRef = useRef(noticesState);
+  noticesRef.current = noticesState;
+  useEffect(() => notices.load(), [notices]);
+  // The setting may change outside the window (`agent-nexus environment-notices off` in a terminal): read it again
+  // whenever the window comes back to the front.
+  useEffect(() => {
+    const again = () => {
+      if (visibleRef.current()) notices.reload();
+    };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => {
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+    };
+  }, [notices]);
   const say = useCallback((n: EnvironmentNotice) => toastRef.current(n), []);
 
   useEffect(() => followNexusLanguage(), []);
 
   const refresh = useCallback(async () => {
     const mine = ++asked.current;
-    const shownNow = visibleRef.current();
-    const answer = await io.status(shownNow ? { surface: "nexus" } : {});
+    // Off: the window does not name itself, so the product's own desktop notice reaches the person.
+    const visibleNow = visibleRef.current();
+    const naming = visibleNow && noticesRef.current !== "off";
+    const answer = await io.status(naming ? { surface: "nexus" } : {});
+    if (naming) namedAt.current = Date.now();
     if (!live.current || mine !== asked.current) return;
     const next = viewOf(answer);
     setView(next);
     setNow(new Date());
-    // A hidden window shows no notice and keeps the warning for when it is shown; meanwhile it does not name itself
-    // as a surface, so the product's own desktop notice reaches the person.
-    if (next.kind !== "ok" || !shownNow) return;
+    // Shown when the product counted the window as open for this reading: it named itself now, or within
+    // SURFACE_OPEN_MS before (switched off since). Otherwise the product's desktop notice went out, and the warning
+    // stays unseen for when the window is shown and on again. A hidden window shows no notice either.
+    const counted = naming || (namedAt.current !== null && Date.now() - namedAt.current < SURFACE_OPEN_MS);
+    if (next.kind !== "ok" || !visibleNow || !counted) return;
     for (const w of freshWarnings(next.warnings, seen.current)) {
       say({
         tone: "warn",
@@ -183,14 +224,18 @@ export function EnvironmentsProvider({
       live.current = false;
     };
   }, []);
+  const known = noticesState !== "unknown";
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (known) void refresh();
+  }, [refresh, known]);
   useEffect(() => {
+    // Until the setting is known the reading waits, the first one and every later one.
+    if (!known) return;
     const id = setTimeout(() => void refresh(), quiet ? QUIET_POLL_MS : POLL_MS);
     return () => clearTimeout(id);
-  }, [now, quiet, refresh]);
+  }, [now, quiet, refresh, known]);
 
-  const state = useMemo<EnvironmentsState>(() => ({ view, now, busy, refresh, actions }), [view, now, busy, refresh, actions]);
+  const startIo = useMemo<EnvironmentStartIo>(() => ({ plan: io.plan ?? START_IO.plan, up: io.up ?? START_IO.up }), [io]);
+  const state = useMemo<EnvironmentsState>(() => ({ view, now, busy, refresh, actions, startIo }), [view, now, busy, refresh, actions, startIo]);
   return <Ctx.Provider value={state}>{children}</Ctx.Provider>;
 }

@@ -148,6 +148,7 @@ const CASES: [string[], string[]][] = [
   // The expectation is completed per run against the caller's folder (see BASED below).
   [["plan", "--tree", "a=/work/a"], ["plan", "--json", "--tree=a=/work/a"]],
   [["plan", "--for", "2h", "--switch", "db=own", "--switch", "x=off", "--read-only"], ["plan", "--json", "--for=2h", "--switch=db=own", "--switch=x=off", "--read-only"]],
+  [["up", "--tree", "t", "--for", "8h", "--switch=gps=on", "--switch=worker=off", "--json"], ["up", "--json", "--tree=t", "--for=8h", "--switch=gps=on", "--switch=worker=off", "--detach"]],
   [["up", "--for=never"], ["up", "--json", "--for=never", "--detach"]],
   [["start", ENV], ["start", ENV, "--json", "--detach"]],
   [["stop", ENV], ["stop", ENV, "--json"]],

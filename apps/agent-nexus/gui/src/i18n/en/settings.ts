@@ -478,6 +478,7 @@ export const settings = {
   "settings.v3.nav.openIn": "Open in",
   "settings.v3.nav.agents": "Agents",
   "settings.v3.nav.remote": "Remote",
+  "settings.v3.nav.environments": "Environments",
   "settings.v3.appearance.theme": "Theme",
   "settings.v3.appearance.themeDetail": "Colours for the whole app, the tray, the pet bubble and the terminal dock.",
   "settings.v3.appearance.mode": "Mode",

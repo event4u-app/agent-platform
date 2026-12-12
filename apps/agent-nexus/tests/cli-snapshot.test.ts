@@ -128,6 +128,7 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["keep-signed-in-status--json", ["keep-signed-in", "status", "--json"]],
   // Whether Remove and Clean up offer the merged tree's branch too (second pass 3.4): off by default.
   ["worktree-branch-offer-status--json", ["worktree-branch-offer", "status", "--json"]],
+  ["environment-notices-status--json", ["environment-notices", "status", "--json"]],
   // Whether a command passed on by Agent Switch points the shell wrapper at Nexus (5.1 D): off by default.
   ["active-cli-repair-status--json", ["active-cli-repair", "status", "--json"]],
   // The machine-capacity hold and its settings (road-to-a-spawn-the-machine-can-carry 3.6): off by default, the council's numbers.

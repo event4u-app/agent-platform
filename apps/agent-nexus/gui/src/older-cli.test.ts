@@ -121,6 +121,7 @@ import { SwarmFields } from "./v3/swarm.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
 import { SpaceSlot } from "./v3/adapter/space.js";
 import { EnvironmentsProvider, useEnvironments } from "./v3/adapter/environments.js";
+import { EnvironmentNoticesRow } from "./v3/environment-settings.js";
 import { withEnvironmentsPage } from "./v3/adapter/environments-page.js";
 import { BoardPage } from "./v3/board/BoardPage.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
@@ -192,6 +193,7 @@ const CURRENT: Record<string, unknown> = {
   "privacy status": { stores: [], totals: { by_privacy: {} }, hits: [], quarantine: { total: 0, stores: {} } },
   "prompt-suggestions status": { enabled: true },
   "worktree-branch-offer status": { enabled: false },
+  "environment-notices status": { enabled: true },
   "active-cli-repair status": { enabled: false },
   "protection default": { enabled: true, thresholdPct: 90 },
   "swarm list": { hostable: true, swarms: [] },
@@ -651,6 +653,11 @@ const LACKS: Record<string, () => Promise<void>> = {
     inWindow(h(BranchOfferRow));
     await asked("worktree-branch-offer status");
     expect(switchNamed(t("worktrees.branchOffer.title")).disabled).toBe(true);
+  },
+  "environment-notices status": async () => {
+    inWindow(h(EnvironmentNoticesRow));
+    await asked("environment-notices status");
+    expect(switchNamed(t("environments.settings.notices")).disabled).toBe(true);
   },
   "active-cli-repair status": async () => {
     inWindow(h(ActiveCliRepairRow));
