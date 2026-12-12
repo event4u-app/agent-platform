@@ -221,6 +221,12 @@ jobs:
       - run: pnpm exec tsc --noEmit -p .
       - run: npm run build
       - run: npm test
+      # The MCP server against the repository's contract (docs/contracts/mcp.md),
+      # as module-ci.yml runs it for Agent Nexus and Agent Switch; needs the build.
+      - name: Contract with agent-config
+        run: node --test ../../tests/contract/mcp-conformance.test.mjs
+        env:
+          CONTRACT_MODULE: agent-environment
       - name: The vendored guard matches packages/secret-guard
         run: node packages/secret-guard/bin/vendor.mjs apps/agent-environment --check
         working-directory: .
