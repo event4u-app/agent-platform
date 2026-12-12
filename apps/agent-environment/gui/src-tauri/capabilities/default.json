@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "agent-environment window: shows and hides itself, runs agent-environment through environment_cli (src/cli.rs checks each call against cli-allowlist.json), opens an environment's loopback address.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "allow-environment-cli",
+    "allow-open-address",
+    "allow-quit"
+  ]
+}
