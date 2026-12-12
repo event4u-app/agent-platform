@@ -14,11 +14,11 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { withFileLockSync } from "../locks.js";
 import { ROOT } from "../profiles.js";
 import { cleanJson, refuseSecrets, StoreRefused } from "../store-guard.js";
 import { stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
-import { ACCOUNT, SESSION_KEY, confineStore } from "./proposals.js";
+import { chmodConfined, listConfined, readConfinedText, removeConfined, withConfinedLock } from "../plain-read.js";
+import { ACCOUNT, SESSION_KEY, confineStore, existingStore } from "./proposals.js";
 
 export const SHOT_SCHEMA = 1;
 export const SHOTS_STORE = "mcp-shots";
@@ -33,6 +33,8 @@ const PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
 export const SHOT_SKEW_MS = 5 * 60_000;
 /** A temp file left by a write that died is removed by prune after this long. */
 const TMP_AFTER_MS = 3_600_000;
+/** An ask is well under a kilobyte; a file far larger is not one this store wrote. */
+const SHOT_FILE_MAX = 64 * 1024;
 
 export type ShotState = "pending" | "answered" | "dismissed";
 
@@ -142,24 +144,25 @@ export class ShotStore {
   /** The checked folder while the lock is held; every write and delete goes through it. */
   private box: ConfinedDir | null = null;
 
-  /** The folder holds asks of every session: owner only, whoever made it looser (no modes on Windows). */
-  private tighten(dir: string = this.dir): void {
-    if (process.platform === "win32") return;
-    try {
-      if ((fs.statSync(dir).mode & 0o777) !== 0o700) fs.chmodSync(dir, 0o700);
-    } catch {
-      // no folder yet: nothing to tighten
-    }
+  /**
+   * The folder holds asks of every session: owner only, whoever made it looser
+   * (no modes on Windows). Through the checked folder, never by path: a link in
+   * its place leaves the folder behind it as it was.
+   */
+  private tighten(c: ConfinedDir): void {
+    chmodConfined(c, 0o700);
   }
 
-  private file(id: string): string {
-    return path.join(this.dir, `${id}.json`);
+  /** The folder reads go through: the one held under the lock, else the store as it stands (null: nothing to read). */
+  private where(): ConfinedDir | null {
+    return this.box ?? existingStore(this.dir, "screenshot asks");
   }
 
   private locked<T>(fn: () => T): T {
     const box = confineStore(this.dir, "screenshot asks");
-    this.tighten(box.dir);
-    return withFileLockSync(path.join(box.dir, "shots"), () => {
+    this.tighten(box);
+    // `<box.dir>/shots.lock`, the name older processes take too; released only while it is still this one.
+    return withConfinedLock(box, "shots", () => {
       this.box = box;
       try {
         return fn();
@@ -174,12 +177,8 @@ export class ShotStore {
     return this.box;
   }
 
-  private raw(id: string): string | null {
-    try {
-      return fs.readFileSync(this.file(id), "utf8");
-    } catch {
-      return null;
-    }
+  private raw(id: string, c: ConfinedDir | null = this.where()): string | null {
+    return c && ID.test(id) ? readConfinedText(c, `${id}.json`, SHOT_FILE_MAX) : null;
   }
 
   private parse(id: string, raw: string | null): Shot | null {
@@ -192,8 +191,8 @@ export class ShotStore {
     }
   }
 
-  private read(id: string): Shot | null {
-    return ID.test(id) ? this.parse(id, this.raw(id)) : null;
+  private read(id: string, c: ConfinedDir | null = this.where()): Shot | null {
+    return ID.test(id) ? this.parse(id, this.raw(id, c)) : null;
   }
 
   /** Write the record whole; `expect`: only if the file still holds exactly that text right before the rename. */
@@ -207,7 +206,7 @@ export class ShotStore {
           if (expect !== undefined) {
             this.hooks.beforeCommit?.(s.id);
             // writeConfined removes its temp file when this throws.
-            if (this.raw(s.id) !== expect) throw changed;
+            if (this.raw(s.id, this.confined()) !== expect) throw changed;
           }
           fs.renameSync(tmp, file);
         },
@@ -221,16 +220,12 @@ export class ShotStore {
 
   /** Every valid ask, oldest first; a file that breaks a rule is left out. */
   list(): Shot[] {
-    this.tighten();
-    let names: string[];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch {
-      return [];
-    }
-    return names
+    const c = this.where();
+    if (!c) return [];
+    this.tighten(c);
+    return listConfined(c)
       .filter((f) => /^[0-9a-f]{16}\.json$/.test(f))
-      .map((f) => this.read(f.slice(0, -5)))
+      .map((f) => this.read(f.slice(0, -5), c))
       .filter((s): s is Shot => s !== null)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   }
@@ -296,10 +291,10 @@ export class ShotStore {
     this.locked(() => {
       const box = this.confined();
       // A folder swapped for a link since the check: delete nothing through it.
-      for (const f of fs.readdirSync(box.dir)) {
+      for (const f of listConfined(box)) {
         if (!f.endsWith(".tmp")) continue;
         try {
-          if (fs.statSync(path.join(box.dir, f)).mtimeMs < this.now() - TMP_AFTER_MS && stillConfined(box)) fs.rmSync(path.join(box.dir, f), { force: true });
+          if (fs.lstatSync(path.join(box.dir, f)).mtimeMs < this.now() - TMP_AFTER_MS) removeConfined(box, f);
         } catch {
           // gone already
         }
@@ -308,9 +303,8 @@ export class ShotStore {
         if (waiting(s, this.now())) continue;
         const end = s.decidedAt ? Date.parse(s.decidedAt) : Date.parse(s.createdAt) + SHOT_TTL_MS;
         if (end < cutoff) {
-          if (!stillConfined(box)) return;
-          fs.rmSync(path.join(box.dir, `${s.id}.json`), { force: true });
-          n++;
+          if (removeConfined(box, `${s.id}.json`)) n++;
+          else if (!stillConfined(box)) return;
         }
       }
     });

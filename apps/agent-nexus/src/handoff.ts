@@ -30,6 +30,7 @@ import type { ProviderId } from "./providers.js";
 import { cleanForStore } from "./store-guard.js";
 import { GIT_TIMEOUT_MS, type GitCmd, type GitRun } from "./git-facts.js";
 import { confineDir, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { existingConfined, listConfined, removeConfined } from "./plain-read.js";
 
 const HANDOFF_PARTS = [".agent-switch", "handoff"] as const;
 const HANDOFF_DIRNAME = path.join(...HANDOFF_PARTS);
@@ -229,7 +230,7 @@ export function writeBrief(configDir: string, sessionId: string, text: string): 
   const brief = cleanForStore("handoff-briefs", text);
   if (brief === null) throw new Error("the handoff brief was not written: the credential check is not working");
   writeConfined(confineHandoff(configDir), `${sessionId}.md`, brief);
-  return path.join(configDir, HANDOFF_DIRNAME, `${sessionId}.md`);
+  return briefPathFor(configDir, sessionId);
 }
 
 /**
@@ -249,27 +250,50 @@ export function cleanupBrief(briefPath: string): void {
   }
 }
 
-/** Drop orphaned briefs older than the TTL from one profile's handoff dir.
- *  `now`/`ttlMs` injectable for tests. Returns how many were removed. */
-export function sweepBriefs(configDir: string, now = Date.now(), ttlMs = BRIEF_TTL_MS): number {
-  if (!fs.existsSync(path.join(configDir, HANDOFF_DIRNAME))) return 0;
-  const box = confineHandoff(configDir);
-  let entries: fs.Dirent[];
+/** Where `writeBrief` puts a session's brief; makes and checks nothing. */
+export function briefPathFor(configDir: string, sessionId: string): string {
+  return path.join(configDir, HANDOFF_DIRNAME, `${sessionId}.md`);
+}
+
+/**
+ * The first folder on the way to the handoff folder (`.agent-switch/` or
+ * `handoff/` below the profile config) that is a link or junction, or null
+ * when none is: missing folders are not links. Creates nothing. A path that
+ * only reads or prints skips the brief when this names a folder; a path that
+ * writes one refuses (`writeBrief`).
+ */
+export function linkedHandoffFolder(configDir: string): string | null {
+  let dir: string;
   try {
-    entries = fs.readdirSync(box.dir, { withFileTypes: true });
+    dir = fs.realpathSync.native(configDir);
   } catch {
-    return 0;
+    return null;
   }
-  let swept = 0;
-  for (const e of entries) {
-    if (!e.isFile() || !e.name.endsWith(".md")) continue;
-    const full = path.join(box.dir, e.name);
+  for (const part of HANDOFF_PARTS) {
+    dir = path.join(dir, part);
     try {
-      // A folder swapped for a link since the check: delete nothing through it.
-      if (now - fs.statSync(full).mtimeMs > ttlMs && stillConfined(box)) {
-        fs.rmSync(full, { force: true });
-        swept++;
-      }
+      if (fs.lstatSync(dir).isSymbolicLink() || fs.realpathSync.native(dir) !== dir) return dir;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Drop orphaned briefs older than the TTL from one profile's handoff dir.
+ *  `now`/`ttlMs` injectable for tests. Returns how many were removed. The
+ *  folder is taken as it stands: a missing one, or one reached through a link,
+ *  sweeps nothing and is never created. */
+export function sweepBriefs(configDir: string, now = Date.now(), ttlMs = BRIEF_TTL_MS): number {
+  const box = existingConfined(configDir, HANDOFF_PARTS, (d, real) => `${d} is a symlink; handoff briefs are swept only inside ${real}`);
+  if (!box) return 0;
+  let swept = 0;
+  for (const name of listConfined(box)) {
+    if (!name.endsWith(".md")) continue;
+    try {
+      const st = fs.lstatSync(path.join(box.dir, name));
+      // A folder swapped for a link since the check: removeConfined deletes nothing through it.
+      if (st.isFile() && now - st.mtimeMs > ttlMs && removeConfined(box, name)) swept++;
     } catch {
       /* raced away — fine */
     }
