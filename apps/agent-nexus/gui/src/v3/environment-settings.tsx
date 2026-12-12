@@ -20,6 +20,7 @@ export function EnvironmentSettings() {
     <>
       <Group title={t("environments.settings.noticesGroup")}>
         <EnvironmentNoticesRow />
+        <EnvironmentAutosweepRow />
       </Group>
       <Group title={t("environments.settings.defaults")}>
         <EnvironmentDefaults />
@@ -74,6 +75,48 @@ export function EnvironmentNoticesRow({
   return (
     <Row title={t("environments.settings.notices")} detail={t("environments.settings.noticesDetail")}>
       <Switch label={t("environments.settings.notices")} checked={state !== "off"} disabled={!readable || state === "unknown" || writing} onChange={(v) => void toggle(v)} />
+    </Row>
+  );
+}
+
+/** The `environment autosweep` switch: the Agent Nexus service sweeps Agent Environment every five minutes. Read again each
+ *  time the page opens; a CLI without the command (null, older-cli.ts) or one that cannot answer leaves it disabled.
+ *  One write at a time: the switch waits for it, and a refused write shows what it was. */
+export function EnvironmentAutosweepRow({
+  read = ipc.environmentAutosweep,
+  write = ipc.setEnvironmentAutosweep,
+}: { read?: () => Promise<boolean | null>; write?: (on: boolean) => Promise<void> } = {}) {
+  const run = useRun();
+  const [value, setValue] = useState<boolean | null>(null);
+  const [writing, setWriting] = useState(false);
+  const pending = useRef(false);
+  useEffect(() => {
+    let live = true;
+    read().then(
+      (on) => live && !pending.current && setValue(on),
+      () => live && setValue(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [read]);
+  async function toggle(next: boolean) {
+    if (pending.current) return;
+    pending.current = true;
+    setWriting(true);
+    const before = value;
+    setValue(next);
+    try {
+      const ok = await run(async () => (await write(next), true));
+      if (!ok) setValue(before);
+    } finally {
+      pending.current = false;
+      setWriting(false);
+    }
+  }
+  return (
+    <Row title={t("environments.settings.autosweep")} detail={t("environments.settings.autosweepDetail")}>
+      <Switch label={t("environments.settings.autosweep")} checked={value === true} disabled={value === null || writing} onChange={(v) => void toggle(v)} />
     </Row>
   );
 }
