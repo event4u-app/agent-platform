@@ -368,7 +368,7 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 
 - [x] **5.1 `agent-environment mcp serve`**: plan, up, status, url, logs, switch, stop. No
       share, no `never`, no removal of data.
-- [ ] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
+- [x] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
       1.13; this step is done when that one is and the vendored copy in Nexus is refreshed.
 - [x] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
       `agent-environment`, never built by hand". Delivered, not applied (D18): § Handovers, H1.

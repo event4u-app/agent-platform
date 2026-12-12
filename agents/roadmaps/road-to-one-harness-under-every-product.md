@@ -215,7 +215,7 @@ Agent proposals unless marked owner. Ids are this file's.
       load on `production` is "refuse".
       Done 2026-12-05: `LOAD_TABLE`, 40 cells.
 
-- [ ] **1.13 Rows for `agent-environment`** (round `inbox-2026-12-i`, product roadmap 5.2),
+- [x] **1.13 Rows for `agent-environment`** (round `inbox-2026-12-i`, product roadmap 5.2),
       beside the docker rows (`classify.ts:629-630`): `remove --data` and `reset` are class C
       (delete); `share`, `lifetime … never` and `lifetime … --keep never` open more and take
       the same class as a remote-access opening; `up`, `start`, `switch`, `logs` are class B;
@@ -223,6 +223,11 @@ Agent proposals unless marked owner. Ids are this file's.
       yet, so the rows land with its contract (product 1.4) and are re-vendored into Nexus.
       verify: corpus lines for each form, including a `remove` without `--data` (B) beside
       one with it (C); the parity corpus stays identical in the vendored copy.
+      Done 2026-12-12: `agentEnvironment()` in `classify.ts` beside `docker()`, 51 corpus lines,
+      re-vendored into Nexus, guard `tests/harness-agent-environment.test.mjs` (every `COMMANDS`
+      key has a row). The reads are class A: in the classifier's vocabulary R is reserved (D4),
+      so "class R" above reads as A. Also C: `caches --remove`, `lifetime --share-for`, and a
+      `never` on `up --for` or `settings set`; `logs` is B even with `--read-only`.
 
 ## Phase 2 — Token-free nets in agent-config (PRs in `event4u-app/agent-config`)
 

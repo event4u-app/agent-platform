@@ -634,6 +634,78 @@ function docker(argv: string[]): Part {
     return part('C', 'unknown', `docker ${sub}`, `docker ${sub}: unknown subcommand`);
 }
 
+/** `agent-environment` options that take the next word (or `=value`); every other `--x` is a flag. */
+const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch']);
+
+/**
+ * `agent-environment` and its alias `agent-env` (harness step 1.13, product
+ * roadmap 5.2), beside the docker rows its operations wrap. Data loss is C as
+ * `docker compose down -v`; opening the environment to the network, or keeping
+ * it open with no end, is C and outward like a remote-access opening; other
+ * changes are B; reads are A. A form this does not name stays C.
+ */
+function agentEnvironment(name: string, argv: string[]): Part {
+    const pos: string[] = [];
+    const opts = new Map<string, string>();
+    const flagSet = new Set<string>();
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === '-h') flagSet.add('help');
+        else if (!a.startsWith('--') || a === '--') pos.push(a);
+        else {
+            const eq = a.indexOf('=');
+            const key = eq > 0 ? a.slice(2, eq) : a.slice(2);
+            if (!AGENT_ENVIRONMENT_VALUED.has(key)) flagSet.add(key);
+            else opts.set(key, eq > 0 ? a.slice(eq + 1) : (argv[++i] ?? ''));
+        }
+    }
+    const [sub = '', op = ''] = pos;
+    const key = `${name} ${sub}`.trim();
+    const read = (reason: string) => part('A', 'read', key, reason);
+    const change = (reason: string) => part('B', 'execute', key, reason);
+    const opens = (reason: string) => part('C', 'execute', key, reason, { outward: true });
+    const never = [...opts.values()].some((v) => v.trim().toLowerCase() === 'never');
+    if (flagSet.has('version') || flagSet.has('help') || !sub || sub === 'help') return read(`${name} prints its help or version`);
+    switch (sub) {
+        case 'status':
+        case 'url':
+        case 'plan':
+        case 'doctor':
+        case 'whoami':
+            return read(`${key} reads`);
+        case 'caches':
+            return flagSet.has('remove') ? part('C', 'delete', `${key} --remove`, 'removes cached images and volumes') : read(`${key} lists the caches`);
+        case 'remove':
+            return flagSet.has('data') ? part('C', 'delete', `${key} --data`, 'removes the volumes and databases') : change(`${key} keeps volumes and data`);
+        case 'reset':
+            return part('C', 'delete', key, 'deletes the data and starts it again');
+        case 'share':
+            return opens('opens the environment to the network');
+        case 'lifetime':
+            if (never) return opens('a clock of never keeps the environment, or its share, open with no end');
+            if (opts.has('share-for')) return opens('keeps a share open longer');
+            return change(`${key} sets a clock`);
+        case 'settings':
+            if (!op || op === 'get' || op === 'list') return read(`${key} ${op}`.trim());
+            if (op === 'set' || op === 'unset') return pos.slice(2).some((v) => v.trim().toLowerCase() === 'never') ? opens('a default clock of never') : change(`${key} ${op}`);
+            return part('C', 'unknown', `${key} ${op}`, `${key} ${op}: unknown`);
+        case 'mcp':
+            return op === 'serve' ? change(`${key} serve`) : part('C', 'unknown', `${key} ${op}`.trim(), `${key} ${op}: unknown`.trim());
+        case 'up':
+        case 'start':
+            return never ? opens('a lifetime of never keeps the environment with no end') : change(key);
+        case 'logs':
+        case 'stop':
+        case 'switch':
+        case 'sweep':
+        case 'unshare':
+        case 'init':
+            return change(key);
+        default:
+            return part('C', 'unknown', key, `${key}: unknown command`);
+    }
+}
+
 /**
  * The cluster a kubectl or helm line reaches. `--context` names a context; a
  * server override (`--server`, `-s`, helm's `--kube-apiserver`) is a host; a
@@ -1143,6 +1215,7 @@ function segment(env: Env, raw: Segment, stdin?: string): Part[] {
     else if (base === 'git') add(git(env, args));
     else if (base === 'gh') add(gh(env, args));
     else if (base === 'docker' || base === 'podman') add(docker(args));
+    else if (base === 'agent-environment' || base === 'agent-env') add(agentEnvironment(base, args));
     else if (base === 'kubectl' || base === 'oc') add(kubectl(args));
     else if (base === 'helm') add(helm(args));
     else if (base === 'terraform' || base === 'tofu' || base === 'pulumi' || base === 'terragrunt') add(terraform(base, args));
