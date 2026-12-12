@@ -225,7 +225,8 @@ function checkoutLocked(root: string, storesDir: string, env: Env, input: Checko
     const store = path.join(storesDir, `${t.store}.git`);
     const target = below(root, t.rel);
     const git = (args: string[], cwd: string): void => {
-      const r = runGit(args, { cwd, env });
+      // The host's own line-ending settings never rewrite a shipped tree: it holds the snapshot's bytes.
+      const r = runGit(["-c", "core.autocrlf=false", "-c", "core.eol=lf", ...args], { cwd, env });
       if (r.status !== 0) throw refused(`${t.rel}: git ${args[0]}: ${firstLine(r.stderr)}`);
     };
     if (exists(path.join(target, ".git"))) git(["checkout", "-q", "--detach", "--force", t.commit], target);

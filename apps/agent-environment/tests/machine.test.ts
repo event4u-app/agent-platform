@@ -48,7 +48,7 @@ function host(f: Fixture): Host {
     exec(_alias, command, opts = {}) {
       calls.push(command);
       return new Promise<ExecResult>((resolve) => {
-        const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: f.root, EVENT4U_ENVIRONMENT_HOME: home, EVENT4U_ENVIRONMENT_DOCKER: "/nonexistent/docker" };
+        const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: f.root, EVENT4U_ENVIRONMENT_HOME: home, EVENT4U_ENVIRONMENT_DOCKER: "/nonexistent/docker", GIT_CONFIG_PARAMETERS: "'core.autocrlf=true'" };
         const child = spawn("sh", ["-c", command], { env, stdio: ["pipe", "pipe", "pipe"] });
         let stdout = "";
         let stderr = "";
