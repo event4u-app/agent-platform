@@ -4,6 +4,7 @@
 // quarantine until it works again.
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -150,4 +151,52 @@ test("an entry held while re-arming runs survives it, and a record the guard fai
   assert.equal(r.kept, 1);
   assert.equal(r.refused, 0);
   assert.equal(quarantineState().total, 1);
+});
+
+const held = (store: string, text: string) => JSON.stringify({ at: "x", store, text }) + "\n";
+const goneP = (): number => spawnSync(process.execPath, ["-e", ""]).pid!;
+
+test("a held file that cannot be read is left under its own name, and re-arming replays it once it can", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) {
+    t.skip("needs file modes that keep the owner out (POSIX, not root)");
+    return;
+  }
+  const replayed: string[] = [];
+  onRearm("activity", (x) => replayed.push(x));
+  setGuardForTests(null);
+  cleanForStore("activity", "kept");
+  const file = path.join(quarantineDir(), "activity.jsonl");
+  fs.chmodSync(file, 0);
+  setGuardForTests(guardWrite);
+  rearmGuard();
+  assert.deepEqual(fs.readdirSync(quarantineDir()), ["activity.jsonl"], "not stranded under a draining name");
+  fs.chmodSync(file, 0o600);
+  assert.equal(quarantineState().total, 1);
+  rearmGuard();
+  assert.deepEqual(replayed, ["kept"]);
+  assert.equal(quarantineState().total, 0);
+});
+
+test("a file a gone process left draining is counted and replayed; one a live process drains is counted and left to it", () => {
+  const replayed: string[] = [];
+  onRearm("activity", (x) => replayed.push(x));
+  fs.mkdirSync(quarantineDir(), { recursive: true });
+  fs.writeFileSync(path.join(quarantineDir(), `activity.jsonl.draining-${goneP()}`), held("activity", "left behind"));
+  const live = `activity.jsonl.draining-${process.ppid}`;
+  fs.writeFileSync(path.join(quarantineDir(), live), held("activity", "theirs now"));
+  assert.deepEqual(quarantineState(), { stores: { activity: 2 }, total: 2 });
+  assert.equal(rearmGuard().replayed, 1);
+  assert.deepEqual(replayed, ["left behind"]);
+  assert.deepEqual(fs.readdirSync(quarantineDir()), [live], "the live drain is not taken");
+});
+
+test("a held file at the size limit takes no more, so it never grows past what re-arming reads", () => {
+  const LIMIT = 256 * 1024 * 1024;
+  fs.mkdirSync(quarantineDir(), { recursive: true });
+  const file = path.join(quarantineDir(), "activity.jsonl");
+  fs.writeFileSync(file, "");
+  fs.truncateSync(file, LIMIT - 4);
+  setGuardForTests(null);
+  assert.equal(cleanForStore("activity", "one more"), null, "still not written unguarded");
+  assert.equal(fs.statSync(file).size, LIMIT - 4, "nothing appended past the limit");
 });
