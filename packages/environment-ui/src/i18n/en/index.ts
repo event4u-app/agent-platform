@@ -83,7 +83,7 @@ export const en = {
   "env.overview.sharedUntilBy": "shared until {until}, by {who}",
 
   "env.settings.title": "Environment defaults",
-  "env.settings.running": "A changed default never changes a running environment; it counts from the next start.",
+  "env.settings.running": "A changed default never changes a running environment; the lifetime, retention and share defaults count from the next start.",
   "env.settings.lifetime": "Lifetime",
   "env.settings.retention": "Kept after stopping",
   "env.settings.share": "Sharing",
@@ -91,7 +91,7 @@ export const en = {
   "env.settings.hint.lifetime": "How long an environment runs before it stops.",
   "env.settings.hint.retention": "How long a stopped environment keeps its data before it is removed.",
   "env.settings.hint.share": "How long a shared environment stays reachable from the network.",
-  "env.settings.hint.warning": "How long before each deadline you are warned.",
+  "env.settings.hint.warning": "How long before each deadline you are warned. A changed warning lead applies at once.",
   "env.settings.source.setting": "Set by you.",
   "env.settings.source.built-in": "Built-in value.",
   "env.settings.invalid": "Write a duration like 30m, 8h or 7d.",

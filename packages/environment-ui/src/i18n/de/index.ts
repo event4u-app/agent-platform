@@ -85,7 +85,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   "env.overview.sharedUntilBy": "geteilt bis {until}, von {who}",
 
   "env.settings.title": "Vorgaben für Umgebungen",
-  "env.settings.running": "Eine geänderte Vorgabe ändert keine laufende Umgebung; sie gilt ab dem nächsten Start.",
+  "env.settings.running": "Eine geänderte Vorgabe ändert keine laufende Umgebung; Lebensdauer, Aufbewahrung und Freigabe gelten ab dem nächsten Start.",
   "env.settings.lifetime": "Laufzeit",
   "env.settings.retention": "Aufbewahrt nach dem Stoppen",
   "env.settings.share": "Teilen",
@@ -93,7 +93,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   "env.settings.hint.lifetime": "Wie lange eine Umgebung läuft, bevor sie stoppt.",
   "env.settings.hint.retention": "Wie lange eine gestoppte Umgebung ihre Daten behält, bevor sie entfernt wird.",
   "env.settings.hint.share": "Wie lange eine geteilte Umgebung aus dem Netz erreichbar bleibt.",
-  "env.settings.hint.warning": "Wie lange vor jeder Frist du gewarnt wirst.",
+  "env.settings.hint.warning": "Wie lange vor jeder Frist du gewarnt wirst. Eine geänderte Vorwarnzeit gilt sofort.",
   "env.settings.source.setting": "Von dir gesetzt.",
   "env.settings.source.built-in": "Eingebauter Wert.",
   "env.settings.invalid": "Gib eine Dauer wie 30m, 8h oder 7d an.",

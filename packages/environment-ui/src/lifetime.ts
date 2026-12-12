@@ -4,9 +4,9 @@ import { RUNNING_STATES, type Clock, type EnvironmentRecord } from "./contract.j
 
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
-/** Milliseconds of `30m`, `8h`, `7d`; null for anything else, and for zero. */
+/** Milliseconds of `30m`, `8h`, `7d`; null for anything else, zero and a leading zero (the windows' allowlists refuse `04h`). */
 export function parseDuration(v: string): number | null {
-  const m = /^(\d{1,5})(m|h|d)$/.exec(v.trim());
+  const m = /^([1-9]\d{0,4})(m|h|d)$/.exec(v.trim());
   if (!m) return null;
   const ms = Number(m[1]) * UNIT_MS[m[2] as keyof typeof UNIT_MS];
   return ms > 0 ? ms : null;
