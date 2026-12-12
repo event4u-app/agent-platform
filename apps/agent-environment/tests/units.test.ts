@@ -39,10 +39,10 @@ test("the manifest: a valid one parses with defaults; an unknown key or another 
 });
 
 test("the tree of a folder and its main checkout come from .worktrees/<name>", () => {
-  const p = path.join("/x", "shop", ".worktrees", "feat-a", "src");
+  const p = path.resolve("/x", "shop", ".worktrees", "feat-a", "src");
   assert.equal(treeOf(p), "feat-a");
-  assert.equal(mainCheckoutOf(p), path.join("/x", "shop"));
-  assert.equal(treeOf(path.join("/x", "shop")), "main");
+  assert.equal(mainCheckoutOf(p), path.resolve("/x", "shop"));
+  assert.equal(treeOf(path.resolve("/x", "shop")), "main");
 });
 
 test("clocks resolve --for, then the manifest, then the setting, then the built-in", () => {
@@ -93,12 +93,14 @@ test("the overlay check finds a published port, a fixed name, a missing label an
 });
 
 test("bind sources and build contexts under a main checkout move to that repository's tree", () => {
-  const trees = { app: { main: "/r/shop", dir: "/r/shop/.worktrees/feat" }, lib: { main: "/r/lib", dir: "/r/lib" } };
-  assert.equal(retarget("/r/shop/api", trees), "/r/shop/.worktrees/feat/api");
-  assert.equal(retarget("/r/shop", trees), "/r/shop/.worktrees/feat");
-  assert.equal(retarget("/r/shop/.worktrees/other/x", trees), "/r/shop/.worktrees/other/x", "a path already in a tree stays");
-  assert.equal(retarget("/r/shopping/x", trees), "/r/shopping/x");
-  assert.equal(retarget("/r/lib/x", trees), "/r/lib/x");
+  // Native paths: Compose reports bind sources in the host's own form.
+  const r = (...xs: string[]) => path.resolve("/r", ...xs);
+  const trees = { app: { main: r("shop"), dir: r("shop", ".worktrees", "feat") }, lib: { main: r("lib"), dir: r("lib") } };
+  assert.equal(retarget(r("shop", "api"), trees), r("shop", ".worktrees", "feat", "api"));
+  assert.equal(retarget(r("shop"), trees), r("shop", ".worktrees", "feat"));
+  assert.equal(retarget(r("shop", ".worktrees", "other", "x"), trees), r("shop", ".worktrees", "other", "x"), "a path already in a tree stays");
+  assert.equal(retarget(r("shopping", "x"), trees), r("shopping", "x"));
+  assert.equal(retarget(r("lib", "x"), trees), r("lib", "x"));
 });
 
 test("the overlay refuses network_mode: host and a route to a service Compose does not have", () => {
