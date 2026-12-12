@@ -282,3 +282,20 @@ test("copyTree: the destination swapped for a link mid-copy gets nothing more", 
   }
   assert.deepEqual(filesBelow(elsewhere), []);
 });
+
+const modeSkip = { skip: process.platform === "win32" ? "Windows keeps no execute bit, so there is no mode to keep" : false };
+
+test("copyTree: keepExecutable gives a copied executable 0700 and every other file 0600", modeSkip, () => {
+  const root = realTmp("asw-ops-root-");
+  const src = realTmp("asw-ops-src-");
+  fs.mkdirSync(path.join(src, "hooks"));
+  fs.writeFileSync(path.join(src, "hooks", "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(src, "notes.txt"), "x", { mode: 0o644 });
+  const c = confineDir(root, ["store"], msg);
+  copyTreeConfined(c, "hooks", path.join(src, "hooks"), { keepExecutable: true });
+  copyTreeConfined(c, "notes.txt", path.join(src, "notes.txt"), { keepExecutable: true });
+  assert.equal(fs.statSync(path.join(c.dir, "hooks", "run.sh")).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(c.dir, "notes.txt")).mode & 0o777, 0o600);
+  copyTreeConfined(c, "plain", path.join(src, "hooks"));
+  assert.equal(fs.statSync(path.join(c.dir, "plain", "run.sh")).mode & 0o777, 0o600, "without the option every copy is 0600");
+});
