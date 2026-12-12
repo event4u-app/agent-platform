@@ -23,6 +23,8 @@ function tree(files) {
     "apps/agent-nexus/package.json": '{"name":"@event4u/agent-nexus"}\n',
     "apps/agent-space/src/index.ts": "export const s = 1;\n",
     "apps/agent-space/package.json": '{"name":"@event4u/agent-space"}\n',
+    "apps/agent-environment/src/index.ts": "export const v = 1;\n",
+    "apps/agent-environment/package.json": '{"name":"@event4u/agent-environment"}\n',
     ...files,
   };
   for (const [file, text] of Object.entries(all)) {
@@ -176,6 +178,7 @@ test("a third product is checked with no script change, either way", () => {
       "apps/agent-switch/src/a.ts": "export const a = 1;\n",
       "apps/agent-nexus/src/engine.ts": "export const e = 1;\n",
       "apps/agent-space/src/index.ts": "export const s = 1;\n",
+      "apps/agent-environment/src/index.ts": "export const v = 1;\n",
       "apps/agent-fixture/src/cli.ts": "export const c = 1;\n",
       "apps/agent-fixture/package.json": '{"name":"@event4u/agent-fixture"}\n',
     });

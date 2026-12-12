@@ -47,8 +47,8 @@ test("variables that point at real profiles are removed", () => {
   });
   assert.equal(r.status, 0, r.stderr);
   // What remains is what the runner sets itself, each to its own temporary place
-  // (Agent Space's home since its registry entry, roadmap road-to-a-memory-that-travels-with-its-owner 1.3).
-  assert.equal(r.stdout.trim().split("\n")[0], "AGENT_SWITCH_HOME,AGENT_SWITCH_HOST_SOCKET,EVENT4U_SPACE_HOME");
+  // (Agent Space's and Agent Environment's homes since their registry entries).
+  assert.equal(r.stdout.trim().split("\n")[0], "AGENT_SWITCH_HOME,AGENT_SWITCH_HOST_SOCKET,EVENT4U_ENVIRONMENT_HOME,EVENT4U_SPACE_HOME");
 });
 
 test("service and keychain tools are blocked and reported", () => {

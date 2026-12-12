@@ -71,7 +71,7 @@ test("the shared packages select the products that carry them", () => {
   assert.deepEqual(classify("packages/harness/src/classify.ts", graph), ["agent-nexus"]);
   assert.deepEqual(classify("packages/agent-core/src/x.ts", graph), ["agent-nexus"]);
   assert.deepEqual(classify("packages/agent-sdk/src/contract.ts", graph), ["agent-nexus"]);
-  assert.deepEqual(classify("packages/secret-guard/src/x.ts", graph), ["agent-nexus", "agent-space", "agent-switch"]);
+  assert.deepEqual(classify("packages/secret-guard/src/x.ts", graph), ["agent-environment", "agent-nexus", "agent-space", "agent-switch"]);
 });
 
 test("a change without platform-sensitive paths or lines runs on Linux only", () => {
