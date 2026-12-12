@@ -303,13 +303,35 @@ reaches every member's sessions.
 
 ## Phase 5 — Task folders (WQ-4: ADR-012 option B, below the environment repository)
 
-- [ ] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
+- [x] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
       sibling-relative reference between them (the read of the projects roadmap's 0.1)?
-      blocked (2026-12-12): built together with 5.2 (decision 2026-12-12, lane ready2): the detection's only caller is 5.2's placement; a detector with no caller would be dead code.
-- [ ] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
+      done (2026-12-13, built with 5.2): `NX:src/sibling-references.ts` reads each reached member's tracked
+      `composer.json` (`path` repositories), `package.json` (`file:` dependencies) and compose files (`../…`
+      paths, a variable's default included), never `vendor/`, `node_modules/` or a file that is a link; a path
+      that leaves every member or stays in its own is no link; backslashes are separators. `NX:src/task-folder.ts`
+      finds the environment repository through the bridge (`agent-environment project --json`). Tests:
+      `NX:tests/sibling-references.test.ts` (12: each kind, outside, absolute, Windows separators, untracked and
+      vendor files, a linked file, a linked member, unparsable files, no checkout), `NX:tests/task-folder.test.ts`
+      (resolver: off is silent and asks nothing; found; no link; no Agent Environment / unavailable / no
+      repository / one member).
+- [x] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
       path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
       the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
       ready (rescreen 2026-12-12): 1.2 and the bridge (`NX:src/environment.ts:188`, #158) are on main; the task's trees are made in `NX:src/start-choice.ts:285` (`git worktree add`) and `NX:src/tree-set.ts`, which no open PR edits; projects 0.1 named the reference kinds (Composer `path`, compose files, npm `file:`). Built with 5.1; ADR-012 is updated in the same change. 5.3's registration touches `NX:src/worktrees.ts`, which open PR #169 edits.
+      done (2026-12-13): behind `agent-nexus worktree-default task-folders on|off` (off unless turned on; also a
+      switch in Settings › Environments, en + de). `NX:src/tree-set.ts` + `NX:src/start-choice.ts` (`at`) make each
+      reached member's tree at `<root>/.worktrees/<task>/<member path>`, branch `worktree-<task>`, refusing a link on
+      the way and excluding `.worktrees/` in the environment repository's `info/exclude`; a non-member keeps its
+      usual tree; a taken-back tree removes the folders it emptied; `run` and `host start` pass the resolver. No start
+      reaches two checkouts yet (projects 2.3 waits on 0.2), so a start in one member also gets trees of the members its
+      committed build files point at, transitively, for the build only and outside the session's recorded reach (AI council
+      2026-12-13, option A, both seats; `agents/runtime/council/responses/2026-12-13-erdetect-reach.md`, gitignored). A task
+      folder another task holds is refused whole. ADR-012's
+      amendment is Accepted with what was and was not built. Tests: `NX:tests/task-folder.test.ts` (placement, non-member,
+      taken folder, linked `.worktrees`, removal, startTrees lines, single repository, setting, wiring),
+      `NX:tests/worktree-default.test.ts` (task-folders command), `NX:tests/cli-snapshot.test.ts` (help),
+      `NX:gui/src/v3/environment-settings.test.tsx`, `NX:gui/src/older-cli.test.ts`, `NX:gui/src/cli-allowlist.test.ts`
+      + cargo allowlist cases.
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
       blocked (2026-12-12): needs 5.2, and agent-config's cleanup root is part of W-H1 (writer freeze 6.2).
