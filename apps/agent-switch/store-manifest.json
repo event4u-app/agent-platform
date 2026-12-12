@@ -35,6 +35,11 @@
       "file": "src/service.ts",
       "root": "daemon.log",
       "reason": "writes the launchd plist that names daemon.log as the redirect target, opens it as the detached start's stdio and rotates it; writes no line into it (row daemon-log, writer src/daemon.ts)"
+    },
+    {
+      "file": "src/vendor/app-support/plain-read.ts",
+      "root": ".lock",
+      "reason": "the copy of packages/app-support/src/plain-read.ts; withConfinedLock makes <store>/<name>.lock, the writer lock of a store folder its caller gives it, never another store's .lock. No Agent Switch module calls it today; the store guard (src/store-guard-io.ts) uses only its read, list and remove side"
     }
   ],
   "stores": [

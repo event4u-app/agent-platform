@@ -2,7 +2,10 @@
 
 Small modules Agent Switch and Agent Nexus share (roadmap
 `agents/roadmaps/road-to-one-platform-repo.md`, step 6.3). They were byte-identical
-in both products; this package holds them once.
+in both products; this package holds them once. The confined-store helper
+(`plain-dir`, `plain-read`) came from Agent Nexus so Agent Switch's store guard
+keeps its quarantine below the state root too
+(Agent Switch's roadmap `road-to-a-quarantine-kept-inside-its-root`, step 1.1).
 
 A private workspace package with no dependencies: the sources import only node
 built-ins and each other. It is bundled into each product at build time and is
@@ -15,12 +18,14 @@ never a runtime dependency (R5) — Agent Switch keeps zero runtime
 |---|---|---|
 | `src/keep-unknown.ts` | `keepUnknown`, `readStored`, `forget`: a writer rebuilds the value it saves over the stored one, so the other product's data in a shared file survives | 6.3 |
 | `src/notify.ts` | per-session context-threshold detection and the alert config in `telemetry-config.json` | 6.3 |
+| `src/plain-dir.ts` | the confined store: `confineDir`, `writeConfined`, `appendConfined`, `renameConfined` … — every folder a plain part below a root, a symlink or junction on the way refused, never followed | quarantine 1.1 |
+| `src/plain-read.ts` | the read, delete, chmod and lock side of `plain-dir.ts`: a folder found as it stands, never created | quarantine 1.1 |
 | `src/release-notes.ts` | the release-body normaliser a card or a terminal shows (pure, no node imports) | 6.3 |
 | `src/index.ts` | the package entry | 6.3 |
 | `bin/vendor.mjs` | writes the copies each product bundles | 6.3 |
 
-Each product's `src/keep-unknown.ts`, `src/notify.ts` and `src/release-notes.ts`
-re-export the copy, so their callers did not change. `release-notes` also lands in
+Each product's `src/keep-unknown.ts`, `src/notify.ts`, `src/plain-dir.ts`,
+`src/plain-read.ts` and `src/release-notes.ts` re-export the copy, so their callers did not change. `release-notes` also lands in
 each GUI (`gui/src/vendor/app-support`), whose `gui/src/release-notes.ts`
 re-exports it; the GUI is a browser bundle, so that target holds only
 `release-notes.ts` and never a file importing `node:`.
