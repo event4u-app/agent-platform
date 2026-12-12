@@ -195,6 +195,7 @@ const CURRENT: Record<string, unknown> = {
   "swarm list": { hostable: true, swarms: [] },
   "swarm lineup list": { lineups: [] },
   "crowd list": { off: false, runs: [], cards: [] },
+  "crowd ramp list": { on: false, ramps: [], cards: [] },
   "project list": { schema: 1, state: "ok", projects: [] },
   "project git": { ok: true, schema: 1, project: { id: "p-1a2b3c4d", name: "Shop", revision: 1 }, readAt: "2026-12-07T10:00:00.000Z", members: [] },
 };
@@ -730,6 +731,11 @@ const LACKS: Record<string, () => Promise<void>> = {
   "crowd stop": async () => crowdOnlyList(),
   "crowd on": async () => crowdOnlyList(),
   "crowd off": async () => crowdOnlyList(),
+  // The ramps are read only after `crowd list` answered: a CLI without `crowd` is never asked for them.
+  "crowd ramp list": async () => crowdOnlyList(),
+  "crowd ramp ask": async () => crowdOnlyList(),
+  "crowd ramp decline": async () => crowdOnlyList(),
+  "crowd ramp off": async () => crowdOnlyList(),
   // A project is only ever one `project list` returned, and the old CLI returns none.
   "project show": async () => projectOnlyList(),
   "project resolve": async () => projectOnlyList(),
@@ -1021,6 +1027,19 @@ describe("the places beside a command an older CLI lacks", () => {
     expect(known).toBe(true);
   });
 
+  it("a CLI that has `crowd` but not `crowd ramp`: one note under Ramps, the runs still show, no error", async () => {
+    // As the CLI before ramps answered: crowd's own usage line, which names no `ramp`.
+    shell.raws.set("crowd ramp list", { code: 1, stdout: "", stderr: "usage: agent-nexus crowd list | ask --url U --visitors N --seconds S --visit F | show <id> | answer <id> | stop <id> | on | off" });
+    const toast = vi.fn();
+    inWindow(h(CrowdsSlot, { toast }), CURRENT);
+    await asked("crowd ramp list");
+    await waitFor(() => expect(view.getByText(t("crowd.ramp.lacking"))).toBeTruthy());
+    expect(view.getByText(t("crowd.page.empty"))).toBeTruthy();
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+    expect(new Set(callsTo("crowd"))).toEqual(new Set(["list", "ramp"]));
+  });
+
   it("the window leaves the New swarm switch out when told the CLI has no `swarm`", () => {
     const swarms = () => null;
     const props = { data: windowData(), act: vi.fn(), newSession: { n: 1 } };
@@ -1188,6 +1207,9 @@ describe("the screens that call ipc.ts's swarm, crowd and project functions", ()
     crowdOn: ["./v3/adapter/crowds.tsx"],
     crowdOff: ["./v3/adapter/crowds.tsx"],
     showCrowd: [],
+    listCrowdRamps: ["./v3/adapter/crowds.tsx"],
+    declineCrowdRamp: ["./v3/adapter/crowds.tsx"],
+    crowdRampOff: ["./v3/adapter/crowds.tsx"],
     showProject: [],
     resolveProjectStart: ["./v3/adapter/actions.ts", "./v3/adapter/files.tsx"],
     setProjectDefault: ["./v3/adapter/actions.ts"],
