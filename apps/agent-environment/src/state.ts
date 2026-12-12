@@ -43,11 +43,30 @@ export interface EnvRecord {
   links: LinkResult[];
   /** Phase 6 seam: switch → on|off as resolved at start. */
   switches: Record<string, "on" | "off">;
-  /** Phase 8 seam: where the gateway listens; 127.0.0.1 until shared. */
+  /** Where the gateway listens; 127.0.0.1 until shared. */
   bind: { address: string; shared: boolean };
+  /** The running share (roadmap Phase 8), null or absent when not shared. */
+  share?: ShareInfo | null;
   op: string | null;
   created: string;
   updated: string;
+}
+
+export type DataClass = "synthetic" | "real";
+
+export interface ShareInfo {
+  address: string;
+  /** The interface the address was on when shared; null for every interface. */
+  interface: string | null;
+  url: string;
+  /** The login name of the person who shared it. */
+  by: string;
+  since: string;
+  until: string;
+  dataClass: DataClass;
+  /** Whether the data class came from the manifest or was assumed (none declared). */
+  dataClassDeclared: boolean;
+  user: string;
 }
 
 /** `<project>.<tree>`; a tree name outside [a-z0-9-] gets a slug and a short hash. */

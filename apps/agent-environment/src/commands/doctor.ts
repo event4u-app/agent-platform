@@ -1,13 +1,18 @@
 import * as path from "node:path";
 
-import { engineError, engineFindings, fileFindings, type Finding } from "../doctor.js";
+import { engineError, engineFindings, fileFindings, type Finding, type Row, shareReadiness, undecidedRows } from "../doctor.js";
 import { EXIT } from "../errors.js";
 import { findManifest, loadManifest } from "../manifest.js";
+import { type Check, type Firewall, readFirewall, shareChecks } from "../share.js";
 import { listStates } from "../state.js";
 import type { Ctx } from "./context.js";
 
+const SHARE_FINDING: Record<string, Finding["check"]> = { address: "share-address" };
+
 export async function doctorCommand(c: Ctx): Promise<number> {
   const findings: Finding[] = [];
+  const readiness: Row[] = [];
+  const undecided: Row[] = [];
   let manifestFile: string | null = null;
   let note = "";
   try {
@@ -19,20 +24,36 @@ export async function doctorCommand(c: Ctx): Promise<number> {
     const m = loadManifest(manifestFile);
     const dir = m.compose.repository ? (m.repositories[m.compose.repository]?.path as string) : m.dir;
     findings.push(...fileFindings(m, dir));
+    readiness.push(...shareReadiness(m, dir));
+    undecided.push(...undecidedRows(m, dir));
   }
   let notOwned: { kind: string; name: string }[] | null = null;
   let engine: string | null = null;
+  const states = listStates(c.env);
   try {
-    const r = await engineFindings(c.deps.engine, listStates(c.env));
+    const r = await engineFindings(c.deps.engine, states);
     findings.push(...r.orphans);
     notOwned = r.notOwned;
   } catch (e) {
     engine = engineError(e);
   }
+  const shares: { env: string; url: string; checks: Check[] }[] = [];
+  for (const rec of states.filter((s) => s.share)) {
+    const checks = await shareChecks(c.deps, rec);
+    shares.push({ env: rec.id, url: rec.share?.url as string, checks });
+    for (const k of checks.filter((x) => !x.ok)) {
+      const check = SHARE_FINDING[k.check] ?? (/without the credential/.test(k.detail) && !/no answer/.test(k.detail) ? "share-open" : "share-unreachable");
+      findings.push({ check, file: "(engine)", line: 0, detail: `${rec.id}: ${k.detail}` });
+    }
+  }
+  const firewall: Firewall | null = c.deps.host ? await readFirewall(c.deps.host, c.deps.platform ?? process.platform) : null;
   const rel = (f: string): string => (path.isAbsolute(f) ? path.relative(c.deps.cwd, f) || f : f);
-  const human = `${note}${findings.map((f) => `${f.check}: ${rel(f.file)}${f.line ? `:${f.line}` : ""}: ${f.detail}\n`).join("")}${
+  const rows = (title: string, xs: readonly Row[]): string => (xs.length ? `${title}\n${xs.map((f) => `  ${f.check}: ${rel(f.file)}${f.line > 1 ? `:${f.line}` : ""}: ${f.detail}\n`).join("")}` : "");
+  const human = `${note}${findings.map((f) => `${f.check}: ${rel(f.file)}${f.line ? `:${f.line}` : ""}: ${f.detail}\n`).join("")}${rows("before sharing (what the product must read from its environment):", readiness)}${rows("left open in the manifest:", undecided)}${
+    shares.length ? `shares:\n${shares.map((s) => `  ${s.env} at ${s.url}: ${s.checks.map((k) => `${k.ok ? "ok" : "PROBLEM"} ${k.check} (${k.detail})`).join("; ")}\n`).join("")}` : ""
+  }${firewall ? `firewall: ${firewall.state} — ${firewall.detail}\n` : ""}${
     notOwned ? `not owned (sweep never touches these): ${notOwned.length ? notOwned.map((n) => `${n.kind} ${n.name}`).join(", ") : "nothing"}\n` : `engine: ${engine}\n`
   }doctor: ${findings.length} finding(s)\n`;
-  c.emit({ ok: findings.length === 0, manifest: manifestFile, findings, notOwned, engine }, human);
+  c.emit({ ok: findings.length === 0, manifest: manifestFile, findings, shareReadiness: readiness, undecided, shares, firewall, notOwned, engine }, human);
   return findings.length ? EXIT.failed : EXIT.ok;
 }

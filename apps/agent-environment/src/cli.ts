@@ -12,6 +12,7 @@ import { initCommand } from "./commands/init.js";
 import { planCommand } from "./commands/plan.js";
 import { logsCommand, statusCommand, urlCommand } from "./commands/status.js";
 import { removeCommand, stopCommand } from "./commands/stop.js";
+import { shareCommand, unshareCommand } from "./commands/share.js";
 import { sweepCommand } from "./commands/sweep.js";
 import { opWorker, upCommand } from "./commands/up.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
@@ -20,6 +21,7 @@ import type { Deps } from "./environment.js";
 import { EnvError, EXIT } from "./errors.js";
 import { HELP } from "./help.js";
 import { fetchProbe } from "./probe.js";
+import { hostRunner } from "./share.js";
 import { sweep, sweepDue } from "./sweep.js";
 
 export { CONTRACT, type Io };
@@ -52,7 +54,22 @@ export function realDeps(io: Io): Deps {
       child.unref();
       return child.pid ?? null;
     },
+    host: hostRunner,
+    confirm: io.tty ? (q) => askTerminal(q) : undefined,
   };
+}
+
+/** One line from the terminal; the question goes to stderr so --json stdout stays the contract. */
+async function askTerminal(question: string): Promise<string | null> {
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
+  try {
+    return await rl.question(question);
+  } catch {
+    return null;
+  } finally {
+    rl.close();
+  }
 }
 
 const NO_SWEEP = new Set(["help", "__op"]);
@@ -81,6 +98,10 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return doctorCommand(c);
     case "sweep":
       return sweepCommand(c);
+    case "share":
+      return shareCommand(c);
+    case "unshare":
+      return unshareCommand(c);
     case "__op":
       return opWorker(c);
     default:

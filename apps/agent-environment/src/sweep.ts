@@ -8,13 +8,14 @@ import { listResources, L, type Resource } from "./compose.js";
 import { type Env } from "./home.js";
 import { past } from "./lifetime.js";
 import { oldOps, readOp, removeOp, settle } from "./ops.js";
+import { unshareEnv } from "./share.js";
 import { listStates, RUNNING, writeState } from "./state.js";
 
 export const OP_KEEP_MS = 7 * 86_400_000;
 
 export interface SweepAction {
   env: string;
-  action: "stopped" | "removed" | "failed-op" | "error";
+  action: "stopped" | "removed" | "unshared" | "failed-op" | "error";
   detail: string;
 }
 
@@ -41,6 +42,10 @@ export async function sweep(env: Env, deps: Deps, opts: { orphans: boolean } = {
             continue;
           }
         }
+      }
+      if (rec.share && past(rec.share.until, now)) {
+        await unshareEnv(env, deps, rec.id);
+        actions.push({ env: rec.id, action: "unshared", detail: `the share ran out at ${rec.share.until}; back on 127.0.0.1, its credential deleted` });
       }
       if ((RUNNING.includes(rec.state) || rec.state === "failed") && past(rec.clocks.lifetime.deadline, now)) {
         const r = await stopEnv(env, deps, rec.id, `the lifetime ran out at ${rec.clocks.lifetime.deadline}`);
@@ -70,6 +75,7 @@ export async function sweep(env: Env, deps: Deps, opts: { orphans: boolean } = {
 export function sweepDue(env: Env, now: Date): boolean {
   return listStates(env).some(
     (rec) =>
+      (!!rec.share && past(rec.share.until, now)) ||
       ((RUNNING.includes(rec.state) || rec.state === "failed") && past(rec.clocks.lifetime.deadline, now)) ||
       ((rec.state === "stopped" || rec.state === "parked" || rec.state === "failed") && past(rec.clocks.retention.deadline, now)) ||
       (rec.op !== null && rec.state === "starting"),

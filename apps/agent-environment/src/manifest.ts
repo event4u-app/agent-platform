@@ -85,11 +85,14 @@ export interface Manifest {
   compose: { repository: string | null; files: string[]; env: EnvSpec | null };
   gateway: GatewaySpec;
   env: Record<string, EnvSpec>;
-  data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[] };
+  /** `class`: the data class sharing reads (roadmap 8.2); null when the manifest does not say. */
+  data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[]; class: "synthetic" | "real" | null };
   links: Link[];
   switches: Record<string, SwitchSpec>;
   lifetime: Partial<Record<ClockName, string>>;
   forbiddenHosts: string[];
+  /** Keys that switch a service's debug pages on; a share warns while one is on (roadmap 8.4). */
+  debugKeys: string[];
 }
 
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -181,7 +184,7 @@ export function parseManifest(text: string, file: string): Manifest {
   } catch (e) {
     throw refused(`${file}: not valid YAML: ${(e as Error).message.split("\n")[0]}`);
   }
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "lifetime", "forbidden_hosts"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "lifetime", "forbidden_hosts", "debug_keys"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -227,7 +230,9 @@ export function parseManifest(text: string, file: string): Manifest {
   }
   if (compose.env) repo(compose.env.repository, "compose.env.repository");
 
-  const d = r.obj(top.data, "data", ["server", "databases", "caches"]);
+  const d = r.obj(top.data, "data", ["server", "databases", "caches", "class"]);
+  const dataClass = r.optStr(d.class, "data.class");
+  if (dataClass !== null && dataClass !== "synthetic" && dataClass !== "real") r.bad("data.class", "synthetic or real");
   let server: DataServer | null = null;
   if (d.server !== undefined && d.server !== null) {
     const s = r.obj(d.server, "data.server", ["engine", "container", "user", "password_secret", "template"]);
@@ -273,7 +278,9 @@ export function parseManifest(text: string, file: string): Manifest {
 
   const forbiddenHosts = r.list(top.forbidden_hosts, "forbidden_hosts").map((h, i) => r.str(h, `forbidden_hosts[${i}]`, /^[A-Za-z0-9.-]+$/).toLowerCase());
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches }, links, switches, lifetime, forbiddenHosts };
+  const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
+
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, class: dataClass as "synthetic" | "real" | null }, links, switches, lifetime, forbiddenHosts, debugKeys };
 }
 
 export function loadManifest(file: string): Manifest {

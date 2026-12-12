@@ -59,3 +59,17 @@ test("a lock held by a live process is refused with exit 3 after the wait; a dea
   assert.equal(await withLock(lock, { what: "the thing", waitMs: 200 }, () => "ran"), "ran");
   assert.equal(fs.existsSync(lock), false, "released after the work");
 });
+
+test("a lock file still empty (its creator has not written its pid yet) is waited for, not taken over; an old empty one is", async (t) => {
+  const dir = tempDir(t);
+  const lock = path.join(dir, "x.lock");
+  fs.writeFileSync(lock, "");
+  await assert.rejects(
+    withLock(lock, { what: "the thing", waitMs: 200 }, () => "ran"),
+    (e: any) => e.exit === 3,
+    "an empty lock is being written by its creator; taking it over hands out the same slot twice",
+  );
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(lock, old, old);
+  assert.equal(await withLock(lock, { what: "the thing", waitMs: 200 }, () => "ran"), "ran");
+});

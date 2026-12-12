@@ -6,21 +6,40 @@ import type { Route } from "./manifest.js";
 
 export const GATEWAY_SERVICE = "ae-gateway";
 
-/** Where the gateway listens. `shared` is the seam sharing (roadmap Phase 8) turns on. */
+/**
+ * Where the gateway listens. Shared, it listens twice: loopback on container
+ * port 80 without a credential, and the shared address on container port 81
+ * behind basic auth. Ports, not source addresses, tell the two apart, because
+ * the engine rewrites a request's source address on its way in.
+ */
 export interface Binding {
   address: string;
   port: number;
   shared: boolean;
+  /** The htpasswd file mounted for the protected listener; set exactly when shared. */
+  authFile?: string | null;
 }
 
 export const loopback = (port: number): Binding => ({ address: "127.0.0.1", port, shared: false });
+
+export const PLAIN_PORT = 80;
+export const PROTECTED_PORT = 81;
+export const AUTH_FILE_IN_CONTAINER = "/etc/nginx/ae-share.htpasswd";
+
+/** Every interface: a bind there would collide with the loopback listener, so only the protected one runs. */
+export const ALL_INTERFACES = new Set(["0.0.0.0", "::"]);
 
 /** Longest path first, so /api/v2/ wins over /api/ and / comes last. */
 export function sortedRoutes(routes: readonly Route[]): Route[] {
   return [...routes].sort((a, b) => b.path.length - a.path.length || a.path.localeCompare(b.path));
 }
 
-export function nginxConf(routes: readonly Route[]): string {
+export interface ConfOptions {
+  /** Adds the protected listener (port 81, basic auth) beside the plain one. */
+  auth?: { realm: string } | null;
+}
+
+export function nginxConf(routes: readonly Route[], opts: ConfOptions = {}): string {
   const blocks = sortedRoutes(routes).map((r) => {
     const upstream = `http://${r.service}:${r.port}`;
     const rewrite = r.strip && r.path !== "/" ? `    rewrite ^${r.path.replace(/\/$/, "")}/?(.*)$ /$1 break;\n` : "";
@@ -42,11 +61,16 @@ map $http_upgrade $connection_upgrade {
   default upgrade;
   ''      close;
 }
-server {
-  listen 80;
+${server(PLAIN_PORT, blocks, null)}${opts.auth ? server(PROTECTED_PORT, blocks, opts.auth.realm) : ""}`;
+}
+
+function server(port: number, blocks: readonly string[], realm: string | null): string {
+  const auth = realm === null ? "" : `  auth_basic "${realm.replace(/[^A-Za-z0-9 ._-]/g, "")}";\n  auth_basic_user_file ${AUTH_FILE_IN_CONTAINER};\n`;
+  return `server {
+  listen ${port};
   resolver 127.0.0.11 valid=10s ipv6=off;
   client_max_body_size 256m;
-${blocks.join("")}}
+${auth}${blocks.join("")}}
 `;
 }
 
@@ -60,12 +84,20 @@ export interface GatewayInputs {
 
 /** The gateway's Compose service, in the long syntax `docker compose config` emits. */
 export function gatewayService(g: GatewayInputs): Record<string, unknown> {
+  const b = g.binding;
+  const port = (host: string, target: number) => ({ mode: "ingress", host_ip: host, target, published: String(b.port), protocol: "tcp" });
+  const ports = !b.shared ? [port(b.address, PLAIN_PORT)] : ALL_INTERFACES.has(b.address) ? [port(b.address, PROTECTED_PORT)] : [port("127.0.0.1", PLAIN_PORT), port(b.address, PROTECTED_PORT)];
+  const volumes: Record<string, unknown>[] = [{ type: "bind", source: g.confFile, target: "/etc/nginx/conf.d/default.conf", read_only: true, bind: { create_host_path: false } }];
+  if (b.shared) {
+    if (!b.authFile) throw new Error("a shared gateway needs its credential file");
+    volumes.push({ type: "bind", source: b.authFile, target: AUTH_FILE_IN_CONTAINER, read_only: true, bind: { create_host_path: false } });
+  }
   return {
     image: g.image,
     restart: "no",
     labels: g.labels,
-    ports: [{ mode: "ingress", host_ip: g.binding.address, target: 80, published: String(g.binding.port), protocol: "tcp" }],
-    volumes: [{ type: "bind", source: g.confFile, target: "/etc/nginx/conf.d/default.conf", read_only: true, bind: { create_host_path: false } }],
+    ports,
+    volumes,
     networks: Object.fromEntries(g.networks.map((n) => [n, null])),
   };
 }

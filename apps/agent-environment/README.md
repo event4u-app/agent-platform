@@ -6,8 +6,11 @@ of this machine, for a lifetime you set. A headless command-line tool; it works
 without Agent Nexus and reads none of its stores. Not released yet: the names are
 checked first (see the contract § Names).
 
-The manifest format, the states, the `--json` contract and the exit codes are in
-[`docs/contracts/environment.md`](docs/contracts/environment.md).
+- [Start](docs/start.md): from a project to an open browser and back.
+- [The manifest](docs/manifest.md): every key of `agent-environment.yml`.
+- [Why is my environment not ready?](docs/not-ready.md)
+- [The contract](docs/contracts/environment.md): the manifest schema, the states,
+  the `--json` shapes, sharing and its threat model, the exit codes.
 
 ## Commands
 
@@ -25,6 +28,8 @@ agent-environment remove                # containers go, data and slot stay
 agent-environment remove --data         # everything goes (a person's act)
 agent-environment doctor                # what keeps environments apart; what it does not own
 agent-environment sweep                 # stop what ran out, remove what is past its retention
+agent-environment share --for 1h        # open it to the network behind a password (a person's act)
+agent-environment unshare               # back to 127.0.0.1 only
 agent-environment help
 ```
 
