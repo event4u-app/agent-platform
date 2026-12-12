@@ -6,11 +6,12 @@
  */
 
 import { useState } from "react";
-import { EnvironmentCard, Overview } from "@event4u/environment-ui";
+import { Overview } from "@event4u/environment-ui";
 
 import { t } from "../i18n/index.js";
 import type { EnvironmentView } from "../environment-bridge.js";
 import type { EnvironmentActions } from "./adapter/environments.js";
+import { WiredCard } from "./environment-cards.js";
 import { PageBody } from "./pages.js";
 
 export const ENVIRONMENT_INSTALL_COMMAND = "npm install -g @event4u/agent-environment";
@@ -37,17 +38,7 @@ export function EnvironmentsPage({ view, now, busy, actions }: { view: Environme
           {(() => {
             const env = current(view, selected);
             return env ? (
-              <EnvironmentCard
-                env={env}
-                now={now}
-                busy={busy.has(env.id)}
-                onOpen={actions.open}
-                onCopy={actions.copy}
-                onStart={(id) => void actions.start(id)}
-                onStop={(id) => void actions.stop(id)}
-                onExtend={(id) => void actions.extend(id)}
-                onRemove={(id) => void actions.park(id)}
-              />
+              <WiredCard key={env.id} env={env} now={now} busy={busy} actions={actions} />
             ) : null;
           })()}
         </div>

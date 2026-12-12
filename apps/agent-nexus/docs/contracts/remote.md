@@ -11,7 +11,7 @@ port, no listener, no relay. SSH is the only way in.
 
 | Way | How | Answers |
 |---|---|---|
-| Your own login | `ssh <host> agent-nexus remote rpc` with any key that logs you in | `needs.list`, `approval.allow_once`, `approval.deny`, `capacity.status`. Nothing else: a start or a send needs a door. An SSH login is you and could run any command; this surface is a convenience, not a sandbox. |
+| Your own login | `ssh <host> agent-nexus remote rpc` with any key that logs you in | `needs.list`, `approval.allow_once`, `approval.deny`, `capacity.status`, `environment.status`. Nothing else: a start or a send needs a door. An SSH login is you and could run any command; this surface is a convenience, not a sandbox. |
 | A door | One key per device, whose `authorized_keys` line forces `agent-nexus remote rpc --door <name>.<id>` | Only the methods its scopes name (below). |
 
 Both need `agent-nexus remote ssh on`; turning it off closes every door too.
@@ -68,6 +68,7 @@ a forced command, a device may also send one request as its SSH command
 | `send` | `send` | `session`, `text` | Text into a running session: a chat gets a `{mode:"remote", seen:false}` turn; a hosted session gets it in its input line without Enter, so only your Enter submits it. Once per door and request id (below) |
 | `session.start` | `start` | `project`, `prompt`, `agent`?, `mode`? | Below |
 | `capacity.status` | `view` | none | The machine verdict, read only: what `agent-nexus capacity status --json` prints ([machine-capacity contract](../../../../docs/contracts/machine-capacity.md)) |
+| `environment.status` | `view` | none | Agent Environment's environments, read only (below) |
 
 Any other method answers `not_implemented`. Unknown fields at any level, a wrong
 type, a control character where one line is expected, or a line over 64 KiB
@@ -89,6 +90,21 @@ A reason outside the verdict's codes is kept as `other`. A reading ends at its t
 (10 s by default), and its pipes are closed then, even when the killed `ssh` leaves
 something holding them open. Its only caller today is a crowd run with
 `crowd settings set targetRoom on`.
+
+**Environments** (`environment.status`, road-to-environments-started-from-nexus 5.3).
+One `agent-environment status --json --read-only` per request: no sweep, nothing
+written, nothing kept. The answer is a whitelist. A door without `titles` gets
+numbers, `{installed: true, total, states: {ready: n, stopped: n, …}}`; a door with
+`titles`, and your own login, get `{installed: true, environments: [{id, state,
+url, lifetimeDeadline}]}`, where `url` is the address on this machine only
+(loopback, else null) and `lifetimeDeadline` the lifetime clock's ISO deadline,
+else null. No secret name, share address or holder, bind address, folder,
+database, file, manifest, Compose project or warning text is ever passed on.
+Agent Environment not installed answers `{installed: false}`; one that does not
+answer, fails or speaks another contract is `rejected` with a sentence naming the
+reason, never its output. Opening stays a person's act on the machine itself: no
+method starts, stops, extends, shares or removes an environment
+([Agent Environment's contract § Who may open](../../../agent-environment/docs/contracts/environment.md)).
 
 ## Starting from outside (6.2, 6.4)
 
@@ -152,7 +168,8 @@ agent session it refuses every method, with or without a door: an agent never
 reaches a door locally by naming it. Where the process table cannot be read
 (Windows today), every method that acts is refused, with or without a door
 (`approval.*`, `question.answer`, `needs.later`, `send`, `session.start`); only
-`needs.list` and `needs.summary` answer. On such a machine doors are view-only
+the viewing methods answer (`needs.list`, `needs.summary`, `capacity.status`,
+`environment.status`). On such a machine doors are view-only
 until the table can be read: a local agent could otherwise reach them through
 `ssh localhost` with any key that logs in.
 
@@ -177,6 +194,7 @@ not on.
 | (c) Replay | Door (`<name>.<id>`) and request id are the idempotency key: the same start twice starts one session, the same send twice delivers once; a door added again under its name is a new door | "session.start: a registered project starts once…", "(c) a send with the same door and request id…", "(c) a send still being delivered…", "(a) a door removed and added again…" |
 | (d) Injection through names or params | Door name grammar; strict params; 64 KiB line limit | "door names: …", "a door name written into remote.json by hand…", "(d) malformed requests are bad_request…" |
 | (e) Titles to a vendor cloud | Numbers only unless the door has `titles` | "(e) needs.summary is numbers only…", "(e) needs.list over a door without titles…" |
+| (g) Environment names and addresses to a vendor cloud | `environment.status` is numbers only without `titles`; with them id, state, loopback address and lifetime deadline; never a share address, secret name or folder; no method opens, shares, extends, stops or removes an environment | "(g) environment.status over a door without titles is numbers only…", "(g) environment.status: the owner's own login reads it with titles…", "(g) no remote method opens an environment…", "(g) the reading behind environment.status is one `status --json --read-only`…" |
 | (f) A remote turn passing as the owner's | Never `seen`; never counts as owner text; a hosted session gets no Enter | "(f) send through a door reaches a chat…", "(f) … presses no Enter" |
 
 Honest limits: a door key is a file on a device. Anyone holding it can do what its

@@ -170,3 +170,28 @@ test("a claude typed into a terminal is never moved: with the repository default
   assert.equal(calls.started[0]!.cwd, repo);
   assert.equal(fs.existsSync(path.join(repo, ".worktrees")), false);
 });
+
+test("a hosted start names the folder's environment and never carries another session's from the outer shell (environments 5.1)", async () => {
+  const seen: string[] = [];
+  const { deps, calls } = fake({
+    env: { PATH: "/usr/bin", AGENT_NEXUS_ENVIRONMENT: "other.env", AGENT_NEXUS_ENVIRONMENT_URL: "http://127.0.0.1:1/", AGENT_NEXUS_ENVIRONMENT_STATUS: "x" },
+    sessionEnvironment: (cwd) => (seen.push(cwd), { AGENT_NEXUS_ENVIRONMENT: "shop.feat-a", AGENT_NEXUS_ENVIRONMENT_URL: "http://127.0.0.1:47101/", AGENT_NEXUS_ENVIRONMENT_STATUS: "agent-environment status shop.feat-a --json" }),
+  });
+  await launch("claude", "/as/claude/work/config", ["fix it"], deps);
+  assert.deepEqual(seen, ["/w/app"]);
+  assert.equal(calls.started[0].env?.AGENT_NEXUS_ENVIRONMENT, "shop.feat-a");
+  const [script] = calls.envSeen;
+  for (const k of ["AGENT_NEXUS_ENVIRONMENT", "AGENT_NEXUS_ENVIRONMENT_URL", "AGENT_NEXUS_ENVIRONMENT_STATUS"]) assert.doesNotMatch(script, new RegExp(`^export ${k}=`, "m"), k);
+  // Without the dependency (the setting's reader absent): still never carried.
+  const plain = fake({ env: { PATH: "/usr/bin", AGENT_NEXUS_ENVIRONMENT: "other.env" } });
+  await launch("claude", "/as/claude/work/config", ["fix it"], plain.deps);
+  assert.doesNotMatch(plain.calls.envSeen[0], /^export AGENT_NEXUS_ENVIRONMENT=/m);
+});
+
+test("the real terminal start reads the folder's environment (environments 5.1 wiring)", async () => {
+  const { realLaunchDeps } = await import("../src/commands/launch.js");
+  const d = realLaunchDeps();
+  assert.equal(typeof d.sessionEnvironment, "function");
+  // The setting ships off: every key is present and empty, so a window never keeps an inherited value.
+  assert.deepEqual(d.sessionEnvironment!(d.cwd), { AGENT_NEXUS_ENVIRONMENT: "", AGENT_NEXUS_ENVIRONMENT_URL: "", AGENT_NEXUS_ENVIRONMENT_STATUS: "" });
+});

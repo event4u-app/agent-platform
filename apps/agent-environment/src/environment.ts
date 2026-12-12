@@ -23,6 +23,7 @@ import { readSettings } from "./settings.js";
 import type { ClockName } from "./manifest.js";
 import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
 import type { SshTransport } from "./machine.js";
+import { type Weight, weightOfPlan, weightView } from "./weight.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
 import { resolveTrees } from "./trees.js";
@@ -86,6 +87,7 @@ export interface PlanView {
   maximum: string | null;
   links: { from: string; to: string }[];
   switches: { name: string; kind: string; value: string; values: readonly string[]; source: string; detail: string }[];
+  weight: Weight;
   leftOut: string[];
   dependencies: { service: string; manager: string; path: string; cache: string }[];
   dataClass: string;
@@ -107,6 +109,7 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
   const port = existing?.port ?? portOf(env, slot);
   const trees = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
   const sw = resolveSwitches(t.manifest, existing ? { values: existing.switches, sources: existing.switchSources ?? {} } : null, trees, switchFlags, deps.changes ?? gitChanges);
+  const switchRows = Object.entries(t.manifest.switches).map(([name, s]) => ({ name, kind: s.kind, value: sw.values[name] as string, values: s.values, source: sw.sources[name]?.source ?? "default", detail: sw.sources[name]?.detail ?? "" }));
   const sel = planSelection(t.manifest, model, sw.values);
   const dc = dataClassOf(t.manifest);
   const clocks = existing && forFlag === undefined ? restartLifetime(existing.clocks, deps.now()) : resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks, maximum: t.manifest.lifetimeMaximum }, deps.now());
@@ -127,7 +130,8 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
     clocks,
     maximum: t.manifest.lifetimeMaximum,
     links: t.manifest.links.filter((l) => !sel.leftOut.includes(l.from) && !sel.leftOut.includes(l.to)).map((l) => ({ from: l.from, to: l.to })),
-    switches: Object.entries(t.manifest.switches).map(([name, s]) => ({ name, kind: s.kind, value: sw.values[name] as string, values: s.values, source: sw.sources[name]?.source ?? "default", detail: sw.sources[name]?.detail ?? "" })),
+    switches: switchRows,
+    weight: weightView(weightOfPlan(switchRows)),
     leftOut: sel.leftOut,
     dependencies: Object.entries(t.manifest.dependencies).map(([service, d]) => ({ service, manager: d.manager, path: d.path, cache: cacheVolume(d.manager) })),
     dataClass: dc.class,
@@ -425,10 +429,19 @@ async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: Co
   return writeState(env, { ...rec, links: results, state: broken.length ? "degraded" : "ready", reason: broken.length ? `broken: ${broken.map((b) => `${b.from} → ${b.to}`).join(", ")}` : null }, deps.now(), deps.guard);
 }
 
-export async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>): Promise<T> {
+/** A step decided on a record read before the lock no longer holds for the record read under it (another process changed it). */
+export class NoLongerDue extends Error {
+  constructor(readonly id: string) {
+    super(`${id} changed since it was read; nothing was done`);
+  }
+}
+
+/** `still`: checked first on the record read under the lock; false throws NoLongerDue and nothing runs. */
+export async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>, still?: (rec: EnvRecord) => boolean, waitMs = 15_000): Promise<T> {
   const home = openHome(env) as string;
-  return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs: 15_000 }, async () => {
+  return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs }, async () => {
     const rec = mustState(env, id);
+    if (still && !still(rec)) throw new NoLongerDue(id);
     const running = activeOp(env, rec.op, deps.now(), deps.guard);
     if (running) throw busy(`${id} has operation ${running.id} (${running.kind}) running; agent-environment up ${id} follows it`);
     return fn(rec);
@@ -442,7 +455,7 @@ export interface StopResult {
 }
 
 /** Stops the containers; slot, data and address stay. `reason` says who stopped it. */
-export async function stopEnv(env: Env, deps: Deps, id: string, reason: string): Promise<StopResult> {
+export async function stopEnv(env: Env, deps: Deps, id: string, reason: string, still?: (rec: EnvRecord) => boolean): Promise<StopResult> {
   return underEnvLock(env, deps, id, async (rec) => {
     const now = deps.now();
     if (rec.state !== "stopped" && rec.state !== "parked") {
@@ -459,7 +472,7 @@ export async function stopEnv(env: Env, deps: Deps, id: string, reason: string):
     dropCredential(env, id);
     const next = writeState(env, { ...rec, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks, bind: { address: "127.0.0.1", shared: false }, share: null }, now, deps.guard);
     return { id, state: next.state, retentionDeadline: next.clocks.retention.deadline };
-  });
+  }, still);
 }
 
 export function loadManifestOr(rec: EnvRecord): Manifest | null {
@@ -482,7 +495,7 @@ export interface RemoveResult {
  * the rendered files go; volumes, databases and the slot stay (state parked).
  * With `data` (a person's act): everything, and the slot is free again.
  */
-export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean, caller: Caller | null): Promise<RemoveResult> {
+export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean, caller: Caller | null, still?: (rec: EnvRecord) => boolean): Promise<RemoveResult> {
   if (data && caller) requirePerson(caller, "a removal that deletes data (--data)");
   const home = openHome(env) as string;
   return underEnvLock(env, deps, id, async (rec) => {
@@ -527,7 +540,7 @@ export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean,
       writeState(env, { ...rec, state: "parked", reason: "removed without its data", bind: { address: "127.0.0.1", shared: false }, share: null, files: tf.kept.map((p) => rec.files.find((f) => f.path === p)).filter((f): f is { path: string; sha256: string } => !!f), links: [], op: null, clocks: endShare(startRetention(rec.clocks, deps.now())) }, deps.now(), deps.guard);
     }
     return out;
-  });
+  }, still);
 }
 
 export interface SwitchResult {
@@ -660,15 +673,21 @@ function opsOf(env: Env, id: string): string[] {
 
 export interface StatusView extends EnvRecord {
   services: { service: string; state: string; health: string }[] | null;
+  /** With --services: the values each switch takes; null when not live or no manifest. */
+  switchValues?: Record<string, readonly string[]> | null;
 }
 
 export async function statusOf(env: Env, deps: Deps, rec: EnvRecord, live: boolean): Promise<StatusView> {
   let services: StatusView["services"] = null;
+  let switchValues: Record<string, readonly string[]> | null = null;
   if (live && RUNNING.includes(rec.state)) {
     const m = loadManifestOr(rec);
-    if (m) services = await psServices(deps.engine, target(env, rec, m));
+    if (m) {
+      services = await psServices(deps.engine, target(env, rec, m));
+      switchValues = Object.fromEntries(Object.entries(m.switches).map(([name, s]) => [name, s.values]));
+    }
   }
-  return { ...rec, services };
+  return live ? { ...rec, services, switchValues } : { ...rec, services };
 }
 
 export const allStates = listStates;

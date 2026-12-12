@@ -121,7 +121,7 @@ import { SwarmFields } from "./v3/swarm.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
 import { SpaceSlot } from "./v3/adapter/space.js";
 import { EnvironmentsProvider, useEnvironments } from "./v3/adapter/environments.js";
-import { EnvironmentNoticesRow } from "./v3/environment-settings.js";
+import { EnvironmentAutosweepRow, EnvironmentNoticesRow, EnvironmentSessionRow } from "./v3/environment-settings.js";
 import { withEnvironmentsPage } from "./v3/adapter/environments-page.js";
 import { BoardPage } from "./v3/board/BoardPage.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
@@ -194,6 +194,8 @@ const CURRENT: Record<string, unknown> = {
   "prompt-suggestions status": { enabled: true },
   "worktree-branch-offer status": { enabled: false },
   "environment-notices status": { enabled: true },
+  "environment session status": { contract: 1, session: { enabled: false, variables: ["AGENT_NEXUS_ENVIRONMENT", "AGENT_NEXUS_ENVIRONMENT_URL", "AGENT_NEXUS_ENVIRONMENT_STATUS"] } },
+  "environment autosweep status": { contract: 1, autosweep: { enabled: false, everyMs: 300000 } },
   "active-cli-repair status": { enabled: false },
   "protection default": { enabled: true, thresholdPct: 90 },
   "swarm list": { hostable: true, swarms: [] },
@@ -658,6 +660,16 @@ const LACKS: Record<string, () => Promise<void>> = {
     inWindow(h(EnvironmentNoticesRow));
     await asked("environment-notices status");
     expect(switchNamed(t("environments.settings.notices")).disabled).toBe(true);
+  },
+  "environment session status": async () => {
+    inWindow(h(EnvironmentSessionRow));
+    await asked("environment session status");
+    expect(switchNamed(t("environments.settings.session")).disabled).toBe(true);
+  },
+  "environment autosweep status": async () => {
+    inWindow(h(EnvironmentAutosweepRow));
+    await asked("environment autosweep status");
+    expect(switchNamed(t("environments.settings.autosweep")).disabled).toBe(true);
   },
   "active-cli-repair status": async () => {
     inWindow(h(ActiveCliRepairRow));

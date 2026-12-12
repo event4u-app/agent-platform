@@ -17,6 +17,7 @@ import { configDir, identity, isDisabled, listProfiles, readBinaryPath, readTerm
 import { provider as providerOf } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { CHAT_SESSION_ENV } from "../chat-session-env.js";
+import { SESSION_ENV_KEYS, tmuxEnvironmentOverlay } from "../environment-session.js";
 import { encodeProjectDir, listSessions, locateSession } from "../sessions.js";
 import { LAUNCH_PLAIN_EXIT, terminalStartPlan, type StartContext, type SyncProvider } from "../terminal-sync.js";
 
@@ -25,7 +26,7 @@ import { selfCommand, syncClaudeProfile } from "./shared.js";
 
 
 /** Never carried from the outer shell: the outer terminal's own, and what the host sets per window. */
-const NOT_CARRIED = ["TMUX", "TMUX_PANE", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "ITERM_SESSION_ID", "ITERM_PROFILE", "WINDOWID", "SHLVL", "PWD", "OLDPWD", "COLUMNS", "LINES", "AGENT_SWITCH_HOST_PANE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", CHAT_SESSION_ENV];
+const NOT_CARRIED = ["TMUX", "TMUX_PANE", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "ITERM_SESSION_ID", "ITERM_PROFILE", "WINDOWID", "SHLVL", "PWD", "OLDPWD", "COLUMNS", "LINES", "AGENT_SWITCH_HOST_PANE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", CHAT_SESSION_ENV, ...SESSION_ENV_KEYS];
 
 export interface LaunchHost {
   start(o: StartOptions): HostedSession;
@@ -51,6 +52,8 @@ export interface LaunchDeps {
   extraArgs(provider: SyncProvider, account: string, cwd: string): string[];
   /** Environment the host sets for the window (agent-config's home). */
   extraEnv(provider: SyncProvider, account: string): Record<string, string>;
+  /** The variables naming the environment of the session's folder (src/environment-session.ts), each key present. */
+  sessionEnvironment?(cwd: string): Record<string, string>;
   envDir: string;
   host: LaunchHost;
   /** Join the view in this terminal. When `gone()` says the program ended, `close()` ends the view so the terminal returns. */
@@ -85,7 +88,9 @@ export async function launch(provider: SyncProvider, dir: string, argv: readonly
       args = ["--resume", newest, ...args];
     }
   }
-  const extraEnv = d.extraEnv(provider, account);
+  // Its environment when the setting is on (road-to-environments-started-from-nexus 5.1): its keys are then not carried
+  // from the outer shell, so a session never inherits another session's environment.
+  const extraEnv = { ...d.extraEnv(provider, account), ...(d.sessionEnvironment?.(d.cwd) ?? {}) };
   fs.mkdirSync(d.envDir, { recursive: true, mode: 0o700 });
   const envFile = path.join(d.envDir, `${crypto.randomUUID()}.sh`);
   fs.writeFileSync(envFile, envScript(d.env, new Set([...NOT_CARRIED, ...Object.keys(extraEnv)])), { mode: 0o600 });
@@ -163,6 +168,7 @@ export function realLaunchDeps(): LaunchDeps {
     bin: (p) => readBinaryPath(p) ?? providerOf(p).binary,
     extraArgs: (p, a, cwd) => remoteControlArgs(p, a, false, path.basename(cwd), readRemote()),
     extraEnv: (p, a) => sessionAgentConfigEnv(p, a),
+    sessionEnvironment: (cwd) => tmuxEnvironmentOverlay(cwd),
     envDir: path.join(ROOT, "host", "env"),
     host: {
       start: (o) => {

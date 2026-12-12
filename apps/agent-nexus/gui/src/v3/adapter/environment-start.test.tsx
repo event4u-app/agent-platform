@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { EnvironmentAnswer, EnvironmentPlace } from "../../ipc.js";
 import { setLangForTests, t } from "../../i18n/index.js";
-import { BASELINE_MIB, DEV_SERVER_MIB } from "../../environment-weight.js";
 import { useState } from "react";
 import { StartEnvironmentDialog, startPlanOf, treePlaceOf, type EnvironmentStartIo } from "./environment-start.js";
 
@@ -19,6 +18,7 @@ const planAnswer = (over: Record<string, unknown> = {}): EnvironmentAnswer => ({
     contract: 1,
     plan: {
       id: "shop.main",
+      weight: { memoryMiB: 1120 },
       clocks: { lifetime: { value: "4h", source: "manifest" }, retention: { value: "7d", source: "built-in" }, share: { value: "2h", source: "built-in" } },
       switches: [
         { name: "gps", kind: "switch", value: "off", values: ["on", "off"], source: "manifest" },
@@ -48,7 +48,14 @@ async function open(fake: EnvironmentStartIo, onClose = vi.fn(), refresh = vi.fn
 
 describe("startPlanOf", () => {
   it("reads the resolved lifetime, the on/off switches and the weight", () => {
-    expect(startPlanOf(planAnswer())).toEqual({ ok: true, id: "shop.main", defaultLifetime: { value: "4h", source: "manifest" }, switches: { gps: "off", search: "on" }, weightMiB: BASELINE_MIB + DEV_SERVER_MIB });
+    expect(startPlanOf(planAnswer())).toEqual({ ok: true, id: "shop.main", defaultLifetime: { value: "4h", source: "manifest" }, switches: { gps: "off", search: "on" }, weightMiB: 1120 });
+  });
+
+  it("the weight is the plan's own number, none from an older product that prints none", () => {
+    for (const weight of [undefined, null, { memoryMiB: "lots" }, { memoryMiB: -1 }]) {
+      const p = startPlanOf(planAnswer({ weight }));
+      expect(p.ok && "weightMiB" in p).toBe(false);
+    }
   });
 
   it("a plan without a lifetime clock starts from the built-in 8h", () => {
@@ -71,9 +78,15 @@ describe("StartEnvironmentDialog", () => {
     expect(screen.getByTestId("env-start-default").textContent).toContain("4h");
     expect((screen.getByRole("checkbox", { name: "gps" }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("checkbox", { name: "search" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(new RegExp(`${BASELINE_MIB + DEV_SERVER_MIB} MiB`))).toBeTruthy();
+    expect(screen.getByText(/1120 MiB/)).toBeTruthy();
     // A lifetime of never is not the window's (roadmap 2.3).
     expect(screen.queryByRole("radio", { name: /never/i })).toBeNull();
+  });
+
+  it("an older product's plan has no weight: the dialog shows none", async () => {
+    await open(io(planAnswer({ weight: undefined })));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.queryByText(/MiB/)).toBeNull();
   });
 
   it("a refused plan shows the message and no dialog", async () => {
@@ -100,6 +113,36 @@ describe("StartEnvironmentDialog", () => {
     expect(screen.getByRole("alert").textContent).toContain("not enough memory");
     expect(onClose).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("a start that would have been held does not close at once: it says why, with a Close button, and still reads status", async () => {
+    const capacity = { verdict: "hold", wouldHold: ["the machine holds new starts (memory-low)"], machine: { verdict: "hold", reason: "memory-low", source: "nexus", holds: true }, engine: { verdict: "go", reason: "ok" } };
+    const fake = io(planAnswer(), { ok: true, value: { contract: 1, op: "op-1", capacity } });
+    const { onClose, refresh } = await open(fake);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Start" })));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("Started. It would have waited: The machine is short of memory.");
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a start with nothing holding closes at once, as before", async () => {
+    const capacity = { verdict: "go", wouldHold: [], machine: { verdict: "go", reason: "ok" }, engine: { verdict: "go", reason: "ok" } };
+    const fake = io(planAnswer(), { ok: true, value: { contract: 1, capacity } });
+    const { onClose } = await open(fake);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Start" })));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a start refused for capacity shows the translated reason, not the product's sentence, in German too", async () => {
+    setLangForTests("de");
+    const detail = { exit: 3, needs: "capacity", capacity: { wouldHold: ["the machine holds new starts (memory-low)"], machine: { verdict: "hold", reason: "memory-low" }, engine: { verdict: "go", reason: "ok" } } };
+    const fake = io(planAnswer(), { ok: false, reason: "failed", message: "shop.main is not started: the machine holds new starts (memory-low)", code: 3, detail });
+    await open(fake);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /Start/i })));
+    expect(screen.getByRole("alert").textContent).toBe("Nicht gestartet: Der Rechner hat zu wenig Arbeitsspeicher.");
   });
 
   it("one start at a time: a second click while the first runs sends nothing", async () => {

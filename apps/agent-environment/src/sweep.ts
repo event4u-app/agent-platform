@@ -3,15 +3,16 @@
 // past its retention, marks an operation whose process is gone as failed, and
 // drops finished operation records after a week. An engine error on one
 // environment is reported and the others still go.
-import { type Deps, removeEnv, stopEnv } from "./environment.js";
+import { type Deps, NoLongerDue, removeEnv, stopEnv, underEnvLock } from "./environment.js";
 import { listContainers, listResources, L, type Resource } from "./compose.js";
+import { EnvError, EXIT } from "./errors.js";
 import { type Env } from "./home.js";
 import { past } from "./lifetime.js";
 import { oldOps, readOp, removeOp, settle } from "./ops.js";
 import { rebuildLost } from "./rebuild.js";
 import { unshareEnv } from "./share.js";
 import { GATEWAY_SERVICE } from "./gateway.js";
-import { listStates, RUNNING, writeState } from "./state.js";
+import { type EnvRecord, listStates, RUNNING, writeState } from "./state.js";
 
 export const OP_KEEP_MS = 7 * 86_400_000;
 
@@ -49,6 +50,11 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
     left = r.orphans;
   }
   for (const a of opts.reconcile ? await reconcile(env, deps) : []) actions.push(a);
+  // Decided on this listing, taken before any lock; each step decides again on the record it reads under the lock.
+  const shareOver = (r: EnvRecord): boolean => !!r.share && past(r.share.until, now);
+  const sharedBlind = (r: EnvRecord): boolean => r.bind.shared && !r.share;
+  const lifetimeOver = (r: EnvRecord): boolean => (RUNNING.includes(r.state) || r.state === "failed") && past(r.clocks.lifetime.deadline, now);
+  const retentionOver = (r: EnvRecord): boolean => (r.state === "stopped" || r.state === "parked" || r.state === "failed") && past(r.clocks.retention.deadline, now);
   for (const rec of listStates(env)) {
     try {
       if (rec.op) {
@@ -57,28 +63,30 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
           const s = settle(env, op, now, deps.guard);
           if (s.state === "running") continue;
           if (rec.state === "starting") {
-            writeState(env, { ...rec, state: "failed", reason: s.error }, now, deps.guard);
+            await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "failed", reason: s.error }, now, deps.guard), (cur) => cur.op === rec.op && cur.state === "starting");
             actions.push({ env: rec.id, action: "failed-op", detail: s.error ?? "" });
             continue;
           }
         }
       }
-      if (rec.share && past(rec.share.until, now)) {
-        await unshareEnv(env, deps, rec.id);
-        actions.push({ env: rec.id, action: "unshared", detail: `the share ran out at ${rec.share.until}; back on 127.0.0.1, its credential deleted` });
-      } else if (rec.bind.shared && !rec.share) {
+      if (shareOver(rec)) {
+        await unshareEnv(env, deps, rec.id, shareOver);
+        actions.push({ env: rec.id, action: "unshared", detail: `the share ran out at ${rec.share?.until}; back on 127.0.0.1, its credential deleted` });
+      } else if (sharedBlind(rec)) {
         // Fail closed: off loopback with no known deadline (a record rebuilt without a share-deadline label).
-        await unshareEnv(env, deps, rec.id);
+        await unshareEnv(env, deps, rec.id, sharedBlind);
         actions.push({ env: rec.id, action: "unshared", detail: `bound to ${rec.bind.address} with no known share deadline; back on 127.0.0.1` });
       }
-      if ((RUNNING.includes(rec.state) || rec.state === "failed") && past(rec.clocks.lifetime.deadline, now)) {
-        const r = await stopEnv(env, deps, rec.id, `the lifetime ran out at ${rec.clocks.lifetime.deadline}`);
+      if (lifetimeOver(rec)) {
+        const r = await stopEnv(env, deps, rec.id, `the lifetime ran out at ${rec.clocks.lifetime.deadline}`, lifetimeOver);
         actions.push({ env: rec.id, action: "stopped", detail: `lifetime ran out; removed with its data after ${r.retentionDeadline}` });
-      } else if ((rec.state === "stopped" || rec.state === "parked" || rec.state === "failed") && past(rec.clocks.retention.deadline, now)) {
-        await removeEnv(env, deps, rec.id, true, null);
+      } else if (retentionOver(rec)) {
+        await removeEnv(env, deps, rec.id, true, null, retentionOver);
         actions.push({ env: rec.id, action: "removed", detail: `retention ran out at ${rec.clocks.retention.deadline}` });
       }
     } catch (e) {
+      // Another process changed it since the listing: the next sweep decides on the new record.
+      if (e instanceof NoLongerDue) continue;
       actions.push({ env: rec.id, action: "error", detail: (e as Error).message });
     }
   }
@@ -122,16 +130,26 @@ export async function reconcile(env: Env, deps: Deps, only?: string): Promise<Sw
   for (const rec of recs) {
     const mine = containers.filter((r) => r.labels[L.id] === rec.id);
     const down = mine.filter((r) => r.state !== "running");
+    // The container listing belongs to the record as listed: a record written since (a start) is decided by the next round.
+    const unchanged = (cur: EnvRecord): boolean => cur.updated === rec.updated;
     try {
       if (!mine.some((r) => r.state === "running")) {
-        const r = await stopEnv(env, deps, rec.id, "its containers were not running (the engine or the machine restarted); agent-environment start starts it again");
+        const r = await stopEnv(env, deps, rec.id, "its containers were not running (the engine or the machine restarted); agent-environment start starts it again", unchanged);
         actions.push({ env: rec.id, action: "stopped", detail: `its containers were not running; removed with its data after ${r.retentionDeadline}` });
       } else if (down.length && (rec.state === "ready" || down.some(isGateway))) {
         const parts = down.map((r) => r.labels["com.docker.compose.service"] ?? r.name).sort();
-        writeState(env, { ...rec, state: "degraded", reason: `not running: ${parts.join(", ")}; agent-environment up ${rec.id} starts them again` }, deps.now(), deps.guard);
+        // No wait: every status runs this, and a held lock means another process is changing the record (a removal
+        // holds it for minutes); the next round decides on what it wrote.
+        try {
+          await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "degraded", reason: `not running: ${parts.join(", ")}; agent-environment up ${rec.id} starts them again` }, deps.now(), deps.guard), unchanged, 0);
+        } catch (e) {
+          if (e instanceof EnvError && e.exit === EXIT.busy) continue;
+          throw e;
+        }
         actions.push({ env: rec.id, action: "degraded", detail: `not running: ${parts.join(", ")}` });
       }
     } catch (e) {
+      if (e instanceof NoLongerDue) continue;
       actions.push({ env: rec.id, action: "error", detail: (e as Error).message });
     }
   }

@@ -83,6 +83,132 @@ describe("EnvironmentCards", () => {
   });
 });
 
+describe("EnvironmentCards, parts, switches and logs (2.1)", () => {
+  const withSwitch = { ...A, switches: { gps: "off", frontend: "built" } };
+  const detail = (services: { service: string; state: string; health: string | null }[], switchValues: Record<string, string[]> | null = { gps: ["on", "off"], frontend: ["built", "watch", "off"] }): EnvironmentAnswer => ({
+    ok: true,
+    value: { contract: 1, environment: { ...withSwitch, services, switchValues } },
+  });
+  const web = [{ service: "web", state: "running", health: "healthy" }];
+  function rich(over: Partial<EnvironmentsIo> = {}) {
+    const io = fakeIo(ok([withSwitch])) as EnvironmentsIo & { calls: string[][] };
+    io.statusOne = vi.fn(async (id: string) => (io.calls.push(["one", id]), detail(web)));
+    io.switch = vi.fn(async (id: string, name: string, value: string) => (io.calls.push(["switch", id, name, value]), { ok: true, value: { contract: 1 } } as EnvironmentAnswer));
+    io.logs = vi.fn(async (id: string, tail: number, service?: string) => (io.calls.push(["logs", id, String(tail), service ?? ""]), { ok: true, value: { contract: 1, env: id, service: service ?? null, logs: "line one\nline two" } } as EnvironmentAnswer));
+    Object.assign(io, over);
+    return io;
+  }
+
+  it("reads the state per part once when the card shows, merges it onto the shared record, and again after an action of that environment", async () => {
+    const io = rich();
+    await within_(io, <EnvironmentCards envs={[withSwitch as never]} />);
+    expect(io.calls.filter((c) => c[0] === "one")).toEqual([["one", "shop-a"]]);
+    expect(screen.getByText("running · healthy")).toBeTruthy();
+    expect(io.status).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await act(async () => {});
+    expect(io.calls.filter((c) => c[0] === "one")).toHaveLength(2);
+  });
+
+  it("reads the parts again when the shared reading shows a new state, never on a reading that changed nothing", async () => {
+    const io = rich();
+    const ui = (env: unknown) => (
+      <EnvironmentsProvider io={io} toast={vi.fn()} openUrl={vi.fn()} visible={() => true}>
+        <EnvironmentCards envs={[env as never]} />
+      </EnvironmentsProvider>
+    );
+    const { rerender } = render(ui({ ...withSwitch, state: "starting" }));
+    await act(async () => {});
+    expect(io.calls.filter((c) => c[0] === "one")).toHaveLength(1);
+    rerender(ui({ ...withSwitch, state: "starting", updated: "2026-12-12T10:00:30.000Z" }));
+    await act(async () => {});
+    expect(io.calls.filter((c) => c[0] === "one")).toHaveLength(1);
+    rerender(ui({ ...withSwitch, state: "ready" }));
+    await act(async () => {});
+    expect(io.calls.filter((c) => c[0] === "one")).toHaveLength(2);
+  });
+
+  it("offers the values the answer names for a switch and sets it, then reads again", async () => {
+    const io = rich();
+    await within_(io, <EnvironmentCards envs={[withSwitch as never]} />);
+    const fe = screen.getByRole("combobox", { name: "Switch frontend" }) as HTMLSelectElement;
+    expect(Array.from(fe.options).map((o) => o.value)).toEqual(["built", "watch", "off"]);
+    fireEvent.change(fe, { target: { value: "watch" } });
+    await act(async () => {});
+    expect(io.calls).toContainEqual(["switch", "shop-a", "frontend", "watch"]);
+    expect(io.status).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a refused switch as the window's notice", async () => {
+    const io = rich({ switch: vi.fn(async () => ({ ok: false, reason: "refused", message: "no such switch", code: 2 }) as EnvironmentAnswer) });
+    const toast = vi.fn();
+    render(
+      <EnvironmentsProvider io={io} toast={toast} openUrl={vi.fn()} visible={() => true}>
+        <EnvironmentCards envs={[withSwitch as never]} />
+      </EnvironmentsProvider>,
+    );
+    await act(async () => {});
+    fireEvent.change(screen.getByRole("combobox", { name: "Switch gps" }), { target: { value: "on" } });
+    await act(async () => {});
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "alert", text: expect.stringContaining("no such switch") }));
+  });
+
+  it("never lets an older reading of the parts overwrite a newer one, and drops one that arrives after unmount", async () => {
+    let first!: (a: EnvironmentAnswer) => void;
+    const io = rich();
+    let n = 0;
+    io.statusOne = vi.fn((id: string) => {
+      n++;
+      if (n === 1) return new Promise<EnvironmentAnswer>((r) => (first = r));
+      return Promise.resolve(detail([{ service: "web", state: "stopped", health: null }]));
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { unmount } = render(
+      <EnvironmentsProvider io={io} toast={vi.fn()} openUrl={vi.fn()} visible={() => true}>
+        <EnvironmentCards envs={[withSwitch as never]} />
+      </EnvironmentsProvider>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await act(async () => {});
+    expect(screen.getByText("stopped")).toBeTruthy();
+    await act(async () => first(detail(web)));
+    expect(screen.getByText("stopped")).toBeTruthy();
+    expect(screen.queryByText("running · healthy")).toBeNull();
+    unmount();
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("falls back to the parts from the trees and the switches from their state when the product cannot answer with parts", async () => {
+    const io = rich({ statusOne: vi.fn(async () => ({ ok: false, reason: "lacking", message: "", code: 2 }) as EnvironmentAnswer) });
+    await within_(io, <EnvironmentCards envs={[withSwitch as never]} />);
+    expect(screen.getByText("this tree")).toBeTruthy();
+    const gps = screen.getByRole("combobox", { name: "Switch gps" }) as HTMLSelectElement;
+    expect(Array.from(gps.options).map((o) => o.value)).toEqual(["on", "off"]);
+  });
+
+  it("shows the logs of the environment and of one part, and closes them", async () => {
+    const io = rich();
+    await within_(io, <EnvironmentCards envs={[withSwitch as never]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Logs" }));
+    await act(async () => {});
+    expect(io.calls).toContainEqual(["logs", "shop-a", "200", ""]);
+    expect(screen.getByTestId("env-logs").textContent).toBe("line one\nline two");
+    fireEvent.click(screen.getByRole("button", { name: "Logs of web" }));
+    await act(async () => {});
+    expect(io.calls).toContainEqual(["logs", "shop-a", "200", "web"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close logs" }));
+    expect(screen.queryByTestId("env-logs")).toBeNull();
+  });
+
+  it("offers no switch and no logs when the io has no call for them", async () => {
+    await within_(fakeIo(ok([withSwitch])), <EnvironmentCards envs={[withSwitch as never]} />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Logs" })).toBeNull();
+  });
+});
+
 const SHOP: ProjectJson = { id: "p-1", name: "Shop", revision: 1, pinned: false, archived: false, order: 0, members: [{ kind: "repo", path: "/w/shop", remote: null, main: true, present: true }] };
 
 function project(env: EnvironmentsIo) {

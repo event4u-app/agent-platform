@@ -54,6 +54,8 @@ describe("v3 IPC calls", () => {
     [() => ipc.environmentUp({ dir: "/Users/me/shop", tree: "feature-x" }, "4h", { search: "off", gps: "on" }), ["environment", "up", "--dir", "/Users/me/shop", "--tree", "feature-x", "--for", "4h", "--switch=gps=on", "--switch=search=off", "--json"]],
     [() => ipc.setEnvironmentNotices(true), ["environment-notices", "on"]],
     [() => ipc.setEnvironmentNotices(false), ["environment-notices", "off"]],
+    [() => ipc.setEnvironmentAutosweep(true), ["environment", "autosweep", "on"]],
+    [() => ipc.setEnvironmentAutosweep(false), ["environment", "autosweep", "off"]],
   ] as const)("%# runs the exact CLI line", async (call, args) => {
     await call();
     expect(create).toHaveBeenCalledWith("agent-nexus", [...args]);
@@ -77,6 +79,24 @@ describe("v3 IPC calls", () => {
     expect(create).toHaveBeenLastCalledWith(expect.anything(), ["environment-notices", "status", "--json"]);
     execute.mockResolvedValueOnce({ code: 0, stdout: '{"enabled":false}', stderr: "" });
     expect(await ipc.getEnvironmentNotices()).toBe(false);
+  });
+
+  it("the autosweep switch reads `environment autosweep status --json`; anything but enabled true is off, a CLI without it is null", async () => {
+    execute.mockResolvedValueOnce({ code: 0, stdout: '{"contract":1,"autosweep":{"enabled":true,"everyMs":300000}}', stderr: "" });
+    expect(await ipc.environmentAutosweep()).toBe(true);
+    expect(create).toHaveBeenLastCalledWith(expect.anything(), ["environment", "autosweep", "status", "--json"]);
+    execute.mockResolvedValueOnce({ code: 0, stdout: '{"contract":1,"autosweep":{"enabled":"yes"}}', stderr: "" });
+    expect(await ipc.environmentAutosweep()).toBe(false);
+    execute.mockResolvedValueOnce({ code: 0, stdout: "{}", stderr: "" });
+    expect(await ipc.environmentAutosweep()).toBe(false);
+    execute.mockResolvedValueOnce({ code: 1, stdout: "", stderr: "usage: agent-nexus environment …" });
+    expect(await ipc.environmentAutosweep()).toBeNull();
+  });
+
+  it("a failed environment call keeps the product's error object as detail", async () => {
+    const error = { exit: 3, message: "held", needs: "capacity", capacity: { wouldHold: ["x"] } };
+    execute.mockResolvedValueOnce({ code: 3, stdout: JSON.stringify({ error }), stderr: "" });
+    expect(await ipc.environmentStart("e-1")).toEqual({ ok: false, reason: "failed", message: "held", code: 3, detail: error });
   });
 
   it("a failing engine call reads as a stopped engine", async () => {

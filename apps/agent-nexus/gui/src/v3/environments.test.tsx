@@ -85,6 +85,22 @@ describe("Environments page", () => {
     expect(a.stop).toHaveBeenCalledWith("a-env");
   });
 
+  it("the overview shows the weight a record has and says unknown for one without", () => {
+    const view = { kind: "ok", environments: [{ ...record("a-env"), weight: { memoryMiB: 1120 } }, record("b-env")], warnings: [] } as unknown as EnvironmentView;
+    page(view);
+    const rows = screen.getAllByTestId("env-row");
+    expect(rows[0]!.textContent).toContain("1120 MiB");
+    expect(rows[1]!.textContent).toContain("unknown");
+  });
+
+  it("the selected card offers switches and logs when the actions can", () => {
+    const a = { ...actions(), setSwitch: vi.fn(async () => {}), logs: vi.fn(async () => "lines") };
+    page({ kind: "ok", environments: [{ ...record("a-env"), switches: { gps: "off" } }], warnings: [] } as unknown as EnvironmentView, a);
+    fireEvent.change(screen.getByRole("combobox", { name: "Switch gps" }), { target: { value: "on" } });
+    expect(a.setSwitch).toHaveBeenCalledWith("a-env", "gps", "on");
+    expect(screen.getByRole("button", { name: "Logs" })).toBeTruthy();
+  });
+
   it("German page text exists", () => {
     setLangForTests("de");
     page({ kind: "lacking" });

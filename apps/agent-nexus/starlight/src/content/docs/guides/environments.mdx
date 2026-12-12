@@ -60,7 +60,9 @@ its data too.
 While Agent Environment is installed and answering, the window has an
 **Environments** page (its stripe item is not there otherwise, and nothing else
 in the window changes): every environment of the machine with its state, time
-left and sharing, and the card of the one you select. The same card shows on a
+left, memory and sharing, and the card of the one you select. The memory is the
+expected weight Agent Environment prints for a running environment; with an older
+Agent Environment that prints none, the column says unknown. The same card shows on a
 project's **Environment** tab, on a tree's environment button and as a chip in a
 session's status bar. A tree without one has a start button: the start runs from
 the repository's main checkout with `--tree <name>` (the tree's folder name), and
@@ -71,7 +73,13 @@ is that tree's and not main's.
 A warning that an environment is about to stop, lose its data or end its sharing
 arrives as a notice; the one about a lifetime has **Extend**, which adds one
 hour. Open, Copy address, Start, Stop and Remove (which only parks it) are on the
-card. For now sharing, removing data and a lifetime of `never` stay terminal
+card. A card also names the state of each part (read from the engine once when
+the card shows and again after an action on it, never with the 30-second reading;
+with an older Agent Environment the parts come from the trees, without a state),
+offers each switch with the values it takes (on or off, built or watch, off,
+shared or own) and has **Logs** for the whole environment and for each part,
+showing the newest 200 lines under the card. The start dialog shows the expected
+memory of the plan when Agent Environment prints one. For now sharing, removing data and a lifetime of `never` stay terminal
 acts.
 
 ## Warnings
@@ -106,9 +114,66 @@ environment on unchanged, so a command an agent runs through Agent Nexus is
 still an agent's. The desktop app may run only the calls listed in its
 allowlist; sharing, deleting data and a lifetime of `never` are not on it.
 
+## In a session's variables
+
+With `agent-nexus environment session on` or the Session variables switch in
+Settings › Environments (off until you turn it on), a session
+Agent Nexus starts in a folder of an environment gets three variables:
+`AGENT_NEXUS_ENVIRONMENT` (its id), `AGENT_NEXUS_ENVIRONMENT_URL` (its address
+on this machine, `http://127.0.0.1:<port>/`; left out when the record names no
+such address) and `AGENT_NEXUS_ENVIRONMENT_STATUS` (the command that reads its
+state now, `agent-environment status <id> --json --read-only`: it changes
+nothing). The environment is the one whose part is nearest around the
+session's folder (a tree's own environment, even stopped, before one of the
+checkout holding the tree), found with one `agent-environment status --json
+--read-only` as the session starts (at most 5 s; past it the session starts
+without). That covers a start from the terminal, `run --tmux`, the window's
+chats (Claude, Codex and ACP agents), hosted sessions and their restarts, and
+headless turns.
+A session start never starts an environment: it is started from its card, the
+CLI, or by the agent through Agent Environment's own MCP server. No secret, share
+address or folder is ever put there, and a session never inherits another
+session's environment: with the setting off, or no environment for the folder,
+the three variables are removed (in a hosted window, which can set a variable
+but not remove one, they are empty). `agent-nexus environment session off` turns it
+off again; `agent-nexus environment session [--json]` shows it.
+
+## Agents and MCP
+
+An agent asks Agent Nexus's MCP server which environment its session works in
+with `environment_get`, a read verb behind the catalog (`nexus_find`,
+`nexus_read`; the `sessions` group). It answers the environment's id, state,
+address on this machine and the command that reads its state again — or none,
+or that Agent Environment is not installed. It never names a secret, a share
+address or a folder, and under `--scope` a session outside it is unknown.
+Agent Nexus only names the environment: starting, stopping or extending one is
+Agent Environment's own MCP server, `agent-environment mcp serve`, run in the
+session's folder. Sharing, removing and a lifetime of `never` stay yours.
+
+
+## From the Agent Nexus service
+
+Agent Environment sweeps expired lifetimes and retention by itself while an
+environment runs, and whenever one of its commands runs; the window also reads
+`status` every 30 seconds. On a machine where the Agent Nexus service runs
+without the window (a login service from `agent-nexus service install`, a
+headless box), with no environment running and nobody typing a command, nothing
+sweeps: a stopped environment outlives its retention, and a clock that ran out
+across a restart waits.
+
+`agent-nexus environment autosweep on` has the service run
+`agent-environment sweep --json` every 5 minutes (the first a minute after it
+starts) and write each action to `daemon.log`. It ships off, because it makes
+the service start another product's program on a timer; turn it on where the
+gap above applies. The call runs in a child process, so the service never waits
+on it, and a missing Agent Environment is logged once and skipped.
+
+Turn it off again with `agent-nexus environment autosweep off`;
+`agent-nexus environment autosweep` shows the state.
+
 ## Undo
 
 Everything an environment start makes is Agent Environment's and is removed with
 `agent-nexus environment remove <env> --data` (or `agent-environment remove <env> --data`;
 without `--data` both only park it).
-Agent Nexus adds no file, setting or process of its own for it.
+Agent Nexus adds no file or process of its own for it; its one setting, the service sweep above, is off until you turn it on.
