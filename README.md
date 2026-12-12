@@ -46,6 +46,7 @@ separate user account or a virtual machine.
 | `apps/agent-switch/` | Agent Switch, with its own `agents/` planning tree |
 | `apps/agent-nexus/` | Agent Nexus, with its own `agents/` planning tree |
 | `apps/agent-space/` | Agent Space, the owner's memory as files: a headless CLI, not released yet (name check first); planned in `agents/roadmaps/road-to-a-memory-that-travels-with-its-owner.md` ([README](apps/agent-space/README.md)) |
+| `apps/agent-environment/` | Agent Environment, running copies of a project one per tree: a headless CLI, not released yet (name check first); planned in `agents/roadmaps/road-to-an-environment-every-tree-can-start.md` ([README](apps/agent-environment/README.md)) |
 | `packages/theme/` | design tokens, their generators and the theme contract; both GUIs build from it ([README](packages/theme/README.md)) |
 | `packages/secret-guard/` | the one secret detector, ported from agent-config, and the write guard in front of every store ([README](packages/secret-guard/README.md)); its fixture corpus is `tests/fixtures/secrets/` |
 | `packages/harness/` | the one harness core: effect classes, loss, targets, the gate's decisions, quote and taint, the order check's depth; pure, bundled into Agent Nexus ([README](packages/harness/README.md)) |
