@@ -103,7 +103,12 @@ again. Transcripts and everything else copy as they are, except the settings
 `claude-settings status` keeps out of profiles: account-scoped keys and `env`
 values such as `GITHUB_TOKEN` stay in `~/.claude/settings.json`. `import` names
 what it left behind (names only, never values; `--json` lists them as
-`leftBehind`). The catch: the new account and your default install now **share one
+`leftBehind`). A link in `~/.claude` is not copied (the account would write
+through it to wherever it points), and neither is a file that kept changing
+while it was copied; `import` names both (`--json`: `notCopied`). Copied files
+are readable by you only; a script keeps its execute bit. A folder of the
+account that is a link or junction stops the import, and `rename` too, before
+anything is written. The catch: the new account and your default install now **share one
 login**. Whichever side refreshes the login first signs the other out.
 
 So agent-nexus marks such an account, and then:

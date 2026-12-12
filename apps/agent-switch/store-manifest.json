@@ -1635,10 +1635,12 @@
       "root": "home",
       "format": "json (0600)",
       "writer": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "readers": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "privacy": "personal",
       "owner": "machine",
@@ -1659,10 +1661,12 @@
       "root": "home",
       "format": "jsonl (0600, folder 0700)",
       "writer": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "readers": [
-        "src/store-guard.ts"
+        "src/store-guard.ts",
+        "src/store-guard-io.ts"
       ],
       "privacy": "secret",
       "owner": "machine",

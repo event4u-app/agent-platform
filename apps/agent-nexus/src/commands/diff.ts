@@ -19,6 +19,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readPending } from "../bridge/pending.js";
+import { confineDir, removeConfined as removeTree, writeConfined, type ConfinedData, type ConfinedDir } from "../plain-dir.js";
+import { existingConfined, listConfined, readConfined, readConfinedText, removeConfined } from "../plain-read.js";
 import { canonical, pathKey } from "../git-facts.js";
 import { die, ROOT } from "../profiles.js";
 import { turnInFlight } from "../telemetry.js";
@@ -460,7 +462,11 @@ export function fingerprint(t: Target, scope: Scope, base?: string): string {
 
 // ---------- actions ----------
 
-const undoDir = (key: string) => path.join(ROOT, "undo", crypto.createHash("sha256").update(key).digest("hex").slice(0, 32));
+/** The undo slot of a key as parts below the state root: `undo/<hash>`, every part a plain folder. */
+const undoParts = (key: string) => ["undo", crypto.createHash("sha256").update(key).digest("hex").slice(0, 32)];
+const undoLinked = (dir: string, realRoot: string) => `${dir} is a symlink or junction; the undo copy of a discard is kept only inside ${realRoot}, so nothing was discarded`;
+/** The whole kept copy is read back; a discarded file is not capped by the reader's default. */
+const KEPT_MAX = 2 ** 31 - 2;
 
 /** A session's target, `repo` set when `--repo` named a checkout other than the one it works in (4.1). */
 export type DiffTarget = Target & { repo?: string };
@@ -486,17 +492,32 @@ function preflight(t: Target, cwd: string): void {
 
 export type Action = "stage" | "unstage" | "discard";
 
-/** A fresh undo id: ordered by time, never one already taken (two discards in one millisecond). */
-function undoSlot(key: string): { dir: string; id: string } {
-  const dir = undoDir(key);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+/** A fresh undo id in the slot, made confined below the state root: ordered by time, never one already taken
+ *  (two discards in one millisecond). A link on the way refuses the discard before anything is changed. */
+function undoSlot(key: string): { dir: ConfinedDir; id: string } {
+  let dir: ConfinedDir;
+  try {
+    dir = confineDir(ROOT, undoParts(key), undoLinked);
+  } catch (e) {
+    throw new ReviewRefused((e as Error).message);
+  }
+  const taken = new Set(listConfined(dir));
   let n = Date.now();
-  while (fs.existsSync(path.join(dir, `${n}.json`))) n++;
+  while (taken.has(`${n}.json`)) n++;
   return { dir, id: `${n}` };
 }
 
-/** A copy of what is at `file` now, for undo: a link as its target, a file as a copy, nothing when it is gone. */
-function keepCopy(cwd: string, file: string, dir: string, id: string): { link?: string; gone?: true } {
+/** One file of the slot, written confined; a folder that moved meanwhile refuses the discard. */
+function keep(dir: ConfinedDir, name: string, data: ConfinedData): void {
+  try {
+    writeConfined(dir, name, data);
+  } catch (e) {
+    throw new ReviewRefused((e as Error).message);
+  }
+}
+
+/** A copy of what is at `file` now, for undo: a link as its target, a file as a copy with its mode, nothing when it is gone. */
+function keepCopy(cwd: string, file: string, dir: ConfinedDir, id: string): { link?: string; gone?: true; mode?: number } {
   const abs = path.join(cwd, file);
   let st: fs.Stats;
   try {
@@ -505,8 +526,8 @@ function keepCopy(cwd: string, file: string, dir: string, id: string): { link?: 
     return { gone: true };
   }
   if (st.isSymbolicLink()) return { link: fs.readlinkSync(abs) };
-  fs.copyFileSync(abs, path.join(dir, `${id}.file`));
-  return {};
+  keep(dir, `${id}.file`, { copyOf: abs });
+  return { mode: st.mode & 0o777 };
 }
 
 /** A git file command on names as written (no pathspec magic): refused with git's reason when it fails. */
@@ -535,8 +556,8 @@ export function act(t: DiffTarget, action: Action, file: string, expect: string 
   if (!check.ok) throw new ReviewRefused(`git would not apply it: ${check.err.split("\n")[0]}`);
   if (action === "discard") {
     const { dir, id } = undoSlot(slotKey(t));
-    fs.writeFileSync(path.join(dir, `${id}.patch`), patch, { mode: 0o600 });
-    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ kind: "patch", file }), { mode: 0o600 });
+    keep(dir, `${id}.patch`, patch);
+    keep(dir, `${id}.json`, JSON.stringify({ kind: "patch", file }));
   }
   const r = git(cwd, args, patch);
   if (!r.ok) throw new ReviewRefused(`git apply failed: ${r.err.split("\n")[0]}`);
@@ -562,7 +583,7 @@ function actFile(t: DiffTarget, cwd: string, action: Action, file: string, cur: 
   const kept = keepCopy(cwd, file, dir, id);
   if (cur.status === "?") {
     // Discarding a new file deletes it.
-    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ kind: "file", file, ...kept }), { mode: 0o600 });
+    keep(dir, `${id}.json`, JSON.stringify({ kind: "file", file, ...kept }));
     fs.rmSync(path.join(cwd, file), { force: true });
     return { done: `discarded ${file}`, undo: true };
   }
@@ -570,29 +591,38 @@ function actFile(t: DiffTarget, cwd: string, action: Action, file: string, cur: 
   try {
     runGit(cwd, ["restore", "--", file], `could not discard ${file}`);
   } catch (e) {
-    fs.rmSync(path.join(dir, `${id}.file`), { force: true });
+    removeTree(dir, `${id}.file`);
     throw e;
   }
-  fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ kind: "content", file, after: worktreeStamp(cwd, file), ...kept }), { mode: 0o600 });
+  keep(dir, `${id}.json`, JSON.stringify({ kind: "content", file, after: worktreeStamp(cwd, file), ...kept }));
   return { done: `discarded ${file}`, undo: true };
 }
 
 /** Put the last discard back. */
 export function undo(t: DiffTarget): string {
-  const dir = undoDir(slotKey(t));
-  const ids = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
+  // The slot as it stands, never created: reached through a link it holds nothing to put back.
+  const dir = existingConfined(ROOT, undoParts(slotKey(t)), undoLinked);
+  const ids = (dir ? listConfined(dir) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
   const id = ids.at(-1);
-  if (!id) throw new ReviewRefused("nothing to undo");
+  if (!dir || !id) throw new ReviewRefused("nothing to undo");
   const cwd = git(t.cwd, ["rev-parse", "--show-toplevel"]).out.trim();
   preflight(t, cwd);
-  const meta = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), "utf8")) as { kind: "file" | "content" | "patch"; file: string; link?: string; gone?: true; after?: string };
+  const raw = readConfinedText(dir, `${id}.json`);
+  if (raw === null) throw new ReviewRefused(`the last discard could not be read from ${dir.dir}`);
+  const meta = JSON.parse(raw) as { kind: "file" | "content" | "patch"; file: string; link?: string; gone?: true; after?: string; mode?: number };
   const dest = path.join(cwd, meta.file);
   const put = () => {
+    // Read before anything at `dest` goes: a copy that cannot be read from the slot leaves the file as it is.
+    const bytes = meta.link === undefined && !meta.gone ? readConfined(dir, `${id}.file`, KEPT_MAX) : null;
+    if (meta.link === undefined && !meta.gone && bytes === null) throw new ReviewRefused(`the kept copy of ${meta.file} could not be read from ${dir.dir}`);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.rmSync(dest, { force: true });
     if (meta.link !== undefined) fs.symlinkSync(meta.link, dest);
-    else if (!meta.gone) fs.copyFileSync(path.join(dir, `${id}.file`), dest);
-    fs.rmSync(path.join(dir, `${id}.file`), { force: true });
+    else if (bytes) {
+      fs.writeFileSync(dest, bytes);
+      if (meta.mode !== undefined) fs.chmodSync(dest, meta.mode);
+    }
+    removeConfined(dir, `${id}.file`);
   };
   if (meta.kind === "file") {
     if (worktreeStamp(cwd, meta.file) !== "gone") throw new ReviewRefused(`${meta.file} exists again; not overwriting it`);
@@ -601,12 +631,13 @@ export function undo(t: DiffTarget): string {
     if (worktreeStamp(cwd, meta.file) !== meta.after) throw new ReviewRefused(`the file changed since; the discard cannot be put back cleanly (${meta.file})`);
     put();
   } else {
-    const patch = fs.readFileSync(path.join(dir, `${id}.patch`), "utf8");
+    const patch = readConfinedText(dir, `${id}.patch`, KEPT_MAX);
+    if (patch === null) throw new ReviewRefused(`the last discard could not be read from ${dir.dir}`);
     const r = git(cwd, ["apply", "--whitespace=nowarn", "-"], patch);
     if (!r.ok) throw new ReviewRefused(`the file changed since; the discard cannot be put back cleanly (${r.err.split("\n")[0]})`);
-    fs.rmSync(path.join(dir, `${id}.patch`));
+    removeConfined(dir, `${id}.patch`);
   }
-  fs.rmSync(path.join(dir, `${id}.json`));
+  removeConfined(dir, `${id}.json`);
   return `restored the last discard in ${meta.file}`;
 }
 

@@ -399,6 +399,29 @@ export function sharedSourceOf(targetDir: string): string | null {
   return null;
 }
 
+/**
+ * The real folder a profile's conversation history is shared from: when `<targetDir>/projects`
+ * is the link `share on --history` made (named in the manifest) and it points at another
+ * folder's own `projects/` (a plain folder there, reached through no further link), its real
+ * path; null otherwise.
+ */
+export function sharedHistoryProjects(targetDir: string): string | null {
+  if (!readManifest(targetDir).includes("projects")) return null;
+  const dst = path.join(targetDir, "projects");
+  try {
+    if (!fs.lstatSync(dst).isSymbolicLink()) return null;
+    // A junction's target may carry the `\\?\` prefix and a trailing separator.
+    const to = path.resolve(targetDir, fs.readlinkSync(dst).replace(/^\\\\\?\\/, "").replace(/[\\/]+$/, ""));
+    if (path.basename(to) !== "projects" || !fs.lstatSync(to).isDirectory()) return null;
+    const real = path.join(fs.realpathSync.native(path.dirname(to)), "projects");
+    if (fs.realpathSync.native(to) !== real || fs.realpathSync.native(dst) !== real) return null;
+    if (real === path.join(fs.realpathSync.native(targetDir), "projects")) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
 export type LinkState = "linked" | "forked" | "missing";
 
 /** Health of each manifest-managed link in a profile, for `doctor`.

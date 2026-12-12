@@ -13,6 +13,8 @@ import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
 import { parseQuietHours } from "./quiet-hours.js";
 import { readPinAt } from "./account-pin.js";
 import { refuseSecrets } from "./store-guard.js";
+import { confineBelow, confineDir, copyTreeConfined, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { existingConfined, removeConfined as removeHeldFile, withConfinedLock } from "./plain-read.js";
 
 export const HOME = os.homedir();
 export const ROOT = process.env.AGENT_SWITCH_HOME ?? path.join(HOME, ".agent-switch");
@@ -238,10 +240,10 @@ export function sharesDefaultLogin(providerId: ProviderId, name: string): boolea
 }
 
 export function setSharesDefaultLogin(providerId: ProviderId, name: string, on: boolean): void {
-  const file = path.join(profileDir(providerId, name), SHARED_LOGIN_MARKER);
-  if (!on) return void fs.rmSync(file, { force: true });
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `imported ${new Date().toISOString()}\n`, { mode: 0o600 });
+  profileDir(providerId, name); // validates the name
+  // The profile folder as it stands below the root: a link there is never written or emptied through.
+  if (!on) return void removeHeldFile(existingConfined(ROOT, [providerId, name], keptBelowRoot), SHARED_LOGIN_MARKER);
+  writeConfined(confineDir(ROOT, [providerId, name], keptBelowRoot), SHARED_LOGIN_MARKER, `imported ${new Date().toISOString()}\n`);
 }
 
 export function profileExists(providerId: ProviderId, name: string): boolean {
@@ -742,6 +744,10 @@ export function renameProfile(providerId: ProviderId, from: string, to: string, 
     if (!profileExists(providerId, from)) throw new Error(`profile "${from}" does not exist`);
     if (profileExists(providerId, to)) throw new Error(`profile "${to}" already exists`);
 
+    // The provider folder, the profile and its config are plain folders below the root:
+    // a link there is refused before anything moves, so no credential is seeded behind it.
+    const prov = confineDir(ROOT, [providerId], keptBelowRoot);
+    if (!existingConfined(ROOT, [providerId, from, "config"], keptBelowRoot)) throw new Error(keptBelowRoot(profileDir(providerId, from)));
     const fromConfig = configDir(providerId, from);
     const toConfig = configDir(providerId, to);
     // Capture the credential while the old path (and thus the darwin keychain hash)
@@ -749,11 +755,11 @@ export function renameProfile(providerId: ProviderId, from: string, to: string, 
     // the config dir, which simply moves with the rename.
     const cred = providerId === "claude" ? store.read(fromConfig) : null;
 
-    fs.renameSync(profileDir(providerId, from), profileDir(providerId, to));
+    renameConfined(prov, from, to);
 
     if (cred) {
       store.clearStale(toConfig); // a stale hashed entry at the new path would shadow the seed (darwin)
-      fs.writeFileSync(path.join(toConfig, ".credentials.json"), cred, { mode: 0o600 });
+      writeConfined(confineBelow(prov, [to, "config"], keptBelowRoot), ".credentials.json", cred);
       store.removeEntry(fromConfig); // drop the orphaned old-path keychain entry (darwin)
     }
 
@@ -866,28 +872,100 @@ export function setBinaryPath(providerId: ProviderId, binPath: string | null): v
  */
 const LAYOUT_MARKER = path.join(ROOT, ".layout-v2");
 
+/** The refusal for a profile folder on the way that is a link or junction. */
+export const keptBelowRoot = (dir: string): string => `${dir} is a link or junction; profiles are kept below ${ROOT}, nothing is written through it`;
+
+function isLink(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 export function migrateLegacyLayout(store: CredentialStore = credentialStore()): string[] {
   if (!fs.existsSync(ROOT)) return [];
   if (fs.existsSync(LAYOUT_MARKER)) return []; // already migrated — cheap early-out
+  let root: ConfinedDir;
+  try {
+    root = confineDir(ROOT, [], keptBelowRoot);
+  } catch {
+    return [];
+  }
+  // Every launch runs this: one at a time, so two never both pass the destination check and
+  // each take the other's copy for a failed one. A launch that cannot get the lock leaves the
+  // move to the one holding it (or to the next launch).
+  let entered = false;
+  try {
+    return withConfinedLock(root, ".layout-v2", () => {
+      entered = true;
+      return migrateLocked(root, store);
+    });
+  } catch (err) {
+    if (entered) throw err;
+    return [];
+  }
+}
+
+function migrateLocked(root: ConfinedDir, store: CredentialStore): string[] {
+  if (fs.existsSync(LAYOUT_MARKER)) return []; // the launch that held the lock finished it
   const moved: string[] = [];
+  // A v1 profile is a plain folder with a plain config below the root; a link at either is not one.
+  const legacy = (name: string) => !isProviderId(name) && existingConfined(ROOT, [name, "config"], keptBelowRoot) !== null;
   for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
-    if (!entry.isDirectory() || isProviderId(entry.name)) continue; // already provider-scoped
+    if (!entry.isDirectory() || !legacy(entry.name)) continue; // provider-scoped, or not a v1 profile dir
     const oldProfile = path.join(ROOT, entry.name);
     const oldConfig = path.join(oldProfile, "config");
-    if (!fs.existsSync(oldConfig)) continue; // not a v1 profile dir
     const newProfile = path.join(ROOT, "claude", entry.name);
-    if (fs.existsSync(newProfile)) continue; // name clash → leave for the user to resolve
+    if (fs.existsSync(newProfile) || isLink(newProfile)) continue; // name clash → leave for the user to resolve
+
+    let claude: ConfinedDir;
+    try {
+      claude = confineDir(ROOT, ["claude"], keptBelowRoot);
+    } catch {
+      break; // claude/ is a link: nothing is copied behind it, every legacy profile stays
+    }
 
     // Capture the credential BEFORE the path (and thus the hash) changes.
     const cred = store.read(oldConfig);
 
-    fs.mkdirSync(path.join(ROOT, "claude"), { recursive: true, mode: 0o700 });
-    fs.cpSync(oldProfile, newProfile, { recursive: true });
-    const newConfig = path.join(newProfile, "config");
-    if (!fs.existsSync(newConfig)) {
-      fs.rmSync(newProfile, { recursive: true, force: true }); // verify failed → abort this one
+    // The destination is made here, exclusively: a folder at its name that this call did not
+    // make (another process, the person) is a clash, never copied into and never removed.
+    const dest = path.join(claude.dir, entry.name);
+    let mine: fs.BigIntStats;
+    try {
+      if (!stillConfined(claude)) break;
+      fs.mkdirSync(dest, { mode: 0o700 });
+      mine = fs.lstatSync(dest, { bigint: true });
+    } catch {
       continue;
     }
+    const isMine = (): boolean => {
+      try {
+        const st = fs.lstatSync(dest, { bigint: true });
+        return stillConfined(claude) && st.isDirectory() && st.dev === mine.dev && st.ino === mine.ino;
+      } catch {
+        return false;
+      }
+    };
+
+    // Links inside the old profile are left out, never followed or carried along.
+    let copied = false;
+    try {
+      const into = confineBelow(claude, [entry.name], keptBelowRoot);
+      if (!isMine() || into.ino !== mine.ino) throw new Error(`${dest} changed while it was made`);
+      for (const n of fs.readdirSync(oldProfile).sort()) {
+        copyTreeConfined(into, n, path.join(oldProfile, n), { links: "skip", exclusive: true, keepExecutable: true });
+      }
+      copied = isMine() && existingConfined(ROOT, ["claude", entry.name, "config"], keptBelowRoot) !== null;
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      if (isMine()) removeConfined(claude, entry.name, { recursive: true }); // verify failed → abort this one, only our own copy
+      continue;
+    }
+    const newConfig = path.join(newProfile, "config");
 
     // Re-seed the credential so the new-path hash resolves it (macOS); on
     // linux/win the file was copied already. Always OVERWRITE: `cred` was read
@@ -896,19 +974,17 @@ export function migrateLegacyLayout(store: CredentialStore = credentialStore()):
     // profile would migrate onto a dead token (round-2 review F2).
     if (cred) {
       store.clearStale(newConfig);
-      fs.writeFileSync(path.join(newConfig, ".credentials.json"), cred, { mode: 0o600 });
+      writeConfined(confineBelow(claude, [entry.name, "config"], keptBelowRoot), ".credentials.json", cred);
     }
 
     store.removeEntry(oldConfig); // drop the stale old-path keychain entry (darwin)
-    fs.rmSync(oldProfile, { recursive: true, force: true });
+    removeConfined(root, entry.name, { recursive: true });
     moved.push(entry.name);
   }
 
   // Drop the marker only when no legacy profile dir remains (a name clash may
   // have left one for the user to resolve — then re-scan next time).
-  const stillLegacy = fs
-    .readdirSync(ROOT, { withFileTypes: true })
-    .some((e) => e.isDirectory() && !isProviderId(e.name) && fs.existsSync(path.join(ROOT, e.name, "config")));
+  const stillLegacy = fs.readdirSync(ROOT, { withFileTypes: true }).some((e) => e.isDirectory() && legacy(e.name));
   if (!stillLegacy) {
     try {
       fs.writeFileSync(LAYOUT_MARKER, "2\n", { mode: 0o600 });

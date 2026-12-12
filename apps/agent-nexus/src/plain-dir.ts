@@ -93,6 +93,8 @@ export interface WriteConfinedOptions {
    * no rename, so `tmpName` and `rename` do not apply.
    */
   exclusive?: boolean;
+  /** The file's mode instead of 0600, set on the descriptor before a byte is written (ignored on Windows). */
+  mode?: number;
 }
 
 /** `src` open for reading: a regular file, the one `lstat` saw at its name (a link there is refused). */
@@ -153,6 +155,7 @@ function writeInto(c: ConfinedDir, name: string, data: ConfinedData, opts: Write
     let stored = false;
     try {
       if (!stillConfined(c) || !ours(target)) throw moved();
+      if (opts.mode !== undefined && process.platform !== "win32") fs.fchmodSync(fd, opts.mode);
       let bytes: number;
       if (src) bytes = copyInto(fd, src, name);
       else {
@@ -327,6 +330,8 @@ export interface CopyTreeOptions {
   message?: (dir: string, realRoot: string) => string;
   /** Files are created exclusively (EEXIST when the name is taken) instead of replaced. */
   exclusive?: boolean;
+  /** A file with an execute bit is copied 0700 instead of 0600 (scripts stay runnable; ignored on Windows). */
+  keepExecutable?: boolean;
 }
 
 /**
@@ -349,5 +354,6 @@ export function copyTreeConfined(c: ConfinedDir, name: string, src: string, opts
     return bytes;
   }
   if (!st.isFile()) return 0;
-  return writeInto(c, name, { copyOf: src }, { exclusive: opts.exclusive }).bytes;
+  const mode = opts.keepExecutable && (st.mode & 0o111) !== 0 ? 0o700 : undefined;
+  return writeInto(c, name, { copyOf: src }, { exclusive: opts.exclusive, mode }).bytes;
 }

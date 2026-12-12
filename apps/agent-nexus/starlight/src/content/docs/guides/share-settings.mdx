@@ -155,6 +155,10 @@ agent-nexus share on --history
 
 This needs real symbolic links and is refused on Windows.
 
+Only the `projects/` link this command made is followed. A `projects/` that is
+a link made some other way is refused by session moves, trash, restore and the
+Library's vault, which name the folder and touch nothing behind it.
+
 <Aside type="caution">
 With shared history, deleting a session deletes it for every account that
 shares it. `agent-nexus sessions rm` asks for `--ack <session-id>` in that
