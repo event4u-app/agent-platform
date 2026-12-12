@@ -34,6 +34,40 @@ Before the first step: name the credential and host trust boundary for the SSH t
 stop criterion. A test against a local container standing in for the remote host is not
 evidence that the real path works.
 
+**Started 2026-12-12 by the owner's word**, ahead of the trigger: "arbeite die remote environment
+roadmap … ab", and in the same session, asked which machine: "hostinger-ac verwenden" (the one
+host in the owner's SSH configuration; Docker environments may run there and the agent may reach
+it over SSH). <!-- md-language-check: ignore -->
+
+**Credential and trust boundary (named before step 1.1):**
+
+- **Credential.** The owner's own SSH configuration and agent. The product stores the host
+  alias (`machine add <name> --ssh <alias>`) and nothing else: no key, no password, no host
+  key. Every call is `ssh -o BatchMode=yes -- <alias> …`: never a prompt, never
+  `StrictHostKeyChecking=no`, an alias that is letters, digits, `.`, `_` and `-` only, so it
+  can never be read as an option.
+- **What crosses to the host.** The trees, as one snapshot commit per Git tree (HEAD plus the
+  uncommitted and untracked-but-not-ignored work, built with a temporary index so the person's
+  own index and branch are untouched), pushed over the same SSH; the secret **keys the manifest
+  names** and only those, read from the main checkout's `.env` on the laptop and sent on SSH's
+  standard input, never in an argument; the built package. Nothing is mounted, no laptop path
+  is used on the host.
+- **Who is trusted on the host.** Its account and root: they can read the shipped secrets and
+  the environments' data, as the engine's users can on the laptop (roadmap X7). Only
+  development credentials belong in a manifest's secrets for a machine.
+- **Who may open.** The laptop process decides whether its caller is a person, and a call
+  forwarded for an agent carries an agent marker the host's process reads, so the opening
+  rules hold across the hop. `share` is not forwarded: on a rented server the host's network is
+  the internet; the address is reached through `machine connect` (an SSH port forward bound to
+  127.0.0.1).
+- **Way out.** `machine uninstall <name> [--data]` removes the host's runtime, its sweep entry
+  and its home; `machine remove <name>` removes the laptop's entry.
+
+**Stop criterion.** Stop and hand back when the real host cannot run the fixture project's
+environment end to end (start, reach through `machine connect`, extend, stop, remove) with the
+same commands as locally, or when doing so needs a credential or privilege on the host the
+agent does not hold. A stand-in container is not evidence.
+
 ## Phase 1 — Another machine
 
 - [ ] **1.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
