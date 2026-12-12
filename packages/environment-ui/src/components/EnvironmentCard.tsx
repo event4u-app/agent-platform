@@ -1,0 +1,142 @@
+import { RUNNING_STATES, type EnvironmentRecord, type EnvWarning } from "../contract.js";
+import { leftText } from "../format.js";
+import { fmtTime, t, useLang, type TKey } from "../i18n/index.js";
+import { activeClock, msLeft } from "../lifetime.js";
+import { StateBadge } from "./StateBadge.js";
+
+export interface EnvironmentCardProps {
+  env: EnvironmentRecord;
+  now: Date;
+  /** Each action is offered only when its handler is given. */
+  onOpen?: (url: string) => void;
+  onCopy?: (url: string) => void;
+  onStart?: (id: string) => void;
+  onStop?: (id: string) => void;
+  onExtend?: (id: string) => void;
+  onRemove?: (id: string) => void;
+  /** An operation of this card is under way: its buttons wait. */
+  busy?: boolean;
+}
+
+const PART_KEYS: Record<string, TKey> = { main: "env.card.part.main", tree: "env.card.part.tree", flag: "env.card.part.flag" };
+const WARNING_KEYS: Record<EnvWarning["clock"], TKey> = {
+  lifetime: "env.card.warning.lifetime",
+  retention: "env.card.warning.retention",
+  share: "env.card.warning.share",
+};
+
+function ClockLine({ env, now }: { env: EnvironmentRecord; now: Date }) {
+  const active = activeClock(env);
+  if (!active) return null;
+  const left = msLeft(active.clock.deadline, now);
+  const text =
+    active.name === "lifetime"
+      ? left === null
+        ? t("env.card.lifetimeNever")
+        : t("env.card.lifetimeLeft", { left: leftText(left) })
+      : left === null
+        ? t("env.card.retentionNever")
+        : t("env.card.retentionLeft", { left: leftText(left) });
+  return (
+    <p data-testid="env-clock" className="text-sm">
+      {text}
+    </p>
+  );
+}
+
+function SharingLine({ env }: { env: EnvironmentRecord }) {
+  if (!env.bind.shared) return <p className="text-xs text-muted-foreground">{t("env.card.notShared")}</p>;
+  const until = env.clocks.share.deadline;
+  const who = env.bind.sharedBy;
+  const text = until
+    ? who
+      ? t("env.card.sharedBy", { address: env.bind.address, until: fmtTime(until), who })
+      : t("env.card.shared", { address: env.bind.address, until: fmtTime(until) })
+    : t("env.card.sharedOpen", { address: env.bind.address });
+  return (
+    <p data-testid="env-shared" className="text-xs text-primary">
+      {text}
+    </p>
+  );
+}
+
+export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, busy }: EnvironmentCardProps) {
+  useLang();
+  const running = RUNNING_STATES.includes(env.state);
+  const warnings = env.warnings ?? [];
+  const parts = env.services?.length
+    ? env.services.map((s) => ({ name: s.service, detail: s.health ? `${s.state} · ${s.health}` : s.state }))
+    : Object.entries(env.trees).map(([repo, tr]) => ({ name: repo, detail: t(PART_KEYS[tr.source] ?? "env.card.part.main") }));
+  return (
+    <section aria-label={t("env.card.label", { id: env.id })} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-card-foreground">
+      <header className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-semibold">{env.project}</h3>
+          <p className="truncate text-xs text-muted-foreground">{env.tree}</p>
+        </div>
+        <StateBadge state={env.state} />
+      </header>
+      {env.reason && <p className="text-xs text-destructive">{t("env.card.reason", { reason: env.reason })}</p>}
+      <div className="flex items-center gap-2 text-xs">
+        <span className="text-muted-foreground">{t("env.card.address")}</span>
+        <code className="truncate">{env.url}</code>
+        {onOpen && running && (
+          <button type="button" className="underline" onClick={() => onOpen(env.url)}>
+            {t("env.card.open")}
+          </button>
+        )}
+        {onCopy && (
+          <button type="button" className="underline" onClick={() => onCopy(env.url)}>
+            {t("env.card.copy")}
+          </button>
+        )}
+      </div>
+      <ClockLine env={env} now={now} />
+      <SharingLine env={env} />
+      {warnings.length > 0 && (
+        <ul aria-label={t("env.card.warnings")} className="flex flex-col gap-1">
+          {warnings.map((w) => (
+            <li key={`${w.clock}-${w.deadline}`} data-testid="env-warning" className="flex items-center justify-between rounded bg-primary/10 px-2 py-1 text-xs">
+              <span>{t(WARNING_KEYS[w.clock], { left: leftText(msLeft(w.deadline, now) ?? 0) })}</span>
+              {onExtend && w.clock === "lifetime" && (
+                <button type="button" className="underline" disabled={busy} onClick={() => onExtend(env.id)}>
+                  {t("env.card.extend")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ul aria-label={t("env.card.parts")} className="flex flex-col text-xs">
+        {parts.map((p) => (
+          <li key={p.name} className="flex justify-between gap-2">
+            <span>{p.name}</span>
+            <span className="text-muted-foreground">{p.detail}</span>
+          </li>
+        ))}
+      </ul>
+      <footer className="flex flex-wrap gap-2">
+        {onExtend && running && (
+          <button type="button" className="rounded border border-border px-2 py-1 text-xs" disabled={busy} onClick={() => onExtend(env.id)}>
+            {t("env.card.extend")}
+          </button>
+        )}
+        {onStop && running && (
+          <button type="button" className="rounded border border-border px-2 py-1 text-xs" disabled={busy} onClick={() => onStop(env.id)}>
+            {t("env.card.stop")}
+          </button>
+        )}
+        {onStart && !running && (
+          <button type="button" className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground" disabled={busy} onClick={() => onStart(env.id)}>
+            {t("env.card.start")}
+          </button>
+        )}
+        {onRemove && env.state !== "parked" && (
+          <button type="button" className="rounded border border-border px-2 py-1 text-xs" disabled={busy} onClick={() => onRemove(env.id)}>
+            {t("env.card.remove")}
+          </button>
+        )}
+      </footer>
+    </section>
+  );
+}
