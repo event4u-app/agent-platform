@@ -13,7 +13,7 @@ import { Power, Users } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { t, tp, type TKey } from "../i18n/index.js";
-import type { CrowdCardJson, CrowdGeneratorJson, CrowdTargetMachineJson, CrowdRunJson, CrowdState, CrowdTimingsJson } from "../ipc.js";
+import type { CrowdCardJson, CrowdGeneratorJson, CrowdTargetMachineJson, CrowdRunJson, CrowdState, CrowdTimingsJson, RampCardJson } from "../ipc.js";
 import { PageBody } from "./pages.js";
 
 /** Runs whose state changes by itself: the page reads them again every few seconds. */
@@ -44,6 +44,11 @@ function CrowdRunFacts({ card }: { card: CrowdCardJson }) {
       {card.timings && (
         <Row label={t("crowd.timings.label")}>
           <span className={card.timings.held ? "text-ac-warn-text" : undefined}>{timingsLine(card.timings)}</span>
+        </Row>
+      )}
+      {card.ramp && (
+        <Row label={t("crowd.ramp.child.label")}>
+          <span>{t("crowd.ramp.child.value", { id: card.ramp.id, step: card.ramp.step, rep: card.ramp.rep })}</span>
         </Row>
       )}
     </>
@@ -191,6 +196,15 @@ export interface CrowdPageProps {
   onStop: (id: string) => void;
   onOff: () => void;
   onOn: () => void;
+  /** The ramps `crowd ramp list` gave; absent until read (the section is not drawn yet). */
+  rampCards?: readonly RampCardJson[];
+  /** Ramps are switched on (the person turns them on from their own terminal). */
+  rampsOn?: boolean;
+  /** The CLI has `crowd` but no `crowd ramp` (older-cli.ts). */
+  rampsLacking?: boolean;
+  rampsError?: string | null;
+  onRampDecline?: (id: string) => void;
+  onRampOff?: () => void;
 }
 
 function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: CrowdCardJson; nowMs: number; onAnswer: CrowdPageProps["onAnswer"]; onStop: CrowdPageProps["onStop"] }) {
@@ -221,7 +235,7 @@ function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: 
         )}
       </header>
       {r.state === "asked" && card && <CrowdCardView card={card} onAnswer={onAnswer} />}
-      {r.state !== "asked" && card && (card.generator || card.targetMachine || card.timings) && (
+      {r.state !== "asked" && card && (card.generator || card.targetMachine || card.timings || card.ramp) && (
         <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
           <CrowdRunFacts card={card} />
         </dl>
@@ -230,7 +244,94 @@ function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: 
   );
 }
 
-export function CrowdPage({ runs, cards, off, error, note = null, lacking = false, nowMs, onAnswer, onStop, onOff, onOn }: CrowdPageProps) {
+const spanOf = (sec: number): string => (sec % 60 === 0 ? tp("crowd.span.minutes", sec / 60) : tp("crowd.span.seconds", sec));
+
+const rampReason = (r: string): string => t(known(`crowd.ramp.reason.${r}`, "crowd.ramp.reason.unknown"));
+const reasonPart = (r?: string): string => (r ? t("crowd.ramp.result.reason", { reason: rampReason(r) }) : "");
+
+function rampResultLine(res: NonNullable<RampCardJson["result"]>): string {
+  const visitors = tp("crowd.visitors", res.step);
+  if (res.kind === "held") return t("crowd.ramp.result.held", { visitors });
+  return t(known(`crowd.ramp.result.${res.kind}`, "crowd.ramp.result.void"), { visitors, reason: reasonPart(res.reason) });
+}
+
+function rampCurrentLine(c: NonNullable<RampCardJson["current"]>): string {
+  const key = c.state === "asked" ? "waiting" : c.state === "starting" || c.state === "running" || c.state === "stopping" ? c.state : "other";
+  return t(`crowd.ramp.cur.${key}` as TKey, { step: c.step, rep: c.rep });
+}
+
+/** One ramp: what it asks of the person, step by step. It starts nothing; Decline is the only button, and only when the CLI says it can end the ramp. */
+export function RampCardView({ card, onDecline }: { card: RampCardJson; onDecline?: (id: string) => void }) {
+  return (
+    <section data-ramp={card.id} data-state={card.state} role="group" aria-label={t("crowd.ramp.label")} className="rounded-[10px] border border-ac-line bg-ac-panel px-4 py-3 text-xs">
+      <header className="mb-2 flex items-start gap-3">
+        <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-ac-text">{t("crowd.ramp.title", { id: card.id })}</p>
+        <span className="text-[11px] text-ac-soft">{t(known(`crowd.ramp.state.${card.state}`, "crowd.ramp.state.open"))}</span>
+        {card.canDecline && onDecline && (
+          <Button variant="secondary" size="sm" title={t("crowd.ramp.declineTip")} onClick={() => onDecline(card.id)}>
+            {t("crowd.action.decline")}
+          </Button>
+        )}
+      </header>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+        <Row label={t("crowd.card.target")}>
+          <span className="font-ac-mono">{card.target}</span>
+        </Row>
+        <Row label={t("crowd.card.class")}>
+          <span className={cn(card.targetClass === "production" || card.targetClass === "unknown" ? "text-ac-warn-text" : undefined)}>{classText(card.targetClass, card.entry)}</span>
+        </Row>
+        <Row label={t("crowd.ramp.steps")}>{t("crowd.ramp.stepsValue", { steps: card.steps.join(", ") })}</Row>
+        <Row label={t("crowd.ramp.total")}>{t("crowd.ramp.totalValue", { span: spanOf(card.totalSeconds), runs: card.runs })}</Row>
+        <Row label={t("crowd.ramp.ceiling")}>{t("crowd.ramp.ceilingValue", { visitors: tp("crowd.visitors", card.ceiling.maxVisitors), span: spanOf(card.ceiling.maxSeconds) })}</Row>
+        <Row label={t("crowd.card.visit")}>
+          <span className="font-ac-mono">{t("crowd.visit.value", { file: card.visit.file, sha: card.visit.sha.slice(0, 8) })}</span>
+        </Row>
+        <Row label={t("crowd.ramp.hash")}>
+          <span className="font-ac-mono">{card.hash.slice(0, 12)}</span>
+        </Row>
+        <Row label={t("crowd.ramp.separation")}>
+          <span className={card.separation === "apart" ? undefined : "text-ac-warn-text"}>{t(known(`crowd.ramp.separation.${card.separation}`, "crowd.ramp.separation.not-proven"))}</span>
+        </Row>
+        {card.current && <Row label={t("crowd.ramp.current")}>{rampCurrentLine(card.current)}</Row>}
+        {card.result && <Row label={t("crowd.ramp.result")}>{rampResultLine(card.result)}</Row>}
+      </dl>
+      <ul className="mt-2 text-[12px] text-ac-text">
+        {card.stepResults.map((r) => (
+          <li key={r.step}>
+            {t("crowd.ramp.step", { visitors: tp("crowd.visitors", r.step), result: `${t(known(`crowd.ramp.step.${r.result}`, "crowd.ramp.step.not-run"))}${reasonPart(r.reason)}` })}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11.5px] text-ac-muted">{t("crowd.ramp.honesty")}</p>
+    </section>
+  );
+}
+
+/** The Ramps section: the switch's state, the ramps, and the way out. Ramps are turned on from the person's own terminal, never here. */
+function RampsSection({ p }: { p: Pick<CrowdPageProps, "rampCards" | "rampsOn" | "rampsLacking" | "rampsError" | "onRampDecline" | "onRampOff"> }) {
+  if (p.rampsLacking) return <p className="mb-3 text-[12px] text-ac-muted">{t("crowd.ramp.lacking")}</p>;
+  if (p.rampsError) return <p role="alert" className="mb-3 text-[12px] text-ac-alert-text">{t("crowd.ramp.loadError", { error: p.rampsError })}</p>;
+  if (!p.rampCards) return null;
+  return (
+    <div className="mb-4 flex flex-col gap-3" aria-label={t("crowd.ramp.section")} role="region">
+      <div className="flex items-center gap-3">
+        <h2 className="min-w-0 flex-1 text-[13px] font-medium text-ac-text">{t("crowd.ramp.section")}</h2>
+        {p.rampsOn && p.onRampOff && (
+          <Button variant="secondary" size="sm" title={t("crowd.ramp.turnOffTip")} onClick={p.onRampOff}>
+            <Power /> {t("crowd.ramp.turnOff")}
+          </Button>
+        )}
+      </div>
+      {!p.rampsOn && <p className="text-[12px] text-ac-muted">{t("crowd.ramp.offNote")}</p>}
+      {p.rampsOn && p.rampCards.length === 0 && <p className="text-[12px] text-ac-muted">{t("crowd.ramp.empty")}</p>}
+      {p.rampCards.map((c) => (
+        <RampCardView key={c.id} card={c} onDecline={p.onRampDecline} />
+      ))}
+    </div>
+  );
+}
+
+export function CrowdPage({ runs, cards, off, error, note = null, lacking = false, nowMs, onAnswer, onStop, onOff, onOn, rampCards, rampsOn, rampsLacking, rampsError, onRampDecline, onRampOff }: CrowdPageProps) {
   const unfinished = (runs ?? []).filter((r) => crowdActive(r.state));
   const cardOf = (id: string) => cards.find((c) => c.id === id);
   return (
@@ -269,6 +370,7 @@ export function CrowdPage({ runs, cards, off, error, note = null, lacking = fals
           </Button>
         </div>
       )}
+      {!lacking && <RampsSection p={{ rampCards, rampsOn, rampsLacking, rampsError, onRampDecline, onRampOff }} />}
       {runs === null && !error && <p className="py-8 text-center text-xs text-ac-muted">{t("crowd.page.loading")}</p>}
       {runs?.length === 0 && !lacking && <p className="py-8 text-center text-xs text-ac-muted">{t("crowd.page.empty")}</p>}
       <div className="flex flex-col gap-3">

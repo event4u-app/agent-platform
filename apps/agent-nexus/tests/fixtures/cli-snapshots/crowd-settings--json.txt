@@ -1,3 +1,3 @@
-{"settings":{"heldTimings":false,"targetRoom":false},"defaults":{"heldTimings":false,"targetRoom":false}}
+{"settings":{"heldTimings":false,"targetRoom":false,"rampSteps":[1,5,10,15,20]},"defaults":{"heldTimings":false,"targetRoom":false,"rampSteps":[1,5,10,15,20]}}
 --- stderr ---
 --- exit 0 ---

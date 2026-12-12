@@ -53,7 +53,7 @@ const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 export const SEAM_VISITOR_FLAGS: readonly string[] = ["-c", "-u", "--concurrency", "--connections", "--users", "--vus", "--clients", "--visitors", "--workers", "--threads"];
 
 /** Words that make the shell hand the call to agent-nexus, matched anywhere, any case. */
-const CROWD_WORDS = ["crowd", "crowd-confirm", "crowd-runs", "agent_nexus_crowd_confirm"];
+const CROWD_WORDS = ["crowd", "crowd-confirm", "crowd-runs", "crowd-ramps", "agent_nexus_crowd_confirm"];
 
 /**
  * The shell prefilter, one extended regular expression that reads the same in
@@ -185,7 +185,11 @@ function viaLinks(p: string, P: path.PlatformPath, realpath: (p: string) => stri
   }
 }
 
-/** Is `file` a crowd store an agent may not write: at or below the proof folder, crowd-runs.json or a `crowd-runs.json.*` sibling (its lock folder included). */
+/**
+ * Is `file` a crowd store an agent may not write: at or below the proof folder, crowd-runs.json or a
+ * `crowd-runs.json.*` sibling (its lock folder included), or the ramp store crowd-ramps.json, which holds
+ * the ramps switch only the person turns on (capacity roadmap 3.1), and its siblings.
+ */
 function protectedFile(file: string, roots: string[], P: path.PlatformPath, fold: boolean): boolean {
   const norm = (s: string) => (fold ? s.toLowerCase() : s);
   const f = norm(file);
@@ -193,7 +197,7 @@ function protectedFile(file: string, roots: string[], P: path.PlatformPath, fold
     const rel = P.relative(norm(r), f);
     if (rel === "" || rel.startsWith("..") || P.isAbsolute(rel)) return false;
     const first = rel.split(P.sep)[0]!;
-    return first === "crowd-confirm" || first === "crowd-runs.json" || first.startsWith("crowd-runs.json.");
+    return first === "crowd-confirm" || first === "crowd-runs.json" || first.startsWith("crowd-runs.json.") || first === "crowd-ramps.json" || first.startsWith("crowd-ramps.json.");
   });
 }
 
@@ -268,6 +272,7 @@ function crowdChange(seg: Segment): string | null {
     const sub = after.find((w) => !w.startsWith("-"));
     if (after.some((w) => flagged(w, "--from-window"))) return "a crowd command with --from-window, the window's own call";
     if (sub === "on") return "`crowd on`, which lifts the person's kill switch";
+    if (sub === "ramp" && after.filter((w) => !w.startsWith("-"))[1] === "on") return "`crowd ramp on`, which only the person turns on";
     if (sub === "answer" && after.some((w) => flagged(w, "--start"))) return "`crowd answer --start`, which only the person gives";
   }
   return null;
@@ -412,6 +417,7 @@ function loadRefusal(command: string, cwd: string | undefined, root: string, dep
 function bashDecision(command: string, cwd: string | undefined, root: string): HookAnswer {
   if (/crowd-confirm|agent_nexus_crowd_confirm/i.test(command)) return deny("a command naming the window's confirmation (its folder or its token), which only the window writes");
   if (/crowd-runs\.json/i.test(command)) return deny("a command naming crowd-runs.json, the crowd store only Agent Nexus writes; read it with `agent-nexus crowd list|show`");
+  if (/crowd-ramps\.json/i.test(command)) return deny("a command naming crowd-ramps.json, the ramp store (with the ramps switch only the person turns on) only Agent Nexus writes; read it with `agent-nexus crowd ramp list|show`");
   let change: string | null;
   try {
     change = crowdChangeIn(command);

@@ -1,0 +1,122 @@
+---
+title: What a capacity run proves
+description: A ramp sends the same visit at your site in steps, each step run twice. It is off until you turn it on in your own terminal. This page says what a ramp records, how a step ends, and why a ramp from one machine says nothing about capacity.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **crowd run** sends replayed visits at a site you named. A **ramp** is the
+same visit at stepped sizes: by default 1, 5, 10, 15 and 20 visitors. Each step
+is an ordinary crowd run, asked **twice**.
+
+A ramp starts nothing itself. It asks one crowd run at a time. You confirm each
+run on its own card, exactly like any crowd run: in the terminal by typing the
+host back, in the window with the Start button and its own confirmation. When a
+run ends, the ramp decides the step and asks the next run, or ends.
+
+<Aside type="caution">
+Ramps are **off** by default. Only you can turn them on, from your own terminal:
+`agent-nexus crowd ramp on`. The window cannot turn them on, and neither can an
+agent.
+</Aside>
+
+## Turn it on and off
+
+```sh
+agent-nexus crowd ramp on       # your own terminal only
+agent-nexus crowd ramp off      # refuse new ramps and end every open one
+agent-nexus crowd ramp decline <ramp id>   # end one ramp and decline its waiting run
+agent-nexus crowd off           # also ends every ramp
+agent-nexus crowd settings reset   # back to the default steps
+```
+
+The window has **Turn ramps off** and **Decline** on a ramp card. It has no
+button that turns ramps on.
+
+## Ask a ramp
+
+```sh
+agent-nexus crowd ramp ask --url http://127.0.0.1:4173/shop --seconds 60 \
+  --visit visits/shop.spec.ts --project . --steps 1,5,10
+```
+
+In the window, open New session, choose New crowd run and tick "Ask as a ramp".
+The Visitors field becomes Steps. Leave Steps empty to use your setting:
+
+```sh
+agent-nexus crowd settings set rampSteps 1,5,10
+```
+
+A ramp keeps every rule of a crowd run. The target must be this machine or a
+development or staging host your project declares. A step above the ceiling is
+refused with the number. The ceiling is **20 visitors and 300 seconds** per
+run. Raising it is the owner's question (CP2), not a setting.
+
+## What the ramp card shows
+
+- the target and what kind of target it is
+- the steps, and that each run is twice
+- the total time of traffic over all runs
+- the ceiling
+- the **ramp hash**: a fingerprint of the visit, the model, the seconds, the
+  step list and the pass conditions. Two ramps with different hashes are not
+  compared (CA1).
+- the visit file
+- what the machines show (see below)
+- each step with its result, the run that is current, and the end result
+
+The card starts nothing. Each step is its own crowd run, and you confirm every
+one on its own card.
+
+## How a step ends
+
+Each run is read first:
+
+- **held**: it reached its planned end
+- **failed**: too many requests failed, the site got too slow, or it answered
+  HTTP 429 or 503
+- **void**: anything else, such as your Stop button, a declined or removed
+  run, crowd runs turned off, a lost supervisor or a failed runner
+
+Then the two runs of a step are put together:
+
+- **held**: both runs held
+- **failed**: both runs failed
+- **unsettled**: one run failed and the other held. Two runs that disagree
+  settle nothing
+- **void**: either run was void
+
+The ramp ends at the first step that is not held. A **void** or **unsettled**
+step, and everything above it, never counts. "Every step held up to N" names
+only a size that was really measured, never one in between or above.
+
+## The generator hold rule
+
+Each run records whether the machine that sent the visitors had room. When
+that machine was short of room, a reading is a `hold`. A run with a hold is
+void: the visitors, not the site, may have been the limit. No step with a
+hold counts toward "held up to".
+
+## One machine says nothing about capacity
+
+If the visitors and the site run on the **same machine**, the site and the
+load compete for the same CPU and memory. Such a ramp cannot say how much the
+site can take (CA8). The card says so: **no capacity statement comes from this
+ramp**.
+
+The card shows one of three lines:
+
+- **same machine**: the records show loopback or the generator's own address
+- **not proven**: the records do not show that the visitors come from
+  another machine. This counts like the same machine
+- **apart**: the records show two machines
+
+Today every ramp from one machine is "same machine" or "not proven". The ramp
+is still useful for finding where your own setup breaks, but it is not a
+measure of capacity.
+
+## Where it is kept
+
+Ramps are kept in `crowd-ramps.json`, next to the crowd runs. `crowd remove`
+takes a run off. Turning ramps off ends the open ones. Nothing here is sent
+anywhere.

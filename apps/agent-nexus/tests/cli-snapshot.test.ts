@@ -108,6 +108,8 @@ const FIXTURE_CASES: Array<[string, string[]]> = [
   ["crowd-list--json", ["crowd", "list", "--json"]],
   // The crowd settings and their defaults (capacity roadmap 1.2): heldTimings off.
   ["crowd-settings--json", ["crowd", "settings", "--json"]],
+  // The ramps the window reads (capacity roadmap 3.1): off by default, none yet.
+  ["crowd-ramp-list--json", ["crowd", "ramp", "list", "--json"]],
   ["swarm-explorers--json", ["swarm", "explorers", "--json"]],
   ["protection--json", ["protection", "--json"]],
   ["picks--json", ["picks", "--json"]],

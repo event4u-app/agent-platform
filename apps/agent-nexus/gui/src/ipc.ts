@@ -3654,6 +3654,8 @@ export interface CrowdCardJson {
   targetMachine?: CrowdTargetMachineJson;
   /** The run's visit timings; absent when the run recorded no visits. */
   timings?: CrowdTimingsJson;
+  /** Set on a child run of a ramp: which ramp, which step, which of its two runs (gui/src/older-cli.ts). */
+  ramp?: { id: string; step: number; rep: number; steps: number[] };
 }
 
 export interface CrowdGeneratorJson {
@@ -3793,6 +3795,87 @@ export async function askCrowd(o: CrowdAsk): Promise<{ run: CrowdRunJson; card: 
 /** `crowd on --from-window`: crowd runs may be asked again. */
 export async function crowdOn(): Promise<void> {
   await runCli(["crowd", "on", "--from-window"]);
+}
+
+/** Why a ramp step or a ramp ended as it did (`RampReason` in src/crowd-ramp.ts); an unknown value reads as unknown. */
+export type CrowdRampReason =
+  | "error-share" | "slow" | "too-many" | "stopped" | "crowd-off" | "supervisor-lost" | "runner-failed" | "ceiling"
+  | "generator-hold" | "declined" | "missing" | "ramps-off" | "ramp-declined" | "ask-refused" | "unknown";
+
+/** One step of a ramp card with its result. */
+export interface RampCardStepJson {
+  step: number;
+  result: "held" | "failed" | "unsettled" | "void" | "waiting" | "running" | "not-run";
+  runs: { run: string; rep: number; hash: string; outcome?: "held" | "failed" | "void"; reason?: CrowdRampReason }[];
+  reason?: CrowdRampReason;
+}
+
+/** The ramp's card of `crowd ramp list --json` / `crowd ramp ask --json` (src/crowd-ramp-card.ts); only what the page reads is typed. */
+export interface RampCardJson {
+  id: string;
+  target: string;
+  host: string;
+  targetClass: CrowdTargetClass;
+  entry?: string;
+  visit: { file: string; sha: string };
+  seconds: number;
+  steps: number[];
+  repetitions: number;
+  runs: number;
+  totalSeconds: number;
+  ceiling: { maxVisitors: number; maxSeconds: number };
+  hash: string;
+  state: "open" | "ended";
+  on: boolean;
+  confirmedBy: "each-run";
+  current?: { run: string; step: number; rep: number; state: CrowdState };
+  stepResults: RampCardStepJson[];
+  result?: { kind: "held" | "failed" | "unsettled" | "void"; step: number; reason?: CrowdRampReason; note?: string };
+  separation: "same-machine" | "not-proven" | "apart";
+  canDecline: boolean;
+  honesty: string;
+}
+
+/** One ramp record; the page reads its card, so only the id is typed. */
+export interface CrowdRampJson {
+  id: string;
+}
+
+/** `crowd ramp list --json`: whether ramps are on, every remembered ramp, and its card. A CLI with `crowd` but no `ramp` gives {@link CliLacksCommand} (gui/src/older-cli.ts). */
+export async function listCrowdRamps(): Promise<{ on: boolean; ramps: CrowdRampJson[]; cards: RampCardJson[] }> {
+  const o = JSON.parse(await runCli(["crowd", "ramp", "list", "--json"])) as Partial<{ on: boolean; ramps: CrowdRampJson[]; cards: RampCardJson[] }>;
+  return { on: o.on === true, ramps: Array.isArray(o.ramps) ? o.ramps : [], cards: Array.isArray(o.cards) ? o.cards : [] };
+}
+
+/** What a New ramp asks with (`crowd ramp ask`): like {@link CrowdAsk} with steps instead of visitors; no steps: the CLI's own setting. */
+export interface CrowdRampAsk {
+  folder: string;
+  url: string;
+  steps: string;
+  seconds: number;
+  visit: string;
+  allowHosts: string[];
+}
+
+/**
+ * `crowd ramp ask … --project <folder> --json`: records the ramp and asks its first child run; starts nothing. Each
+ * child is answered by the person on its own card (`answerCrowd`), never on the ramp card. Ramps off: the CLI refuses.
+ */
+export async function askCrowdRamp(o: CrowdRampAsk): Promise<{ ramp: CrowdRampJson; card: RampCardJson }> {
+  const steps = o.steps.trim() ? ["--steps", o.steps.trim()] : [];
+  return JSON.parse(
+    await runCli(["crowd", "ramp", "ask", "--url", o.url, "--seconds", String(o.seconds), "--visit", inFolder(o.folder, o.visit), ...steps, ...o.allowHosts.flatMap((h) => ["--allow-host", h]), "--project", o.folder, "--json"]),
+  );
+}
+
+/** `crowd ramp decline <id> --from-window`: ends an open ramp and declines the child that waits. */
+export async function declineCrowdRamp(id: string): Promise<void> {
+  await runCli(["crowd", "ramp", "decline", id, "--from-window"]);
+}
+
+/** `crowd ramp off`: refuses new ramps and ends every open ramp. */
+export async function crowdRampOff(): Promise<void> {
+  await runCli(["crowd", "ramp", "off"]);
 }
 
 export async function listPools(): Promise<PoolListRow[]> {

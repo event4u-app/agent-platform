@@ -160,7 +160,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
 
 ## Phase 3 — The ramp
 
-- [ ] **3.1 `crowd ramp` (off until `crowd ramp on`):** builds one crowd run per step from
+- [x] **3.1 `crowd ramp` (off until `crowd ramp on`):** builds one crowd run per step from
       one visit; the ramp card shows all steps, total time, ceiling and the ramp hash; each
       child run is then confirmed like any crowd run (terminal: the host typed back; window:
       its own native confirmation and one-time proof, crowd 2.4), never by the ramp card.
@@ -169,6 +169,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       number; one failing repetition gives "unsettled"; a stop button gives "void"; the kill
       switch ends the ramp; `crowd ramp off` refuses a new ramp.
       ready: 1.1 is done (the record has `generator` and `timings`).
+      done: `NX:src/crowd-ramp.ts` (ramp store `crowd-ramps.json` with the ramps switch, store-manifest row `crowd-ramps`; every step checked through the crowd gate before anything is written; one child asked at a time with `addRun`, never started; CA1 hashes — CD14's inputs (visit sha, closed model, seconds, size or step list, CD7's pass conditions); CA7 per child: planned end held, error share / slow / too many failed, every other end, a declined or removed child, a refused next ask or any generator `hold` sample void) and `NX:src/crowd-ramp-card.ts` (steps, repetitions, total time, ceiling, ramp hash, per-step result, current child, CA8 separation — `same-machine` / `not-proven` / `apart` — and "no capacity statement" unless apart). `crowd ramp ask|list|show|decline|on|off` in `NX:src/commands/crowd.ts`: `on` only from the person's own terminal (refused without a TTY, below an agent, from the window, and by the crowd seam, which also refuses an agent's write to `crowd-ramps.json`); the ramp moves on after `supervise`, `answer --decline`, `stop`, `remove` and on every `list` / `show`; `crowd off` ends every ramp. `rampSteps` setting (CA6, default 1,5,10,15,20) in `crowd settings`. Child cards carry `ramp`. Window, allowlist and docs: see the PR. Tests: `tests/crowd-ramp.test.ts` (20), `tests/crowd-ramp-card.test.ts` (6), `tests/crowd-ramp-command.test.ts` (7, built CLI on the local fixture address), `tests/crowd-answerer.test.ts` (ramp on), `tests/crowd-seam.test.ts` (2 extended), `tests/crowd-settings.test.ts` (rampSteps), `crowd-ramp-list--json` and help snapshots. Decision (agent): the ramps switch lives in the guarded ramp store, not in `crowd-settings.json` as the Surfaces table had it, so an agent's file write cannot turn ramps on.
 - [ ] **3.2 One generator per target:** a ramp refuses a target unless this machine is the
       generator CP1 names for it (a local setting); the card says the claim is this
       machine's only (T3). verify: test; a second machine's ramp is refused by its own setting.
@@ -183,7 +184,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       records only. verify: tests — no number beyond the largest measured step; a void,
       unsettled or held step ends the claim below it; same-machine or unproven separation
       yields no statement of either form; a different ramp hash refuses a comparison.
-      blocked: needs 3.1 (ramp records to build from); the record shape of 1.1 is done.
+      ready: 3.1 is done (ramp records: `crowd-ramps.json` children with outcome and hash, child runs with `generator`); the record shape of 1.1 is done.
 - [ ] **4.2 The statement of 3.3's ramp,** built by 4.1 from its records.
       verify: statement in `agents/evidence/capacity-runs/` (local) next to the records; re-built from them gives the same text.
       blocked: needs 3.3 and 4.1.
