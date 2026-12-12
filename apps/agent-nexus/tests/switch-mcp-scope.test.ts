@@ -325,8 +325,9 @@ const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../di
 const built = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
 
 async function serveIn(home: string, cwd: string, args: string[]) {
-  const { spawn } = await import("node:child_process");
+  const { spawn, spawnSync } = await import("node:child_process");
   const env = { ...process.env, AGENT_SWITCH_HOME: home, CLAUDE_CONFIG_DIR: path.join(home, "claude", "work", "config"), CODEX_HOME: "", AGENT_SWITCH_HOST_PANE: "" };
+  spawnSync(process.execPath, [CLI, "link", "on"], { env }); // the link ships off
   const child = spawn(process.execPath, [CLI, "mcp", "serve", ...args], { env, cwd, stdio: ["pipe", "pipe", "pipe"] });
   let buf = "";
   const waiting = new Map<number, (m: any) => void>();

@@ -420,6 +420,9 @@ rule 1 would strike. `⌘K` in the window keeps working without them. Still gate
 - [ ] **5.6 Asking a model** on Tab/⌘N per C11.
 - [ ] **5.7 Import** from the Raycast export per 0.15, reviewed before adding.
 - [ ] **5.8 Script commands** only on O9.
+      blocked (2026-12-12): O9 is decided (yes, off by default), but 5.8 sits under this phase's block: 0.13 is
+      measured on the owner's machine first, and script commands are tested against the owner's Raycast. Not
+      gated on the design approval; gated on 0.13.
 - [ ] **5.9 ⌘Space hand-over and give-back** per C16 and O3.
 
 ## Phase 6 — Drop and targets

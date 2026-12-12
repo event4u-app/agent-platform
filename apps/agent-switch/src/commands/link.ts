@@ -132,7 +132,7 @@ export function cmdLink(sub: string | undefined, json = false): void {
   } else if (sub && sub !== "status") die("usage: agent-switch link [on|off|status] [--json]");
   const s = linkStatus();
   if (json) console.log(JSON.stringify(s));
-  else console.log(`agent-config link ${s.enabled ? "ON" : "OFF"} — ${s.enabled ? "agent-config connects to `agent-switch mcp serve` and may raise and decide switch requests" : "agent-config does not connect; `mcp serve` offers no tools"}.`);
+  else console.log(`agent-config link ${s.enabled ? "ON" : "OFF"} — ${s.enabled ? "agent-config connects to `agent-switch mcp serve` and may raise and decide switch requests" : "agent-config does not connect; `mcp serve` offers no tools. Turn it on with `agent-switch link on`"}.`);
 }
 
 /** `agent-switch pace [on|off|status] [--json]` — whether the service suggests a

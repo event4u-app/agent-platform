@@ -357,7 +357,7 @@ export function StartStrategyRows() {
   );
 }
 
-/** "Let agent-config connect" — `agent-nexus link` (default on). Off is the
+/** "Let agent-config connect" — `agent-nexus link` (default off). Off is the
  *  safety switch: `mcp serve` offers no tools and agent-config unwires itself. */
 function AgentConfigLinkGroup() {
   const run = useRun();

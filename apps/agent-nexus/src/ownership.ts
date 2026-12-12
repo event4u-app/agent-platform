@@ -17,6 +17,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { withFileLockSync } from "./locks.js";
 import { OTHER, SELF, type Product } from "./other-product.js";
 
 export const OWNER_FILE = "owner.json";
@@ -147,6 +148,12 @@ export function createWhole(file: string, text: string): boolean {
 
 /** Records this product as the owner, or confirms it; takes over from Agent Switch. Throws when an unknown product owns the folder. */
 export function claimOwner(root: string, command: string | null, now: () => string = stamp): void {
+  // The lock Agent Switch takes to release a stale claim of this product's: a
+  // Nexus starting meanwhile makes that release see the change and refuse.
+  withFileLockSync(path.join(root, OWNER_FILE), () => claimUnlocked(root, command, now));
+}
+
+function claimUnlocked(root: string, command: string | null, now: () => string): void {
   let current = readOwner(root);
   if (current === null) {
     // The first claim is exclusive: two products claiming an empty folder at once get one owner.
