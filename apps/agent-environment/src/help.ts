@@ -64,6 +64,7 @@ Commands
                        the template (built again first when the seed changed)
   caches [--remove]    the shared download caches (npm, pnpm, yarn, composer)
                        every environment installs from; --remove removes them
+  whoami               whether this caller counts as a person here, and why
   help, --help, --version
 
 Options
@@ -92,7 +93,7 @@ strikes, status --json carries a warning; with no surface open the supervisor
 sends a notification. The supervisor runs while an environment runs and exits
 with the last one.
 
-A person's act (a terminal with no agent marker): a lifetime, retention, share
+A person's act (no agent marker, no agent program among the parents): a lifetime, retention, share
 or default of never; a lifetime past the manifest's lifetime.maximum; an
 agent's second extension when there is no maximum, or one longer than the
 default lifetime; remove --data; reset; share (every data class; data of class

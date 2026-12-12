@@ -33,11 +33,11 @@ const published = (overlay: any): [string, any[]][] =>
     .filter(([, s]) => Array.isArray(s.ports) && s.ports.length)
     .map(([n, s]) => [n, s.ports]);
 
-test("T1: an agent session, and a pipe, are refused a share of every data class; nothing is bound", async (t) => {
+test("T1: an agent session, a process under an agent program, and an unreadable process table are refused a share; nothing is bound", async (t) => {
   const f = fixture(t, SYNTHETIC);
   assert.equal((await cli(f, ["up"])).code, 0);
   const h = homeFiles(f.home);
-  for (const o of [{ tty: true, env: { CLAUDECODE: "1" } }, { tty: false }]) {
+  for (const o of [{ tty: true, env: { CLAUDECODE: "1" } }, { tty: true, ancestry: { agent: "codex" } }, { tty: false }]) {
     const r = await cli(f, ["share", "--json"], { ...o, http });
     assert.equal(r.code, 2, r.stderr);
     assert.equal(r.json().error.needs, "person");

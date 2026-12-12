@@ -132,7 +132,7 @@ export function judgeLifetime(caller: Caller, rules: LifetimeRules, run: { start
   if (rules.maximum) {
     const limit = Date.parse(started) + (parseDuration(rules.maximum) as number);
     if (Date.parse(next) > limit)
-      throw refused(`a lifetime past the project's maximum (${rules.maximum} from ${started}, so until ${new Date(limit).toISOString()}) is a person's act; ${caller.why}. Run it yourself in a terminal.`, { needs: "person", maximum: rules.maximum });
+      throw refused(`a lifetime past the project's maximum (${rules.maximum} from ${started}, so until ${new Date(limit).toISOString()}) is a person's act; ${caller.why}. Run it yourself, outside an agent session.`, { needs: "person", maximum: rules.maximum });
     return { extension: true };
   }
   if (run.extensions >= 1) throw refused(`an agent extends a lifetime once when the project sets no maximum; this one was extended already. A person may extend it further; ${caller.why}.`, { needs: "person" });

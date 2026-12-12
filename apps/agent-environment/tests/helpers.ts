@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { callerFrom } from "../src/caller.js";
+import { type Ancestry, callerFrom } from "../src/caller.js";
 import { main } from "../src/cli.js";
 import type { Deps } from "../src/environment.js";
 import { FakeEngine } from "./fake-engine.js";
@@ -161,7 +161,10 @@ export interface Clock {
 
 export interface RunOpts {
   cwd?: string;
+  /** A terminal: also a person's process (no agent among its parents) unless `ancestry` says otherwise. */
   tty?: boolean;
+  /** The process's parents as the caller rule sees them; default: clean with tty, else an unreadable table (an agent). */
+  ancestry?: Ancestry;
   env?: Record<string, string>;
   clock?: Clock;
   engine?: FakeEngine;
@@ -196,7 +199,7 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
       await new Promise((r) => setImmediate(r));
     },
     http: o.http ?? (async () => ({ ok: true, detail: "HTTP 200" })),
-    caller: callerFrom(env, o.tty ?? false),
+    caller: callerFrom(env, o.ancestry !== undefined ? o.ancestry : o.tty ? { agent: null } : null),
     cwd: o.cwd ?? f.main,
     // A pid no process has, so the "worker" is gone as soon as anyone looks.
     spawnDetached: (args) => {

@@ -148,10 +148,11 @@ test("the database strategies: postgres from a template, mysql by dump and resto
   await assert.rejects(postgres.create({ ...ctx, database: "x; DROP" }), /no safe name/);
 });
 
-test("a person is a terminal with no agent marker", () => {
-  assert.equal(callerFrom({}, true).person, true);
-  assert.equal(callerFrom({}, false).person, false);
-  for (const k of ["CLAUDECODE", "CODEX_THREAD_ID", "AGENT_SWITCH_HOST_PANE"]) assert.equal(callerFrom({ [k]: "1" }, true).person, false, k);
+test("a person: no agent marker and no agent program among the parents; an unreadable table is an agent", () => {
+  assert.equal(callerFrom({}, { agent: null }).person, true, "no marker, no agent parent: a person, terminal or not");
+  assert.equal(callerFrom({}, null).person, false, "an unreadable process table fails closed");
+  assert.match(callerFrom({}, { agent: "claude" }).why, /an agent program \(claude\) is among this process's parents/);
+  for (const k of ["CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "AGENT_SWITCH_HOST_PANE"]) assert.equal(callerFrom({ [k]: "1" }, { agent: null }).person, false, k);
 });
 
 test("a file delivery is written into the tree, refused over a foreign file, and an edited one survives remove", async (t) => {

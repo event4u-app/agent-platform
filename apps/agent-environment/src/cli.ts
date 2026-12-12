@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { type Args, checkCommand, parseArgs } from "./args.js";
-import { callerFrom } from "./caller.js";
+import { callerFrom, lazyCaller, readAncestry } from "./caller.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { initCommand } from "./commands/init.js";
 import { lifetimeCommand } from "./commands/lifetime.js";
@@ -22,6 +22,7 @@ import { opWorker, upCommand } from "./commands/up.js";
 import { switchCommand } from "./commands/switch.js";
 import { resetCommand } from "./commands/reset.js";
 import { cachesCommand } from "./commands/caches.js";
+import { whoamiCommand } from "./commands/whoami.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
@@ -55,7 +56,7 @@ export function realDeps(io: Io): Deps {
     now: () => new Date(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     http: fetchProbe,
-    caller: callerFrom(io.env, io.tty),
+    caller: lazyCaller(() => callerFrom(io.env, readAncestry())),
     cwd: process.cwd(),
     notifier: osNotifier(),
     spawnDetached(args) {
@@ -82,7 +83,7 @@ async function askTerminal(question: string): Promise<string | null> {
 }
 
 // The supervisor sweeps on its own; mcp serve sweeps per acting call, never for a read.
-const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp"]);
+const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -128,6 +129,8 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return resetCommand(c);
     case "caches":
       return cachesCommand(c);
+    case "whoami":
+      return whoamiCommand(c);
     default:
       throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
   }

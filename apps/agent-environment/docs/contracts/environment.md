@@ -500,11 +500,17 @@ them); `null` with `engine` set when the engine did not answer.
 
 A clock or default of `never`, a lifetime past the manifest's maximum, an
 agent's extension beyond § Opening rules, `remove --data`, `reset`, `share`
-(every data class) and lengthening a running share need a person: stdin and stdout are a
-terminal and none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_THREAD_ID`,
-`CODEX_SANDBOX`, `AGENT_SWITCH_HOST_PANE`, `AGENT_SWITCH_PARENT_SESSION`,
-`ANTIGRAVITY_AGENT`, `GEMINI_CLI` is set. No flag claims to be a person; a pipe or
-script is refused like an agent. Stopping, `unshare`, and `remove` without
+(every data class) and lengthening a running share need a person. The rule is
+Agent Nexus's (D11): none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`,
+`CODEX_THREAD_ID`, `CODEX_SANDBOX`, `AGENT_SWITCH_HOST_PANE`,
+`AGENT_SWITCH_PARENT_SESSION`, `ANTIGRAVITY_AGENT`, `GEMINI_CLI` is set, and no
+agent program (`claude`, `codex`, or either one's npm package) is among the
+process's parents in the process table (`ps -ax -o pid=,ppid=,args=`). A table
+that cannot be read (Windows, no `ps`) counts as an agent. A terminal is not
+required: a window the person started is a person. The typed confirmation of a
+`real` share still needs a terminal (§ Sharing). No flag claims to be a person.
+`agent-environment whoami --json` answers `{caller: person|agent, reason}`
+without a sweep and without writing anything. Stopping, `unshare`, and `remove` without
 `--data`, are open to every caller. `sweep` removing after the retention is not a caller's act:
 the retention was set when the environment started.
 
@@ -538,7 +544,7 @@ the same data (A4); the person's machine and its other ports (A5).
 
 | # | Abuse case | Control | Negative test |
 |---|---|---|---|
-| T1 | An agent session (or a script it starts) shares an environment, or shares `real` data | `share` requires a person for every data class (a terminal, no agent marker; § Who may open); no flag claims to be a person | agent share → exit 2, nothing bound; pipe share → exit 2 |
+| T1 | An agent session (or a script it starts) shares an environment, or shares `real` data | `share` requires a person for every data class (no agent marker, no agent among the parents; § Who may open); no flag claims to be a person | agent share → exit 2, nothing bound; share under an agent program, or with an unreadable process table → exit 2 |
 | T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a typed confirmation on the terminal that names the data class, the plain-HTTP limit and the deadline; no flag replaces the prompt; a class derived from a template made by hand, or no recorded class, counts as `real` | real share without the typed id → exit 2, still on loopback |
 | T3 | A share outlives its deadline (forgotten, the person left) | a share clock always runs (`never` refused), defaults 2h, 30m for `real`, never past the lifetime; `sweep` (before every command, and the supervisor) rebinds to loopback and deletes the credential; a stop ends the share | share past its deadline → after the next command, bound to 127.0.0.1, credential file gone |
 | T4 | Anyone on the network opens the share (no protection), or guesses the credential | HTTP basic auth on the network-facing listener; a credential of 144 random bits per share, rotated on every share, shown once, never stored in plain text (only a salted hash in the declared secret store, `env/share.htpasswd`); after the rebind the product requests the share address and rolls the share back if it answers without asking | unauthenticated request → 401 (fake: the gateway config; real engine: the address) |
@@ -681,8 +687,10 @@ the full server, or `up`, in its own tree.
 clock.<name> <d>`, run with an
 argument array under a timeout and checked against `gui/src-tauri/cli-allowlist.json`.
 It never reads a file of the home, never a store of Agent Nexus, and starts no
-engine of its own. A lifetime of `never`, `remove --data` and `share` are not on
-its list: its process has no terminal, so it is not a person here (§ Who may open).
+engine of its own. It asks `whoami --json` and offers a lifetime of `never` (an
+`up --for never`) only when the answer is `person` (§ Who may open); the CLI
+decides again on every call. `remove --data` and `share` are not on its list:
+the window does not offer them.
 
 Both windows draw the same views from `packages/environment-ui`, whose types
 mirror the shapes above; a change to a shape here changes them in the same change.
