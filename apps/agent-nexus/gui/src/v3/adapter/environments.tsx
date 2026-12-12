@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import * as ipc from "../../ipc.js";
 import { t, type TKey } from "../../i18n/index.js";
+import type { EnvironmentRecord } from "@event4u/environment-ui";
 import { EXTEND_STEP, followNexusLanguage, freshWarnings, viewOf, type EnvironmentView, type StatusWarning } from "../../environment-bridge.js";
 import { heldStartOf, refusedCapacityOf } from "../../environment-capacity.js";
 import { ENVIRONMENT_NOTICES, type NoticesStore } from "./environment-notices.js";
@@ -32,6 +33,13 @@ export interface EnvironmentsIo {
   stop(id: string): Promise<ipc.EnvironmentAnswer>;
   extend(id: string, by: string): Promise<ipc.EnvironmentAnswer>;
   park(id: string): Promise<ipc.EnvironmentAnswer>;
+  /** `status <env> --services`: the state per part and the values each switch takes (read when a card shows, never in
+   *  the 30 s reading). Absent: the card shows the parts from the trees. */
+  statusOne?(id: string): Promise<ipc.EnvironmentAnswer>;
+  /** `switch <env> <name> <value>`. Absent: the card offers no switch. */
+  switch?(id: string, name: string, value: string): Promise<ipc.EnvironmentAnswer>;
+  /** `logs <env> [<service>] --tail n`. Absent: the card offers no logs. */
+  logs?(id: string, tail: number, service?: string): Promise<ipc.EnvironmentAnswer>;
   /** The start dialog's calls (environment-start.tsx); absent: ipc.ts's. */
   plan?: EnvironmentStartIo["plan"];
   up?: EnvironmentStartIo["up"];
@@ -43,6 +51,9 @@ export const ENVIRONMENTS_IO: EnvironmentsIo = {
   stop: ipc.environmentStop,
   extend: ipc.environmentExtend,
   park: ipc.environmentPark,
+  statusOne: (id) => ipc.environmentStatusOne(id, undefined, true),
+  switch: (id, name, value) => ipc.environmentSwitch(id, name, value as ipc.EnvironmentSwitchState),
+  logs: ipc.environmentLogs,
   plan: START_IO.plan,
   up: START_IO.up,
 };
@@ -61,6 +72,19 @@ export interface EnvironmentActions {
   extend(id: string): Promise<void>;
   /** `remove <env>`: parks it, its data stays. Removing the data is a person's act in a terminal (roadmap 2.3). */
   park(id: string): Promise<void>;
+  /** Set one switch; absent when the io cannot. A refusal becomes a notice. */
+  setSwitch?(id: string, name: string, value: string): Promise<void>;
+  /** The newest log lines of the environment or one part; null when they could not be read (a notice said why). */
+  logs?(id: string, service?: string): Promise<string | null>;
+}
+
+/** How many log lines the card asks for. */
+export const LOG_TAIL = 200;
+
+/** What `status <env> --services` adds to the shared record. */
+export interface EnvironmentParts {
+  services?: EnvironmentRecord["services"];
+  switchValues?: EnvironmentRecord["switchValues"];
 }
 
 export interface EnvironmentsState {
@@ -71,12 +95,16 @@ export interface EnvironmentsState {
   busy: ReadonlySet<string>;
   refresh(): Promise<void>;
   actions: EnvironmentActions;
+  /** How many actions of an environment have ended: a card reads its parts again when its number moves. */
+  acted: ReadonlyMap<string, number>;
+  /** The parts of one environment (`status --services`); null when the product cannot answer or the io has none. */
+  readParts?(id: string): Promise<EnvironmentParts | null>;
   /** What the start dialog calls. */
   startIo: EnvironmentStartIo;
 }
 
 const NOOP_ACTIONS: EnvironmentActions = { open: () => {}, copy: () => {}, start: async () => {}, stop: async () => {}, extend: async () => {}, park: async () => {} };
-const OUTSIDE: EnvironmentsState = { view: { kind: "loading" }, now: new Date(0), busy: new Set(), refresh: async () => {}, actions: NOOP_ACTIONS, startIo: START_IO };
+const OUTSIDE: EnvironmentsState = { view: { kind: "loading" }, now: new Date(0), busy: new Set(), refresh: async () => {}, actions: NOOP_ACTIONS, acted: new Map(), startIo: START_IO };
 
 const Ctx = createContext<EnvironmentsState>(OUTSIDE);
 
@@ -120,6 +148,7 @@ export function EnvironmentsProvider({
   const [view, setView] = useState<EnvironmentView>({ kind: "loading" });
   const [now, setNow] = useState(() => new Date());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [acted, setActed] = useState<ReadonlyMap<string, number>>(new Map());
   const seen = useRef(new Set<string>());
   const live = useRef(true);
   const extendRef = useRef<(id: string) => Promise<void>>(async () => {});
@@ -196,12 +225,14 @@ export function EnvironmentsProvider({
         }
       } finally {
         inFlight.current.delete(id);
-        if (live.current)
+        if (live.current) {
           setBusy((b) => {
             const n = new Set(b);
             n.delete(id);
             return n;
           });
+          setActed((m) => new Map(m).set(id, (m.get(id) ?? 0) + 1));
+        }
         await refresh();
       }
     },
@@ -216,6 +247,19 @@ export function EnvironmentsProvider({
       stop: (id) => run(id, () => io.stop(id)),
       extend: (id) => run(id, () => io.extend(id, EXTEND_STEP)),
       park: (id) => run(id, () => io.park(id)),
+      ...(io.switch ? { setSwitch: (id: string, name: string, value: string) => run(id, () => io.switch!(id, name, value)) } : {}),
+      ...(io.logs
+        ? {
+            logs: async (id: string, service?: string) => {
+              const a = await io.logs!(id, LOG_TAIL, service);
+              if (!a.ok) {
+                say({ tone: "alert", text: t("environments.error.action", { message: a.message || a.reason }) });
+                return null;
+              }
+              return typeof a.value.logs === "string" ? a.value.logs : "";
+            },
+          }
+        : {}),
     }),
     [io, run, say],
   );
@@ -241,6 +285,23 @@ export function EnvironmentsProvider({
   }, [now, quiet, refresh, known]);
 
   const startIo = useMemo<EnvironmentStartIo>(() => ({ plan: io.plan ?? START_IO.plan, up: io.up ?? START_IO.up }), [io]);
-  const state = useMemo<EnvironmentsState>(() => ({ view, now, busy, refresh, actions, startIo }), [view, now, busy, refresh, actions, startIo]);
+  const readParts = useMemo<EnvironmentsState["readParts"]>(() => {
+    const one = io.statusOne;
+    if (!one) return undefined;
+    return async (id) => {
+      const a = await one(id);
+      if (!a.ok) return null;
+      const env = (a.value.environment ?? (Array.isArray(a.value.environments) ? a.value.environments[0] : null)) as EnvironmentParts | null;
+      if (!env || typeof env !== "object") return null;
+      return {
+        ...(Array.isArray(env.services) ? { services: env.services } : {}),
+        ...(env.switchValues && typeof env.switchValues === "object" ? { switchValues: env.switchValues } : {}),
+      };
+    };
+  }, [io]);
+  const state = useMemo<EnvironmentsState>(
+    () => ({ view, now, busy, refresh, actions, acted, ...(readParts ? { readParts } : {}), startIo }),
+    [view, now, busy, refresh, actions, acted, readParts, startIo],
+  );
   return <Ctx.Provider value={state}>{children}</Ctx.Provider>;
 }

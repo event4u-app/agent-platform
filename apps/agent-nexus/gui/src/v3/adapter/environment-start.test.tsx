@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { EnvironmentAnswer, EnvironmentPlace } from "../../ipc.js";
 import { setLangForTests, t } from "../../i18n/index.js";
-import { BASELINE_MIB, DEV_SERVER_MIB } from "../../environment-weight.js";
 import { useState } from "react";
 import { StartEnvironmentDialog, startPlanOf, treePlaceOf, type EnvironmentStartIo } from "./environment-start.js";
 
@@ -19,6 +18,7 @@ const planAnswer = (over: Record<string, unknown> = {}): EnvironmentAnswer => ({
     contract: 1,
     plan: {
       id: "shop.main",
+      weight: { memoryMiB: 1120 },
       clocks: { lifetime: { value: "4h", source: "manifest" }, retention: { value: "7d", source: "built-in" }, share: { value: "2h", source: "built-in" } },
       switches: [
         { name: "gps", kind: "switch", value: "off", values: ["on", "off"], source: "manifest" },
@@ -48,7 +48,14 @@ async function open(fake: EnvironmentStartIo, onClose = vi.fn(), refresh = vi.fn
 
 describe("startPlanOf", () => {
   it("reads the resolved lifetime, the on/off switches and the weight", () => {
-    expect(startPlanOf(planAnswer())).toEqual({ ok: true, id: "shop.main", defaultLifetime: { value: "4h", source: "manifest" }, switches: { gps: "off", search: "on" }, weightMiB: BASELINE_MIB + DEV_SERVER_MIB });
+    expect(startPlanOf(planAnswer())).toEqual({ ok: true, id: "shop.main", defaultLifetime: { value: "4h", source: "manifest" }, switches: { gps: "off", search: "on" }, weightMiB: 1120 });
+  });
+
+  it("the weight is the plan's own number, none from an older product that prints none", () => {
+    for (const weight of [undefined, null, { memoryMiB: "lots" }, { memoryMiB: -1 }]) {
+      const p = startPlanOf(planAnswer({ weight }));
+      expect(p.ok && "weightMiB" in p).toBe(false);
+    }
   });
 
   it("a plan without a lifetime clock starts from the built-in 8h", () => {
@@ -71,9 +78,15 @@ describe("StartEnvironmentDialog", () => {
     expect(screen.getByTestId("env-start-default").textContent).toContain("4h");
     expect((screen.getByRole("checkbox", { name: "gps" }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("checkbox", { name: "search" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(new RegExp(`${BASELINE_MIB + DEV_SERVER_MIB} MiB`))).toBeTruthy();
+    expect(screen.getByText(/1120 MiB/)).toBeTruthy();
     // A lifetime of never is not the window's (roadmap 2.3).
     expect(screen.queryByRole("radio", { name: /never/i })).toBeNull();
+  });
+
+  it("an older product's plan has no weight: the dialog shows none", async () => {
+    await open(io(planAnswer({ weight: undefined })));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.queryByText(/MiB/)).toBeNull();
   });
 
   it("a refused plan shows the message and no dialog", async () => {
