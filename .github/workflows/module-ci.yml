@@ -145,9 +145,11 @@ jobs:
       - run: node scripts/spikes/m2-hook-relay.mjs 50 | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
 
-  # The voice "ear" crate: pure Rust, no Node. Linux runs its tests; Windows
-  # builds it in release and runs them, which is the only place its cfg(windows)
-  # code is compiled. No macOS row. The rows are not named as required checks, but a red one fails Platform result like any other nexus job.
+  # The voice "ear" crate: pure Rust, no dependencies. Both rows build it in
+  # release (Windows is the only place its cfg(windows) code is compiled), run
+  # its tests, and run the no-audio watcher (voice 1.6) against the release
+  # binary: plain Node, outside the crate, so the crate stays dependency-free.
+  # No macOS row. The rows are not named as required checks, but a red one fails Platform result like any other nexus job.
   voice:
     defaults:
       run:
@@ -165,9 +167,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/${{ inputs.module }}/voice
-      - if: ${{ runner.os == 'Windows' }}
-        run: cargo build --release --manifest-path voice/Cargo.toml
+      - run: cargo build --release --manifest-path voice/Cargo.toml
       - run: cargo test --manifest-path voice/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node --test voice/watch/no-audio.test.mjs
 
   pack:
     defaults:
