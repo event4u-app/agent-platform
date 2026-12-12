@@ -132,9 +132,11 @@ test("a path no product owns selects everything", () => {
 });
 
 test("a package selects the products that depend on it, or everything when none is declared", () => {
-  // The real theme package: both GUIs declare an edge to it, so a token change selects both products.
-  assert.deepEqual(classify("packages/theme/tokens/event4u-agent-tokens.json", graph), ["agent-nexus", "agent-switch"]);
-  assert.deepEqual(select(["packages/theme/tokens/event4u-agent-tokens.json"]), ["agent-nexus", "agent-switch"]);
+  // The real theme package: every GUI declares an edge to it, so a token change selects each of their products.
+  assert.deepEqual(classify("packages/theme/tokens/event4u-agent-tokens.json", graph), ["agent-environment", "agent-nexus", "agent-switch"]);
+  assert.deepEqual(select(["packages/theme/tokens/event4u-agent-tokens.json"]), ["agent-environment", "agent-nexus", "agent-switch"]);
+  // The environment views: only Agent Environment's window imports them so far (Nexus's window phase will add its edge).
+  assert.deepEqual(classify("packages/environment-ui/src/components/EnvironmentCard.tsx", graph), ["agent-environment"]);
   // The cases below start from the graph without the theme package and its edges.
   const bare = {
     projects: Object.fromEntries(

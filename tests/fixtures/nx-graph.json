@@ -18,6 +18,17 @@
         "packages-secret-guard"
       ]
     },
+    "agent-environment-gui": {
+      "root": "apps/agent-environment/gui",
+      "tags": [
+        "part:gui",
+        "product:agent-environment"
+      ],
+      "dependsOn": [
+        "packages-environment-ui",
+        "packages-theme"
+      ]
+    },
     "agent-nexus": {
       "root": "apps/agent-nexus",
       "tags": [
@@ -147,6 +158,13 @@
     },
     "packages-capacity": {
       "root": "packages/capacity",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
+    "packages-environment-ui": {
+      "root": "packages/environment-ui",
       "tags": [
         "scope:shared"
       ],

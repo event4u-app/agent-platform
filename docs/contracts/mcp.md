@@ -1,7 +1,7 @@
 # MCP convention
 
 How every MCP server of this repository looks from a host: Agent Nexus, Agent
-Switch, Agent Space and agent-config. One server per product, started by the host over stdio
+Switch, Agent Space, Agent Environment and agent-config. One server per product, started by the host over stdio
 (`road-to-one-session-behind-every-door.md` S-D9). There is no aggregate server.
 
 `tests/contract/mcp-conformance.test.mjs` holds each server to this page: it
@@ -22,9 +22,9 @@ agent behind it can do by other means.
 | stdout | JSON-RPC messages only. Logs, warnings and boot lines go to stderr. A stray line on stdout breaks every host. |
 | Notifications | answered with nothing (`notifications/initialized`, `notifications/cancelled`). |
 | Unknown method | error `-32601`. Unparseable line: error `-32700` with `id: null`. |
-| `serverInfo` | `name` and `version`. Nexus and Switch both send `name: "agent-switch"`: it is the server key agent-config writes into `.mcp.json` (link contract 1, `road-to-nexus-beside-switch.md` 3.2). Agent Space sends `name: "agent-space"`. |
+| `serverInfo` | `name` and `version`. Nexus and Switch both send `name: "agent-switch"`: it is the server key agent-config writes into `.mcp.json` (link contract 1, `road-to-nexus-beside-switch.md` 3.2). Agent Space sends `name: "agent-space"`, Agent Environment `name: "agent-environment"`. |
 | Capabilities | `tools` with `listChanged: false`. No prompts, resources or tasks on the product servers until the host matrix (step 0.2) shows hosts use them. |
-| Switched off | the product's "Let agent-config connect" setting ships off and a person turns it on (`<product> link on`, or Settings › Protection; an earlier "off" is kept, an earlier "on" from before this default must be turned on again). While it is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. Agent Space has no such link setting; its one switch, `mcp.agent_write`, works the same way for `space_add` alone (§ Agent Space). |
+| Switched off | the product's "Let agent-config connect" setting ships off and a person turns it on (`<product> link on`, or Settings › Protection; an earlier "off" is kept, an earlier "on" from before this default must be turned on again). While it is off, the server still answers `initialize`, `tools/list` is empty and a `tools/call` answers `isError: true` with the command that turns it back on. The setting is read on every request. Agent Space has no such link setting; its one switch, `mcp.agent_write`, works the same way for `space_add` alone (§ Agent Space). Agent Environment has none either; `--read-only` at registration serves its reads alone (§ Agent Environment). |
 | Streaming | none. A long action returns a handle; `wait` is short-bounded; watching a session stays on the bridge (S-D12). |
 
 ## Names
@@ -33,7 +33,7 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
@@ -431,6 +431,34 @@ decides what it reads: the top of the Git work tree holding it, by its real path
 Contract of the answers and the settings file:
 `apps/agent-space/docs/contracts/space-items.md` § MCP and § Settings.
 
+### Agent Environment (`environment` tools, environment roadmap 5.1, 5.4)
+
+`agent-environment mcp serve [--read-only]` takes no other switch. Every tool
+runs the product's own CLI in the server's process with `--json`, so the door
+can do nothing the command line does not, and the caller is always an agent
+(`apps/agent-environment/docs/contracts/environment.md` § Who may open): a
+lifetime of `never`, sharing and removing data are refused there, not merely
+absent here.
+
+- **Reads (tier 0).** `environment_plan`, `environment_status`, `url_get` and
+  `logs_read` run their command with `--read-only`: no sweep, no write, no engine
+  call but the logs. They take an environment id (`<project>.<tree>`), default the
+  one of the server's folder. Log lines are foreign fields with `source:
+  "environment:<id>[/<service>]"`, masked, cut from the start so the newest lines
+  stay. `environment_status` carries the warnings (environment.md § Warnings).
+- **Acting (tier 2, own scope).** `environment_start` (`up --detach`: an
+  operation id at once), `environment_stop`, `environment_toggle` (`switch <env>
+  <name> <value>`: on|off, off|shared|own, built|watch) and `lifetime_extend` (`lifetime --extend`, within OQ-7: up to
+  the project's maximum, or once by the default lifetime) act only on the
+  environment of the folder the server runs in: none takes an id or a tree, and
+  an unknown argument refuses the call. An argument never becomes an option (a
+  value starting with `-` is refused).
+- **`--read-only` (5.4).** The reviewer's door: the four reads alone, its own
+  instructions, and an acting tool's call answers `isError: true`. A reviewer
+  that needs an environment of its own runs the full server in its own tree.
+- **Never over MCP:** `share`, `remove` (with or without data), `reset`, a
+  lifetime of `never`, the settings.
+
 ### Tool register *(read by the test)*
 
 Every tool a product server offers has a row; a served tool without a row, or a
@@ -469,6 +497,14 @@ counted in for the 12-tool budget (§ Budgets).
 | `space_list` | 0 | `space` | space | memory 4.1: entries handed to the server's repository, as handed; titles foreign; a changed one without its title |
 | `space_read` | 0 | `space` | space | memory 4.1: one handed entry; title and body foreign; unknown, not handed and changed answer identically |
 | `space_add` | 1 | `space` | space | memory 4.1: a note or to-do into the person's own `items/`, `by: agent`, `taint: agent`; listed only while `mcp.agent_write` is on; no zone, vault or guard-override parameter |
+| `environment_plan` | 0 | `environment` | environment | environment 5.1: what up would start; writes nothing |
+| `environment_status` | 0 | `environment` | environment | environment 5.1: states, deadlines, warnings; `--read-only`, no sweep |
+| `url_get` | 0 | `environment` | environment | environment 5.1, 5.4: the address |
+| `logs_read` | 0 | `environment` | environment | environment 5.1, 5.4: the last lines, foreign, newest kept |
+| `environment_start` | 2 | `environment` | environment | environment 5.1: `up --detach` for the server's folder only; no `never` |
+| `environment_stop` | 2 | `environment` | environment | environment 5.1: the server's folder only; slot, data and address stay |
+| `environment_toggle` | 2 | `environment` | environment | environment 5.1: a manifest switch of the server's folder (`switch`, roadmap Phase 6) |
+| `lifetime_extend` | 2 | `environment` | environment | environment 5.1, OQ-7: later only, within the project's maximum or once by the default |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
 | `account_remove` | never | — | — | accounts |
@@ -481,6 +517,9 @@ counted in for the 12-tool budget (§ Budgets).
 | `shot_get` | never | — | — | a screenshot comes back only as the person's own message in the session (9.2) |
 | `space_delete` | never | — | — | Space entries are deleted by the person only (memory 4.1) |
 | `space_hand` | never | — | — | a hand is an owner action (memory D6) |
+| `environment_share` | never | — | — | sharing an environment is a person's act (environment D11, 8.2) |
+| `environment_remove` | never | — | — | removing an environment, with its data or without (environment 5.1) |
+| `environment_reset` | never | — | — | a fresh copy of the data is a person's act (environment 7.6) |
 
 agent-config's tools are not in this register; see Known deviations.
 
@@ -538,9 +577,9 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes; Space 433 bytes |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`); Environment 8, 4 with `--read-only` (group `environment`) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on; Environment 3,462 bytes, 1,727 with `--read-only` |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes; Space 433 bytes; Environment 418, 289 with `--read-only` |
 
 The test asks Nexus with no switches and with every group set `mcp serve`
 accepts (with every group the list would be over 14,000 bytes, which is why
@@ -572,8 +611,10 @@ measured against the table above before it ships.
 | Switch (one group) | 7 | 1,638 ≈ 410 | 4,419 ≈ 1,103 | 508 bytes |
 | Space, `mcp.agent_write` off | 2 | 296 ≈ 74 | 968 ≈ 242 | 433 bytes |
 | Space, `mcp.agent_write` on | 3 | 453 ≈ 113 | 1,625 ≈ 406 | 433 bytes |
+| Environment | 8 | 730 ≈ 183 | 3,462 ≈ 866 | 418 bytes |
+| Environment, `--read-only` | 4 | 298 ≈ 75 | 1,727 ≈ 432 | 289 bytes |
 
-The Switch and Space rows are read from their built CLIs and held to the byte budget by the
+The Switch, Space and Environment rows are read from their built CLIs and held to the byte budget by the
 conformance test, not by the drift test. The figures are the upfront cost on a
 host that loads tool definitions eagerly; Claude Code defers them (Tool Search)
 only above about 10 % of the context window, which no row here comes near. Which
@@ -583,7 +624,7 @@ nothing here assumes it.
 ## Protocol versions *(read by the test)*
 
 What the product servers answer today (`PROTOCOLS` in each
-`src/link/mcp.ts`, and in `apps/agent-space/src/mcp.ts`): the client's `protocolVersion` when it is one of
+`src/link/mcp.ts`, and in `apps/agent-space/src/mcp.ts` and `apps/agent-environment/src/mcp.ts`): the client's `protocolVersion` when it is one of
 `2025-06-18`, `2025-03-26`, `2024-11-05`; otherwise `2025-06-18`.
 
 agent-config's server negotiates through the `@modelcontextprotocol/sdk`
@@ -610,7 +651,10 @@ through `nexus_read` names only the live project's member paths, and under
 `--scope` only the member inside it. Space is asked twice, in a temporary folder
 that is no Git work tree, over a temporary home: once with `mcp.agent_write` off
 (two tools) and once after `agent-space settings set mcp.agent_write on` (three; its
-list only, `space_add` is not called). A fixture
+list only, `space_add` is not called). Environment is asked twice, in a
+temporary folder that holds no manifest, over a temporary home: without switches
+(eight tools; its four reads are called and answer, `environment_status` with
+an empty list) and with `--read-only` (the four reads alone). A fixture
 server (`tests/contract/fixtures/mcp-fixture-server.mjs`) plants each fault
 once — a missing hint, a read-only destructive tool, a bad name, a log line on
 stdout, an uncapped foreign field, 13 tools in one group — and the test requires the check to fail on
@@ -629,6 +673,7 @@ changing it waits for agent-config's writer freeze (OQ-S8).
 | No audit line per call (S-D13) | Switch | as above |
 | No audit line per call (S-D13), no tier switch or cap; `space_add`'s only switch is `mcp.agent_write` | Space | not planned in memory roadmap 4.1; the setting ships off, and the person sees every agent entry in `items/` (`by: agent`) |
 | `ship_plan` is not served | Switch | as above |
+| No tier switch, no cap and no audit line per call (S-D13): the full server offers its four tier-2 tools, each bound to the server's own folder; `--read-only` is the tier-0 door | Environment | not planned in environment roadmap 5.1; every acting tool is the CLI under the same opening rules as a terminal agent |
 | agent-config's 40 tools mostly put the verb first (`list_skills`, `run_tests`, `suggest_skill_for_task`), and are more than 12 main tools in one group | agent-config | after the writer freeze (OQ-S8). Renaming them renames published tools (R10): per the roadmap's stop rule this needs the owner's answer before any step plans it |
 | agent-config's server is not run by the conformance test | agent-config | after the writer freeze (OQ-S8) |
 | agent-config recognises only `command: "agent-switch"` as its link entry (`isLinkEntry` in `src/scripts/_lib/mcp_bridge.ts`), so a Nexus entry under the same key is written but never removed on `disabled` | agent-config | after the writer freeze (OQ-S8) |

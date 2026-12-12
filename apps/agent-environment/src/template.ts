@@ -1,0 +1,163 @@
+// The template database (roadmap 7.1): built once from the project's seed, by a
+// one-off container of an environment's own model, and built again when the
+// content of its inputs (seeders, migrations, schema) changes. Its name carries
+// the key, so two trees with different migrations each get the template their
+// content makes, and an environment's database is a copy of the right one.
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { composeArgs, type ComposeTarget } from "./compose.js";
+import { type DbContext, STRATEGIES } from "./data.js";
+import { type Engine, must } from "./engine.js";
+import { refused } from "./errors.js";
+import type { GuardInput } from "./guard.js";
+import { type Env, openHome, readJson, withLock, writeGuarded } from "./home.js";
+import { type DataClass, type Manifest, mainRepo } from "./manifest.js";
+
+/** Built templates kept per project; older ones are dropped when a newer one is built. */
+export const KEEP_TEMPLATES = 3;
+
+export interface TemplateEntry {
+  key: string;
+  database: string;
+  built: string;
+  by: string;
+}
+
+export interface TemplateStore {
+  schema: 1;
+  project: string;
+  templates: TemplateEntry[];
+}
+
+const files = (p: string): string[] => {
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(p);
+  } catch {
+    return [];
+  }
+  if (st.isFile()) return [p];
+  if (!st.isDirectory()) return [];
+  return fs
+    .readdirSync(p)
+    .sort()
+    .flatMap((e) => files(path.join(p, e)));
+};
+
+/** sha256 over every input file's path (relative, with /) and content, in a fixed order. */
+export function templateKey(m: Manifest, trees: Readonly<Record<string, { dir: string }>>): { key: string; files: number; dir: string } {
+  const t = m.data.template;
+  if (!t) throw refused("the manifest has no data.template");
+  const repoKey = t.repository ?? m.compose.repository ?? mainRepo(m);
+  const dir = trees[repoKey]?.dir ?? m.repositories[repoKey]?.path ?? m.dir;
+  const h = createHash("sha256");
+  let n = 0;
+  for (const input of t.inputs) {
+    const list = files(path.join(dir, input));
+    if (!list.length) throw refused(`data.template.inputs: ${input} is not in ${dir}`);
+    for (const f of list) {
+      h.update(`${path.relative(dir, f).split(path.sep).join("/")}\0`);
+      h.update(fs.readFileSync(f));
+      h.update("\0");
+      n++;
+    }
+  }
+  return { key: h.digest("hex"), files: n, dir };
+}
+
+export const templateDatabase = (base: string, key: string): string => `${base}_${key.slice(0, 10)}`;
+
+function storeFile(env: Env, project: string): string {
+  const home = openHome(env) as string;
+  return path.join(home, "templates", `${project}.json`);
+}
+
+export function readTemplates(env: Env, project: string): TemplateStore {
+  return readJson<TemplateStore>(storeFile(env, project)) ?? { schema: 1, project, templates: [] };
+}
+
+export interface EnsureInput {
+  env: Env;
+  engine: Engine;
+  manifest: Manifest;
+  trees: Readonly<Record<string, { dir: string }>>;
+  compose: ComposeTarget;
+  password: string | null;
+  envId: string;
+  now(): Date;
+  guard?: GuardInput;
+}
+
+export interface Ensured {
+  database: string;
+  key: string;
+  built: boolean;
+  dropped: string[];
+}
+
+/**
+ * The template for the inputs as they are now: the existing one when the
+ * server still has it, else an empty database the build service fills. A
+ * failed build leaves no template behind. One build per project at a time.
+ */
+export async function ensureTemplate(i: EnsureInput): Promise<Ensured> {
+  const m = i.manifest;
+  const t = m.data.template;
+  const server = m.data.server;
+  if (!t || !server) throw refused("the manifest has no data.template");
+  const { key } = templateKey(m, i.trees);
+  const database = templateDatabase(server.template, key);
+  const strategy = STRATEGIES[server.engine];
+  const ctx = (db: string): DbContext => ({ engine: i.engine, server, database: db, template: database, password: i.password });
+  const file = storeFile(i.env, m.project);
+  return withLock(`${file}.lock`, { what: `the template of ${m.project}`, waitMs: 30 * 60_000 }, async () => {
+    const store = readTemplates(i.env, m.project);
+    if (store.templates.some((e) => e.key === key) && (await strategy.exists(ctx(database)))) return { database, key, built: false, dropped: [] };
+    if (await strategy.exists(ctx(database))) await strategy.drop(ctx(database));
+    await strategy.createEmpty(ctx(database));
+    try {
+      await must(i.engine, composeArgs(i.compose, "run", "--rm", "--no-deps", "-T", "-e", `${t.build.databaseKey}=${database}`, t.build.service, ...t.build.command), `building the template ${database} with ${t.build.service}`, { timeoutMs: 1_800_000 });
+    } catch (e) {
+      await strategy.drop(ctx(database)).catch(() => undefined);
+      throw e;
+    }
+    const entries = [{ key, database, built: i.now().toISOString(), by: i.envId }, ...store.templates.filter((e) => e.key !== key)];
+    const dropped: string[] = [];
+    for (const old of entries.slice(KEEP_TEMPLATES)) {
+      await strategy.drop(ctx(old.database));
+      dropped.push(old.database);
+    }
+    writeGuarded("environment.templates", file, `${JSON.stringify({ schema: 1, project: m.project, templates: entries.slice(0, KEEP_TEMPLATES) } satisfies TemplateStore, null, 2)}\n`, i.guard);
+    return { database, key, built: true, dropped };
+  });
+}
+
+/** Drops every built template of a project (its last environment went with its data). */
+export async function dropTemplates(env: Env, engine: Engine, m: Manifest, password: string | null): Promise<string[]> {
+  const server = m.data.server;
+  const file = storeFile(env, m.project);
+  if (!server || !fs.existsSync(file)) return [];
+  return withLock(`${file}.lock`, { what: `the template of ${m.project}`, waitMs: 60_000 }, async () => {
+    const out: string[] = [];
+    for (const e of readTemplates(env, m.project).templates) {
+      await STRATEGIES[server.engine].drop({ engine, server, database: e.database, password });
+      out.push(e.database);
+    }
+    fs.rmSync(file, { force: true });
+    return out;
+  });
+}
+
+/**
+ * Roadmap 7.5: synthetic when the data is built from the seed or the manifest
+ * says so, none to speak of without databases; otherwise real, because a
+ * template made by hand may be a copy of production and real is the safe guess.
+ */
+export function dataClassOf(m: Manifest): { class: DataClass; source: string } {
+  if (m.data.class) return { class: m.data.class, source: "the manifest's data.class" };
+  if (!m.data.databases.length) return { class: "synthetic", source: "no databases" };
+  if (m.data.template) return { class: "synthetic", source: "built from the seed (data.template)" };
+  return { class: "real", source: `a template made outside agent-environment (${m.data.server?.template}); data.class: synthetic says otherwise` };
+}

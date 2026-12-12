@@ -1,0 +1,14 @@
+// The environment views both windows show (roadmap road-to-an-environment-every-tree-can-start
+// 11.1, D15): Agent Environment's own window imports them, Agent Nexus's window
+// phase consumes them. Pure components: data in through props (the CLI's --json
+// shapes), actions out through callbacks. No window, store or CLI is reached from here.
+export * from "./contract.js";
+export * from "./lifetime.js";
+export { leftText, sourceText, stateText } from "./format.js";
+export { setEnvironmentUiLanguage, getLang as environmentUiLanguage, LANGUAGES as ENVIRONMENT_UI_LANGUAGES } from "./i18n/index.js";
+export { EnvironmentCard, type EnvironmentCardProps } from "./components/EnvironmentCard.js";
+export { LifetimePicker, type LifetimePickerProps } from "./components/LifetimePicker.js";
+export { Overview, type OverviewProps } from "./components/Overview.js";
+export { SettingsPage, type SettingsPageProps } from "./components/SettingsPage.js";
+export { StartDialog, type StartDialogProps, type StartRequest } from "./components/StartDialog.js";
+export { StateBadge } from "./components/StateBadge.js";

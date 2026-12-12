@@ -5,8 +5,8 @@ import * as path from "node:path";
 
 import { refused, usage } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
-import { publishExclusive } from "./init.js";
-import { MANIFEST_FILE, NAME, parseProjectFile, PROJECT_ID, remoteProblem } from "./manifest.js";
+import { MANIFEST_FILE, parseProjectFile, PROJECT_ID, remoteProblem } from "./manifest.js";
+import { NAME } from "./project-file.js";
 
 export interface ProjectInitInput {
   readonly cwd: string;
@@ -215,6 +215,31 @@ export function projectInit(input: ProjectInitInput): ProjectInitResult {
     fs.rmSync(tmp, { force: true });
   }
   return result(true);
+}
+
+const LINK_FALLBACK = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EOPNOTSUPP"]);
+
+/**
+ * Put `tmp` at `target` without ever replacing a file: a hard link, else (where
+ * links are unsupported) an exclusive copy. Either way an existing target is refused.
+ */
+export function publishExclusive(tmp: string, target: string, link: (from: string, to: string) => void = fs.linkSync): void {
+  const exists = (): never => {
+    throw refused(`${target} exists; project init never replaces a file`, { target });
+  };
+  try {
+    link(tmp, target);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code ?? "";
+    if (code === "EEXIST") exists();
+    if (!LINK_FALLBACK.has(code)) throw e;
+    try {
+      fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
+    } catch (c) {
+      if ((c as NodeJS.ErrnoException).code === "EEXIST") exists();
+      throw c;
+    }
+  }
 }
 
 export function projectInitText(r: ProjectInitResult): string {

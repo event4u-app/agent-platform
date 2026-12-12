@@ -9,10 +9,9 @@ import * as path from "node:path";
 import { refused, notFound, usage } from "./errors.js";
 import { firstLine, runGit } from "./git.js";
 import type { GuardInput } from "./guard.js";
-import { type Env, exists, homePath, openHome, realOrPlanned } from "./home.js";
+import { type Env, exists, homePath, openHome, realOrPlanned, writeGuarded } from "./home.js";
 import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
 import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
-import { deleteStore, readStore, storeParts, storeSpec, writeStore } from "./stores.js";
 
 const STORE = "setups";
 
@@ -84,15 +83,47 @@ function openRepository(start: string): EnvironmentRepository {
   return repo;
 }
 
+/** The setups store file of one record: `<home>/setups/<name>.json`; `name` is setupName's, never a path. */
+function storeFile(root: string, name: string): string {
+  if (!/^[a-z0-9][a-z0-9-]*-[0-9a-f]{12}$/.test(name)) throw refused(`${JSON.stringify(name)} is no setup record name`);
+  return path.join(root, "setups", `${name}.json`);
+}
+
+function notLink(file: string): string {
+  if (exists(file) && fs.lstatSync(file).isSymbolicLink()) throw refused(`${file} is a symlink; Agent Environment never follows one`);
+  return file;
+}
+
+function readStore(env: Env, name: string): string | null {
+  const root = openHome(env, false);
+  if (root === null) return null;
+  const file = notLink(storeFile(root, name));
+  return exists(file) ? fs.readFileSync(file, "utf8") : null;
+}
+
+function writeStore(env: Env, name: string, text: string, guard: GuardInput): string {
+  const root = openHome(env, true) as string;
+  const file = notLink(storeFile(root, name));
+  writeGuarded("environment.setups", file, text, guard);
+  return file;
+}
+
+function deleteStore(env: Env, name: string): void {
+  const root = openHome(env, false);
+  if (root === null) return;
+  const file = notLink(storeFile(root, name));
+  if (exists(file)) fs.rmSync(file);
+}
+
 function recordPath(env: Env, name: string): string | null {
   const root = openHome(env, false);
   if (root === null) return null;
-  const file = path.join(root, ...storeParts(storeSpec(STORE), [name]));
+  const file = storeFile(root, name);
   return exists(file) ? file : null;
 }
 
 function readRecord(env: Env, name: string): Entry[] {
-  const text = readStore(env, STORE, [name]);
+  const text = readStore(env, name);
   if (text === null) return [];
   const bad = (): never => {
     throw refused(`the setup record ${recordPath(env, name) ?? name} is not readable; check it or delete it (setup --undo then removes nothing)`);
@@ -135,11 +166,11 @@ function updateRecord(env: Env, guard: GuardInput, repo: EnvironmentRepository, 
   const json = (list: readonly Entry[]): string => JSON.stringify(list.map(entryJson));
   if (json(next) === json(current)) return recordPath(env, name);
   if (next.length === 0) {
-    deleteStore(env, STORE, [name]);
+    deleteStore(env, name);
     return null;
   }
   const text = `${JSON.stringify({ schema: 1, repository: repo.dir, name, cloned: next.map(entryJson) }, null, 2)}\n`;
-  return writeStore({ env, store: STORE, names: [name], text, guard });
+  return writeStore(env, name, text, guard);
 }
 
 /** The environment Git sees inside one member: no inherited repository, no walk up past the member's own folder. */

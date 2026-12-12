@@ -1,8 +1,0 @@
-{
-  // A development container around the api service.
-  "name": "shop-api",
-  "dockerComposeFile": ["../compose.yaml"],
-  "service": "api",
-  /* forwarded for the browser */
-  "forwardPorts": [8080],
-}
