@@ -46,6 +46,8 @@ export interface EnvRecord {
   /** Phase 8 seam: where the gateway listens; 127.0.0.1 until shared. */
   bind: { address: string; shared: boolean };
   op: string | null;
+  /** Set when sweep wrote this record again from the engine's labels (roadmap 3.4). */
+  rebuilt?: string;
   created: string;
   updated: string;
 }

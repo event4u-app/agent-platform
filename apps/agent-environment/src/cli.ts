@@ -9,6 +9,9 @@ import { type Args, checkCommand, parseArgs } from "./args.js";
 import { callerFrom } from "./caller.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { initCommand } from "./commands/init.js";
+import { lifetimeCommand } from "./commands/lifetime.js";
+import { settingsCommand } from "./commands/settings.js";
+import { superviseCommand } from "./commands/supervise.js";
 import { planCommand } from "./commands/plan.js";
 import { logsCommand, statusCommand, urlCommand } from "./commands/status.js";
 import { removeCommand, stopCommand } from "./commands/stop.js";
@@ -19,6 +22,7 @@ import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
 import { EnvError, EXIT } from "./errors.js";
 import { HELP } from "./help.js";
+import { osNotifier } from "./notify.js";
 import { fetchProbe } from "./probe.js";
 import { sweep, sweepDue } from "./sweep.js";
 
@@ -47,6 +51,7 @@ export function realDeps(io: Io): Deps {
     http: fetchProbe,
     caller: callerFrom(io.env, io.tty),
     cwd: process.cwd(),
+    notifier: osNotifier(),
     spawnDetached(args) {
       const child = spawn(process.execPath, [fileURLToPath(new URL("./index.js", import.meta.url)), ...args], { detached: true, stdio: "ignore", env: { ...process.env, ...io.env }, windowsHide: true });
       child.unref();
@@ -55,7 +60,8 @@ export function realDeps(io: Io): Deps {
   };
 }
 
-const NO_SWEEP = new Set(["help", "__op"]);
+// The supervisor sweeps on its own.
+const NO_SWEEP = new Set(["help", "__op", "__supervise"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -81,6 +87,12 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return doctorCommand(c);
     case "sweep":
       return sweepCommand(c);
+    case "lifetime":
+      return lifetimeCommand(c);
+    case "settings":
+      return settingsCommand(c);
+    case "__supervise":
+      return superviseCommand(c);
     case "__op":
       return opWorker(c);
     default:

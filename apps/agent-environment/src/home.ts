@@ -56,6 +56,8 @@ export function openHome(env: Env, create = true): string | null {
 /** Paths below the home, one function so no caller builds them by hand. */
 export const layout = (home: string) => ({
   settings: path.join(home, "settings.json"),
+  surfaces: path.join(home, "surfaces.json"),
+  supervisor: path.join(home, "supervisor.pid"),
   slots: path.join(home, "slots.json"),
   slotsLock: path.join(home, "slots.lock"),
   environments: path.join(home, "environments"),

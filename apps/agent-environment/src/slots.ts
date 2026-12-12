@@ -74,3 +74,21 @@ export async function releaseSlot(env: Env, id: string, guard?: GuardInput): Pro
 }
 
 export const portOf = (env: Env, slot: number): number => readSettings(env).portBase + slot;
+
+/**
+ * Takes exactly `slot` for `id` (a state rebuilt from labels keeps its slot).
+ * False when another environment holds that slot.
+ */
+export async function claimSlot(env: Env, id: string, slot: number, now: Date, guard?: GuardInput): Promise<boolean> {
+  const home = openHome(env) as string;
+  return withLock(layout(home).slotsLock, { what: "the slot table", waitMs: 15_000 }, () => {
+    const f = read(home);
+    const at = f.slots.find((s) => s.slot === slot);
+    if (at) return at.env === id;
+    if (f.slots.some((s) => s.env === id)) return false;
+    f.slots.push({ slot, env: id, at: now.toISOString() });
+    f.slots.sort((a, b) => a.slot - b.slot);
+    writeGuarded("environment.slots", layout(home).slots, `${JSON.stringify(f, null, 2)}\n`, guard);
+    return true;
+  });
+}

@@ -8,6 +8,7 @@ import { listResources, L, type Resource } from "./compose.js";
 import { type Env } from "./home.js";
 import { past } from "./lifetime.js";
 import { oldOps, readOp, removeOp, settle } from "./ops.js";
+import { rebuildLost } from "./rebuild.js";
 import { listStates, RUNNING, writeState } from "./state.js";
 
 export const OP_KEEP_MS = 7 * 86_400_000;
@@ -21,13 +22,28 @@ export interface SweepAction {
 export interface SweepResult {
   actions: SweepAction[];
   opsDropped: number;
-  /** Resources labelled for an environment that has no state here (only with `orphans`). */
+  /** Resources labelled for an environment that has no state here and could not be rebuilt (only with `orphans`). */
   orphans: Resource[] | null;
+  /** Environments whose lost state file was written again from the engine's labels (only with `rebuild`). */
+  rebuilt: string[];
 }
 
-export async function sweep(env: Env, deps: Deps, opts: { orphans: boolean } = { orphans: false }): Promise<SweepResult> {
+export interface SweepOptions {
+  orphans?: boolean;
+  /** Ask the engine for labelled resources without a state and rebuild their records first (roadmap 3.4). */
+  rebuild?: boolean;
+}
+
+export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Promise<SweepResult> {
   const now = deps.now();
   const actions: SweepAction[] = [];
+  let rebuilt: string[] = [];
+  let left: Resource[] | null = null;
+  if (opts.rebuild) {
+    const r = await rebuildLost(env, deps);
+    rebuilt = r.rebuilt;
+    left = r.orphans;
+  }
   for (const rec of listStates(env)) {
     try {
       if (rec.op) {
@@ -60,10 +76,13 @@ export async function sweep(env: Env, deps: Deps, opts: { orphans: boolean } = {
   }
   let orphans: Resource[] | null = null;
   if (opts.orphans) {
-    const known = new Set(listStates(env).map((s) => s.id));
-    orphans = (await listResources(deps.engine, { owned: true })).filter((r) => !known.has(r.labels[L.id] ?? ""));
+    if (left !== null) orphans = left;
+    else {
+      const known = new Set(listStates(env).map((s) => s.id));
+      orphans = (await listResources(deps.engine, { owned: true })).filter((r) => !known.has(r.labels[L.id] ?? ""));
+    }
   }
-  return { actions, opsDropped, orphans };
+  return { actions, opsDropped, orphans, rebuilt };
 }
 
 /** Whether any deadline or a dead operation needs sweep's work; lets every command skip the engine otherwise. */

@@ -3,7 +3,7 @@ import { usage } from "./errors.js";
 
 const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services"]);
 const MULTI = new Set(["tree"]);
-const VALUE = new Set(["manifest", "for", "out", "tail"]);
+const VALUE = new Set(["manifest", "for", "out", "tail", "extend", "keep", "share-for", "surface"]);
 
 export interface Args {
   readonly positional: string[];
@@ -55,13 +55,16 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   start: { options: ["manifest", "tree", "detach"], positionals: [1, 2] },
   stop: { options: ["manifest", "tree"], positionals: [1, 2] },
   remove: { options: ["manifest", "tree", "data"], positionals: [1, 2] },
-  status: { options: ["services"], positionals: [1, 2] },
+  status: { options: ["services", "surface"], positionals: [1, 2] },
   url: { options: ["manifest", "tree"], positionals: [1, 2] },
   logs: { options: ["manifest", "tree", "tail"], positionals: [1, 3] },
+  lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for"], positionals: [1, 2] },
+  settings: { options: [], positionals: [1, 4] },
   doctor: { options: ["manifest"], positionals: [1, 1] },
   sweep: { options: [], positionals: [1, 1] },
   help: { options: [], positionals: [0, 1] },
   __op: { options: [], positionals: [2, 2] },
+  __supervise: { options: [], positionals: [1, 1] },
 };
 
 export function checkCommand(command: string, a: Args): void {

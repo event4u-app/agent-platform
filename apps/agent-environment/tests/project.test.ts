@@ -118,6 +118,11 @@ test("doctor names an orphan: a labelled resource with no state in this home", a
   const j = (await cli(f, ["doctor", "--json"])).json();
   assert.ok(j.findings.some((x: any) => x.check === "orphaned" && /shop\.main/.test(x.detail)));
   const s = (await cli(f, ["sweep", "--json"])).json();
-  assert.ok(s.orphans.length > 0, "sweep lists them and removes none");
-  assert.ok(f.engine.owned().containers.length > 0);
+  assert.deepEqual(s.rebuilt, ["shop.main"], "sweep writes the lost state again from the labels (roadmap 3.4)");
+  assert.deepEqual(s.orphans, []);
+  assert.ok(f.engine.owned().containers.length > 0, "and removes nothing");
+  f.engine.containers.set("stray", { name: "stray", service: "x", state: "running", labels: { "dev.event4u.environment.id": "other.main" }, project: "x" });
+  const again = (await cli(f, ["sweep", "--json"])).json();
+  assert.deepEqual(again.orphans.map((o: any) => o.name), ["stray"], "a resource missing its key labels stays an orphan, listed and never removed");
+  assert.ok(f.engine.containers.has("stray"));
 });

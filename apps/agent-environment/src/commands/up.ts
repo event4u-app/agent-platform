@@ -2,6 +2,7 @@ import { begin, resolveTarget, runUp, pickId } from "../environment.js";
 import { EXIT, usage } from "../errors.js";
 import { follow, readOp, writeOp, type OpEvent } from "../ops.js";
 import { mustState } from "../state.js";
+import { ensureSupervisor } from "../supervisor.js";
 import { CONTRACT, type Ctx, targetOptions } from "./context.js";
 
 const eventText = (e: OpEvent): string => `  ${e.step}: ${e.status}${e.detail ? ` — ${e.detail}` : ""}\n`;
@@ -24,6 +25,8 @@ export async function upCommand(c: Ctx, kind: "up" | "start"): Promise<number> {
   const line = (data: Record<string, unknown>): void => c.io.out(`${JSON.stringify({ contract: CONTRACT, ...data })}\n`);
   if (c.json) line({ event: "accepted", op: b.op.id, env: id, kind: b.op.kind, joined: b.joined, url: b.record.url });
   else c.io.out(`operation ${b.op.id} for ${id} (${b.joined ? "joined the one running" : "started"})\n`);
+  // The environment runs from here on, so the clocks need their watcher (roadmap 3.3).
+  ensureSupervisor(c.env, c.deps);
   if (c.a.flags.has("detach")) {
     if (!b.joined) {
       const pid = c.deps.spawnDetached(["__op", b.op.id]);

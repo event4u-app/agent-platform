@@ -20,6 +20,10 @@ export const L = {
   lifetime: `${LABEL}.lifetime-deadline`,
   retention: `${LABEL}.retention-deadline`,
   share: `${LABEL}.share-deadline`,
+  lifetimeValue: `${LABEL}.lifetime`,
+  retentionValue: `${LABEL}.retention`,
+  shareValue: `${LABEL}.share`,
+  manifest: `${LABEL}.manifest`,
 } as const;
 
 export interface LabelInputs {
@@ -28,6 +32,9 @@ export interface LabelInputs {
   tree: string;
   slot: number;
   deadlines: { lifetime: string | null; retention: string | null; share: string | null };
+  /** The clock values, so sweep can rebuild a lost state file from the labels (roadmap 3.4). */
+  values?: { lifetime: string; retention: string; share: string };
+  manifest?: string;
 }
 
 export function labels(l: LabelInputs): Record<string, string> {
@@ -39,6 +46,8 @@ export function labels(l: LabelInputs): Record<string, string> {
     [L.lifetime]: l.deadlines.lifetime ?? "none",
     [L.retention]: l.deadlines.retention ?? "none",
     [L.share]: l.deadlines.share ?? "none",
+    ...(l.values ? { [L.lifetimeValue]: l.values.lifetime, [L.retentionValue]: l.values.retention, [L.shareValue]: l.values.share } : {}),
+    ...(l.manifest ? { [L.manifest]: l.manifest } : {}),
   };
 }
 
@@ -209,6 +218,8 @@ export interface Resource {
   id: string;
   labels: Record<string, string>;
   state?: string;
+  /** Containers: the engine's ports text, e.g. 127.0.0.1:47100->80/tcp. */
+  ports?: string;
 }
 
 function parseLines(out: string): Obj[] {
@@ -233,7 +244,7 @@ export async function listResources(engine: Engine, filter: { owned: boolean; id
   const f = filter.owned ? ["--filter", `label=${L.id}${filter.id ? `=${filter.id}` : ""}`] : [];
   const out: Resource[] = [];
   for (const r of parseLines(await must(engine, ["ps", "-a", ...f, "--format", "{{json .}}"], "listing containers"))) {
-    out.push({ kind: "container", name: String(r.Names ?? r.Name ?? ""), id: String(r.ID ?? r.Id ?? ""), labels: parseLabels(r.Labels), state: String(r.State ?? "") });
+    out.push({ kind: "container", name: String(r.Names ?? r.Name ?? ""), id: String(r.ID ?? r.Id ?? ""), labels: parseLabels(r.Labels), state: String(r.State ?? ""), ports: String(r.Ports ?? "") });
   }
   for (const r of parseLines(await must(engine, ["volume", "ls", ...f, "--format", "{{json .}}"], "listing volumes"))) {
     out.push({ kind: "volume", name: String(r.Name ?? ""), id: String(r.Name ?? ""), labels: parseLabels(r.Labels) });

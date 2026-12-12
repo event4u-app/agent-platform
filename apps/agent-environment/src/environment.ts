@@ -4,19 +4,22 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { type Caller, requirePerson } from "./caller.js";
-import { composeArgs, composeProjectName, type ComposeTarget, labels, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
+import { composeArgs, composeProjectName, type ComposeTarget, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
+import { GATEWAY_SERVICE } from "./gateway.js";
 import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
 import { type Engine, EngineFailure, must } from "./engine.js";
 import { busy, EnvError, failed, refused } from "./errors.js";
 import { loopback, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
-import { checkClockValue, type Clocks, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
+import { BUILT_IN, checkClockValue, checkDuration, type Clock, type Clocks, deadlineOf, parseDuration, judgeLifetime, type LifetimeRules, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
 import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./manifest.js";
 import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
 import { probeGateway, probeLink, type HttpProbe } from "./probe.js";
 import { type DbCoordinates, readSecrets, removeTreeFiles, renderAll } from "./render.js";
+import type { Notifier } from "./notify.js";
 import { readSettings } from "./settings.js";
+import type { ClockName } from "./manifest.js";
 import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { resolveTrees } from "./trees.js";
@@ -29,8 +32,10 @@ export interface Deps {
   caller: Caller;
   cwd: string;
   guard?: GuardInput;
-  /** Starts `agent-environment <args>` detached from this process (up --detach). */
+  /** Starts `agent-environment <args>` detached from this process (up --detach, the supervisor). */
   spawnDetached(args: string[]): number | null;
+  /** The operating system's notification; the supervisor's default is osNotifier(). */
+  notifier?: Notifier;
 }
 
 export interface Target {
@@ -61,7 +66,13 @@ export interface PlanView {
   routes: { path: string; service: string; port: number }[];
   databases: { name: string; database: string; template: string; server: string }[];
   clocks: Clocks;
+  maximum: string | null;
   links: { from: string; to: string }[];
+}
+
+/** The opening rules of a project's lifetime (roadmap 3.7). */
+export function rulesOf(env: Env, m: Manifest | null): LifetimeRules {
+  return { maximum: m?.lifetimeMaximum ?? null, defaultLifetime: m?.lifetime.lifetime ?? readSettings(env).clocks.lifetime ?? BUILT_IN.lifetime };
 }
 
 /** What `up` would start, under which names and on which port; writes nothing. */
@@ -71,7 +82,7 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
   const slot = reserved ?? predictSlot(env, t.id);
   const port = existing?.port ?? portOf(env, slot);
   const trees = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
-  const clocks = existing && forFlag === undefined ? restartLifetime(existing.clocks, deps.now()) : resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks }, deps.now());
+  const clocks = existing && forFlag === undefined ? restartLifetime(existing.clocks, deps.now()) : resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks, maximum: t.manifest.lifetimeMaximum }, deps.now());
   return {
     id: t.id,
     project: t.manifest.project,
@@ -87,6 +98,7 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
     routes: t.manifest.gateway.routes.map((r) => ({ path: r.path, service: r.service, port: r.port })),
     databases: t.manifest.data.databases.map((d) => ({ name: d.name, database: databaseName(t.manifest.project, slot, d.name), template: t.manifest.data.server?.template ?? "", server: t.manifest.data.server?.container ?? "" })),
     clocks,
+    maximum: t.manifest.lifetimeMaximum,
     links: t.manifest.links.map((l) => ({ from: l.from, to: l.to })),
   };
 }
@@ -113,7 +125,8 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
     }
     if (forFlag !== undefined) {
       checkClockValue(forFlag, "--for");
-      if (forFlag === "never") requirePerson(deps.caller, "a lifetime of never");
+      const m = t?.manifest ?? (existing ? loadManifestOr(existing) : null);
+      judgeLifetime(deps.caller, rulesOf(env, m), { started: now.toISOString(), current: null, extensions: 0 }, deadlineOf(forFlag, now), now);
     }
     let rec: EnvRecord;
     if (existing) {
@@ -142,7 +155,7 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
         state: "starting",
         reason: null,
         trees,
-        clocks: resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks }, now),
+        clocks: resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks, maximum: t.manifest.lifetimeMaximum }, now),
         databases: [],
         files: [],
         secretKeys: [],
@@ -227,7 +240,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     const conf = layout(home).gatewayConf(id);
     writeGuarded("environment.gateway", conf, nginxConf(m.gateway.routes), deps.guard);
     const repoTrees = Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, { main: fs.existsSync(r.path) ? fs.realpathSync.native(r.path) : r.path, dir: rec.trees[k]?.dir ?? r.path }]));
-    const lab = labels({ id, project: rec.project, tree: rec.tree, slot: rec.slot, deadlines: { lifetime: rec.clocks.lifetime.deadline, retention: rec.clocks.retention.deadline, share: rec.clocks.share.deadline } });
+    const lab = labelsOf(rec);
     const ov = overlay(model, { manifest: m, composeProject: rec.composeProject, labels: lab, envFiles: rendered.envFiles, envKeys: rendered.keys, trees: repoTrees, gatewayConf: conf, binding: loopback(rec.port) });
     writeGuarded("environment.overlay", t.overlay, `${JSON.stringify(ov, null, 2)}\n`, deps.guard);
     await validateOverlay(deps.engine, t, id);
@@ -310,6 +323,11 @@ export async function stopEnv(env: Env, deps: Deps, id: string, reason: string):
     if (rec.state !== "stopped" && rec.state !== "parked") {
       const m = loadManifestOr(rec);
       if (m && fs.existsSync(target(env, rec, m).overlay)) await must(deps.engine, composeArgs(target(env, rec, m), "stop"), `stopping ${id}`, { timeoutMs: 300_000 });
+      else if (rec.rebuilt) {
+        // A record rebuilt from labels may have no overlay: stop what carries its label.
+        const running = (await listResources(deps.engine, { owned: true, id })).filter((r) => r.kind === "container" && r.state === "running");
+        if (running.length) await must(deps.engine, ["stop", ...running.map((r) => r.id)], `stopping ${id}`, { timeoutMs: 300_000 });
+      }
     }
     const clocks = rec.state === "stopped" || rec.state === "parked" ? rec.clocks : startRetention(rec.clocks, now);
     const next = writeState(env, { ...rec, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks }, now, deps.guard);
@@ -420,4 +438,91 @@ export async function logs(env: Env, deps: Deps, rec: EnvRecord, service: string
   const t = target(env, rec, m);
   if (!fs.existsSync(t.overlay)) throw refused(`${rec.id} has no containers (state ${rec.state})`);
   return must(deps.engine, composeArgs(t, "logs", "--no-color", "--tail", String(tail), ...(service ? [service] : [])), `reading the logs of ${rec.id}`);
+}
+
+/** The ownership labels of a record, with its deadlines and clock values as they are now. */
+export function labelsOf(rec: EnvRecord): Record<string, string> {
+  const c = rec.clocks;
+  return labels({ id: rec.id, project: rec.project, tree: rec.tree, slot: rec.slot, deadlines: { lifetime: c.lifetime.deadline, retention: c.retention.deadline, share: c.share.deadline }, values: { lifetime: c.lifetime.value, retention: c.retention.value, share: c.share.value }, manifest: rec.manifest });
+}
+
+/**
+ * Carries changed deadlines to the engine: the labels of every service in the
+ * overlay are rewritten and the gateway alone is recreated, so its labels are
+ * the current ones (sweep reads them when the state file is lost). The other
+ * services take the new labels at their next start; networks and volumes keep
+ * those of their creation, since Compose refuses a changed label on them.
+ */
+async function relabel(env: Env, deps: Deps, rec: EnvRecord): Promise<boolean> {
+  const m = loadManifestOr(rec);
+  if (!m || !RUNNING.includes(rec.state)) return false;
+  const t = target(env, rec, m);
+  if (!fs.existsSync(t.overlay)) return false;
+  const model = JSON.parse(fs.readFileSync(t.overlay, "utf8")) as { services: Record<string, { labels?: Record<string, string> }> };
+  const lab = labelsOf(rec);
+  for (const svc of Object.values(model.services)) svc.labels = { ...(svc.labels ?? {}), ...lab };
+  writeGuarded("environment.overlay", t.overlay, `${JSON.stringify(model, null, 2)}\n`, deps.guard);
+  await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", GATEWAY_SERVICE), `relabelling the gateway of ${rec.id}`, { timeoutMs: 300_000 });
+  return true;
+}
+
+export interface LifetimeChange {
+  /** --for: a new lifetime value (and, while it runs, a new deadline from now). */
+  lifetime?: string;
+  /** --extend: moves the running deadline by a duration; the value stays for the next start. */
+  extend?: string;
+  /** --keep: the retention value (and, while it runs, its deadline from now). */
+  retention?: string;
+  /** --share-for: the share value (and, while shared, its deadline from now). */
+  share?: string;
+}
+
+export interface LifetimeView {
+  id: string;
+  state: string;
+  clocks: Clocks;
+  maximum: string | null;
+  defaultLifetime: string;
+  changed: ClockName[];
+  relabelled: boolean;
+}
+
+/** Reads, or changes, an environment's three clocks under its lock (roadmap 3.1, 3.7). */
+export async function changeLifetime(env: Env, deps: Deps, id: string, change: LifetimeChange): Promise<LifetimeView> {
+  if (change.lifetime !== undefined) checkClockValue(change.lifetime, "--for");
+  if (change.extend !== undefined) checkDuration(change.extend, "--extend");
+  if (change.retention !== undefined) checkClockValue(change.retention, "--keep");
+  if (change.share !== undefined) checkClockValue(change.share, "--share-for");
+  const view = (rec: EnvRecord, changed: ClockName[], relabelled: boolean): LifetimeView => {
+    const r = rulesOf(env, loadManifestOr(rec));
+    return { id: rec.id, state: rec.state, clocks: rec.clocks, maximum: r.maximum, defaultLifetime: r.defaultLifetime, changed, relabelled };
+  };
+  if (Object.values(change).every((v) => v === undefined)) return view(mustState(env, id), [], false);
+  return underEnvLock(env, deps, id, async (rec) => {
+    const now = deps.now();
+    const rules = rulesOf(env, loadManifestOr(rec));
+    const c: Clocks = { lifetime: { ...rec.clocks.lifetime }, retention: { ...rec.clocks.retention }, share: { ...rec.clocks.share } };
+    const changed: ClockName[] = [];
+    const running = c.lifetime.deadline !== null && RUNNING.includes(rec.state);
+    const run = { started: c.lifetime.started ?? null, current: c.lifetime.deadline, extensions: c.lifetime.extensions ?? 0 };
+    if (change.lifetime !== undefined || change.extend !== undefined) {
+      if (change.extend !== undefined && !running) throw refused(`${id} is not running (state ${rec.state}), so there is no deadline to extend; agent-environment up ${id} --for <d> starts it with a lifetime`);
+      const next = change.extend !== undefined ? new Date(Date.parse(c.lifetime.deadline as string) + (parseDuration(change.extend) as number)).toISOString() : deadlineOf(change.lifetime as string, now);
+      const j = judgeLifetime(deps.caller, rules, running ? run : { started: now.toISOString(), current: null, extensions: 0 }, next, now);
+      if (change.lifetime !== undefined) c.lifetime = { ...c.lifetime, value: change.lifetime, source: "flag" };
+      if (running) c.lifetime = { ...c.lifetime, deadline: next, extensions: run.extensions + (j.extension ? 1 : 0) };
+      changed.push("lifetime");
+    }
+    for (const [k, v, what] of [["retention", change.retention, "a retention of never"], ["share", change.share, "a share of never"]] as const) {
+      if (v === undefined) continue;
+      if (v === "never") requirePerson(deps.caller, what);
+      const clock: Clock = c[k];
+      const runs = k === "retention" ? clock.deadline !== null : rec.bind.shared && clock.deadline !== null;
+      c[k] = { ...clock, value: v, source: "flag", deadline: runs ? deadlineOf(v, now) : clock.deadline };
+      changed.push(k);
+    }
+    const next = writeState(env, { ...rec, clocks: c }, now, deps.guard);
+    const relabelled = await relabel(env, deps, next);
+    return view(next, changed, relabelled);
+  });
 }

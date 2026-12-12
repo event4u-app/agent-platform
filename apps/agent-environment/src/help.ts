@@ -35,7 +35,16 @@ Commands
                        side by side, and what on the engine this product does not
                        own; deletes nothing
   sweep                stop what is past its lifetime, remove what is past its
-                       retention; runs before every other command too
+                       retention; rebuild a lost state file from the engine's
+                       labels; runs before every other command too
+  lifetime [<env>] [--for <d>] [--extend <d>] [--keep <d>] [--share-for <d>]
+                       the three clocks with their source and deadline; --for
+                       sets the lifetime, --extend moves the running deadline,
+                       --keep sets the retention, --share-for the share
+  settings [get <key> | set <key> <value> | unset <key>]
+                       the global defaults clock.lifetime, clock.retention,
+                       clock.share, clock.warning, ports.base and slots.max; a
+                       change reaches only environments started afterwards
   help, --help, --version
 
 Options
@@ -45,15 +54,23 @@ Options
   --tree <repo>=<dir>  run one repository from <dir> (repeatable); else the tree of
                        that name under <repo>/.worktrees/, else its main checkout
   --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
+  --surface <name>     status: a window or tray that shows the warnings; while
+                       one read status in the last 3 minutes, no notification
   --json               the contract (docs/contracts/environment.md); up prints
                        one JSON line per event
 
 Lifetime: --for, else the manifest's lifetime:, else the global setting, else
 8h. When it runs out the environment is stopped and kept; 7 days later it is
-removed with its data. Values resolved at start stay until changed.
+removed with its data. Values resolved at start stay until changed. Clocks
+count wall time, also while the machine sleeps. 15 minutes before a clock
+strikes, status --json carries a warning; with no surface open the supervisor
+sends a notification. The supervisor runs while an environment runs and exits
+with the last one.
 
-A person's act (a terminal with no agent marker): up --for never, and
-remove --data. Stopping is open to everyone.
+A person's act (a terminal with no agent marker): a lifetime, retention, share
+or default of never; a lifetime past the manifest's lifetime.maximum; an
+agent's second extension when there is no maximum, or one longer than the
+default lifetime; and remove --data. Stopping is open to everyone.
 
 Secrets: the manifest names keys; they are read from the main checkout's .env by
 this process and written only to the rendered env files in the home. No other
