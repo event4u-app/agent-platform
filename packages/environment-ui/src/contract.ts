@@ -48,12 +48,15 @@ export interface EnvironmentRecord {
   databases: { name: string; database: string; engine: string; server: string }[];
   secretKeys: string[];
   links: LinkResult[];
-  switches: Record<string, "on" | "off">;
+  /** Each switch with its state: `on`/`off`, or a named one (`watch`, `shared`). */
+  switches: Record<string, string>;
   /** Where the gateway listens; `sharedBy` arrives with sharing (roadmap 8.5). */
   bind: { address: string; shared: boolean; sharedBy?: string | null };
   op: string | null;
   created: string;
   updated: string;
+  /** The values each switch takes, with `status --services` (null when not live). */
+  switchValues?: Record<string, string[]> | null;
   /** With `status --services`. */
   services?: { service: string; state: string; health: string | null }[];
   warnings?: EnvWarning[];

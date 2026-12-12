@@ -43,6 +43,12 @@ export const en = {
   "env.card.stop": "Stop",
   "env.card.start": "Start",
   "env.card.remove": "Remove",
+  "env.card.switches": "Switches",
+  "env.card.switch": "Switch {name}",
+  "env.card.logs": "Logs",
+  "env.card.logsOf": "Logs of {part}",
+  "env.card.logsClose": "Close logs",
+  "env.card.logsEmpty": "No log lines yet",
 
   "env.start.title": "Start an environment",
   "env.start.for": "For {target}",

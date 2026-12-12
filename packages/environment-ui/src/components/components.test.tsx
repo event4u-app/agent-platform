@@ -77,6 +77,64 @@ describe("EnvironmentCard", () => {
     expect(screen.queryByTestId("env-clock")).toBeNull();
   });
 
+  it("offers a switch only with its handler, from the values the record names", () => {
+    const onSwitch = vi.fn();
+    const env = record({ switches: { gps: "off", frontend: "built" }, switchValues: { frontend: ["built", "watch", "off"] } });
+    render(<EnvironmentCard env={env} now={NOW} />);
+    expect(screen.queryAllByRole("combobox")).toEqual([]);
+    expect(screen.getByText("gps")).toBeTruthy();
+    cleanup();
+    render(<EnvironmentCard env={env} now={NOW} onSwitch={onSwitch} />);
+    const fe = screen.getByRole("combobox", { name: "Switch frontend" }) as HTMLSelectElement;
+    expect(Array.from(fe.options).map((o) => o.value)).toEqual(["built", "watch", "off"]);
+    expect(fe.value).toBe("built");
+    fireEvent.change(fe, { target: { value: "watch" } });
+    expect(onSwitch).toHaveBeenCalledWith("shop.main", "frontend", "watch");
+  });
+
+  it("infers the values of a switch from its state when the record names none", () => {
+    const env = record({ switches: { gps: "off", queue: "on", fe: "watch", share: "shared" } as never });
+    render(<EnvironmentCard env={env} now={NOW} onSwitch={() => {}} />);
+    const values = (n: string) => Array.from((screen.getByRole("combobox", { name: `Switch ${n}` }) as HTMLSelectElement).options).map((o) => o.value);
+    expect(values("gps")).toEqual(["on", "off"]);
+    expect(values("queue")).toEqual(["on", "off"]);
+    expect(values("fe")).toEqual(["built", "watch"]);
+    expect(values("share")).toEqual(["off", "shared", "own"]);
+  });
+
+  it("waits on every switch while busy", () => {
+    render(<EnvironmentCard env={record({ switches: { gps: "off" } })} now={NOW} onSwitch={() => {}} busy />);
+    expect((screen.getByRole("combobox", { name: "Switch gps" }) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("offers logs for the environment and, with parts, for each part", () => {
+    const onLogs = vi.fn();
+    const env = record({ services: [{ service: "api", state: "running", health: null }, { service: "web", state: "running", health: null }] });
+    render(<EnvironmentCard env={env} now={NOW} />);
+    expect(screen.queryByRole("button", { name: /Logs/ })).toBeNull();
+    cleanup();
+    render(<EnvironmentCard env={env} now={NOW} onLogs={onLogs} />);
+    fireEvent.click(screen.getByRole("button", { name: "Logs" }));
+    expect(onLogs).toHaveBeenLastCalledWith("shop.main", undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Logs of web" }));
+    expect(onLogs).toHaveBeenLastCalledWith("shop.main", "web");
+    cleanup();
+    render(<EnvironmentCard env={record()} now={NOW} onLogs={onLogs} />);
+    expect(screen.queryByRole("button", { name: "Logs of api" })).toBeNull();
+  });
+
+  it("shows the logs it is given in a scrollable block with a close", () => {
+    const onCloseLogs = vi.fn();
+    render(<EnvironmentCard env={record()} now={NOW} logs={{ service: "api", text: "line one\nline two" }} onCloseLogs={onCloseLogs} />);
+    expect(screen.getByTestId("env-logs").textContent).toBe("line one\nline two");
+    expect(screen.getByText("Logs of api")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close logs" }));
+    expect(onCloseLogs).toHaveBeenCalled();
+    cleanup();
+    render(<EnvironmentCard env={record()} now={NOW} logs={{ service: null, text: "" }} />);
+    expect(screen.getByText("No log lines yet")).toBeTruthy();
+  });
+
   it("follows the language the window sets", () => {
     render(<EnvironmentCard env={record()} now={NOW} onStop={() => {}} />);
     act(() => setEnvironmentUiLanguage("de"));

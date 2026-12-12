@@ -45,6 +45,12 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   "env.card.stop": "Stoppen",
   "env.card.start": "Starten",
   "env.card.remove": "Entfernen",
+  "env.card.switches": "Schalter",
+  "env.card.switch": "Schalter {name}",
+  "env.card.logs": "Logs",
+  "env.card.logsOf": "Logs von {part}",
+  "env.card.logsClose": "Logs schließen",
+  "env.card.logsEmpty": "Noch keine Log-Zeilen",
 
   "env.start.title": "Umgebung starten",
   "env.start.for": "Für {target}",
