@@ -333,15 +333,18 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
  * target's entry is missing from its name, and an entry made at that name
  * meanwhile is replaced by the move back. The price: a rename or remove is two
  * steps, not one, so a process that stops between them leaves the entry under
- * the aside name in its own folder, where no caller looks for it (for a
- * quarantine claim, held lines are then neither counted nor replayed).
+ * the aside name (`.<name>.<pid>-<tag>.aside`) in its own folder. `recoverAsides`
+ * puts it back under its name, or keeps and reports it when the name was taken
+ * meanwhile; a folder whose entries matter runs it where the folder is opened
+ * (the store guard's quarantine on every count and re-arm, the profile folders
+ * before a rename, a shared profile before it is linked or synced).
  */
 export function asideConfined(c: ConfinedDir, name: string): string | null {
   plainName(name);
   if (!stillConfined(c)) return null;
   const at = path.join(c.dir, name);
   const seen = fs.lstatSync(at, { bigint: true });
-  const aside = path.join(c.dir, `.${name}.${crypto.randomBytes(8).toString("hex")}.aside`);
+  const aside = path.join(c.dir, `.${name}.${process.pid}-${crypto.randomBytes(8).toString("hex")}.aside`);
   fs.renameSync(at, aside);
   let now: fs.BigIntStats | null = null;
   try {
@@ -358,6 +361,105 @@ export function asideConfined(c: ConfinedDir, name: string): string | null {
     }
   }
   return null;
+}
+
+/** `.<name>.<pid>-<tag>.aside`: where `asideConfined` of process `pid` moved `<name>`. */
+const ASIDE = /^\.(.+)\.(\d+)-[0-9a-f]{16}\.aside$/;
+
+/**
+ * The name an aside entry belongs back under, when no running call can still
+ * be using it: one made by this process (every call here is synchronous, so none
+ * of its own is between its steps while another runs) or by a process that is
+ * gone. Null for any other entry, and for an aside a live process holds. A pid
+ * reused by an unrelated process keeps its aside until that process ends.
+ */
+export function strandedAside(entry: string): string | null {
+  const m = ASIDE.exec(entry);
+  if (!m || m[1] === "." || m[1] === "..") return null;
+  const pid = Number(m[2]);
+  if (pid === process.pid) return m[1];
+  try {
+    process.kill(pid, 0);
+    return null;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ESRCH" ? m[1] : null;
+  }
+}
+
+/**
+ * Puts every stranded aside entry of the folder (`strandedAside`: a rename or
+ * remove whose process stopped between its two steps) back under its name,
+ * which turns that stop into one before the call began. A name taken meanwhile
+ * is never overwritten: the aside entry stays and is returned in `kept`, for the
+ * caller to report or to read under that name. A file goes back by a hard link
+ * and the removal of the aside name, so a file made at the name meanwhile fails
+ * the link instead of being replaced; when both names already are the one file
+ * (a put-back stopped halfway) only the aside name is removed. A folder goes
+ * back by a rename, which a folder with content at the name refuses; an empty
+ * folder made at the name in the moment after it was looked at is replaced. On
+ * a file system without hard links a file goes back by a rename after the name
+ * was seen free, with the same moment. The folder is checked before each entry,
+ * by path as every call here: a folder swapped for a link in between would act
+ * in the link's target, only on an entry carrying the same random aside name.
+ */
+export function recoverAsides(c: ConfinedDir): { restored: string[]; kept: string[] } {
+  const out = { restored: [] as string[], kept: [] as string[] };
+  if (!stillConfined(c)) return out;
+  let names: string[];
+  try {
+    names = fs.readdirSync(c.dir).sort();
+  } catch {
+    return out;
+  }
+  for (const entry of names) {
+    const name = strandedAside(entry);
+    if (name === null) continue;
+    if (!stillConfined(c)) break;
+    const aside = path.join(c.dir, entry);
+    const at = path.join(c.dir, name);
+    const taken = (): fs.BigIntStats | null => {
+      try {
+        return fs.lstatSync(at, { bigint: true });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw e;
+      }
+    };
+    try {
+      const st = fs.lstatSync(aside, { bigint: true });
+      const there = taken();
+      if (there && there.dev === st.dev && there.ino === st.ino) fs.unlinkSync(aside);
+      else if (there) {
+        out.kept.push(entry);
+        continue;
+      } else if (st.isFile()) {
+        try {
+          fs.linkSync(aside, at);
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code === "EEXIST") {
+            out.kept.push(entry);
+            continue;
+          }
+          if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "EXDEV") throw e;
+          if (taken()) {
+            out.kept.push(entry);
+            continue;
+          }
+          fs.renameSync(aside, at);
+        }
+        try {
+          fs.unlinkSync(aside);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+        }
+      } else fs.renameSync(aside, at);
+      out.restored.push(name);
+    } catch {
+      /* left as it is; the next sweep looks again */
+    }
+  }
+  return out;
 }
 
 /**
