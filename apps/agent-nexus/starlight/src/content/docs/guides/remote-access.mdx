@@ -36,7 +36,7 @@ echo '{"id":1,"method":"needs.list"}' | ssh devbox agent-nexus remote rpc
 ```
 
 `remote rpc` reads one JSON request per line and answers one per line. Over your
-own login it answers three methods; a device's key goes through a
+own login it answers these methods; a device's key goes through a
 [door](/agent-platform/agent-nexus/guides/remote-doors/), which answers what its scopes name:
 
 | Method | Does |
@@ -44,10 +44,13 @@ own login it answers three methods; a device's key goes through a
 | `needs.list` | approvals, questions, accounts at their limit — the Needs-you list |
 | `approval.allow_once` | `{ "session": "<key>", "approval": "<id>" }` — allow this one call |
 | `approval.deny` | the same, deny |
+| `capacity.status` | whether this machine has room for another agent, read only |
+| `environment.status` | Agent Environment's environments: id, state, address on this machine, when its lifetime ends; read only |
 
 Anything else answers `not_implemented`, and a start or a send needs a door. No
 remote path can change a permission mode, a model, a setting, an agent or an
-account, turn on "always allow", or end a session; a session starts from outside
+account, turn on "always allow", end a session, or start, share, extend or stop an
+environment; a session starts from outside
 only through a door with the start scope, in a project you allowed.
 
 ### A clip to another machine
