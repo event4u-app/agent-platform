@@ -14,8 +14,8 @@ and 3.8; decisions D1–D4).
 | Writer | One: the Nexus service that owns `daemon.pid` (writer election is that file; a second process does not write). Phase 2 lets Agent Config's status line write it when no Nexus service holds the role — an AC handover after its writer freeze (6.2); until then AC reads only. |
 | Cadence | Every 2 s while the service runs (step 3.1). Hooks never sample. |
 | Staleness | A record whose `sampledAt` is more than **10 s** old is stale. A stale record reads as `unknown`. |
-| Validity | A reader uses a record only when it is whole: every field below present and of its kind, `sample` with every field present (a value or `null`), `candidates` with `r10`, `r15` and `r20` each `go`, `hold` or `unknown`. A partial or malformed record reads as no file — the reader takes a live reading — never as part of a reading. |
-| Code | `apps/agent-nexus/src/capacity/` (readers, verdict, settings, file); D4: promoted to `packages/capacity` once AC consumes it (OQ-RA6). |
+| Validity | A reader uses a record only when it is whole: every field below present and of its kind, `sample` with every field present (a value or `null`), `candidates` with `r10`, `r15` and `r20` each `go`, `hold` or `unknown`. A partial or malformed record (a `writer.product` other than the two named below included) reads as no file — Nexus's own admission and readout then take a live reading; `machineHold`, which reads the file only, reads `unknown` — never as part of a reading. |
+| Code | `packages/capacity/` (sampler, verdict, settings as values, verdict file, `machineHold`), vendored into Nexus as `apps/agent-nexus/src/vendor/capacity/`; `apps/agent-nexus/src/capacity/` keeps admission, the readout and the settings store (D4, OQ-RA6 = 2, arena 2026-12-12). |
 
 ### Fields
 
@@ -58,6 +58,12 @@ unknown code as a generic wait, never as an error.
   with `wouldHold` set, and never waits for a probe: with no fresh verdict file
   it is admitted at once without a reading (still counted as a reservation). `verify` (review, judge, test seat) waits but is never
   dropped and never reads as passed. `batch` and `background` wait.
+  Harness seats (`packages/harness-seats`) start as `verify`: with the harness
+  setting `seats.machineHold` on (default off), `convene` reads `machineHold`
+  of `packages/capacity` once, before the first seat call (a review is one
+  start: admitted, it runs to its end); a hold — only a fresh record that says
+  `hold` from a writer whose hold is on — returns `held` without calling a
+  seat, and the gate stays shut until a later call finds room.
 - **Debounce:** a measured signal flips go → hold only on the second holding
   sample in a row. Room already promised to admitted starts holds at once.
 - **Admission on the file:** a start judged on a fresh verdict file that says
@@ -133,13 +139,14 @@ file from this data, not from Nexus's code:
 - The verdict covers the machine only. A limit of the product's own — a
   container engine's memory cap that binds before the machine does — is the
   product's to read; the verdict does not take it on.
-- Reading the file is not consuming the readers: the trigger that promotes
-  `apps/agent-nexus/src/capacity/` to `packages/capacity` (OQ-RA6) fires when a
-  product imports the reader code, not when it reads this file.
+- A product may read the file by this data alone, or import the readers from
+  `packages/capacity` (`readVerdictFile`, `machineHold`), which implement this
+  block; the readers moved there with OQ-RA6 = 2 (arena 2026-12-12).
 
 `tests/capacity-verdict-outside.test.mjs` resolves the file from this block in a
 folder outside `apps/agent-nexus/` and pins the block to Nexus's `ROOT`, the
-path its writer and reader default to, and the staleness.
+package's `capacityRoot`, the path its writer and reader default to, and the
+staleness.
 
 ## Surfaces
 

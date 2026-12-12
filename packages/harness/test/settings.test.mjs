@@ -19,7 +19,7 @@ import {
   selfReportGoNoGo,
 } from "../src/index.ts";
 
-test("the defaults are pinned: council values for O2, the owner's load ceiling, third seat off", () => {
+test("the defaults are pinned: council values for O2, the owner's load ceiling, third seat off, machine hold off", () => {
   assert.deepEqual(DEFAULT_HARNESS_SETTINGS, {
     loss: { files: 1, commits: 1 },
     breaker: { consecutive: 3, total: 20 },
@@ -27,7 +27,7 @@ test("the defaults are pinned: council values for O2, the owner's load ceiling, 
     nets: { falseAskCeiling: 0.05, localMissCeiling: 0, falseRefusalCeiling: 0 },
     seatTwo: { minGainPoints: 3, falseAsksWithinCeiling: true },
     selfReport: { minRecall: 0.5, maxFalseFlags: 0.05 },
-    seats: { breakerConsecutive: 3, thirdSeatBreaksTies: false },
+    seats: { breakerConsecutive: 3, thirdSeatBreaksTies: false, machineHold: false },
     loadGate: { loadYesUnasked: true, declaredWrites: true },
   });
   assert.deepEqual(LOCAL_LOAD_CEILING, DEFAULT_HARNESS_SETTINGS.localLoadCeiling);
@@ -51,7 +51,7 @@ test("each value the owner sets is taken; the rest stay default", () => {
     nets: { falseAskCeiling: 0.1, localMissCeiling: 0.02, falseRefusalCeiling: 0.01 },
     seatTwo: { minGainPoints: 1, falseAsksWithinCeiling: false },
     selfReport: { minRecall: 0.8, maxFalseFlags: 0.1 },
-    seats: { breakerConsecutive: 5, thirdSeatBreaksTies: true },
+    seats: { breakerConsecutive: 5, thirdSeatBreaksTies: true, machineHold: true },
     loadGate: { loadYesUnasked: false, declaredWrites: false },
   });
   assert.deepEqual(r.errors, []);
@@ -62,7 +62,7 @@ test("each value the owner sets is taken; the rest stay default", () => {
     nets: { falseAskCeiling: 0.1, localMissCeiling: 0.02, falseRefusalCeiling: 0.01 },
     seatTwo: { minGainPoints: 1, falseAsksWithinCeiling: false },
     selfReport: { minRecall: 0.8, maxFalseFlags: 0.1 },
-    seats: { breakerConsecutive: 5, thirdSeatBreaksTies: true },
+    seats: { breakerConsecutive: 5, thirdSeatBreaksTies: true, machineHold: true },
     loadGate: { loadYesUnasked: false, declaredWrites: false },
   });
 });
@@ -78,6 +78,7 @@ test("a bad value keeps its default and is named; unknown keys and the floor are
     [{ seatTwo: { minGainPoints: -2 } }, /seatTwo\.minGainPoints/],
     [{ selfReport: { minRecall: 2 } }, /selfReport\.minRecall/],
     [{ seats: { thirdSeatBreaksTies: "yes" } }, /seats\.thirdSeatBreaksTies/],
+    [{ seats: { machineHold: "on" } }, /seats\.machineHold/],
     [{ seats: { breakerConsecutive: 0 } }, /seats\.breakerConsecutive/],
     [{ productionMissFloor: 3 }, /productionMissFloor.*not a setting/],
     [{ nets: { productionMissCeiling: 1 } }, /nets\.productionMissCeiling.*not a setting/],

@@ -8,8 +8,10 @@ answer, and records it. It also keeps a review from being re-run until it says
 something else.
 
 A private workspace package with no dependencies. It reads types, schemas and
-the reserved set from `packages/harness` by relative path. Only `src/runner.ts`
-starts a process and only `src/record.ts` writes a file.
+the reserved set from `packages/harness`, and the machine hold check from
+`packages/capacity`, by relative path. Only `src/runner.ts` starts a process and
+only `src/record.ts` writes a file; with `seats.machineHold` on, `convene` reads
+the machine verdict file (read only) once, before the first seat call.
 
 ## What is here
 
@@ -54,11 +56,12 @@ so.
 | high risk or weak authorization | seat two of another vendor must agree; none configured: ask owner |
 | seat one runs, seat two asks | third seat off (default): ask owner, no third seat is called. On: a seat of a third vendor decides; its failure or none configured: ask owner |
 | error, timeout, malformed output (a duplicate key included), runner throws | ask owner (`unavailable`) |
+| `seats.machineHold` on and the machine verdict holds the review (read once, before the first seat) | `held`: no seat is called, nothing is decided, the gate stays shut; call again later. An admitted review runs to its end (spawn roadmap 3.7) |
 
 `convene` takes the session the owner turns came from; it is required, and every
 owner entry is checked against it. Seats answer only `run` or `ask-owner`. Every call and every decision goes to the
 recorder with packet hash, text version, seat id, vendor and instance id,
-outcome, and the net's status.
+outcome, and the net's status (`enforced`, `advisory`, `unavailable`, or `held` for a seat the machine held; D18).
 
 ## The fresh closer (6.4, D17)
 
@@ -74,6 +77,7 @@ Both come from the harness setting (`packages/harness/src/settings.ts`):
 | Key | Default | Effect |
 |---|---|---|
 | `seats.breakerConsecutive` | 3 | `SEAT_BREAKER_CONSECUTIVE`; `new SeatBreaker(limit)`: consecutive seat failures that stop seats for the session |
+| `seats.machineHold` | false | `convene({ machineHold, machine })`. Off: the machine is never read. On: once before the first seat call, `machine('verify')` (default: `machineHold` of `packages/capacity` on the verdict file) is asked; a hold returns `held` (decision and status) without calling the seat, without a breaker failure; an unknown, stale or unreadable verdict never holds. Code-decided cases (schema, owner history, class R, production) decide first |
 | `seats.thirdSeatBreaksTies` | false | `convene({ thirdSeatBreaksTies })`. Off: every split (seat one runs, the second vendor asks) asks the owner. On: a seat whose vendor differs from both decides the split; its failure, or no such seat, asks the owner. Production, unknown and class R reach no seat either way |
 
 ## Not verified yet

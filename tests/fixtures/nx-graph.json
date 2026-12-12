@@ -31,6 +31,7 @@
         "agent-nexus-voice",
         "packages-agent-core",
         "packages-agent-sdk",
+        "packages-capacity",
         "packages-harness",
         "packages-secret-guard"
       ]
@@ -144,6 +145,13 @@
       ],
       "dependsOn": []
     },
+    "packages-capacity": {
+      "root": "packages/capacity",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-harness": {
       "root": "packages/harness",
       "tags": [
@@ -157,6 +165,7 @@
         "scope:shared"
       ],
       "dependsOn": [
+        "packages-capacity",
         "packages-harness"
       ]
     },

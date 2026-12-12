@@ -1,0 +1,14 @@
+{
+  "name": "@event4u/capacity",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The machine-capacity readers of the event4u agent tools: the sampler, the go / hold / unknown verdict, the capacity settings as values, the verdict file and its resolution order, and the hold check for starts outside Nexus. Bundled into Agent Nexus at build time, never a runtime dependency.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
