@@ -439,6 +439,41 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 - [x] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
 - [x] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
       person's firewall by the product.
+- [ ] **8.7 A `real` share confirmed in a window** (asked by Agent Nexus, `NX:` roadmap
+      road-to-environments-started-from-nexus 2.3): `share` and the lengthening of a running
+      `real` share (`lifetime --share-for`) also accept a confirmation a window gives, as a
+      one-time proof the webview cannot forge (the pattern of Nexus's crowd 2.4,
+      `NX:src/crowd-confirm.ts`); the typed id on a terminal stays. Settled by a panel on
+      2026-12-12 (Opus + Codex, each alone, neutral prompt, options verbatim): A by 2 of 2,
+      both classifying it as an equivalent swap above the OQ-3 floor, not a lower one — OQ-3
+      fixes a person (never an agent) and a confirmation per share, 8.2 and T2 what it names
+      (data class, plain HTTP, deadline), the 30 min clock and access protection; none of them
+      the surface; the terminal was this contract's mechanism. Residual both named: a same-user
+      process outside every agent's tree can forge a proof, as it can type the id on a pty
+      today. Build it so:
+      - a read-only share preview (`share --preview --json` or the like) answers the facts of
+        the proposed act: environment id, effective data class, the resolved bind address (not
+        only the interface name) and the absolute deadline; the confirmed act carries that
+        absolute deadline, so nothing is recomputed after the dialog;
+      - the person check runs first; the window's flag is refused below an agent, and with an
+        unreadable process table (so on Windows today), before a proof is read; no flag
+        replaces the proof;
+      - the proof (written by the window, read and consumed here) binds the operation (`share`
+        or `share-for`), the environment id, the data class, the resolved address and the
+        absolute deadline; 0600, only the token's sha-256 on disk, a lifetime of at most 60 s
+        enforced when it is consumed (not crowd's 120 s), consumed once atomically, symlinked
+        folder refused, the token read from one environment variable and deleted at once; the
+        facts are rechecked under the environment's lock, and any one changed since → exit 2;
+      - one proof per act; `never` stays refused; access protection unchanged (basic auth on
+        the network listener, a fresh credential per `share`, rollback when the address
+        answers without asking, the deadline's rebind to loopback); a lengthening keeps the
+        share's credential;
+      - the contract (§ Who may open, T2, § Sharing, its stated limits) names the window path,
+        the preview and the residual in the same change.
+      Verify: negative tests for an agent caller with a valid proof, and a missing, expired
+      (61 s), replayed, symlinked and mismatched (operation, class, address, deadline) proof —
+      each exit 2; for `share` the gateway stays on 127.0.0.1, for a refused lengthening the
+      running share keeps its binding, credential and deadline; the terminal paths unchanged.
 
 ## Phase 9 — A second project
 
