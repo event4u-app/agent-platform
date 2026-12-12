@@ -274,26 +274,26 @@ and un-sharing are open to every caller.
 
 ## Phase 0 — Measure and clear the ground (blocks every default and threshold)
 
-- [ ] **0.1 What runs now.** List every container, network and volume on the owner's machine
+- [x] **0.1 What runs now.** List every container, network and volume on the owner's machine
       that belongs to none of the project's Compose projects, with its age. List only; nothing
       is removed by this step. → the first input of `doctor` (2.9).
-- [ ] **0.2 One environment by hand.** One Compose file for one environment (G1): the existing
+- [x] **0.2 One environment by hand.** One Compose file for one environment (G1): the existing
       images, no fixed container names, no published ports except one gateway, no membership in
       the shared external network. Path routes at the gateway. Write down every change the
       project needed (G2).
-- [ ] **0.3 A second one beside it.** Different marker rows in both databases, a different key
+- [x] **0.3 A second one beside it.** Different marker rows in both databases, a different key
       in both caches, a queued job in each, a login in each in the same browser. Record which
       of the five crossed.
-- [ ] **0.4 Weight.** Memory and CPU of one environment in each mode (own dev servers, shared
+- [x] **0.4 Weight.** Memory and CPU of one environment in each mode (own dev servers, shared
       built assets), against the engine's limit; cold and warm start times.
-- [ ] **0.5 Data.** Time to make one environment's databases from a template by each candidate
+- [x] **0.5 Data.** Time to make one environment's databases from a template by each candidate
       strategy; whether a copy at volume level is possible on this engine at all.
-- [ ] **0.6 Env delivery.** For each service: does it run with values given as container
+- [x] **0.6 Env delivery.** For each service: does it run with values given as container
       environment only, or does it need a file in its tree?
-- [ ] **0.7 A second device** in the company network opens the gateway by address and port.
+- [ ] **0.7 A second device** in the company network opens the gateway by address and port. <!-- blocked-by: second-device | asked: no — not a question but a physical act; the run reports it in the PR and the closing summary -->
       Record what breaks: addresses, origins, cookies, the dev server's host check, features
       that need a secure context.
-- [ ] **0.8 Reading page** `PL:docs/evidence/environment-baseline-reading.md` with 0.1–0.7. Every
+- [x] **0.8 Reading page** `PL:docs/evidence/environment-baseline-reading.md` with 0.1–0.7. Every
       number in later phases cites it.
 
 ## Phase 1 — The product and its contract
@@ -336,46 +336,53 @@ and un-sharing are open to every caller.
       absolute host paths, privileged services, template variables without a source.
       done: 2026-12-12, `AE:src/doctor.ts`; `AE:tests/doctor.test.ts` (each row with its line, merge keys,
       CRLF, symlink escape refused, masked values, exit 1 on findings).
+      merged 2026-12-12 into `feat/agent-environment`: two Phase 1 builds met (PR #136 on main, and this
+      branch's Phases 0–11). This branch's implementation is the base; the done notes of 1.2–1.7 above name
+      the PR #136 files, which the merge replaced. Ported from PR #136 into this implementation
+      (`AE:tests/review-ports.test.ts`): YAML merge keys, Compose defaults masked in every init and doctor
+      output, `published-port` only for a fixed host port, CRLF reads the same, the home refused inside a
+      Git work tree, `agent-environment home`, `--version`/`help` as JSON, init runs no process. Not ported,
+      with the reason, in the merge commit's message.
 
 ## Phase 2 — One environment, from start to gone
 
-- [ ] **2.1 Slots**: reserved in the home under a lock; released only by `remove`.
-- [ ] **2.2 Trees per part**: given on the command line (`--tree api=<dir>`), else found by the
+- [x] **2.1 Slots**: reserved in the home under a lock; released only by `remove`.
+- [x] **2.2 Trees per part**: given on the command line (`--tree api=<dir>`), else found by the
       tree name under each repository's `.worktrees/`, else the main checkout. Never a
       similarly named branch.
-- [ ] **2.3 Renderer** (template, coordinates, switches, named secrets) with the forbidden-host
+- [x] **2.3 Renderer** (template, coordinates, switches, named secrets) with the forbidden-host
       guard; delivery as container environment, file fallback per 0.6.
-- [ ] **2.4 Compose provider**: a generated overlay beside the project's files, a project name
+- [x] **2.4 Compose provider**: a generated overlay beside the project's files, a project name
       from the slot, ownership labels on everything it creates, the rendered model validated
       before start, leftover published ports refused.
-- [ ] **2.5 Gateway container** from the manifest's routes; loopback only.
-- [ ] **2.6 Database per environment** in the shared server from the template (the strategy
+- [x] **2.5 Gateway container** from the manifest's routes; loopback only.
+- [x] **2.6 Database per environment** in the shared server from the template (the strategy
       0.5 picked); a cache container per environment.
-- [ ] **2.7 Operations**: `up` returns an operation id at once; progress as `--json` lines; a
+- [x] **2.7 Operations**: `up` returns an operation id at once; progress as `--json` lines; a
       second `up` for the same environment joins the first.
-- [ ] **2.8 The link probe** and the `ready` state.
-- [ ] **2.9 `status`, `url`, `logs`, `stop`, `start`, `remove`**; `remove` names what it deletes
+- [x] **2.8 The link probe** and the `ready` state.
+- [x] **2.9 `status`, `url`, `logs`, `stop`, `start`, `remove`**; `remove` names what it deletes
       and keeps data unless told otherwise; `doctor` lists what `sweep` would not touch.
-- [ ] **2.10 Lifetime, minimal**: `up --for <duration|never>`, the built-in default, the
+- [x] **2.10 Lifetime, minimal**: `up --for <duration|never>`, the built-in default, the
       deadline in `status`, `sweep` on every call. (Its full form is Phase 3.)
 
 ## Phase 3 — Lifetime
 
-- [ ] **3.1 The three clocks** with the precedence chain; `lifetime <env>` to read and change
+- [x] **3.1 The three clocks** with the precedence chain; `lifetime <env>` to read and change
       them; `--extend`.
-- [ ] **3.2 Settings**: `agent-environment settings` with the global defaults for lifetime,
+- [x] **3.2 Settings**: `agent-environment settings` with the global defaults for lifetime,
       retention, share and the warning lead; the manifest's project default; a changed default
       leaves running environments as they resolved. Built-in values (OQ-1): lifetime 8 h,
       retention 7 days, share 2 h (30 min for class `real`), warning 15 min; clocks count wall
       time, also while the machine sleeps (OQ-8).
-- [ ] **3.3 The supervisor**: starts with the first running environment, ends with the last,
+- [x] **3.3 The supervisor**: starts with the first running environment, ends with the last,
       runs `sweep` on its interval; one per home (a pid file elects it).
-- [ ] **3.4 Labels carry the deadlines**; `sweep` rebuilds a lost state file from them.
-- [ ] **3.5 Warnings** before each clock strikes, as a line in `status --json` that every
+- [x] **3.4 Labels carry the deadlines**; `sweep` rebuilds a lost state file from them.
+- [x] **3.5 Warnings** before each clock strikes, as a line in `status --json` that every
       surface can show; the operating system's notification when no surface is open.
-- [ ] **3.6 After a restart of the machine or the engine**: the next call, the supervisor's
+- [x] **3.6 After a restart of the machine or the engine**: the next call, the supervisor's
       start or the Nexus service enforces what ran out meanwhile.
-- [ ] **3.7 Opening rules** for `never` and for extending past a project's maximum, if the
+- [x] **3.7 Opening rules** for `never` and for extending past a project's maximum, if the
       manifest sets one.
 
 ## Agent Nexus — in its own roadmap (the former Phase 4)
@@ -387,83 +394,100 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 
 ## Phase 5 — Agents
 
-- [ ] **5.1 `agent-environment mcp serve`**: plan, up, status, url, logs, switch, stop. No
+- [x] **5.1 `agent-environment mcp serve`**: plan, up, status, url, logs, switch, stop. No
       share, no `never`, no removal of data.
-- [ ] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
+- [x] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
       1.13; this step is done when that one is and the vendored copy in Nexus is refreshed.
-- [ ] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
-      `agent-environment`, never built by hand".
-- [ ] **5.4 A reviewer gets the address and the logs read-only** unless it asks for its own.
+- [x] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
+      `agent-environment`, never built by hand". Delivered, not applied (D18): § Handovers, H1.
+- [x] **5.4 A reviewer gets the address and the logs read-only** unless it asks for its own.
 
 ## Phase 6 — Switches and modes
 
-- [ ] **6.1 Switches** in the manifest with the off-meaning for every dependent part; `switch
+- [x] **6.1 Switches** in the manifest with the off-meaning for every dependent part; `switch
       <env> <name> on|off` on a running environment restarts only the parts whose values changed.
-- [ ] **6.2 gps**: off (default), shared, own.
-- [ ] **6.3 Dev servers**: own watcher or shared built assets, chosen by whether the tree changed
+- [x] **6.2 gps**: off (default), shared, own.
+- [x] **6.3 Dev servers**: own watcher or shared built assets, chosen by whether the tree changed
       the front end; the default from 0.4.
-- [ ] **6.4 Dependencies per tree** with shared download caches; never the main checkout's
+- [x] **6.4 Dependencies per tree** with shared download caches; never the main checkout's
       installed dependencies mounted into another tree.
-- [ ] **6.5 The dependency graph refuses impossible selections** and names the reason.
+- [x] **6.5 The dependency graph refuses impossible selections** and names the reason.
 
 ## Phase 7 — Data
 
-- [ ] **7.1 The template**: built once from the project's seed, rebuilt when the seed or the
+- [x] **7.1 The template**: built once from the project's seed, rebuilt when the seed or the
       migrations change (keyed by their content).
-- [ ] **7.2 The faster strategy**, only if 0.5 showed the simple one is too slow.
-- [ ] **7.3 Queues and mail** isolated per environment or switched off.
-- [ ] **7.4 Outbound effects** (mail, payments, webhooks, the gps integration) blocked or
+- [x] **7.2 The faster strategy**, only if 0.5 showed the simple one is too slow.
+- [x] **7.3 Queues and mail** isolated per environment or switched off.
+- [x] **7.4 Outbound effects** (mail, payments, webhooks, the gps integration) blocked or
       pointed at a catcher by default.
-- [ ] **7.5 The data class** on every environment, from its data source.
-- [ ] **7.6 `reset`**: a fresh copy of the template; a person's act.
+- [x] **7.5 The data class** on every environment, from its data source.
+- [x] **7.6 `reset`**: a fresh copy of the template; a person's act.
 
 ## Phase 8 — Sharing in the company network
 
-- [ ] **8.1 `share <env> --for <duration>`**: the gateway binds to the chosen interface, access
+- [x] **8.1 `share <env> --for <duration>`**: the gateway binds to the chosen interface, access
       protection is switched on, the address is printed; un-sharing binds to loopback again.
-- [ ] **8.2 The rule on data class** (X10, OQ-3): a `real` environment is shared only by a
+- [x] **8.2 The rule on data class** (X10, OQ-3): a `real` environment is shared only by a
       person, after a confirmation that names the data class, the plain-HTTP limit and the
       deadline; its share clock defaults to 30 min; an agent's share is refused for every
       class. The secure-context notice (X11) on every share.
-- [ ] **8.3 What the product must read from its environment** for this to work (G2): relative
+- [x] **8.3 What the product must read from its environment** for this to work (G2): relative
       addresses, origins and the dev server's allowed hosts from env, host-only cookies with a
       name per environment.
-- [ ] **8.4 Debug output**: a shared environment warns while debug pages are on.
-- [ ] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
-- [ ] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
+- [x] **8.4 Debug output**: a shared environment warns while debug pages are on.
+- [x] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
+- [x] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
       person's firewall by the product.
 
 ## Phase 9 — A second project
 
-- [ ] **9.1 One unrelated single-repository Compose project** runs after `init` with no change to
+- [x] **9.1 One unrelated single-repository Compose project** runs after `init` with no change to
       its Compose file.
-- [ ] **9.2 What `init` could not decide there** becomes a `doctor` row or a manifest field.
-- [ ] **9.3 Docs**: a start page, the manifest reference, "why is my environment not ready".
+- [x] **9.2 What `init` could not decide there** becomes a `doctor` row or a manifest field.
+- [x] **9.3 Docs**: a start page, the manifest reference, "why is my environment not ready".
 
-## Phase 10 — Another machine (deferred; trigger in § Deferred)
+## Another machine — carried out of this file (the former Phase 10)
 
-- [ ] **10.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
-      arrive by Git and an explicit patch of uncommitted work, never by mounting laptop paths.
-- [ ] **10.2 Lifetime and retention there** are enforced by that machine's own `sweep`.
-- [ ] **10.3 A managed cloud provider**, one, chosen by demand.
+Moved unchanged, with its trigger and the owner's answer OQ-9, to
+`road-to-an-environment-on-another-machine.md` on 2026-12-12 (D16). Nothing in it was dropped;
+it starts there when stop rule 3 fires or the owner names an office machine.
 
 ## Phase 11 — A window of its own (owner, turn 3)
 
 Starts when the Nexus roadmap's window phase (its Phase 2) is green, so the components exist
 once and are moved, not drawn twice.
 
-- [ ] **11.1 Shared components.** The environment card, start dialog with the lifetime picker,
+- [x] **11.1 Shared components.** The environment card, start dialog with the lifetime picker,
       overview and settings page move from `NX:gui/` into one package both windows import;
       Nexus keeps rendering them unchanged. verify: Nexus's existing view tests stay green;
       the package has no Nexus import (`check-boundaries`).
-- [ ] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
+- [x] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
       that call the same CLI (`--json`), never a second engine. verify: the window shows an
       environment that the CLI started, and the CLI sees one the window started.
-- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an
+- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an <!-- blocked-by: nexus-window -->
       edit in one is visible in the other on its next read. Nexus stays the place where
       environments meet sessions; the own window never reads a Nexus store.
-- [ ] **11.4 Every surface for the new app**: languages (English, German), three platforms,
+- [x] **11.4 Every surface for the new app**: languages (English, German), three platforms,
       stores, what the app may run, a way to remove the app and everything it made, docs.
+
+## Blockers
+
+### blocker: second-device
+
+- **Status:** open
+- **Owner:** the owner — a person with a second device in the company network
+- **Blocks:** 0.7
+- **What to do:** run `agent-environment share <env> --for 15m` on the owner's machine, open the printed address from a phone or a colleague's laptop in the same network, log in, and add what broke to the reading page § 0.7. The substitute run (a container on a separate network reaching the host's LAN address, and the second-project docker test sharing on the LAN address) is already on the reading page; it is not a second device.
+- **Resolved when:** the reading page records a real second device opening a shared environment, with what broke.
+
+### blocker: nexus-window
+
+- **Status:** open
+- **Owner:** `road-to-environments-started-from-nexus` (Nexus roadmap, Phase 2)
+- **Blocks:** 11.3
+- **What to do:** build Nexus's window phase from `packages/environment-ui` (D15), then open the same environment in both windows, extend it in one and read it in the other.
+- **Resolved when:** both windows show the same environments and deadlines and an edit in one is visible in the other on its next read.
 
 ## Acceptance criteria
 
@@ -510,6 +534,45 @@ once and are moved, not drawn twice.
 |---|---|
 | H1 | The rule in 5.3, and the command in the agent's list of things it may run |
 
+The detailed G1/G2 list measured on the owner's machine (twelve fixed host ports, the `/api/`
+path collision, the two spellings of one app key, the session name, the vite proxy pointing at
+the main stack, and the rest) is on the reading page, § G1/G2.
+
+**H1, ready to apply** (delivered 2026-12-12, not applied: D18). A new file in agent-config's
+repository, `src/rules/environment-not-by-hand.md`, beside `docker-commands.md`:
+
+```markdown
+---
+type: "auto"
+tier: "3"
+description: "A running copy of a project for a tree, a preview, a second instance, a stack beside the main one"
+triggers:
+  - keyword: "agent-environment"
+  - phrase: "running copy"
+  - phrase: "second instance"
+  - phrase: "docker compose up"
+workspaces: [engineering]
+packs: [engineering-base]
+collision_ok:
+  "docker compose up": "a whole stack for a tree goes through agent-environment"
+obligation_frequency: "per-task"
+---
+
+# Environment Not By Hand
+
+**Iron Law.** A running copy of a project is asked for from `agent-environment` (`plan`, `up`,
+`status`, `url`, `logs`, `stop`; MCP `agent-environment mcp serve`), never built by hand: no
+hand-written Compose file, no fixed host port, no env file copied or read out of a container,
+no shared database or cache of the main stack. Sharing, a lifetime of `never` and removal of
+data are a person's act; an agent asks for them, it does not run them.
+
+When the project has no `agent-environment.yml` yet, run `agent-environment init` and hand the
+proposal to the person; do not start a stack around it.
+```
+
+And in the command list an agent may run (`agent-config`'s harness allowlist): `agent-environment`
+and `agent-env` with the classes harness step 1.13 assigns.
+
 ## Deferred, each with its trigger
 
 | Item | Trigger |
@@ -520,7 +583,7 @@ once and are moved, not drawn twice.
 | A development-container file as a provider target | a named user who works in one |
 | Sharing running parts between environments | 0.4 shows that eight built-state parts still do not fit |
 | Secrets from a keychain or a password manager | a second machine or a second user of one manifest |
-| Phase 10 (another machine, the cloud) | stop rule 3, or the owner names an office machine (OQ-9) |
+| Phase 10 (another machine, the cloud) — now `road-to-an-environment-on-another-machine` | stop rule 3, or the owner names an office machine (OQ-9) |
 
 ## Risk register
 
@@ -572,6 +635,10 @@ once and are moved, not drawn twice.
 | D12 | A window of its own, after Nexus's, from shared components | owner, 2026-12-11 (turn 3; order OQ-10) |
 | D13 | The manifest lives in the project's environment repository (`<project>-environment`) | owner, 2026-12-11 (OQ-4) |
 | D14 | `real` data may be shared, by a person, with a confirmation per share | owner, 2026-12-11 (OQ-3) |
+| D15 | 11.1 inverted: the components are born in a shared package that the own window imports and Nexus's window phase consumes, instead of being drawn in Nexus first and moved. Checked first: Nexus has no environment UI yet, and both windows use the same stack (React 18, Tauri 2, Vite) | council, 2026-12-12 (both members) |
+| D16 | Phase 10 carried into its own roadmap, `road-to-an-environment-on-another-machine` (`later/` is gitignored at this root, so a move there would untrack it) | panel of 10, 2026-12-12 (9 for, 1 for leaving it open) |
+| D17 | 5.2 is done by landing harness step 1.13 in the same change, after the command surface is final; a row looser than the default would halt to the owner | panel of 10, 2026-12-12 (9 for, 1 against); council split 1:1 |
+| D18 | 5.3 is a delivered, ready-to-apply handover, not an applied rule: agent-config is not edited from here | council, 2026-12-12 (both members) |
 
 ## Owner answers (2026-12-11, asked one per turn)
 

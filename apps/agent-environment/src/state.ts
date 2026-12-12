@@ -1,0 +1,129 @@
+// One state file per environment, keyed (project, tree). The file decides what
+// is reserved; the engine's labels decide what runs.
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+
+import { notFoundEnv } from "./errors.js";
+import { type Env, layout, openHome, readJson, writeGuarded } from "./home.js";
+import type { GuardInput } from "./guard.js";
+import type { Clocks } from "./lifetime.js";
+import type { DataClass, DbEngine } from "./manifest.js";
+import type { SwitchSource } from "./selection.js";
+
+export type EnvState = "starting" | "ready" | "degraded" | "failed" | "stopped" | "parked";
+export const RUNNING: readonly EnvState[] = ["starting", "ready", "degraded"];
+
+export type TreeSource = "flag" | "tree" | "main";
+
+export interface LinkResult {
+  from: string;
+  to: string;
+  ok: boolean | null;
+  detail: string;
+}
+
+export interface EnvRecord {
+  schema: 1;
+  id: string;
+  project: string;
+  tree: string;
+  slot: number;
+  port: number;
+  composeProject: string;
+  manifest: string;
+  url: string;
+  state: EnvState;
+  reason: string | null;
+  trees: Record<string, { dir: string; source: TreeSource }>;
+  clocks: Clocks;
+  databases: { name: string; database: string; engine: DbEngine; server: string }[];
+  /** Files written into a tree (a file delivery), with the hash they were written with. */
+  files: { path: string; sha256: string }[];
+  /** The names of the secrets rendered, never their values. */
+  secretKeys: string[];
+  links: LinkResult[];
+  /** switch → its state: on|off, off|shared|own (a part with its own stack), built|watch (a dev server). */
+  switches: Record<string, string>;
+  /** switch → where its state came from: the manifest's default, the tree's changes, or a person's switch. */
+  switchSources?: Record<string, { source: SwitchSource; detail: string }>;
+  /** Main-stack containers joined to this environment's networks (stacks in shared). */
+  joined?: string[];
+  /** Roadmap 7.5: synthetic or real, from the data source; `dataClassSource` says why. */
+  dataClass?: DataClass;
+  dataClassSource?: string;
+  /** Roadmap 7.1: the template the databases were copied from, and how. */
+  template?: { database: string; key: string | null; copy: string | null } | null;
+  /** Where the gateway listens; 127.0.0.1 until shared. */
+  bind: { address: string; shared: boolean };
+  /** The running share (roadmap Phase 8), null or absent when not shared. */
+  share?: ShareInfo | null;
+  op: string | null;
+  /** Set when sweep wrote this record again from the engine's labels (roadmap 3.4). */
+  rebuilt?: string;
+  created: string;
+  updated: string;
+}
+
+export type { DataClass };
+
+export interface ShareInfo {
+  address: string;
+  /** The interface the address was on when shared; null for every interface. */
+  interface: string | null;
+  url: string;
+  /** The login name of the person who shared it. */
+  by: string;
+  since: string;
+  until: string;
+  dataClass: DataClass;
+  /** Whether the data class came from the manifest or was assumed (none declared). */
+  dataClassDeclared: boolean;
+  user: string;
+}
+
+/** `<project>.<tree>`; a tree name outside [a-z0-9-] gets a slug and a short hash. */
+export function envId(project: string, tree: string): string {
+  const slug = tree.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "tree";
+  const exact = slug === tree;
+  return exact ? `${project}.${slug}` : `${project}.${slug}-${createHash("sha256").update(tree).digest("hex").slice(0, 6)}`;
+}
+
+export const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
+
+export function readState(env: Env, id: string): EnvRecord | null {
+  const home = openHome(env, false);
+  if (!home || !ENV_ID.test(id)) return null;
+  return readJson<EnvRecord>(layout(home).state(id));
+}
+
+export function mustState(env: Env, id: string): EnvRecord {
+  const s = readState(env, id);
+  if (!s) throw notFoundEnv(id);
+  return s;
+}
+
+export function writeState(env: Env, rec: EnvRecord, now: Date, guard?: GuardInput): EnvRecord {
+  const home = openHome(env) as string;
+  const next = { ...rec, updated: now.toISOString() };
+  writeGuarded("environment.state", layout(home).state(rec.id), `${JSON.stringify(next, null, 2)}\n`, guard);
+  return next;
+}
+
+export function listStates(env: Env): EnvRecord[] {
+  const home = openHome(env, false);
+  if (!home) return [];
+  const dir = layout(home).environments;
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && ENV_ID.test(e.name))
+    .map((e) => readJson<EnvRecord>(layout(home).state(e.name)))
+    .filter((s): s is EnvRecord => s !== null)
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export function removeStateDir(env: Env, id: string): void {
+  const home = openHome(env, false);
+  if (!home || !ENV_ID.test(id)) return;
+  fs.rmSync(layout(home).env(id), { recursive: true, force: true });
+}

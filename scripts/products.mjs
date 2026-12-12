@@ -91,8 +91,8 @@ export const PRODUCTS = {
     // The names are checked before the first public version (roadmap
     // road-to-an-environment-every-tree-can-start, 1.1 and OQ-5).
     notReleased: "no public version before the owner settles the name check (road-to-an-environment-every-tree-can-start 1.1, OQ-5)",
-    // Running copies of a project: a headless CLI whose state lives in the
-    // Environment home (roadmap road-to-an-environment-every-tree-can-start).
+    // A running copy of a project per tree: a CLI (and a small window) whose
+    // state lives in its home and whose containers carry its labels.
     isolation: {
       stripEnv: ["EVENT4U_ENVIRONMENT"],
       stateEnv: { EVENT4U_ENVIRONMENT_HOME: ".event4u-environment" },

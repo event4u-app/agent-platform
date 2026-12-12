@@ -1,0 +1,130 @@
+// The shapes agent-environment prints with --json (contract 1,
+// apps/agent-environment/docs/contracts/environment.md), mirrored as types so
+// this package needs none of the CLI's code. Fields a later phase of the
+// product adds are optional here; a window reads what is there.
+
+export const CONTRACT = 1;
+
+export type ClockName = "lifetime" | "retention" | "share";
+export type ClockSource = "flag" | "manifest" | "setting" | "built-in";
+
+export interface Clock {
+  /** A duration (30m, 8h, 7d), never, or an ISO time. */
+  value: string;
+  source: ClockSource;
+  deadline: string | null;
+}
+
+export type EnvState = "starting" | "ready" | "degraded" | "failed" | "stopped" | "parked";
+export const RUNNING_STATES: readonly EnvState[] = ["starting", "ready", "degraded"];
+
+export interface LinkResult {
+  from: string;
+  to: string;
+  ok: boolean | null;
+  detail: string;
+}
+
+/** A warning before a clock strikes (roadmap 3.5). */
+export interface EnvWarning {
+  clock: ClockName;
+  deadline: string;
+}
+
+export interface EnvironmentRecord {
+  schema: 1;
+  id: string;
+  project: string;
+  tree: string;
+  slot: number;
+  port: number;
+  composeProject: string;
+  manifest: string;
+  url: string;
+  state: EnvState;
+  reason: string | null;
+  trees: Record<string, { dir: string; source: "flag" | "tree" | "main" }>;
+  clocks: Record<ClockName, Clock>;
+  databases: { name: string; database: string; engine: string; server: string }[];
+  secretKeys: string[];
+  links: LinkResult[];
+  switches: Record<string, "on" | "off">;
+  /** Where the gateway listens; `sharedBy` arrives with sharing (roadmap 8.5). */
+  bind: { address: string; shared: boolean; sharedBy?: string | null };
+  op: string | null;
+  created: string;
+  updated: string;
+  /** With `status --services`. */
+  services?: { service: string; state: string; health: string | null }[];
+  warnings?: EnvWarning[];
+  /** The expected memory of a running environment, when the product reports it. */
+  weight?: { memoryMiB: number } | null;
+}
+
+export type SettingKey = ClockName | "warning";
+export const SETTING_KEYS: readonly SettingKey[] = ["lifetime", "retention", "share", "warning"];
+
+/** The global defaults (roadmap 3.2): each value with where it came from. */
+export type EnvironmentSettings = Record<SettingKey, { value: string; source: "setting" | "built-in" }>;
+
+export const BUILT_IN_SETTINGS: EnvironmentSettings = {
+  lifetime: { value: "8h", source: "built-in" },
+  retention: { value: "7d", source: "built-in" },
+  share: { value: "2h", source: "built-in" },
+  warning: { value: "15m", source: "built-in" },
+};
+
+export class ContractError extends Error {}
+
+function answerOf(text: string): Record<string, unknown> {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ContractError("not a JSON answer");
+  }
+  if (typeof data !== "object" || data === null) throw new ContractError("not a JSON object");
+  const o = data as Record<string, unknown>;
+  if (o.contract !== CONTRACT) throw new ContractError(`contract ${String(o.contract)}, this window reads ${CONTRACT}`);
+  return o;
+}
+
+/** The environments of `status --json`; an error answer or another contract throws. */
+export function parseStatus(text: string): EnvironmentRecord[] {
+  const o = answerOf(text);
+  if (o.error) throw new ContractError(String((o.error as { message?: unknown }).message ?? "error"));
+  if (Array.isArray(o.environments)) return o.environments as EnvironmentRecord[];
+  if (o.environment && typeof o.environment === "object") return [o.environment as EnvironmentRecord];
+  throw new ContractError("no environments in the answer");
+}
+
+/** The settings of `settings --json`; a key the answer lacks keeps its built-in value. */
+export function parseSettings(text: string): EnvironmentSettings {
+  const o = answerOf(text);
+  if (o.error) throw new ContractError(String((o.error as { message?: unknown }).message ?? "error"));
+  // The CLI answers a row per key (`{key: "clock.lifetime", value, source}`); an
+  // object keyed by name is read too.
+  const raw: Record<string, unknown> = Array.isArray(o.settings)
+    ? Object.fromEntries((o.settings as { key?: unknown }[]).filter((r) => typeof r?.key === "string" && (r.key as string).startsWith("clock.")).map((r) => [(r.key as string).slice("clock.".length), r]))
+    : ((o.settings ?? {}) as Record<string, unknown>);
+  const out: EnvironmentSettings = { ...BUILT_IN_SETTINGS };
+  for (const k of SETTING_KEYS) {
+    const v = raw[k];
+    if (typeof v === "string") out[k] = { value: v, source: "setting" };
+    else if (v && typeof v === "object" && typeof (v as { value?: unknown }).value === "string") {
+      const s = v as { value: string; source?: unknown };
+      out[k] = { value: s.value, source: s.source === "setting" ? "setting" : "built-in" };
+    }
+  }
+  return out;
+}
+
+/** The message of an error answer (`{error: {exit, message}}`), or null. */
+export function errorOf(text: string): string | null {
+  try {
+    const o = JSON.parse(text) as { error?: { message?: unknown } };
+    return o.error && typeof o.error.message === "string" ? o.error.message : null;
+  } catch {
+    return null;
+  }
+}

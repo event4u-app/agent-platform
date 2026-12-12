@@ -1,7 +1,7 @@
 {
   "name": "@event4u/agent-environment",
   "version": "0.1.0",
-  "description": "Running copies of a project, one per tree: reads the project's Compose files and starts environments side by side, each with its own data, address and lifetime.",
+  "description": "A running copy of a project for every tree: one command starts it beside the others, on its own port, with its own data, for a lifetime you set.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/event4u-app/agent-platform.git"

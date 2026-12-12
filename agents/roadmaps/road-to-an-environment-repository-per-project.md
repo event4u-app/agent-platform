@@ -161,6 +161,10 @@ reaches every member's sessions.
       branch, role, optional; `main`; `modules` as `<member>:<path>`; a file with only a project section is
       valid, plan and doctor need the environment section); `AE:src/manifest.ts` (`parseProjectFile`,
       `remoteProblem`: no credential, no helper, no leading `-`); `AE:tests/project.test.ts`.
+      merged (2026-12-12, feat/agent-environment): the project section reader moved to `AE:src/project-file.ts`
+      (re-exported by `AE:src/manifest.ts`); the environment section is that branch's manifest without
+      `version` and `project` (`schema` and `name` stand for them), and without its own `repositories` it takes
+      the members, `main` as main. Tests in `AE:tests/environment-repository.test.ts`.
 - [x] **1.2 Reader** in `AE:`: find the environment repository of a folder (walk upward past
       member repositories to the first folder with `agent-environment.yml` that has a `project`
       section), parse, validate, list members with their state. No writes. Exported as a small
@@ -171,6 +175,9 @@ reaches every member's sessions.
       file on the walk refuses, a symlinked member is `outside`), `agent-environment project [--dir]`;
       `AE:tests/project.test.ts` (nested member, module path, missing member, nested repository, forward-slash
       paths and a backslash refused), `AE:tests/no-exec.test.ts` (runs no process).
+      merged (2026-12-12, feat/agent-environment): a flat manifest's `project: <id>` is a name, not a section, so
+      the walk passes it over; tests in `AE:tests/environment-repository.test.ts` and
+      `AE:tests/review-ports.test.ts` (runs no process); CLI in `AE:src/commands/project.ts`.
 
 ## Phase 2 — One-step setup
 
@@ -187,6 +194,8 @@ reaches every member's sessions.
       done: 2026-12-12, store `setups` (`AE:src/stores.ts`, `AE:store-manifest.json`), `setup --undo`;
       `AE:tests/setup.test.ts` (removes a clean clone; keeps one with a change, an ignored file, a local commit,
       a stash, another worktree, a symlink, and every member setup did not clone; each check seen red).
+      merged (2026-12-12, feat/agent-environment): the `setups` record is written by `AE:src/setup.ts` through
+      `writeGuarded` (store `environment.setups`); its row is in `AE:store-manifest.json` and `home` lists it.
 - [x] **2.3 `agent-env project init`** from an existing Nexus project or a folder of checkouts:
       a proposed `project` section from `projects.json` and the members' remotes; nothing else.
       done: 2026-12-12, `AE:src/project-init.ts` (`project init [--repo [<name>=]<dir>]… [--write [--into]]`:
@@ -221,6 +230,12 @@ reaches every member's sessions.
       folder has none; `init` without `--into` writes into it and adds the environment section to a file with
       only a project section (prefix unchanged, validated, guarded) — #136's kept finding 6; `AE:tests/walk.test.ts`
       (each of the three seen red with the walk taken out).
+      merged (2026-12-12, feat/agent-environment): that branch's manifest lookup (the folder or above, else
+      `<main>-environment` beside the main checkout) already reaches the environment repository above a member;
+      a project-only file is refused by `plan` (exit 2, pointing to `init`) and reported by `doctor`, which then
+      reads the engine only (that branch's doctor needs a manifest for file findings). `init` appends the
+      environment section and never replaces a file with a project section, also not with `--force`.
+      `AE:tests/walk.test.ts` rewritten against that branch's CLI.
 - [ ] **4.3 Handover W-H1**: agent-config's root walk continues past a member's `.git` when a
       parent holds `agent-environment.yml` with a `project` section, and maps the member's and
       module's agents folder to `agents/<member>/<path>/` there; without one, unchanged.

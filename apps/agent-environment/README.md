@@ -1,32 +1,69 @@
 # Agent Environment
 
-Running copies of a project, one per tree, side by side: each with its own data,
-one address and a lifetime. A headless CLI, `agent-environment` (alias
-`agent-env`), usable without Agent Nexus; Nexus drives it through a bridge
-later. **Not released yet**: the name check (roadmap step 1.1) waits on the
-owner.
+A running copy of a project for every tree: one command starts it beside the
+others, with its own Compose project, its own database and one gateway on one port
+of this machine, for a lifetime you set. A command-line tool with a small window over it
+(`gui/`); it works without Agent Nexus and reads none of its stores. Not released yet: the names are
+checked first (see the contract § Names).
 
-Planned in `agents/roadmaps/road-to-an-environment-every-tree-can-start.md`.
-The contract every caller relies on: [`docs/contracts/environment.md`](docs/contracts/environment.md).
+- [Start](docs/start.md): from a project to an open browser and back.
+- [The manifest](docs/manifest.md): every key of `agent-environment.yml`.
+- [Why is my environment not ready?](docs/not-ready.md)
+- [The contract](docs/contracts/environment.md): the manifest schema, the states,
+  the `--json` shapes, sharing and its threat model, the exit codes.
 
-## What works now (Phase 1)
+## Commands
 
-| Command | Does |
-|---|---|
-| `init [--repo [<role>=]<dir>]…` | reads Compose files, env templates, package manifests and a development-container file; prints a proposed `agent-environment.yml` with the source of every line and what it could not decide; runs nothing |
-| `init … --write [--into <dir>]` | writes that proposal, never over an existing file |
-| `plan [--tree <name>] …` | what `up` would start: names, slot, port, the tree or checkout each part runs from, switches, clocks; writes nothing |
-| `doctor [--repo <dir>]…` | what keeps two environments from running side by side: fixed container names, published ports, external networks, absolute host paths, privileged services, variables without a source |
-| `home` | the home and every store in it, with its delete path |
+```bash
+agent-environment init                  # propose agent-environment.yml from the project's files; runs nothing
+agent-environment plan                  # what up would start, where and for how long; writes nothing
+agent-environment up                    # start the environment of this tree (operation id, then progress)
+agent-environment up --for 4h --detach  # a lifetime, and return after the operation id
+agent-environment status                # every environment with its state and deadline
+agent-environment url                   # http://127.0.0.1:<port>/
+agent-environment logs shop.main web --tail 100
+agent-environment stop                  # stop; slot, data and address stay
+agent-environment start shop.main       # the same address again
+agent-environment remove                # containers go, data and slot stay
+agent-environment remove --data         # everything goes (a person's act)
+agent-environment doctor                # what keeps environments apart; what it does not own
+agent-environment sweep                 # stop what ran out, remove what is past its retention, rebuild a lost state
+agent-environment share --for 1h        # open it to the network behind a password (a person's act)
+agent-environment unshare               # back to 127.0.0.1 only
+agent-environment lifetime              # the three clocks of this tree's environment
+agent-environment lifetime --extend 1h  # later; --for, --keep and --share-for set a clock
+agent-environment settings set clock.lifetime 4h   # a default for environments started from now on
+agent-environment url shop.main --read-only         # a reviewer's read: no sweep, nothing written
+agent-environment mcp serve             # the MCP server for agents (--read-only: reads alone)
+agent-environment switch gps shared     # a switch, a part with its own stack, or a dev server
+agent-environment up --switch worker=on # a switch's state from this start on
+agent-environment reset                 # a fresh copy of the template (a person's act)
+agent-environment caches --remove       # the shared npm/pnpm/yarn/composer download caches
+agent-environment home                  # where the home is, every store in it and how to delete it
+agent-environment project               # the environment repository above this folder and its members
+agent-environment project init --write  # propose its project section from a folder of checkouts
+agent-environment setup                 # clone the missing members, fetch the clean present ones
+agent-environment setup --undo          # remove only what setup cloned and holds nothing local
+agent-environment help
+```
 
-Every command takes `--json` (`"contract": 1`). Starting, stopping and removing
-environments is Phase 2.
+`agent-env` is the same command. Every command takes `--json`.
+
+## How it works
+
+An environment is the pair (project, tree), named `<project>.<tree>`. The
+manifest, `agent-environment.yml`, sits in the project's environment repository
+(`<main>-environment` beside the main checkout) or in the main checkout, and says
+what Compose cannot: the repositories, the Compose files, the gateway's routes,
+the values each service gets, the secret keys, the shared database server and the
+links that prove the parts reach each other.
 
 ## Environment repository
 
 A project's `<project>-environment` repository holds one `agent-environment.yml`
-whose `project` section lists the member repositories (where each sits, its
-remote and branch, which modules carry agent material). Planned in
+whose `project` section lists the member repositories (where each sits below it,
+its remote and branch, which modules carry agent material) and whose `environment`
+section is the manifest above without `version` and `project`. Planned in
 `agents/roadmaps/road-to-an-environment-repository-per-project.md`.
 
 | Command | Does |
@@ -36,26 +73,73 @@ remote and branch, which modules carry agent material). Planned in
 | `setup [--with <member>]…` | clones every missing member at its place, fetches clean present ones, never touches one with changes |
 | `setup --undo` | removes only what `setup` cloned, and only members with nothing local; names every member it keeps |
 
-`plan` and `doctor` read the environment repository's file when the current
-folder has none; `init` writes into it.
+Every command finds the manifest in an environment repository above the folder;
+`init` writes into it, and appends the environment section to a file that has
+only a project section.
 
-## Development
+`up` reserves a slot (port 47100 + slot), renders each service's values into the
+home, reads the project's Compose model and turns it into one environment's
+(`ae-<project>-<slot>`, no published port but the gateway's on 127.0.0.1, no fixed
+names, no shared external networks, labels on everything), makes the databases
+from the template, starts it, and probes every link. It is `ready` only then.
+
+Three clocks keep it from running forever: the lifetime stops it (8 h), the
+retention then removes it with its data (7 days), the share clock ends a share
+(Phase 8). Fifteen minutes before one strikes, `status --json` carries a warning.
+While an environment runs, a small supervisor process sweeps once a minute and
+sends a notification when no window shows the warnings; it exits with the last
+running environment, so nothing runs in the background when nothing is up. A
+lifetime of `never`, and one past the manifest's `lifetime.maximum`, are a
+person's act.
+
+Switches leave parts out (a queue worker, a part with its own stack, a dev server)
+and say what the others see then; `switch` on a running environment recreates
+only the parts whose values changed, and refuses a selection that cannot run. A
+dev server watches only when the tree changed the front end; otherwise the
+environment runs built assets. Dependencies install into a volume of each
+environment from a download cache all of them share. The template is built once
+from the seed and again when the seed or the migrations change; every environment
+gets its own copy, says whether its data is synthetic or real, sends mail to its
+own catcher and outbound requests to a catcher or nowhere.
+
+## Where it keeps things
+
+`$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
+0600 on macOS and Linux. Only `environments/<id>/env/*.env` may hold a secret;
+every other file is scanned first and refused on a hit.
+
+## Window and tray
+
+`gui/` is a small window and a tray over the same CLI (`--json`), with the views
+Agent Nexus shows too (`packages/environment-ui`). It reads no store; it runs only
+the calls in `gui/src-tauri/cli-allowlist.json`. See [`gui/README.md`](gui/README.md),
+also for how to remove it.
+
+## Develop
 
 ```bash
-pnpm install --frozen-lockfile        # at the repository root
-cd apps/agent-environment
-npm run build
-npm test                              # isolated home, fake fixture projects only
-UPDATE_SNAPSHOTS=1 npm test           # refresh tests/snapshots/help.txt
+pnpm --filter @event4u/agent-environment test       # unit and end-to-end tests against a fake engine
+pnpm --filter agent-environment-gui test             # the window: views, a stubbed CLI, the allowlist
+DOCKER_CONFIG=~/.docker AE_DOCKER_TESTS=1 pnpm --filter @event4u/agent-environment test   # plus one run on the real engine
 ```
 
-`src/vendor/secret-guard/` is generated: `node packages/secret-guard/bin/vendor.mjs apps/agent-environment`.
+The test runner gives every run a temporary home, so `DOCKER_CONFIG` points the
+docker command back at its own configuration (where Compose is installed). The
+real-engine tests pull `nginx:alpine`, `busybox` and `mariadb:11`: one starts an
+environment through the gateway; the other starts a MariaDB server of its own,
+builds a template from a seed container, gives two environments their own copy,
+resets one, and removes the server and everything carrying its labels.
 
 ## Remove everything
 
-`agent-environment setup --undo` in each environment repository (removes the
-members `setup` cloned that hold nothing local; a member it keeps stays in its
-record — commit, push or delete it, then undo again), then
-`rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`), delete
-`agent-environment.yml` where `init --write` or `project init --write` put it, then
+`agent-environment remove <env> --data` for each environment
+(`agent-environment status` lists them; the project's last one also drops its
+built templates, and the supervisor exits by itself once none runs), then
+`agent-environment caches --remove`, then `agent-environment setup --undo` in each
+environment repository (removes the members `setup` cloned that hold nothing local;
+a member it keeps stays in its record — commit, push or delete it, then undo
+again), then
+`rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`;
+`agent-environment home` lists what is in it), delete `agent-environment.yml`
+where `init` or `project init --write` wrote it if you no longer want it, then
 `npm uninstall -g @event4u/agent-environment`.

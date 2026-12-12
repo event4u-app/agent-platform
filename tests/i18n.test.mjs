@@ -30,3 +30,23 @@ for (const app of APPS) {
     assert.ok(fs.existsSync(path.join(i18n, "lint-pending.ts")), `${app} has no lint-pending.ts`);
   });
 }
+
+// A shared package that draws views for these windows (packages/environment-ui)
+// carries its own tables and the same lint, over its whole src/.
+const VIEW_PACKAGES = fs.readdirSync(path.join(ROOT, "packages")).filter((p) => fs.existsSync(path.join(ROOT, "packages", p, "src", "i18n")));
+
+test("the environment views are one of the translated view packages", () => {
+  assert.ok(VIEW_PACKAGES.includes("environment-ui"));
+});
+
+for (const pkg of VIEW_PACKAGES) {
+  const i18n = path.join(ROOT, "packages", pkg, "src", "i18n");
+
+  test(`packages/${pkg}: English and German tables, and the lint over every .tsx file with a pending list`, () => {
+    for (const lang of ["en", "de"]) assert.ok(fs.existsSync(path.join(i18n, lang, "index.ts")), `${pkg} has no ${lang} table`);
+    const src = fs.readFileSync(path.join(i18n, "lint.test.ts"), "utf8");
+    assert.match(src, /import\.meta\.glob\(\["\.\.\/\*\*\/\*\.tsx", "!\.\.\/\*\*\/\*\.test\.tsx"\]/);
+    assert.match(src, /from "\.\/lint-pending\.js"/);
+    assert.ok(fs.existsSync(path.join(i18n, "lint-pending.ts")));
+  });
+}

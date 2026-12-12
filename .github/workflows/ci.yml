@@ -192,8 +192,11 @@ jobs:
         run: node packages/secret-guard/bin/vendor.mjs apps/agent-space --check
         working-directory: .
 
-  # Agent Environment: a CLI with no GUI, shaped like Agent Space; its one
-  # runtime dependency (yaml) comes from the workspace install.
+  # Agent Environment: a CLI and a small window (gui/), so it needs none of
+  # module-ci.yml's other app jobs (relay, pets, docs site). Linux only unless the
+  # change needs every platform. Its real-engine test runs only with
+  # AE_DOCKER_TESTS=1, which this job does not set.
+  # Its one runtime dependency (yaml) comes from the workspace install.
   environment:
     needs: changes
     if: needs.changes.outputs.agent-environment == 'true'
@@ -219,9 +222,37 @@ jobs:
       - run: pnpm exec tsc --noEmit -p .
       - run: npm run build
       - run: npm test
+      # The MCP server against the repository's contract (docs/contracts/mcp.md),
+      # as module-ci.yml runs it for Agent Nexus and Agent Switch; needs the build.
+      - name: Contract with agent-config
+        run: node --test ../../tests/contract/mcp-conformance.test.mjs
+        env:
+          CONTRACT_MODULE: agent-environment
       - name: The vendored guard matches packages/secret-guard
         run: node packages/secret-guard/bin/vendor.mjs apps/agent-environment --check
         working-directory: .
+      # The window (gui/, roadmap 11.2), checked as module-ci.yml checks Agent
+      # Switch's: its web side (tests, types, bundle) on Linux, its Tauri shell
+      # (cargo check, cargo test) on every platform of this run. Steps of this job
+      # rather than jobs of their own, so the verdict's one job per product holds.
+      - run: pnpm test
+        if: ${{ runner.os == 'Linux' }}
+        working-directory: apps/agent-environment/gui
+      - run: pnpm exec tsc --noEmit
+        if: ${{ runner.os == 'Linux' }}
+        working-directory: apps/agent-environment/gui
+      - uses: dtolnay/rust-toolchain@stable
+      # What Tauri links against on Linux (webkit, the tray's appindicator).
+      - if: ${{ runner.os == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/agent-environment/gui/src-tauri
+      # The shell embeds the built frontend.
+      - run: pnpm run build
+        working-directory: apps/agent-environment/gui
+      - run: cargo check --manifest-path gui/src-tauri/Cargo.toml
+      - run: cargo test --manifest-path gui/src-tauri/Cargo.toml
 
   # agent-config's required checks (config-ci.yml); its other workflows
   # (config-*.yml) select themselves by their own path filters.

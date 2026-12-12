@@ -1,551 +1,633 @@
-// The manifest `agent-environment.yml`, schema 1. Strict: an unknown key is an error, so a typo never silently
-// switches a part on; keys starting with `x-` are left to their owner. Every
-// error names the key path and the line it was read from.
+// agent-environment.yml: what Compose cannot say. Parsed with the `yaml`
+// package, then checked field by field; an unknown key is refused so a typo
+// never silently means "default".
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isMap, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 
-import { notFound, refused } from "./errors.js";
-import { insideReal } from "./sources.js";
+import { parse as parseYaml } from "yaml";
 
-export const MANIFEST_FILE = "agent-environment.yml";
-export const SCHEMA = 1;
+import { EnvError, refused, usage } from "./errors.js";
+import { isProjectFileData, type ManifestError, type Project, readProjectSections, SCHEMA } from "./project-file.js";
 
-/** A project id: the same rule Agent Space uses, so one id names one project everywhere. */
-export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-/** A role, part, service or member name. */
-export const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+export { type ManifestError, type Member, type ModuleRef, portableSegment, type Project, remoteProblem, WINDOWS_DEVICE } from "./project-file.js";
 
-export type Clock = { readonly ms: number } | "never";
+export const MANIFEST_NAME = "agent-environment.yml";
+/** The same name, as the environment-repository code spells it. */
+export const MANIFEST_FILE = MANIFEST_NAME;
+export const MANIFEST_VERSION = 1;
 
-export interface FileRef {
-  /** A repository role of `environment.repositories`. */
-  readonly repository: string;
-  /** A relative path inside that repository; never absolute, never through `..`. */
-  readonly path: string;
+export type ClockName = "lifetime" | "retention" | "share";
+export const CLOCK_NAMES: readonly ClockName[] = ["lifetime", "retention", "share"];
+
+export interface Repository {
+  /** Absolute path of the main checkout. */
+  path: string;
+  main: boolean;
 }
 
-export interface Part {
-  readonly repository: string;
-  readonly services: readonly string[];
-  /** Absent: the part always runs. `on` / `off`: switchable, with this default. */
-  readonly switch?: "on" | "off";
-  /** The values the other parts see while this part is off. */
-  readonly whenOff: Readonly<Record<string, string>>;
+export type Delivery = { kind: "environment" } | { kind: "file"; path: string };
+
+export interface EnvSpec {
+  /** The repository whose tree holds the template and receives a file delivery; null: the manifest's folder. */
+  repository: string | null;
+  template: string | null;
+  values: Record<string, string>;
+  /** Keys read from the main checkout's .env by this process only (D9). */
+  secrets: string[];
+  deliver: Delivery;
 }
 
-export interface Member {
-  /** Relative to the manifest's folder, forward slashes; `..` only for a main repository's siblings. */
-  readonly path: string;
-  /** What `setup` clones: a URL or scp-like address, never a credential. */
-  readonly remote?: string;
-  /** The default branch `setup` clones. */
-  readonly branch?: string;
-  /** A free label for the member's kind (backend, frontend, library). */
-  readonly role?: string;
-  readonly optional: boolean;
+export interface Route {
+  path: string;
+  service: string;
+  port: number;
+  strip: boolean;
 }
 
-/** A folder inside a member that carries agent material (a module or a package). */
-export interface ModuleRef {
-  readonly member: string;
-  readonly path: string;
+export interface GatewaySpec {
+  image: string;
+  routes: Route[];
 }
 
-export interface Project {
-  readonly main?: string;
-  readonly members: Readonly<Record<string, Member>>;
-  readonly modules: readonly ModuleRef[];
+export type DbEngine = "postgres" | "mysql" | "mariadb";
+
+/** How a MySQL-family database is copied from its template (roadmap 7.2). */
+export type CopyStrategy = "server-side" | "dump";
+
+export interface DataServer {
+  engine: DbEngine;
+  /** The running server container every environment's database lives in; it joins each environment's networks. */
+  container: string;
+  user: string;
+  /** A key of the compose repository's main .env holding the server password. */
+  passwordSecret: string | null;
+  template: string;
+  /** MySQL and MariaDB only: CREATE TABLE … LIKE + INSERT … SELECT (default), or dump into restore. */
+  copy: CopyStrategy;
 }
+
+/** Roadmap 7.1: the template built from the project's seed, keyed by the content of its inputs. */
+export interface TemplateSpec {
+  /** The repository whose folder holds the inputs; null: the compose repository's. */
+  repository: string | null;
+  /** Files and folders whose content is the key (seeders, migrations, schema). */
+  inputs: string[];
+  /** A one-off container of the environment's model fills the empty template database. */
+  build: { service: string; command: string[]; databaseKey: string };
+}
+
+export interface DatabaseSpec {
+  name: string;
+  /** A service of the project's Compose files this database stands in for; it is left out. */
+  replaces: string | null;
+}
+
+export interface Link {
+  from: string;
+  to: string;
+  probe: string[];
+  timeoutSec: number;
+}
+
+/** service → KEY → value: what a dependent part sees in one state of a switch. */
+export type Meaning = Record<string, Record<string, string>>;
+
+/**
+ * A part that can be switched (roadmap 6.1–6.3). `switch`: on|off. `stack`, a
+ * part with its own stack: off|shared|own. `dev`, a dev server: built|watch,
+ * chosen by whether the tree changed `paths`.
+ */
+export interface SwitchSpec {
+  kind: "switch" | "stack" | "dev";
+  /** The value at the first start; a dev server's is decided from the tree. */
+  default: string;
+  values: readonly string[];
+  /** Compose services that run only in the engaged state (on, own, watch). */
+  services: string[];
+  /** state → what each dependent part sees in it. */
+  meanings: Record<string, Meaning>;
+  /** stack, shared: running containers of the main stack that join the environment's networks. */
+  containers: string[];
+  /** Switches that must be engaged while this one is. */
+  requires: string[];
+  /** dev: the repository whose tree is compared, and the front-end paths in it. */
+  repository: string | null;
+  paths: string[];
+}
+
+export const ENGAGED: Readonly<Record<SwitchSpec["kind"], readonly string[]>> = { switch: ["on"], stack: ["shared", "own"], dev: ["watch"] };
+/** The state in which a switch's own services run. */
+export const RUNS: Readonly<Record<SwitchSpec["kind"], string>> = { switch: "on", stack: "own", dev: "watch" };
+
+export type PackageManager = "npm" | "pnpm" | "yarn" | "composer";
+export const MANAGERS: readonly PackageManager[] = ["npm", "pnpm", "yarn", "composer"];
+
+/** Roadmap 6.4: a service installs its own dependencies into a volume of this environment. */
+export interface DependencySpec {
+  manager: PackageManager;
+  /** Where the installed dependencies live in the container (node_modules, vendor). */
+  path: string;
+}
+
+/** Roadmap 7.3 and 7.4: queues, mail and outbound effects. */
+export interface EffectsSpec {
+  queues: { servers: string[]; prefix: Record<string, string[]> };
+  mail: { catcher: { service: string; port: number } | null; values: Meaning; off: Meaning } | null;
+  outbound: { catcher: { service: string; url: string } | null; keys: Record<string, Record<string, "catcher" | "block">> };
+}
+
+export type DataClass = "synthetic" | "real";
 
 export interface Manifest {
-  readonly schema: 1;
-  readonly name: string;
-  /** The folder the manifest was read from; every relative path resolves against it. */
-  readonly dir: string;
-  /** The `project` section, owned by the environment-repository roadmap (its 1.1); read here only for its members. */
-  readonly project?: Project;
-  readonly environment: {
-    /** Role → absolute folder of its main checkout. */
-    readonly repositories: Readonly<Record<string, string>>;
-    readonly compose: readonly FileRef[];
-    readonly parts: Readonly<Record<string, Part>>;
-    readonly entry: { readonly routes: Readonly<Record<string, { service: string; port: number }>>; readonly portBase?: number };
-    readonly values: readonly { readonly template: FileRef; readonly parts: readonly string[] }[];
-    readonly secrets: { readonly from: "main-checkout"; readonly keys: readonly string[] };
-    readonly data: { readonly class: "synthetic" | "real" };
-    readonly lifetime: { readonly default?: Clock; readonly maximum?: Clock; readonly retention?: Clock; readonly share?: Clock };
-  };
+  version: number;
+  file: string;
+  dir: string;
+  project: string;
+  repositories: Record<string, Repository>;
+  compose: { repository: string | null; files: string[]; env: EnvSpec | null };
+  gateway: GatewaySpec;
+  env: Record<string, EnvSpec>;
+  /** `class`: synthetic or real, the record's data class derives from it (roadmap 7.5, 8.2); null when the manifest does not say. */
+  data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[]; template: TemplateSpec | null; class: DataClass | null };
+  links: Link[];
+  switches: Record<string, SwitchSpec>;
+  dependencies: Record<string, DependencySpec>;
+  effects: EffectsSpec;
+  lifetime: Partial<Record<ClockName, string>>;
+  /** lifetime.maximum: the longest one run may last (a duration); extending past it is a person's act. */
+  lifetimeMaximum: string | null;
+  forbiddenHosts: string[];
+  /** Keys that switch a service's debug pages on; a share warns while one is on (roadmap 8.4). */
+  debugKeys: string[];
+  /** The project section when the manifest is an environment repository's file (environment-repository roadmap 1.1), else null. */
+  projectSection: Project | null;
 }
 
-export interface ManifestError {
-  /** Dotted key path, e.g. `environment.parts.gps.switch`. */
-  readonly key: string;
-  /** 1-based line in the manifest; 0 when the key is missing. */
-  readonly line: number;
-  readonly message: string;
-}
+export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const DB_NAME = /^[a-z][a-z0-9_]{0,30}$/;
+const ROUTE = /^\/[A-Za-z0-9._~\/-]*$/;
+/** A duration (30m, 8h, 7d), the word never, or an ISO point in time. */
+export const CLOCK_VALUE = /^(never|\d+(m|h|d)|\d{4}-\d{2}-\d{2}T[0-9:.]+Z)$/;
 
-const UNITS: Readonly<Record<string, number>> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+type Obj = Record<string, unknown>;
 
-/** `30m`, `8h`, `7d` or `never`. */
-export function parseClock(text: string): Clock | null {
-  if (text === "never") return "never";
-  const m = /^([1-9][0-9]{0,5})([mhd])$/.exec(text);
-  return m ? { ms: Number(m[1]) * (UNITS[m[2] as string] as number) } : null;
-}
-
-export function formatClock(c: Clock): string {
-  if (c === "never") return "never";
-  for (const [u, n] of [["d", 86_400_000], ["h", 3_600_000], ["m", 60_000]] as const) if (c.ms % n === 0) return `${c.ms / n}${u}`;
-  return `${Math.round(c.ms / 60_000)}m`;
+function durationMs(v: string): number | null {
+  const m = /^(\d+)(m|h|d)$/.exec(v);
+  return m ? Number(m[1]) * (m[2] === "m" ? 60_000 : m[2] === "h" ? 3_600_000 : 86_400_000) : null;
 }
 
 class Reader {
-  readonly errors: ManifestError[] = [];
-  private readonly lines = new LineCounter();
-  readonly root: Node | null;
-
-  constructor(text: string) {
-    const doc = parseDocument(text, { lineCounter: this.lines, uniqueKeys: true, prettyErrors: false });
-    for (const e of doc.errors) this.errors.push({ key: "", line: this.lines.linePos(e.pos[0]).line, message: e.message.split("\n")[0] as string });
-    this.root = (doc.contents as Node | null) ?? null;
+  /** `prefix` names the section a key sits in (`environment.` inside a project file). */
+  constructor(
+    readonly file: string,
+    readonly prefix = "",
+  ) {}
+  bad(where: string, what: string): never {
+    throw refused(`${this.file}: ${where === "manifest" && this.prefix ? this.prefix.slice(0, -1) : `${this.prefix}${where}`}: ${what}`);
   }
-
-  line(node: Node | null | undefined): number {
-    const at = node?.range?.[0];
-    return at === undefined ? 0 : this.lines.linePos(at).line;
+  obj(v: unknown, where: string, keys: readonly string[]): Obj {
+    if (v === undefined || v === null) return {};
+    if (typeof v !== "object" || Array.isArray(v)) this.bad(where, "expected a mapping");
+    for (const k of Object.keys(v as Obj)) if (!keys.includes(k)) this.bad(where, `unknown key ${JSON.stringify(k)} (known: ${keys.join(", ")})`);
+    return v as Obj;
   }
-
-  fail(key: string, node: Node | null | undefined, message: string): void {
-    this.errors.push({ key, line: this.line(node), message });
+  map(v: unknown, where: string): Obj {
+    if (v === undefined || v === null) return {};
+    if (typeof v !== "object" || Array.isArray(v)) this.bad(where, "expected a mapping");
+    return v as Obj;
   }
-
-  /** The entries of a map node, checking keys against `known` (and `x-` extensions). */
-  map(key: string, node: Node | null | undefined, known?: readonly string[]): [string, Node | null, Node][] {
-    if (!isMap(node)) {
-      this.fail(key, node, "expected a map");
-      return [];
-    }
-    const out: [string, Node | null, Node][] = [];
-    for (const pair of node.items) {
-      const k = isScalar(pair.key) ? String(pair.key.value) : "";
-      const at = key ? `${key}.${k}` : k;
-      if (k.startsWith("x-")) continue;
-      if (known && !known.includes(k)) {
-        this.fail(at, pair.key as Node, `unknown key ${JSON.stringify(k)} (known: ${known.join(", ")})`);
-        continue;
-      }
-      out.push([k, (pair.value as Node | null) ?? null, pair.key as Node]);
-    }
-    return out;
+  str(v: unknown, where: string, re?: RegExp): string {
+    if (typeof v === "number") v = String(v);
+    if (typeof v !== "string" || v === "") this.bad(where, "expected a text value");
+    if (re && !re.test(v as string)) this.bad(where, `${JSON.stringify(v)} does not match ${re}`);
+    return v as string;
   }
-
-  get(entries: [string, Node | null, Node][], name: string): Node | null | undefined {
-    return entries.find(([k]) => k === name)?.[1];
+  optStr(v: unknown, where: string, re?: RegExp): string | null {
+    return v === undefined || v === null ? null : this.str(v, where, re);
   }
-
-  str(key: string, node: Node | null | undefined, re?: RegExp): string | undefined {
-    if (!isScalar(node) || typeof node.value !== "string" || node.value === "") {
-      this.fail(key, node, "expected a non-empty string");
-      return undefined;
-    }
-    if (re && !re.test(node.value)) {
-      this.fail(key, node, `${JSON.stringify(node.value)} does not match ${re.source}`);
-      return undefined;
-    }
-    return node.value;
+  list(v: unknown, where: string): unknown[] {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v)) this.bad(where, "expected a list");
+    return v as unknown[];
   }
-
-  strings(key: string, node: Node | null | undefined, re?: RegExp): string[] {
-    if (!isSeq(node)) {
-      this.fail(key, node, "expected a list");
-      return [];
-    }
-    return node.items.flatMap((n, i) => this.str(`${key}[${i}]`, n as Node, re) ?? []);
+  bool(v: unknown, where: string, dflt: boolean): boolean {
+    if (v === undefined || v === null) return dflt;
+    if (typeof v !== "boolean") this.bad(where, "expected true or false");
+    return v as boolean;
   }
-
-  clock(key: string, node: Node | null | undefined): Clock | undefined {
-    const s = this.str(key, node);
-    if (s === undefined) return undefined;
-    const c = parseClock(s);
-    if (c === null) this.fail(key, node, `${JSON.stringify(s)} is no duration: 30m, 8h, 7d or never`);
-    return c ?? undefined;
+  port(v: unknown, where: string): number {
+    const n = typeof v === "string" ? Number(v) : v;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 65535) this.bad(where, "expected a port, 1 to 65535");
+    return n as number;
   }
 }
 
-/** A Win32 device name (`con`, `nul.txt`, `COM1`…): Windows opens the device, not a file. */
-export const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\..*)?$/i;
-
-/** A file-name segment every platform reads as written: no device name, no trailing dot or space. */
-export function portableSegment(seg: string): boolean {
-  return !WINDOWS_DEVICE.test(seg) && !/[. ]$/.test(seg) && !/[<>:"|?*\x00-\x1f]/.test(seg);
-}
-
-/** A path segment that names a Git directory in any case: setup would clone into it. */
-const gitSegment = (p: string): boolean => p.split("/").some((s) => s.toLowerCase() === ".git");
-
-/** A relative path inside a repository: forward slashes, no `..`, not absolute, no `:` (an NTFS stream), portable segments. */
-function cleanRelative(p: string): boolean {
-  if (p.startsWith("/") || p.includes(":") || p.includes("\\")) return false;
-  return p.split("/").every((s) => s !== "" && s !== "." && s !== ".." && portableSegment(s));
-}
-
-/** Sets an own, enumerable property, even one named `__proto__`. */
-function put<T>(rec: Record<string, T>, key: string, value: T): void {
-  Object.defineProperty(rec, key, { value, enumerable: true, writable: true, configurable: true });
-}
-
-function fileRef(r: Reader, key: string, node: Node | null | undefined, roles: ReadonlySet<string>): FileRef | undefined {
-  const s = r.str(key, node);
-  if (s === undefined) return undefined;
-  const at = s.indexOf(":");
-  const repository = at > 0 ? s.slice(0, at) : "";
-  const rel = at > 0 ? s.slice(at + 1) : "";
-  if (!repository || !cleanRelative(rel)) {
-    r.fail(key, node, `${JSON.stringify(s)} is no <repository>:<relative path> (forward slashes, no .., no colon, no device name, no segment ending in a dot or space)`);
-    return undefined;
+function envSpec(r: Reader, v: unknown, where: string): EnvSpec {
+  const o = r.obj(v, where, ["repository", "template", "values", "secrets", "deliver"]);
+  const values: Record<string, string> = {};
+  for (const [k, val] of Object.entries(r.map(o.values, `${where}.values`))) {
+    if (!ENV_KEY.test(k)) r.bad(`${where}.values`, `${JSON.stringify(k)} is no variable name`);
+    if (typeof val !== "string" && typeof val !== "number" && typeof val !== "boolean") r.bad(`${where}.values.${k}`, "expected a text value");
+    values[k] = String(val);
   }
-  if (!roles.has(repository)) {
-    r.fail(key, node, `repository ${JSON.stringify(repository)} is not one of environment.repositories`);
-    return undefined;
+  const secrets = r.list(o.secrets, `${where}.secrets`).map((s, i) => r.str(s, `${where}.secrets[${i}]`, ENV_KEY));
+  for (const s of secrets) if (s in values) r.bad(`${where}.secrets`, `${s} is also given in values`);
+  let deliver: Delivery = { kind: "environment" };
+  if (o.deliver !== undefined && o.deliver !== null && o.deliver !== "environment") {
+    const d = r.obj(o.deliver, `${where}.deliver`, ["file"]);
+    const file = r.str(d.file, `${where}.deliver.file`);
+    if (path.isAbsolute(file) || file.split(/[\\/]/).includes("..")) r.bad(`${where}.deliver.file`, "a path inside the repository's tree, without ..");
+    // A file in a tree is a file an agent reads; a secret goes only into the container environment.
+    if (secrets.length) r.bad(`${where}.deliver`, "a file delivery carries no secrets; deliver them as environment");
+    deliver = { kind: "file", path: file };
   }
-  return { repository, path: rel };
-}
-
-/** The environment section; every problem lands in `r.errors`. */
-function parseEnvironment(r: Reader, node: Node | null | undefined, dir: string, project: Project | undefined): Manifest["environment"] {
-  const e = r.map("environment", node, ["repositories", "compose", "parts", "entry", "values", "secrets", "data", "lifetime"]);
-  const repositories: Record<string, string> = {};
-  const repoNode = r.get(e, "repositories");
-  if (repoNode !== undefined) {
-    for (const [role, node] of r.map("environment.repositories", repoNode)) {
-      if (!NAME.test(role)) r.fail(`environment.repositories.${role}`, node, `${JSON.stringify(role)} is no role name`);
-      const rel = r.str(`environment.repositories.${role}`, node);
-      if (rel === undefined) continue;
-      if (path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel) || rel.startsWith("~")) {
-        r.fail(`environment.repositories.${role}`, node, "a repository is given relative to the manifest; an absolute path only works on one machine");
-        continue;
-      }
-      put(repositories, role, path.resolve(dir, rel));
-    }
-  } else if (project && Object.keys(project.members).length) {
-    for (const [m, member] of Object.entries(project.members)) put(repositories, m, path.resolve(dir, member.path));
-  } else {
-    r.fail("environment.repositories", null, "missing: name each repository's folder, or give project.members");
-  }
-  const roles = new Set(Object.keys(repositories));
-
-  const composeNode = r.get(e, "compose");
-  const compose: FileRef[] = [];
-  if (!isSeq(composeNode) || composeNode.items.length === 0) r.fail("environment.compose", composeNode, "expected a list of at least one <repository>:<compose file>");
-  else composeNode.items.forEach((n, i) => {
-    const f = fileRef(r, `environment.compose[${i}]`, n as Node, roles);
-    if (f) compose.push(f);
-  });
-
-  const parts: Record<string, Part> = {};
-  const seenServices = new Map<string, string>();
-  for (const [pn, node] of r.map("environment.parts", r.get(e, "parts"))) {
-    const k = `environment.parts.${pn}`;
-    if (!NAME.test(pn)) r.fail(k, node, `${JSON.stringify(pn)} is no part name`);
-    const f = r.map(k, node, ["repository", "services", "switch", "when_off"]);
-    const repository = r.str(`${k}.repository`, r.get(f, "repository"));
-    if (repository !== undefined && !roles.has(repository)) r.fail(`${k}.repository`, r.get(f, "repository"), `repository ${JSON.stringify(repository)} is not one of environment.repositories`);
-    const services = r.strings(`${k}.services`, r.get(f, "services"), NAME);
-    for (const s of services) {
-      const other = seenServices.get(s);
-      if (other) r.fail(`${k}.services`, r.get(f, "services"), `service ${s} is in part ${other} already`);
-      seenServices.set(s, pn);
-    }
-    const switchNode = r.get(f, "switch");
-    let sw: "on" | "off" | undefined;
-    if (switchNode !== undefined) {
-      const v = isScalar(switchNode) ? switchNode.value : undefined;
-      if (v === "on" || v === "off") sw = v;
-      else r.fail(`${k}.switch`, switchNode, "expected on or off");
-    }
-    const whenOff: Record<string, string> = {};
-    const whenOffNode = r.get(f, "when_off");
-    if (whenOffNode !== undefined) {
-      if (sw === undefined) r.fail(`${k}.when_off`, whenOffNode, "when_off belongs to a switchable part");
-      for (const [key, v] of r.map(`${k}.when_off`, whenOffNode)) {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) r.fail(`${k}.when_off.${key}`, v, "expected an env key");
-        if (isScalar(v) && (typeof v.value === "string" || typeof v.value === "number")) put(whenOff, key, String(v.value));
-        else r.fail(`${k}.when_off.${key}`, v, "expected a string value");
-      }
-    }
-    if (repository !== undefined) put(parts, pn, { repository, services, ...(sw ? { switch: sw } : {}), whenOff });
-  }
-
-  const routes: Record<string, { service: string; port: number }> = {};
-  let portBase: number | undefined;
-  const entryNode = r.get(e, "entry");
-  if (entryNode !== undefined) {
-    const en = r.map("environment.entry", entryNode, ["routes", "port_base"]);
-    for (const [route, node] of r.map("environment.entry.routes", r.get(en, "routes"))) {
-      const k = `environment.entry.routes.${route}`;
-      if (!route.startsWith("/")) r.fail(k, node, "a route is a path starting with /");
-      const target = r.str(k, node);
-      const m = target === undefined ? null : /^([a-z0-9][a-z0-9_-]{0,62}):([1-9][0-9]{0,4})$/.exec(target);
-      if (target !== undefined && !m) r.fail(k, node, `${JSON.stringify(target)} is no <service>:<container port>`);
-      else if (m && Number(m[2]) > 65_535) r.fail(k, node, `container port ${m[2]} is not from 1 to 65535`);
-      else if (m) {
-        if (!seenServices.has(m[1] as string)) r.fail(k, node, `service ${m[1]} is in no part`);
-        put(routes, route, { service: m[1] as string, port: Number(m[2]) });
-      }
-    }
-    const pb = r.get(en, "port_base");
-    if (pb !== undefined) {
-      if (isScalar(pb) && Number.isInteger(pb.value) && (pb.value as number) >= 1024 && (pb.value as number) <= 64_000) portBase = pb.value as number;
-      else r.fail("environment.entry.port_base", pb, "expected a whole number from 1024 to 64000");
-    }
-  }
-
-  const values: { template: FileRef; parts: string[] }[] = [];
-  const valuesNode = r.get(e, "values");
-  if (valuesNode !== undefined) {
-    if (!isSeq(valuesNode)) r.fail("environment.values", valuesNode, "expected a list");
-    else valuesNode.items.forEach((n, i) => {
-      const k = `environment.values[${i}]`;
-      const f = r.map(k, n as Node, ["template", "parts"]);
-      const template = fileRef(r, `${k}.template`, r.get(f, "template"), roles);
-      const ps = r.strings(`${k}.parts`, r.get(f, "parts"), NAME);
-      for (const p of ps) if (!Object.hasOwn(parts, p)) r.fail(`${k}.parts`, r.get(f, "parts"), `part ${p} is not declared`);
-      if (template) values.push({ template, parts: ps });
-    });
-  }
-
-  let keys: string[] = [];
-  const secretsNode = r.get(e, "secrets");
-  if (secretsNode !== undefined) {
-    const s = r.map("environment.secrets", secretsNode, ["from", "keys"]);
-    const from = r.str("environment.secrets.from", r.get(s, "from"));
-    if (from !== undefined && from !== "main-checkout") r.fail("environment.secrets.from", r.get(s, "from"), "the only source in schema 1 is main-checkout");
-    keys = r.strings("environment.secrets.keys", r.get(s, "keys"), /^[A-Za-z_][A-Za-z0-9_]*$/);
-  }
-
-  let dataClass: "synthetic" | "real" = "synthetic";
-  const dataNode = r.get(e, "data");
-  if (dataNode !== undefined) {
-    const d = r.map("environment.data", dataNode, ["class"]);
-    const c = r.str("environment.data.class", r.get(d, "class"));
-    if (c === "synthetic" || c === "real") dataClass = c;
-    else if (c !== undefined) r.fail("environment.data.class", r.get(d, "class"), "expected synthetic or real");
-  }
-
-  const lifetime: { default?: Clock; maximum?: Clock; retention?: Clock; share?: Clock } = {};
-  const lifeNode = r.get(e, "lifetime");
-  if (lifeNode !== undefined) {
-    for (const [k, node] of r.map("environment.lifetime", lifeNode, ["default", "maximum", "retention", "share"])) {
-      const c = r.clock(`environment.lifetime.${k}`, node);
-      if (c !== undefined) lifetime[k as keyof typeof lifetime] = c;
-    }
-  }
-
   return {
-    repositories,
-    compose,
-    parts,
-    entry: { routes, ...(portBase !== undefined ? { portBase } : {}) },
+    repository: r.optStr(o.repository, `${where}.repository`, NAME),
+    template: r.optStr(o.template, `${where}.template`),
     values,
-    secrets: { from: "main-checkout", keys },
-    data: { class: dataClass },
-    lifetime,
+    secrets,
+    deliver,
   };
 }
 
-/** URL schemes a committed remote may use; every other transport (`ext::`, a local path) is refused. */
-const REMOTE_SCHEMES = new Set(["https:", "http:", "ssh:", "git:", "file:"]);
-/** `user@host:path`, the scp-like address Git reads as SSH. */
-const SCP_LIKE = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-][^\s]*$/;
-/** A branch name `setup` may pass to Git: no leading dash, no `..`, no `//`, no trailing `/`, `.` or `.lock`. */
-const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]+(?<![/.])$/;
-
-/** Why `remote` is refused, or null. A remote reaches `git clone` as an argument, so it is checked like one. */
-export function remoteProblem(remote: string): string | null {
-  if (/[\s\x00-\x1f\x7f]/.test(remote)) return "a remote has no whitespace or control character";
-  if (remote.startsWith("-")) return "a remote never starts with -, Git would read it as an option";
-  if (/[?#]/.test(remote)) return "a remote never carries a query or fragment; tokens hide there";
-  if (remote.includes("::")) return "a remote helper (<transport>::<address>) is refused; use an https, ssh, git or file URL or user@host:path";
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(remote)) {
-    let u: URL;
-    try {
-      u = new URL(remote);
-    } catch {
-      return "no valid URL";
-    }
-    if (!REMOTE_SCHEMES.has(u.protocol)) return `the scheme ${u.protocol} is refused; https, http, ssh, git or file`;
-    if (u.password !== "" || ((u.protocol === "https:" || u.protocol === "http:") && u.username !== "")) return "a remote never carries a credential (user or token in the URL); Git asks its credential helper";
-    return null;
+/** Parses and checks a manifest's text; `file` is its absolute path. */
+export function parseManifest(text: string, file: string): Manifest {
+  let doc: unknown;
+  try {
+    doc = parseYaml(text, { prettyErrors: true });
+  } catch (e) {
+    throw refused(`${file}: not valid YAML: ${(e as Error).message.split("\n")[0]}`);
   }
-  return SCP_LIKE.test(remote) ? null : "expected an https, http, ssh, git or file URL, or user@host:path";
+  if (!isProjectFileData(doc)) return parseFlat(doc, file, new Reader(file), null);
+  const { file: pf, errors } = parseProjectFile(text, path.dirname(file), file);
+  if (!pf) throw refused(`${file}: not a valid environment repository file:\n${errors.map((e) => `  ${e.line ? `line ${e.line}: ` : ""}${e.key ? `${e.key}: ` : ""}${e.message}`).join("\n")}`, { file, errors });
+  if (!pf.environment) throw refused(`${file} has only a project section (the members of an environment repository); plan, up and doctor need its environment section, which agent-environment init proposes`, { file });
+  return pf.environment;
 }
 
-/** A member path: relative, forward slashes, `..` only as leading segments (a main repository's siblings). */
-function memberPath(p: string): boolean {
-  if (p.startsWith("/") || p.startsWith("~") || /^[A-Za-z]:/.test(p) || p.includes("\\") || p.includes(":")) return false;
-  const segs = p.split("/");
-  let leading = true;
-  for (const s of segs) {
-    if (s === "..") {
-      if (!leading) return false;
-      continue;
-    }
-    leading = false;
-    if (s === "" || s === "." || !portableSegment(s)) return false;
+/** Whether `file` is an environment repository's file with a project section and no environment section yet. */
+export function projectOnly(file: string): boolean {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return false;
   }
-  return !leading;
-}
-
-/** `b` is `a` or below it. */
-function within(a: string, b: string): boolean {
-  const rel = path.relative(a, b);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-}
-
-/** Two folders are the same, or one holds the other. */
-function overlaps(a: string, b: string): boolean {
-  return within(a, b) || within(b, a);
-}
-
-/** The project section (environment-repository roadmap 1.1); every problem lands in `r.errors`. */
-function parseProject(r: Reader, node: Node | null, dir: string): Project {
-  const p = r.map("project", node, ["main", "members", "modules"]);
-  const members: Record<string, Member> = {};
-  const membersNode = r.get(p, "members");
-  const seen: [string, string][] = [];
-  if (membersNode === undefined) r.fail("project.members", node, "missing: a project names at least one member");
-  else {
-    const entries = r.map("project.members", membersNode);
-    if (isMap(membersNode) && entries.length === 0) r.fail("project.members", membersNode, "a project names at least one member");
-    for (const [m, mnode] of entries) {
-      const k = `project.members.${m}`;
-      if (!NAME.test(m)) r.fail(k, mnode, `${JSON.stringify(m)} is no member name`);
-      else if (/^[0-9]+$/.test(m)) r.fail(k, mnode, `${JSON.stringify(m)} is no member name: a member name needs a letter`);
-      const f = r.map(k, mnode, ["path", "remote", "branch", "optional", "role"]);
-      const pathNode = r.get(f, "path");
-      let mp = r.str(`${k}.path`, pathNode);
-      if (mp !== undefined && (!memberPath(mp) || gitSegment(mp))) {
-        r.fail(`${k}.path`, pathNode, `${JSON.stringify(mp)} is no member path: relative to the manifest, forward slashes, .. only at the start, no ~, no colon, no device name, no .git segment, no segment ending in a dot or space`);
-        mp = undefined;
-      }
-      if (mp !== undefined) {
-        const abs = path.resolve(dir, ...mp.split("/"));
-        const other = seen.find(([, o]) => overlaps(o, abs));
-        if (other) r.fail(`${k}.path`, pathNode, `${JSON.stringify(mp)} is the folder of member ${other[0]}, or inside it, or holds it`);
-        seen.push([m, abs]);
-      }
-      const remoteNode = r.get(f, "remote");
-      let remote = remoteNode === undefined ? undefined : r.str(`${k}.remote`, remoteNode);
-      const why = remote === undefined ? null : remoteProblem(remote);
-      if (why) {
-        r.fail(`${k}.remote`, remoteNode, why);
-        remote = undefined;
-      }
-      const branchNode = r.get(f, "branch");
-      const branch = branchNode === undefined ? undefined : r.str(`${k}.branch`, branchNode, BRANCH);
-      const roleNode = r.get(f, "role");
-      const role = roleNode === undefined ? undefined : r.str(`${k}.role`, roleNode, NAME);
-      const optNode = r.get(f, "optional");
-      if (optNode !== undefined && !(isScalar(optNode) && typeof optNode.value === "boolean")) r.fail(`${k}.optional`, optNode, "expected true or false");
-      if (mp !== undefined) put(members, m, { path: mp, ...(remote ? { remote } : {}), ...(branch ? { branch } : {}), ...(role ? { role } : {}), optional: isScalar(optNode) && optNode.value === true });
-    }
+  let doc: unknown;
+  try {
+    doc = parseYaml(text);
+  } catch {
+    return false;
   }
-  const mainNode = r.get(p, "main");
-  const main = mainNode === undefined ? undefined : r.str("project.main", mainNode, NAME);
-  if (main !== undefined && !Object.hasOwn(members, main)) r.fail("project.main", mainNode, `main ${JSON.stringify(main)} is no member`);
-  const modules: ModuleRef[] = [];
-  const modulesNode = r.get(p, "modules");
-  if (modulesNode !== undefined) {
-    if (!isSeq(modulesNode)) r.fail("project.modules", modulesNode, "expected a list of <member>:<path>");
-    else modulesNode.items.forEach((n, i) => {
-      const k = `project.modules[${i}]`;
-      const s = r.str(k, n as Node);
-      if (s === undefined) return;
-      const at = s.indexOf(":");
-      const member = at > 0 ? s.slice(0, at) : "";
-      const rel = at > 0 ? s.slice(at + 1) : "";
-      if (!member || !cleanRelative(rel) || gitSegment(rel)) r.fail(k, n as Node, `${JSON.stringify(s)} is no <member>:<relative path> (forward slashes, no .., no colon, no device name, no .git segment)`);
-      else if (!Object.hasOwn(members, member)) r.fail(k, n as Node, `member ${JSON.stringify(member)} is not one of project.members`);
-      else if (modules.some((x) => x.member === member && x.path === rel)) r.fail(k, n as Node, `${s} is listed twice`);
-      else modules.push({ member, path: rel });
-    });
-  }
-  return { ...(main ? { main } : {}), members, modules };
+  if (!isProjectFileData(doc)) return false;
+  const { file: pf } = parseProjectFile(text, path.dirname(file), file);
+  return pf !== null && pf.project !== undefined && pf.environment === undefined;
 }
-/** The text of a project file: the project section, the environment section, or both. */
+
+/** A project file (environment-repository roadmap 1.1): `schema`, `name`, a project section, an environment section, or both. */
 export interface ProjectFile {
   readonly schema: 1;
   readonly name: string;
   readonly dir: string;
   readonly project?: Project;
-  /** The environment section, when the file has one (validated like any manifest's). */
-  readonly environment?: Manifest["environment"];
+  /** The environment section read as this product's manifest (its keys are the flat manifest's but version and project). */
+  readonly environment?: Manifest;
 }
-
-function parseFile(text: string, dir: string): { file: ProjectFile | null; errors: ManifestError[] } {
-  const r = new Reader(text.replace(/\r\n/g, "\n"));
-  if (r.errors.length) return { file: null, errors: r.errors };
-  const top = r.map("", r.root, ["schema", "name", "project", "environment"]);
-  const schemaNode = r.get(top, "schema");
-  if (!isScalar(schemaNode) || schemaNode.value !== SCHEMA) r.fail("schema", schemaNode, `schema must be ${SCHEMA}`);
-  const name = r.str("name", r.get(top, "name"), PROJECT_ID);
-  const projectNode = r.get(top, "project");
-  const project = projectNode === undefined ? undefined : parseProject(r, projectNode, dir);
-  const environmentNode = r.get(top, "environment");
-  let environment: Manifest["environment"] | undefined;
-  if (environmentNode !== undefined) environment = parseEnvironment(r, environmentNode, dir, project);
-  else if (project === undefined) r.fail("environment", null, "missing: a file has an environment section, a project section, or both");
-  if (r.errors.length || name === undefined) return { file: null, errors: r.errors };
-  return { file: { schema: SCHEMA, name, dir, ...(project ? { project } : {}), ...(environment ? { environment } : {}) }, errors: [] };
-}
-
-/** Parses a project file (environment-repository roadmap 1.1): valid with a project section, an environment section, or both. */
-export function parseProjectFile(text: string, dir: string): { file: ProjectFile | null; errors: ManifestError[] } {
-  return parseFile(text, dir);
-}
-
-/** Parses manifest text read from `dir`. Never throws on bad input: every problem is an error entry. */
-export function parseManifest(text: string, dir: string): { manifest: Manifest | null; errors: ManifestError[] } {
-  const { file, errors } = parseFile(text, dir);
-  if (!file) return { manifest: null, errors };
-  if (!file.environment) {
-    return { manifest: null, errors: [{ key: "environment", line: 0, message: "missing: this file has only a project section (the members of an environment repository); plan and doctor need an environment section, which agent-environment init proposes" }] };
-  }
-  return { manifest: { schema: SCHEMA, name: file.name, dir, ...(file.project ? { project: file.project } : {}), environment: file.environment }, errors: [] };
-}
-
-/** The manifest at `file` (a file or a folder holding agent-environment.yml); refuses with every error listed. */
-export function loadManifest(file: string): Manifest {
-  let p = path.resolve(file);
-  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, MANIFEST_FILE);
-  if (!fs.existsSync(p)) throw notFound(`no ${MANIFEST_FILE} at ${p}; agent-environment init proposes one`);
-  const dir = path.dirname(fs.realpathSync.native(p));
-  const { manifest, errors } = parseManifest(fs.readFileSync(p, "utf8"), dir);
-  if (!manifest) {
-    const list = errors.map((e) => `  ${path.basename(p)}:${e.line}${e.key ? ` ${e.key}` : ""}: ${e.message}`).join("\n");
-    throw refused(`${p} is no valid manifest:\n${list}`, { file: p, errors });
-  }
-  return manifest;
-}
-
-/** The absolute path of a file reference. */
-export function refPath(m: Manifest, ref: FileRef): string {
-  return path.join(m.environment.repositories[ref.repository] as string, ...ref.path.split("/"));
-}
-
 
 /**
- * The real path of a file reference, refused (exit 2) when it leaves the
- * repository's real path through a symlink. A file that does not exist yet
- * resolves as far as its folders exist, so the caller still reports it missing.
- * Read a referenced file only through this, never through refPath.
+ * Parses a project file read from `dir`; never throws on bad input: every problem is an
+ * error entry. The environment section holds the keys of the flat manifest except
+ * `version` and `project` (the file's `schema` and `name` stand for them); without its
+ * own `repositories` it takes the project's members, the main member as main.
  */
-export function resolveRef(m: Manifest, ref: FileRef): string {
-  const repo = m.environment.repositories[ref.repository] as string;
-  const file = refPath(m, ref);
-  const real = insideReal(repo, file);
-  if (real === null) throw refused(`${ref.repository}:${ref.path} resolves outside its repository (${repo}) through a symlink; nothing is read from there`, { file });
-  return fs.existsSync(real) ? real : file;
+export function parseProjectFile(text: string, dir: string, file = path.join(dir, MANIFEST_NAME)): { file: ProjectFile | null; errors: ManifestError[] } {
+  const s = readProjectSections(text, dir);
+  const errors = [...s.errors];
+  let environment: Manifest | undefined;
+  if (s.environment !== undefined && s.name !== undefined && errors.length === 0) {
+    const env = s.environment;
+    for (const k of ["version", "project"]) if (k in env) errors.push({ key: `environment.${k}`, line: s.environmentLine, message: `the environment section takes no ${k}; the file's ${k === "version" ? "schema" : "name"} stands for it` });
+    if (errors.length === 0) {
+      const flat: Record<string, unknown> = { version: MANIFEST_VERSION, project: s.name, ...env };
+      if (env.repositories === undefined && s.project) {
+        const repos: Record<string, unknown> = {};
+        for (const [m, member] of Object.entries(s.project.members)) repos[m] = { path: member.path, main: m === s.project.main };
+        flat.repositories = repos;
+      }
+      try {
+        environment = parseFlat(flat, file, new Reader(file, "environment."), s.project ?? null);
+      } catch (e) {
+        if (!(e instanceof EnvError)) throw e;
+        errors.push({ key: "environment", line: s.environmentLine, message: e.message.startsWith(`${file}: `) ? e.message.slice(file.length + 2) : e.message });
+      }
+    }
+  }
+  if (errors.length || s.name === undefined) return { file: null, errors };
+  return { file: { schema: SCHEMA, name: s.name, dir, ...(s.project ? { project: s.project } : {}), ...(environment ? { environment } : {}) }, errors: [] };
+}
+
+function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
+  if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
+  const dir = path.dirname(file);
+  const project = r.str(top.project, "project", PROJECT_ID);
+
+  const repositories: Record<string, Repository> = {};
+  for (const [k, v] of Object.entries(r.map(top.repositories, "repositories"))) {
+    if (!NAME.test(k)) r.bad("repositories", `${JSON.stringify(k)} is no repository name`);
+    const o = r.obj(v, `repositories.${k}`, ["path", "main"]);
+    repositories[k] = { path: path.resolve(dir, r.str(o.path, `repositories.${k}.path`)), main: r.bool(o.main, `repositories.${k}.main`, false) };
+  }
+  if (Object.keys(repositories).length === 0) repositories.main = { path: dir, main: true };
+  const mains = Object.entries(repositories).filter(([, v]) => v.main);
+  if (Object.keys(repositories).length === 1 && mains.length === 0) (Object.values(repositories)[0] as Repository).main = true;
+  else if (mains.length !== 1) r.bad("repositories", "exactly one repository is main: true");
+  const repo = (v: string | null, where: string): string | null => {
+    if (v !== null && !(v in repositories)) r.bad(where, `no repository ${JSON.stringify(v)}`);
+    return v;
+  };
+
+  const c = r.obj(top.compose, "compose", ["repository", "files", "env"]);
+  const files = r.list(c.files, "compose.files").map((f, i) => r.str(f, `compose.files[${i}]`));
+  if (!files.length) r.bad("compose.files", "name at least one Compose file");
+  const compose = { repository: repo(r.optStr(c.repository, "compose.repository", NAME), "compose.repository"), files, env: c.env === undefined ? null : envSpec(r, c.env, "compose.env") };
+
+  const g = r.obj(top.gateway, "gateway", ["image", "routes"]);
+  const routes = r.list(g.routes, "gateway.routes").map((x, i) => {
+    const o = r.obj(x, `gateway.routes[${i}]`, ["path", "service", "port", "strip"]);
+    return { path: r.str(o.path, `gateway.routes[${i}].path`, ROUTE), service: r.str(o.service, `gateway.routes[${i}].service`, NAME), port: r.port(o.port, `gateway.routes[${i}].port`), strip: r.bool(o.strip, `gateway.routes[${i}].strip`, false) };
+  });
+  if (!routes.length) r.bad("gateway.routes", "name at least one route (the browser's entry)");
+  const seen = new Set<string>();
+  for (const rt of routes) {
+    if (seen.has(rt.path)) r.bad("gateway.routes", `${rt.path} is routed twice`);
+    seen.add(rt.path);
+  }
+  const gateway = { image: r.optStr(g.image, "gateway.image") ?? "nginx:alpine", routes };
+
+  const env: Record<string, EnvSpec> = {};
+  for (const [svc, v] of Object.entries(r.map(top.env, "env"))) {
+    if (!NAME.test(svc)) r.bad("env", `${JSON.stringify(svc)} is no service name`);
+    env[svc] = envSpec(r, v, `env.${svc}`);
+    repo(env[svc].repository, `env.${svc}.repository`);
+  }
+  if (compose.env) repo(compose.env.repository, "compose.env.repository");
+
+  const d = r.obj(top.data, "data", ["server", "databases", "caches", "template", "class"]);
+  let server: DataServer | null = null;
+  if (d.server !== undefined && d.server !== null) {
+    const s = r.obj(d.server, "data.server", ["engine", "container", "user", "password_secret", "template", "copy"]);
+    const eng = r.str(s.engine, "data.server.engine");
+    if (eng !== "postgres" && eng !== "mysql" && eng !== "mariadb") r.bad("data.server.engine", "postgres, mysql or mariadb");
+    const copy = r.optStr(s.copy, "data.server.copy") ?? "server-side";
+    if (copy !== "server-side" && copy !== "dump") r.bad("data.server.copy", "server-side or dump");
+    if (eng === "postgres" && s.copy !== undefined) r.bad("data.server.copy", "postgres copies with CREATE DATABASE … TEMPLATE; copy is for mysql and mariadb");
+    server = {
+      engine: eng as DbEngine,
+      container: r.str(s.container, "data.server.container", NAME),
+      user: r.optStr(s.user, "data.server.user", /^[A-Za-z0-9_]+$/) ?? (eng === "postgres" ? "postgres" : "root"),
+      passwordSecret: r.optStr(s.password_secret, "data.server.password_secret", ENV_KEY),
+      template: r.str(s.template, "data.server.template", DB_NAME),
+      copy: copy as CopyStrategy,
+    };
+  }
+  let template: TemplateSpec | null = null;
+  if (d.template !== undefined && d.template !== null) {
+    if (!server) r.bad("data.template", "a template needs data.server");
+    const o = r.obj(d.template, "data.template", ["repository", "inputs", "build"]);
+    const inputs = r.list(o.inputs, "data.template.inputs").map((x, i) => relPath(r, x, `data.template.inputs[${i}]`));
+    if (!inputs.length) r.bad("data.template.inputs", "name the seed and migration paths whose content keys the template");
+    const b = r.obj(o.build, "data.template.build", ["service", "command", "database_key"]);
+    const command = Array.isArray(b.command) ? b.command.map((p, j) => r.str(p, `data.template.build.command[${j}]`)) : r.str(b.command, "data.template.build.command").split(/\s+/).filter(Boolean);
+    template = {
+      repository: repo(r.optStr(o.repository, "data.template.repository", NAME), "data.template.repository"),
+      inputs,
+      build: { service: r.str(b.service, "data.template.build.service", NAME), command, databaseKey: r.str(b.database_key, "data.template.build.database_key", ENV_KEY) },
+    };
+  }
+  const klass = r.optStr(d.class, "data.class");
+  if (klass !== null && klass !== "synthetic" && klass !== "real") r.bad("data.class", "synthetic or real");
+  const databases = r.list(d.databases, "data.databases").map((x, i) => {
+    const o = r.obj(x, `data.databases[${i}]`, ["name", "replaces"]);
+    return { name: r.str(o.name, `data.databases[${i}].name`, DB_NAME), replaces: r.optStr(o.replaces, `data.databases[${i}].replaces`, NAME) };
+  });
+  if (databases.length && !server) r.bad("data.databases", "a database needs data.server");
+  const caches = r.list(d.caches, "data.caches").map((x, i) => r.str(x, `data.caches[${i}]`, NAME));
+
+  const links = r.list(top.links, "links").map((x, i) => {
+    const o = r.obj(x, `links[${i}]`, ["from", "to", "probe", "timeout"]);
+    const probe = Array.isArray(o.probe) ? o.probe.map((p, j) => r.str(p, `links[${i}].probe[${j}]`)) : r.str(o.probe, `links[${i}].probe`).split(/\s+/).filter(Boolean);
+    const timeout = o.timeout === undefined ? 60 : Number(o.timeout);
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 3600) r.bad(`links[${i}].timeout`, "seconds, 1 to 3600");
+    return { from: r.str(o.from, `links[${i}].from`, NAME), to: r.str(o.to, `links[${i}].to`, NAME), probe, timeoutSec: timeout };
+  });
+
+  const switches = parseSwitches(r, top.switches, top.dev_servers, repo);
+  const dependencies: Record<string, DependencySpec> = {};
+  for (const [svc, v] of Object.entries(r.map(top.dependencies, "dependencies"))) {
+    if (!NAME.test(svc)) r.bad("dependencies", `${JSON.stringify(svc)} is no service name`);
+    const o = r.obj(v, `dependencies.${svc}`, ["manager", "path"]);
+    const manager = r.str(o.manager, `dependencies.${svc}.manager`);
+    if (!(MANAGERS as readonly string[]).includes(manager)) r.bad(`dependencies.${svc}.manager`, MANAGERS.join(", "));
+    const p = r.str(o.path, `dependencies.${svc}.path`, /^\/[A-Za-z0-9._\/-]+$/);
+    dependencies[svc] = { manager: manager as PackageManager, path: p };
+  }
+  const effects = parseEffects(r, top);
+  for (const q of effects.queues.servers) if (!caches.includes(q)) r.bad("queues.servers", `${q} holds queues but is not in data.caches, so environments would share it; list it there (one container per environment)`);
+
+  const l = r.obj(top.lifetime, "lifetime", [...CLOCK_NAMES, "maximum"]);
+  const lifetime: Partial<Record<ClockName, string>> = {};
+  for (const k of CLOCK_NAMES) if (l[k] !== undefined) lifetime[k] = r.str(l[k], `lifetime.${k}`, CLOCK_VALUE);
+  const lifetimeMaximum = l.maximum === undefined ? null : r.str(l.maximum, "lifetime.maximum", /^[1-9]\d*(m|h|d)$/);
+  if (lifetimeMaximum && lifetime.lifetime) {
+    const max = durationMs(lifetimeMaximum) as number;
+    const own = durationMs(lifetime.lifetime);
+    if (lifetime.lifetime === "never" || (own !== null && own > max)) r.bad("lifetime.lifetime", `longer than lifetime.maximum (${lifetimeMaximum})`);
+  }
+
+  const forbiddenHosts = r.list(top.forbidden_hosts, "forbidden_hosts").map((h, i) => r.str(h, `forbidden_hosts[${i}]`, /^[A-Za-z0-9.-]+$/).toLowerCase());
+
+  const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
+
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
+}
+
+function relPath(r: Reader, v: unknown, where: string): string {
+  const p = r.str(v, where);
+  if (path.isAbsolute(p) || p.split(/[\\/]/).includes("..")) r.bad(where, "a path inside the repository's tree, without ..");
+  return p.replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function meaning(r: Reader, v: unknown, where: string): Meaning {
+  const out: Meaning = {};
+  for (const [svc, vals] of Object.entries(r.map(v, where))) {
+    if (!NAME.test(svc)) r.bad(where, `${JSON.stringify(svc)} is no service name`);
+    if (vals === null || typeof vals !== "object" || Array.isArray(vals)) r.bad(`${where}.${svc}`, `the values one dependent part sees: ${where}: { <service>: { KEY: value } }`);
+    out[svc] = {};
+    for (const [k, val] of Object.entries(vals as Obj)) {
+      if (!ENV_KEY.test(k)) r.bad(`${where}.${svc}`, `${JSON.stringify(k)} is no variable name`);
+      if (typeof val !== "string" && typeof val !== "number" && typeof val !== "boolean") r.bad(`${where}.${svc}.${k}`, "expected a text value");
+      (out[svc] as Record<string, string>)[k] = String(val);
+    }
+  }
+  return out;
+}
+
+function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | null, where: string) => string | null): Record<string, SwitchSpec> {
+  const out: Record<string, SwitchSpec> = {};
+  for (const [k, v] of Object.entries(r.map(sw, "switches"))) {
+    if (!NAME.test(k)) r.bad("switches", `${JSON.stringify(k)} is no switch name`);
+    const w = `switches.${k}`;
+    const o = r.obj(v, w, ["default", "services", "on", "off", "shared", "own", "requires"]);
+    const stack = o.shared !== undefined || o.own !== undefined;
+    if (stack && o.on !== undefined) r.bad(w, "a part with its own stack has off, shared and own, not on");
+    const values = stack ? ["off", "shared", "own"] : ["on", "off"];
+    const dflt = r.optStr(o.default, `${w}.default`) ?? "off";
+    if (!values.includes(dflt)) r.bad(`${w}.default`, values.join(" or "));
+    const meanings: Record<string, Meaning> = { off: meaning(r, o.off, `${w}.off`) };
+    let containers: string[] = [];
+    if (stack) {
+      const sh = r.obj(o.shared, `${w}.shared`, ["containers", "values"]);
+      containers = r.list(sh.containers, `${w}.shared.containers`).map((c, i) => r.str(c, `${w}.shared.containers[${i}]`, NAME));
+      if (o.shared !== undefined && o.shared !== null && !containers.length) r.bad(`${w}.shared.containers`, "name the main stack's running containers the environment points at");
+      meanings.shared = meaning(r, sh.values, `${w}.shared.values`);
+      meanings.own = meaning(r, o.own, `${w}.own`);
+    } else meanings.on = meaning(r, o.on, `${w}.on`);
+    out[k] = {
+      kind: stack ? "stack" : "switch",
+      default: dflt,
+      values,
+      services: r.list(o.services, `${w}.services`).map((s, i) => r.str(s, `${w}.services[${i}]`, NAME)),
+      meanings,
+      containers,
+      requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
+      repository: null,
+      paths: [],
+    };
+  }
+  for (const [k, v] of Object.entries(r.map(dev, "dev_servers"))) {
+    if (!NAME.test(k)) r.bad("dev_servers", `${JSON.stringify(k)} is no name`);
+    if (k in out) r.bad("dev_servers", `${k} is also a switch`);
+    const w = `dev_servers.${k}`;
+    const o = r.obj(v, w, ["repository", "paths", "services", "watch", "built", "requires"]);
+    const paths = r.list(o.paths, `${w}.paths`).map((p, i) => relPath(r, p, `${w}.paths[${i}]`));
+    if (!paths.length) r.bad(`${w}.paths`, "name the front-end paths whose change gives this tree its own watcher");
+    const services = r.list(o.services, `${w}.services`).map((s, i) => r.str(s, `${w}.services[${i}]`, NAME));
+    if (!services.length) r.bad(`${w}.services`, "name the watcher service(s)");
+    out[k] = {
+      kind: "dev",
+      default: "built",
+      values: ["built", "watch"],
+      services,
+      meanings: { built: meaning(r, o.built, `${w}.built`), watch: meaning(r, o.watch, `${w}.watch`) },
+      containers: [],
+      requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
+      repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`),
+      paths,
+    };
+  }
+  const owner = new Map<string, string>();
+  for (const [k, s] of Object.entries(out)) {
+    for (const q of s.requires) if (!(q in out)) r.bad(`switches.${k}.requires`, `no switch or dev server ${q}`);
+    for (const svc of s.services) {
+      const was = owner.get(svc);
+      if (was) r.bad(`switches.${k}.services`, `${svc} is also switched by ${was}; a service belongs to one switch`);
+      owner.set(svc, k);
+    }
+  }
+  return out;
+}
+
+function parseEffects(r: Reader, top: Obj): EffectsSpec {
+  const q = r.obj(top.queues, "queues", ["servers", "prefix"]);
+  const prefix: Record<string, string[]> = {};
+  for (const [svc, keys] of Object.entries(r.map(q.prefix, "queues.prefix"))) {
+    if (!NAME.test(svc)) r.bad("queues.prefix", `${JSON.stringify(svc)} is no service name`);
+    prefix[svc] = r.list(keys, `queues.prefix.${svc}`).map((k, i) => r.str(k, `queues.prefix.${svc}[${i}]`, ENV_KEY));
+  }
+  const queues = { servers: r.list(q.servers, "queues.servers").map((x, i) => r.str(x, `queues.servers[${i}]`, NAME)), prefix };
+
+  let mail: EffectsSpec["mail"] = null;
+  if (top.mail !== undefined && top.mail !== null) {
+    const o = r.obj(top.mail, "mail", ["catcher", "values", "off"]);
+    let catcher: { service: string; port: number } | null = null;
+    if (o.catcher !== "off") {
+      const c = r.obj(o.catcher, "mail.catcher", ["service", "port"]);
+      catcher = { service: r.str(c.service, "mail.catcher.service", NAME), port: r.port(c.port, "mail.catcher.port") };
+    }
+    mail = { catcher, values: meaning(r, o.values, "mail.values"), off: meaning(r, o.off, "mail.off") };
+    if (catcher === null && Object.keys(mail.values).length) r.bad("mail.values", "with catcher: off nothing receives mail; say what the parts see in mail.off");
+  }
+
+  const ob = r.obj(top.outbound, "outbound", ["catcher", "keys"]);
+  let catcher: { service: string; url: string } | null = null;
+  if (ob.catcher !== undefined && ob.catcher !== null) {
+    const c = r.obj(ob.catcher, "outbound.catcher", ["service", "url"]);
+    catcher = { service: r.str(c.service, "outbound.catcher.service", NAME), url: r.str(c.url, "outbound.catcher.url", /^https?:\/\/[A-Za-z0-9._-]+(:\d+)?(\/\S*)?$/) };
+  }
+  const keys: Record<string, Record<string, "catcher" | "block">> = {};
+  for (const [svc, v] of Object.entries(r.map(ob.keys, "outbound.keys"))) {
+    if (!NAME.test(svc)) r.bad("outbound.keys", `${JSON.stringify(svc)} is no service name`);
+    keys[svc] = {};
+    for (const [k, how] of Object.entries(r.map(v, `outbound.keys.${svc}`))) {
+      if (!ENV_KEY.test(k)) r.bad(`outbound.keys.${svc}`, `${JSON.stringify(k)} is no variable name`);
+      if (how !== "catcher" && how !== "block") r.bad(`outbound.keys.${svc}.${k}`, "catcher or block");
+      (keys[svc] as Record<string, "catcher" | "block">)[k] = how;
+    }
+  }
+  return { queues, mail, outbound: { catcher, keys } };
+}
+
+export function loadManifest(file: string): Manifest {
+  const abs = path.resolve(file);
+  let text: string;
+  try {
+    text = fs.readFileSync(abs, "utf8");
+  } catch (e) {
+    throw usage(`${abs}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+  }
+  return parseManifest(text, abs);
+}
+
+/** The main repository's key. */
+export const mainRepo = (m: Manifest): string => Object.entries(m.repositories).find(([, r]) => r.main)?.[0] as string;
+
+/**
+ * The manifest for `cwd`: `--manifest`, else agent-environment.yml in `cwd` or a
+ * folder above it, else in `<repo>-environment/` beside the checkout `cwd` is in.
+ */
+export function findManifest(cwd: string, explicit?: string): string {
+  if (explicit) return path.resolve(cwd, explicit);
+  let dir = path.resolve(cwd);
+  let checkout: string | null = null;
+  for (;;) {
+    const p = path.join(dir, MANIFEST_NAME);
+    if (fs.existsSync(p)) return p;
+    if (checkout === null && fs.existsSync(path.join(dir, ".git"))) checkout = dir;
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  if (checkout) {
+    const main = mainCheckoutOf(checkout);
+    const beside = path.join(path.dirname(main), `${path.basename(main)}-environment`, MANIFEST_NAME);
+    if (fs.existsSync(beside)) return beside;
+  }
+  throw usage(`no ${MANIFEST_NAME} in ${cwd} or above, and none in an environment repository beside it; agent-environment init proposes one (or give --manifest <file>)`);
+}
+
+/** A tree at `<main>/.worktrees/<name>` belongs to `<main>`. */
+export function mainCheckoutOf(dir: string): string {
+  const parts = path.resolve(dir).split(path.sep);
+  const i = parts.lastIndexOf(".worktrees");
+  return i > 0 ? parts.slice(0, i).join(path.sep) || path.sep : path.resolve(dir);
+}
+
+/** The tree name of `cwd`: the folder below `.worktrees/`, else main. */
+export function treeOf(cwd: string): string {
+  const parts = path.resolve(cwd).split(path.sep);
+  const i = parts.lastIndexOf(".worktrees");
+  return i > 0 && parts[i + 1] ? (parts[i + 1] as string) : "main";
 }
