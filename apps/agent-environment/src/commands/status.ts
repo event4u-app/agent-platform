@@ -3,8 +3,9 @@ import { usage } from "../errors.js";
 import { warningLead } from "../settings.js";
 import { shareWarnings } from "../share.js";
 import { PROJECT_ID } from "../manifest.js";
-import { mustState, type EnvRecord } from "../state.js";
+import { mustState, RUNNING, type EnvRecord } from "../state.js";
 import { TREE_NAME } from "../trees.js";
+import { type Weight, weightOfSwitches, weightView } from "../weight.js";
 import { reconcile } from "../sweep.js";
 import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
@@ -15,9 +16,10 @@ const shareLine = (s: EnvRecord & { share?: { warnings?: string[] } | null }): s
 
 const row = (s: EnvRecord): string => `${s.id.padEnd(28)} ${s.state.padEnd(9)} ${s.url.padEnd(26)} ${s.clocks.lifetime.deadline ? `stops ${s.clocks.lifetime.deadline}` : s.clocks.retention.deadline ? `removed after ${s.clocks.retention.deadline}` : "no deadline"}${s.reason ? `  (${s.reason})` : ""}\n${shareLine(s)}`;
 
-/** The record as status shows it: the share's warnings recomputed on every read (roadmap 8.5). */
-function withShare<T extends EnvRecord>(c: Ctx, s: T): T {
-  return { ...s, share: s.share ? { ...s.share, warnings: shareWarnings(c.env, c.deps, s) } : null };
+/** The record as status shows it: the share's warnings recomputed on every read (roadmap 8.5), and the expected memory while it runs. */
+function withShare<T extends EnvRecord>(c: Ctx, s: T): T & { weight: Weight | null } {
+  const weight = RUNNING.includes(s.state) ? weightView(weightOfSwitches(s.switches)) : null;
+  return { ...s, share: s.share ? { ...s.share, warnings: shareWarnings(c.env, c.deps, s) } : null, weight };
 }
 
 export async function statusCommand(c: Ctx): Promise<number> {
@@ -52,7 +54,7 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const v = withShare(c, await statusOf(c.env, c.deps, rec, c.a.flags.has("services")));
   const human = `${row(v)}  tree ${v.tree}, slot ${v.slot}, compose project ${v.composeProject}
 ${Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n")}
-${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
+${v.weight ? `  expected memory ≈ ${v.weight.memoryMiB} MiB\n` : ""}${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
 `;
   return c.emit({ environment: v, warnings }, `${human}${warnText(warnings)}`);
 }
