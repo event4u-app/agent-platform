@@ -334,7 +334,9 @@ reaches every member's sessions.
       + cargo allowlist cases.
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
-      blocked (2026-12-12): needs 5.2, and agent-config's cleanup root is part of W-H1 (writer freeze 6.2).
+      blocked (2026-12-13): 5.2 is built and #169 is merged; still waits on agent-config's cleanup root for a task folder
+      (W-H1, writer freeze 6.2). Today a task-folder tree lists as `other` in the Worktrees view and is removed with
+      `git -C <member> worktree remove <dir>`.
 - [x] **5.4 ADR-012** records the owner's answer to its proposed amendment (B, parent =
       environment repository).
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
