@@ -67,8 +67,13 @@
       "path": ".event4u/environment/environments/<project>.<tree>/compose.overlay.json",
       "root": "home",
       "format": "json: a Compose model (docker compose config, uninterpolated), turned into one environment's",
-      "writer": ["src/environment.ts", "src/share.ts"],
-      "readers": ["src/environment.ts"],
+      "writer": [
+        "src/environment.ts",
+        "src/share.ts"
+      ],
+      "readers": [
+        "src/environment.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
       "delete_path": "agent-environment remove <env>; everything: remove the home",
@@ -86,7 +91,10 @@
       "path": ".event4u/environment/environments/<project>.<tree>/gateway/default.conf",
       "root": "home",
       "format": "nginx configuration: one location per manifest route",
-      "writer": ["src/environment.ts", "src/share.ts"],
+      "writer": [
+        "src/environment.ts",
+        "src/share.ts"
+      ],
       "readers": [],
       "privacy": "project",
       "owner": "user",
@@ -127,7 +135,9 @@
       "path": ".event4u/environment/environments/<project>.<tree>/env/share.htpasswd",
       "root": "home",
       "format": "htpasswd: one line, user ae and a salted SHA-1 ({SSHA}) of the share's password",
-      "writer": ["src/share.ts"],
+      "writer": [
+        "src/share.ts"
+      ],
       "readers": [],
       "privacy": "secret",
       "owner": "user",
@@ -137,7 +147,9 @@
       "guard": {
         "reason": "Lives in the declared secret store beside the rendered env files (D9): the verifier of a share's credential, mounted read-only into the gateway. The password itself is printed once and stored nowhere; a new share writes a new one (environment.md § Sharing)."
       },
-      "markers": ["share.htpasswd"],
+      "markers": [
+        "share.htpasswd"
+      ],
       "session_text": false
     },
     {
@@ -215,8 +227,12 @@
       "path": ".event4u/environment/settings.json",
       "root": "home",
       "format": "json: {\"ports.base\", \"slots.max\", \"clock.lifetime\", \"clock.retention\", \"clock.share\", \"clock.warning\"}; only keys that were set",
-      "writer": ["src/settings.ts"],
-      "readers": ["src/settings.ts"],
+      "writer": [
+        "src/settings.ts"
+      ],
+      "readers": [
+        "src/settings.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
       "delete_path": "agent-environment settings unset <key>; delete the file (no file is every default)",
@@ -234,15 +250,21 @@
       "path": ".event4u/environment/surfaces.json",
       "root": "home",
       "format": "json: {<surface name>: ISO time it last read status}",
-      "writer": ["src/warnings.ts"],
-      "readers": ["src/warnings.ts"],
+      "writer": [
+        "src/warnings.ts"
+      ],
+      "readers": [
+        "src/warnings.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
       "delete_path": "entries older than 7 days are dropped on the next write; delete the file; everything: remove the home",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["surfaces.json"],
+      "markers": [
+        "surfaces.json"
+      ],
       "session_text": false,
       "note": "status --json --surface <name> records that a window or tray shows the warnings; while one read status in the last 3 minutes the supervisor sends no notification. Written through writeGuarded (store environment.surfaces)."
     },
@@ -251,8 +273,12 @@
       "path": ".event4u/environment/supervisor.pid",
       "root": "home",
       "format": "text: the supervisor's pid",
-      "writer": ["src/supervisor.ts"],
-      "readers": ["src/supervisor.ts"],
+      "writer": [
+        "src/supervisor.ts"
+      ],
+      "readers": [
+        "src/supervisor.ts"
+      ],
       "privacy": "personal",
       "owner": "machine",
       "delete_path": "removed by the supervisor when it exits (no environment runs); one whose pid is gone is taken over by the next supervisor",
@@ -261,7 +287,9 @@
       "guard": {
         "reason": "holds a process id this process wrote; no other text reaches it"
       },
-      "markers": ["supervisor.pid"],
+      "markers": [
+        "supervisor.pid"
+      ],
       "session_text": false
     },
     {
@@ -361,6 +389,81 @@
         "dev.event4u.environment"
       ],
       "session_text": false
+    },
+    {
+      "name": "environment-machines",
+      "path": ".event4u/environment/machines.json",
+      "root": "home",
+      "format": "json: {schema: 1, machines: [{name, ssh, added, installed: {at, version, user, home, runtime, bin, arch, docker} | null}]}",
+      "writer": [
+        "src/machine.ts"
+      ],
+      "readers": [
+        "src/machine.ts",
+        "src/commands/machine.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment machine remove <name> (after machine uninstall <name>); everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "machines.json"
+      ],
+      "session_text": false,
+      "note": "The machines this laptop forwards to: a name and an SSH alias (never a key, password or host key) and what install found on the host. Written under machines.json.lock through writeGuarded (store environment.machines)."
+    },
+    {
+      "name": "environment-machine-stores",
+      "path": ".event4u/environment/sources/.stores/<project>/<hash>.git",
+      "root": "home",
+      "format": "bare Git repositories: the snapshot commits the laptop pushed",
+      "writer": [
+        "src/ship.ts"
+      ],
+      "readers": [
+        "src/ship.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment machine uninstall <name> on the laptop removes the machine's whole home",
+      "hosts": "linux",
+      "status": "active",
+      "guard": {
+        "reason": "Git objects written by git itself from the laptop's push: the project's own files, which the laptop's checkout already holds; the secret guard scans what this product writes, not a repository's content"
+      },
+      "markers": [
+        ".stores"
+      ],
+      "session_text": false,
+      "note": "Only on a machine (the host's home). One store per repository of a project; trees of one repository share it."
+    },
+    {
+      "name": "environment-machine-sources",
+      "path": ".event4u/environment/sources/<project>/<path of the tree>",
+      "root": "home",
+      "format": "Git work trees checked out from the stores, and a .env per main checkout holding the secret keys the manifest names",
+      "writer": [
+        "src/ship.ts"
+      ],
+      "readers": [
+        "src/ship.ts",
+        "src/render.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "agent-environment machine uninstall <name> on the laptop removes the machine's whole home",
+      "hosts": "linux",
+      "status": "active",
+      "guard": {
+        "reason": "The host's copy of the laptop's main-checkout .env (D9): only the keys the manifest names, written 0600 through writeMachineSecrets; the trees themselves are the project's own files checked out by git"
+      },
+      "markers": [
+        "sources"
+      ],
+      "session_text": false,
+      "note": "Only on a machine. The trees sit at the same paths relative to each other as on the laptop, so the manifest's repository paths resolve there unchanged."
     },
     {
       "name": "webview-storage",

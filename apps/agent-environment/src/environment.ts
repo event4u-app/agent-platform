@@ -22,6 +22,7 @@ import { checkSwitchValue, type ChangeReader, gitChanges, meaningsOf, planSelect
 import { readSettings } from "./settings.js";
 import type { ClockName } from "./manifest.js";
 import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
+import type { SshTransport } from "./machine.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
 import { resolveTrees } from "./trees.js";
@@ -48,6 +49,10 @@ export interface Deps {
   notifier?: Notifier;
   /** How a tree's front-end changes are read (roadmap 6.3); default: git. */
   changes?: ChangeReader;
+  /** How another machine is reached (machine.ts); default: ssh. */
+  ssh?: SshTransport;
+  /** The folder of this package (machine install sends it). */
+  packageDir?: () => string | null;
 }
 
 export interface Target {

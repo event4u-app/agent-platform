@@ -635,7 +635,7 @@ function docker(argv: string[]): Part {
 }
 
 /** `agent-environment` options that take the next word (or `=value`); every other `--x` is a flag. */
-const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch', 'project', 'dir', 'name', 'into', 'repo', 'with', 'false-positive']);
+const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch', 'project', 'dir', 'name', 'into', 'repo', 'with', 'false-positive', 'machine', 'ssh', 'port']);
 
 /**
  * `agent-environment` and its alias `agent-env` (harness step 1.13, product
@@ -666,6 +666,8 @@ function agentEnvironment(name: string, argv: string[]): Part {
     const opens = (reason: string) => part('C', 'execute', key, reason, { outward: true });
     const never = [...opts.values()].some((v) => v.trim().toLowerCase() === 'never');
     if (flagSet.has('version') || flagSet.has('help') || !sub || sub === 'help') return read(`${name} prints its help or version`);
+    // --machine runs the command on another host; from a project folder these send its trees and named secret keys there first.
+    if (opts.has('machine') && ['plan', 'up', 'start', 'doctor', 'switch'].includes(sub)) return opens(`${key} --machine sends the trees and the named secret keys to another machine`);
     switch (sub) {
         case 'status':
         case 'url':
@@ -700,6 +702,12 @@ function agentEnvironment(name: string, argv: string[]): Part {
             return part('C', 'unknown', `${key} ${op}`, `${key} ${op}: unknown`);
         case 'mcp':
             return op === 'serve' ? change(`${key} serve`) : part('C', 'unknown', `${key} ${op}`.trim(), `${key} ${op}: unknown`.trim());
+        case 'machine':
+            if (op === 'list') return read(`${key} list`);
+            if (op === 'add' || op === 'remove' || op === 'connect') return change(`${key} ${op}`);
+            if (op === 'install') return part('C', 'execute', `${key} install`, 'installs a runtime and a crontab sweep on another machine', { outward: true });
+            if (op === 'uninstall') return part('C', 'delete', `${key} uninstall`, flagSet.has('data') ? "removes another machine's environments with their data and its runtime" : "removes another machine's runtime and home");
+            return part('C', 'unknown', `${key} ${op}`.trim(), `${key} ${op}: unknown`.trim());
         case 'up':
         case 'start':
             return never ? opens('a lifetime of never keeps the environment with no end') : change(key);

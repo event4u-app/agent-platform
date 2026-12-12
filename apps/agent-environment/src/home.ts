@@ -113,6 +113,9 @@ export const layout = (home: string) => ({
   ops: path.join(home, "ops"),
   op: (opId: string) => path.join(home, "ops", `${opId}.json`),
   opEvents: (opId: string) => path.join(home, "ops", `${opId}.events.jsonl`),
+  machines: path.join(home, "machines.json"),
+  /** On a machine: the trees the laptop sent (ship.ts), one folder per project. */
+  sources: path.join(home, "sources"),
 });
 
 function writeRaw(file: string, text: string, inHome: boolean): void {
@@ -142,6 +145,15 @@ export function writeGuarded(store: string, file: string, text: string, guard?: 
  */
 export function writeRendered(file: string, text: string): void {
   writeRaw(file, text, true);
+}
+
+/**
+ * On a machine: the `.env` of a sent tree, holding the secret keys the manifest names (ship.ts).
+ * It is that machine's copy of the laptop's main-checkout `.env` (D9 there), so the guard is not
+ * asked. Every caller is in ship.ts.
+ */
+export function writeMachineSecrets(file: string, text: string): void {
+  writeRaw(file, text, false);
 }
 
 export function readJson<T>(file: string): T | null {
