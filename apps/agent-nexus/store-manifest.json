@@ -477,7 +477,32 @@
       "markers": [
         "crowd-runs.json"
       ],
-      "note": "road-to-a-crowd-that-asks-before-it-arrives 2.1-2.4, schema 1: target origin and path (no query, fragment or user info), class, entry and its shares, the planned load, the visit file as a project-relative path and its sha-256, commit, runner, state, stop reason, supervisor pid and runner group, and the kill switch flag (off). No bodies, headers, cookies or secrets. A damaged file is moved aside as crowd-runs.json.broken-<time>; one that cannot be read is never written over. Every write passes cleanJson."
+      "note": "road-to-a-crowd-that-asks-before-it-arrives 2.1-2.4, schema 1: target origin and path (no query, fragment or user info), class, entry and its shares, the planned load, the visit file as a project-relative path and its sha-256, commit, runner, state, stop reason, supervisor pid and runner group, and the kill switch flag (off). No bodies, headers, cookies or secrets. A damaged file is moved aside as crowd-runs.json.broken-<time>; one that cannot be read is never written over. Every write passes cleanJson. Capacity roadmap 1.1/1.2: each started run also keeps `generator` (OS, cores, total memory, the sending machine's interface addresses, the target's resolved addresses, verdict samples; no user or host names) and `timings` (visit count, p50, p95 in ms); both go with the run."
+    },
+    {
+      "name": "crowd-settings",
+      "path": ".agent-switch/crowd-settings.json",
+      "root": "home",
+      "format": "json ({ heldTimings: boolean }; unknown keys kept)",
+      "writer": [
+        "src/crowd-settings.ts"
+      ],
+      "readers": [
+        "src/crowd-settings.ts",
+        "src/commands/crowd.ts"
+      ],
+      "privacy": "public",
+      "owner": "user",
+      "delete_path": "crowd settings reset (src/crowd-settings.ts resetCrowdSettings; removes the file when nothing else is in it); deleting the file is all defaults; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "on/off switches from a fixed key list; no free text from a person or a session"
+      },
+      "markers": [
+        "crowd-settings.json"
+      ],
+      "note": "road-to-a-capacity-measured-from-another-machine 1.2: crowd settings, every key off by default. heldTimings: show the visit timings of a run during which the sending machine read hold, marked; off, only the hold is shown. Absent or unparsable reads as the defaults. Written atomically (tmp + rename), mode 0600."
     },
     {
       "name": "crowd-evidence",

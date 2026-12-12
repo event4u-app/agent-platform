@@ -62,7 +62,8 @@ import * as readline from "node:readline";
 import { die } from "../profiles.js";
 import { answererFactsHere, terminalRefusal, windowRefusal, type AnswererFacts } from "../crowd-answerer.js";
 import { consumeProof, removeProof, takeConfirmToken } from "../crowd-confirm.js";
-import { cardOf, cardText } from "../crowd-card.js";
+import { cardOf, cardText, type CrowdCard } from "../crowd-card.js";
+import { CROWD_SETTING_KEYS, CROWD_SETTINGS_DEFAULTS, readCrowdSettings, resetCrowdSettings, setCrowdSetting, type CrowdSettings } from "../crowd-settings.js";
 import { addRun, claimHost, CROWD_FILE, CrowdEvidenceOutside, CrowdEvidenceUsed, CrowdLockLost, CrowdNotSaved, CrowdStoreInvalid, CrowdStoreUnreadable, findRun, processStart, readCrowd, removeRun, setOff, updateRun, type CrowdRun } from "../crowd-runs.js";
 import { findPlaywright, runnerFor } from "../crowd-runner.js";
 import { awaitStart, crowdOff, crowdSupported, reapLost, stopRun, superviseRun, visitRefusal } from "../crowd-supervise.js";
@@ -70,7 +71,7 @@ import { askDecision, checkStart } from "../crowd-target.js";
 import { checkVisit } from "../crowd-visit.js";
 
 const USAGE =
-  "usage: agent-nexus crowd ask --url <url> --visitors <n> --seconds <s> --visit <file> [--allow-host <host:port>]... [--project <dir>] [--json] | list [--json] | show <id> [--json] | answer <id> --start|--decline [--from-window] | stop <id> | remove <id> | off | on [--from-window]";
+  "usage: agent-nexus crowd ask --url <url> --visitors <n> --seconds <s> --visit <file> [--allow-host <host:port>]... [--project <dir>] [--json] | list [--json] | show <id> [--json] | answer <id> --start|--decline [--from-window] | stop <id> | remove <id> | off | on [--from-window] | settings [--json] | settings set heldTimings on|off | settings reset";
 
 /** Every `--allow-host` value, in order (the flag repeats; the general parser keeps only the last). A flag without a value is refused. */
 export function allowHosts(argv: readonly string[]): { hosts: string[] } | { refused: string } {
@@ -245,6 +246,39 @@ function askVisitRefusal(run: CrowdRun): string | null {
   return "refused" in v ? `--visit ${run.visit.file} is refused: ${v.refused}` : null;
 }
 
+/** The run as `--json` prints it: a held run's timings stay out while the card does not show them (heldTimings off). */
+function runForJson(run: CrowdRun, card: CrowdCard): CrowdRun {
+  if (!run.timings || card.timings?.shown !== false) return run;
+  const { timings: _hidden, ...rest } = run;
+  return rest;
+}
+
+/** `crowd settings [--json]`, `crowd settings set <key> on|off`, `crowd settings reset` (capacity roadmap 1.2). */
+function crowdSettings(action: string | undefined, argv: readonly string[], flags: Record<string, string | boolean>): void {
+  const said = (fn: () => CrowdSettings): CrowdSettings => {
+    try {
+      return fn();
+    } catch (e) {
+      return die((e instanceof Error ? e.message : String(e)).replace(/^crowd: /, ""));
+    }
+  };
+  const show = (s: CrowdSettings) => {
+    if (flags.json) return void console.log(JSON.stringify({ settings: s, defaults: CROWD_SETTINGS_DEFAULTS }));
+    for (const k of CROWD_SETTING_KEYS) console.log(`${k.padEnd(12)}  ${s[k] ? "on" : "off"}${s[k] === CROWD_SETTINGS_DEFAULTS[k] ? " (default)" : ""}`);
+  };
+  if (action === undefined) return show(readCrowdSettings());
+  if (action === "reset") return show(said(() => resetCrowdSettings()));
+  if (action === "set") {
+    const words = argv.filter((a) => !a.startsWith("--"));
+    const at = words.indexOf("set");
+    const key = words[at + 1];
+    const value = words[at + 2];
+    if (!key || value === undefined) die("usage: agent-nexus crowd settings set heldTimings on|off");
+    return show(said(() => setCrowdSetting(key!, value!)));
+  }
+  die("usage: agent-nexus crowd settings [--json] | settings set heldTimings on|off | settings reset");
+}
+
 export async function cmdCrowd(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, argv: readonly string[] = []): Promise<void> {
   // First, for every subcommand: the token never reaches a process this one starts (the supervisor above all).
   const confirmToken = takeConfirmToken();
@@ -280,7 +314,11 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
       await guardedAsync(() => reapLost());
       const doc = readCrowd();
       const off = !!doc.off;
-      if (flags.json) return void console.log(JSON.stringify({ off, runs: doc.runs, cards: doc.runs.map((r) => cardOf(r, off)) }));
+      const settings = readCrowdSettings();
+      if (flags.json) {
+        const cards = doc.runs.map((r) => cardOf(r, off, undefined, settings));
+        return void console.log(JSON.stringify({ off, runs: doc.runs.map((r, i) => runForJson(r, cards[i]!)), cards }));
+      }
       if (off) console.log("Crowd is off (crowd off).");
       if (!doc.runs.length) return void console.log("No crowd runs yet.");
       for (const r of doc.runs) console.log(`${r.id}  ${r.state}${r.stopReason ? ` (${r.stopReason})` : ""}  ${r.origin}${r.path}  ${r.load.planned.visitors} visitors × ${r.load.planned.seconds} s  ${r.targetClass}`);
@@ -289,8 +327,8 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
     case "show": {
       await guardedAsync(() => reapLost());
       const run = one(arg);
-      const card = cardOf(run, !!readCrowd().off);
-      if (flags.json) return void console.log(JSON.stringify({ run, card }));
+      const card = cardOf(run, !!readCrowd().off, undefined, readCrowdSettings());
+      if (flags.json) return void console.log(JSON.stringify({ run: runForJson(run, card), card }));
       for (const line of cardText(card)) console.log(line);
       console.log(`  State:     ${run.state}${run.stopReason ? ` (${run.stopReason})` : ""}`);
       return;
@@ -318,6 +356,8 @@ export async function cmdCrowd(sub: string | undefined, arg: string | undefined,
     }
     case "on":
       return crowdOn(flags);
+    case "settings":
+      return crowdSettings(arg, argv, flags);
     case "supervise": {
       const run = one(arg);
       // The runner is built once the gate proxy's port and the evidence folder are known.

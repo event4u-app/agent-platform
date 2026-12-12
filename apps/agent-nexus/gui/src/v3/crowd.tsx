@@ -13,7 +13,7 @@ import { Power, Users } from "lucide-react";
 import { cn } from "../lib/utils.js";
 import { Button } from "../ui/Button.js";
 import { t, tp, type TKey } from "../i18n/index.js";
-import type { CrowdCardJson, CrowdRunJson, CrowdState } from "../ipc.js";
+import type { CrowdCardJson, CrowdGeneratorJson, CrowdRunJson, CrowdState, CrowdTimingsJson } from "../ipc.js";
 import { PageBody } from "./pages.js";
 
 /** Runs whose state changes by itself: the page reads them again every few seconds. */
@@ -26,6 +26,45 @@ const classText = (cls: CrowdCardJson["targetClass"], entry?: string): string =>
   const name = t(known(`crowd.class.${cls}`, "crowd.class.unknown"));
   return entry ? t("crowd.class.entry", { class: name, entry }) : name;
 };
+
+/** The generator and timings rows: on the question card, and under a run that has started or ended. */
+function CrowdRunFacts({ card }: { card: CrowdCardJson }) {
+  return (
+    <>
+      {card.generator && (
+        <Row label={t("crowd.generator.label")}>
+          <span className={card.generator.holds > 0 ? "text-ac-warn-text" : undefined}>{generatorLine(card.generator)}</span>
+        </Row>
+      )}
+      {card.timings && (
+        <Row label={t("crowd.timings.label")}>
+          <span className={card.timings.held ? "text-ac-warn-text" : undefined}>{timingsLine(card.timings)}</span>
+        </Row>
+      )}
+    </>
+  );
+}
+
+function generatorLine(g: CrowdGeneratorJson): string {
+  const readings = tp("crowd.generator.readings", g.samples);
+  const room =
+    g.room === "pending"
+      ? t("crowd.generator.pending")
+      : g.room === "not-recorded"
+        ? t("crowd.generator.notRecorded")
+        : g.room === "seen"
+          ? t("crowd.generator.seen", { readings })
+          : t("crowd.generator.notFullySeen", { readings });
+  const holds = g.holds > 0 ? `; ${t("crowd.generator.holds", { holds: g.holds, samples: g.samples })}` : "";
+  const missed = g.missed ? `; ${tp("crowd.generator.missed", g.missed)}` : "";
+  return `${t("crowd.generator.machine", { room })}${holds}${missed}`;
+}
+
+function timingsLine(x: CrowdTimingsJson): string {
+  if (!x.shown) return t("crowd.timings.notShown");
+  const line = t("crowd.timings.value", { visits: tp("crowd.timings.visits", x.visits), p50: x.p50Ms, p95: x.p95Ms });
+  return x.held ? `${line} — ${t("crowd.timings.heldNote")}` : line;
+}
 
 /** "20 visitors at once for 5 minutes, about 6,000 requests": whole minutes in minutes, the rest in seconds. Pure. */
 export function crowdSize(c: { visitors: number; seconds: number; estimatedRequests: number }): string {
@@ -100,6 +139,7 @@ export function CrowdCardView({ card, onAnswer }: { card: CrowdCardJson; onAnswe
           </ul>
           {card.extraHostsHonesty && <span className="mt-0.5 block text-ac-warn-text">{t("crowd.hosts.extraHttpOnly")}</span>}
         </Row>
+        <CrowdRunFacts card={card} />
       </dl>
       <p className="mt-2 text-[11.5px] text-ac-muted">{t("crowd.honesty")}</p>
       {refused && <p className="mt-2 text-[12px] text-ac-warn-text">{t("crowd.refused", { reason: card.verdict.reason })}</p>}
@@ -164,6 +204,11 @@ function RunRow({ r, card, nowMs, onAnswer, onStop }: { r: CrowdRunJson; card?: 
         )}
       </header>
       {r.state === "asked" && card && <CrowdCardView card={card} onAnswer={onAnswer} />}
+      {r.state !== "asked" && card && (card.generator || card.timings) && (
+        <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
+          <CrowdRunFacts card={card} />
+        </dl>
+      )}
     </section>
   );
 }

@@ -22,7 +22,7 @@ import { CrowdPage, crowdSize } from "./crowd.js";
 import { CrowdsSlot, CROWD_POLL_MS, CROWD_IDLE_POLL_MS, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./adapter/crowds.js";
 import { crowdSupported } from "../../../src/crowd-supervise.js";
 import * as ipcMod from "../ipc.js";
-import { setLangForTests, t } from "../i18n/index.js";
+import { setLangForTests, t, tp } from "../i18n/index.js";
 import { shapeFor } from "../cli-allowlist-match.js";
 import { leftItems } from "./frame.js";
 import { V3Window } from "./window.js";
@@ -485,6 +485,88 @@ describe("card honesty lines", () => {
   it("has no extra-host line when the CLI does not flag it", () => {
     page({ cards: [card({})] });
     expect(screen.getByRole("group", { name: t("crowd.card.label") }).textContent).not.toContain(t("crowd.hosts.extraHttpOnly"));
+  });
+
+  describe("generator and timings lines", () => {
+    const group = () => document.querySelector("[data-crowd]")?.textContent ?? "";
+    const ended = { runs: [run({ state: "ended", stopReason: "planned-end" })] };
+    const gen = (over: Partial<NonNullable<CrowdCardJson["generator"]>>): NonNullable<CrowdCardJson["generator"]> => ({ machine: "this", room: "pending", holds: 0, samples: 0, ...over });
+
+    it("says the room is read before, during and after the run while it is pending", () => {
+      page({ cards: [card({ generator: gen({}) })] });
+      expect(group()).toContain(t("crowd.generator.pending"));
+    });
+
+    it("says the room was seen with its readings and the hold count", () => {
+      page({ cards: [card({ generator: gen({ room: "seen", samples: 3, holds: 1 }) })] });
+      expect(group()).toContain(t("crowd.generator.seen", { readings: tp("crowd.generator.readings", 3) }));
+      expect(group()).toContain(t("crowd.generator.holds", { holds: 1, samples: 3 }));
+      expect(group()).toContain("3 readings");
+    });
+
+    it("says the room was not fully seen, and has no hold text without holds", () => {
+      page({ cards: [card({ generator: gen({ room: "not-fully-seen", samples: 2 }) })] });
+      expect(group()).toContain(t("crowd.generator.notFullySeen", { readings: tp("crowd.generator.readings", 2) }));
+      expect(group()).not.toContain("(hold)");
+    });
+
+    it("says the room was not recorded", () => {
+      page({ cards: [card({ generator: gen({ room: "not-recorded" }) })] });
+      expect(group()).toContain(t("crowd.generator.notRecorded"));
+    });
+
+    it("shows no generator line for a card from an older CLI", () => {
+      page({ cards: [card({})] });
+      expect(group()).not.toContain(t("crowd.generator.label"));
+    });
+
+    it("shows timings", () => {
+      page({ ...ended, cards: [card({ generator: gen({ room: "seen", samples: 3 }), timings: { visits: 40, held: false, shown: true, p50Ms: 120, p95Ms: 480 } })] });
+      expect(group()).toContain("40 visits");
+      expect(group()).toContain("p50 120 ms, p95 480 ms");
+      expect(group()).not.toContain(t("crowd.timings.heldNote"));
+    });
+
+    it("marks timings measured while the generator was short of room", () => {
+      page({ ...ended, cards: [card({ generator: gen({ room: "seen", samples: 3, holds: 1 }), timings: { visits: 1, held: true, shown: true, p50Ms: 9, p95Ms: 10 } })] });
+      expect(group()).toContain("1 visit;");
+      expect(group()).toContain(t("crowd.timings.heldNote"));
+    });
+
+    it("says why timings are not shown and prints no milliseconds", () => {
+      page({ ...ended, cards: [card({ generator: gen({ room: "seen", samples: 3, holds: 2 }), timings: { visits: 40, held: true, shown: false } })] });
+      expect(group()).toContain(t("crowd.timings.notShown"));
+      expect(group()).not.toContain(" ms");
+    });
+
+    it("shows both lines on an ended run, with no Start or Decline", () => {
+      page({ ...ended, cards: [card({ generator: gen({ room: "seen", samples: 3 }), timings: { visits: 40, held: false, shown: true, p50Ms: 120, p95Ms: 480 } })] });
+      expect(group()).toContain(t("crowd.generator.seen", { readings: tp("crowd.generator.readings", 3) }));
+      expect(group()).toContain("p50 120 ms");
+      expect(screen.queryByRole("button", { name: t("crowd.action.start") })).toBeNull();
+      expect(screen.queryByRole("button", { name: t("crowd.action.decline") })).toBeNull();
+    });
+
+    it("shows the generator line on a running run", () => {
+      page({ runs: [run({ state: "running", startedAt: "2026-12-07T10:00:00.000Z" })], cards: [card({ generator: gen({}) })] });
+      expect(group()).toContain(t("crowd.generator.pending"));
+    });
+
+    it("says how many readings were missed", () => {
+      page({ ...ended, cards: [card({ generator: gen({ room: "not-fully-seen", samples: 2, missed: 3 }) })] });
+      expect(group()).toContain(tp("crowd.generator.missed", 3));
+      expect(group()).toContain("3 readings missed");
+    });
+
+    it("has no missed text when none were missed", () => {
+      page({ ...ended, cards: [card({ generator: gen({ room: "seen", samples: 2, missed: 0 }) })] });
+      expect(group()).not.toContain("missed");
+    });
+
+    it("has no timings line when the run recorded no visits", () => {
+      page({ cards: [card({ generator: gen({}) })] });
+      expect(group()).not.toContain(t("crowd.timings.label"));
+    });
   });
 
   it("shows its own words, not the CLI's text, when the system cannot start the run", () => {

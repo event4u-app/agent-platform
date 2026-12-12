@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { answerRun } from "../src/commands/crowd.js";
 import { addRun, claimHost, evidenceDir, findRun, processStart, readCrowd, setOff, updateRun, type CrowdRun } from "../src/crowd-runs.js";
 import { awaitStart, crowdOff, crowdSupported, groupAlive, maySignal, reapLost, stopRun, superviseRun, type RunnerCommand } from "../src/crowd-supervise.js";
+import { GeneratorRecorder } from "../src/crowd-generator.js";
 import { NO_FACTS } from "../src/start-mode.js";
 import { setGuardForTests } from "../src/store-guard.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
@@ -122,6 +123,80 @@ test("supervise: a runner that ends by itself ends the run planned-end; a failin
   const bad = started(file);
   await superviseRun(bad.id, node(script(d, "fails.cjs", FAILS)), { file, graceMs: GRACE, pollMs: 25 });
   assert.equal(findRun(bad.id, file)!.stopReason, "runner-failed");
+});
+
+test("capacity 1.1: a supervised run records its generator, with a sample before the first request and one after the last", { skip: posix }, async () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file);
+  const reads: number[] = [];
+  let proxyAt = 0;
+  await superviseRun(r.id, node(script(d, "quick.cjs", QUICK)), {
+    file,
+    graceMs: GRACE,
+    pollMs: 25,
+    startProxy: async () => ((proxyAt = Date.now()), { port: 1, stats: () => ({ requests: 0, blocked: 0, refusedWrites: 0, throttled: 0, tooMany: 0, statuses: {}, paths: {} }), close: async () => undefined }),
+    generator: (host) =>
+      new GeneratorRecorder({
+        host,
+        intervalMs: 20,
+        facts: () => ({ os: "linux", cores: 2, memoryMiB: 2048, addresses: ["10.0.0.2"] }),
+        resolve: async () => ["127.0.0.1"],
+        read: async () => {
+          const at = Date.now() + reads.length;
+          reads.push(at);
+          return { sampledAt: at, verdict: "go", reason: "ok", source: "live", cpu: "known" };
+        },
+      }),
+  });
+  const back = findRun(r.id, file)!;
+  assert.equal(back.state, "ended");
+  const g = back.generator!;
+  assert.ok(g, "the record has a generator");
+  assert.deepEqual(g.target, ["127.0.0.1"]);
+  assert.equal(g.os, "linux");
+  assert.ok(g.samples.length >= 2);
+  assert.ok(g.samples[0]!.sampledAt <= proxyAt, "the first sample is taken before the gate proxy lets anything through");
+  assert.ok(g.samples[g.samples.length - 1]!.sampledAt >= Date.parse(back.endedAt!) - 1000, "the last sample is taken after the run's processes ended");
+  // A run refused before its start records no generator.
+  const off = started(file);
+  setOff(true, file);
+  await superviseRun(off.id, node(script(d, "quick.cjs", QUICK)), { file, graceMs: GRACE, pollMs: 25, generator: () => assert.fail("no recording for a refused start") });
+  assert.equal(findRun(off.id, file)!.generator, undefined);
+  setOff(false, file);
+});
+
+test("capacity 1.1 (review): a stop that ends the record first keeps the generator the supervisor writes after it", { skip: posix }, async () => {
+  const d = dir();
+  const file = path.join(d, "crowd-runs.json");
+  const r = started(file);
+  let at = Date.now();
+  const sup = superviseRun(r.id, node(script(d, "live.cjs", "setInterval(() => {}, 1000);\n")), {
+    file,
+    graceMs: GRACE,
+    pollMs: 25,
+    generator: (host) =>
+      new GeneratorRecorder({
+        host,
+        intervalMs: 60_000,
+        readTimeoutMs: 10_000,
+        facts: () => ({ os: "linux", cores: 2, memoryMiB: 2048, addresses: ["10.0.0.2"] }),
+        resolve: async () => [],
+        // The closing reading (notBefore set) is slower than stop's wait for the supervisor.
+        read: async (_p, notBefore) => {
+          if (notBefore !== undefined) await sleep(GRACE + 3000);
+          return { sampledAt: at++, verdict: "go", reason: "ok", source: "live", cpu: "known" };
+        },
+      }),
+  });
+  assert.ok(await until(() => findRun(r.id, file)?.state === "running", 10_000));
+  const stopped = await stopRun(r.id, { file, graceMs: GRACE });
+  assert.equal(stopped.stopped, true, stopped.message);
+  assert.equal(findRun(r.id, file)!.state, "ended");
+  await sup;
+  const back = findRun(r.id, file)!;
+  assert.equal(back.stopReason, "stopped");
+  assert.equal(back.generator?.samples.length, 2, "the generator is kept although the stop wrote the end first");
 });
 
 test("supervise: a run that is not starting is not started", { skip: posix }, async () => {

@@ -122,3 +122,38 @@ test("F3: extra hosts are said to be reached over plain http only; on an https t
   assert.equal(alone.extraHostsHonesty, undefined);
   assert.doesNotMatch(cardText(alone).join("\n"), /plain http only/);
 });
+
+// road-to-a-capacity-measured-from-another-machine 1.3: the generator line.
+const gen = (samples: Array<Partial<import("../src/crowd-generator-record.js").GeneratorSample>>) => ({
+  os: "darwin",
+  cores: 8,
+  memoryMiB: 16384,
+  addresses: ["127.0.0.1"],
+  target: ["127.0.0.1"],
+  samples: samples.map((s, i) => ({ sampledAt: i + 1, verdict: "go" as const, reason: "ok", source: "live" as const, cpu: "known" as const, ...s })),
+});
+
+test("capacity 1.3: the card names this machine as the generator, and whether its room was seen", () => {
+  assert.deepEqual(cardOf(RUN, false).generator, { machine: "this", room: "pending", holds: 0, samples: 0 });
+  assert.match(cardText(cardOf(RUN, false)).join("\n"), /Generator: this machine; its room is read before, during and after the run/);
+  const ended = { ...RUN, state: "ended" as const };
+  assert.deepEqual(cardOf(ended, false).generator, { machine: "this", room: "not-recorded", holds: 0, samples: 0 });
+  assert.match(cardText(cardOf(ended, false)).join("\n"), /Generator: this machine; its room was not recorded/);
+  const seen = cardOf({ ...ended, generator: gen([{}, {}, {}]) }, false);
+  assert.deepEqual(seen.generator, { machine: "this", room: "seen", holds: 0, samples: 3 });
+  assert.match(cardText(seen).join("\n"), /Generator: this machine; room seen \(3 readings\)/);
+  // CPU unknown (Windows), an unknown verdict, or a single reading: not fully seen.
+  for (const g of [gen([{}, { cpu: "unknown" }]), gen([{}, { verdict: "unknown", reason: "stale" }]), gen([{}])])
+    assert.equal(cardOf({ ...ended, generator: g }, false).generator.room, "not-fully-seen");
+  const held = cardOf({ ...ended, generator: gen([{}, { verdict: "hold", reason: "memory-low" }, {}]) }, false);
+  assert.deepEqual(held.generator, { machine: "this", room: "seen", holds: 1, samples: 3 });
+  assert.match(cardText(held).join("\n"), /room seen \(3 readings\); short of room in 1 of 3 \(hold\)/);
+  assert.match(cardText(cardOf({ ...ended, generator: gen([{}, { cpu: "unknown" }]) }, false)).join("\n"), /room not fully seen \(2 readings\)/);
+});
+
+test("capacity 1.3 (review): readings missed during the run mean the room was not fully seen", () => {
+  const ended = { ...RUN, state: "ended" as const };
+  const c = cardOf({ ...ended, generator: { ...gen([{}, {}, {}]), missed: 2 } }, false);
+  assert.deepEqual(c.generator, { machine: "this", room: "not-fully-seen", holds: 0, samples: 3, missed: 2 });
+  assert.match(cardText(c).join("\n"), /room not fully seen \(3 readings\); 2 readings missed/);
+});
