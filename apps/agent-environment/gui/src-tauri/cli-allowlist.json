@@ -1,17 +1,18 @@
 {
-  "$comment": "Every agent-environment call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call and the cases file against it). A string is a fixed word; {v: CLASS} is one value matching the class as a whole. Not here on purpose: a lifetime of never, remove --data and share are a person's act (contract § Who may open); the window has no terminal, so the CLI would refuse them, and the window does not offer them.",
+  "$comment": "Every agent-environment call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call and the cases file against it). A string is a fixed word; {v: CLASS} is one value matching the class as a whole. Not here on purpose: remove --data and share are a person's act the window does not offer. up --for never is here: the window offers it only when whoami answers person (contract § Who may open), and the CLI decides again on the call.",
   "program": "agent-environment",
   "timeout_secs": 60,
   "classes": {
     "ENV": "[a-z0-9][a-z0-9-]{0,39}\\.[a-z0-9][a-z0-9-]{0,47}",
     "MANIFEST": "(?:/|[A-Za-z]:[\\\\/])[^\\x00-\\x1f\\x7f]{0,1000}\\.ya?ml",
     "TREE": "[A-Za-z0-9][A-Za-z0-9._/-]{0,119}",
-    "FOR": "[1-9][0-9]{0,4}[mhd]|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?Z",
+    "FOR": "[1-9][0-9]{0,4}[mhd]|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?Z|never",
     "SETTING": "clock\\.(?:lifetime|retention|share|warning)",
     "DURATION": "[1-9][0-9]{0,4}[mhd]"
   },
   "commands": [
     { "id": "status", "windows": ["main", "tray"], "args": ["status", "--json"] },
+    { "id": "whoami", "windows": ["main"], "args": ["whoami", "--json"] },
     { "id": "plan", "windows": ["main"], "args": ["plan", "--manifest", { "v": "MANIFEST" }, "--tree", { "v": "TREE" }, "--json"] },
     { "id": "up", "windows": ["main"], "args": ["up", "--manifest", { "v": "MANIFEST" }, "--tree", { "v": "TREE" }, "--for", { "v": "FOR" }, "--detach", "--json"] },
     { "id": "start", "windows": ["main"], "args": ["start", { "v": "ENV" }, "--detach", "--json"] },

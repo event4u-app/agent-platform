@@ -9,6 +9,9 @@ const calls: { window: string; args: string[] }[] = [];
 let envs: EnvironmentRecord[] = [];
 let window = "main";
 let settings: Record<string, string> = {};
+/** What `whoami` answers: the CLI's caller rule, decided outside the window. */
+let caller: "person" | "agent" = "agent";
+let statusError: string | null = null;
 
 function record(over: Partial<EnvironmentRecord>): EnvironmentRecord {
   return {
@@ -49,7 +52,9 @@ function fakeCli(args: string[]) {
   const [cmd, a1, a2, a3] = args;
   switch (cmd) {
     case "status":
-      return out({ environments: envs });
+      return statusError ? out({ error: { exit: 5, message: statusError } }, 5) : out({ environments: envs });
+    case "whoami":
+      return out({ caller, reason: caller === "person" ? "no agent marker and no agent program among its parents" : "an agent program (claude) is among this process's parents" });
     case "plan":
       return out({ plan: { clocks: { lifetime: { value: "4h", source: "manifest", deadline: null } } } });
     case "up": {
@@ -88,6 +93,8 @@ beforeEach(() => {
   calls.length = 0;
   window = "main";
   settings = {};
+  caller = "agent";
+  statusError = null;
   envs = [record({}), record({ id: "shop.feature-x", tree: "feature-x", slot: 1, port: 47101, url: "http://127.0.0.1:47101/", state: "stopped" })];
 });
 afterEach(cleanup);
@@ -96,7 +103,7 @@ describe("the window", () => {
   it("lists the environments the CLI reports, read with status --json", async () => {
     render(<App now={NOW} />);
     await waitFor(() => expect(screen.getAllByTestId("env-row")).toHaveLength(2));
-    expect(calls[0]).toEqual({ window: "main", args: ["status", "--json"] });
+    expect(calls.find((c) => c.args[0] === "status")).toEqual({ window: "main", args: ["status", "--json"] });
     expect(screen.getByRole("button", { name: "shop.main" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "shop.feature-x" })).toBeTruthy();
     expect(screen.getByText("http://127.0.0.1:47100/")).toBeTruthy();
@@ -134,6 +141,21 @@ describe("the window", () => {
     expect(screen.getByRole("button", { name: "shop.feature-y" })).toBeTruthy();
   });
 
+  it("offers a lifetime of never only when whoami answers person, and starts with --for never", async () => {
+    caller = "person";
+    render(<App now={NOW} />);
+    await screen.findAllByTestId("env-row");
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["whoami", "--json"]));
+    fireEvent.click(screen.getByRole("button", { name: "Start new" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /^Manifest/ }), { target: { value: "/work/shop-environment/agent-environment.yml" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Tree" }), { target: { value: "feature-z" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Until I stop it" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-z", "--for", "never", "--detach", "--json"]));
+  });
+
   it("writes a changed default through settings set", async () => {
     render(<App now={NOW} />);
     await screen.findAllByTestId("env-row");
@@ -148,8 +170,7 @@ describe("the window", () => {
 
   it("shows the CLI's error instead of a list it did not get", async () => {
     envs = [];
-    const { invoke } = await import("@tauri-apps/api/core");
-    vi.mocked(invoke).mockImplementationOnce(async () => ({ code: 5, stdout: JSON.stringify({ contract: 1, error: { exit: 5, message: "the container engine does not answer" } }), stderr: "" }));
+    statusError = "the container engine does not answer";
     render(<App now={NOW} />);
     expect((await screen.findByRole("alert")).textContent).toBe("agent-environment answered with an error: the container engine does not answer");
   });

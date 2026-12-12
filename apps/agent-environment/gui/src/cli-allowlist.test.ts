@@ -18,6 +18,7 @@ describe("what the window may run", () => {
   it("allows every call the window makes, from the window that makes it", () => {
     const main: string[][] = [
       ARGS.status(),
+      ARGS.whoami(),
       ARGS.plan("/work/shop-environment/agent-environment.yml", "feature-x"),
       ARGS.up("/work/shop-environment/agent-environment.yml", "feature-x", "4h"),
       ARGS.up("/work/shop-environment/agent-environment.yml", "main", "2026-12-24T18:00:00Z"),
@@ -32,13 +33,15 @@ describe("what the window may run", () => {
     expect(tray.filter((a) => allowedShape("tray", a) === null)).toEqual([]);
   });
 
-  it("every shape ends in --json and none is a person's act", () => {
+  it("every shape ends in --json; removing data and sharing are not there; never only on up, which the CLI decides", () => {
     for (const c of allowlist.commands) {
       expect(c.args.at(-1), c.id).toBe("--json");
       expect(c.args, c.id).not.toContain("--data");
       expect(c.args, c.id).not.toContain("share");
       expect(c.args, c.id).not.toContain("never");
     }
-    expect(allowedShape("main", ARGS.up("/w/a.yml", "main", "never"))).toBeNull();
+    expect(allowedShape("main", ARGS.up("/w/a.yml", "main", "never"))).not.toBeNull();
+    expect(allowedShape("main", ["remove", "shop.main", "--data", "--json"])).toBeNull();
+    expect(allowedShape("main", ["share", "shop.main", "--json"])).toBeNull();
   });
 });

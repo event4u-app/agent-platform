@@ -17,10 +17,6 @@ type Tab = "environments" | "start" | "settings";
 /** How often the window reads `status --json` again while it is open. */
 export const POLL_MS = 15_000;
 
-/** The window's caller is never a terminal, so the CLI counts it as an agent and
- *  refuses a person's act (never, data removal, sharing); the window offers none. */
-const PERSON = false;
-
 const MANIFEST_PATH = /^(\/|[A-Za-z]:[\\/]).*\.ya?ml$/;
 const TREE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
 
@@ -37,6 +33,20 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [clock, setClock] = useState(now());
+  // Whether the CLI counts this window as a person (contract § Who may open): only
+  // then is a lifetime of never offered. Until it answers, and on any error: no.
+  const [person, setPerson] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    ipc
+      .whoami()
+      .then((p) => live && setPerson(p))
+      .catch(() => live && setPerson(false));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -119,6 +129,7 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
         {tab === "start" && (
           <StartTab
             now={clock}
+            person={person}
             busy={busy}
             onStarted={() => {
               setNotice(t("app.start.started"));
@@ -133,7 +144,7 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
   );
 }
 
-function StartTab({ now, busy, onStarted }: { now: Date; busy: boolean; onStarted: () => void }) {
+function StartTab({ now, person, busy, onStarted }: { now: Date; person: boolean; busy: boolean; onStarted: () => void }) {
   const [manifest, setManifest] = useState("");
   const [tree, setTree] = useState("main");
   const [defaults, setDefaults] = useState<{ value: string; source: ClockSource } | null>(null);
@@ -146,7 +157,7 @@ function StartTab({ now, busy, onStarted }: { now: Date; busy: boolean; onStarte
       <StartDialog
         target={`${tree.trim()} · ${manifest.trim()}`}
         defaultLifetime={defaults}
-        person={PERSON}
+        person={person}
         now={now}
         busy={busy || starting}
         error={error}

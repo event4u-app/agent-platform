@@ -30,6 +30,7 @@ export const EXTEND_BY = "1h";
  *  src-tauri/cli-allowlist.json (src/cli-allowlist.test.ts holds the two together). */
 export const ARGS = {
   status: (): string[] => ["status", "--json"],
+  whoami: (): string[] => ["whoami", "--json"],
   plan: (manifest: string, tree: string): string[] => ["plan", "--manifest", manifest, "--tree", tree, "--json"],
   up: (manifest: string, tree: string, forValue: string): string[] => ["up", "--manifest", manifest, "--tree", tree, "--for", forValue, "--detach", "--json"],
   start: (id: string): string[] => ["start", id, "--detach", "--json"],
@@ -57,6 +58,12 @@ export async function runCli(args: string[]): Promise<string> {
     throw new CliError(errorOf(out.stdout) ?? (first ? errorOf(first) : null) ?? (out.stderr.trim() || `agent-environment ${args[0]} exited ${out.code}`), out.code);
   }
   return out.stdout;
+}
+
+/** Whether the CLI counts this window's process as a person (contract § Who may open). */
+export async function whoami(): Promise<boolean> {
+  const o = JSON.parse(await runCli(ARGS.whoami())) as { caller?: unknown };
+  return o.caller === "person";
 }
 
 export async function listEnvironments(): Promise<EnvironmentRecord[]> {

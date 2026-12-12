@@ -18,13 +18,15 @@ and the arguments match a shape in `src-tauri/cli-allowlist.json`:
 
 | Window | Calls |
 |---|---|
-| main | `status`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>` (each with `--json`) |
+| main | `status`, `whoami`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d|never> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>` (each with `--json`) |
 | tray | `status`, `stop <env>`, `lifetime <env> --extend 1h` |
 
 A lifetime of `never`, `remove --data` and `share` are a person's act (contract
-§ Who may open). The window's process has no terminal, so the CLI counts it as an
-agent and would refuse them; the window does not offer them and the allowlist has
-no shape for them. Besides the CLI the window may open an environment's loopback
+§ Who may open: no agent marker and no agent program among the parents; no
+terminal needed). The window asks `whoami --json` and offers `never` on a new
+environment only when the CLI answers `person`; the CLI checks again on the
+call. `remove --data` and `share` are not offered and the allowlist has no shape
+for them. Besides the CLI the window may open an environment's loopback
 address (`http://127.0.0.1:<port>/…`) in the browser. No Tauri plugin is linked;
 `src-tauri/capabilities.baseline.json` pins the grants, and
 `src/capabilities-baseline.test.ts` fails when the app grants more.
