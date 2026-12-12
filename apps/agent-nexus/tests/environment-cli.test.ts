@@ -27,6 +27,7 @@ const out = (o) => process.stdout.write(JSON.stringify(o, null, 2) + "\\n");
 if (mode === "sleep") setTimeout(() => {}, 15000);
 else if (mode === "text") process.stdout.write("hello\\n");
 else if (mode === "contract2") out({ contract: 2, environments: [] });
+else if (mode === "refuse") { process.stdout.write(process.env.ENV_STUB_REFUSAL + "\\n"); process.exit(3); }
 else if (mode === "error") { out({ contract: 1, error: { exit: 3, message: "an operation is running" } }); process.exit(3); }
 else if (args[0] === "--version") out({ contract: 1, version: "0.1.0" });
 else if (args[0] === "status" && args[1] && !args[1].startsWith("--")) {
@@ -420,4 +421,48 @@ test("up --wait: a failed end state exits 1; human output has the accepted line 
   assert.match(r.stdout, /Starting web\.main/);
   assert.match(r.stdout, /starting/);
   assert.match(r.stdout, /failed/);
+});
+
+test("environment autosweep: off by default, on, status on, off; works without agent-environment; the service setting only", gate, () => {
+  const home = tmp("env-home-");
+  const none = tmp("env-empty-");
+  const status = (args: string[] = ["status"]) => run(home, none, ["environment", "autosweep", ...args, "--json"]);
+  let r = status();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { contract: 1, autosweep: { enabled: false, everyMs: 300000 } });
+  r = run(home, none, ["environment", "autosweep"]);
+  assert.match(r.stdout, /does not sweep environments \(off\)/);
+  assert.match(r.stdout, /agent-nexus environment autosweep on/);
+  r = status(["on"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).autosweep.enabled, true);
+  assert.equal(JSON.parse(status().stdout).autosweep.enabled, true);
+  r = run(home, none, ["environment", "autosweep", "status"]);
+  assert.match(r.stdout, /runs agent-environment sweep every 5 minutes \(on\)/);
+  assert.match(r.stdout, /agent-nexus environment autosweep off/);
+  r = status(["off"]);
+  assert.equal(JSON.parse(r.stdout).autosweep.enabled, false);
+});
+
+test("environment autosweep: any other word is a usage error, exit 2, and changes nothing", gate, () => {
+  const home = tmp("env-home-");
+  const none = tmp("env-empty-");
+  const r = run(home, none, ["environment", "autosweep", "maybe", "--json"]);
+  assert.equal(r.status, 2);
+  assert.equal(JSON.parse(r.stdout).error.reason, "usage");
+  assert.equal(JSON.parse(run(home, none, ["environment", "autosweep", "--json"]).stdout).autosweep.enabled, false);
+  assert.equal(run(home, none, ["environment", "autosweep", "on", "off"]).status, 2);
+});
+
+test("up held on capacity by an agent: the product's refusal passes through whole, exit 3 (4.2)", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  const refusal = { contract: 1, error: { exit: 3, message: "web.main is not started: memory 91% in use. Try again later, or a person starts it", needs: "capacity", capacity: { verdict: "hold", reasons: ["memory 91% in use"] } } };
+  const r = run(home, s.bin, ["environment", "up", "--json"], { log: s.log, mode: "refuse", env: { ENV_STUB_REFUSAL: JSON.stringify(refusal), CLAUDECODE: "1" } });
+  assert.equal(r.status, 3);
+  assert.deepEqual(JSON.parse(r.stdout), refusal);
+  const h = run(home, s.bin, ["environment", "up"], { log: s.log, mode: "refuse", env: { ENV_STUB_REFUSAL: JSON.stringify(refusal), CLAUDECODE: "1" } });
+  assert.equal(h.status, 3);
+  assert.match(h.stderr, /web\.main is not started: memory 91% in use/);
+  assert.equal(h.stdout, "");
 });

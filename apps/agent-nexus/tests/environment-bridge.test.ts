@@ -15,6 +15,7 @@ import {
   environmentArgs,
   environmentStatus,
   findEnvironment,
+  SWEEP_TIMEOUT_MS,
   timeoutFor,
   watchOperation,
   type EnvironmentDeps,
@@ -111,7 +112,10 @@ test("environmentArgs: values travel as --name=value, repeated ones once each, s
 test("timeouts: reads 10 s; acts that change an environment 60 s (the engine stops containers)", () => {
   for (const sub of ["status", "plan", "url", "whoami", "home"]) assert.equal(timeoutFor([sub, "--json"]), 10_000, sub);
   // The product gives its engine calls 120 s (a Compose teardown, logs, `ps`): an act outlasts that.
-  for (const sub of ["up", "start", "stop", "remove", "switch", "reset", "share", "unshare", "sweep", "doctor", "logs"]) assert.equal(timeoutFor([sub, "--json"]), 180_000, sub);
+  for (const sub of ["up", "start", "stop", "remove", "switch", "reset", "share", "unshare", "doctor", "logs"]) assert.equal(timeoutFor([sub, "--json"]), 180_000, sub);
+  assert.equal(SWEEP_TIMEOUT_MS, 30 * 60_000);
+  assert.equal(timeoutFor(["sweep", "--json"]), SWEEP_TIMEOUT_MS, "a sweep may remove several environments, each up to the product's own 600 s teardown");
+  assert.ok(SWEEP_TIMEOUT_MS >= 3 * 600_000);
   assert.equal(timeoutFor(["status", "--json", "--services"]), 180_000, "status asks the engine for its services");
   assert.equal(timeoutFor(["lifetime", "shop.main", "--json"]), 10_000, "a lifetime read");
   assert.equal(timeoutFor(["lifetime", "shop.main", "--json", "--extend=1h"]), 180_000, "a lifetime change recreates the gateway");
