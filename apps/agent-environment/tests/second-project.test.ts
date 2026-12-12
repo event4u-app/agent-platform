@@ -13,16 +13,16 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { callerFrom } from "../src/caller.js";
 import { main, realDeps } from "../src/cli.js";
 import { listResources } from "../src/compose.js";
 import { DockerEngine } from "../src/engine.js";
 import { chooseAddress } from "../src/share.js";
 import * as os from "node:os";
-import { APP_DIR, filesBelow, tempDir } from "./helpers.js";
+import { APP_DIR, dockerRun, filesBelow, tempDir } from "./helpers.js";
 
 const ON = process.env.AE_DOCKER_TESTS === "1";
 const FIXTURE = path.join(APP_DIR, "tests", "fixtures", "second-project");
-const ID = "counter.main";
 
 function copy(from: string, to: string): void {
   fs.mkdirSync(to, { recursive: true });
@@ -48,14 +48,17 @@ function answers(host: string, port: number): Promise<boolean> {
 
 test("9.1: a second project runs after init with no change to its Compose file; shared, it asks for access and ends on time", { skip: !ON && "set AE_DOCKER_TESTS=1 to run against the container engine", timeout: 900_000 }, async (t) => {
   const root = tempDir(t, "aesecond-");
-  const project = path.join(root, "counter");
+  const { suffix, portBase: port } = await dockerRun();
+  // init names the project after the folder: a suffix of this run keeps concurrent runs apart.
+  const name = `counter-${suffix}`;
+  const ID = `${name}.main`;
+  const project = path.join(root, name);
   copy(FIXTURE, project);
   fs.mkdirSync(path.join(project, ".git"));
   const composeFile = path.join(project, "compose.yaml");
   const before = sha(composeFile);
   const home = path.join(root, "home");
   fs.mkdirSync(home);
-  const port = 47_800 + Math.floor(Math.random() * 90);
   fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "ports.base": port }));
   const env = { EVENT4U_ENVIRONMENT_HOME: home, HOME: root, USER: "tester" };
   const engine = new DockerEngine();
@@ -65,13 +68,14 @@ test("9.1: a second project runs after init with no change to its Compose file; 
   // The real-data prompt is answered here; every other dependency is the real one.
   const real = realDeps(io);
   // The supervisor is tested as a process of its own (supervisor.test.ts); here it would outlive the run.
-  const deps = { ...real, cwd: project, now: () => new Date(Date.now() + offset), confirm: async () => ID, spawnDetached: (args: string[]) => (args[0] === "__supervise" ? null : real.spawnDetached(args)) };
+  // The test plays the person (the run itself may sit under an agent program); the caller rule has its own tests.
+  const deps = { ...real, cwd: project, caller: callerFrom({}, { agent: null }), now: () => new Date(Date.now() + offset), confirm: async () => ID, spawnDetached: (args: string[]) => (args[0] === "__supervise" ? null : real.spawnDetached(args)) };
   const run = async (args: string[]): Promise<number> => {
     out = "";
     return main(args, io, deps);
   };
   t.after(async () => {
-    for (const r of await listResources(engine, { owned: true, id: ID })) await engine.run(r.kind === "container" ? ["rm", "-f", r.id] : [r.kind, "rm", r.name]);
+    for (const r of await listResources(engine, { owned: true, id: ID })) await engine.run(r.kind === "container" ? ["rm", "-f", "-v", r.id] : [r.kind, "rm", r.name]);
   });
 
   assert.equal(await run(["init", "--json"]), 0, out);
@@ -88,7 +92,7 @@ test("9.1: a second project runs after init with no change to its Compose file; 
   const n = visits(text);
   assert.equal(visits(await (await fetch(`http://127.0.0.1:${port}/`)).text()), n + 1);
   const names = (await listResources(engine, { owned: true, id: ID })).filter((r) => r.kind === "container").map((r) => r.name).sort();
-  assert.deepEqual(names, ["ae-counter-0-ae-gateway-1", "ae-counter-0-redis-1", "ae-counter-0-web-1"], "the fixed names are gone");
+  assert.deepEqual(names, [`ae-${name}-0-ae-gateway-1`, `ae-${name}-0-redis-1`, `ae-${name}-0-web-1`], "the fixed names are gone");
 
   // 9.2: what init could not decide is a doctor row.
   assert.equal(await run(["doctor", "--json"]), 1, out);
@@ -110,7 +114,7 @@ test("9.1: a second project runs after init with no change to its Compose file; 
     assert.equal(share.dataClass, "real", "init declares no data class: it counts as real");
     const open = await fetch(share.url);
     assert.equal(open.status, 401, "unauthenticated → 401");
-    assert.match(open.headers.get("www-authenticate") ?? "", /^Basic realm="agent-environment counter\.main"/);
+    assert.match(open.headers.get("www-authenticate") ?? "", new RegExp(`^Basic realm="agent-environment ${name}\\.main"`));
     const wrong = await fetch(share.url, { headers: { authorization: `Basic ${Buffer.from("ae:not-the-password").toString("base64")}` } });
     assert.equal(wrong.status, 401);
     const right = await fetch(share.url, { headers: { authorization: `Basic ${Buffer.from(`ae:${share.password}`).toString("base64")}` } });
@@ -120,7 +124,7 @@ test("9.1: a second project runs after init with no change to its Compose file; 
     assert.equal(await answers(addr, 6379), false, "redis answers nowhere on the network");
     const ps = await engine.run(["ps", "--filter", `label=dev.event4u.environment.id=${ID}`, "--format", "{{.Names}} {{.Ports}}"]);
     const publishing = ps.stdout.split("\n").filter((l) => l.includes("->"));
-    assert.deepEqual(publishing.map((l) => l.split(" ")[0]), ["ae-counter-0-ae-gateway-1"], ps.stdout);
+    assert.deepEqual(publishing.map((l) => l.split(" ")[0]), [`ae-${name}-0-ae-gateway-1`], ps.stdout);
 
     offset = 31 * 60_000;
     assert.equal(await run(["status", "--json"]), 0, out);

@@ -9,10 +9,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { callerFrom } from "../src/caller.js";
 import { main, realDeps } from "../src/cli.js";
 import { listResources } from "../src/compose.js";
 import { DockerEngine } from "../src/engine.js";
-import { tempDir } from "./helpers.js";
+import { databaseName } from "../src/data.js";
+import { dockerRun, tempDir } from "./helpers.js";
 
 const ON = process.env.AE_DOCKER_TESTS === "1";
 const IMAGE = "mariadb:11";
@@ -28,8 +30,8 @@ const COMPOSE = `services:
     command: ["exit 0"]
 `;
 
-const manifest = (server: string): string => `version: 1
-project: aedb
+const manifest = (project: string, server: string): string => `version: 1
+project: ${project}
 compose:
   files: [compose.yml]
 gateway:
@@ -53,10 +55,14 @@ lifetime: { lifetime: 30m }
 test("a database per environment on MariaDB 11: built template, server-side copies, reset, nothing left", { skip: !ON && "set AE_DOCKER_TESTS=1 to run against the container engine", timeout: 900_000 }, async (t) => {
   const engine = new DockerEngine();
   const server = `aetest-maria-${randomBytes(3).toString("hex")}`;
-  const ids = ["aedb.main", "aedb.two"];
+  const { suffix, portBase: port } = await dockerRun(2);
+  const name = `aedb-${suffix}`;
+  const ids = [`${name}.main`, `${name}.two`];
+  const [db0, db1] = [databaseName(name, 0, "main"), databaseName(name, 1, "main")];
   t.after(async () => {
-    for (const id of ids) for (const r of await listResources(engine, { owned: true, id })) await engine.run(r.kind === "container" ? ["rm", "-f", r.id] : [r.kind, "rm", r.name]);
+    // The server first: a network it is still joined to cannot be removed. Containers with -v: no anonymous volume stays.
     await engine.run(["rm", "-f", "-v", server]);
+    for (const id of ids) for (const r of await listResources(engine, { owned: true, id })) await engine.run(r.kind === "container" ? ["rm", "-f", "-v", r.id] : [r.kind, "rm", r.name]);
   });
 
   const started = await engine.run(["run", "-d", "--name", server, "--label", "dev.event4u.environment.test=docker-data", "-e", "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1", IMAGE], { timeoutMs: 600_000 });
@@ -74,22 +80,24 @@ test("a database per environment on MariaDB 11: built template, server-side copi
   }
 
   const root = tempDir(t, "aedockerdb-");
-  const project = path.join(root, "aedb");
+  const project = path.join(root, name);
   fs.mkdirSync(path.join(project, ".git"), { recursive: true });
   fs.mkdirSync(path.join(project, "www"));
   fs.mkdirSync(path.join(project, "seed"));
   fs.writeFileSync(path.join(project, "www", "index.html"), "app ok\n");
   fs.writeFileSync(path.join(project, "seed", "rows.sql"), "two rows\n");
   fs.writeFileSync(path.join(project, "compose.yml"), COMPOSE);
-  fs.writeFileSync(path.join(project, "agent-environment.yml"), manifest(server));
+  fs.writeFileSync(path.join(project, "agent-environment.yml"), manifest(name, server));
   const home = path.join(root, "home");
   fs.mkdirSync(home);
-  const port = 47_800 + Math.floor(Math.random() * 90);
   fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "ports.base": port }));
   const env = { EVENT4U_ENVIRONMENT_HOME: home, HOME: root };
   let out = "";
   const io = { env, tty: true, out: (s: string) => (out += s), err: (s: string) => (out += s) };
-  const deps = { ...realDeps(io), cwd: project };
+  // The test plays the person (the run itself may sit under an agent program); the caller rule has its own tests.
+  const real = realDeps(io);
+  // The supervisor is tested as a process of its own (supervisor.test.ts); here it would outlive the run.
+  const deps = { ...real, cwd: project, caller: callerFrom({}, { agent: null }), spawnDetached: (args: string[]) => (args[0] === "__supervise" ? null : real.spawnDetached(args)) };
   const run = async (args: string[]): Promise<number> => {
     out = "";
     return main(args, io, deps);
@@ -98,27 +106,27 @@ test("a database per environment on MariaDB 11: built template, server-side copi
   assert.equal(await run(["up", "--json"]), 0, out);
   const first = JSON.parse(out.trim().split("\n").at(-1) as string);
   assert.equal(first.state, "ready", out);
-  assert.equal(await run(["status", "aedb.main", "--json"]), 0);
+  assert.equal(await run(["status", ids[0], "--json"]), 0);
   const rec = JSON.parse(out).environment;
   assert.match(rec.template.database, /^aedb_tpl_[0-9a-f]{10}$/);
   assert.equal(rec.template.copy, "server-side", "MariaDB copies table by table on the server");
   assert.equal(rec.dataClass, "synthetic");
-  assert.equal(await sql("SELECT COUNT(*) FROM ae_aedb_0_main.t"), "2");
+  assert.equal(await sql(`SELECT COUNT(*) FROM ${db0}.t`), "2");
 
   assert.equal(await run(["up", "--tree", "two", "--json"]), 0, out);
-  assert.equal(await sql("SELECT COUNT(*) FROM ae_aedb_1_main.t"), "2");
+  assert.equal(await sql(`SELECT COUNT(*) FROM ${db1}.t`), "2");
   assert.equal(await sql(`SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name LIKE 'aedb\\_tpl\\_%'`), "1", "the second environment copied the same template");
 
-  await sql("INSERT INTO ae_aedb_0_main.t VALUES (3, 'c')");
-  assert.equal(await sql("SELECT COUNT(*) FROM ae_aedb_0_main.t"), "3");
-  assert.equal(await sql("SELECT COUNT(*) FROM ae_aedb_1_main.t"), "2", "no crossing between environments");
+  await sql(`INSERT INTO ${db0}.t VALUES (3, 'c')`);
+  assert.equal(await sql(`SELECT COUNT(*) FROM ${db0}.t`), "3");
+  assert.equal(await sql(`SELECT COUNT(*) FROM ${db1}.t`), "2", "no crossing between environments");
   assert.equal(await sql(`SELECT COUNT(*) FROM ${rec.template.database}.t`), "2", "the template is untouched");
 
-  assert.equal(await run(["reset", "aedb.main", "--json"]), 0, out);
-  assert.equal(await sql("SELECT COUNT(*) FROM ae_aedb_0_main.t"), "2", "reset gives a fresh copy of the template");
+  assert.equal(await run(["reset", ids[0], "--json"]), 0, out);
+  assert.equal(await sql(`SELECT COUNT(*) FROM ${db0}.t`), "2", "reset gives a fresh copy of the template");
 
-  assert.equal(await run(["remove", "aedb.two", "--data", "--json"]), 0, out);
-  assert.equal(await run(["remove", "aedb.main", "--data", "--json"]), 0, out);
-  assert.equal(await sql("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name LIKE 'ae\\_aedb\\_%' OR schema_name LIKE 'aedb\\_tpl\\_%'"), "0", "databases and templates are gone");
+  assert.equal(await run(["remove", ids[1], "--data", "--json"]), 0, out);
+  assert.equal(await run(["remove", ids[0], "--data", "--json"]), 0, out);
+  assert.equal(await sql(`SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name IN ('${db0}', '${db1}') OR schema_name LIKE 'aedb\\_tpl\\_%'`), "0", "databases and templates are gone");
   for (const id of ids) assert.deepEqual(await listResources(engine, { owned: true, id }), []);
 });

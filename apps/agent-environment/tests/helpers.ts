@@ -245,3 +245,26 @@ export function filesBelow(dir: string): string[] {
 }
 
 export const lf = (text: string): string => text.replace(/\r\n/g, "\n");
+
+/**
+ * A real-engine run of its own: a project-name suffix no other run has (so the
+ * compose projects, container names and labels of two concurrent runs never
+ * meet) and a port base whose `count` ports are free on 127.0.0.1 now.
+ */
+export async function dockerRun(count = 1): Promise<{ suffix: string; portBase: number }> {
+  const { randomBytes } = await import("node:crypto");
+  const net = await import("node:net");
+  const free = (port: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      const s = net.createServer();
+      s.once("error", () => resolve(false));
+      s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
+    });
+  for (let i = 0; i < 50; i++) {
+    const base = 41_000 + Math.floor(Math.random() * 7_000);
+    let ok = true;
+    for (let p = base; p < base + count && ok; p++) ok = await free(p);
+    if (ok) return { suffix: randomBytes(3).toString("hex"), portBase: base };
+  }
+  throw new Error("no free port range on 127.0.0.1 for a docker test run");
+}
