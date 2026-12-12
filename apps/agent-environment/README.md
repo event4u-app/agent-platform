@@ -102,11 +102,30 @@ from the seed and again when the seed or the migrations change; every environmen
 gets its own copy, says whether its data is synthetic or real, sends mail to its
 own catcher and outbound requests to a catcher or nowhere.
 
+## Another machine
+
+The same environments can run on a Linux host you reach over your own SSH:
+
+```bash
+agent-environment machine add box --ssh <your-ssh-host>   # a Host of ~/.ssh/config; no key is stored
+agent-environment machine install box                     # Node.js and this package there, a sweep every minute
+agent-environment up --for 4h --machine box               # sends the tree by Git, then starts it there
+agent-environment machine connect box                     # http://127.0.0.1:<port>/ on this laptop, until Ctrl-C
+agent-environment stop --machine box
+```
+
+The tree travels as a Git snapshot (uncommitted work included, an untracked `.env`
+never); the secret keys the manifest names go separately and only those. The
+host's own sweep keeps the clocks while the laptop sleeps. `share` does not run on
+a machine. Details and the trust boundary: `docs/contracts/environment.md`
+§ Another machine.
+
 ## Where it keeps things
 
 `$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
-0600 on macOS and Linux. Only `environments/<id>/env/*.env` may hold a secret;
-every other file is scanned first and refused on a hit.
+0600 on macOS and Linux. Only `environments/<id>/env/*.env` may hold a secret
+(and, on a machine, the `.env` of a sent main checkout under `sources/`, with the
+keys the manifest names); every other file is scanned first and refused on a hit.
 
 ## Window and tray
 
@@ -132,6 +151,8 @@ resets one, and removes the server and everything carrying its labels.
 
 ## Remove everything
 
+`agent-environment machine uninstall <name> --data` for each machine
+(`agent-environment machine list` lists them), then
 `agent-environment remove <env> --data` for each environment
 (`agent-environment status` lists them; the project's last one also drops its
 built templates, and the supervisor exits by itself once none runs), then

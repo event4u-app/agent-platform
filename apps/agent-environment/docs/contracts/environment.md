@@ -873,6 +873,67 @@ which environment, and the environment's address in a session's variables, live
 there (`apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md`);
 this product and its window know no session.
 
+## Another machine (road-to-an-environment-on-another-machine)
+
+A Linux host runs the same product; the laptop forwards commands to it over the owner's own SSH.
+
+**Machines.** `machine add <name> --ssh <alias>` stores the name, the alias (a `Host` of the
+owner's SSH configuration; letters, digits, `.`, `_`, `-`, never starting with `-`) and, after
+`machine install <name>`, what the host is: `{ at, version, user, home, runtime, bin, arch,
+docker }`. They live in `machines.json` in the home (`{ "schema": 1, "machines": [...] }`).
+Nothing of the credential is stored; every call is `ssh -o BatchMode=yes -o ConnectTimeout=15
+-- <alias> <command>` and never asks, and the host key is checked as the owner's SSH
+configuration says.
+
+**Install** (a person's act) runs two scripts with `sh` on the host: Node.js `v22.18.0` from
+nodejs.org into `~/.event4u/environment-runtime/node`, refused unless its SHA-256 matches the
+value pinned in `src/machine.ts`; then this package (a tar of `package.json`,
+`store-manifest.json` and `dist/` on standard input), its one dependency from the registry
+(`npm install --omit=dev --ignore-scripts`), the wrapper `bin/agent-environment`, and one
+crontab line ending in `# agent-environment sweep` that runs `sweep` every minute. A host whose
+account cannot reach the container engine is installed and reported (`docker: false`) with
+the command that fixes it.
+
+**`--machine <name>`** runs `plan`, `up`, `start`, `stop`, `remove`, `status`, `url`, `logs`,
+`lifetime`, `settings`, `doctor`, `sweep`, `unshare`, `switch`, `reset`, `caches`, `whoami` and
+`home` on the machine; their output, `--json` answers and exit codes are the host's own,
+unchanged. Any other command with `--machine` is refused (exit 2); `share` names why: on a
+rented host the host's network is the internet. Exit 1 with `needs: "ssh"` when the host does
+not answer, with `needs: "install"` before `machine install`.
+
+- `plan`, `up`, `start`, `doctor`, `switch` and `reset` run from a folder with a manifest **send
+  the trees first**: every Git tree the environment reads (the manifest's, each repository's
+  main checkout and the folder each repository runs from) becomes one snapshot commit — HEAD
+  plus the uncommitted and the untracked-but-not-ignored files, built with a temporary index —
+  and is pushed to `refs/heads/ae/<hash>` of a bare store on the host
+  (`<home>/sources/.stores/<project>/<hash>.git`), then checked out detached at
+  `<home>/sources/<project>/<the same path relative to the others>`. An untracked `.env` or
+  `.env.*` (not `*.example`, `*.sample`, `*.dist`, `*.template`, `*.defaults`) is left out and
+  named. The person's index, branch and files are not changed. The command then runs in the
+  host's copy of the folder with `--manifest` and `--tree` pointing there; `--tree
+  <repo>=<dir>` is rewritten to the host's copy of `<dir>`.
+- The secret keys the manifest names (`env.*.secrets`, `compose.env.secrets`,
+  `data.server.password_secret`), and only those, are read from the laptop's `.env` of each
+  main checkout and written to the host's copy as `KEY='value'` (mode 0600). They travel on
+  SSH's standard input, never in a command line. A value with `'` or a line break is refused.
+- `stop`, `remove`, `url`, `lifetime`, `unshare` and `logs` without an environment, run from a
+  project folder, are sent with the folder's environment id.
+- A call whose caller is not a person carries `AGENT_ENVIRONMENT_FORWARDED_FOR_AGENT=1`, an agent
+  marker (§ Who may open), so the host refuses it what it refuses an agent here.
+
+**`machine connect <name> [<env>] [--port <n>]`** forwards `127.0.0.1:<port>` on the laptop to
+the environment's gateway on the host (`ssh -N -L`), the same port when it is free, until the
+process ends. `--json` prints `{ "event": "connected", "machine", "env", "url", "remote" }`.
+
+**Way out.** `machine uninstall <name> [--data]` (a person's act) refuses while the host holds an
+environment unless `--data`, which removes each with its data first; it then removes the
+crontab line, the runtime and the host's home. `machine remove <name>` forgets the machine on
+the laptop; while it is installed only with `--force`, which leaves the host as it is.
+
+**Trust.** The host's account and root can read the sent trees, the sent secret keys and the
+environments' data. Only development credentials belong in a manifest's secrets for a machine.
+Evidence of the real path: `docs/evidence/environment-on-another-machine.md`.
+
 ## Not in this contract yet
 
 Nothing yet: every phase up to sharing is described above.

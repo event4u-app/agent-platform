@@ -1,0 +1,276 @@
+// Another machine (roadmap road-to-an-environment-on-another-machine): a Linux host reached
+// over the owner's own SSH, running this same product. The laptop keeps one entry per machine:
+// the SSH alias and what `machine install` found there. The credential stays in the owner's SSH
+// configuration and agent; nothing of it is stored here.
+import { spawn } from "node:child_process";
+
+import { EnvError, EXIT, failed, notFound, refused, usage } from "./errors.js";
+import type { ExecResult } from "./engine.js";
+import type { GuardInput } from "./guard.js";
+import { type Env, layout, openHome, readJson, withLock, writeGuarded } from "./home.js";
+
+export const MACHINE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** An SSH configuration alias: it can never start with `-`, so ssh never reads it as an option. */
+export const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
+
+/** The Node.js the host runs the product with, pinned with its published SHA-256 per architecture. */
+export const NODE_VERSION = "v22.18.0";
+export const NODE_SHA256: Readonly<Record<string, string>> = {
+  x64: "c1bfeecf1d7404fa74728f9db72e697decbd8119ccc6f5a294d795756dfcfca7",
+  arm64: "04fca1b9afecf375f26b41d65d52aa1703a621abea5a8948c7d1e351e85edade",
+};
+
+/** The marker a call forwarded for an agent carries, so the host's caller check reads an agent (caller.ts). */
+export const FORWARDED_AGENT = "AGENT_ENVIRONMENT_FORWARDED_FOR_AGENT";
+
+/** The line the host's crontab carries; its comment names it for the way out. */
+export const SWEEP_MARK = "# agent-environment sweep";
+
+export interface Installed {
+  at: string;
+  version: string;
+  user: string;
+  /** The host's Agent Environment home. */
+  home: string;
+  /** Where the host keeps Node.js, the package and the wrapper. */
+  runtime: string;
+  bin: string;
+  arch: string;
+  /** Whether the host's account could talk to the container engine at install time. */
+  docker: boolean;
+}
+
+export interface Machine {
+  name: string;
+  ssh: string;
+  added: string;
+  installed: Installed | null;
+}
+
+interface MachinesFile {
+  schema: 1;
+  machines: Machine[];
+}
+
+export function checkMachineName(name: string): string {
+  if (!MACHINE_NAME.test(name)) throw usage(`${JSON.stringify(name)} is no machine name: lower-case letters, digits and -, at most 40`);
+  return name;
+}
+
+export function checkAlias(alias: string): string {
+  if (!SSH_ALIAS.test(alias)) throw usage(`--ssh ${JSON.stringify(alias)}: an SSH alias is letters, digits, ., _ and - (a Host of your SSH configuration)`);
+  return alias;
+}
+
+export function readMachines(env: Env): Machine[] {
+  const home = openHome(env, false);
+  if (!home) return [];
+  const f = readJson<MachinesFile>(layout(home).machines);
+  return f && Array.isArray(f.machines) ? f.machines : [];
+}
+
+export function getMachine(env: Env, name: string): Machine {
+  const m = readMachines(env).find((x) => x.name === name);
+  if (!m) throw notFound(`no machine ${name}; agent-environment machine list lists them, machine add adds one`);
+  return m;
+}
+
+/** Changes the machines file under its lock; `change` returns the new list. */
+export async function changeMachines(env: Env, guard: GuardInput | undefined, change: (list: Machine[]) => Machine[]): Promise<Machine[]> {
+  const home = openHome(env) as string;
+  const l = layout(home);
+  return withLock(`${l.machines}.lock`, { what: "the machines file" }, () => {
+    const next = change(readMachines(env));
+    writeGuarded("environment.machines", l.machines, `${JSON.stringify({ schema: 1, machines: next } satisfies MachinesFile, null, 2)}\n`, guard);
+    return next;
+  });
+}
+
+/** One POSIX shell word: the host's shell reads it back as exactly `s`. */
+export function shQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The command line the host's shell runs: an optional folder, variables, then the words, each quoted. */
+export function remoteCommand(argv: readonly string[], opts: { cwd?: string; vars?: Readonly<Record<string, string>> } = {}): string {
+  const parts: string[] = [];
+  if (opts.cwd) parts.push(`cd ${shQuote(opts.cwd)} &&`);
+  for (const [k, v] of Object.entries(opts.vars ?? {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`no variable name: ${k}`);
+    parts.push(`${k}=${shQuote(v)}`);
+  }
+  parts.push(...argv.map(shQuote));
+  return parts.join(" ");
+}
+
+export interface SshOptions {
+  input?: string | Buffer;
+  timeoutMs?: number;
+  onOut?: (text: string) => void;
+  onErr?: (text: string) => void;
+}
+
+/** How the laptop reaches a host. The real one is ssh; a test runs the "host" in a folder of its own. */
+export interface SshTransport {
+  /** `ssh <alias> <command>`: the command is one string the host's shell reads. */
+  exec(alias: string, command: string, opts?: SshOptions): Promise<ExecResult>;
+  /** The Git URL a push to `path` on the host goes to. */
+  gitUrl(alias: string, path: string): string;
+  /** The variables Git's own ssh uses for that push. */
+  gitEnv(): Record<string, string>;
+  /** A port forward from 127.0.0.1:`local` to the host's 127.0.0.1:`remote`, until the process ends. */
+  forward(alias: string, local: number, remote: number, onErr: (text: string) => void): Promise<number>;
+}
+
+const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30"];
+
+export const realSsh: SshTransport = {
+  exec(alias, command, opts = {}) {
+    return new Promise((resolve, reject) => {
+      const child = spawn("ssh", [...SSH_OPTIONS, "--", checkAlias(alias), command], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      let stdout = "";
+      let stderr = "";
+      const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs) : null;
+      child.stdout.on("data", (d: Buffer) => {
+        const s = d.toString("utf8");
+        stdout += s;
+        opts.onOut?.(s);
+      });
+      child.stderr.on("data", (d: Buffer) => {
+        const s = d.toString("utf8");
+        stderr += s;
+        opts.onErr?.(s);
+      });
+      child.on("error", (e) => {
+        if (timer) clearTimeout(timer);
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") reject(failed("ssh was not found; a machine is reached with the OpenSSH client"));
+        else reject(e);
+      });
+      child.on("close", (code) => {
+        if (timer) clearTimeout(timer);
+        resolve({ code: code ?? 255, stdout, stderr });
+      });
+      child.stdin.on("error", () => {});
+      child.stdin.end(opts.input ?? "");
+    });
+  },
+  gitUrl: (alias, p) => `${checkAlias(alias)}:${p}`,
+  gitEnv: () => ({ GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=15" }),
+  forward(alias, local, remote, onErr) {
+    return new Promise((resolve, reject) => {
+      const child = spawn("ssh", [...SSH_OPTIONS, "-N", "-o", "ExitOnForwardFailure=yes", "-L", `127.0.0.1:${local}:127.0.0.1:${remote}`, "--", checkAlias(alias)], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      child.stderr.on("data", (d: Buffer) => onErr(d.toString("utf8")));
+      child.on("error", reject);
+      const stop = (): void => {
+        child.kill("SIGTERM");
+      };
+      process.once("SIGINT", stop);
+      child.on("close", (code) => {
+        process.removeListener("SIGINT", stop);
+        resolve(code ?? 0);
+      });
+    });
+  },
+};
+
+const lastLine = (text: string): string => text.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] ?? "";
+
+/** Runs `command` on the machine and refuses with the host's own last line when it fails. */
+export async function onMachine(t: SshTransport, m: Machine, command: string, what: string, opts: SshOptions = {}): Promise<string> {
+  const r = await t.exec(m.ssh, command, opts);
+  if (r.code === 255) throw unreachable(m, r.stderr);
+  if (r.code !== 0) throw failed(`${what} on machine ${m.name} failed: ${lastLine(r.stderr) || lastLine(r.stdout) || `exit ${r.code}`}`);
+  return r.stdout;
+}
+
+export function unreachable(m: Machine, stderr: string): EnvError {
+  return new EnvError(EXIT.failed, `machine ${m.name} cannot be reached over ssh (${m.ssh}): ${lastLine(stderr) || "no answer"}`, { needs: "ssh" });
+}
+
+export function mustBeInstalled(m: Machine): Installed {
+  if (!m.installed) throw refused(`machine ${m.name} has no Agent Environment yet; a person runs agent-environment machine install ${m.name}`, { needs: "install" });
+  return m.installed;
+}
+
+/**
+ * The first half of `machine install`, read by the host's sh: Node.js into the runtime
+ * (downloaded from nodejs.org and checked against the pinned SHA-256), then what the host is.
+ * Arguments: the Node.js version, the x64 and the arm64 checksum.
+ */
+export const BOOTSTRAP_SH = `set -eu
+VERSION="$1"; SHA_X64="$2"; SHA_ARM64="$3"
+RUNTIME="$HOME/.event4u/environment-runtime"
+case "$(uname -s)" in Linux) ;; *) echo "agent-environment: a machine runs Linux; this one is $(uname -s)" >&2; exit 3 ;; esac
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=x64; SHA="$SHA_X64" ;;
+  aarch64|arm64) ARCH=arm64; SHA="$SHA_ARM64" ;;
+  *) echo "agent-environment: no Node.js build for $(uname -m)" >&2; exit 3 ;;
+esac
+for tool in curl tar xz sha256sum git crontab; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "agent-environment: the machine needs $tool" >&2; exit 3; }
+done
+mkdir -p "$RUNTIME"
+chmod 700 "$RUNTIME"
+if [ "$("$RUNTIME/node/bin/node" --version 2>/dev/null || true)" != "$VERSION" ]; then
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+  NAME="node-$VERSION-linux-$ARCH"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$TMP/$NAME.tar.xz" "https://nodejs.org/dist/$VERSION/$NAME.tar.xz"
+  echo "$SHA  $TMP/$NAME.tar.xz" | sha256sum -c --status || { echo "agent-environment: the Node.js download does not match its pinned checksum; nothing installed" >&2; exit 3; }
+  tar -xJf "$TMP/$NAME.tar.xz" -C "$TMP"
+  rm -rf "$RUNTIME/node.new"
+  mv "$TMP/$NAME" "$RUNTIME/node.new"
+  rm -rf "$RUNTIME/node"
+  mv "$RUNTIME/node.new" "$RUNTIME/node"
+fi
+if docker info >/dev/null 2>&1; then DOCKER=yes; else DOCKER=no; fi
+echo "user=$(id -un)"
+echo "home=$HOME/.event4u/environment"
+echo "runtime=$RUNTIME"
+echo "arch=$ARCH"
+echo "docker=$DOCKER"
+`;
+
+/**
+ * The second half: the package (a tar on standard input) beside Node.js, its one dependency
+ * from the registry, the wrapper, and the sweep in the account's crontab.
+ */
+export const PACKAGE_SH = `set -eu
+RUNTIME="$HOME/.event4u/environment-runtime"
+rm -rf "$RUNTIME/pkg.new"
+mkdir -p "$RUNTIME/pkg.new" "$RUNTIME/bin"
+tar -xzf - -C "$RUNTIME/pkg.new" 2>/dev/null
+cd "$RUNTIME/pkg.new"
+PATH="$RUNTIME/node/bin:$PATH" npm install --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null
+cd "$RUNTIME"
+rm -rf "$RUNTIME/pkg"
+mv "$RUNTIME/pkg.new" "$RUNTIME/pkg"
+BIN="$RUNTIME/bin/agent-environment"
+printf '#!/bin/sh\\nexec "%s/node/bin/node" "%s/pkg/dist/index.js" "$@"\\n' "$RUNTIME" "$RUNTIME" > "$BIN.new"
+chmod 755 "$BIN.new"
+mv "$BIN.new" "$BIN"
+LINE="* * * * * '$BIN' sweep --json >/dev/null 2>&1 ${SWEEP_MARK}"
+{ crontab -l 2>/dev/null | grep -vF '${SWEEP_MARK}' || true; echo "$LINE"; } | crontab -
+echo "bin=$BIN"
+"$BIN" --version --json
+`;
+
+/** The way out on the host: the sweep line, the runtime and the home. Argument: the home. */
+export const UNINSTALL_SH = `set -eu
+HOMEDIR="$1"
+RUNTIME="$HOME/.event4u/environment-runtime"
+case "$HOMEDIR" in "$HOME"/*) ;; *) echo "agent-environment: $HOMEDIR is not below the account's home; nothing removed" >&2; exit 3 ;; esac
+{ crontab -l 2>/dev/null | grep -vF '${SWEEP_MARK}' || true; } | crontab -
+rm -rf "$RUNTIME" "$HOMEDIR"
+echo removed
+`;
+
+/** `key=value` lines as a map. */
+export function keyValues(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const i = line.indexOf("=");
+    if (i > 0) out[line.slice(0, i)] = line.slice(i + 1);
+  }
+  return out;
+}
