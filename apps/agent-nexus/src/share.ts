@@ -37,7 +37,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isAccountScopedKey } from "./claude-settings.js";
 import { keepUnknown, readStored } from "./keep-unknown.js";
-import { confineDir, recoverAsides, renameConfined, writeConfined } from "./plain-dir.js";
+import { confineDir, recoverAsides, renameConfined, writeConfined, type Recovered } from "./plain-dir.js";
 
 type ItemKind = "file" | "dir" | "log";
 
@@ -188,13 +188,17 @@ export function mergePromptHistory(src: string, extra: string): number {
  * its way to its backup name), as actions; one whose name was taken meanwhile is kept and named.
  */
 function recoverProfile(targetDir: string): string[] {
-  let r: { restored: string[]; kept: string[] };
+  let r: Recovered;
   try {
     r = recoverAsides(profileDir(targetDir));
   } catch {
     return []; // a link at the folder: the steps below refuse it
   }
-  return [...r.restored.map((n) => `restored ${n} (a stopped rename had left it aside)`), ...r.kept.map((n) => `kept ${n}: a stopped rename left it aside and its name is taken again`)];
+  return [
+    ...r.restored.map((n) => `restored ${n} (a stopped rename had left it aside)`),
+    ...r.kept.map((n) => `kept ${n}: a stopped rename left it aside and its name is taken again`),
+    ...r.failed.map((n) => `could not put back ${n}: a stopped rename left it aside`),
+  ];
 }
 
 /** Merge a profile's own prompt history into the shared one, keep the original

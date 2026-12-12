@@ -258,6 +258,10 @@ export function profileExists(providerId: ProviderId, name: string): boolean {
 export function listProfiles(providerId: ProviderId): string[] {
   const dir = path.join(ROOT, providerId);
   if (!fs.existsSync(dir)) return [];
+  // A rename stopped between its two steps left a profile folder aside: it goes back under its name. One whose
+  // name was taken meanwhile stays aside, never listed (a dot name is no profile name).
+  const here = existingConfined(ROOT, [providerId], keptBelowRoot);
+  if (here) recoverAsides(here);
   const isDir = (e: fs.Dirent) => {
     if (e.isDirectory()) return true;
     if (!e.isSymbolicLink()) return false;
@@ -269,7 +273,7 @@ export function listProfiles(providerId: ProviderId): string[] {
   };
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => isDir(e) && fs.existsSync(path.join(dir, e.name, "config")))
+    .filter((e) => !e.name.startsWith(".") && isDir(e) && fs.existsSync(path.join(dir, e.name, "config")))
     .map((e) => e.name)
     .sort();
 }

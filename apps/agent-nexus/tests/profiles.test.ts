@@ -336,6 +336,16 @@ test("renameProfile puts back a profile folder a rename stopped between its two 
   assert.deepEqual(fs.readdirSync(path.join(HOME, "codex")).filter((n) => n.endsWith(".aside")), []);
 });
 
+test("listProfiles puts back a profile folder a stopped rename left aside, and never lists one whose name is taken", () => {
+  fs.mkdirSync(P.configDir("antigravity", "back"), { recursive: true });
+  fs.mkdirSync(P.configDir("antigravity", "twice"), { recursive: true });
+  const prov = path.join(HOME, "antigravity");
+  fs.renameSync(path.join(prov, "back"), path.join(prov, `.back.${process.pid}-0123456789abcdef.aside`));
+  fs.mkdirSync(path.join(prov, `.twice.${process.pid}-0123456789abcdef.aside`, "config"), { recursive: true });
+  assert.deepEqual(P.listProfiles("antigravity").filter((n) => n === "back" || n.includes("twice")), ["back", "twice"]);
+  assert.ok(fs.existsSync(path.join(prov, `.twice.${process.pid}-0123456789abcdef.aside`)), "kept, not overwritten");
+});
+
 test("renameProfile carries the Claude credential across the config-path (keychain-hash) change", () => {
   fs.rmSync(P.STATE_FILE, { force: true });
   const from = P.configDir("claude", "src");
