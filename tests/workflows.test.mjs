@@ -353,3 +353,21 @@ test("the nightly run records failed tests and reports selection misses", () => 
   assert.ok(report > verdict, "the report comes after the verdict");
   assert.match(result.steps[report].if, /always\(\) && github\.event_name == 'schedule'/);
 });
+
+test("the voice rows build the release ear and run the no-audio watcher against it on both OSes", () => {
+  const voice = load("module-ci.yml").jobs.voice;
+  assert.deepEqual(voice.strategy.matrix.os, ["ubuntu-latest", "windows-latest"]);
+  const steps = voice.steps;
+  const build = steps.findIndex((s) => s.run === "cargo build --release --manifest-path voice/Cargo.toml");
+  assert.ok(build >= 0, "a release build of the ear");
+  assert.equal(steps[build].if, undefined, "on every row, not only Windows");
+  const node = steps.findIndex((s) => /^actions\/setup-node@/.test(s.uses ?? ""));
+  assert.equal(steps[node]?.with?.["node-version-file"], ".node-version");
+  assert.equal(steps[node].if, undefined, "node is set up on every row");
+  const watch = steps.findIndex((s) => s.run === "node --test voice/watch/no-audio.test.mjs");
+  assert.ok(watch > build && watch > node, "the watcher runs after the build, on node");
+  assert.equal(steps[watch].if, undefined);
+  // The rows run when the voice folder changes, and the watcher lives in it.
+  assert.match(fs.readFileSync(path.join(DIR, "ci.yml"), "utf8"), /\^\(apps\/agent-nexus\/voice\//);
+  assert.ok(load("ci.yml").jobs.result.needs.includes("nexus"), "a red voice row fails Platform result");
+});
