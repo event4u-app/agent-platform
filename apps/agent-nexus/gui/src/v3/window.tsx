@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, BookMarked, Boxes, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, BookMarked, Boxes, Container, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
@@ -52,6 +52,7 @@ import { useHeldUpdates } from "./update-later.js";
 import { conversationKey } from "./adapter/data.js";
 import { dropShotLinks, linkShot, requestPick, setShotAnswer } from "./shot-link.js";
 import { chatHandleOf, contextAction, refusalOf, refusalText, useChatHandle } from "./clear-context.js";
+import { EnvironmentChip } from "./environment-chip.js";
 import { afterTurnDownWhy, BlockerStrip, terminalLockedWhy, HintStrip, ModelPopover, SessionBar, StatusBar, SubviewBar, SystemBanner, TabStrip, engineDownText, olderEngineText, hostedHint, type BarChipId, type BarSession, type ModelChoices, type TabItem } from "./workbench.js";
 import { AccountMark, Act, CountBadge, inShell, type BatchActions } from "./kit.js";
 import { Anchored, Menu, OpenInButton, OpenInMenu, POPOVER_TRIGGER, monogram, type MenuItem, type OpenFacts, type OpenPick } from "./menus.js";
@@ -183,6 +184,8 @@ export interface V3Slots {
   files?: (nav: FilesNav) => ReactNode;
   /** The Space page (road-to-a-memory-that-travels-with-its-owner 3.1): Agent Space's entries, read when it opens. Absent: no Space page. */
   space?: (nav: { open: (key: string) => void }) => ReactNode;
+  /** The Environments page (road-to-environments-started-from-nexus 2.4): present only while Agent Environment answers. Absent: no Environments page and no stripe button. */
+  environments?: () => ReactNode;
   /** The Projects page (road-to-projects-that-know-their-repositories 3.1): it reads the projects itself. Absent: no Projects page. */
   projects?: (nav: ProjectsPageNav) => ReactNode;
   /** One file, read-only, in the main tab (1.3); `nav` carries Settings › Open in's targets for its Open in…. */
@@ -300,6 +303,12 @@ const PAGE_TAB: Record<PageId | "sessions-table", { label: string; icon: ReactNo
       return t("projects.stripe");
     },
     icon: <Boxes className="size-3.5" />,
+  },
+  environments: {
+    get label() {
+      return t("environments.page.stripe");
+    },
+    icon: <Container className="size-3.5" />,
   },
   space: {
     get label() {
@@ -1094,6 +1103,7 @@ export function V3Window({
     if (p === "swarms") return slots.swarms?.({ onNew: () => (setNewMode("swarm"), setOverlay("new")), open: openSession, exists: (key) => data.sessions.some((r) => r.key === key) }) ?? null;
     if (p === "crowds") return slots.crowds?.() ?? null;
     if (p === "space") return slots.space?.({ open: openSession }) ?? null;
+    if (p === "environments") return slots.environments?.() ?? null;
     if (p === "live") return <LivePage sessions={scoped ? data.sessions.filter((x) => inScope(x.key)) : data.sessions} bar={data.bar} runs={runs} nowMs={data.nowMs} onOpen={openSession} read={slots.conversation} />;
     if (p === "arenas" || p === "councils" || p === "panels") return <RunsPage key={p} kind={RUN_KIND[p]} rows={scoped ? runs.filter((r) => inScope(r.sessionKey)) : runs} onOpen={(id, r) => (id.startsWith("board:") ? openBoard?.(id) : openSession(r.sessionKey))} />;
     return (
@@ -1826,11 +1836,12 @@ export function V3Window({
       worktrees={!!slots.worktrees}
       projects={!!slots.projects}
       space={!!slots.space}
+      environments={!!slots.environments}
       scope={data.projects && data.projects.length > 0 ? { projects: data.projects.map((x) => ({ id: x.id, name: x.name })), value: scoped, onChange: setScopeProject, elsewhere } : undefined}
       working={liveOrder(data.sessions).filter((s) => statusGroup(s) === "Running").length}
       activePage={active?.startsWith("page:") ? active.slice(5) : null}
       onPageMenu={(id, at) => setOverlay({ pageMenu: id, ...shellPoint(at) })}
-      status={activeSession && bar?.place ? <StatusBar place={bar.place} extra={slots.deliberation && bar.tool === "claude" ? slots.deliberation.chip(activeSession) : undefined} /> : null}
+      status={activeSession && bar?.place ? <StatusBar place={bar.place} extra={<>{slots.deliberation && bar.tool === "claude" ? slots.deliberation.chip(activeSession) : undefined}<EnvironmentChip cwd={bar.place.cwd} /></>} /> : null}
       needsYou={needs.length > 0}
       blocker={!!next}
       changesNote={withoutPr && tp("v3window.withoutPr", withoutPr.ahead)}

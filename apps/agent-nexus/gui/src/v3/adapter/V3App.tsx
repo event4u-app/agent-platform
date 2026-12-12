@@ -41,6 +41,8 @@ import { SwarmsSlot, useNewSwarm } from "./swarms.js";
 import { useCapacityStatus } from "../capacity.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdProbe } from "./crowds.js";
 import { WorktreesSlot } from "./worktrees.js";
+import { EnvironmentsProvider } from "./environments.js";
+import { V3WindowWithEnvironments } from "./environments-page.js";
 import { SPACE_API, SpaceSlot, fileFromMessage, spaceRepos } from "./space.js";
 import { SpaceCaptureDialog } from "../space.js";
 import { FileViewSlot, FilesSlot } from "./files.js";
@@ -753,7 +755,9 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     <ClaimGate engines={<V3Engines chatsHere={() => chatsRunning.current} />}>
     <WebSeatsContext.Provider value={web.seats}>
       <LinkScope investigate={investigateLink}>
-        <V3Window data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} pressure={pressure} />
+        <EnvironmentsProvider toast={(n) => s.toast(n)} openUrl={openExternal}>
+          <V3WindowWithEnvironments data={data} slots={slots} cleared={[...chats.states.values()].flatMap((c) => (c.cleared ? [{ from: c.cleared.from, key: c.cleared.key }] : []))} act={act} focus={focus} needFocus={needFocus} newSession={newSession} inbox={inbox} layout={localLayout} keys={keys} autoOpenLimits={getLimitAutoOpen()} pressure={pressure} />
+        </EnvironmentsProvider>
       </LinkScope>
       {chats.runners}
       <OverlayHost />

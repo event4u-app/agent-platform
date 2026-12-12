@@ -59,7 +59,7 @@ export function Overview({ environments, now, selected, onSelect }: OverviewProp
               <tr key={e.id} data-testid="env-row" aria-selected={selected === e.id} className={selected === e.id ? "bg-accent" : undefined}>
                 <td className="py-1">
                   {onSelect ? (
-                    <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => onSelect(e.id)}>
+                    <button type="button" aria-pressed={selected === e.id} className="text-left underline-offset-2 hover:underline" onClick={() => onSelect(e.id)}>
                       {e.id}
                     </button>
                   ) : (
