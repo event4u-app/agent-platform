@@ -62,13 +62,28 @@ While Agent Environment is installed and answering, the window has an
 in the window changes): every environment of the machine with its state, time
 left and sharing, and the card of the one you select. The same card shows on a
 project's **Environment** tab, on a tree's environment button and as a chip in a
-session's status bar.
+session's status bar. A tree without one has a start button: the start runs from
+the repository's main checkout with `--tree <name>` (the tree's folder name), and
+for a tree outside `.worktrees/` (an older `<repository>.worktrees/<name>` or
+`.claude/worktrees/<name>`) also `--tree <repository>=<folder>`, so the environment
+is that tree's and not main's.
 
 A warning that an environment is about to stop, lose its data or end its sharing
 arrives as a notice; the one about a lifetime has **Extend**, which adds one
 hour. Open, Copy address, Start, Stop and Remove (which only parks it) are on the
 card. For now sharing, removing data and a lifetime of `never` stay terminal
 acts.
+
+## Warnings
+
+The window shows Agent Environment's clock warnings as notices, with **Extend**
+for a lifetime. `agent-nexus environment-notices off` (or Settings › Environments)
+turns them off. The window then no longer names itself to Agent Environment as an
+open surface, so Agent Environment's own desktop notification reaches you (macOS,
+Linux; Windows has none yet). Agent Environment still counts the window as open for
+three minutes after it last named itself; until then the window keeps showing the
+warnings, so none is lost in between. A change made in a terminal reaches an open
+window when it comes back to the front.
 
 ## Who may do what
 

@@ -54,7 +54,9 @@
     "ENV_FOR": "[1-9][0-9]{0,4}[mhd]|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?Z",
     "ENV_DURATION": "[1-9][0-9]{0,4}[mhd]",
     "ENV_SETTING": "clock\\.(?:lifetime|retention|share|warning)",
-    "ENV_SWITCH": "[A-Za-z0-9][A-Za-z0-9_.-]{0,62}"
+    "ENV_SWITCH": "[A-Za-z0-9][A-Za-z0-9_.-]{0,62}",
+    "ENV_SWITCH_ARG": "--switch=[A-Za-z0-9][A-Za-z0-9_.-]{0,62}=(?:on|off)",
+    "ENV_TREE_DIR": "[A-Za-z0-9][A-Za-z0-9_.-]{0,62}=(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\/\"\\x00\\r\\n]+[\\\\/])[^\"\\x00\\r\\n]{0,4095}"
   },
   "commands": [
     { "id": "needs", "windows": ["main"], "args": ["needs", "--json"] },
@@ -170,10 +172,10 @@
     { "id": "env-status", "windows": ["main", "tray"], "args": ["environment", "status", { "opt": ["--project", { "v": "PROJECT" }] }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, { "opt": ["--surface", { "one": ["nexus", "nexus-tray"] }] }, "--json"] },
     { "id": "env-status-one", "windows": ["main", "tray"], "args": ["environment", "status", { "v": "ENV_ID" }, { "opt": ["--surface", { "one": ["nexus", "nexus-tray"] }] }, "--json"] },
     { "id": "env-whoami", "windows": ["main"], "args": ["environment", "whoami", "--json"] },
-    { "id": "env-plan-dir", "windows": ["main"], "args": ["environment", "plan", "--dir", { "v": "ENV_DIR" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--json"] },
+    { "id": "env-plan-dir", "windows": ["main"], "args": ["environment", "plan", "--dir", { "v": "ENV_DIR" }, { "opt": ["--tree", { "v": "ENV_TREE" }, { "opt": ["--tree", { "v": "ENV_TREE_DIR" }] }] }, "--json"] },
     { "id": "env-plan-project", "windows": ["main"], "args": ["environment", "plan", "--project", { "v": "PROJECT" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--json"] },
-    { "id": "env-up-dir", "windows": ["main"], "args": ["environment", "up", "--dir", { "v": "ENV_DIR" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--for", { "v": "ENV_FOR" }, "--json"] },
-    { "id": "env-up-project", "windows": ["main"], "args": ["environment", "up", "--project", { "v": "PROJECT" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--for", { "v": "ENV_FOR" }, "--json"] },
+    { "id": "env-up-dir", "windows": ["main"], "args": ["environment", "up", "--dir", { "v": "ENV_DIR" }, { "opt": ["--tree", { "v": "ENV_TREE" }, { "opt": ["--tree", { "v": "ENV_TREE_DIR" }] }] }, "--for", { "v": "ENV_FOR" }, { "rest": "ENV_SWITCH_ARG", "min": 0, "max": 32 }, "--json"] },
+    { "id": "env-up-project", "windows": ["main"], "args": ["environment", "up", "--project", { "v": "PROJECT" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--for", { "v": "ENV_FOR" }, { "rest": "ENV_SWITCH_ARG", "min": 0, "max": 32 }, "--json"] },
     { "id": "env-start", "windows": ["main"], "args": ["environment", "start", { "v": "ENV_ID" }, "--json"] },
     { "id": "env-stop", "windows": ["main", "tray"], "args": ["environment", "stop", { "v": "ENV_ID" }, "--json"] },
     { "id": "env-extend", "windows": ["main", "tray"], "args": ["environment", "lifetime", { "v": "ENV_ID" }, "--extend", { "v": "ENV_DURATION" }, "--json"] },
@@ -295,6 +297,8 @@
     { "id": "prompt-suggestions-set", "windows": ["main"], "args": ["prompt-suggestions", { "one": ["on", "off"] }] },
     { "id": "worktree-branch-offer-status", "windows": ["main"], "args": ["worktree-branch-offer", "status", "--json"] },
     { "id": "worktree-branch-offer-set", "windows": ["main"], "args": ["worktree-branch-offer", { "one": ["on", "off"] }] },
+    { "id": "environment-notices-status", "windows": ["main"], "args": ["environment-notices", "status", "--json"] },
+    { "id": "environment-notices-set", "windows": ["main"], "args": ["environment-notices", { "one": ["on", "off"] }] },
     { "id": "active-cli-repair-status", "windows": ["main"], "args": ["active-cli-repair", "status", "--json"] },
     { "id": "active-cli-repair-set", "windows": ["main"], "args": ["active-cli-repair", { "one": ["on", "off"] }] },
     { "id": "protection-default", "windows": ["main"], "args": ["protection", "default", "--json"] },

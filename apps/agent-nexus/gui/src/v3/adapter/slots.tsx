@@ -17,6 +17,7 @@ import { ProtectionSettings } from "../../redesign/screens/settings/protection.j
 import { ProvidersSettings } from "../../redesign/screens/settings/providers.js";
 import { SignInSettings } from "../../redesign/screens/settings/sign-ins.js";
 import { LoginMailSettings } from "../login-mail.js";
+import { EnvironmentSettings } from "../environment-settings.js";
 import { CapacitySetting } from "../capacity.js";
 import { ClipsSettings } from "../settings-clips.js";
 import { VoiceSettingsPage } from "../settings-voice.js";
@@ -79,6 +80,8 @@ function legacyScreen(section: SettingsSection, nav: SettingsNav): ReactNode {
       return <ProvidersSettings />;
     case "Claude Code":
       return <ClaudeSettings />;
+    case "Environments":
+      return <EnvironmentSettings />;
     case "Updates":
       return <UpdatesSettings />;
     case "Advanced":

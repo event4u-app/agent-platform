@@ -50,8 +50,12 @@ function fakeIo(answer: EnvironmentAnswer): EnvironmentsIo & { calls: string[][]
     stop: vi.fn(async (id: string) => (calls.push(["stop", id]), done)),
     extend: vi.fn(async (id: string, by: string) => (calls.push(["extend", id, by]), done)),
     park: vi.fn(async (id: string) => (calls.push(["park", id]), done)),
+    plan: vi.fn(async (place: unknown) => (calls.push(["plan", JSON.stringify(place)]), PLAN)),
+    up: vi.fn(async (place: unknown, forValue: string, switches: unknown) => (calls.push(["up", JSON.stringify(place), forValue, JSON.stringify(switches)]), done)),
   };
 }
+
+const PLAN: EnvironmentAnswer = { ok: true, value: { contract: 1, plan: { clocks: { lifetime: { value: "8h", source: "setting" } }, switches: [{ name: "gps", kind: "switch", value: "off" }] } } };
 
 async function within_(io: EnvironmentsIo, ui: ReactNode, openUrl = vi.fn()) {
   render(
@@ -106,6 +110,27 @@ describe("the project's Environment tab", () => {
     expect(screen.getByText(t("envcard.project.absent"))).toBeTruthy();
     expect(screen.getByText("npm install -g @event4u/agent-environment").tagName).toBe("CODE");
   });
+  it("offers a start once the product answered: the plan of the project, then up, then status again", async () => {
+    const io = fakeIo(ok([record("far", "/w/other")]));
+    await project(io);
+    fireEvent.click(screen.getByRole("radio", { name: "Environment" }));
+    fireEvent.click(screen.getByRole("button", { name: t("environments.start.button") }));
+    await act(async () => {});
+    expect(io.calls).toContainEqual(["plan", JSON.stringify({ project: "p-1" })]);
+    const reads = (io.status as ReturnType<typeof vi.fn>).mock.calls.length;
+    await act(async () => void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Start" })));
+    expect(io.calls).toContainEqual(["up", JSON.stringify({ project: "p-1" }), "8h", "{}"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((io.status as ReturnType<typeof vi.fn>).mock.calls.length).toBe(reads + 1);
+  });
+  it("offers no start while the product is absent, too old or not answering", async () => {
+    for (const a of [{ ok: false, reason: "not-installed", message: "" }, { ok: false, reason: "lacking", message: "" }, { ok: false, reason: "timeout", message: "x" }] as EnvironmentAnswer[]) {
+      await project(fakeIo(a));
+      fireEvent.click(screen.getByRole("radio", { name: "Environment" }));
+      expect(screen.queryByRole("button", { name: t("environments.start.button") })).toBeNull();
+      cleanup();
+    }
+  });
   it("says this Agent Nexus is too old, and relays an unavailable message", async () => {
     await project(fakeIo({ ok: false, reason: "lacking", message: "" } as EnvironmentAnswer));
     fireEvent.click(screen.getByRole("radio", { name: "Environment" }));
@@ -157,6 +182,31 @@ describe("the tree row", () => {
   it("changes nothing without a reading", () => {
     render(<WorktreesPage repos={repos} error={null} on={acts} />);
     expect(screen.queryByRole("button", { name: t("envcard.tree.button") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("environments.start.button") })).toBeNull();
+  });
+  it("offers a start on a tree without an environment, for its folder", async () => {
+    const io = fakeIo(ok([A]));
+    // /w/shop/trees/z is no `.worktrees/<name>` folder, so Agent Environment would not see the tree from --dir alone:
+    // the start runs from the main checkout with the tree's name, and the main repository in the tree's folder.
+    io.plan = vi.fn(async (place: unknown): Promise<EnvironmentAnswer> => {
+      io.calls.push(["plan", JSON.stringify(place)]);
+      const inTree = typeof place === "object" && place !== null && "treeDir" in place;
+      return { ok: true, value: { contract: 1, plan: { ...(PLAN.ok ? (PLAN.value.plan as object) : {}), id: "shop.z", parts: [{ repository: "shop", dir: inTree ? "/w/shop/trees/z" : "/w/shop", source: inTree ? "flag" : "main" }] } } };
+    });
+    await within_(io, <WorktreesPage repos={repos} error={null} on={acts} />);
+    const rows = screen.getAllByRole("listitem");
+    const a = rows.find((r) => r.getAttribute("data-tree") === TREE)!;
+    const z = rows.find((r) => r.getAttribute("data-tree") === "/w/shop/trees/z")!;
+    expect(within(a).queryByRole("button", { name: t("environments.start.button") })).toBeNull();
+    fireEvent.click(within(z).getByRole("button", { name: t("environments.start.button") }));
+    await act(async () => {});
+    expect(io.calls.filter((c) => c[0] === "plan")).toEqual([
+      ["plan", JSON.stringify({ dir: "/w/shop", tree: "z" })],
+      ["plan", JSON.stringify({ dir: "/w/shop", tree: "z", treeDir: { repo: "shop", dir: "/w/shop/trees/z" } })],
+    ]);
+    expect(within(z).getByRole("dialog").textContent).toContain("shop.z");
+    fireEvent.click(within(z).getByRole("button", { name: "Cancel" }));
+    expect(within(z).queryByRole("dialog")).toBeNull();
   });
 });
 
