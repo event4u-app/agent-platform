@@ -34,6 +34,17 @@ import { LiveSession, liveSessionPids, liveSessions } from "./api.js";
 import { UNCONFIRMED_AFTER_MS, runtimeState } from "./runtime-state.js";
 import { readWorkflows } from "./workflows.js";
 import { configDir as profileConfigDir, listProfiles } from "./profiles.js";
+import {
+  confineBelow,
+  confineDir,
+  copyTreeConfined,
+  removeConfined as removeTreeConfined,
+  stillConfined,
+  writeConfined,
+  type ConfinedDir,
+} from "./plain-dir.js";
+import { existingConfined, listConfined, readConfinedText, removeConfined as removeFileConfined } from "./plain-read.js";
+import { sharedHistoryProjects } from "./share.js";
 
 /** The documented encoding of a project cwd into its transcript dir name:
  *  every non-alphanumeric character of the absolute path becomes `-`. */
@@ -691,44 +702,65 @@ export interface TransferResult {
  * file under the same id is a divergence about to happen, never overwritten.
  */
 export function transferSession(loc: SessionLocation, tgtConfigDir: string, keepSource: boolean): TransferResult {
-  const tgtProj = path.join(tgtConfigDir, "projects", loc.projectDir);
-  const tgtJsonl = path.join(tgtProj, path.basename(loc.jsonl));
-  if (fs.existsSync(tgtJsonl)) {
-    throw new Error(
-      `target already has a transcript for this session id (${tgtJsonl}) — refusing to overwrite`,
-    );
-  }
+  const name = path.basename(loc.jsonl);
+  const tgtJsonl = path.join(tgtConfigDir, "projects", loc.projectDir, name);
+  const collision = () => new Error(`target already has a transcript for this session id (${tgtJsonl}) — refusing to overwrite`);
+  if (present(tgtJsonl)) throw collision();
+  // Both sides are the project folder below each profile's `projects/` (which may itself be the
+  // person's history link): a source folder swapped for a link is neither read nor emptied, and
+  // nothing is copied behind a target folder that is one.
+  const src = foundProjectFolder(loc.configDir, loc.projectDir);
+  const tgt = projectFolder(tgtConfigDir, loc.projectDir);
   const actions: string[] = [];
-  fs.mkdirSync(tgtProj, { recursive: true, mode: 0o700 });
 
-  if (loc.checkpointDir) {
-    const tgtSub = path.join(tgtProj, path.basename(loc.checkpointDir));
-    fs.cpSync(loc.checkpointDir, tgtSub, { recursive: true });
-    if (!fs.existsSync(tgtSub)) throw new Error(`checkpoint copy failed verification: ${tgtSub}`);
-    actions.push(`copied checkpoint dir ${path.basename(loc.checkpointDir)}/`);
+  const cp = loc.checkpointDir ? path.basename(loc.checkpointDir) : null;
+  // What the source was when its copy started: a move removes it only while it is still that.
+  const seenCp = cp ? seenAt(src, cp) : null;
+  const seen = seenAt(src, name);
+  const made: [string, boolean][] = [];
+  const takeBackAll = () => {
+    for (const [n, isDir] of made.reverse()) takeBackCopy(tgt, n, isDir);
+  };
+  if (cp) {
+    copyEntry(src, tgt, cp, true);
+    made.push([cp, true]);
+    actions.push(`copied checkpoint dir ${cp}/`);
   }
 
-  fs.copyFileSync(loc.jsonl, tgtJsonl);
-  const srcSize = fs.statSync(loc.jsonl).size;
-  const tgtSize = fs.statSync(tgtJsonl).size;
-  if (srcSize !== tgtSize) {
-    // Bad copy: remove the partial target; the source is untouched.
-    fs.rmSync(tgtJsonl, { force: true });
-    throw new Error(`transcript copy failed verification (${srcSize} != ${tgtSize} bytes)`);
+  const srcSize = Number(seen.size);
+  try {
+    // Exclusive, and checked to keep the source's size while it is copied.
+    copyEntry(src, tgt, name, false);
+  } catch (err) {
+    takeBackAll();
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw collision();
+    throw err;
   }
+  made.push([name, false]);
   actions.push(`copied transcript (${srcSize} bytes, verified)`);
   // The refined title travels with its transcript; best-effort, a title is not data.
-  const srcTitle = refinedTitlePath(loc.jsonl);
+  const title = path.basename(refinedTitlePath(loc.jsonl));
   try {
-    if (fs.existsSync(srcTitle)) fs.copyFileSync(srcTitle, refinedTitlePath(tgtJsonl));
+    if (present(path.join(src.dir, title))) {
+      copyEntry(src, tgt, title, false);
+      made.push([title, false]);
+    }
   } catch {
     // The session moves without its refined title; the host title remains.
   }
 
   if (!keepSource) {
-    fs.rmSync(loc.jsonl, { force: true });
-    fs.rmSync(srcTitle, { force: true });
-    if (loc.checkpointDir) fs.rmSync(loc.checkpointDir, { recursive: true, force: true });
+    // A transcript written to (or a checkpoint replaced) after it was copied stays, and the copy goes:
+    // two profiles never hold one session id, and nothing newer than the copy is removed.
+    for (const [n, s] of [[name, seen], ...(cp && seenCp ? [[cp, seenCp] as const] : [])] as const) {
+      if (!unchanged(src, n, s)) {
+        takeBackAll();
+        throw changedAfterCopy(n);
+      }
+    }
+    if (!removeFileConfined(src, name)) throw new Error(`${src.message} (the transcript was copied to ${tgtJsonl}; its source was left because its folder changed)`);
+    removeFileConfined(src, title);
+    if (cp) removeTreeConfined(src, cp, { recursive: true });
     actions.push("removed source copy (move complete)");
   } else {
     actions.push("kept source (fork mode)");
@@ -738,12 +770,158 @@ export function transferSession(loc: SessionLocation, tgtConfigDir: string, keep
 
 /** Remove the transfer copy that carries the ORIGINAL session id from the
  *  target after a keep-source fork: the fork got its own id, so the vehicle
- *  file must go, or two profiles would own the same id (the g02 trap). */
+ *  file must go, or two profiles would own the same id (the g02 trap).
+ *  Nothing is removed through a project folder that is a link. */
 export function cleanupForkVehicle(tgtConfigDir: string, projectDir: string, sessionId: string): void {
-  const proj = path.join(tgtConfigDir, "projects", projectDir);
-  fs.rmSync(path.join(proj, `${sessionId}.jsonl`), { force: true });
-  fs.rmSync(refinedTitlePath(path.join(proj, `${sessionId}.jsonl`)), { force: true });
-  fs.rmSync(path.join(proj, sessionId), { recursive: true, force: true });
+  let root: string;
+  try {
+    root = claudeProjectsRoot(tgtConfigDir);
+  } catch {
+    return; // a projects/ link share did not make: nothing is removed through it
+  }
+  const proj = existingConfined(root, [projectDir], projectsMessage);
+  if (!proj) return;
+  removeFileConfined(proj, `${sessionId}.jsonl`);
+  removeFileConfined(proj, path.basename(refinedTitlePath(`${sessionId}.jsonl`)));
+  removeTreeConfined(proj, sessionId, { recursive: true });
+}
+
+/** Anything at `p`, a link included (`existsSync` follows one). */
+function present(p: string): boolean {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A folder below `<cfg>/projects` is never a link. */
+const projectsMessage = (d: string, real: string) => `${d} is a link; Claude sessions are kept only inside ${real}`;
+
+/**
+ * Where a profile's Claude sessions are: `<cfg>/projects` when it is a folder (or not there yet),
+ * or the real shared history when it is the link `share on --history` made (`sharedHistoryProjects`).
+ * Any other link there is refused, with the folder named: nothing is read, written or removed through it.
+ */
+export function claudeProjectsRoot(configDir: string): string {
+  const p = path.join(configDir, "projects");
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(p);
+  } catch {
+    return p;
+  }
+  if (!st.isSymbolicLink()) return p;
+  const shared = sharedHistoryProjects(configDir);
+  if (shared === null) throw new Error(`${p} is a link that share on --history did not make; Claude sessions are not read, written or removed through it`);
+  return shared;
+}
+
+/** The project folder below the profile's projects root, made a plain folder when missing. */
+function projectFolder(configDir: string, projectDir: string): ConfinedDir {
+  return confineDir(claudeProjectsRoot(configDir), [projectDir], projectsMessage);
+}
+
+/** The project folder below the profile's projects root as it stands; throws when it is a link, missing or not a folder. */
+function foundProjectFolder(configDir: string, projectDir: string): ConfinedDir {
+  const c = existingConfined(claudeProjectsRoot(configDir), [projectDir], projectsMessage);
+  if (!c) throw new Error(`${path.join(configDir, "projects", projectDir)} is a link or not a plain folder; nothing is taken from behind it`);
+  return c;
+}
+
+/**
+ * Copies `<from>/<name>` (a file, or a folder with everything below it; a link
+ * inside is left out, never followed) to `<to>/<name>`, created exclusively.
+ * When `from` changed while it was copied, the copy is taken back and it throws.
+ */
+function copyEntry(from: ConfinedDir, to: ConfinedDir, name: string, isDir: boolean): void {
+  const existed = present(path.join(to.dir, name));
+  const takeBack = () => {
+    if (!existed) takeBackCopy(to, name, isDir);
+  };
+  try {
+    if (isDir) copyTreeConfined(to, name, path.join(from.dir, name), { links: "skip", exclusive: true, message: (d) => `${d} is a link; ${to.message}` });
+    else writeConfined(to, name, { copyOf: path.join(from.dir, name) }, { exclusive: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") takeBack();
+    throw err;
+  }
+  if (!stillConfined(from)) {
+    takeBack();
+    throw new Error(`${from.message} (the folder changed while ${name} was copied; nothing was moved)`);
+  }
+}
+
+/**
+ * Moves `<from>/<name>` to `<to>/<name>`: an exclusive confined copy, the
+ * file's times kept, then the source removed while its folder is still the one
+ * checked. A copy never replaces a rename-through-a-link: Node has no renameat.
+ */
+function moveEntry(from: ConfinedDir, to: ConfinedDir, name: string, isDir: boolean): void {
+  const st = fs.lstatSync(path.join(from.dir, name));
+  const seen = seenAt(from, name);
+  copyEntry(from, to, name, isDir);
+  if (!isDir) keepTimes(to, name, st.atime, st.mtime);
+  // Replaced or written to after the copy: the source stays as it is now and the copy goes.
+  if (!unchanged(from, name, seen)) {
+    takeBackCopy(to, name, isDir);
+    throw changedAfterCopy(name);
+  }
+  const gone = isDir ? removeTreeConfined(from, name, { recursive: true }) : removeFileConfined(from, name);
+  if (!gone) throw new Error(`${from.message} (${name} was copied to ${to.dir}; its source was left because its folder changed)`);
+}
+
+/** Removes a copy this call made at `<to>/<name>` (a folder with everything below it). */
+function takeBackCopy(to: ConfinedDir, name: string, isDir: boolean): void {
+  if (isDir) removeTreeConfined(to, name, { recursive: true });
+  else removeFileConfined(to, name);
+}
+
+/** What `<c>/<name>` is: the entry itself (device, inode), and for a file its size and time. */
+interface Seen {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  isDir: boolean;
+}
+
+function seenAt(c: ConfinedDir, name: string): Seen {
+  const st = fs.lstatSync(path.join(c.dir, name), { bigint: true });
+  return { dev: st.dev, ino: st.ino, size: st.size, mtimeNs: st.mtimeNs, isDir: st.isDirectory() };
+}
+
+/** `<c>/<name>` is still what `seen` recorded, in the folder still the one checked: a folder the same folder, a file the same file with the same size and time. */
+function unchanged(c: ConfinedDir, name: string, seen: Seen): boolean {
+  try {
+    if (!stillConfined(c)) return false;
+    const now = seenAt(c, name);
+    if (now.dev !== seen.dev || now.ino !== seen.ino || now.isDir !== seen.isDir) return false;
+    return seen.isDir || (now.size === seen.size && now.mtimeNs === seen.mtimeNs);
+  } catch {
+    return false;
+  }
+}
+
+const changedAfterCopy = (name: string) => new Error(`${name} changed after it was copied; it stays where it is and the copy was taken back`);
+
+/** Sets a file's times through a descriptor of the file checked at its name; best-effort, times are metadata. */
+function keepTimes(c: ConfinedDir, name: string, atime: Date, mtime: Date): void {
+  let fd: number | null = null;
+  try {
+    if (!stillConfined(c)) return;
+    const file = path.join(c.dir, name);
+    const before = fs.lstatSync(file, { bigint: true });
+    if (!before.isFile()) return;
+    fd = fs.openSync(file, fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0));
+    const st = fs.fstatSync(fd, { bigint: true });
+    if (st.dev === before.dev && st.ino === before.ino) fs.futimesSync(fd, atime, mtime);
+  } catch {
+    // the session moves with a fresh time
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
 }
 
 // ---------- per-session delete (Claude: files; Codex: native command) ---------
@@ -784,27 +962,7 @@ function assertInside(rootDir: string, target: string): void {
 const TRASH_DIRNAME = ".agent-switch-trash";
 const TRASH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Move a file/dir into `dest`, falling back to copy→verify→delete across a
- *  device boundary (rename fails EXDEV). */
-function moveInto(src: string, dest: string, isDir: boolean): void {
-  try {
-    fs.renameSync(src, dest);
-    return;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
-  }
-  if (isDir) {
-    fs.cpSync(src, dest, { recursive: true });
-    fs.rmSync(src, { recursive: true, force: true });
-  } else {
-    fs.copyFileSync(src, dest);
-    if (fs.statSync(src).size !== fs.statSync(dest).size) {
-      fs.rmSync(dest, { force: true });
-      throw new Error(`trash move failed verification: ${dest}`);
-    }
-    fs.rmSync(src, { force: true });
-  }
-}
+const trashMessage = (d: string, real: string) => `${d} is a link; trashed sessions are kept only inside ${real}`;
 
 export interface DeleteResult {
   mode: "trash" | "purge";
@@ -828,6 +986,8 @@ interface TrashManifest {
  * (`locateSession` keys on `<id>.jsonl`) rather than an orphaned checkpoint.
  * Default is a recoverable trash-move into `<config>/.agent-switch-trash/`;
  * `purge` does the true irreversible `fs.rmSync`. `now` is injectable for tests.
+ * Nothing is taken through a project folder that is a link, and nothing is put
+ * behind a trash folder that is one.
  */
 export function deleteSession(
   loc: SessionLocation,
@@ -836,98 +996,131 @@ export function deleteSession(
   const projectsRoot = path.join(loc.configDir, "projects");
   assertInside(projectsRoot, loc.jsonl);
   if (loc.checkpointDir) assertInside(projectsRoot, loc.checkpointDir);
+  const src = foundProjectFolder(loc.configDir, loc.projectDir);
+  const name = path.basename(loc.jsonl);
+  const cp = loc.checkpointDir ? path.basename(loc.checkpointDir) : null;
+  const title = path.basename(refinedTitlePath(loc.jsonl));
 
   const removed: string[] = [];
   const residue: string[] = [];
 
   if (opts.purge) {
-    if (loc.checkpointDir) {
+    if (cp) {
+      let gone = false;
       try {
-        fs.rmSync(loc.checkpointDir, { recursive: true, force: true });
-        removed.push(loc.checkpointDir);
+        gone = removeTreeConfined(src, cp, { recursive: true });
       } catch {
-        residue.push(loc.checkpointDir);
+        /* residue below */
       }
+      (gone ? removed : residue).push(loc.checkpointDir!);
     }
-    try {
-      fs.rmSync(loc.jsonl, { force: true });
-      removed.push(loc.jsonl);
-    } catch {
-      residue.push(loc.jsonl);
-    }
-    fs.rmSync(refinedTitlePath(loc.jsonl), { force: true });
+    (removeFileConfined(src, name) ? removed : residue).push(loc.jsonl);
+    removeFileConfined(src, title);
     return { mode: "purge", trashId: null, removed, residue };
   }
 
   const id = path.basename(loc.jsonl, ".jsonl");
   const trashId = `${opts.now ?? Date.now()}-${id}`;
-  const dest = path.join(loc.configDir, TRASH_DIRNAME, trashId);
-  const destProj = path.join(dest, "projects", loc.projectDir);
-  fs.mkdirSync(destProj, { recursive: true, mode: 0o700 });
+  const entryExisted = present(path.join(loc.configDir, TRASH_DIRNAME, trashId));
+  const entry = confineDir(loc.configDir, [TRASH_DIRNAME, trashId], trashMessage);
+  const projectsExisted = present(path.join(entry.dir, "projects"));
 
-  if (loc.checkpointDir) {
-    moveInto(loc.checkpointDir, path.join(destProj, path.basename(loc.checkpointDir)), true);
-    removed.push(loc.checkpointDir);
+  // Everything is copied into the entry and its manifest written before a single original is
+  // removed: a failure on the way takes back what this call put in the trash and leaves the live
+  // session as it was.
+  const names: [string, boolean][] = [];
+  if (cp) names.push([cp, true]);
+  if (present(path.join(src.dir, title))) names.push([title, false]);
+  names.push([name, false]);
+  const seen = new Map(names.map(([n]) => [n, seenAt(src, n)] as const));
+  const copied: [string, boolean][] = [];
+  let destProj: ConfinedDir | null = null;
+  try {
+    destProj = confineBelow(entry, ["projects", loc.projectDir], (d) => `${d} is a link; ${entry.message}`);
+    for (const [n, isDir] of names) {
+      const st = fs.lstatSync(path.join(src.dir, n));
+      copyEntry(src, destProj, n, isDir);
+      copied.push([n, isDir]);
+      if (!isDir) keepTimes(destProj, n, st.atime, st.mtime);
+    }
+    for (const [n] of names) if (!unchanged(src, n, seen.get(n)!)) throw changedAfterCopy(n);
+    const manifest: TrashManifest = {
+      id,
+      projectDir: loc.projectDir,
+      hadCheckpoint: cp !== null,
+      trashedAt: new Date(opts.now ?? Date.now()).toISOString(),
+    };
+    writeConfined(entry, "manifest.json", JSON.stringify(manifest, null, 2));
+  } catch (err) {
+    try {
+      const trash = existingConfined(loc.configDir, [TRASH_DIRNAME], trashMessage);
+      if (!entryExisted && trash) removeTreeConfined(trash, trashId, { recursive: true });
+      else if (!projectsExisted) removeTreeConfined(entry, "projects", { recursive: true });
+      else if (destProj) for (const [n, isDir] of copied) takeBackCopy(destProj, n, isDir);
+    } catch {
+      /* the original error says why; the live session is untouched either way */
+    }
+    throw err;
   }
-  moveInto(loc.jsonl, path.join(destProj, path.basename(loc.jsonl)), false);
-  removed.push(loc.jsonl);
-  const title = refinedTitlePath(loc.jsonl);
-  if (fs.existsSync(title)) moveInto(title, refinedTitlePath(path.join(destProj, path.basename(loc.jsonl))), false);
 
-  const manifest: TrashManifest = {
-    id,
-    projectDir: loc.projectDir,
-    hadCheckpoint: loc.checkpointDir !== null,
-    trashedAt: new Date(opts.now ?? Date.now()).toISOString(),
-  };
-  fs.writeFileSync(path.join(dest, "manifest.json"), JSON.stringify(manifest, null, 2));
+  // The originals go last, checkpoint first and transcript last (a cut-short delete leaves a
+  // resumable session), each only while it is still what was copied.
+  for (const [n, isDir] of names) {
+    if (!unchanged(src, n, seen.get(n)!)) throw new Error(`${changedAfterCopy(n).message.replace(" and the copy was taken back", "")}; the trash entry ${trashId} holds the copy made before`);
+    const gone = isDir ? removeTreeConfined(src, n, { recursive: true }) : removeFileConfined(src, n);
+    if (!gone) throw new Error(`${src.message} (${n} was copied to the trash entry ${trashId}; its source was left because its folder changed)`);
+    if (n === cp) removed.push(loc.checkpointDir!);
+    if (n === name) removed.push(loc.jsonl);
+  }
 
   return { mode: "trash", trashId, removed, residue };
 }
 
 /** Restore a trashed Claude session back to its origin. Refuses if a live
- *  transcript already occupies the id (never silently overwrites). */
+ *  transcript already occupies the id (never silently overwrites), and takes
+ *  nothing out of, or puts nothing behind, a folder that is a link. */
 export function restoreSession(configDir: string, trashId: string): { restored: string } {
-  const dest = path.join(configDir, TRASH_DIRNAME, trashId);
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(dest, "manifest.json"), "utf8"),
-  ) as TrashManifest;
-  const backProj = path.join(configDir, "projects", manifest.projectDir);
-  const backJsonl = path.join(backProj, `${manifest.id}.jsonl`);
-  if (fs.existsSync(backJsonl)) {
+  const entryPath = path.join(configDir, TRASH_DIRNAME, trashId);
+  const entry = existingConfined(configDir, [TRASH_DIRNAME, trashId], trashMessage);
+  if (!entry) throw new Error(`${entryPath} is a link or not a trash entry; nothing is restored from it`);
+  const text = readConfinedText(entry, "manifest.json");
+  if (text === null) throw new Error(`${path.join(entryPath, "manifest.json")} is not readable (or a link); nothing is restored`);
+  const manifest = JSON.parse(text) as TrashManifest;
+  if (typeof manifest.id !== "string" || typeof manifest.projectDir !== "string") throw new Error(`${path.join(entryPath, "manifest.json")} does not name a session; nothing is restored`);
+  const backJsonl = path.join(configDir, "projects", manifest.projectDir, `${manifest.id}.jsonl`);
+  if (present(backJsonl)) {
     throw new Error(`cannot restore: ${backJsonl} already exists`);
   }
-  fs.mkdirSync(backProj, { recursive: true, mode: 0o700 });
-  const trashProj = path.join(dest, "projects", manifest.projectDir);
-  if (manifest.hadCheckpoint) {
-    moveInto(path.join(trashProj, manifest.id), path.join(backProj, manifest.id), true);
-  }
-  moveInto(path.join(trashProj, `${manifest.id}.jsonl`), backJsonl, false);
-  const trashedTitle = refinedTitlePath(path.join(trashProj, `${manifest.id}.jsonl`));
-  if (fs.existsSync(trashedTitle)) moveInto(trashedTitle, refinedTitlePath(backJsonl), false);
-  fs.rmSync(dest, { recursive: true, force: true });
+  const trashProj = existingConfined(configDir, [TRASH_DIRNAME, trashId, "projects", manifest.projectDir], trashMessage);
+  if (!trashProj) throw new Error(`${path.join(entryPath, "projects", manifest.projectDir)} is a link or not a plain folder; nothing is restored from it`);
+  const back = projectFolder(configDir, manifest.projectDir);
+  if (manifest.hadCheckpoint) moveEntry(trashProj, back, manifest.id, true);
+  moveEntry(trashProj, back, `${manifest.id}.jsonl`, false);
+  const title = path.basename(refinedTitlePath(`${manifest.id}.jsonl`));
+  if (present(path.join(trashProj.dir, title))) moveEntry(trashProj, back, title, false);
+  const trash = existingConfined(configDir, [TRASH_DIRNAME], trashMessage);
+  if (trash) removeTreeConfined(trash, trashId, { recursive: true });
   return { restored: backJsonl };
 }
 
 /** Drop trashed sessions older than the TTL. Best-effort; `now`/`ttlMs`
  *  injectable for tests. Returns how many trash entries were removed; `onSwept`
- *  hears the session id of each one (the name after the first `-`). */
+ *  hears the session id of each one (the name after the first `-`). A trash
+ *  folder that is a link is not swept. */
 export function sweepTrash(configDir: string, now = Date.now(), ttlMs = TRASH_TTL_MS, onSwept?: (sessionId: string) => void): number {
-  const trash = path.join(configDir, TRASH_DIRNAME);
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(trash, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
+  const trash = existingConfined(configDir, [TRASH_DIRNAME], trashMessage);
+  if (!trash) return 0;
   let swept = 0;
-  for (const d of entries) {
-    if (!d.isDirectory()) continue;
-    const ts = Number(d.name.split("-")[0]);
-    if (Number.isFinite(ts) && now - ts > ttlMs) {
-      fs.rmSync(path.join(trash, d.name), { recursive: true, force: true });
+  for (const name of listConfined(trash)) {
+    try {
+      if (!fs.lstatSync(path.join(trash.dir, name)).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const ts = Number(name.split("-")[0]);
+    if (Number.isFinite(ts) && now - ts > ttlMs && removeTreeConfined(trash, name, { recursive: true })) {
       swept++;
-      onSwept?.(d.name.slice(d.name.indexOf("-") + 1));
+      onSwept?.(name.slice(name.indexOf("-") + 1));
     }
   }
   return swept;
@@ -936,7 +1129,13 @@ export function sweepTrash(configDir: string, now = Date.now(), ttlMs = TRASH_TT
 /** Does a Claude trash entry with this id exist in this profile? (Lets the CLI
  *  find which profile owns a trash-id without re-deriving the trash path.) */
 export function trashedSessionExists(configDir: string, trashId: string): boolean {
-  return fs.existsSync(path.join(configDir, TRASH_DIRNAME, trashId, "manifest.json"));
+  const entry = existingConfined(configDir, [TRASH_DIRNAME, trashId], trashMessage);
+  if (!entry) return false;
+  try {
+    return fs.lstatSync(path.join(entry.dir, "manifest.json")).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Native codex session action → argv. Spawned with `CODEX_HOME` set to the
@@ -1134,19 +1333,28 @@ export function transferCodexSession(loc: CodexSessionLocation, tgtConfigDir: st
       `target already has a rollout for this session id (${tgtRollout}) — refusing to overwrite`,
     );
   }
-  fs.mkdirSync(path.dirname(tgtRollout), { recursive: true, mode: 0o700 });
+  // Every date folder below the target home is a plain folder; the copy is created exclusively and
+  // checked to keep the source's size, and nothing lands behind a folder swapped for a link.
+  // `rel` comes from path.relative, so the host's separator; a POSIX name may hold a backslash.
+  const parts = loc.rel.split(path.sep).filter(Boolean);
+  const leaf = parts.pop() ?? "";
+  // The source side the same way: the rollout is read and removed only in the source home's own
+  // date folder, never through one swapped for a link.
+  const from = existingConfined(loc.configDir, parts, (d, real) => `${d} is a link; Codex rollouts are taken only from inside ${real}`);
+  if (!from) throw new Error(`${path.dirname(loc.rollout)} is a link or not a plain folder inside ${loc.configDir}; the rollout is not taken from behind it`);
+  const box = confineDir(tgtConfigDir, parts, (d, real) => `${d} is a link; Codex rollouts are moved only inside ${real}`);
   const actions: string[] = [];
 
-  fs.copyFileSync(loc.rollout, tgtRollout);
-  const srcSize = fs.statSync(loc.rollout).size;
-  const tgtSize = fs.statSync(tgtRollout).size;
-  if (srcSize !== tgtSize) {
-    fs.rmSync(tgtRollout, { force: true });
-    throw new Error(`rollout copy failed verification (${srcSize} != ${tgtSize} bytes)`);
+  const srcSize = fs.lstatSync(path.join(from.dir, leaf)).size;
+  try {
+    copyEntry(from, box, leaf, false);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`target already has a rollout for this session id (${tgtRollout}) — refusing to overwrite`);
+    throw err;
   }
   actions.push(`copied rollout (${srcSize} bytes, verified)`);
 
-  fs.rmSync(loc.rollout, { force: true });
+  if (!removeFileConfined(from, leaf)) throw new Error(`${from.message} (the rollout was copied to ${tgtRollout}; its source was left because its folder changed)`);
   actions.push("removed source copy (move complete)");
   return { actions, targetJsonl: tgtRollout };
 }

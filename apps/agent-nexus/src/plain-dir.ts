@@ -74,66 +74,286 @@ export function stillConfined(c: ConfinedDir): boolean {
   }
 }
 
-/**
- * Writes `data` to `<c.dir>/<name>` through a new temp file (O_CREAT|O_EXCL,
- * O_NOFOLLOW where the OS has it, 0600) and a rename, which replaces a link
- * planted at the name instead of writing through it. The folder is checked
- * again after the temp file exists and before a byte goes into it, before the
- * rename and after it: when a parent was swapped for a link meanwhile, the
- * bytes are truncated away, the file this call made is removed wherever it
- * ended up (matched by device and inode, so never someone else's), and it
- * throws. After the rename only the folder is checked: a reader may already
- * have taken the file under another name. Returns the written path.
- */
-export function writeConfined(
-  c: ConfinedDir,
-  name: string,
-  data: string | Uint8Array,
-  opts: { tmpName?: string; rename?: (tmp: string, file: string) => void } = {},
-): string {
-  for (const n of [name, opts.tmpName]) {
-    if (n !== undefined && (!n || n !== path.basename(n) || n === "." || n === "..")) throw new Error(`${JSON.stringify(n)} is not a plain name`);
-  }
-  const tmp = path.join(c.dir, opts.tmpName ?? `.${name}.${crypto.randomBytes(8).toString("hex")}.tmp`);
-  const file = path.join(c.dir, name);
-  const fd = fs.openSync(tmp, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
-  let mine: fs.BigIntStats;
+
+const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+function plainName(n: string, what = "name"): void {
+  if (!n || n !== path.basename(n) || n === "." || n === "..") throw new Error(`${JSON.stringify(n)} is not a plain ${what}`);
+}
+
+/** What a confined write stores: bytes, or the bytes of a regular file reached through no link at its own name. */
+export type ConfinedData = string | Uint8Array | { readonly copyOf: string };
+
+export interface WriteConfinedOptions {
+  tmpName?: string;
+  rename?: (tmp: string, file: string) => void;
+  /**
+   * Create `<c.dir>/<name>` itself (O_CREAT|O_EXCL): anything already there, a
+   * planted link included, fails with EEXIST and is left alone. No temp file and
+   * no rename, so `tmpName` and `rename` do not apply.
+   */
+  exclusive?: boolean;
+  /** The file's mode instead of 0600, set on the descriptor before a byte is written (ignored on Windows). */
+  mode?: number;
+}
+
+/** `src` open for reading: a regular file, the one `lstat` saw at its name (a link there is refused). */
+function openSource(src: string): { fd: number; size: bigint } {
+  const st = fs.lstatSync(src, { bigint: true });
+  if (st.isSymbolicLink()) throw new Error(`${src} is a link; it is not copied`);
+  if (!st.isFile()) throw new Error(`${src} is not a file; it is not copied`);
+  const fd = fs.openSync(src, fs.constants.O_RDONLY | NOFOLLOW);
   try {
-    mine = fs.fstatSync(fd, { bigint: true });
+    const f = fs.fstatSync(fd, { bigint: true });
+    if (!f.isFile() || f.dev !== st.dev || f.ino !== st.ino) throw new Error(`${src} changed while it was opened; it is not copied`);
+    return { fd, size: f.size };
   } catch (e) {
-    // Nothing written: the empty file stays, the descriptor does not.
     fs.closeSync(fd);
     throw e;
   }
-  const ours = (p: string): boolean => {
+}
+
+/** Copies the open source into `fd` from offset 0; throws when the source's size moved meanwhile. */
+function copyInto(fd: number, src: { fd: number; size: bigint }, name: string): number {
+  const buf = Buffer.allocUnsafe(1 << 20);
+  let pos = 0;
+  for (;;) {
+    const n = fs.readSync(src.fd, buf, 0, buf.length, pos);
+    if (n === 0) break;
+    for (let off = 0; off < n; ) off += fs.writeSync(fd, buf, off, n - off, pos + off);
+    pos += n;
+  }
+  if (BigInt(pos) !== src.size || fs.fstatSync(src.fd, { bigint: true }).size !== src.size) throw new Error(`the source of ${name} changed while it was copied; nothing was stored`);
+  return pos;
+}
+
+function writeInto(c: ConfinedDir, name: string, data: ConfinedData, opts: WriteConfinedOptions): { file: string; bytes: number } {
+  plainName(name);
+  if (opts.tmpName !== undefined) plainName(opts.tmpName);
+  const file = path.join(c.dir, name);
+  const target = opts.exclusive ? file : path.join(c.dir, opts.tmpName ?? `.${name}.${crypto.randomBytes(8).toString("hex")}.tmp`);
+  const src = typeof data === "object" && !(data instanceof Uint8Array) ? openSource(data.copyOf) : null;
+  try {
+    const fd = fs.openSync(target, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | NOFOLLOW, 0o600);
+    let mine: fs.BigIntStats;
     try {
-      const st = fs.lstatSync(p, { bigint: true });
-      return st.isFile() && st.dev === mine.dev && st.ino === mine.ino;
+      mine = fs.fstatSync(fd, { bigint: true });
+    } catch (e) {
+      // Nothing written: the empty file stays, the descriptor does not.
+      fs.closeSync(fd);
+      throw e;
+    }
+    const ours = (p: string): boolean => {
+      try {
+        const st = fs.lstatSync(p, { bigint: true });
+        return st.isFile() && st.dev === mine.dev && st.ino === mine.ino;
+      } catch {
+        return false;
+      }
+    };
+    const moved = () => new Error(`${c.message} (the folder changed while it was written; nothing was stored)`);
+    let stored = false;
+    try {
+      if (!stillConfined(c) || !ours(target)) throw moved();
+      if (opts.mode !== undefined && process.platform !== "win32") fs.fchmodSync(fd, opts.mode);
+      let bytes: number;
+      if (src) bytes = copyInto(fd, src, name);
+      else {
+        fs.writeFileSync(fd, data as string | Uint8Array);
+        bytes = typeof data === "string" ? Buffer.byteLength(data) : (data as Uint8Array).byteLength;
+      }
+      if (!stillConfined(c) || !ours(target)) throw moved();
+      if (!opts.exclusive) {
+        (opts.rename ?? fs.renameSync)(target, file);
+        // Only the folder: a reader may already have taken the published file (the bridge renames it to `.taken`),
+        // and failing then would truncate a message someone is reading.
+        if (!stillConfined(c)) throw moved();
+      }
+      stored = true;
+      return { file, bytes };
+    } finally {
+      try {
+        if (!stored) {
+          try {
+            fs.ftruncateSync(fd, 0);
+          } catch {
+            /* the bytes go with the file below */
+          }
+          for (const p of new Set([target, file])) if (ours(p)) fs.rmSync(p, { force: true });
+        }
+      } catch {
+        /* the cleanup failing must not hide why the write failed, nor keep the descriptor */
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+  } finally {
+    if (src) fs.closeSync(src.fd);
+  }
+}
+
+/**
+ * Writes `data` to `<c.dir>/<name>` through a new temp file (O_CREAT|O_EXCL,
+ * O_NOFOLLOW where the OS has it, 0600) and a rename, which replaces a link
+ * planted at the name instead of writing through it; `exclusive` creates the
+ * name itself instead. The folder is checked again after the file exists and
+ * before a byte goes into it, before the rename and after it: when a parent
+ * was swapped for a link meanwhile, the bytes are truncated away, the file this
+ * call made is removed wherever it ended up (matched by device and inode, so
+ * never someone else's), and it throws. After the rename only the folder is
+ * checked: a reader may already have taken the file under another name.
+ * `{ copyOf }` copies a regular file (never read through a link at its name),
+ * checked to keep its size while it is copied. Returns the written path.
+ */
+export function writeConfined(c: ConfinedDir, name: string, data: ConfinedData, opts: WriteConfinedOptions = {}): string {
+  return writeInto(c, name, data, opts).file;
+}
+
+/**
+ * Appends `data` to `<c.dir>/<name>`, made 0600 when missing. A link at the
+ * name is refused (O_NOFOLLOW where the OS has it, and the entry at the name
+ * must be the opened file), and so is a file with a second hard link, whose
+ * other name may be anywhere. The folder is checked before the open and around
+ * the write; when it moved meanwhile, the bytes of this call are cut off again
+ * (a file this call made is emptied and removed) and it throws. Returns the path.
+ */
+export function appendConfined(c: ConfinedDir, name: string, data: string | Uint8Array): string {
+  plainName(name);
+  const file = path.join(c.dir, name);
+  const moved = () => new Error(`${c.message} (the folder changed while it was appended to; nothing was stored)`);
+  const linked = () => new Error(`${file} is a link (or a second name of a file elsewhere); nothing is appended through it`);
+  if (!stillConfined(c)) throw moved();
+  let created = true;
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o600);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    created = false;
+    try {
+      fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | NOFOLLOW);
+    } catch (e2) {
+      const code = (e2 as NodeJS.ErrnoException).code;
+      if (code === "ELOOP" || code === "EMLINK") throw linked();
+      throw e2;
+    }
+  }
+  let ok = false;
+  let mine: fs.BigIntStats | undefined;
+  const ours = (): boolean => {
+    try {
+      const st = fs.lstatSync(file, { bigint: true });
+      return !!mine && st.isFile() && st.dev === mine.dev && st.ino === mine.ino;
     } catch {
       return false;
     }
   };
-  const moved = () => new Error(`${c.message} (the folder changed while it was written; nothing was stored)`);
-  let stored = false;
+  const buf = typeof data === "string" ? Buffer.from(data) : data;
+  let before = -1n;
   try {
-    if (!stillConfined(c) || !ours(tmp)) throw moved();
-    fs.writeFileSync(fd, data);
-    if (!stillConfined(c) || !ours(tmp)) throw moved();
-    (opts.rename ?? fs.renameSync)(tmp, file);
-    // Only the folder: a reader may already have taken the published file (the bridge renames it to `.taken`),
-    // and failing then would truncate a message someone is reading.
+    mine = fs.fstatSync(fd, { bigint: true });
+    if (!mine.isFile() || mine.nlink !== 1n || !ours()) throw linked();
     if (!stillConfined(c)) throw moved();
-    stored = true;
+    before = mine.size;
+    for (let off = 0; off < buf.byteLength; ) off += fs.writeSync(fd, buf, off, buf.byteLength - off);
+    if (!stillConfined(c) || !ours()) throw moved();
+    ok = true;
     return file;
   } finally {
-    if (!stored) {
-      try {
-        fs.ftruncateSync(fd, 0);
-      } catch {
-        /* the bytes go with the file below */
+    try {
+      if (!ok && before >= 0n) {
+        // Only this call's bytes: when someone else appended meanwhile, the file is left as it is.
+        // (A writer appending between this size check and the truncate loses its bytes too; the
+        // stores using this append from one process at a time.)
+        if (fs.fstatSync(fd, { bigint: true }).size === before + BigInt(buf.byteLength)) fs.ftruncateSync(fd, Number(before));
       }
-      for (const p of [tmp, file]) if (ours(p)) fs.rmSync(p, { force: true });
+      if (!ok && created && ours() && fs.fstatSync(fd).size === 0) fs.rmSync(file, { force: true });
+    } catch {
+      /* nothing more can be taken back; the original error stands */
+    } finally {
+      fs.closeSync(fd);
     }
-    fs.closeSync(fd);
   }
+}
+
+/**
+ * Renames `<c.dir>/<from>` to `<c.dir>/<to>` (a link at `to` is replaced, not
+ * followed). The folder is checked right before and after; Node has no
+ * renameat, so a swap in between is detected, not prevented. Returns the new path.
+ */
+export function renameConfined(c: ConfinedDir, from: string, to: string): string {
+  plainName(from);
+  plainName(to);
+  const moved = () => new Error(`${c.message} (the folder changed before ${from} was renamed; nothing was renamed)`);
+  if (!stillConfined(c)) throw moved();
+  fs.renameSync(path.join(c.dir, from), path.join(c.dir, to));
+  if (!stillConfined(c)) throw new Error(`${c.message} (the folder changed while ${from} was renamed)`);
+  return path.join(c.dir, to);
+}
+
+/**
+ * Removes `<c.dir>/<name>` (a link there is removed, never followed; `recursive`
+ * for a folder). When the folder is no longer the one checked nothing is
+ * removed and it returns false.
+ */
+export function removeConfined(c: ConfinedDir, name: string, opts: { recursive?: boolean } = {}): boolean {
+  plainName(name);
+  if (!stillConfined(c)) return false;
+  fs.rmSync(path.join(c.dir, name), { force: true, recursive: !!opts.recursive });
+  return true;
+}
+
+/**
+ * `<c.dir>/<parts…>`, every part made a plain folder, after `c` was checked to
+ * be still the folder it was. As `confineDir`, but rooted at a checked folder
+ * instead of a real path read fresh, so a swapped parent stops it.
+ */
+export function confineBelow(c: ConfinedDir, parts: readonly string[], message: (dir: string, realRoot: string) => string): ConfinedDir {
+  const moved = () => new Error(`${c.message} (the folder changed before a folder was made below it)`);
+  for (const part of parts) plainName(part, "folder name");
+  if (!stillConfined(c)) throw moved();
+  let dir = c.dir;
+  for (const part of parts) {
+    dir = path.join(dir, part);
+    makePlainDir(dir, message(dir, c.dir));
+  }
+  const st = fs.lstatSync(dir, { bigint: true });
+  const sub: ConfinedDir = { dir, message: message(dir, c.dir), dev: st.dev, ino: st.ino };
+  if (!stillConfined(c) || !stillConfined(sub)) throw moved();
+  return sub;
+}
+
+export interface CopyTreeOptions {
+  /** A link in the source: refused (the default) or left out. Never followed. */
+  links?: "refuse" | "skip";
+  /** The refusal for a destination folder that is a link; default names the folder and `c.message`. */
+  message?: (dir: string, realRoot: string) => string;
+  /** Files are created exclusively (EEXIST when the name is taken) instead of replaced. */
+  exclusive?: boolean;
+  /** A file with an execute bit is copied 0700 instead of 0600 (scripts stay runnable; ignored on Windows). */
+  keepExecutable?: boolean;
+}
+
+/**
+ * Copies `src` (a file, or a folder with everything below it) to
+ * `<c.dir>/<name>`: folders through `confineBelow`, files through
+ * `writeConfined` with `{ copyOf }`. Sockets, FIFOs and devices are left out.
+ * Returns the bytes copied.
+ */
+export function copyTreeConfined(c: ConfinedDir, name: string, src: string, opts: CopyTreeOptions = {}): number {
+  plainName(name);
+  const st = fs.lstatSync(src);
+  if (st.isSymbolicLink()) {
+    if (opts.links === "skip") return 0;
+    throw new Error(`${src} is a link; it is not copied`);
+  }
+  if (st.isDirectory()) {
+    const sub = confineBelow(c, [name], opts.message ?? ((d) => `${d} is a symlink; ${c.message}`));
+    let bytes = 0;
+    for (const n of fs.readdirSync(src).sort()) bytes += copyTreeConfined(sub, n, path.join(src, n), opts);
+    return bytes;
+  }
+  if (!st.isFile()) return 0;
+  const mode = opts.keepExecutable && (st.mode & 0o111) !== 0 ? 0o700 : undefined;
+  return writeInto(c, name, { copyOf: src }, { exclusive: opts.exclusive, mode }).bytes;
 }

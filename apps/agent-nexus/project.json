@@ -15,6 +15,7 @@
     "packages-agent-core",
     "packages-agent-sdk",
     "packages-harness",
+    "packages-capacity",
     "packages-secret-guard"
   ],
   "targets": {

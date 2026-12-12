@@ -16,6 +16,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { confineDir, stillConfined } from "./plain-dir.js";
+
 export type CarryKind = "handoff" | "note" | "none";
 
 /** What the bridge's `clear` command takes (`BridgeCarry` of the roadmap's contract). */
@@ -227,17 +229,18 @@ function ownEntry(what: string, p: string): fs.Stats | null {
 
 /**
  * Make the 0600 file the note turn writes (empty when new), inside a 0700 folder. Returns whether
- * a note was already there. A folder or file that is a link (or junction) is refused, the file is
- * opened without following one where the system can, and it must resolve inside the folder. On
- * POSIX a mode that cannot be set stops here: the promised private file is not there.
+ * a note was already there. The handoff folder and the one above it (`.agent-switch` below the
+ * profile's config folder) must be plain folders, checked again once the file is open; a folder or
+ * file that is a link (or junction) is refused, the file is opened without following one where the
+ * system can, and it must resolve inside the folder. On POSIX a mode that cannot be set stops here:
+ * the promised private file is not there.
  */
-function ensureNoteFile(dir: string, file: string, deps: CarryDeps): boolean {
+function ensureNoteFile(handoffDir: string, noteName: string, deps: CarryDeps): boolean {
   const posix = (deps.platform ?? process.platform) !== "win32";
   const setMode = deps.setMode ?? realSetMode;
-  const folder = ownEntry("handoff folder", dir);
-  if (!folder) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  else if (!folder.isDirectory()) throw new Error(`the handoff folder ${dir} is not a folder`);
-  if (ownEntry("handoff folder", dir) === null) throw new Error(`the handoff folder ${dir} could not be made`);
+  const box = confineDir(path.dirname(path.dirname(handoffDir)), [path.basename(path.dirname(handoffDir)), path.basename(handoffDir)], (d) => `the handoff folder ${d} is a link (or not a folder), so the note is not written through it`);
+  const dir = box.dir;
+  const file = path.join(dir, noteName);
   const note = ownEntry("note file", file);
   if (note && !note.isFile()) throw new Error(`the note file ${file} is not a file`);
   const existed = !!note && note.size > 0;
@@ -252,6 +255,7 @@ function ensureNoteFile(dir: string, file: string, deps: CarryDeps): boolean {
     throw new Error(`the note file ${file} could not be opened (${code ?? (err as Error).message})`);
   }
   try {
+    if (!stillConfined(box)) throw linkRefused("handoff folder", handoffDir);
     const within = path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(file));
     if (within !== path.basename(file)) throw linkRefused("note file", file);
     if (posix) {
@@ -285,7 +289,7 @@ export function prepareCarry(kind: CarryKind, c: CarryContext, pins: readonly Pi
     return pins.length > 0 ? { kind: "handoff", pins: pins.length, firstPromptPrefix: pinsFirstPrompt(pins) } : { kind: "handoff" };
   }
   const file = noteFile(c.handoffDir, c.root);
-  const update = ensureNoteFile(c.handoffDir, file, deps);
+  const update = ensureNoteFile(c.handoffDir, path.basename(file), deps);
   const maxNoteBytes = noteBytesLimit(c.contextTokens);
   return {
     kind: "note",

@@ -26,6 +26,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { confineBelow, confineDir, removeConfined as removeTree, renameConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { existingConfined, listConfined, readConfinedText } from "./plain-read.js";
 import { ROOT } from "./profiles.js";
 import { cleanForStore } from "./store-guard.js";
 
@@ -175,6 +177,25 @@ export interface BundleEntry {
   patch: string | null;
 }
 
+/**
+ * Where a bundle folder is confined: under the state root, `<root>/swarm-bundles`
+ * is a part checked to be no link (a symlink or junction there is refused, never
+ * followed); in a repository the bundle folder's parent, as it resolves. Below
+ * that, every folder and file is made, read and removed through `plain-dir.ts`.
+ */
+function bundleAnchor(dir: string): { root: string; parts: string[] } {
+  const parent = path.dirname(path.resolve(dir));
+  return path.basename(parent) === HOME_BUNDLES ? { root: path.dirname(parent), parts: [HOME_BUNDLES] } : { root: parent, parts: [] };
+}
+const bundleLinked = (dir: string, realRoot: string) => `${dir} is a symlink or junction; a swarm bundle is kept only inside ${realRoot}`;
+/** The bundle folder as it stands, never created; null when missing or reached through a link. */
+const existingBundle = (dir: string, ...more: string[]): ConfinedDir | null => {
+  const a = bundleAnchor(dir);
+  return existingConfined(a.root, [...a.parts, path.basename(dir), ...more], bundleLinked);
+};
+/** A patch is at most MAX_PATCH_BYTES before redaction; a redacted one may be a little longer. */
+const READ_MAX = MAX_PATCH_BYTES * 2;
+
 /** A bundle that could not be written because the credential check is not working. */
 export class BundleNotWritten extends Error {
   constructor() {
@@ -195,23 +216,31 @@ export function writeBundle(dir: string, task: string | null, entries: readonly 
     if (c === null) throw new BundleNotWritten();
     return c;
   };
-  const tmp = `${dir}.tmp-${process.pid}`;
-  fs.rmSync(tmp, { recursive: true, force: true });
-  fs.mkdirSync(tmp, { recursive: true, mode: 0o700 });
+  const a = bundleAnchor(dir);
+  const home = confineDir(a.root, a.parts, bundleLinked);
+  const id = path.basename(dir);
+  const tmpName = `${id}.tmp-${process.pid}`;
+  // A link already at the bundle's own name is refused, not replaced: nothing is put where it points.
   try {
-    fs.writeFileSync(path.join(tmp, "task.md"), clean(task ?? "(The task could not be read back from any member's transcript.)\n"), { mode: 0o600 });
+    if (fs.lstatSync(path.join(home.dir, id)).isSymbolicLink()) throw new Error(bundleLinked(path.join(home.dir, id), home.dir));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  removeTree(home, tmpName, { recursive: true });
+  try {
+    const tmp = confineBelow(home, [tmpName], bundleLinked);
+    writeConfined(tmp, "task.md", clean(task ?? "(The task could not be read back from any member's transcript.)\n"));
     for (const e of entries) {
       if (!LABEL.test(e.label)) throw new Error(`bad label ${e.label}`);
-      const at = path.join(tmp, e.label);
-      fs.mkdirSync(at, { mode: 0o700 });
-      fs.writeFileSync(path.join(at, "facts.json"), clean(JSON.stringify(e.facts, null, 2) + "\n"), { mode: 0o600 });
-      fs.writeFileSync(path.join(at, "claims.md"), clean(e.claims ?? "(No message.)\n"), { mode: 0o600 });
-      if (e.patch !== null) fs.writeFileSync(path.join(at, "change.patch"), clean(e.patch), { mode: 0o600 });
+      const at = confineBelow(tmp, [e.label], bundleLinked);
+      writeConfined(at, "facts.json", clean(JSON.stringify(e.facts, null, 2) + "\n"));
+      writeConfined(at, "claims.md", clean(e.claims ?? "(No message.)\n"));
+      if (e.patch !== null) writeConfined(at, "change.patch", clean(e.patch));
     }
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.renameSync(tmp, dir);
+    if (!removeTree(home, id, { recursive: true })) throw new Error(`${home.message} (the folder changed while the bundle was written)`);
+    renameConfined(home, tmpName, id);
   } catch (err) {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    removeTree(home, tmpName, { recursive: true });
     throw err;
   }
 }
@@ -224,35 +253,33 @@ export interface ReadBundle {
 /** A bundle as written; null when it is not there or not a bundle folder. */
 export function readBundle(dir: string): ReadBundle | null {
   if (!isBundleDir(dir)) return null;
-  const read = (p: string): string | null => {
-    try {
-      return fs.readFileSync(p, "utf8");
-    } catch {
-      return null;
-    }
-  };
-  const task = read(path.join(dir, "task.md"));
-  if (task === null) return null;
-  const labels = fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && LABEL.test(e.name))
-    .map((e) => e.name)
+  // Read only through folders that are no link: a bundle behind one reads as no bundle.
+  const top = existingBundle(dir);
+  const task = top && readConfinedText(top, "task.md", READ_MAX);
+  if (!top || task === null) return null;
+  const labels = listConfined(top)
+    .filter((n) => LABEL.test(n))
     .sort()
-    .map((label) => {
+    .flatMap((label) => {
+      const at = existingBundle(dir, label);
+      if (!at) return [];
       let facts: Record<string, unknown> = {};
       try {
-        facts = JSON.parse(read(path.join(dir, label, "facts.json")) ?? "{}");
+        facts = JSON.parse(readConfinedText(at, "facts.json", READ_MAX) ?? "{}");
       } catch {
         facts = {};
       }
-      return { label, facts, claims: read(path.join(dir, label, "claims.md")) ?? "", patch: read(path.join(dir, label, "change.patch")) };
+      return [{ label, facts, claims: readConfinedText(at, "claims.md", READ_MAX) ?? "", patch: readConfinedText(at, "change.patch", READ_MAX) }];
     });
   return { task, labels };
 }
 
 /** Removes a bundle folder this module made; anything else is left alone. Returns whether one went. */
 export function removeBundle(dir: string | undefined): boolean {
-  if (!dir || !isBundleDir(dir) || !fs.existsSync(dir)) return false;
-  fs.rmSync(dir, { recursive: true, force: true });
-  return true;
+  if (!dir || !isBundleDir(dir)) return false;
+  // Only a bundle reached through no link: one behind a symlink or junction is left alone.
+  const a = bundleAnchor(dir);
+  const home = existingConfined(a.root, a.parts, bundleLinked);
+  if (!home || !existingBundle(dir)) return false;
+  return removeTree(home, path.basename(dir), { recursive: true });
 }

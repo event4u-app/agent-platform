@@ -86,12 +86,18 @@ test("the data matches what Nexus writes (drift guard)", () => {
   const data = contractData();
   const profiles = read("apps/agent-nexus/src/profiles.ts");
   assert.match(profiles, /export const ROOT = process\.env\.AGENT_SWITCH_HOME \?\? path\.join\(HOME, "\.agent-switch"\);/);
-  const file = read("apps/agent-nexus/src/capacity/verdict-file.ts");
-  assert.match(file, /export const verdictFilePath = \(\): string => path\.join\(ROOT, "capacity", "verdict\.json"\);/);
+  // The readers live in packages/capacity (3.9); Nexus's verdict-file.ts only re-exports that copy.
+  assert.match(read("apps/agent-nexus/src/capacity/verdict-file.ts"), /^export \* from "\.\.\/vendor\/capacity\/verdict-file\.js";$/m);
+  const file = read("packages/capacity/src/verdict-file.ts");
+  // The package resolves the root the way Nexus's ROOT does: the same env var, the same folder under the same home.
+  assert.match(file, /export const capacityRoot = \(env: [^)]*, home: string\): string => env\.AGENT_SWITCH_HOME \?\? path\.join\(home, "\.agent-switch"\);/);
+  assert.match(file, /export const CAPACITY_ROOT = capacityRoot\(process\.env, os\.homedir\(\)\);/);
+  assert.match(profiles, /export const HOME = os\.homedir\(\);/);
+  assert.match(file, /export const verdictFilePath = \(root: string = CAPACITY_ROOT\): string => path\.join\(root, "capacity", "verdict\.json"\);/);
   // The writer and the reader default to that path, so a moved writer cannot pass this guard.
   assert.match(file, /export function writeVerdictFile\(record: VerdictRecord, file = verdictFilePath\(\)\)/);
   assert.match(file, /export function readVerdictFile\(now = Date\.now\(\), file = verdictFilePath\(\)\)/);
-  const verdict = read("apps/agent-nexus/src/capacity/verdict.ts");
+  const verdict = read("packages/capacity/src/verdict.ts");
   const stale = /export const STALE_MS = ([\d_]+);/.exec(verdict);
   assert.ok(stale);
   assert.equal(Number(stale[1].replace(/_/g, "")), data.staleAfterMs);

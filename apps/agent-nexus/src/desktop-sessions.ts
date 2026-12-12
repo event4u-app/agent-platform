@@ -21,6 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { liveSessions } from "./api.js";
+import { confineDir, writeConfined } from "./plain-dir.js";
 import { readSessionHeader, type SessionRow } from "./sessions.js";
 
 /** Written within this long without a process naming it → "recently active",
@@ -205,12 +206,14 @@ export function moveDesktopSession(
   if (fs.existsSync(tombstone)) {
     throw new Error(`the target Desktop window marked this session as deleted (${tombstone}) — it would stay hidden there`);
   }
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  fs.copyFileSync(loc.metaFile, dest, fs.constants.COPYFILE_EXCL);
-  const size = fs.statSync(loc.metaFile).size;
-  if (fs.statSync(dest).size !== size) {
-    fs.rmSync(dest, { force: true });
-    throw new Error(`metadata copy failed verification (${size} bytes expected)`);
+  // Every folder below the target window's own folder is plain; the copy is created there exclusively,
+  // checked to keep the source's size, and nothing lands behind a folder swapped for a link.
+  const box = confineDir(target.dir, [loc.kind, target.accountUuid, target.orgUuid], (d, real) => `${d} is a link; Desktop session records are filed only inside ${real}`);
+  try {
+    writeConfined(box, name, { copyOf: loc.metaFile }, { exclusive: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`the target Desktop window already has this session (${dest}) — refusing to overwrite`);
+    throw err;
   }
   fs.rmSync(loc.metaFile);
   return { actions: [`filed under the target account (${dest})`, "removed it from the source window (move complete)"], metaFile: dest };

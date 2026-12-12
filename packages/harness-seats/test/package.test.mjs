@@ -30,7 +30,7 @@ test("project.json makes it an Nx library tagged scope:shared, depending on pack
   assert.equal(p.name, "packages-harness-seats");
   assert.equal(p.root, "packages/harness-seats");
   assert.deepEqual(p.tags, ["scope:shared"]);
-  assert.deepEqual(p.implicitDependencies, ["packages-harness"]);
+  assert.deepEqual(p.implicitDependencies, ["packages-harness", "packages-capacity"]);
   assert.equal(p.targets?.test?.cache, false);
 });
 
@@ -43,7 +43,9 @@ test("child_process only in runner.ts, fs only in record.ts, no shell anywhere",
     assert.doesNotMatch(text, /\bfetch\(|\bimport\(/, f);
     for (const m of text.matchAll(/from\s+["']([^"']+)["']/g)) {
       const spec = m[1];
-      assert.ok(spec.startsWith("./") || spec.startsWith("../../harness/src/") || /^node:(crypto|child_process|fs|path)$/.test(spec), `${f} imports ${spec}`);
+      // packages/capacity only for the machine hold (spawn roadmap 3.7): its hold check and the tier type.
+      const capacity = spec === "../../capacity/src/hold.ts" || spec === "../../capacity/src/verdict.ts";
+      assert.ok(spec.startsWith("./") || spec.startsWith("../../harness/src/") || capacity || /^node:(crypto|child_process|fs|path)$/.test(spec), `${f} imports ${spec}`);
     }
   }
 });
