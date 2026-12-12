@@ -100,7 +100,7 @@ export async function supervise(env: Env, deps: Deps, opts: SuperviseOptions): P
       // The first round also rebuilds what lost its state file and enforces what ran out while nothing watched (3.6).
       let ok = true;
       try {
-        const r = await sweep(env, deps, { rebuild: result.rounds === 0 });
+        const r = await sweep(env, deps, { rebuild: result.rounds === 0, reconcile: true });
         result.actions.push(...r.actions);
         for (const a of r.actions) opts.log?.(`${a.env}: ${a.action} — ${a.detail}`);
         ok = !r.actions.some((a) => a.action === "error");

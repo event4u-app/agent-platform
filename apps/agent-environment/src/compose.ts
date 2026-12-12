@@ -302,12 +302,15 @@ export const parseLabels = (v: unknown): Record<string, string> => {
 };
 
 /** Containers, volumes and networks; with `owned`, only those carrying the ownership label (optionally of one environment). */
+/** The containers alone (one engine call): what runs. */
+export async function listContainers(engine: Engine, filter: { owned: boolean; id?: string }): Promise<Resource[]> {
+  const f = filter.owned ? ["--filter", `label=${L.id}${filter.id ? `=${filter.id}` : ""}`] : [];
+  return parseLines(await must(engine, ["ps", "-a", ...f, "--format", "{{json .}}"], "listing containers")).map((r) => ({ kind: "container" as const, name: String(r.Names ?? r.Name ?? ""), id: String(r.ID ?? r.Id ?? ""), labels: parseLabels(r.Labels), state: String(r.State ?? ""), ports: String(r.Ports ?? "") }));
+}
+
 export async function listResources(engine: Engine, filter: { owned: boolean; id?: string }): Promise<Resource[]> {
   const f = filter.owned ? ["--filter", `label=${L.id}${filter.id ? `=${filter.id}` : ""}`] : [];
-  const out: Resource[] = [];
-  for (const r of parseLines(await must(engine, ["ps", "-a", ...f, "--format", "{{json .}}"], "listing containers"))) {
-    out.push({ kind: "container", name: String(r.Names ?? r.Name ?? ""), id: String(r.ID ?? r.Id ?? ""), labels: parseLabels(r.Labels), state: String(r.State ?? ""), ports: String(r.Ports ?? "") });
-  }
+  const out: Resource[] = await listContainers(engine, filter);
   for (const r of parseLines(await must(engine, ["volume", "ls", ...f, "--format", "{{json .}}"], "listing volumes"))) {
     out.push({ kind: "volume", name: String(r.Name ?? ""), id: String(r.Name ?? ""), labels: parseLabels(r.Labels) });
   }

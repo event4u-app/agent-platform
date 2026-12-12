@@ -370,7 +370,7 @@ test("a lost state of a shared environment is rebuilt with its share; past the d
   const back = after.json().environment;
   assert.deepEqual([back.bind.shared, back.share, back.clocks.share.deadline], [false, null, null]);
   assert.equal(back.state, "degraded");
-  assert.match(back.reason, /no overlay to bind it back from, so it was stopped/);
+  assert.match(back.reason, /gateway/, "the gateway is down, and the record says so");
   assert.equal(f.engine.containers.get("ae-shop-0-ae-gateway-1")?.state, "exited", "fail closed: the off-loopback listener is gone");
 });
 

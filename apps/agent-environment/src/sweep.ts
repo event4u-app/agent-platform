@@ -4,19 +4,20 @@
 // drops finished operation records after a week. An engine error on one
 // environment is reported and the others still go.
 import { type Deps, removeEnv, stopEnv } from "./environment.js";
-import { listResources, L, type Resource } from "./compose.js";
+import { listContainers, listResources, L, type Resource } from "./compose.js";
 import { type Env } from "./home.js";
 import { past } from "./lifetime.js";
 import { oldOps, readOp, removeOp, settle } from "./ops.js";
 import { rebuildLost } from "./rebuild.js";
 import { unshareEnv } from "./share.js";
+import { GATEWAY_SERVICE } from "./gateway.js";
 import { listStates, RUNNING, writeState } from "./state.js";
 
 export const OP_KEEP_MS = 7 * 86_400_000;
 
 export interface SweepAction {
   env: string;
-  action: "stopped" | "removed" | "unshared" | "failed-op" | "error";
+  action: "stopped" | "removed" | "unshared" | "degraded" | "failed-op" | "error";
   detail: string;
 }
 
@@ -31,6 +32,8 @@ export interface SweepResult {
 
 export interface SweepOptions {
   orphans?: boolean;
+  /** Ask the engine what runs and correct a record that says ready while its parts are down (labels decide what runs). */
+  reconcile?: boolean;
   /** Ask the engine for labelled resources without a state and rebuild their records first (roadmap 3.4). */
   rebuild?: boolean;
 }
@@ -45,6 +48,7 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
     rebuilt = r.rebuilt;
     left = r.orphans;
   }
+  for (const a of opts.reconcile ? await reconcile(env, deps) : []) actions.push(a);
   for (const rec of listStates(env)) {
     try {
       if (rec.op) {
@@ -92,6 +96,46 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
     }
   }
   return { actions, opsDropped, orphans, rebuilt };
+}
+
+const isGateway = (r: Resource): boolean => r.labels["com.docker.compose.service"] === GATEWAY_SERVICE || r.name.includes(`-${GATEWAY_SERVICE}-`);
+const isOneOff = (r: Resource): boolean => /^true$/i.test(r.labels["com.docker.compose.oneoff"] ?? "");
+
+/**
+ * The engine decides what runs (D8): a record that says ready or degraded is
+ * corrected when its containers are not running, e.g. after the engine or the
+ * machine restarted before the lifetime ran out (every part has restart: "no").
+ * None running: stopped as by `stop` (the retention starts, a share ends). The
+ * gateway down, or a part exited: degraded, naming them. An engine that does
+ * not answer changes nothing here.
+ */
+export async function reconcile(env: Env, deps: Deps, only?: string): Promise<SweepAction[]> {
+  const recs = listStates(env).filter((r) => (r.state === "ready" || r.state === "degraded") && (only === undefined || r.id === only));
+  if (!recs.length) return [];
+  let containers: Resource[];
+  try {
+    containers = (await listContainers(deps.engine, { owned: true, ...(only ? { id: only } : {}) })).filter((r) => !isOneOff(r));
+  } catch {
+    return [];
+  }
+  const actions: SweepAction[] = [];
+  for (const rec of recs) {
+    const mine = containers.filter((r) => r.labels[L.id] === rec.id);
+    const down = mine.filter((r) => r.state !== "running");
+    try {
+      if (!mine.some((r) => r.state === "running")) {
+        const r = await stopEnv(env, deps, rec.id, "its containers were not running (the engine or the machine restarted); agent-environment start starts it again");
+        actions.push({ env: rec.id, action: "stopped", detail: `its containers were not running; removed with its data after ${r.retentionDeadline}` });
+      } else if (down.length && (rec.state === "ready" || down.some(isGateway))) {
+        const parts = down.map((r) => r.labels["com.docker.compose.service"] ?? r.name).sort();
+        writeState(env, { ...rec, state: "degraded", reason: `not running: ${parts.join(", ")}; agent-environment up ${rec.id} starts them again` }, deps.now(), deps.guard);
+        actions.push({ env: rec.id, action: "degraded", detail: `not running: ${parts.join(", ")}` });
+      }
+    } catch (e) {
+      actions.push({ env: rec.id, action: "error", detail: (e as Error).message });
+    }
+  }
+  return actions;
 }
 
 /** Whether any deadline or a dead operation needs sweep's work; lets every command skip the engine otherwise. */

@@ -3,6 +3,7 @@ import { usage } from "../errors.js";
 import { warningLead } from "../settings.js";
 import { shareWarnings } from "../share.js";
 import { mustState, type EnvRecord } from "../state.js";
+import { reconcile } from "../sweep.js";
 import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
 import { targetOptions } from "./context.js";
@@ -24,6 +25,8 @@ export async function statusCommand(c: Ctx): Promise<number> {
     if (c.a.flags.has("read-only")) throw usage("--surface records that a surface is open, so it does not go with --read-only");
     touchSurface(c.env, checkSurface(surface), c.deps.now(), c.deps.guard);
   }
+  // The engine decides what runs: a read that may write corrects a record whose parts are down (not with --read-only).
+  if (!c.a.flags.has("read-only")) for (const x of await reconcile(c.env, c.deps, given)) c.io.err(`agent-environment: sweep: ${x.env}: ${x.action} — ${x.detail}\n`);
   const now = c.deps.now();
   const lead = warningLead(c.env);
   const warnText = (w: { message: string }[]): string => w.map((x) => `warning: ${x.message}\n`).join("");

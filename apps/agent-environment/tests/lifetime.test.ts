@@ -278,3 +278,40 @@ test("after a restart of the machine or the engine the next call enforces what r
   assert.deepEqual(g.engine.owned(), { containers: [], volumes: [], networks: [] });
   assert.ok(!g.engine.databases.has("ae_shop_0_main"), "its database went with it");
 });
+
+test("the engine decides what runs: an engine restart before the lifetime leaves the record stopped, not ready; a part down makes it degraded", async (t) => {
+  const f = fixture(t);
+  f.engine.databases.add("shop_template");
+  const clock = { t: START };
+  assert.equal((await cli(f, ["up", "--for", "8h"], { clock })).code, 0);
+  clock.t += H;
+  // The engine restarted: every part exited (restart: "no"), the lifetime still runs.
+  for (const c of f.engine.containers.values()) c.state = "exited";
+  const ro = (await cli(f, ["status", "shop.main", "--json", "--read-only"], { clock })).json().environment;
+  assert.equal(ro.state, "ready", "a reviewer's read changes nothing");
+  const r = await cli(f, ["status", "shop.main", "--json"], { clock });
+  assert.match(r.stderr, /shop\.main: stopped — its containers were not running/);
+  const rec = r.json().environment;
+  assert.equal(rec.state, "stopped");
+  assert.match(rec.reason, /the engine or the machine restarted/);
+  assert.equal(rec.clocks.retention.deadline, iso(START + H + 7 * 86_400_000), "the retention runs as after a stop");
+  assert.equal(rec.clocks.lifetime.deadline, null);
+
+  // Started again, then one part goes down: degraded, named; sweep does the same.
+  assert.equal((await cli(f, ["start"], { clock })).code, 0);
+  (f.engine.containers.get("ae-shop-0-web-1") as { state: string }).state = "exited";
+  const s = (await cli(f, ["sweep", "--json"], { clock })).json();
+  assert.deepEqual(s.actions.map((a: any) => [a.env, a.action]), [["shop.main", "degraded"]]);
+  const d = (await cli(f, ["status", "shop.main", "--json"], { clock })).json().environment;
+  assert.deepEqual([d.state, d.reason], ["degraded", "not running: ae-shop-0-web-1; agent-environment up shop.main starts them again"]);
+});
+
+test("status with an engine that does not answer still answers from the state", async (t) => {
+  const f = fixture(t);
+  f.engine.databases.add("shop_template");
+  assert.equal((await cli(f, ["up"])).code, 0);
+  f.engine.down = true;
+  const r = await cli(f, ["status", "shop.main", "--json"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.json().environment.state, "ready");
+});

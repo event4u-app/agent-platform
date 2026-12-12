@@ -232,13 +232,15 @@ test("sweep stops what is past its lifetime and removes what is past its retenti
   assert.equal((await cli(f, ["status", "--json"], { clock })).json().environments.length, 0);
 });
 
-test("sweep calls the engine only when a deadline passed", async (t) => {
+test("sweep calls the engine only when a deadline passed; status asks it once what runs, --read-only not at all", async (t) => {
   const f = fixture(t);
   await cli(f, ["up"]);
   const before = f.engine.calls.length;
-  await cli(f, ["status"]);
   await cli(f, ["url"]);
+  await cli(f, ["status", "--read-only"]);
   assert.equal(f.engine.calls.length, before);
+  await cli(f, ["status"]);
+  assert.deepEqual(f.engine.calls.slice(before).map((c) => c.args.slice(0, 2)), [["ps", "-a"]], "one container listing");
 });
 
 test("an engine that does not answer exits 5 and leaves the environment failed with the step", async (t) => {

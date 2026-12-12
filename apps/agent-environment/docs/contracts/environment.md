@@ -484,7 +484,7 @@ while one runs is refused (exit 3).
 | `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
 | `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`) |
 | `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
-| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
+| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
 | any error | `{error: {exit, message, …}}` |
 
@@ -525,7 +525,13 @@ the retention was set when the environment started.
 Runs before every command (except `help`, the detached worker, the supervisor
 and `mcp serve`, and a command given `--read-only`) when a deadline passed or an
 operation is open, and as `agent-environment sweep`, which also rebuilds lost
-state files (§ Labels). Idempotent; an
+state files (§ Labels) and asks the engine what runs. The engine decides: a
+`ready` or `degraded` record whose containers are none running (the engine or
+the machine restarted before the lifetime ran out; every part has `restart:
+"no"`) is stopped as by `stop` (the retention starts, a share ends); one whose
+gateway or a part is down becomes `degraded`, naming them (action `degraded`).
+`status` does the same for what it reads, with one container listing, and not
+with `--read-only`; an engine that does not answer leaves the state as it is. Idempotent; an
 engine error on one environment is reported and the others go on. Finished
 operation records older than 7 days are dropped.
 
