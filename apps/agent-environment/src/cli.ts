@@ -19,6 +19,9 @@ import { removeCommand, stopCommand } from "./commands/stop.js";
 import { shareCommand, unshareCommand } from "./commands/share.js";
 import { sweepCommand } from "./commands/sweep.js";
 import { opWorker, upCommand } from "./commands/up.js";
+import { switchCommand } from "./commands/switch.js";
+import { resetCommand } from "./commands/reset.js";
+import { cachesCommand } from "./commands/caches.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
@@ -119,6 +122,12 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return superviseCommand(c);
     case "__op":
       return opWorker(c);
+    case "switch":
+      return switchCommand(c);
+    case "reset":
+      return resetCommand(c);
+    case "caches":
+      return cachesCommand(c);
     default:
       throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
   }

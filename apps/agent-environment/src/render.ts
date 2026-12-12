@@ -7,10 +7,11 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { effectPlaceholders, effectValues, envPrefix } from "./effects.js";
 import { refused } from "./errors.js";
 import type { GuardInput } from "./guard.js";
 import { exists, writeGuarded, writeRendered } from "./home.js";
-import type { EnvSpec, Manifest } from "./manifest.js";
+import type { EnvSpec, Manifest, Meaning } from "./manifest.js";
 
 export interface Coordinates {
   id: string;
@@ -33,7 +34,9 @@ export interface RenderContext {
   manifest: Manifest;
   coords: Coordinates;
   databases: DbCoordinates[];
-  switches: Record<string, "on" | "off">;
+  switches: Record<string, string>;
+  /** service → KEY → value the switches' current states give a dependent part (selection.ts). */
+  meanings?: Meaning;
   /** repository key → folder it runs from. */
   trees: Record<string, { dir: string }>;
 }
@@ -87,6 +90,8 @@ function placeholders(ctx: RenderContext): Record<string, string> {
     "env.port": String(c.port),
     "env.url": c.url,
     "env.compose_project": c.composeProject,
+    "env.prefix": envPrefix(c.project, c.slot),
+    ...effectPlaceholders(ctx.manifest),
   };
   for (const d of ctx.databases) {
     p[`db.${d.name}.name`] = d.database;
@@ -126,7 +131,15 @@ export interface RenderedSpec {
   secretKeys: string[];
 }
 
-export function renderSpec(spec: EnvSpec, ctx: RenderContext, where: string): RenderedSpec {
+/** The spec of a service the manifest gives no env: entry but a switch or an effect gives values. */
+export const EMPTY_SPEC: EnvSpec = { repository: null, template: null, values: {}, secrets: [], deliver: { kind: "environment" } };
+
+/**
+ * Template, then values, then secrets, then what the switches give (`extra`),
+ * then the effects: a queue prefix, mail and outbound keys win over everything,
+ * so no template value sends mail or money out of an environment.
+ */
+export function renderSpec(spec: EnvSpec, ctx: RenderContext, where: string, svc?: string): RenderedSpec {
   const m = ctx.manifest;
   const repoKey = spec.repository;
   const baseDir = repoKey ? (ctx.trees[repoKey]?.dir ?? (m.repositories[repoKey]?.path as string)) : m.dir;
@@ -144,6 +157,10 @@ export function renderSpec(spec: EnvSpec, ctx: RenderContext, where: string): Re
   const mainDir = repoKey ? (m.repositories[repoKey]?.path as string) : m.dir;
   const secrets = readSecrets(mainDir, spec.secrets, where);
   Object.assign(values, secrets);
+  if (svc !== undefined) {
+    for (const [k, v] of Object.entries(ctx.meanings?.[svc] ?? {})) values[k] = substitute(v, ph, `${where} (switch value ${k})`);
+    for (const [k, v] of Object.entries(effectValues(m)[svc] ?? {})) values[k] = substitute(v, ph, `${where} (effect ${k})`);
+  }
   for (const [k, v] of Object.entries(values)) {
     const bad = forbiddenHost(v, ctx.coords.port, m.forbiddenHosts);
     if (bad) throw refused(`${where}: ${k} points at ${bad}; nothing was started`, { key: k });
@@ -178,8 +195,10 @@ export function renderAll(ctx: RenderContext, renderedDir: string, previous: rea
   const compose = m.compose.env ? renderSpec(m.compose.env, ctx, "compose.env") : { values: {}, secretKeys: [] };
   writeRendered(out.composeEnvFile, envFileText(compose.values));
   out.secretKeys.push(...compose.secretKeys);
-  for (const [svc, spec] of Object.entries(m.env)) {
-    const r = renderSpec(spec, ctx, `env.${svc}`);
+  const services = [...new Set([...Object.keys(m.env), ...Object.keys(ctx.meanings ?? {}), ...Object.keys(effectValues(m))])];
+  for (const svc of services) {
+    const spec = m.env[svc] ?? EMPTY_SPEC;
+    const r = renderSpec(spec, ctx, `env.${svc}`, svc);
     out.secretKeys.push(...r.secretKeys);
     if (spec.deliver.kind === "environment") {
       const file = path.join(renderedDir, `${svc}.env`);

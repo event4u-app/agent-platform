@@ -54,6 +54,16 @@ Commands
   mcp serve [--read-only]
                        the MCP server for agents (stdio); --read-only serves
                        plan, status, url and logs alone and changes nothing
+  switch [<env>] <name> <value>
+                       set a switch (on|off), a part with its own stack
+                       (off|shared|own) or a dev server (built|watch); on a
+                       running environment only the parts whose values changed
+                       are recreated; an impossible selection is refused with
+                       its reason
+  reset [<env>]        replace the environment's databases with a fresh copy of
+                       the template (built again first when the seed changed)
+  caches [--remove]    the shared download caches (npm, pnpm, yarn, composer)
+                       every environment installs from; --remove removes them
   help, --help, --version
 
 Options
@@ -67,6 +77,10 @@ Options
                        sweep would enforce (for a reviewer)
   --surface <name>     status: a window or tray that shows the warnings; while
                        one read status in the last 3 minutes, no notification
+  --switch <name>=<value>
+                       up and plan: a switch's state from this start on
+                       (repeatable); else the manifest's default, and a dev
+                       server watches only when the tree changed its paths
   --json               the contract (docs/contracts/environment.md); up prints
                        one JSON line per event
 
@@ -81,9 +95,17 @@ with the last one.
 A person's act (a terminal with no agent marker): a lifetime, retention, share
 or default of never; a lifetime past the manifest's lifetime.maximum; an
 agent's second extension when there is no maximum, or one longer than the
-default lifetime; remove --data; share (every data class; data of class real,
-or of no declared class, also asks to type the environment's name), and keeping
-a running share open longer. Stopping and unshare are open to everyone.
+default lifetime; remove --data; reset; share (every data class; data of class
+real, declared or derived, also asks to type the environment's name), and
+keeping a running share open longer. Stopping, switching and unshare are open
+to everyone.
+
+Data: a database per environment in one shared server, copied from a template
+built once from the seed and again when its inputs change; MySQL and MariaDB copy
+table by table on the server (dump and restore when the template holds views,
+routines or triggers). Every environment says whether its data is synthetic or
+real. Queue keys get the environment's own prefix, mail goes to its catcher, and
+outbound keys point at a catcher or are blocked.
 
 Secrets: the manifest names keys; they are read from the main checkout's .env by
 this process and written only to the rendered env files in the home. No other

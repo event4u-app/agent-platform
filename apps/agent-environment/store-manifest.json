@@ -11,15 +11,21 @@
       "path": ".event4u/environment/slots.json",
       "root": "home",
       "format": "json: {schema: 1, slots: [{slot, env, at}]}",
-      "writer": ["src/slots.ts"],
-      "readers": ["src/slots.ts"],
+      "writer": [
+        "src/slots.ts"
+      ],
+      "readers": [
+        "src/slots.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
       "delete_path": "agent-environment remove <env> --data releases a slot; everything: remove the home",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["slots.json"],
+      "markers": [
+        "slots.json"
+      ],
       "session_text": false,
       "note": "One reservation per environment, taken under slots.lock and released only by a removal with --data. Written through writeGuarded (store environment.slots)."
     },
@@ -28,15 +34,23 @@
       "path": ".event4u/environment/environments/<project>.<tree>/state.json",
       "root": "home",
       "format": "json: the environment record (environment.md § State)",
-      "writer": ["src/state.ts"],
-      "readers": ["src/state.ts", "src/environment.ts", "src/sweep.ts"],
+      "writer": [
+        "src/state.ts"
+      ],
+      "readers": [
+        "src/state.ts",
+        "src/environment.ts",
+        "src/sweep.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
       "delete_path": "agent-environment remove <env> --data (without --data the record stays as parked); everything: remove the home",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["state.json"],
+      "markers": [
+        "state.json"
+      ],
       "session_text": false,
       "note": "Slot, port, folders per repository, clocks, database names, the names (never the values) of rendered secrets, probe results. Written through writeGuarded (store environment.state)."
     },
@@ -53,7 +67,9 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["compose.overlay.json"],
+      "markers": [
+        "compose.overlay.json"
+      ],
       "session_text": false,
       "note": "Read without interpolation, so no value of a tree's .env reaches it; rendered values arrive through env_file entries. Written through writeGuarded (store environment.overlay)."
     },
@@ -70,7 +86,9 @@
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["default.conf"],
+      "markers": [
+        "default.conf"
+      ],
       "session_text": false,
       "note": "Mounted read-only into the gateway container. Written through writeGuarded (store environment.gateway)."
     },
@@ -79,7 +97,9 @@
       "path": ".event4u/environment/environments/<project>.<tree>/env/<service>.env",
       "root": "home",
       "format": "env file: KEY='value' lines (single-quoted, so Compose interpolates nothing); compose.env beside them for the model's own ${VAR}",
-      "writer": ["src/render.ts"],
+      "writer": [
+        "src/render.ts"
+      ],
       "readers": [],
       "privacy": "secret",
       "owner": "user",
@@ -89,7 +109,9 @@
       "guard": {
         "reason": "D9: the one store that may hold a secret. Values are rendered from the template, the environment's coordinates and the secret keys the manifest names, read from the main checkout's .env by this process only; the files reach containers as env_file. Whoever may talk to the container engine can read a container's environment, so only development credentials belong here (roadmap X7)."
       },
-      "markers": ["compose.env"],
+      "markers": [
+        "compose.env"
+      ],
       "session_text": false
     },
     {
@@ -115,15 +137,21 @@
       "path": "<repository tree>/<env.<service>.deliver.file>",
       "root": "workspace",
       "format": "env file with a first line naming the environment",
-      "writer": ["src/render.ts"],
-      "readers": ["src/render.ts"],
+      "writer": [
+        "src/render.ts"
+      ],
+      "readers": [
+        "src/render.ts"
+      ],
       "privacy": "project",
       "owner": "user",
       "delete_path": "agent-environment remove <env> deletes it while it is unchanged; an edited one is reported and left",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["environment.tree-file"],
+      "markers": [
+        "environment.tree-file"
+      ],
       "session_text": true,
       "note": "Only for a service that reads a file in its tree (deliver: {file: …}); the manifest refuses secrets for such a service, and the text passes writeGuarded (store environment.tree-file). The folder is the repository's: never created, never re-moded."
     },
@@ -132,15 +160,21 @@
       "path": ".event4u/environment/ops/<op>.json",
       "root": "home",
       "format": "json: the operation record; <op>.events.jsonl beside it, one event per line (environment.md § Operations)",
-      "writer": ["src/ops.ts"],
-      "readers": ["src/ops.ts"],
+      "writer": [
+        "src/ops.ts"
+      ],
+      "readers": [
+        "src/ops.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
       "delete_path": "sweep drops finished operations after 7 days; remove --data drops the environment's; everything: remove the home",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["environment.ops"],
+      "markers": [
+        "environment.ops"
+      ],
       "session_text": false,
       "note": "Every record and event line passes the guard (store environment.ops); a text it refuses is replaced by a withheld notice rather than written."
     },
@@ -149,8 +183,12 @@
       "path": ".event4u/environment/slots.lock, settings.json.lock and environments/<project>.<tree>.lock",
       "root": "home",
       "format": "text: the holder's pid and a random token",
-      "writer": ["src/home.ts"],
-      "readers": ["src/home.ts"],
+      "writer": [
+        "src/home.ts"
+      ],
+      "readers": [
+        "src/home.ts"
+      ],
       "privacy": "personal",
       "owner": "machine",
       "delete_path": "removed by its holder; one whose pid is gone is taken over by the next caller",
@@ -159,7 +197,9 @@
       "guard": {
         "reason": "holds a process id and random hex this process made; no other text reaches it"
       },
-      "markers": [".lock"],
+      "markers": [
+        ".lock"
+      ],
       "session_text": false
     },
     {
@@ -174,7 +214,9 @@
       "delete_path": "agent-environment settings unset <key>; delete the file (no file is every default)",
       "hosts": "all",
       "status": "active",
-      "markers": ["settings.json"],
+      "markers": [
+        "settings.json"
+      ],
       "session_text": false,
       "note": "Written by agent-environment settings set/unset under settings.json.lock, through writeGuarded (store environment.settings). A running environment keeps what it resolved at start.",
       "guard": "secret-guard"
@@ -219,34 +261,73 @@
       "path": "<main>-environment/agent-environment.yml, else <main checkout>/agent-environment.yml",
       "root": "workspace",
       "format": "yaml: the manifest (environment.md § Manifest), every line with a # from: comment",
-      "writer": ["src/init.ts"],
-      "readers": ["src/manifest.ts"],
+      "writer": [
+        "src/init.ts"
+      ],
+      "readers": [
+        "src/manifest.ts"
+      ],
       "privacy": "project",
       "owner": "project",
       "delete_path": "delete the file; init never replaces one without --force",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
-      "markers": ["environment.manifest"],
+      "markers": [
+        "environment.manifest"
+      ],
       "session_text": true,
       "note": "Meant to be committed in the project's environment repository: it names secret keys, never values. Written through writeGuarded (store environment.manifest)."
     },
     {
-      "name": "environment-engine",
-      "path": "the container engine: containers, networks and volumes of Compose project ae-<project>-<slot>, labelled dev.event4u.environment.*; databases ae_<project>_<slot>_<name> in the manifest's shared server",
-      "root": "none",
-      "format": "engine objects with ownership labels (environment.md § Labels)",
-      "writer": ["src/environment.ts"],
-      "readers": ["src/compose.ts", "src/doctor.ts", "src/sweep.ts"],
+      "name": "environment-templates",
+      "path": ".event4u/environment/templates/<project>.json",
+      "root": "home",
+      "format": "json: {schema: 1, project, templates: [{key, database, built, by}]}; <project>.json.lock beside it while a template is built",
+      "writer": [
+        "src/template.ts"
+      ],
+      "readers": [
+        "src/template.ts"
+      ],
       "privacy": "personal",
       "owner": "user",
-      "delete_path": "agent-environment remove <env> --data; sweep removes them after the retention",
+      "delete_path": "agent-environment remove <env> --data of the project's last environment drops the templates and the file; everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "environment.templates"
+      ],
+      "session_text": false,
+      "note": "The template databases built from the seed (roadmap 7.1), keyed by the content of their inputs; beyond the newest 3 they are dropped. Written through writeGuarded (store environment.templates)."
+    },
+    {
+      "name": "environment-engine",
+      "path": "the container engine: containers, networks and volumes of Compose project ae-<project>-<slot>, labelled dev.event4u.environment.*; databases ae_<project>_<slot>_<name> in the manifest's shared server; shared download caches ae-cache-<manager> labelled dev.event4u.environment.cache; template databases <template>_<key> in the shared server",
+      "root": "none",
+      "format": "engine objects with ownership labels (environment.md § Labels)",
+      "writer": [
+        "src/environment.ts",
+        "src/template.ts"
+      ],
+      "readers": [
+        "src/commands/caches.ts",
+        "src/compose.ts",
+        "src/doctor.ts",
+        "src/sweep.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment remove <env> --data; sweep removes them after the retention; agent-environment caches --remove removes the shared download caches",
       "hosts": "all",
       "status": "active",
       "guard": {
         "reason": "engine objects, not files: what they hold is the project's own images and data, made by Compose from the overlay"
       },
-      "markers": ["dev.event4u.environment"],
+      "markers": [
+        "dev.event4u.environment"
+      ],
       "session_text": false
     }
   ]

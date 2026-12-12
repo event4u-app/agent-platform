@@ -35,6 +35,10 @@ agent-environment lifetime --extend 1h  # later; --for, --keep and --share-for s
 agent-environment settings set clock.lifetime 4h   # a default for environments started from now on
 agent-environment url shop.main --read-only         # a reviewer's read: no sweep, nothing written
 agent-environment mcp serve             # the MCP server for agents (--read-only: reads alone)
+agent-environment switch gps shared     # a switch, a part with its own stack, or a dev server
+agent-environment up --switch worker=on # a switch's state from this start on
+agent-environment reset                 # a fresh copy of the template (a person's act)
+agent-environment caches --remove       # the shared npm/pnpm/yarn/composer download caches
 agent-environment help
 ```
 
@@ -64,6 +68,16 @@ running environment, so nothing runs in the background when nothing is up. A
 lifetime of `never`, and one past the manifest's `lifetime.maximum`, are a
 person's act.
 
+Switches leave parts out (a queue worker, a part with its own stack, a dev server)
+and say what the others see then; `switch` on a running environment recreates
+only the parts whose values changed, and refuses a selection that cannot run. A
+dev server watches only when the tree changed the front end; otherwise the
+environment runs built assets. Dependencies install into a volume of each
+environment from a download cache all of them share. The template is built once
+from the seed and again when the seed or the migrations change; every environment
+gets its own copy, says whether its data is synthetic or real, sends mail to its
+own catcher and outbound requests to a catcher or nowhere.
+
 ## Where it keeps things
 
 `$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
@@ -79,13 +93,16 @@ DOCKER_CONFIG=~/.docker AE_DOCKER_TESTS=1 pnpm --filter @event4u/agent-environme
 
 The test runner gives every run a temporary home, so `DOCKER_CONFIG` points the
 docker command back at its own configuration (where Compose is installed). The
-real-engine test pulls `nginx:alpine` and `busybox`, starts one environment, and
-removes everything carrying its label.
+real-engine tests pull `nginx:alpine`, `busybox` and `mariadb:11`: one starts an
+environment through the gateway; the other starts a MariaDB server of its own,
+builds a template from a seed container, gives two environments their own copy,
+resets one, and removes the server and everything carrying its labels.
 
 ## Remove everything
 
 `agent-environment remove <env> --data` for each environment
-(`agent-environment status` lists them; the supervisor exits by itself once
-none runs), then
+(`agent-environment status` lists them; the project's last one also drops its
+built templates, and the supervisor exits by itself once none runs), then
+`agent-environment caches --remove`, then
 `rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`), then
 `npm uninstall -g @event4u/agent-environment`.

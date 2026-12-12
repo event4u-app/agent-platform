@@ -40,6 +40,7 @@ environments/<id>/gateway/default.conf  the gateway's routes
 environments/<id>/env/<service>.env   rendered values (may hold secrets, D9)
 environments/<id>/env/compose.env     values for the model's own ${VAR}
 ops/<op>.json, ops/<op>.events.jsonl  operation records and their events
+templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
 ```
 
 **Secrets (D9).** The manifest names secret keys; this process reads their values
@@ -94,13 +95,39 @@ env:                             # service → EnvSpec
     deliver: environment         # default; or { file: <path in the tree> } (no secrets then)
 data:
   server: { engine: postgres, container: shop-postgres, user: postgres, password_secret: DB_ROOT_PASSWORD, template: shop_template }
+  #       engine: postgres | mysql | mariadb; copy: server-side (default) | dump, mysql and mariadb only
   databases: [ { name: main, replaces: db } ]   # replaces: a Compose service left out
   caches: [redis]                # services that stay one container per environment
-  class: synthetic               # synthetic | real; missing counts as real when shared (§ Sharing)
+  template:                      # optional (7.1): built from the seed, keyed by its inputs' content
+    repository: api              # default: the compose repository
+    inputs: [database/seeders, database/migrations]
+    build: { service: api, command: [php, artisan, migrate:fresh, --seed], database_key: DB_DATABASE }
+  class: synthetic               # optional (7.5): synthetic | real; else inferred, below (§ Sharing reads the record)
 links:
   - { from: web, to: api, probe: "wget -q -O- http://api/health", timeout: 60 }
-switches:                        # read and kept in the state; enforced in roadmap Phase 6
-  gps: { default: off, services: [gps], off: { GPS_URL: "" } }
+switches:                        # 6.1, 6.2
+  worker: { default: off, services: [horizon], off: { api: { QUEUE_CONNECTION: sync } } }
+  gps:                           # a part with its own stack: off | shared | own
+    default: off
+    services: [gps-api, gps-db]  # run only in own
+    off:    { api: { GPS_URL: "" } }            # service → what it sees in that state
+    shared: { containers: [gps-api-main], values: { api: { GPS_URL: "http://gps-api-main:8080" } } }
+    own:    { api: { GPS_URL: "http://gps-api:8080" } }
+    requires: []                 # switches that must be engaged while this one is
+dev_servers:                     # 6.3: built | watch
+  assets: { repository: web, paths: [resources/js, package.json], services: [vite], watch: { web: { VITE_DEV: "1" } } }
+dependencies:                    # 6.4: installed per environment, downloaded once
+  vite: { manager: npm, path: /app/node_modules }   # npm | pnpm | yarn | composer
+queues:                          # 7.3
+  servers: [redis]               # must be in data.caches (one per environment)
+  prefix: { api: [REDIS_PREFIX, HORIZON_PREFIX] }   # each gets ae_<project>_<slot>_
+mail:                            # 7.3: a catcher of this environment, or off
+  catcher: { service: mailpit, port: 1025 }        # or catcher: off
+  values: { api: { MAIL_HOST: "{{mail.host}}", MAIL_PORT: "{{mail.port}}" } }
+  off: { api: { MAIL_MAILER: log } }               # what the parts see with catcher: off
+outbound:                        # 7.4
+  catcher: { service: catcher, url: "http://catcher:8080/" }
+  keys: { api: { STRIPE_API_BASE: catcher, SLACK_WEBHOOK_URL: block } }
 lifetime: { lifetime: 8h, retention: 7d, share: 2h, maximum: 3d }   # maximum: the longest one run lasts for an agent
 forbidden_hosts: [shop.example.com]
 debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sharing)
@@ -108,8 +135,14 @@ debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sha
 
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
 `{{env.port}}`, `{{env.url}}`, `{{env.compose_project}}`, `{{db.<name>.name}}`,
-`{{db.<name>.host}}`, `{{db.<name>.port}}`, `{{switch.<name>}}`. An unknown one is
-refused.
+`{{db.<name>.host}}`, `{{db.<name>.port}}`, `{{switch.<name>}}` (its state),
+`{{env.prefix}}` (`ae_<project>_<slot>`), and with a mail catcher `{{mail.host}}`,
+`{{mail.port}}`. An unknown one is refused.
+
+**Order of values.** Template, then `values`, then secrets, then what the switches'
+current states give the service, then the effects (queue prefixes, mail, outbound),
+which win over everything: no template value sends mail or money out. A service
+named only by a switch or an effect gets an env file of its own.
 
 **Forbidden hosts.** A rendered value (template, value or secret) is refused, by
 its key, when it holds an `http(s)` address on loopback with a port other than the
@@ -149,9 +182,12 @@ Database `ae_<project>_<slot>_<name>`. Address `http://127.0.0.1:<port>/`.
 `schema, id, project, tree, slot, port, composeProject, manifest, url, state,
 reason, trees{repo: {dir, source: flag|tree|main}}, clocks, databases[{name,
 database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
-links[{from, to, ok, detail}], switches{name: on|off}, bind{address, shared},
-share (§ Sharing), op, rebuilt (only on a record sweep wrote from labels), created, updated`; with
-`--services`, `services[{service, state, health}]` from Compose.
+links[{from, to, ok, detail}], switches{name: state}, switchSources{name: {source,
+detail}}, joined[], dataClass, dataClassSource, template{database, key, copy},
+bind{address, shared}, share (§ Sharing), op, rebuilt (only on a record sweep
+wrote from labels), created, updated` (the fields from `switchSources` to
+`template` appear after the first start); with `--services`, `services[{service, state, health}]`
+from Compose.
 
 ### Clocks (roadmap Phase 3)
 
@@ -238,6 +274,121 @@ supervisor's first round, enforces what ran out meanwhile.
 A refusal exits 2 with `needs: "person"` (and `maximum` when that was the
 limit) in the JSON error.
 
+## Switches, stacks and dev servers (roadmap 6.1–6.3, 6.5)
+
+| Kind | States | Its `services` run in | Default |
+|---|---|---|---|
+| switch | `on`, `off` | `on` | `default`, else `off` |
+| stack (`shared` or `own` given) | `off`, `shared`, `own` | `own` | `default`, else `off` |
+| dev server (`dev_servers`) | `built`, `watch` | `watch` | decided from the tree, below |
+
+Each state may say, per dependent service, which values it sees then
+(`off: { api: { GPS_URL: "" } }`; a stack's `shared.values`). In `shared` the
+stack's `containers` (the main stack's, already running) join the environment's
+networks the way the database server does, and leave them when the state changes
+or the environment is removed.
+
+**A dev server's default (6.3).** A repository that runs from its main checkout
+gets `built`. One that runs from a tree gets `watch` when `git diff --name-only
+<base>` in the tree, plus its untracked files, names a file under `paths`; `base`
+is the merge base of the tree's HEAD and the main checkout's HEAD. Without git
+history it is `built`. Decided again at every start unless set by hand. Built
+assets are the default from roadmap 0.4: they cost nothing and run on a read-only
+tree; an own watcher costs about 0.8 GiB.
+
+**What a selection leaves out.** The services of every switch not in the state its
+services run in are left out of the overlay, with the `depends_on` entries naming
+them, the gateway routes to them and the links from or to them.
+
+**Refused selections (6.5)**, with every reason, before anything changes: a switch
+naming a service the Compose files do not have; a switch engaged (`on`, `shared`,
+`own`, `watch`) while one in its `requires` is not; a service that runs and
+`depends_on` a left-out one while the switch's current state does not say what it
+sees (`switches.<name>.<state>.<service>`); a selection that leaves the gateway no
+route.
+
+**Set by** `--switch <name>=<value>` on `up` and `plan` (kept from then on), and
+`switch [<env>] <name> <value>`. On a running environment `switch` reads the model,
+refuses an impossible selection, renders again, removes the parts now left out,
+starts the ones now included, recreates only the parts whose rendered env file or
+overlay definition changed (the gateway when its routes changed), and probes again.
+On a stopped or parked one it only records the value. Open to every caller.
+
+`state.switches` holds each state; `state.switchSources[name]` is `{source:
+default|changes|hand, detail}`.
+
+## Dependencies per tree (roadmap 6.4)
+
+`dependencies.<service>` gives the service a volume of its own, `deps-<service>`,
+at `path` (replacing any mount there), and the shared download cache of its manager,
+the external volume `ae-cache-<manager>` at `/ae-cache/<manager>`, with the
+manager's variable set (`npm_config_cache`, `npm_config_store_dir` for pnpm,
+`YARN_CACHE_FOLDER`, `COMPOSER_CACHE_DIR`). Caches carry the label
+`dev.event4u.environment.cache=<manager>` and no environment's id, so no removal of
+an environment touches them; `caches --remove` removes them.
+
+A bind mount whose real path (symlinks followed) lies in a main checkout's
+`node_modules`, `vendor` or `.pnpm-store` is **refused** while that repository runs
+from a tree: a tree's environment never gets the main checkout's installed
+dependencies. `doctor` names a Compose bind of such a folder (`dependency-mount`)
+for a service without `dependencies`.
+
+## Data (roadmap 7.1–7.6)
+
+**Template (7.1).** With `data.template`, the key is the sha256 over every file
+under `inputs` (relative path and content, in a fixed order) in the repository's
+folder of this environment. The template database is
+`<server.template>_<first 10 hex of the key>`. When the server lacks it, an empty
+one is made and filled by `docker compose run --rm --no-deps -T -e
+<database_key>=<template> <service> <command…>` in the environment's own model; a
+failed build drops it. One build per project at a time (`templates/<project>.lock`).
+Built templates are recorded in `templates/<project>.json`; beyond the newest 3
+they are dropped, and the project's last `remove --data` drops them all. Without
+`data.template`, `server.template` is the template, made outside this product.
+
+**Copy (7.2).** Postgres: `CREATE DATABASE … TEMPLATE …`. MySQL and MariaDB
+(clients `mysql`/`mysqldump`, `mariadb`/`mariadb-dump`): by default server-side,
+table by table (`SET FOREIGN_KEY_CHECKS=0; CREATE TABLE <db>.<t> LIKE
+<template>.<t>; INSERT INTO <db>.<t> SELECT * FROM <template>.<t>` in one batch);
+a template holding views, routines or triggers, or a table name outside
+`[A-Za-z0-9_$]`, is copied by dump into restore instead, as is `copy: dump`.
+`state.template` = `{database, key, copy: template|server-side|dump}`.
+
+Roadmap 0.5 measured (MariaDB 11.8, one machine, one run each):
+
+| Strategy | 353 MB / 200 tables | 13.5 MB / 287 tables |
+|---|---|---|
+| Build from seed | — | ≈ 6.4 s |
+| Dump piped into restore | 10.9 s | 3.3 s |
+| Server-side copy per table | 10.0 s | 1.8 s |
+| Tablespace export, copy-on-write, import | ≈ 3 s | not timed |
+| Whole data volume, copy-on-write | 0.9 s (4.3 GB) | — |
+
+At today's size every simple strategy is under 4 s, so **the faster strategy
+(7.2) is not built**. The seam is `DatabaseStrategy.create` in `src/data.ts`
+(one per server engine, returning how it copied): a tablespace-import strategy
+(copy-on-write files inside the shared server) fits there when the data grows by
+an order of magnitude; a whole-volume copy fits only an own server per environment.
+
+**Queues and mail (7.3).** A queue server must be one container per environment
+(`queues.servers` ⊆ `data.caches`, refused otherwise); `queues.prefix` keys get
+`ae_<project>_<slot>_` as well. Workers are a switch, off by default (roadmap 0.4:
+the local worker set alone is 1.7 GiB). Mail goes to the environment's catcher, or
+with `catcher: off` the parts see `mail.off`.
+
+**Outbound (7.4).** Every key in `outbound.keys` is set to the catcher's `url`
+(`catcher`) or to the empty value (`block`); a `catcher` key without
+`outbound.catcher` is blocked, and `doctor` says so (`outbound-without-catcher`).
+
+**Data class (7.5).** `state.dataClass` is `synthetic` or `real`,
+`state.dataClassSource` says why: the manifest's `data.class`; else `synthetic`
+without databases or with a template built from the seed; else `real` (a template
+made by hand may be a copy of production, so real is the safe guess).
+
+**Reset (7.6).** `reset [<env>]`, a person's act: under the environment's lock the
+template is made current (built again when the inputs changed; the environment must
+have its containers then), and every database is dropped and copied again.
+
 ## Labels
 
 On every service, network and volume the overlay creates:
@@ -314,7 +465,10 @@ while one runs is refused (exit 3).
 | Command | Answer |
 |---|---|
 | `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url}`, then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
-| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[]}}` |
+| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
+| `switch` | `{id, switch, value, was, applied, restarted[], started[], stopped[], state}` |
+| `reset` | `{id, databases[{database, from, copy}], template: {database, built}}` |
+| `caches` | `{caches[{volume, manager}], removed[]}` |
 | `status` | `{environments: [record…], warnings[]}`; with `<env>`: `{environment: record, warnings[]}` |
 | `lifetime` | `{id, state, clocks, maximum, defaultLifetime, changed[], relabelled, warnings[]}` |
 | `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
@@ -330,11 +484,13 @@ while one runs is refused (exit 3).
 
 `doctor` checks: `fixed-container-name`, `published-port`, `external-network`,
 `external-volume`, `absolute-host-path`, `privileged` (also `network_mode: host`,
-`pid: host`), `variable-without-source`, `orphaned`, `unreadable`, and for a running share
-`share-address`, `share-open`, `share-unreachable`. `undecided[]` (same shape,
+`pid: host`), `variable-without-source`, `dependency-mount`,
+`outbound-without-catcher`, `orphaned`, `unreadable`, and for a running share
+`share-address`, `share-open`, `share-unreachable`. Shared caches are neither
+orphaned nor in `notOwned`. `undecided[]` (same shape,
 not counted in `ok`) names what the manifest leaves open (roadmap 9.2):
-`no-links` (ready proves only the gateway), `data-class` (none declared, so a
-share treats it as real), `debug-keys` (a `*DEBUG` key the manifest does not
+`no-links` (ready proves only the gateway), `data-class` (none declared, so it
+is derived, and real unless built from the seed), `debug-keys` (a `*DEBUG` key the manifest does not
 list), `env-file-in-tree` (a service requires a `.env` a fresh tree lacks),
 `builds-image` (a build without an image tag). `notOwned`
 lists containers, volumes and networks without the label (sweep never touches
@@ -343,8 +499,8 @@ them); `null` with `engine` set when the engine did not answer.
 ## Who may open
 
 A clock or default of `never`, a lifetime past the manifest's maximum, an
-agent's extension beyond § Opening rules, `remove --data`, `share` (every data
-class) and lengthening a running share need a person: stdin and stdout are a
+agent's extension beyond § Opening rules, `remove --data`, `reset`, `share`
+(every data class) and lengthening a running share need a person: stdin and stdout are a
 terminal and none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_THREAD_ID`,
 `CODEX_SANDBOX`, `AGENT_SWITCH_HOST_PANE`, `AGENT_SWITCH_PARENT_SESSION`,
 `ANTIGRAVITY_AGENT`, `GEMINI_CLI` is set. No flag claims to be a person; a pipe or
@@ -383,7 +539,7 @@ the same data (A4); the person's machine and its other ports (A5).
 | # | Abuse case | Control | Negative test |
 |---|---|---|---|
 | T1 | An agent session (or a script it starts) shares an environment, or shares `real` data | `share` requires a person for every data class (a terminal, no agent marker; § Who may open); no flag claims to be a person | agent share → exit 2, nothing bound; pipe share → exit 2 |
-| T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a typed confirmation on the terminal that names the data class, the plain-HTTP limit and the deadline; no flag replaces the prompt; a manifest without `data.class` counts as `real` | real share without the typed id → exit 2, still on loopback |
+| T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a typed confirmation on the terminal that names the data class, the plain-HTTP limit and the deadline; no flag replaces the prompt; a class derived from a template made by hand, or no recorded class, counts as `real` | real share without the typed id → exit 2, still on loopback |
 | T3 | A share outlives its deadline (forgotten, the person left) | a share clock always runs (`never` refused), defaults 2h, 30m for `real`, never past the lifetime; `sweep` (before every command, and the supervisor) rebinds to loopback and deletes the credential; a stop ends the share | share past its deadline → after the next command, bound to 127.0.0.1, credential file gone |
 | T4 | Anyone on the network opens the share (no protection), or guesses the credential | HTTP basic auth on the network-facing listener; a credential of 144 random bits per share, rotated on every share, shown once, never stored in plain text (only a salted hash in the declared secret store, `env/share.htpasswd`); after the rebind the product requests the share address and rolls the share back if it answers without asking | unauthenticated request → 401 (fake: the gateway config; real engine: the address) |
 | T5 | The network scans the machine and reaches the database or cache | no service but the gateway publishes a port (overlay, checked before every start and every rebind); the shared database server is reached only over the environment's own networks | after `share`, the overlay publishes only the gateway's port, on the chosen address |
@@ -423,8 +579,9 @@ and a lifetime change that ends earlier cuts it to the lifetime's deadline; both
 recreate only the gateway with its share binding, so the share stays open.
 Lengthening a running share is a person's act; shortening it is open to everyone.
 
-**Data class** (`data.class` in the manifest: `synthetic` or `real`; missing
-counts as `real` and says so): a `real` share asks on the terminal, after
+**Data class**: the record's `dataClass` (§ Data, roadmap 7.5: the manifest's
+`data.class`, else derived from the data source; a record without one counts as
+`real`), so the class a share reads is the one `status` shows. A `real` share asks on the terminal, after
 naming the data class, the plain-HTTP limit and the deadline, for the
 environment id to be typed. Anything else refuses (exit 2).
 
@@ -492,7 +649,7 @@ rules of § Opening rules are refused exactly as for an agent in a terminal.
 | `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
 | `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
 | `environment_stop {}` | `stop` | 2 |
-| `environment_toggle {name, value}` | `switch <env> <name> on\|off` once that command exists (roadmap Phase 6); until then `isError: true`, "not available until switches land" | 2 |
+| `environment_toggle {name, value}` | `switch <env> <name> <value>` (`on\|off`, `off\|shared\|own`, `built\|watch`); recreates only what changes, refuses an impossible selection | 2 |
 | `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
 
 The acting tools take no environment id and no tree: they act on the
@@ -518,7 +675,4 @@ the full server, or `up`, in its own tree.
 
 ## Not in this contract yet
 
-Switching a running environment (Phase 6); `reset` and the data class taken
-from the data source (Phase 7; sharing reads `data.class` from the manifest
-until then). Their seams: the three clocks in every record, `switches` in the
-manifest and the state.
+Nothing yet: every phase up to sharing is described above.

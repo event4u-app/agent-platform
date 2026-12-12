@@ -14,6 +14,8 @@ export interface DbContext {
   engine: Engine;
   server: DataServer;
   database: string;
+  /** The database copied from: the server's template, or a built one (roadmap 7.1). Default: server.template. */
+  template?: string;
   /** The server password, when the manifest names one; reaches the engine through the environment of the docker process only. */
   password: string | null;
 }
@@ -22,14 +24,19 @@ export interface DatabaseStrategy {
   readonly engine: DbEngine;
   readonly port: number;
   exists(ctx: DbContext): Promise<boolean>;
-  create(ctx: DbContext): Promise<void>;
+  /** Makes `database` as a copy of the template; returns how it was copied. */
+  create(ctx: DbContext): Promise<string>;
+  /** Makes `database` empty (a template about to be built). */
+  createEmpty(ctx: DbContext): Promise<void>;
   drop(ctx: DbContext): Promise<void>;
 }
+
+const source = (ctx: DbContext): string => ctx.template ?? ctx.server.template;
 
 function check(ctx: DbContext): void {
   for (const [what, v, re] of [
     ["database", ctx.database, SAFE],
-    ["template", ctx.server.template, SAFE],
+    ["template", source(ctx), SAFE],
     ["user", ctx.server.user, /^[A-Za-z0-9_]+$/],
     ["container", ctx.server.container, CONTAINER],
   ] as const) {
@@ -37,7 +44,7 @@ function check(ctx: DbContext): void {
   }
 }
 
-const PW_VAR = { postgres: "PGPASSWORD", mysql: "MYSQL_PWD" } as const;
+const PW_VAR: Readonly<Record<DbEngine, string>> = { postgres: "PGPASSWORD", mysql: "MYSQL_PWD", mariadb: "MYSQL_PWD" };
 
 function exec(ctx: DbContext, inner: string[]): { args: string[]; env?: Record<string, string> } {
   const name = PW_VAR[ctx.server.engine];
@@ -60,7 +67,12 @@ export const postgres: DatabaseStrategy = {
   },
   async create(ctx) {
     check(ctx);
-    await run(ctx, ["psql", "-U", ctx.server.user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE "${ctx.database}" TEMPLATE "${ctx.server.template}"`], `creating ${ctx.database} from ${ctx.server.template}`);
+    await run(ctx, ["psql", "-U", ctx.server.user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE "${ctx.database}" TEMPLATE "${source(ctx)}"`], `creating ${ctx.database} from ${source(ctx)}`);
+    return "template";
+  },
+  async createEmpty(ctx) {
+    check(ctx);
+    await run(ctx, ["psql", "-U", ctx.server.user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE "${ctx.database}"`], `creating ${ctx.database}`);
   },
   async drop(ctx) {
     check(ctx);
@@ -68,27 +80,68 @@ export const postgres: DatabaseStrategy = {
   },
 };
 
-export const mysql: DatabaseStrategy = {
-  engine: "mysql",
-  port: 3306,
-  async exists(ctx) {
-    check(ctx);
-    const out = await run(ctx, ["mysql", "-u", ctx.server.user, "-N", "-B", "-e", `SELECT 1 FROM information_schema.schemata WHERE schema_name = '${ctx.database}'`], "looking for the database");
-    return out.trim() === "1";
-  },
-  async create(ctx) {
-    check(ctx);
-    await run(ctx, ["mysql", "-u", ctx.server.user, "-e", `CREATE DATABASE \`${ctx.database}\``], `creating ${ctx.database}`);
-    // The pipe runs inside the server container's own shell; both names passed the SAFE pattern above.
-    await run(ctx, ["sh", "-c", `mysqldump -u ${ctx.server.user} --single-transaction --routines --triggers ${ctx.server.template} | mysql -u ${ctx.server.user} ${ctx.database}`], `copying ${ctx.server.template} into ${ctx.database}`);
-  },
-  async drop(ctx) {
-    check(ctx);
-    await run(ctx, ["mysql", "-u", ctx.server.user, "-e", `DROP DATABASE IF EXISTS \`${ctx.database}\``], `dropping ${ctx.database}`);
-  },
-};
+/** A table name the server-side copy quotes with backticks; anything else falls back to the dump. */
+const TABLE = /^[A-Za-z0-9_$]{1,64}$/;
 
-export const STRATEGIES: Readonly<Record<DbEngine, DatabaseStrategy>> = { postgres, mysql };
+/**
+ * MySQL and MariaDB have no CREATE DATABASE … TEMPLATE. The default copy is
+ * server-side per table (CREATE TABLE … LIKE, then INSERT … SELECT), the
+ * fastest simple copy measured in roadmap 0.5; a template holding views,
+ * routines or triggers (which LIKE does not carry), or a table name outside
+ * TABLE, is copied by dump into restore instead, as is copy: dump.
+ */
+function mysqlFamily(engine: "mysql" | "mariadb"): DatabaseStrategy {
+  const client = engine === "mariadb" ? "mariadb" : "mysql";
+  const dump = engine === "mariadb" ? "mariadb-dump" : "mysqldump";
+  const sql = (ctx: DbContext, q: string, what: string): Promise<string> => run(ctx, [client, "-u", ctx.server.user, "-N", "-B", "-e", q], what);
+  return {
+    engine,
+    port: 3306,
+    async exists(ctx) {
+      check(ctx);
+      return (await sql(ctx, `SELECT 1 FROM information_schema.schemata WHERE schema_name = '${ctx.database}'`, "looking for the database")).trim() === "1";
+    },
+    async create(ctx) {
+      check(ctx);
+      const tpl = source(ctx);
+      await run(ctx, [client, "-u", ctx.server.user, "-e", `CREATE DATABASE \`${ctx.database}\``], `creating ${ctx.database}`);
+      if (ctx.server.copy === "server-side") {
+        const others = await sql(
+          ctx,
+          `SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = '${tpl}') + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = '${tpl}') + (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = '${tpl}')`,
+          `reading what ${tpl} holds`,
+        );
+        const tables = (await sql(ctx, `SELECT table_name FROM information_schema.tables WHERE table_schema = '${tpl}' AND table_type = 'BASE TABLE' ORDER BY table_name`, `listing the tables of ${tpl}`))
+          .split(/\r?\n/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        if (Number(others.trim() || "0") === 0 && tables.every((t) => TABLE.test(t))) {
+          if (tables.length) {
+            const batch = ["SET FOREIGN_KEY_CHECKS=0;", ...tables.map((t) => `CREATE TABLE \`${ctx.database}\`.\`${t}\` LIKE \`${tpl}\`.\`${t}\`; INSERT INTO \`${ctx.database}\`.\`${t}\` SELECT * FROM \`${tpl}\`.\`${t}\`;`)].join(" ");
+            await run(ctx, [client, "-u", ctx.server.user, "-e", batch], `copying ${tpl} into ${ctx.database}`);
+          }
+          return "server-side";
+        }
+      }
+      // The pipe runs inside the server container's own shell; both names passed the SAFE pattern above.
+      await run(ctx, ["sh", "-c", `${dump} -u ${ctx.server.user} --single-transaction --routines --triggers ${tpl} | ${client} -u ${ctx.server.user} ${ctx.database}`], `copying ${tpl} into ${ctx.database}`);
+      return "dump";
+    },
+    async createEmpty(ctx) {
+      check(ctx);
+      await run(ctx, [client, "-u", ctx.server.user, "-e", `CREATE DATABASE \`${ctx.database}\``], `creating ${ctx.database}`);
+    },
+    async drop(ctx) {
+      check(ctx);
+      await run(ctx, [client, "-u", ctx.server.user, "-e", `DROP DATABASE IF EXISTS \`${ctx.database}\``], `dropping ${ctx.database}`);
+    },
+  };
+}
+
+export const mysql = mysqlFamily("mysql");
+export const mariadb = mysqlFamily("mariadb");
+
+export const STRATEGIES: Readonly<Record<DbEngine, DatabaseStrategy>> = { postgres, mysql, mariadb };
 
 /** `ae_<project>_<slot>_<name>`, the database an environment owns. */
 export const databaseName = (project: string, slot: number, name: string): string => `ae_${project.replace(/-/g, "_")}_${slot}_${name}`.slice(0, 63);

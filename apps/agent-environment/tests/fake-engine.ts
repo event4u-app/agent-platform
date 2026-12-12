@@ -38,7 +38,7 @@ export class FakeEngine implements Engine {
   holdUp: Promise<void> | null = null;
   /** Answers for `docker <args>` the fake does not know: null keeps the default. */
   down = false;
-  /** Containers recreated by an `up` that named its services (the gateway after a lifetime change). */
+  /** Existing containers an `up` named again (compose recreates them: the gateway after a lifetime change, a part `switch` restarts). */
   recreated: string[] = [];
 
   constructor(model: Record<string, any>) {
@@ -81,6 +81,12 @@ export class FakeEngine implements Engine {
           for (const n of args.slice(2)) this.volumes.delete(n);
           return ok();
         }
+        if (args[1] === "create") {
+          const li = args.indexOf("--label");
+          const [k, v] = (args[li + 1] as string).split("=");
+          this.volumes.set(args.at(-1) as string, { labels: { [k as string]: v as string }, project: "" });
+          return ok();
+        }
         break;
       case "network":
         if (args[1] === "ls") return ok(this.lines([...this.networks].filter(([, v]) => this.match(args, v.labels)).map(([k, v]) => ({ ID: `id-${k}`, Name: k, Labels: labelText(v.labels) }))));
@@ -117,22 +123,59 @@ export class FakeEngine implements Engine {
     return rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : "");
   }
 
+  /** database → table → rows, so copies and resets can be checked. */
+  tables = new Map<string, Map<string, number>>();
+  /** database → views, routines and triggers it holds (the server-side copy falls back to the dump). */
+  extras = new Map<string, number>();
+  /** What a template build (`compose run`) writes into the database it is given. */
+  seed = new Map<string, number>([["users", 2], ["plans", 5]]);
+  /** A template build fails (exit 1). */
+  buildFails = false;
+  /** `compose run` calls: the database each one was given. */
+  builds: string[] = [];
+
+  private copyTables(from: string, to: string, only?: string): void {
+    const src = this.tables.get(from) ?? new Map<string, number>();
+    const dst = this.tables.get(to) ?? new Map<string, number>();
+    for (const [t, n] of src) if (only === undefined || t === only) dst.set(t, n);
+    this.tables.set(to, dst);
+  }
+
   private db(args: string[], opts: RunOptions): ExecResult {
+    void opts;
     const sql = args[args.length - 1] as string;
     let m = /datname = '([^']+)'|schema_name = '([^']+)'/.exec(sql);
     if (m) return ok(this.databases.has((m[1] ?? m[2]) as string) ? "1\n" : "");
-    m = /CREATE DATABASE ["`]([^"`]+)["`]/.exec(sql);
+    if (/information_schema\.views/.test(sql)) {
+      const db = /table_schema = '([^']+)'/.exec(sql)?.[1] as string;
+      return ok(`${this.extras.get(db) ?? 0}\n`);
+    }
+    if (/information_schema\.tables/.test(sql)) {
+      const db = /table_schema = '([^']+)'/.exec(sql)?.[1] as string;
+      return ok([...(this.tables.get(db)?.keys() ?? [])].sort().map((t) => `${t}\n`).join(""));
+    }
+    if (sql.startsWith("SET FOREIGN_KEY_CHECKS=0;")) {
+      for (const x of sql.matchAll(/CREATE TABLE `([^`]+)`\.`([^`]+)` LIKE `([^`]+)`\.`([^`]+)`/g)) this.copyTables(x[3] as string, x[1] as string, x[2] as string);
+      return ok();
+    }
+    m = /CREATE DATABASE ["`]([^"`]+)["`](?: TEMPLATE "([^"]+)")?/.exec(sql);
     if (m) {
       this.databases.add(m[1] as string);
+      this.tables.set(m[1] as string, new Map());
+      if (m[2]) this.copyTables(m[2], m[1] as string);
       return ok();
     }
     m = /DROP DATABASE IF EXISTS ["`]([^"`]+)["`]/.exec(sql);
     if (m) {
       this.databases.delete(m[1] as string);
+      this.tables.delete(m[1] as string);
       return ok();
     }
-    if (/mysqldump/.test(sql)) return ok();
-    void opts;
+    m = /(?:mysqldump|mariadb-dump) .* (\S+) \| \S+ -u \S+ (\S+)$/.exec(sql);
+    if (m) {
+      this.copyTables(m[1] as string, m[2] as string);
+      return ok();
+    }
     return fail(`fake engine: unknown exec ${args.join(" ")}`);
   }
 
@@ -143,7 +186,7 @@ export class FakeEngine implements Engine {
     };
     const files = args.flatMap((a, i) => (a === "-f" ? [args[i + 1] as string] : []));
     const project = opt("-p");
-    const sub = args.find((a) => ["config", "up", "stop", "start", "down", "ps", "exec", "logs"].includes(a));
+    const sub = args.find((a) => ["config", "up", "stop", "start", "down", "ps", "exec", "logs", "run", "rm"].includes(a));
     if (!project) {
       if (sub === "config") return ok(JSON.stringify(this.model));
       return fail("fake engine: compose without -p");
@@ -162,13 +205,14 @@ export class FakeEngine implements Engine {
         for (const [svc, s] of Object.entries(model.services as Record<string, any>)) {
           if (named.length && !named.includes(svc)) continue;
           const name = `${project}-${svc}-1`;
+          const existed = this.containers.has(name);
           const c: Container = this.containers.get(name) ?? { name, service: svc, state: "created", labels: s.labels ?? {}, project };
           c.labels = s.labels ?? {};
           const p = Array.isArray(s.ports) ? s.ports[0] : undefined;
           if (p) c.ports = `${p.host_ip ?? "0.0.0.0"}:${p.published}->${p.target}/tcp`;
           if (start) c.state = "running";
           this.containers.set(name, c);
-          if (named.length) this.recreated.push(name);
+          if (named.length && existed) this.recreated.push(name);
         }
         return ok();
       }
@@ -192,6 +236,19 @@ export class FakeEngine implements Engine {
       }
       case "logs":
         return ok("web-1  | GET / 200\n");
+      case "run": {
+        const e = args[args.indexOf("-e") + 1] as string;
+        const db = e.slice(e.indexOf("=") + 1);
+        this.builds.push(db);
+        if (this.buildFails) return fail("seeding failed: table users already exists", 1);
+        this.tables.set(db, new Map(this.seed));
+        return ok();
+      }
+      case "rm": {
+        const named = args.slice(args.indexOf("rm") + 1).filter((a) => !a.startsWith("-"));
+        for (const svc of named) this.containers.delete(`${project}-${svc}-1`);
+        return ok();
+      }
     }
     return fail(`fake engine: unknown compose call ${args.join(" ")}`);
   }

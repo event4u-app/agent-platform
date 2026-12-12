@@ -7,7 +7,8 @@ import { notFoundEnv } from "./errors.js";
 import { type Env, layout, openHome, readJson, writeGuarded } from "./home.js";
 import type { GuardInput } from "./guard.js";
 import type { Clocks } from "./lifetime.js";
-import type { DbEngine } from "./manifest.js";
+import type { DataClass, DbEngine } from "./manifest.js";
+import type { SwitchSource } from "./selection.js";
 
 export type EnvState = "starting" | "ready" | "degraded" | "failed" | "stopped" | "parked";
 export const RUNNING: readonly EnvState[] = ["starting", "ready", "degraded"];
@@ -41,8 +42,17 @@ export interface EnvRecord {
   /** The names of the secrets rendered, never their values. */
   secretKeys: string[];
   links: LinkResult[];
-  /** Phase 6 seam: switch → on|off as resolved at start. */
-  switches: Record<string, "on" | "off">;
+  /** switch → its state: on|off, off|shared|own (a part with its own stack), built|watch (a dev server). */
+  switches: Record<string, string>;
+  /** switch → where its state came from: the manifest's default, the tree's changes, or a person's switch. */
+  switchSources?: Record<string, { source: SwitchSource; detail: string }>;
+  /** Main-stack containers joined to this environment's networks (stacks in shared). */
+  joined?: string[];
+  /** Roadmap 7.5: synthetic or real, from the data source; `dataClassSource` says why. */
+  dataClass?: DataClass;
+  dataClassSource?: string;
+  /** Roadmap 7.1: the template the databases were copied from, and how. */
+  template?: { database: string; key: string | null; copy: string | null } | null;
   /** Where the gateway listens; 127.0.0.1 until shared. */
   bind: { address: string; shared: boolean };
   /** The running share (roadmap Phase 8), null or absent when not shared. */
@@ -54,7 +64,7 @@ export interface EnvRecord {
   updated: string;
 }
 
-export type DataClass = "synthetic" | "real";
+export type { DataClass };
 
 export interface ShareInfo {
   address: string;
