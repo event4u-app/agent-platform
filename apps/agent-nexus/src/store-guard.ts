@@ -15,7 +15,7 @@
 // Its file access lives in ./store-guard-io.ts, one per product.
 import { randomBytes } from "node:crypto";
 
-import { appendHeld, claimHeld, heldReadable, listHeld, readHeld, readHitsText, removeHeld, writeHitsText } from "./store-guard-io.js";
+import { appendHeld, claimHeld, heldReadable, listHeld, readHeld, readHitsText, removeHeld, strandedAside, writeHitsText } from "./store-guard-io.js";
 import { describeRefusal, type GuardRefusal, guardWrite, REDACTED, redactForWrite, requireGuard, type WriteGuard } from "./vendor/secret-guard/index.js";
 
 const PRODUCT = "agent-nexus";
@@ -166,11 +166,18 @@ export type QuarantineState = { stores: Record<string, number>; total: number };
 /** `<store>.jsonl.draining-<pid>-<tag>`: a held file a re-arm claimed and has not finished. */
 const DRAINING = /^(.+\.jsonl)\.draining-(\d+)(?:-[0-9a-f]+)?$/;
 
-/** The held file a quarantine entry belongs to (`<store>.jsonl`), or null for anything else. */
-const heldFile = (f: string): string | null => DRAINING.exec(f)?.[1] ?? (f.endsWith(".jsonl") ? f : null);
+/**
+ * The held file a quarantine entry belongs to (`<store>.jsonl`), or null for anything else. An entry a
+ * stopped claim or remove left under its aside name, its own name taken meanwhile, belongs to the file it was.
+ */
+const heldFile = (f: string): string | null => {
+  const was = strandedAside(f) ?? f;
+  return DRAINING.exec(was)?.[1] ?? (was.endsWith(".jsonl") ? was : null);
+};
 
-/** A drain this process or a gone one left: taken up again. One a live process holds is its own. */
+/** A drain, or a stranded aside entry, this process or a gone one left: taken up again. One a live process holds is its own. */
 function leftOver(f: string): boolean {
+  if (strandedAside(f) !== null) return true;
   const m = DRAINING.exec(f);
   if (!m) return false;
   const pid = Number(m[2]);

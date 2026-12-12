@@ -7,7 +7,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { appendConfined, confineDir, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { appendConfined, confineDir, recoverAsides, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
 import { existingConfined, listConfined, readConfinedText, removeConfined } from "./plain-read.js";
 
 const PRODUCT = "agent-switch";
@@ -56,10 +56,19 @@ const sizeOf = (c: ConfinedDir, name: string): number => {
   }
 };
 
-/** The names in the quarantine folder; none when it is missing or reached through a link. */
+/** A held file's aside name a stopped claim or remove left behind (see `strandedAside`) maps to the name it had. */
+export { strandedAside } from "./plain-dir.js";
+
+/**
+ * The names in the quarantine folder; none when it is missing or reached through a link. A claim or
+ * remove stopped between its two renames is put back under its name first; one whose name was taken
+ * meanwhile stays under its aside name, listed with the rest.
+ */
 export function listHeld(): string[] {
   const c = heldDir();
-  return c ? listConfined(c) : [];
+  if (!c) return [];
+  recoverAsides(c);
+  return listConfined(c);
 }
 
 /** A held file's text; null when it cannot be read there (a link, the folder moved, past the limit). */

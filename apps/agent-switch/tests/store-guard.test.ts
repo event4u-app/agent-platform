@@ -235,3 +235,43 @@ test("a line appended while a re-arm claims the held file stays in the claimed f
   assert.deepEqual(replayed, ["first", "second"]);
   assert.equal(quarantineState().total, 0);
 });
+
+test("a re-arm stopped between the two renames of its claim: the next count and re-arm find the held lines, also when the name was taken", () => {
+  // road-to-a-confined-store-that-loses-no-line 2.1: a claim is two renames (to an aside name, then to the draining
+  // name), and a process that stops between them leaves the held file under the aside name.
+  const replayed: string[] = [];
+  onRearm("activity", (x) => replayed.push(x));
+  const stopClaim = () => {
+    const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
+    const real = nodeFs.renameSync;
+    let calls = 0;
+    (nodeFs as { renameSync: unknown }).renameSync = function (this: unknown, ...a: unknown[]) {
+      if (++calls > 1) throw Object.assign(new Error("stopped"), { code: "ESTOPPED" });
+      return (real as (...x: unknown[]) => void).apply(this, a);
+    };
+    syncBuiltinESMExports();
+    try {
+      rearmGuard();
+    } finally {
+      nodeFs.renameSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.ok(fs.readdirSync(quarantineDir()).some((n) => n.endsWith(".aside")), "the claim stopped between its renames");
+  };
+  setGuardForTests(null);
+  assert.equal(cleanForStore("activity", "one"), null);
+  setGuardForTests(guardWrite);
+  stopClaim();
+  assert.deepEqual(quarantineState(), { stores: { activity: 1 }, total: 1 }, "counted after the stop");
+  assert.deepEqual(fs.readdirSync(quarantineDir()), ["activity.jsonl"], "put back under its name");
+
+  stopClaim();
+  setGuardForTests(null);
+  assert.equal(cleanForStore("activity", "two"), null, "held meanwhile, under the name the aside had");
+  setGuardForTests(guardWrite);
+  assert.deepEqual(quarantineState(), { stores: { activity: 2 }, total: 2 }, "both counted; neither overwritten");
+  assert.equal(rearmGuard().replayed, 2);
+  assert.deepEqual(replayed.sort(), ["one", "two"]);
+  assert.equal(quarantineState().total, 0);
+  assert.deepEqual(fs.readdirSync(quarantineDir()), []);
+});
