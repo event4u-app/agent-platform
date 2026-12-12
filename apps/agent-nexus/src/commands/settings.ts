@@ -4,7 +4,7 @@
  */
 
 import { parseQuietHours, formatQuietHours } from "../quiet-hours.js";
-import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions, readOfferBranchDelete, setOfferBranchDelete, readActiveCliRepair, setActiveCliRepair } from "../profiles.js";
+import { die, readOsNotifications, setOsNotifications, readQuietHours, setQuietHours, readKeepSignedIn, setKeepSignedIn, readTerminalSync, setTerminalSync, readCodexAutoReset, setCodexAutoReset, readPromptSuggestions, setPromptSuggestions, readOfferBranchDelete, setOfferBranchDelete, readEnvironmentNotices, setEnvironmentNotices, readActiveCliRepair, setActiveCliRepair } from "../profiles.js";
 import { readActivity, ACTIVITY_MAX_LINES } from "../activity.js";
 import { readGuiSettings, writeGuiSettings, applyGuiSetting, changedBy, type GuiSettingUpdate } from "../gui-settings.js";
 import { appendNotification, readNotifications, clearNotifications, NotificationKind, readMutedNotices, storedMutedNotices, writeMutedNotices } from "../notifications.js";
@@ -237,6 +237,24 @@ export function cmdWorktreeBranchOffer(sub: string | undefined, json = false): v
   const enabled = readOfferBranchDelete();
   if (json) console.log(JSON.stringify({ enabled }));
   else console.log(`Offer to delete a removed tree's merged branch ${enabled ? "ON" : "OFF"}${enabled ? " — after Remove or Clean up the app asks once more, and git checks again" : ""}.`);
+}
+
+/** `agent-nexus environment-notices [on|off|status] [--json]` — whether the window turns Agent
+ *  Environment's clock warnings (`status --json` → `warnings`) into notices. On by default; off
+ *  lets the product's own desktop notification reach the person. */
+export function cmdEnvironmentNotices(sub: string | undefined, json = false): void {
+  if (sub === "on" || sub === "off") {
+    const on = sub === "on";
+    if (readEnvironmentNotices() !== on) {
+      setEnvironmentNotices(on);
+      logActivity("settings", null, `environment warning notices ${on ? "on" : "off"}`, "user changed it");
+    }
+  } else if (sub && sub !== "status") die("usage: agent-nexus environment-notices [on|off|status] [--json]");
+  const enabled = readEnvironmentNotices();
+  if (json) console.log(JSON.stringify({ enabled }));
+  else console.log(enabled
+    ? "Environment warning notices ON — the window shows Agent Environment's clock warnings as notices, with Extend for a lifetime."
+    : "Environment warning notices OFF — the window stays quiet about them, so Agent Environment's own desktop notification reaches you (macOS, Linux).");
 }
 
 /** `agent-nexus active-cli-repair [on|off|status] [--json]` — whether a command Agent Switch's CLI
