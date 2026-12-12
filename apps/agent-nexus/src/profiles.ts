@@ -13,7 +13,7 @@ import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
 import { parseQuietHours } from "./quiet-hours.js";
 import { readPinAt } from "./account-pin.js";
 import { refuseSecrets } from "./store-guard.js";
-import { confineBelow, confineDir, copyTreeConfined, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { confineBelow, confineDir, copyTreeConfined, recoverAsides, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
 import { existingConfined, removeConfined as removeHeldFile, withConfinedLock } from "./plain-read.js";
 
 export const HOME = os.homedir();
@@ -258,6 +258,10 @@ export function profileExists(providerId: ProviderId, name: string): boolean {
 export function listProfiles(providerId: ProviderId): string[] {
   const dir = path.join(ROOT, providerId);
   if (!fs.existsSync(dir)) return [];
+  // A rename stopped between its two steps left a profile folder aside: it goes back under its name. One whose
+  // name was taken meanwhile stays aside, never listed (a dot name is no profile name).
+  const here = existingConfined(ROOT, [providerId], keptBelowRoot);
+  if (here) recoverAsides(here);
   const isDir = (e: fs.Dirent) => {
     if (e.isDirectory()) return true;
     if (!e.isSymbolicLink()) return false;
@@ -269,7 +273,7 @@ export function listProfiles(providerId: ProviderId): string[] {
   };
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => isDir(e) && fs.existsSync(path.join(dir, e.name, "config")))
+    .filter((e) => !e.name.startsWith(".") && isDir(e) && fs.existsSync(path.join(dir, e.name, "config")))
     .map((e) => e.name)
     .sort();
 }
@@ -741,6 +745,9 @@ export function renameProfile(providerId: ProviderId, from: string, to: string, 
   // The new name becomes a folder name and the keychain hash input: a credential in it refuses the rename.
   refuseSecrets("profile-dir", to);
   return withFileLockSync(STATE_FILE, () => {
+    // A rename stopped between its two steps left a profile folder aside: it goes back under its name first.
+    const here = existingConfined(ROOT, [providerId], keptBelowRoot);
+    if (here) recoverAsides(here);
     if (!profileExists(providerId, from)) throw new Error(`profile "${from}" does not exist`);
     if (profileExists(providerId, to)) throw new Error(`profile "${to}" already exists`);
 

@@ -325,6 +325,27 @@ test("renameProfile moves the config dir and carries active + label", () => {
   assert.throws(() => P.renameProfile("codex", "ghost", "x"), /does not exist/);
 });
 
+test("renameProfile puts back a profile folder a rename stopped between its two steps left aside", () => {
+  fs.rmSync(P.STATE_FILE, { force: true });
+  fs.mkdirSync(P.configDir("codex", "stuck"), { recursive: true });
+  fs.writeFileSync(path.join(P.configDir("codex", "stuck"), "auth.json"), "{}");
+  // What renameConfined leaves when its process stops after the first of its two renames.
+  fs.renameSync(path.join(HOME, "codex", "stuck"), path.join(HOME, "codex", `.stuck.${process.pid}-0123456789abcdef.aside`));
+  P.renameProfile("codex", "stuck", "freed");
+  assert.equal(fs.readFileSync(path.join(P.configDir("codex", "freed"), "auth.json"), "utf8"), "{}");
+  assert.deepEqual(fs.readdirSync(path.join(HOME, "codex")).filter((n) => n.endsWith(".aside")), []);
+});
+
+test("listProfiles puts back a profile folder a stopped rename left aside, and never lists one whose name is taken", () => {
+  fs.mkdirSync(P.configDir("antigravity", "back"), { recursive: true });
+  fs.mkdirSync(P.configDir("antigravity", "twice"), { recursive: true });
+  const prov = path.join(HOME, "antigravity");
+  fs.renameSync(path.join(prov, "back"), path.join(prov, `.back.${process.pid}-0123456789abcdef.aside`));
+  fs.mkdirSync(path.join(prov, `.twice.${process.pid}-0123456789abcdef.aside`, "config"), { recursive: true });
+  assert.deepEqual(P.listProfiles("antigravity").filter((n) => n === "back" || n.includes("twice")), ["back", "twice"]);
+  assert.ok(fs.existsSync(path.join(prov, `.twice.${process.pid}-0123456789abcdef.aside`)), "kept, not overwritten");
+});
+
 test("renameProfile carries the Claude credential across the config-path (keychain-hash) change", () => {
   fs.rmSync(P.STATE_FILE, { force: true });
   const from = P.configDir("claude", "src");

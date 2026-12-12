@@ -6,7 +6,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { appendConfined, confineDir, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { appendConfined, confineDir, recoverAsides, renameConfined, stillConfined, strandedAside, writeConfined, type ConfinedDir } from "./plain-dir.js";
 import { existingConfined, listConfined, readConfinedText, removeConfined } from "./plain-read.js";
 
 const PRODUCT = "agent-nexus";
@@ -55,10 +55,35 @@ const sizeOf = (c: ConfinedDir, name: string): number => {
   }
 };
 
-/** The names in the quarantine folder; none when it is missing or reached through a link. */
+/** A held file's aside name a stopped claim left behind (see `strandedAside`) maps to the name it had. */
+export { strandedAside } from "./plain-dir.js";
+
+/**
+ * A stranded aside entry whose file has a second name: another process is putting it back right now (a link
+ * made, the aside name not removed yet). The name it goes back under holds the same lines, so it is not read twice.
+ * Remaining window: two processes re-arming while a stranded claim is put back can each take one of its names
+ * between a listing and a claim and replay its lines twice; a re-arm runs from one process at a time.
+ */
+export function heldPuttingBack(name: string): boolean {
+  const c = heldDir();
+  if (!c || strandedAside(name) === null) return false;
+  try {
+    return fs.lstatSync(path.join(c.dir, name)).nlink > 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The names in the quarantine folder; none when it is missing or reached through a link. A claim stopped
+ * between its two renames is put back under its name first, a remove stopped there is finished; a claim whose
+ * name was taken meanwhile stays under its aside name, listed with the rest.
+ */
 export function listHeld(): string[] {
   const c = heldDir();
-  return c ? listConfined(c) : [];
+  if (!c) return [];
+  recoverAsides(c);
+  return listConfined(c);
 }
 
 /** A held file's text; null when it cannot be read there (a link, the folder moved, past the limit). */

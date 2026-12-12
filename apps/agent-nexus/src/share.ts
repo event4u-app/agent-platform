@@ -37,7 +37,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isAccountScopedKey } from "./claude-settings.js";
 import { keepUnknown, readStored } from "./keep-unknown.js";
-import { confineDir, renameConfined, writeConfined } from "./plain-dir.js";
+import { confineDir, recoverAsides, renameConfined, writeConfined, type Recovered } from "./plain-dir.js";
 
 type ItemKind = "file" | "dir" | "log";
 
@@ -183,6 +183,24 @@ export function mergePromptHistory(src: string, extra: string): number {
   }
 }
 
+/**
+ * Puts back what a rename stopped between its two steps left aside in the profile folder (an adopted log on
+ * its way to its backup name), as actions; one whose name was taken meanwhile is kept and named.
+ */
+function recoverProfile(targetDir: string): string[] {
+  let r: Recovered;
+  try {
+    r = recoverAsides(profileDir(targetDir));
+  } catch {
+    return []; // a link at the folder: the steps below refuse it
+  }
+  return [
+    ...r.restored.map((n) => `restored ${n} (a stopped rename had left it aside)`),
+    ...r.kept.map((n) => `kept ${n}: a stopped rename left it aside and its name is taken again`),
+    ...r.failed.map((n) => `could not put back ${n}: a stopped rename left it aside`),
+  ];
+}
+
 /** Merge a profile's own prompt history into the shared one, keep the original
  *  as a backup next to it, and leave the slot free for the link. */
 function adoptLog(src: string, dst: string, name: string): string {
@@ -229,6 +247,7 @@ export function applySharing(sourceDir: string, targetDir: string, withHistory: 
   const items = withHistory ? [...BASE_ITEMS, ...LOG_ITEMS, ...HISTORY_ITEMS] : [...BASE_ITEMS, ...LOG_ITEMS];
   const managed = new Set(readManifest(targetDir));
   fs.mkdirSync(targetDir, { recursive: true, mode: 0o700 });
+  actions.push(...recoverProfile(targetDir));
 
   for (const item of items) {
     const src = path.join(sourceDir, item.name);
@@ -308,7 +327,7 @@ export function applySharing(sourceDir: string, targetDir: string, withHistory: 
  * unexpected directory in place of a link is reported, never clobbered.
  */
 export function syncSharing(sourceDir: string, targetDir: string): string[] {
-  const actions: string[] = [];
+  const actions: string[] = fs.existsSync(targetDir) ? recoverProfile(targetDir) : [];
   for (const name of readManifest(targetDir)) {
     const src = path.join(sourceDir, name);
     const dst = path.join(targetDir, name);
