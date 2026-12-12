@@ -260,18 +260,19 @@
     },
     {
       "name": "environment-manifest-proposal",
-      "path": "<main>-environment/agent-environment.yml, else <main checkout>/agent-environment.yml",
+      "path": "the environment repository above the folder (its file's project section stays; init appends the environment section), else <main>-environment/agent-environment.yml, else <main checkout>/agent-environment.yml",
       "root": "workspace",
       "format": "yaml: the manifest (environment.md § Manifest), every line with a # from: comment",
       "writer": [
-        "src/init.ts"
+        "src/init.ts",
+        "src/project-init.ts"
       ],
       "readers": [
         "src/manifest.ts"
       ],
       "privacy": "project",
       "owner": "project",
-      "delete_path": "delete the file; init never replaces one without --force",
+      "delete_path": "delete the file (in an environment repository: its environment section, or the file with its project section); init never replaces one without --force, nor one with a project section; project init never replaces one",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
@@ -279,7 +280,7 @@
         "environment.manifest"
       ],
       "session_text": true,
-      "note": "Meant to be committed in the project's environment repository: it names secret keys, never values. Written through writeGuarded (store environment.manifest)."
+      "note": "Meant to be committed in the project's environment repository: it names secret keys, never values. Written by init through writeGuarded (store environment.manifest); init's append to a project-only file and project init --write (the project section, into --into, else this folder) pass guardCheck over the full text (store environment.manifest) first."
     },
     {
       "name": "environment-templates",
@@ -303,6 +304,29 @@
       ],
       "session_text": false,
       "note": "The template databases built from the seed (roadmap 7.1), keyed by the content of their inputs; beyond the newest 3 they are dropped. Written through writeGuarded (store environment.templates)."
+    },
+    {
+      "name": "environment-setups",
+      "path": ".event4u/environment/setups/<project>-<12 hex>.json",
+      "root": "home",
+      "format": "json: {schema: 1, repository, name, cloned: [{member, path, dir, remote, branch, at, identity, created, pending?}]}, which members setup cloned into one environment repository (environment.md § Environment repository)",
+      "writer": [
+        "src/setup.ts"
+      ],
+      "readers": [
+        "src/setup.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment setup --undo; else delete the file; everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "environment.setups"
+      ],
+      "session_text": false,
+      "note": "Written by setup (environment-repository roadmap 2.1, 2.2) through writeGuarded (store environment.setups); setup --undo shrinks it to the members it kept and deletes it when none is left."
     },
     {
       "name": "environment-engine",

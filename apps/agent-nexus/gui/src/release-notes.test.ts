@@ -21,9 +21,9 @@ import {
  * where a parent `node_modules/@types/node` happens to be reachable, which is
  * true in a full checkout and false in CI's `working-directory: gui` +
  * `npm ci`. The real captured body is asserted in the CLI mirror's test, and
- * `tests/release-notes.test.ts` byte-compares the two mirror sources — a
- * stronger guarantee than a shared input, since it makes the implementations
- * themselves unable to drift.
+ * both products and both trees bundle one copy of the code from
+ * `packages/app-support`, and `tests/app-support-vendor.test.mjs` at the repo
+ * root fails when a copy drifts — a stronger guarantee than a shared input.
  */
 const FIXTURE = [
   "### Release highlights",
@@ -47,7 +47,7 @@ const FIXTURE = [
   "**MCP Worker deployed:** `v14.2.0-53e0661`",
 ].join("\n");
 
-describe("release-note normalisation (GUI mirror of the CLI release-notes module)", () => {
+describe("release-note normalisation (GUI copy of the shared release-notes module)", () => {
   it("removes single- and multi-line HTML comments", () => {
     expect(stripHtmlComments("a <!-- x --> b")).toBe("a  b");
     expect(stripHtmlComments("a <!-- x\ny\n--> b")).toBe("a  b");

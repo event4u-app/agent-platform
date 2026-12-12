@@ -75,6 +75,12 @@ status: open
       (voice roadmap 0.5) and the owner's machine. Revisit if the owner allows a recording after
       all: its row is added in the same change as its first writer (`check-stores` matches
       writers by markers of existing rows, so a new path is not refused by itself).
+      progress (2026-12-12): the registry half holds — `tests/check-stores.test.mjs` "privacy 1.7" asserts the
+      three rows (`voice-models`, `mcp-audit`, `mcp-starts`), each with its `delete_path`, and that no row holds
+      audio. The watcher half also needs a watcher the ear crate can use: `NX:voice/Cargo.toml` has no
+      dependencies and no watcher crate is in its lock or available offline, so the test takes either a
+      dev-dependency (supply-chain intake, owner question) or per-OS FFI (FSEvents, inotify,
+      ReadDirectoryChangesW).
 
 ## Phase 2 — Writers that arrive later
 

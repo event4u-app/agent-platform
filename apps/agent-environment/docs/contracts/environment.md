@@ -45,6 +45,7 @@ environments/<id>/env/<service>.env   rendered values (may hold secrets, D9)
 environments/<id>/env/compose.env     values for the model's own ${VAR}
 ops/<op>.json, ops/<op>.events.jsonl  operation records and their events
 templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
+setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
 ```
 
 **Secrets (D9).** The manifest names secret keys; this process reads their values
@@ -68,8 +69,12 @@ live pid is waited for (15 s), then refused with exit 3.
 the root workspace pins; the one runtime dependency: `init` and `doctor` read the
 project's own Compose files, which use the full YAML language). An unknown key is
 refused, never ignored. Found by `--manifest`, else in the folder or a folder
-above, else in `<main>-environment/` beside the main checkout of the folder's
-repository.
+above (an environment repository's file above a member is found this way), else in
+`<main>-environment/` beside the main checkout of the folder's repository. An
+environment repository's file holds the manifest as its `environment` section
+(§ Environment repository); a file with only a project section is refused by
+`plan`, `up` and the other commands that need a manifest (exit 2, pointing to
+`init`); `doctor` then reports it and reads only the engine.
 
 ```yaml
 version: 1                       # required; this contract reads 1
@@ -153,6 +158,115 @@ its key, when it holds an `http(s)` address on loopback with a port other than t
 environment's own, the engine's host alias (`host.docker.internal`), or a host in
 `forbidden_hosts` or below it. A value with a line break or a single quote is
 refused (an env file cannot carry it unchanged).
+
+## Environment repository
+
+`<project>-environment`, a small Git repository that holds `agent-environment.yml` with a
+project section, `env/` (templates with key names), and — only when the project uses
+agent-config — `agents/` and `settings/`. The members are cloned below it by `setup`
+and are not part of its history. Owned by
+`agents/roadmaps/road-to-an-environment-repository-per-project.md` (steps ER 1.1–2.3).
+
+Its file is a **project file**: `schema`, `name`, a `project` section, an `environment`
+section, or both. A file is read as a project file when it has `schema`, an
+`environment` key or a `project` that is a mapping; otherwise it is the flat manifest
+above. The environment section holds the flat manifest's keys except `version` and
+`project` (the file's `schema` and `name` stand for them; giving them there is refused).
+Without its own `repositories` it takes the project's members as repositories, the
+`main` member as main.
+
+```yaml
+schema: 1
+name: shop
+project:
+  main: api                        # a member name; optional
+  members:                         # at least one
+    api:
+      path: shop-api               # relative to this file, forward slashes
+      remote: "git@github.com:acme/shop-api.git"
+      branch: main                 # the branch setup clones; optional
+      role: backend                # a free label; optional
+    web:
+      path: clients/shop-web
+      remote: "https://github.com/acme/shop-web.git"
+      optional: true               # setup clones it only with --with web
+  modules:                         # folders in a member that carry agent material
+    - api:app/Modules/DailyReport  #   <member>:<path inside that member>
+environment:                       # the manifest above, without version and project
+  compose: { repository: api, files: [compose.yml] }
+  gateway: { routes: [ { path: /, service: web, port: 80 } ] }
+```
+
+Rules the reader enforces (`src/project-file.ts`, `src/manifest.ts`):
+
+- **Member names** match `^[a-z0-9][a-z0-9_-]{0,62}$`; `role` the same pattern. A name of
+  digits only is no member name.
+- **Member paths** are relative, with forward slashes; `..` only at the start (a main
+  repository naming its siblings); no `~`, no colon, no backslash, no segment `.git`, no
+  character Windows refuses (`<>:"|?*`, control characters), no device name (`con`,
+  `COM1`, `COM¹`…), no segment ending in a dot or space. Two members never share a
+  folder or hold one another. `setup` places only members below the repository; one
+  outside (or the repository's own folder, or one holding it) is `outside`.
+- **Remotes** are an `https`, `http`, `ssh`, `git` or `file` URL, or `user@host:path`.
+  Refused: a credential in the URL (user or token for `https`/`http`, a password for
+  any, a query or fragment, where tokens hide), a remote helper (`<transport>::…`), a
+  leading `-`, whitespace. A remote reaches Git as an argument; Git runs with
+  `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file` besides.
+- **Branches** match `[A-Za-z0-9._/-]+`, no leading `-`, no `..`, no `//`, not ending in
+  `/`, `.` or `.lock`.
+- **Modules** are `<member>:<path>` with the path rules of a file reference, once each.
+  A module's agents folder lands in the environment repository at
+  `agents/<member>/<path>/` (roadmap § Mapping).
+- Errors name the key and its line: `{"error": {"exit": 2, "message": "…", "file": "…", "errors": [{"key", "line", "message"}]}}`.
+
+**Finding it** (`project`, `setup`, `init`). From any folder, the reader walks upward
+past every member's `.git` to the nearest folder whose `agent-environment.yml` has a
+project section. An `agent-environment.yml` without one (a flat manifest) is passed over;
+one that does not parse stops the walk (exit 2). An environment repository inside
+another is refused (exit 2). None above: `project` and `setup` exit 1; `init` writes as
+without one.
+
+**`init`** without `--out` writes into that environment repository. When its file has
+only a project section, the proposal is appended as the environment section (the file's
+text stays the prefix, unchanged; the merged text is validated and passes the secret
+guard first) and the answer carries `appended: true`. A file that already has a project
+section is never replaced, also not with `--force`. A target that is a symlink is
+refused.
+
+**Member states** (`project`, read from disk, no process): `present` (a folder with
+`.git`), `missing`, `not-a-repository`, `not-a-folder`, `outside` (the path, or its real
+path through a symlink, leaves the repository).
+
+**`setup`** reads the file and, per member in file order: clones a missing one into a
+fresh folder beside its place and moves it there only while the place is still free
+(`git clone --no-recurse-submodules [--branch <b>] -- <remote> <temp>`), fetches a clean
+present one whose `origin` is the file's remote (no merge, no checkout), and skips with a
+reason every other: dirty (setup never touches a member with uncommitted changes), an
+origin that differs, a `.git` file (a linked worktree), optional without `--with`, no
+remote, not a repository, outside. Running it again clones nothing new. It writes the
+`setups` record before the first clone (so a refused record clones nothing) and again
+after, with the identity of each clone (its `.git` folder and remote). A member present
+below the repository that the repository's own Git does not ignore is named in
+`unignored`; setup never edits `.gitignore`. Git runs without a shell, with
+`GIT_TERMINAL_PROMPT=0`; a Git message copied into a reason has URL credentials and
+queries masked. `setup` is the one command of this section that starts a process, and
+only Git; none of them sweeps.
+
+**`setup --undo`** removes only members the record names that are still the checkout
+setup cloned (same `.git` identity and remote), and only when nothing local would be
+lost: no uncommitted, untracked or ignored file, no file marked assume-unchanged or
+skip-worktree, no stash, no commit on no remote (the reflog included), no other worktree.
+It moves the member aside, checks it again there and removes it only then; a check that
+fails moves it back. Folders setup created for a member go with it when empty. Every
+other member is kept and named with its reason, and stays in the record so a later undo
+can remove it; there is no force. The record is keyed by the repository's real path:
+after moving the repository, undo finds no record.
+
+The `setups` record: `{schema: 1, repository, name, cloned: [{member, path, dir, remote, branch, at, identity: {dev, ino}, created: [<folder>], pending?}]}`,
+`identity` the `.git` folder's device and inode as decimal strings, `created` the folders
+the clone created (repository-relative, outermost first), `pending: true` only while a
+clone runs. It never holds a secret value; it passes the secret guard (store
+`environment.setups`).
 
 ## Environments
 
@@ -486,7 +600,11 @@ while one runs is refused (exit 3).
 | `logs` | `{env, service, logs}` |
 | `stop` | `{id, state, retentionDeadline}` |
 | `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
-| `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`) |
+| `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`; + `appended: true` when the environment section was added to an environment repository's file, `project` then its `name`) |
+| `project` | `{repository, file, name, environment, main, here, members[{name, path, dir, remote, branch, role, optional, main, state}], modules[{member, path, dir, agents}]}`; `environment`: the file has an environment section; `here`: the member the starting folder lies in, else `null` |
+| `project init` | `{name, target, written, yaml, members[{name, path, remote, branch}], undecided[{key, reason}], read[]}`; `yaml` holds `schema`, `name` and the project section only; a remote the reader would refuse (a credential, a helper) is left out and named in `undecided`, never echoed |
+| `setup` | `{repository, file, name, members[{name, path, dir, result: cloned\|fetched\|skipped\|failed, reason}], record, ok, unignored[]}`; exit 1 when a member failed |
+| `setup --undo` | `{repository, name, removed[{name, dir}], kept[{name, dir, reason}], record, note}`; `record` is `null` once nothing is left in it |
 | `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
 | `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |

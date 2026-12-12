@@ -2,7 +2,7 @@ import * as path from "node:path";
 
 import { engineError, engineFindings, fileFindings, type Finding, type Row, shareReadiness, undecidedRows } from "../doctor.js";
 import { EXIT } from "../errors.js";
-import { findManifest, loadManifest } from "../manifest.js";
+import { findManifest, loadManifest, projectOnly } from "../manifest.js";
 import { type Check, type Firewall, readFirewall, shareChecks } from "../share.js";
 import { listStates } from "../state.js";
 import type { Ctx } from "./context.js";
@@ -19,6 +19,10 @@ export async function doctorCommand(c: Ctx): Promise<number> {
     manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"));
   } catch (e) {
     note = `${(e as Error).message}\n`;
+  }
+  if (manifestFile && projectOnly(manifestFile)) {
+    note = `${manifestFile} has only a project section (an environment repository whose environment is not described yet); agent-environment init proposes the environment section\n`;
+    manifestFile = null;
   }
   if (manifestFile) {
     const m = loadManifest(manifestFile);

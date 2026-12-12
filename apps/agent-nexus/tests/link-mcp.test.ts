@@ -144,6 +144,10 @@ test("`mcp serve` answers a full handshake over stdio and honours `link off`", g
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "link_status", arguments: {} } },
     { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "limits_get", arguments: {} } },
   ];
+  const { execFileSync } = await import("node:child_process");
+  const fresh = await session(home, msgs.slice(0, 3));
+  assert.deepEqual(fresh[1].result.tools, [], "a new installation ships with the link off");
+  execFileSync("node", [CLI, "link", "on"], { env: { ...process.env, AGENT_SWITCH_HOME: home } });
   const on = await session(home, msgs);
   assert.deepEqual(on.map((m) => m.id), [1, 2, 3, 4, null]);
   assert.equal(on[1].result.tools.length, 8, "the seven link tools and the read-only ship_plan");
@@ -152,7 +156,6 @@ test("`mcp serve` answers a full handshake over stdio and honours `link off`", g
   assert.equal(on[3].result.structuredContent.v, 1);
   assert.equal(on[4].error.code, -32700);
 
-  const { execFileSync } = await import("node:child_process");
   execFileSync("node", [CLI, "link", "off"], { env: { ...process.env, AGENT_SWITCH_HOME: home } });
   const off = await session(home, msgs.slice(0, 3));
   assert.deepEqual(off[1].result.tools, []);
@@ -162,6 +165,7 @@ test("`link executor`: default app, round trip, reported by `link status --json`
   const { execFileSync, spawnSync } = await import("node:child_process");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-executor-"));
   const run = (...args: string[]) => execFileSync("node", [CLI, ...args], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
+  run("link", "on");
   assert.equal(JSON.parse(run("link", "status", "--json")).executor, "app");
   assert.equal(JSON.parse(run("link", "executor", "--json")).executor, "app");
   assert.equal(JSON.parse(run("link", "executor", "service", "--json")).executor, "service");

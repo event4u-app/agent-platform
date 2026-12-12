@@ -635,7 +635,7 @@ function docker(argv: string[]): Part {
 }
 
 /** `agent-environment` options that take the next word (or `=value`); every other `--x` is a flag. */
-const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch']);
+const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch', 'project', 'dir', 'name', 'into', 'repo', 'with', 'false-positive']);
 
 /**
  * `agent-environment` and its alias `agent-env` (harness step 1.13, product
@@ -674,6 +674,14 @@ function agentEnvironment(name: string, argv: string[]): Part {
         case 'whoami':
         case 'home':
             return read(`${key} reads`);
+        case 'project':
+            // project reads the environment repository; project init writes a file only with --write.
+            if (!op) return read(`${key} reads the environment repository`);
+            if (op === 'init') return flagSet.has('write') ? change(`${key} init --write writes agent-environment.yml`) : read(`${key} init proposes a project section`);
+            return part('C', 'unknown', `${key} ${op}`, `${key} ${op}: unknown`);
+        case 'setup':
+            // --undo removes checkouts (only clean ones setup cloned): a delete stays C.
+            return flagSet.has('undo') ? part('C', 'delete', `${key} --undo`, 'removes member checkouts setup cloned') : change(`${key} clones and fetches members`);
         case 'caches':
             return flagSet.has('remove') ? part('C', 'delete', `${key} --remove`, 'removes cached images and volumes') : read(`${key} lists the caches`);
         case 'remove':

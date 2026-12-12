@@ -30,6 +30,23 @@ export function exists(p: string): boolean {
   }
 }
 
+/** The real path of `target`, or of its nearest existing ancestor joined with the rest; null when nothing resolves. */
+export function realOrPlanned(target: string): string | null {
+  let probe = path.resolve(target);
+  const rest: string[] = [];
+  while (!exists(probe)) {
+    const up = path.dirname(probe);
+    if (up === probe) return null;
+    rest.unshift(path.basename(probe));
+    probe = up;
+  }
+  try {
+    return path.join(fs.realpathSync.native(probe), ...rest);
+  } catch {
+    return null;
+  }
+}
+
 /** A folder (and its parents), 0700 on POSIX. */
 export function ensureDir(dir: string): string {
   if (exists(dir)) {

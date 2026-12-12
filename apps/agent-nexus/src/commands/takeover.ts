@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { ROOT, configDir, die, listProfiles, readBinaryPath, readJson, requireProfile } from "../profiles.js";
 import { ProviderId, provider } from "../providers.js";
 import { resolveProviderValue } from "../args.js";
-import { briefCwd, briefSource, extractBrief, seedCwd, writeBrief, sweepBriefs, seedPrompt } from "../handoff.js";
+import { briefCwd, briefSource, extractBrief, linkedHandoffFolder, seedCwd, writeBrief, sweepBriefs, seedPrompt } from "../handoff.js";
 import { liveSessions, type LiveSession } from "../api.js";
 import { codexProfilesWithSession } from "../login-keepalive.js";
 import {
@@ -168,6 +168,9 @@ export function cmdHandoff(
     const brief = extractBrief({ provider: providerId, profile: srcProfile, sessionId, configDir: cfg, targetProvider });
     sweepBriefs(cfg);
     if (flags["print-only"]) {
+      // Prints only: a handoff folder behind a link is skipped, not refused (writeBrief below still refuses it).
+      const linked = linkedHandoffFolder(cfg);
+      if (linked) console.error(`Skipped the handoff folder: ${linked} is a link, so no brief is written or swept there.`);
       if (flags.json) console.log(JSON.stringify({ provider: providerId, profile: srcProfile, sessionId, targetProvider, brief }, null, 2));
       else console.log(brief);
       return;

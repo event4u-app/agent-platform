@@ -21,8 +21,18 @@ function guardRefusal(r: GuardRefusal): EnvError {
   });
 }
 
-/** Runs the guard over `text`; refuses (exit 4) on any finding. */
-export function guardCheck(store: string, text: string, guard: GuardInput = defaultGuard): void {
+/**
+ * Runs the guard over `text`; refuses (exit 4) on any finding, except findings on a
+ * line the person named as a false positive (`project init --false-positive <line>`).
+ */
+export function guardCheck(store: string, text: string, guard: GuardInput = defaultGuard, falsePositive: readonly number[] = []): void {
   const r = requireGuard(guard)(store, text);
-  if (!r.ok) throw guardRefusal(r);
+  if (r.ok) return;
+  if (r.reason === "secret-found" && falsePositive.length) {
+    const named = new Set(falsePositive);
+    const left = r.findings.filter((f) => !named.has(f.line));
+    if (left.length === 0) return;
+    throw guardRefusal({ ...r, findings: left });
+  }
+  throw guardRefusal(r);
 }

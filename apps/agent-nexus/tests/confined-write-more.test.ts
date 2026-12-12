@@ -139,7 +139,8 @@ test("pruning proposals does not delete behind proposals/ swapped for a link aft
   // Someone else's copy behind the link, a valid old proposal the prune would take.
   fs.copyFileSync(path.join(proposalsDir(root), `${p.id}.json`), path.join(elsewhere, `${p.id}.json`));
   now += 8 * DAY;
-  await swappedOn(["readFileSync"], root, /\.json$/, () => swapForLink(proposalsDir(root), elsewhere), () => {
+  // Right before the first record is opened for reading: after the lock and every folder check.
+  await swappedOn(["openSync"], root, /\.json$/, () => swapForLink(proposalsDir(root), elsewhere), () => {
     try {
       store.prune();
     } catch (e) {
@@ -274,3 +275,110 @@ test("cleaning up a brief does not delete behind handoff/ swapped for a link", (
   cleanupBrief(p);
   assert.ok(fs.existsSync(path.join(elsewhere, `${UID}.md`)), "the file behind the link is still there");
 });
+
+
+// store-root 3.2 / 3.3: reads, deletes, the folder mode and the lock go through the folder as checked.
+
+/** A store folder at `dir` that is a link to `target`, which holds one valid record written by a real store. */
+function linkedStore(dir: string, target: string): void {
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  nodeFs.symlinkSync(target, dir, "junction");
+}
+
+test("store-root 3.2: a proposals folder that is a link: list and get return nothing from behind it", () => {
+  const root = realTmp("asw-more-root-");
+  const elsewhere = realTmp("asw-more-elsewhere-");
+  const theirs = new ProposalStore(path.join(elsewhere, "p")).propose({ client: "tester", what: START });
+  linkedStore(proposalsDir(root), path.join(elsewhere, "p"));
+  const store = new ProposalStore(proposalsDir(root));
+  assert.deepEqual(store.list(), [], "nothing is listed through the link");
+  assert.equal(store.get(theirs.id), null, "nothing is read through the link");
+  assert.throws(() => store.decide(theirs.id, "decline", "cli"), /symlink|no proposal/);
+  assert.equal(new ProposalStore(path.join(elsewhere, "p")).get(theirs.id)?.state, "pending", "the record behind the link is unchanged");
+});
+
+test("store-root 3.2: a parent of the state root's proposals folder that is a link: list and get return nothing", () => {
+  const elsewhere = realTmp("asw-more-elsewhere-");
+  const theirs = new ProposalStore(path.join(elsewhere, "mcp", "proposals")).propose({ client: "tester", what: START });
+  const mcp = path.join(ROOT, "mcp");
+  fs.mkdirSync(mcp, { recursive: true });
+  swapForLink(mcp, path.join(elsewhere, "mcp"));
+  try {
+    const store = new ProposalStore();
+    assert.deepEqual(store.list(), []);
+    assert.equal(store.get(theirs.id), null);
+  } finally {
+    unswap(mcp);
+  }
+});
+
+test("store-root 3.2: a shots folder that is a link: list and get return nothing from behind it", () => {
+  const root = realTmp("asw-more-root-");
+  const elsewhere = realTmp("asw-more-elsewhere-");
+  const theirs = new ShotStore(path.join(elsewhere, "s")).ask(ASK);
+  linkedStore(shotsDir(root), path.join(elsewhere, "s"));
+  const store = new ShotStore(shotsDir(root));
+  assert.deepEqual(store.list(), [], "nothing is listed through the link");
+  assert.equal(store.get(theirs.id), null, "nothing is read through the link");
+  assert.throws(() => store.decide(theirs.id, "dismissed"), /symlink|no screenshot ask/);
+  assert.equal(new ShotStore(path.join(elsewhere, "s")).get(theirs.id)?.state, "pending", "the record behind the link is unchanged");
+});
+
+test("store-root 3.2: a parent of the state root's shots folder that is a link: list and get return nothing", () => {
+  const elsewhere = realTmp("asw-more-elsewhere-");
+  const theirs = new ShotStore(path.join(elsewhere, "mcp", "shots")).ask(ASK);
+  const mcp = path.join(ROOT, "mcp");
+  fs.mkdirSync(mcp, { recursive: true });
+  swapForLink(mcp, path.join(elsewhere, "mcp"));
+  try {
+    const store = new ShotStore();
+    assert.deepEqual(store.list(), []);
+    assert.equal(store.get(theirs.id), null);
+  } finally {
+    unswap(mcp);
+  }
+});
+
+test("store-root 3.2: listing screenshot asks never changes the mode of a folder behind a link", () => {
+  const root = realTmp("asw-more-root-");
+  const target = realTmp("asw-more-elsewhere-");
+  if (!WIN) fs.chmodSync(target, 0o755);
+  linkedStore(shotsDir(root), target);
+  assert.deepEqual(new ShotStore(shotsDir(root)).list(), []);
+  if (!WIN) assert.equal(fs.statSync(target).mode & 0o777, 0o755, "the folder behind the link keeps its mode");
+});
+
+test("store-root 3.2: listing screenshot asks still tightens the store's own folder", { skip: WIN ? "Windows has no folder modes" : false }, () => {
+  const root = realTmp("asw-more-root-");
+  fs.mkdirSync(shotsDir(root), { recursive: true, mode: 0o755 });
+  fs.chmodSync(shotsDir(root), 0o755);
+  new ShotStore(shotsDir(root)).list();
+  assert.equal(fs.statSync(shotsDir(root)).mode & 0o777, 0o700);
+});
+
+for (const [kind, make, dirOf, lockName] of [
+  ["proposals", (d: string) => new ProposalStore(d), proposalsDir, "proposals.lock"],
+  ["screenshot asks", (d: string) => new ShotStore(d), shotsDir, "shots.lock"],
+] as const) {
+  test(`store-root 3.3: ${kind}: a store folder moved while locked keeps the lock another writer made in its place`, () => {
+    const root = realTmp("asw-more-root-");
+    const dir = dirOf(root);
+    fs.mkdirSync(dir, { recursive: true });
+    const store = make(dir) as unknown as { locked<T>(fn: () => T): T };
+    store.locked(() => {
+      assert.ok(fs.existsSync(path.join(dir, lockName)), "the lock is held under its usual name");
+      fs.renameSync(dir, `${dir}.moved`);
+      fs.mkdirSync(dir);
+      fs.mkdirSync(path.join(dir, lockName));
+    });
+    assert.ok(fs.existsSync(path.join(dir, lockName)), "the other writer's lock is still there");
+  });
+
+  test(`store-root 3.3: ${kind}: with no move the lock is released`, () => {
+    const root = realTmp("asw-more-root-");
+    const dir = dirOf(root);
+    fs.mkdirSync(dir, { recursive: true });
+    (make(dir) as unknown as { locked<T>(fn: () => T): T }).locked(() => undefined);
+    assert.equal(fs.existsSync(path.join(dir, lockName)), false);
+  });
+}

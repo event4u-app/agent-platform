@@ -50,7 +50,8 @@ crowd.
 
 - A load generator of our own (CD3).
 - A capacity statement ("handles N users") (CD9; RQ9).
-- Load from several machines, a cloud or proxies.
+- Load from several machines, a cloud or proxies (several of the owner's own machines:
+  `road-to-a-capacity-measured-from-another-machine.md`, RQ9).
 - Any crowd on a host the project does not own (CD6).
 - A model call in the timed path (CD2).
 - Light engines for the crowd: they do not measure the user's browser.
@@ -112,18 +113,28 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
       - CQ1 explorers' display name — "explorers" (German "Erkunder") / another word: **"explorers" / "Erkunder",
         16 of 16**; the internal `EXPLORER_NOUN` stays apart from the label. Reason: says what the members do in
         both languages and collides with neither "swarm" nor "crowd run". Dissent: none. Revisit if the window
-        shows another feature named "explorer".
+        shows another feature named "explorer". In place: `NX:gui/src/i18n/{en,de}/swarm.ts`, pinned by
+        `NX:gui/src/i18n/explorer-label.test.ts` (2026-12-12).
       - CQ2 — 1 unasked once `load: yes` is set / 2 asked every run: **1, 14 of 16.** Reason: `load: yes` is
         already the target's explicit opt-in; production is excluded. CD5's other condition stays: unasked only
         with `load: yes` **and** an explicitly empty `shares`; a missing `shares` still asks (CQ7). Dissent (2): consent at the time of use.
         Revisit if a run hits a shared system whose `load: yes` was stale.
+        Built 2026-12-12 as the harness setting `loadGate.loadYesUnasked` (default true = option 1; false = asked every
+        run), read by `decideLoad` and the gate (`decide({ loadGate })`) and by the crowd card (`cardVerdict`, Nexus). A
+        review system is a development or staging entry. A Nexus crowd run is still started by the person; the
+        verdict is the card's advice. Tests: `packages/harness/test/load-cq.test.mjs`, `NX:tests/crowd-target.test.ts`.
       - CQ6 — 1 yes, named test users, mail and payment stubbed / 2 never: **1, 14 of 16.** Reason: write paths
         are where concurrency defects live; stubs keep them off real mail and money. Dissent (2): never write.
         Revisit if a staging write reaches a real mailbox or payment provider.
+        Built 2026-12-12 as `loadGate.declaredWrites` (default true = option 1; false = a writing load on development
+        or staging is refused): a writing load runs unasked only with the entry's `testUsers` and `Load.stubs` naming
+        `mail` and `payment`, else it is asked and the reason names what is missing. The crowd card plans reading loads
+        only until the visit contract (3.1, handed to AC) declares writes and stubs. Tests: `packages/harness/test/load-cq.test.mjs`.
       - RQ9 — 1 defects under concurrency only (this file) / 2 also capacity, as its own roadmap with more than
         one machine: **2, 10 of 16.** Reason: honours the owner's "Last … verbessern" without widening this
         file; capacity gets its own roadmap. Dissent (6): keep to defects only. Revisit if that roadmap finds
-        no second machine to run on. To do (a later lane): draft the capacity roadmap.
+        no second machine to run on. Drafted 2026-12-12: `road-to-a-capacity-measured-from-another-machine.md`
+        (its steps that need the owner's machines stay open there).
       - CQ4 — 1 fixed number at once / 2 arrivals per second: **split, 8 to 8** — stays the owner's.
 - [x] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
       fixture site: generator memory and CPU, per-step reporting, host
@@ -331,7 +342,7 @@ blocked (5.1–5.4): owner (CQ8, CQ3's production row); until then the crowd com
 | Crowd as a step before a merge | 0.4's spread small enough on one review system for three weeks |
 | Persona and accessibility explorers | the swarm roadmap adopts roles; accessibility through the existing audit skill |
 | Findings kept across projects | the memory roadmap carries a project-scoped class for them |
-| Load from a second machine / capacity | RQ9 option 2; then its own roadmap |
+| Load from a second machine / capacity | RQ9 option 2 (arena 2026-12-12): `road-to-a-capacity-measured-from-another-machine.md` |
 
 ## Risk register
 

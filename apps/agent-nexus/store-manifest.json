@@ -63,6 +63,11 @@
       "reason": "the word undo is in kill-point names (step<i>:undo) and messages next to its renames; ops.ts never writes .agent-switch/undo (row undo, writer src/commands/diff.ts): its undo state lives in the file journal (row file-journal)"
     },
     {
+      "file": "src/plain-read.ts",
+      "root": ".lock",
+      "reason": "withConfinedLock makes <store>/<name>.lock, the writer lock of the store folder it is given (rows .agent-switch/mcp/proposals/<id>.json and .agent-switch/mcp/shots/<id>.json, callers src/link/proposals.ts and src/link/shots.ts; a lock beside a store carries its row), never another store's .lock"
+    },
+    {
       "file": "src/crowd-runs.ts",
       "root": ".lock",
       "reason": "writes crowd-runs.json.lock/owner, the crowd store's own writer lock with its owner token (row crowd-runs; a lock beside a store carries its row), never another store's .lock"
@@ -989,7 +994,8 @@
       },
       "markers": [
         "owner.json"
-      ]
+      ],
+      "note": "Every change of hands (claimOwner here and Agent Switch's release of a stale Agent Nexus claim) takes the lock directory owner.json.lock beside it (row locks); removed when released, taken over after 10 s."
     },
     {
       "name": "replace-intent",

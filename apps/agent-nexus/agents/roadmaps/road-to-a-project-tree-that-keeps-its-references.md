@@ -337,10 +337,12 @@ the agent never writes.
 - [ ] **5.1** Pre-check on request (R11): brief, read-only session, schema of the answer,
       secret guard, cost line.
       verify: AC5; a prompt-injection fixture in a file changes nothing.
-      blocked: needs a read-only agent session per check (a real, paid session) and 4.1's preview to check.
+      blocked: needs a read-only agent session per check (a real, paid session). 4.1's preview exists
+      (`files move-plan`); only its AC2 is open, so the preview no longer blocks this step (rescreen 2026-12-12).
 - [ ] **5.2** Post-apply review; corrections as a second preview.
       verify: a correction is applied only after its own confirmation.
-      blocked: follows 4.2 and 5.1.
+      blocked: follows 5.1, and needs an applied move to review: 4.2's apply is built but its TypeScript
+      switch ships off until the owner's AC2 replay and the owner's amendment of 4.2's council note (rescreen 2026-12-12).
 
 ## Phase 6 — Optional engines and other repositories
 
@@ -350,7 +352,11 @@ the agent never writes.
 - [ ] **6.2** References into repositories the session does not reach: listed, "attach to edit",
       replan after attaching.
       verify: no edit lands in an unreached main checkout.
-      blocked: needs Phase 4's plan and apply.
+      blocked (rescreen 2026-12-12): Phase 4's plan and apply are built. Only apply's result names a
+      selected edit outside the editable roots `attach to edit` (`NX:src/files/move-apply.ts:299`); the
+      preview does not mark it before confirmation yet. The listing, the attach action and the replan need
+      reach beyond the start checkout, which waits for
+      `PL:agents/roadmaps/road-to-projects-that-know-their-repositories.md` 0.2 and 2.3.
 
 ## Acceptance criteria
 

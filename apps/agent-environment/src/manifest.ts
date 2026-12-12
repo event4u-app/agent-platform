@@ -6,9 +6,14 @@ import * as path from "node:path";
 
 import { parse as parseYaml } from "yaml";
 
-import { refused, usage } from "./errors.js";
+import { EnvError, refused, usage } from "./errors.js";
+import { isProjectFileData, type ManifestError, type Project, readProjectSections, SCHEMA } from "./project-file.js";
+
+export { type ManifestError, type Member, type ModuleRef, portableSegment, type Project, remoteProblem, WINDOWS_DEVICE } from "./project-file.js";
 
 export const MANIFEST_NAME = "agent-environment.yml";
+/** The same name, as the environment-repository code spells it. */
+export const MANIFEST_FILE = MANIFEST_NAME;
 export const MANIFEST_VERSION = 1;
 
 export type ClockName = "lifetime" | "retention" | "share";
@@ -154,6 +159,8 @@ export interface Manifest {
   forbiddenHosts: string[];
   /** Keys that switch a service's debug pages on; a share warns while one is on (roadmap 8.4). */
   debugKeys: string[];
+  /** The project section when the manifest is an environment repository's file (environment-repository roadmap 1.1), else null. */
+  projectSection: Project | null;
 }
 
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -172,9 +179,13 @@ function durationMs(v: string): number | null {
 }
 
 class Reader {
-  constructor(readonly file: string) {}
+  /** `prefix` names the section a key sits in (`environment.` inside a project file). */
+  constructor(
+    readonly file: string,
+    readonly prefix = "",
+  ) {}
   bad(where: string, what: string): never {
-    throw refused(`${this.file}: ${where}: ${what}`);
+    throw refused(`${this.file}: ${where === "manifest" && this.prefix ? this.prefix.slice(0, -1) : `${this.prefix}${where}`}: ${what}`);
   }
   obj(v: unknown, where: string, keys: readonly string[]): Obj {
     if (v === undefined || v === null) return {};
@@ -243,13 +254,81 @@ function envSpec(r: Reader, v: unknown, where: string): EnvSpec {
 
 /** Parses and checks a manifest's text; `file` is its absolute path. */
 export function parseManifest(text: string, file: string): Manifest {
-  const r = new Reader(file);
   let doc: unknown;
   try {
     doc = parseYaml(text, { prettyErrors: true });
   } catch (e) {
     throw refused(`${file}: not valid YAML: ${(e as Error).message.split("\n")[0]}`);
   }
+  if (!isProjectFileData(doc)) return parseFlat(doc, file, new Reader(file), null);
+  const { file: pf, errors } = parseProjectFile(text, path.dirname(file), file);
+  if (!pf) throw refused(`${file}: not a valid environment repository file:\n${errors.map((e) => `  ${e.line ? `line ${e.line}: ` : ""}${e.key ? `${e.key}: ` : ""}${e.message}`).join("\n")}`, { file, errors });
+  if (!pf.environment) throw refused(`${file} has only a project section (the members of an environment repository); plan, up and doctor need its environment section, which agent-environment init proposes`, { file });
+  return pf.environment;
+}
+
+/** Whether `file` is an environment repository's file with a project section and no environment section yet. */
+export function projectOnly(file: string): boolean {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return false;
+  }
+  let doc: unknown;
+  try {
+    doc = parseYaml(text);
+  } catch {
+    return false;
+  }
+  if (!isProjectFileData(doc)) return false;
+  const { file: pf } = parseProjectFile(text, path.dirname(file), file);
+  return pf !== null && pf.project !== undefined && pf.environment === undefined;
+}
+
+/** A project file (environment-repository roadmap 1.1): `schema`, `name`, a project section, an environment section, or both. */
+export interface ProjectFile {
+  readonly schema: 1;
+  readonly name: string;
+  readonly dir: string;
+  readonly project?: Project;
+  /** The environment section read as this product's manifest (its keys are the flat manifest's but version and project). */
+  readonly environment?: Manifest;
+}
+
+/**
+ * Parses a project file read from `dir`; never throws on bad input: every problem is an
+ * error entry. The environment section holds the keys of the flat manifest except
+ * `version` and `project` (the file's `schema` and `name` stand for them); without its
+ * own `repositories` it takes the project's members, the main member as main.
+ */
+export function parseProjectFile(text: string, dir: string, file = path.join(dir, MANIFEST_NAME)): { file: ProjectFile | null; errors: ManifestError[] } {
+  const s = readProjectSections(text, dir);
+  const errors = [...s.errors];
+  let environment: Manifest | undefined;
+  if (s.environment !== undefined && s.name !== undefined && errors.length === 0) {
+    const env = s.environment;
+    for (const k of ["version", "project"]) if (k in env) errors.push({ key: `environment.${k}`, line: s.environmentLine, message: `the environment section takes no ${k}; the file's ${k === "version" ? "schema" : "name"} stands for it` });
+    if (errors.length === 0) {
+      const flat: Record<string, unknown> = { version: MANIFEST_VERSION, project: s.name, ...env };
+      if (env.repositories === undefined && s.project) {
+        const repos: Record<string, unknown> = {};
+        for (const [m, member] of Object.entries(s.project.members)) repos[m] = { path: member.path, main: m === s.project.main };
+        flat.repositories = repos;
+      }
+      try {
+        environment = parseFlat(flat, file, new Reader(file, "environment."), s.project ?? null);
+      } catch (e) {
+        if (!(e instanceof EnvError)) throw e;
+        errors.push({ key: "environment", line: s.environmentLine, message: e.message.startsWith(`${file}: `) ? e.message.slice(file.length + 2) : e.message });
+      }
+    }
+  }
+  if (errors.length || s.name === undefined) return { file: null, errors };
+  return { file: { schema: SCHEMA, name: s.name, dir, ...(s.project ? { project: s.project } : {}), ...(environment ? { environment } : {}) }, errors: [] };
+}
+
+function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
   const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
@@ -372,7 +451,7 @@ export function parseManifest(text: string, file: string): Manifest {
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys };
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
 }
 
 function relPath(r: Reader, v: unknown, where: string): string {

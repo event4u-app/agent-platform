@@ -398,6 +398,10 @@ importers:
 
   packages/agent-sdk: {}
 
+  packages/app-support: {}
+
+  packages/capacity: {}
+
   packages/environment-ui:
     devDependencies:
       '@testing-library/react':

@@ -240,6 +240,8 @@ for (const module of MODULES) {
   // The acting group (Phase 8) is asked beside link: tools/list only, no act is called, no agent starts.
   // The clips and shot groups are asked beside two others: tools/list only, clip_add and shot_request are not called.
   const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"], ["--groups", "link,act"], ["--groups", "link,sessions,clips"], ["--groups", "link,sessions,shot"]] : module === "agent-environment" ? [[], ["--read-only"]] : [[]];
+  // The link ships off (arena 2026-12-12); the door is examined with it on, as a person turns it on.
+  if (module === "agent-nexus" || module === "agent-switch") assert.equal(spawnSync(process.execPath, [bin, "link", "on"], { env, cwd, encoding: "utf8", timeout: 30_000 }).status, 0, `${module} link on`);
   if (module === "agent-nexus") seedSession(env.AGENT_SWITCH_HOME);
   const seededProjects = module === "agent-nexus" ? seedProjects(env.AGENT_SWITCH_HOME) : null;
 

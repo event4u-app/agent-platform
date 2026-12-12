@@ -77,7 +77,14 @@ state folder) behind, and while it names Agent Nexus, Agent Switch refuses to
 set up its service and the desktop app shows the refusal instead of its
 window. `agent-switch service status` then says the service cannot be
 installed until the owner record is resolved, and prints the refusal, which
-names the way out. Once the owner record no longer names Nexus, the desktop
+names the way out. When Nexus's CLI is not found, its background service has
+not written its state for a while and no Nexus service is registered or
+running, the desktop app offers "Release Nexus's claim" and asks for a
+confirmation first, also on the screen that shows the refusal. From a
+terminal, `agent-switch service return status` prints the command with its
+token (`agent-switch service return release --confirm --offer <token>`). It checks everything again
+before it rewrites the owner record, and changes nothing if Nexus started
+meanwhile or a replace is pending. Once the owner record no longer names Nexus, the desktop
 app's next start asks once whether to install the service again; nothing is installed without your click. "No" drops
 the offer for good, closing the bar only hides it until the next start. From a
 terminal, `agent-switch service status` names the same step, and

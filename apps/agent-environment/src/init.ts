@@ -1,14 +1,18 @@
 // init: reads a project's Compose files, env templates, package manifests and
 // development-container file, runs nothing, and proposes agent-environment.yml
 // with the source of every line and a list of what it could not decide. The
-// proposal goes into the project's environment repository (<main>-environment
-// beside the main checkout) when there is one, else into the main checkout.
+// proposal goes into the project's environment repository (the one above this folder,
+// else <main>-environment beside the main checkout) when there is one, else into the
+// main checkout. An environment repository's file that holds only a project section
+// gets the proposal appended as its environment section.
+import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { refused, usage } from "./errors.js";
-import type { GuardInput } from "./guard.js";
+import { guardCheck, type GuardInput } from "./guard.js";
 import { exists, writeGuarded } from "./home.js";
-import { MANIFEST_NAME, MANIFEST_VERSION, mainCheckoutOf, PROJECT_ID } from "./manifest.js";
+import { MANIFEST_NAME, MANIFEST_VERSION, mainCheckoutOf, parseProjectFile, PROJECT_ID } from "./manifest.js";
+import { findEnvironmentRepository } from "./project.js";
 import { defaultComposeFiles, ENV_TEMPLATES, maskInterpolation, otherComposeFiles, readJsonc, readTemplate, readYamlSource, type SourceFile } from "./sources.js";
 
 export interface Proposal {
@@ -52,7 +56,7 @@ const q = (s: string): string => (/^[A-Za-z0-9_./-]+$/.test(s) ? s : JSON.string
 export function propose(cwd: string, out?: string): Proposal {
   const main = findCheckout(cwd);
   const envRepo = path.join(path.dirname(main), `${path.basename(main)}-environment`);
-  const file = out ? (path.extname(out) ? path.resolve(cwd, out) : path.join(path.resolve(cwd, out), MANIFEST_NAME)) : path.join(exists(envRepo) ? envRepo : main, MANIFEST_NAME);
+  const file = out ? (path.extname(out) ? path.resolve(cwd, out) : path.join(path.resolve(cwd, out), MANIFEST_NAME)) : path.join(findEnvironmentRepository(cwd)?.dir ?? (exists(envRepo) ? envRepo : main), MANIFEST_NAME);
   const dir = path.dirname(file);
   const rel = (p: string): string => path.relative(dir, p).split(path.sep).join("/") || ".";
   const fromMain = (p: string): string => path.relative(main, p).split(path.sep).join("/");
@@ -179,8 +183,61 @@ export function propose(cwd: string, out?: string): Proposal {
 }
 
 /** Writes the proposal unless a manifest is already there (then only with `force`). */
-export function writeProposal(p: Proposal, force: boolean, guard?: GuardInput): void {
-  if (exists(p.file) && !force) throw refused(`${p.file} exists; nothing written (--force replaces it, --print shows the proposal)`);
+/**
+ * Writes the proposal. An environment repository's file with only a project section
+ * is never replaced: the proposal is appended as its environment section (returns
+ * the file's project name then). Never through a symlink.
+ */
+export function writeProposal(p: Proposal, force: boolean, guard?: GuardInput): { appended: boolean; project: string } {
+  if (isLink(p.file)) throw refused(`${p.file} is a symlink; init never replaces a link`, { file: p.file });
+  if (exists(p.file)) {
+    const existing = fs.readFileSync(p.file);
+    const parsed = parseProjectFile(existing.toString("utf8"), path.dirname(p.file), p.file);
+    if (parsed.file?.project && !parsed.file.environment) return { appended: true, project: appendEnvironment(p, existing, guard) };
+    if (parsed.file?.project) throw refused(`${p.file} holds the project section of an environment repository; init never replaces it, also not with --force: edit its environment section (--print shows the proposal)`, { file: p.file });
+    if (!force) throw refused(`${p.file} exists; nothing written (--force replaces it, --print shows the proposal)`);
+  }
   if (!exists(path.dirname(p.file))) throw usage(`${path.dirname(p.file)} does not exist`);
   writeGuarded("environment.manifest", p.file, p.text, guard, false);
+  return { appended: false, project: p.project };
+}
+
+function isLink(file: string): boolean {
+  try {
+    return fs.lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The proposal as an environment section: without its version and project lines (the
+ * file's schema and name stand for them), every other line indented below `environment:`.
+ */
+export function environmentSection(proposal: string): string {
+  const out: string[] = ["environment:"];
+  for (const l of proposal.split("\n")) {
+    if (/^(version|project):/.test(l) || /^# Proposed by agent-environment init/.test(l)) continue;
+    out.push(l === "" ? "" : `  ${l}`);
+  }
+  while (out[out.length - 1] === "") out.pop();
+  return `${out.join("\n")}\n`;
+}
+
+/** Appends the environment section to a project-only file; nothing is written unless the merged text is valid. Returns the file's project name. */
+function appendEnvironment(p: Proposal, existing: Buffer, guard?: GuardInput): string {
+  const addition = `# Environment section proposed by agent-environment init. Nothing was run; review every line, then agent-environment plan.\n${environmentSection(p.text)}`;
+  const merged = Buffer.concat([existing, Buffer.from(`${existing.length && existing[existing.length - 1] !== 0x0a ? "\n" : ""}${addition}`)]);
+  const check = parseProjectFile(merged.toString("utf8"), path.dirname(p.file), p.file);
+  if (!check.file?.environment) throw refused(`the merged ${MANIFEST_NAME} is not valid; nothing written (--print shows the proposal):\n${check.errors.map((e) => `  ${e.key ? `${e.key}: ` : ""}${e.message}`).join("\n")}`, { file: p.file, errors: check.errors });
+  guardCheck("environment.manifest", merged.toString("utf8"), guard);
+  const tmp = path.join(path.dirname(p.file), `.${MANIFEST_NAME}.${process.pid}.${Date.now().toString(36)}.tmp`);
+  try {
+    fs.writeFileSync(tmp, merged, { flag: "wx" });
+    if (!fs.readFileSync(p.file).equals(existing)) throw refused(`${p.file} changed while init was reading it; nothing is written, run again`, { file: p.file });
+    fs.renameSync(tmp, p.file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  return check.file.name;
 }

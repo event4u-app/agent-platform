@@ -356,3 +356,23 @@ test("writeConfined: a reader that takes the file right after the rename does no
   assert.equal(out, path.join(c.dir, "out.json"));
   assert.equal(fs.readFileSync(taken, "utf8"), "message", "the claimed file keeps its bytes");
 });
+
+test("store-root 3.2: a pending folder swapped for a link during a read surfaces nothing behind it and prunes nothing there", () => {
+  const root = realTmp("asw-confined-root-");
+  const elsewhere = realTmp("asw-confined-elsewhere-");
+  writePending(root, { key: "claude/w/one", pid: process.pid, items: [ITEM] });
+  writePending(root, { key: "claude/w/two", pid: process.pid, items: [ITEM] });
+  fs.cpSync(pendingDir(root), elsewhere, { recursive: true });
+  const before = filesBelow(elsewhere).sort();
+  let swapped = false;
+  const read = readPending(root, () => {
+    if (swapped) return true;
+    // The first file was read; the folder is swapped before the second one, which then counts as alive.
+    swapForLink(pendingDir(root), elsewhere);
+    swapped = true;
+    return false;
+  });
+  assert.ok(swapped, "the swap ran during the read");
+  assert.deepEqual(read, [], "nothing behind the link is surfaced");
+  assert.deepEqual(filesBelow(elsewhere).sort(), before, "nothing behind the link was removed");
+});

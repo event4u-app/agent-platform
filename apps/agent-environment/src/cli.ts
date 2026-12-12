@@ -24,6 +24,7 @@ import { resetCommand } from "./commands/reset.js";
 import { cachesCommand } from "./commands/caches.js";
 import { whoamiCommand } from "./commands/whoami.js";
 import { homeCommand } from "./commands/home.js";
+import { projectCommand, setupCommand } from "./commands/project.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
@@ -87,7 +88,7 @@ async function askTerminal(question: string): Promise<string | null> {
 }
 
 // The supervisor sweeps on its own; mcp serve sweeps per acting call, never for a read.
-const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home"]);
+const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -137,6 +138,10 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return whoamiCommand(c);
     case "home":
       return homeCommand(c, packageDir());
+    case "project":
+      return projectCommand(c);
+    case "setup":
+      return setupCommand(c);
     default:
       throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
   }

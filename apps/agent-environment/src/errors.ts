@@ -27,4 +27,7 @@ export const failed = (message: string, detail: Record<string, unknown> = {}): E
 export const busy = (message: string): EnvError => new EnvError(EXIT.busy, message);
 export const engineDown = (message: string): EnvError => new EnvError(EXIT.engine, message);
 
+/** Not found (exit 1): nothing to read where the caller pointed. */
+export const notFound = (message: string, detail: Record<string, unknown> = {}): EnvError => new EnvError(EXIT.failed, message, detail);
+
 export const notFoundEnv = (id: string): EnvError => new EnvError(EXIT.failed, `no environment ${id}; agent-environment status lists them`);

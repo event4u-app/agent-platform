@@ -443,6 +443,9 @@ A	Bash	agent-environment --version
 A	Bash	agent-env settings
 A	Bash	agent-environment settings get clock.lifetime
 A	Bash	agent-env caches
+A	Bash	agent-environment project
+A	Bash	agent-env project --dir ../shop-environment --json
+A	Bash	agent-environment project init --repo api=../shop-api
 B	Bash	agent-environment init
 B	Bash	agent-env up --for 8h --detach
 B	Bash	agent-environment start web
@@ -460,10 +463,14 @@ B	Bash	agent-env settings set clock.lifetime 4h
 B	Bash	agent-environment settings unset ports.base
 B	Bash	agent-env mcp serve
 B	Bash	agent-environment mcp serve --read-only
+B	Bash	agent-env project init --write --into ../shop-environment
+B	Bash	agent-environment setup
+B	Bash	agent-env setup --with web --dir ../shop-environment
 C	Bash	agent-environment remove web --data
 C	Bash	agent-env remove --data
 C	Bash	agent-environment reset web
 C	Bash	agent-env caches --remove
+C	Bash	agent-environment setup --undo
 C	Bash	agent-environment share web --for 30m
 C	Bash	agent-env share --interface en0
 C	Bash	agent-environment lifetime web --for never

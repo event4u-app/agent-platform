@@ -40,6 +40,10 @@ agent-environment up --switch worker=on # a switch's state from this start on
 agent-environment reset                 # a fresh copy of the template (a person's act)
 agent-environment caches --remove       # the shared npm/pnpm/yarn/composer download caches
 agent-environment home                  # where the home is, every store in it and how to delete it
+agent-environment project               # the environment repository above this folder and its members
+agent-environment project init --write  # propose its project section from a folder of checkouts
+agent-environment setup                 # clone the missing members, fetch the clean present ones
+agent-environment setup --undo          # remove only what setup cloned and holds nothing local
 agent-environment help
 ```
 
@@ -53,6 +57,25 @@ manifest, `agent-environment.yml`, sits in the project's environment repository
 what Compose cannot: the repositories, the Compose files, the gateway's routes,
 the values each service gets, the secret keys, the shared database server and the
 links that prove the parts reach each other.
+
+## Environment repository
+
+A project's `<project>-environment` repository holds one `agent-environment.yml`
+whose `project` section lists the member repositories (where each sits below it,
+its remote and branch, which modules carry agent material) and whose `environment`
+section is the manifest above without `version` and `project`. Planned in
+`agents/roadmaps/road-to-an-environment-repository-per-project.md`.
+
+| Command | Does |
+|---|---|
+| `project [--dir <dir>]` | finds the environment repository above this folder (past each member's `.git`) and lists its members with their state; reads only |
+| `project init [--repo [<name>=]<dir>]… [--write [--into <dir>]]` | proposes a project section from a folder of checkouts, their remotes and branches; runs nothing |
+| `setup [--with <member>]…` | clones every missing member at its place, fetches clean present ones, never touches one with changes |
+| `setup --undo` | removes only what `setup` cloned, and only members with nothing local; names every member it keeps |
+
+Every command finds the manifest in an environment repository above the folder;
+`init` writes into it, and appends the environment section to a file that has
+only a project section.
 
 `up` reserves a slot (port 47100 + slot), renders each service's values into the
 home, reads the project's Compose model and turns it into one environment's
@@ -112,8 +135,11 @@ resets one, and removes the server and everything carrying its labels.
 `agent-environment remove <env> --data` for each environment
 (`agent-environment status` lists them; the project's last one also drops its
 built templates, and the supervisor exits by itself once none runs), then
-`agent-environment caches --remove`, then
+`agent-environment caches --remove`, then `agent-environment setup --undo` in each
+environment repository (removes the members `setup` cloned that hold nothing local;
+a member it keeps stays in its record — commit, push or delete it, then undo
+again), then
 `rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`;
 `agent-environment home` lists what is in it), delete `agent-environment.yml`
-where `init` wrote it if you no longer want it, then
+where `init` or `project init --write` wrote it if you no longer want it, then
 `npm uninstall -g @event4u/agent-environment`.

@@ -89,7 +89,7 @@ Nexus-side and owner-side steps.
 
 | Id | Question | Answer |
 |---|---|---|
-| E1 | Is Intent part of Augment? | **Owner, 2026-12-01:** treat it as not Augment ("gehört aber nicht zu augment"). The annex adds origin "Intent by Augment"; that is unverifiable offline and changes nothing here. |
+| E1 | Is Intent part of Augment? | **Owner, 2026-12-01:** treat it as not Augment ("gehört aber nicht zu augment"). **Reworded 2026-12-12 (O11, NOTICE re-read at intent `6c6ed14dc`):** Intent originated at Augment ("Intent by Augment"), today Apache-2.0 under The Intent Authors; Auggie is one provider among several. Nothing here files it as a current Augment product. |
 | D1 | New context-engine package? | **No** until 2.2 reads (F1–F4, F15). |
 | D2 | Per-request model router (Prism)? | **No** (F9). The lever measured here is the tier a dispatch carries (F8, Phase 2.4). |
 | D3 | Own harness or Pi fork? | **Not in this roadmap**; at most a bench arm (2.3). Owning a loop is O4. |
@@ -324,7 +324,7 @@ channel) is a vendor-document claim, unverifiable here.
       execution backend has no owner in the estate.
       arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **1, park all of it until 1.3 and 2.2 read, 16 of 16.** Reason: no consumer, no reading, no
       owner. Dissent: none. Revisit when 1.3 and 2.2 have read.
-- [~] **O11 E1 again, on a primary source**: Intent's own NOTICE says it
+- [x] **O11 E1 again, on a primary source**: Intent's own NOTICE says it
       "originated as 'Intent by Augment'", copyright The Intent Authors (m4 I1;
       same line in annex-2 `:19` of inbox-2026-12-c). Options: (1) reword E1 to
       "originated at Augment, today Apache-2.0 under The Intent Authors; Auggie
@@ -333,14 +333,20 @@ channel) is a vendor-document claim, unverifiable here.
       first, then decide.
       arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **3, verify the NOTICE at a fresh pin first, 15 of 16.** Reason: re-read the primary source
       at a pin before a recorded fact changes. Dissent (1): the NOTICE already justifies the rewording.
-      To do (a later lane): read the NOTICE at a fresh pin, then reword E1 or keep it.
+      done: 2026-12-12, option 3 carried out: the NOTICE at intent `6c6ed14dc` (default branch head, committed
+      2026-12-12) still reads "Copyright 2026 The Intent Authors … Intent originated as 'Intent by Augment' … the
+      NOTICE preserves that lineage and branding", licence Apache-2.0; its provider protocol lists auggie beside
+      claude-code, codex, pi, droid and antigravity (the README's agent list omits Auggie; auggie remains the
+      default catalog source of the legacy `models.list`). The primary source confirms option 1's facts, so E1
+      and AC-2 are reworded as option 1 proposed. Record `apps/agent-nexus/agents/evidence/intent-2026-12/notice-2026-12-12.md`
+      (local), read-only through the GitHub API.
 
 ## Acceptance criteria
 
 - [x] AC-1: the owner's three questions (what Augment offers, what it can that we cannot, what it charges) are answered in 0.1 with every claim labelled.
       done (2026-12-09): `agents/evidence/augment-2026-12/gap-table.md` (local, R18) answers all three — 15 offer rows, a "we have / do not have" column citing F1–F15, the pricing and fee rows — and labels every vendor statement vendor claim / verified / unverifiable; the two rows labelled "—" state no vendor claim (an inference and an absence).
-- [ ] AC-2: Intent is nowhere in this roadmap or its evidence filed as an Augment product (E1).
-      open: holds today (E1; `analysis-v3.md:7` treats Intent as a separate reference, the annex says it originated at Augment and no longer belongs to it); O11 may reword this criterion, so it stays open until O11 is answered.
+- [x] AC-2: Intent is nowhere in this roadmap or its evidence filed as a current Augment product (E1, reworded by O11).
+      done (2026-12-12): this file names Intent only as a separate reference (E1, O9, 4.2, O11). The evidence that mentions Intent is four local files — `agents/evidence/augment-2026-12/analysis-v3.md`, `annex-2-claim-check.md`, `apps/agent-nexus/agents/evidence/intent-2026-12/audit.md`, `listener.md` — searched on 2026-12-12 (grep for Intent beside Augment, product, own): `analysis-v3.md:7` treats Intent as a separate reference, annex-2 `:19`, `:48-60` says it originated at Augment and no longer belongs to it (the origin the NOTICE at `6c6ed14dc` states, which the reworded criterion allows), and none files it as a current Augment product.
 - [x] AC-3: the analysis went through three loops and ended in this roadmap; the loops are kept in 0.1.
       done (2026-12-09): `agents/evidence/augment-2026-12/analysis-v3.md:9-11` (local) names the three revision loops (features and technology; responsibilities and safety boundaries; product and cost critique with gates) and their result; this roadmap is where they ended.
 - [x] AC-4: the augmentcode-org question has an answer per repository (0.2: 30 of 33; 0.3: the remaining three or the owner's acceptance).

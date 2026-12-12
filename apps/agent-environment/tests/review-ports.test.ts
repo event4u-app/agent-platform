@@ -2,8 +2,8 @@
 // (its doctor, init, sources, stores and no-exec tests), rewritten against this
 // implementation: YAML merge keys, Compose defaults never in any output, only a
 // fixed host port is a finding, CRLF reads the same, the home never inside a Git
-// work tree, `home` lists the stores, --version/help as JSON, and init runs no
-// process.
+// work tree, `home` lists the stores, --version/help as JSON, and init (and
+// project, from PR #139) run no process.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -112,6 +112,9 @@ test("home lists every store of the home with its path and delete path, and crea
     assert.ok(s.delete_path, s.name);
   }
   assert.deepEqual(j.stores.filter((s: any) => s.secrets).map((s: any) => s.name).sort(), ["environment-rendered", "environment-share-credential"]);
+  const setups = j.stores.find((s: any) => s.name === "environment-setups");
+  assert.equal(setups?.path, path.join(home, "setups", "<project>-<12 hex>.json"), "setup's record (PR #139) is listed with its way out");
+  assert.match(setups.delete_path, /setup --undo/);
   assert.equal(fs.existsSync(home), false);
 });
 
@@ -144,4 +147,13 @@ test("init and home start no process: they succeed with every process starter bl
   const init = blocked(home, f.main, CLI, ["init", "--print", "--json"]);
   assert.equal(init.status, 0, init.stderr);
   assert.equal(blocked(home, f.main, CLI, ["home", "--json"]).status, 0);
+});
+
+test("project (the environment repository's reader) succeeds with every process starter blocked", (t) => {
+  const repo = path.join(tempDir(t), "shop-environment");
+  fs.mkdirSync(path.join(repo, "shop-api", ".git"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "agent-environment.yml"), "schema: 1\nname: shop\nproject:\n  members:\n    api: { path: shop-api }\n");
+  const r = blocked(path.join(tempDir(t), "home"), path.join(repo, "shop-api"), CLI, ["project", "--json"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).members[0].state, "present");
 });

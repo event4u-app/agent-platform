@@ -268,3 +268,36 @@ export async function dockerRun(count = 1): Promise<{ suffix: string; portBase: 
   }
   throw new Error("no free port range on 127.0.0.1 for a docker test run");
 }
+
+/** A path for a home that does not exist yet. */
+export function tempHome(t: { after: (fn: () => void) => void }): string {
+  return path.join(tempDir(t), "home");
+}
+
+export interface RunResult {
+  status: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** The compiled CLI as its own process with `home` as its home, in `cwd` (default: beside the home). */
+export function run(home: string, args: string[], opts: { cwd?: string; env?: Record<string, string> } = {}): RunResult {
+  const r = spawnSync(process.execPath, [CLI, ...args], {
+    cwd: opts.cwd ?? path.dirname(home),
+    env: { ...process.env, EVENT4U_ENVIRONMENT_HOME: home, ...opts.env },
+    input: "",
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (r.error) throw r.error;
+  return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+}
+
+/** The parsed JSON answer of a `--json` run. */
+export function json(r: RunResult): any {
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    throw new Error(`not JSON (exit ${r.status}): ${r.stdout}\n${r.stderr}`);
+  }
+}

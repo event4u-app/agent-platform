@@ -7,8 +7,10 @@ else ~/.event4u/environment. It reads no store of Agent Nexus.
 
 An environment is the pair (project, tree), named <project>.<tree>; the main
 checkouts are the tree main. Its manifest, agent-environment.yml, lives in the
-project's environment repository (<main>-environment beside the main
-checkout), else in the main checkout.
+project's environment repository (the folder above whose agent-environment.yml
+has a project section, else <main>-environment beside the main checkout), else
+in the main checkout. The project section lists the member repositories;
+setup clones them below the environment repository.
 
 Commands
   init [--out <dir|file>] [--force] [--print]
@@ -70,6 +72,22 @@ Commands
                        every environment installs from; --remove removes them
   whoami               whether this caller counts as a person here, and why
   home                 where the home is and every store in it, with its delete path
+  project [--dir <dir>]
+                       find the environment repository above this folder (past
+                       each member's .git) and list its members with their state;
+                       reads only
+  project init [--repo [<name>=]<dir>]... [--name <id>] [--write [--into <dir>]]
+               [--false-positive <line>]...
+                       propose a project section from a folder of checkouts,
+                       their remotes and branches; runs nothing; --write writes
+                       it, never over an existing file
+  setup [--dir <dir>] [--with <member>]...
+                       clone every missing member at its place, fetch clean
+                       present ones; never touches a member with changes; an
+                       optional member only with --with
+  setup --undo [--dir <dir>]
+                       remove only what setup cloned, and only members with
+                       nothing local; names every member it keeps
   help, --help, --version
 
 Options
@@ -123,5 +141,7 @@ or refused · 3 busy (another process holds the environment) · 4 refused by the
 secret guard · 5 the container engine does not answer
 
 Remove everything: agent-environment remove <env> --data for each environment
-(agent-environment status lists them), then rm -rf "$EVENT4U_ENVIRONMENT_HOME"
+(agent-environment status lists them), agent-environment setup --undo in each
+environment repository (a member it keeps stays in its record: commit, push or
+delete it, then undo again), then rm -rf "$EVENT4U_ENVIRONMENT_HOME"
 (default ~/.event4u/environment), then npm uninstall -g @event4u/agent-environment.
