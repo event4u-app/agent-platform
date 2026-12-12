@@ -128,6 +128,43 @@ environment on unchanged, so a command an agent runs through Agent Nexus is
 still an agent's. The desktop app may run only the calls listed in its
 allowlist; sharing, deleting data and a lifetime of `never` are not on it.
 
+## In a session's variables
+
+With `agent-nexus environment session on` or the Session variables switch in
+Settings › Environments (off until you turn it on), a session
+Agent Nexus starts in a folder of an environment gets three variables:
+`AGENT_NEXUS_ENVIRONMENT` (its id), `AGENT_NEXUS_ENVIRONMENT_URL` (its address
+on this machine, `http://127.0.0.1:<port>/`; left out when the record names no
+such address) and `AGENT_NEXUS_ENVIRONMENT_STATUS` (the command that reads its
+state now, `agent-environment status <id> --json --read-only`: it changes
+nothing). The environment is the one whose part is nearest around the
+session's folder (a tree's own environment, even stopped, before one of the
+checkout holding the tree), found with one `agent-environment status --json
+--read-only` as the session starts (at most 5 s; past it the session starts
+without). That covers a start from the terminal, `run --tmux`, the window's
+chats (Claude, Codex and ACP agents), hosted sessions and their restarts, and
+headless turns.
+A session start never starts an environment: it is started from its card, the
+CLI, or by the agent through Agent Environment's own MCP server. No secret, share
+address or folder is ever put there, and a session never inherits another
+session's environment: with the setting off, or no environment for the folder,
+the three variables are removed (in a hosted window, which can set a variable
+but not remove one, they are empty). `agent-nexus environment session off` turns it
+off again; `agent-nexus environment session [--json]` shows it.
+
+## Agents and MCP
+
+An agent asks Agent Nexus's MCP server which environment its session works in
+with `environment_get`, a read verb behind the catalog (`nexus_find`,
+`nexus_read`; the `sessions` group). It answers the environment's id, state,
+address on this machine and the command that reads its state again — or none,
+or that Agent Environment is not installed. It never names a secret, a share
+address or a folder, and under `--scope` a session outside it is unknown.
+Agent Nexus only names the environment: starting, stopping or extending one is
+Agent Environment's own MCP server, `agent-environment mcp serve`, run in the
+session's folder. Sharing, removing and a lifetime of `never` stay yours.
+
+
 ## From the Agent Nexus service
 
 Agent Environment sweeps expired lifetimes and retention by itself while an

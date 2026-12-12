@@ -120,6 +120,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "prompt-suggestions status", since: "next", absent: "the prompt-suggestions switch stays disabled" },
   { readout: "worktree-branch-offer status", since: "next", absent: "the Offer to delete the branch too switch stays disabled, and Remove and Clean up never offer a branch" },
   { readout: "environment-notices status", since: "next", absent: "the Warning notices switch in Settings › Environments stays disabled, and the window keeps showing Agent Environment's warnings as notices" },
+  { readout: "environment session status", since: "next", absent: "the Session variables switch in Settings › Environments stays disabled; sessions start without their environment's variables, as before" },
   { readout: "environment autosweep status", since: "next", absent: "the Sweep from the Agent Nexus service switch in Settings › Environments stays disabled, and no sweep runs from the service" },
   { readout: "active-cli-repair status", since: "next", absent: "the Point terminals at Agent Nexus switch stays disabled" },
   { readout: "protection default", since: "next", absent: "Protect new accounts says the default was not read; its controls stay disabled" },

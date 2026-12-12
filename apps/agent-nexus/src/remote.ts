@@ -9,7 +9,7 @@
  *  - R2 own tunnel over SSH: `ssh <host> agent-nexus remote rpc`. SSH is the
  *    authentication, and an SSH login is the owner — it could run any command.
  *    Plain `remote rpc` is a narrow convenience surface, not a sandbox, and
- *    answers only `needs.list`, `approval.allow_once` and `approval.deny`.
+ *    answers only OWNER_METHODS.
  *  - Doors (voice roadmap Phase 6, owner answer OQ-V1 of 2026-12-09): one SSH
  *    key per device, whose authorized_keys line forces `remote rpc --door
  *    <name>.<id>` with no pty, forwarding or user rc. The id is drawn when the
@@ -43,6 +43,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { MESSAGE_MAX } from "./bridge/inbox.js";
+import { callEnvironment, READ_TIMEOUT_MS, type EnvironmentDeps, type EnvironmentReply, type Unavailable } from "./environment.js";
+import { environmentsOf } from "./environment-session.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { normalMode, type Starter } from "./start-mode.js";
 
@@ -489,16 +491,17 @@ export const RPC_METHODS = {
   send: "send",
   "session.start": "start",
   "capacity.status": "view",
+  "environment.status": "view",
 } as const satisfies Record<string, DoorScope>;
 export type RpcMethod = keyof typeof RPC_METHODS;
 
 /**
  * What plain `remote rpc` answers, without `--door`: an SSH login that is the
- * owner's own, with these methods (the machine's capacity readout is one: it
- * reads only). Everything else, starts and sends above all, needs a door that
- * names its scope.
+ * owner's own, with these methods (the machine's capacity readout and the
+ * environments' status are among them: they read only). Everything else,
+ * starts and sends above all, needs a door that names its scope.
  */
-export const OWNER_METHODS: readonly RpcMethod[] = ["needs.list", "approval.allow_once", "approval.deny", "capacity.status"];
+export const OWNER_METHODS: readonly RpcMethod[] = ["needs.list", "approval.allow_once", "approval.deny", "capacity.status", "environment.status"];
 
 /** A request line longer than this is refused whole, never cut and read. */
 export const RPC_LINE_MAX = 64 * 1024;
@@ -552,6 +555,13 @@ export interface RpcDeps {
   note?: (n: { door: string; code: RemoteNoteCode; project?: string }) => void;
   /** The machine-capacity readout (`capacity status --json`), read only. */
   capacity?: () => Promise<unknown>;
+  /** One read-only reading of Agent Environment (environmentReading); never a start, share, stop or sweep. */
+  environments?: () => EnvironmentReply;
+}
+
+/** One `agent-environment status --json --read-only`: no sweep, nothing written, nothing kept. */
+export function environmentReading(deps: EnvironmentDeps = {}): EnvironmentReply {
+  return callEnvironment(["status", "--json", "--read-only"], { timeoutMs: READ_TIMEOUT_MS, ...deps });
 }
 
 const SESSION_KEY = /^(claude|codex|antigravity|acp)\/[A-Za-z0-9._-]{1,64}\/[A-Za-z0-9._:-]{1,128}$/;
@@ -589,6 +599,7 @@ const PARAMS: Record<RpcMethod, Check> = {
     (p.agent === undefined || (typeof p.agent === "string" && SPOKEN.test(p.agent)) ? null : "agent must be one line") ??
     (p.mode === undefined || normalMode(p.mode) !== null ? null : "mode must be a known permission mode"),
   "capacity.status": (p) => only(p, []),
+  "environment.status": (p) => only(p, []),
 };
 
 function approvalIds(p: Params): string | null {
@@ -627,6 +638,48 @@ export function needsNumbersOnly(v: unknown): { items: { id: string; kind: strin
   };
 }
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** Why Agent Environment gave no reading, as a sentence: the reason only, never its output. */
+const ENVIRONMENT_UNAVAILABLE: Record<Unavailable, string> = {
+  timeout: "Agent Environment did not answer in time",
+  failed: "Agent Environment could not read its environments",
+  "not-json": "Agent Environment did not answer with JSON",
+  contract: "Agent Environment speaks another contract than this Agent Nexus (update the older one)",
+};
+
+export type EnvironmentStatusAnswer =
+  | { installed: false }
+  | { installed: true; total: number; states: Record<string, number> }
+  | { installed: true; environments: { id: string; state: string; url: string | null; lifetimeDeadline: string | null }[] };
+
+/**
+ * What `environment.status` answers (5.3), or the sentence of a refusal. Pure. A whitelist: without titles the
+ * counts per state (a vendor cloud gets numbers, OQ-V4); with them each environment's id, state, loopback address
+ * and lifetime deadline. Never a secret name, a share address, a bind address, a folder, a database or a warning.
+ */
+export function environmentStatusAnswer(reply: EnvironmentReply, titles: boolean): { ok: true; result: EnvironmentStatusAnswer } | { ok: false; message: string } {
+  if (reply.kind === "absent") return { ok: true, result: { installed: false } };
+  if (reply.kind === "unavailable") return { ok: false, message: ENVIRONMENT_UNAVAILABLE[reply.reason] };
+  if (reply.exit !== 0) return { ok: false, message: ENVIRONMENT_UNAVAILABLE.failed };
+  // A list answer always carries the array (the product's contract § `--json` shapes); without it this is not an empty machine.
+  if (!Array.isArray((reply.json as { environments?: unknown }).environments)) return { ok: false, message: ENVIRONMENT_UNAVAILABLE["not-json"] };
+  const envs = environmentsOf(reply.json);
+  if (!titles) {
+    const states: Record<string, number> = {};
+    for (const e of envs) states[e.state] = (states[e.state] ?? 0) + 1;
+    return { ok: true, result: { installed: true, total: envs.length, states } };
+  }
+  const raw = new Map<string, unknown>();
+  const list = (reply.json as { environments?: unknown }).environments;
+  if (Array.isArray(list)) for (const e of list) if (e && typeof e === "object" && typeof (e as { id?: unknown }).id === "string") raw.set((e as { id: string }).id, e);
+  const deadline = (id: string): string | null => {
+    const d = (raw.get(id) as { clocks?: { lifetime?: { deadline?: unknown } } } | undefined)?.clocks?.lifetime?.deadline;
+    return typeof d === "string" && ISO_TIME.test(d) && !Number.isNaN(Date.parse(d)) ? d : null;
+  };
+  return { ok: true, result: { installed: true, environments: envs.map((e) => ({ id: e.id, state: e.state, url: e.url, lifetimeDeadline: deadline(e.id) })) } };
+}
+
 /**
  * Why `remote rpc` refuses this caller for `method`, or null. Pure. Where the
  * process table cannot be read (Windows today) every method that acts is
@@ -635,7 +688,7 @@ export function needsNumbersOnly(v: unknown): { items: { id: string; kind: strin
  */
 export function callerBlock(starters: readonly Starter[] | null, method: RpcMethod): string | null {
   if (starters === null)
-    return RPC_METHODS[method] === "view" ? null : `Agent Nexus cannot read this machine's process table, so it cannot tell an agent's call from yours; here remote rpc only shows (needs.list, needs.summary, capacity.status), so ${method} was not done`;
+    return RPC_METHODS[method] === "view" ? null : `Agent Nexus cannot read this machine's process table, so it cannot tell an agent's call from yours; here remote rpc only shows (needs.list, needs.summary, capacity.status, environment.status), so ${method} was not done`;
   if (starters.length === 0) return null;
   const named = starters.find((s) => s.kind === "session" && s.key);
   return `agent output is never a remote caller; this call runs inside an agent session${named && named.kind === "session" ? ` (${named.key})` : ""}, so nothing was done`;
@@ -703,6 +756,11 @@ export async function rpc(line: string, deps: RpcDeps, settings: RemoteSettings,
       return { id, ok: true, result: needsSummary(deps.needs(), d?.titles === true) };
     case "capacity.status":
       return deps.capacity ? { id, ok: true, result: await deps.capacity() } : missing("capacity.status");
+    case "environment.status": {
+      if (!deps.environments) return missing("environment.status");
+      const a = environmentStatusAnswer(deps.environments(), !d || d.titles === true);
+      return a.ok ? { id, ok: true, result: a.result } : fail(id, "rejected", a.message);
+    }
     case "needs.later":
       return deps.later ? outcome(await deps.later(p.id as string)) : missing("needs.later");
     case "question.answer":

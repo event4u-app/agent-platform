@@ -27,6 +27,7 @@ import { withFileLockSync } from "../locks.js";
 import { programStatusFile } from "../program-status.js";
 import { existingSessionBrowserArgs, removeSessionBrowser } from "../agent-seat-session.js";
 import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.js";
+import { SESSION_ENV_ID, tmuxEnvironmentOverlay } from "../environment-session.js";
 
 export const HOST_SESSION = "host";
 
@@ -233,8 +234,12 @@ export class TmuxHost {
   /** Says a recovered registry once (stderr unless a caller listens). */
   private readonly notice: (line: string) => void;
 
-  constructor(readonly root: string, opts: { socket?: string; tmux?: string; notice?: (line: string) => void } = {}) {
+  /** The variables naming the environment of a session's folder (road-to-environments-started-from-nexus 5.1). */
+  private readonly sessionEnvironment: (cwd: string) => Record<string, string>;
+
+  constructor(readonly root: string, opts: { socket?: string; tmux?: string; notice?: (line: string) => void; sessionEnvironment?: (cwd: string) => Record<string, string> } = {}) {
     this.notice = opts.notice ?? ((line) => void process.stderr.write(`${line}\n`));
+    this.sessionEnvironment = opts.sessionEnvironment ?? ((cwd) => tmuxEnvironmentOverlay(cwd));
     // AGENT_SWITCH_HOST_SOCKET: tests and side-by-side installs use their own server.
     this.socket = opts.socket ?? process.env.AGENT_SWITCH_HOST_SOCKET ?? `as-${typeof process.getuid === "function" ? process.getuid() : "user"}`;
     this.tmuxBin = opts.tmux ?? "tmux";
@@ -453,6 +458,16 @@ export class TmuxHost {
   /** `-e NAME=value` pairs for a window: the account's config dir, the
    *  session's own key as AGENT_SWITCH_HOST_PANE (so any provider's process can
    *  tell it runs in an AS-hosted window), and the caller's extras. Pure. */
+  /**
+   * The options with the variables naming the environment of `o.cwd`, read once, unless the caller named them already
+   * (a terminal start names them so its outer shell's are not carried). Every start and restart of a window passes here,
+   * so none keeps another session's environment. Pure over `read`.
+   */
+  static withSessionEnvironment<T extends Pick<StartOptions, "cwd" | "env">>(o: T, read: (cwd: string) => Record<string, string>): T {
+    if (o.env && Object.hasOwn(o.env, SESSION_ENV_ID)) return o;
+    return { ...o, env: { ...read(o.cwd), ...(o.env ?? {}) } };
+  }
+
   static envArgs(o: Pick<StartOptions, "provider" | "configDir" | "env">, key: string): string[] {
     const envVar = ENV_FOR[o.provider];
     const env: Record<string, string> = { ...(envVar ? { [envVar]: o.configDir } : {}), AGENT_SWITCH_HOST_PANE: key, ...(o.env ?? {}) };
@@ -518,7 +533,7 @@ export class TmuxHost {
     if (o.sessionId !== undefined && !/^[0-9a-f-]{8,64}$/i.test(o.sessionId)) throw new Error("bad session id");
     const sessionId = o.sessionId ?? crypto.randomUUID();
     const key = `${o.provider}/${o.account}/${sessionId}`;
-    const envArgs = TmuxHost.envArgs(o, key);
+    const envArgs = TmuxHost.envArgs(TmuxHost.withSessionEnvironment(o, this.sessionEnvironment), key);
     const settings = o.provider === "claude" ? this.ensureHookSettings(hookBin) : null;
     const argv = TmuxHost.programArgv(o, sessionId, settings);
     const name = windowName(o.account, sessionId);
@@ -603,7 +618,7 @@ export class TmuxHost {
     // with every restart (a chat handing the window back, a model change, a takeover).
     const browser = cur.provider === "claude" && !(o.args ?? []).some((a) => a.startsWith("--mcp-config")) ? existingSessionBrowserArgs(this.root, cur.sessionId) : [];
     const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, args: [...browser, ...(o.args ?? [])] }, cur.sessionId, settings);
-    const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs({ ...o, provider: cur.provider }, nextKey), "--", ...argv]);
+    const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs(TmuxHost.withSessionEnvironment({ ...o, provider: cur.provider }, this.sessionEnvironment), nextKey), "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     // The window's name says its account: a rebuilt registry reads it, and must not file this window under the old one.
     if (o.account !== cur.account) {

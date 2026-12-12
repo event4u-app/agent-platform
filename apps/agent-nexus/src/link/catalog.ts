@@ -13,6 +13,8 @@
 import { inScope, type Door } from "./door.js";
 import { parseProposal, receipt, type ProposalStore } from "./proposals.js";
 import { ForeignBudget } from "./foreign.js";
+import type { FolderEnvironment } from "../environment-session.js";
+import { environmentGetTool } from "./environment-get.js";
 import type { ReadDeps } from "./read.js";
 import { obj, READ, str, type Json, type Tool } from "./tool.js";
 
@@ -34,6 +36,10 @@ export interface CatalogDeps {
   read?: ReadDeps;
   /** The machine-capacity readout (spawn roadmap 3.8); absent: `capacity_status` is not offered. */
   capacity?: () => Promise<unknown>;
+  /** The environment of a session's folder (environment roadmap 5.2); absent, or without `read`: `environment_get` is not offered. */
+  environment?: (cwd: string) => FolderEnvironment;
+  /** This session, for `environment_get` without a session; absent: it must be named. */
+  whoami?: () => { session: string | null };
 }
 
 /** The catalog's own tools; `others` are the server's main tools, the source of the dispatch table. */
@@ -109,6 +115,8 @@ export function catalogTools(others: Tool[], d: CatalogDeps): Tool[] {
       group: "sessions",
     });
   }
+  // The session's environment (environment roadmap 5.2): read through the catalog only, in the sessions group.
+  if (d.environment && d.read) catalogOnly.push(environmentGetTool(d.read, d.environment, d.door, d.whoami ?? (() => ({ session: null }))));
   const entries = [...others, ...extras, ...catalogOnly].filter(isReadEntry);
   const table = new Map(entries.map((t) => [t.name, t]));
   const served = (t: Tool) => t.group === "catalog" || d.door.groups.includes(t.group);

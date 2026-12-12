@@ -182,6 +182,8 @@ export interface State {
   /** Machine-capacity settings that differ from their defaults (src/capacity/settings.ts reads and writes them);
    *  absent from what {@link readState} returns, carried through every other save like any unknown key. */
   capacity?: Record<string, unknown>;
+  /** Whether a session Nexus starts gets its environment in its variables (src/environment-session.ts); absent: off. */
+  environmentSession?: boolean;
   /** The Agent Nexus service runs `agent-environment sweep` on an interval (src/environment-autosweep.ts); absent = off, carried through saves like any unknown key. */
   environmentAutosweep?: boolean;
 }

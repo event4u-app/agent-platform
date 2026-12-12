@@ -3414,6 +3414,17 @@ export async function setEnvironmentNotices(on: boolean): Promise<void> {
   await runCli(["environment-notices", on ? "on" : "off"]);
 }
 
+/** Whether a session Agent Nexus starts gets its environment in its own variables (`environment session`, roadmap 5.1;
+ *  off unless turned on). */
+export async function getEnvironmentSession(): Promise<boolean> {
+  const { session } = JSON.parse(await runCli(["environment", "session", "status", "--json"]));
+  return session?.enabled === true;
+}
+
+export async function setEnvironmentSession(on: boolean): Promise<void> {
+  await runCli(["environment", "session", on ? "on" : "off", "--json"]);
+}
+
 /** "Sweep from the Agent Nexus service" (`environment autosweep`): the service runs `agent-environment sweep` every five
  *  minutes, so a stopped environment is removed when its retention ends even with no window open. Default off. A CLI
  *  without the command answers null (older-cli.ts), anything but `enabled: true` is off. */

@@ -16,7 +16,8 @@ import { turnInputFrom } from "../src/commands/headless.js";
 import { keyHash, TURN_INPUT_ENV, type PrintResult, type StartRecord } from "../src/headless.js";
 import { ROOT } from "../src/profiles.js";
 import type { Project } from "../src/projects.js";
-import { addDoor, DOOR_SCOPES, doorRef, forcedCommand, forcedRequest, markProduction, readRemote, removeDoor, rpc, RPC_METHODS, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, type RemoteSettings, type RpcDeps } from "../src/remote.js";
+import type { EnvironmentReply, EnvironmentSpawn } from "../src/environment.js";
+import { addDoor, DOOR_SCOPES, doorRef, environmentReading, forcedCommand, forcedRequest, markProduction, readRemote, removeDoor, rpc, RPC_METHODS, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, type RemoteSettings, type RpcDeps } from "../src/remote.js";
 import { addNote, clearNotes, doorSend, doorSendOnce, readNotes, remoteNotesCandidate, remoteStart, startKey, type RemoteStartDeps } from "../src/remote-door.js";
 import { cmdRemote, rpcDeps, type RemoteCliDeps } from "../src/commands/remote.js";
 import type { Starter } from "../src/start-mode.js";
@@ -224,6 +225,7 @@ test("the door's method table: every method names its scope; allow-once needs `a
     send: "send",
     "session.start": "start",
     "capacity.status": "view",
+    "environment.status": "view",
   });
   assert.deepEqual([...DOOR_SCOPES], ["view", "later", "answer", "approve", "send", "start"]);
 });
@@ -322,6 +324,7 @@ test("(b) inside an agent session `remote rpc` is refused for every method, with
   for (const door of [ref(f), undefined]) {
     for (const [m, p] of [
       ["needs.list", undefined],
+      ["environment.status", undefined],
       ["approval.allow_once", { session: "claude/work/s1", approval: "ap-1" }],
       ["send", { session: "claude/work/s1", text: "go" }],
       ["session.start", { project: "Website", prompt: "fix it" }],
@@ -343,6 +346,7 @@ test("(b) where the process table cannot be read, every method that acts is refu
   for (const door of [ref(f), undefined]) {
     assert.equal(code(await call(f, req(1, "needs.list"), blind, door)), "ok", `needs.list via ${door}`);
     if (door) assert.equal(code(await call(f, req(1, "needs.summary"), blind, door)), "ok");
+    assert.equal(code(await call(f, req(1, "environment.status"), { ...blind, environments: () => ENV_REPLY }, door)), "ok", `environment.status via ${door}`);
     for (const [m, p] of [
       ["approval.allow_once", { session: "claude/work/s1", approval: "ap-1" }],
       ["approval.deny", { session: "claude/work/s1", approval: "ap-1" }],
@@ -813,6 +817,106 @@ test("a note with a door or project that breaks the grammar is never written", (
   addNote({ door: 'x"', code: "no-scope" }, nf);
   addNote({ door: "siri", code: "no-scope", project: "../../etc" }, nf);
   assert.deepEqual(readNotes(nf).map((n) => ({ door: n.door, project: n.project })), [{ door: "siri", project: undefined }]);
+});
+
+// ---------- (g) environments to a vendor cloud ----------
+
+/** A status answer carrying everything the record may hold: what must never leave is seeded with names a test can find. */
+const ENV_STATUS = {
+  contract: 1,
+  environments: [
+    {
+      id: "shop.main",
+      state: "ready",
+      url: "http://127.0.0.1:8401/",
+      trees: { shop: { dir: "/srv/secret-folder/shop", source: "main" } },
+      secretKeys: ["STRIPE_SECRET_KEY"],
+      share: { url: "http://192.168.7.20:8401/", by: "person", until: "2026-12-12T12:00:00.000Z" },
+      bind: { address: "0.0.0.0", shared: true },
+      clocks: { lifetime: { value: "8h", source: "built-in", deadline: "2026-12-12T18:00:00.000Z", started: "2026-12-12T10:00:00.000Z", extensions: 0 }, share: { value: "2h", source: "built-in", deadline: "2026-12-12T12:00:00.000Z" } },
+      databases: [{ name: "db", database: "shop_secretdb", engine: "postgres", server: "pg" }],
+      files: [{ path: "/srv/secret-folder/shop/.env.hidden", sha256: "ab" }],
+      manifest: "/srv/secret-folder/shop/agent-environment.yml",
+      composeProject: "ae-secretcompose",
+    },
+    { id: "docs.feature-x", state: "stopped", url: "http://192.168.7.20:8402/", clocks: { lifetime: { value: "8h", source: "built-in", deadline: null } } },
+    { id: "docs.main", state: "ready", url: "http://localhost:8403/", clocks: { lifetime: { value: "8h", source: "built-in", deadline: "not a time" } } },
+  ],
+  warnings: [{ env: "shop.main", clock: "lifetime", deadline: "2026-12-12T18:00:00.000Z", minutes: 10, message: "Warning text never passed on" }],
+};
+const ENV_REPLY: EnvironmentReply = { kind: "json", exit: 0, json: ENV_STATUS };
+const ENV_LEAKS = ["STRIPE_SECRET_KEY", "192.168.7.20", "secret-folder", "0.0.0.0", "shop_secretdb", ".env.hidden", "agent-environment.yml", "secretcompose", "Warning text", "person", "2026-12-12T12:00:00.000Z"];
+
+test("(g) environment.status over a door without titles is numbers only; with titles: id, state, loopback address and lifetime deadline, never a share address, secret name or folder", async () => {
+  const f = doorFile(["view"]);
+  const { d } = deps(f);
+  let reads = 0;
+  const env: RpcDeps = { ...d, environments: () => (reads++, ENV_REPLY) };
+  const r = await call(f, req(1, "environment.status"), env, ref(f));
+  assert.deepEqual(r.ok && r.result, { installed: true, total: 3, states: { ready: 2, stopped: 1 } });
+  const numbers = JSON.stringify(r);
+  for (const leak of [...ENV_LEAKS, "shop.main", "docs.feature-x", "127.0.0.1", "localhost"]) assert.ok(!numbers.includes(leak), leak);
+  setDoor("siri", { titles: true }, f);
+  const t = await call(f, req(2, "environment.status"), env, ref(f));
+  assert.deepEqual(t.ok && t.result, {
+    installed: true,
+    environments: [
+      { id: "shop.main", state: "ready", url: "http://127.0.0.1:8401/", lifetimeDeadline: "2026-12-12T18:00:00.000Z" },
+      { id: "docs.feature-x", state: "stopped", url: null, lifetimeDeadline: null },
+      { id: "docs.main", state: "ready", url: "http://localhost:8403/", lifetimeDeadline: null },
+    ],
+  });
+  const titled = JSON.stringify(t);
+  for (const leak of ENV_LEAKS) assert.ok(!titled.includes(leak), leak);
+  assert.equal(reads, 2, "one reading per request");
+});
+
+test("(g) environment.status: the owner's own login reads it with titles; no product answers installed:false; an unavailable product is rejected naming only the reason", async () => {
+  const f = file();
+  setSsh(true, f);
+  const { d } = deps(f);
+  const own = await call(f, req(1, "environment.status"), { ...d, environments: () => ENV_REPLY });
+  assert.equal(own.ok && (own.result as { environments: unknown[] }).environments.length, 3);
+  assert.deepEqual(await call(f, req(2, "environment.status"), { ...d, environments: () => ({ kind: "absent" }) }), { id: 2, ok: true, result: { installed: false } });
+  for (const reason of ["timeout", "failed", "not-json", "contract"] as const) {
+    const r = await call(f, req(3, "environment.status"), { ...d, environments: () => ({ kind: "unavailable", reason }) });
+    assert.equal(code(r), "rejected", reason);
+    assert.match(!r.ok ? r.error.message : "", /^Agent Environment /, reason);
+  }
+  // A failed status still carries JSON; none of it is passed on.
+  const failed = await call(f, req(4, "environment.status"), { ...d, environments: () => ({ kind: "json", exit: 2, json: { contract: 1, error: { message: "STRIPE_SECRET_KEY at /srv/secret-folder" } } }) });
+  assert.equal(code(failed), "rejected");
+  for (const leak of ENV_LEAKS) assert.ok(!JSON.stringify(failed).includes(leak), leak);
+  const none = await call(f, req(5, "environment.status"), d);
+  assert.equal(code(none), "rejected", "no reader: not offered here");
+});
+
+test("(g) no remote method opens an environment: start, share, stop, extend and remove do not exist; status takes no params, needs `view`, and is off with ssh", async () => {
+  const f = doorFile([...DOOR_SCOPES], true);
+  const { d, calls } = deps(f);
+  let reads = 0;
+  const env: RpcDeps = { ...d, environments: () => (reads++, ENV_REPLY) };
+  for (const m of ["environment.start", "environment.up", "environment.share", "environment.stop", "environment.extend", "environment.remove", "environment.lifetime"]) {
+    for (const door of [ref(f), undefined]) assert.equal(code(await call(f, req(m, m, { id: "shop.main" }), env, door)), "not_implemented", `${m} via ${door}`);
+  }
+  for (const p of [{ id: "shop.main" }, { share: true }, { readOnly: false }, { titles: true }]) assert.equal(code(await call(f, req(1, "environment.status", p), env, ref(f))), "bad_request", JSON.stringify(p));
+  const noView = doorFile(["later", "answer", "approve", "send", "start"], true, "ha");
+  const r = await call(noView, req(1, "environment.status"), env, ref(noView, "ha"));
+  assert.equal(code(r), "forbidden");
+  assert.match(!r.ok ? r.error.message : "", /"view" scope/);
+  setSsh(false, f);
+  assert.equal(code(await call(f, req(2, "environment.status"), env, ref(f))), "off");
+  assert.equal(reads, 0, "nothing reached the product");
+  assert.deepEqual(calls, []);
+});
+
+test("(g) the reading behind environment.status is one `status --json --read-only`: no sweep, nothing written", () => {
+  const seen: string[][] = [];
+  const spawn: EnvironmentSpawn = (_cmd, args) => (seen.push(args), { status: 0, stdout: JSON.stringify(ENV_STATUS), timedOut: false, failed: false });
+  const r = environmentReading({ find: () => ({ file: "agent-environment", prefix: [] }), spawn, env: {} });
+  assert.equal(r.kind, "json");
+  assert.deepEqual(seen, [["status", "--json", "--read-only"]]);
+  assert.equal(typeof rpcDeps.environments, "function", "remote rpc is wired to read it");
 });
 
 // Typed so the settings shape used above stays honest.

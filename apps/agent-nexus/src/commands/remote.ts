@@ -21,7 +21,7 @@ import * as readline from "node:readline";
 import { readPending } from "../bridge/pending.js";
 import { submitAnswer, takeBack, waitAck } from "../bridge/inbox.js";
 import { die, ROOT } from "../profiles.js";
-import { addDoor, DOOR_SCOPES, forcedCommand, forcedRequest, markProduction, parseDoorRef, parseScopes, raiseGuard, readRemote, REMOTE_FILE, removeDoor, rpc, RPC_LINE_MAX, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, START_SWITCHES, type RemoteSettings, type RpcDeps, type StartSwitch } from "../remote.js";
+import { addDoor, DOOR_SCOPES, environmentReading, forcedCommand, forcedRequest, markProduction, parseDoorRef, parseScopes, raiseGuard, readRemote, REMOTE_FILE, removeDoor, rpc, RPC_LINE_MAX, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, START_SWITCHES, type RemoteSettings, type RpcDeps, type StartSwitch } from "../remote.js";
 import { addNote, clearNotes, doorSendOnce, noteSentence, notesFile, readNotes, remoteStart } from "../remote-door.js";
 import { loadProjects, type Project } from "../projects.js";
 import type { Starter } from "../start-mode.js";
@@ -60,6 +60,7 @@ export const rpcDeps: RpcDeps = {
   send: (key, text, ctx) => doorSendOnce(key, text, ctx),
   start: (req, ctx) => remoteStart(req, ctx, readRemote().start!),
   capacity: async () => (await import("../capacity/index.js")).capacityStatus(),
+  environments: () => environmentReading(),
   note: (n) => {
     try {
       addNote(n);

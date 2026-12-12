@@ -62,6 +62,7 @@ import { resolveDir } from "./routing.js";
 import { bindSession, moveLaunch, unbindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, REACH_ENV, reachFromEnv, reachRoots, recordResumeError, refreshLaunch } from "../launches.js";
 import { launchFile, pruneLaunches, transcriptOf } from "./launches.js";
 import { askedTree, madeLine, newWorktree, placeStart, treeOptions } from "../start-choice.js";
+import { sessionEnvironmentOverlay } from "../environment-session.js";
 import { sessionsSharing, sharedLine } from "./worktree-default.js";
 
 export const LEASE_RENEW_MS = 5_000;
@@ -577,7 +578,7 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
   let pendingNow: PendingItem[] = [];
   const renew = setInterval(() => parseAcpKey(key) && leases.acquire(key, holder), LEASE_RENEW_MS);
   const searchPath = agentSearchPath();
-  const server = spawnAcp(t.agent.binary, t.agent.args, t.cwd, searchPath);
+  const server = spawnAcp(t.agent.binary, t.agent.args, t.cwd, searchPath, undefined, sessionEnvironmentOverlay(t.cwd));
   let send: (c: BridgeCommand) => void = () => {};
   let openNow: () => readonly string[] = () => [];
   let acpBusy: () => boolean = () => false;
@@ -832,7 +833,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   }, INBOX_POLL_MS);
   let finished: Promise<void>;
   if (t.provider === "codex") {
-    const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account));
+    const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account), undefined, sessionEnvironmentOverlay(t.cwd));
     spawned(server.pid ?? undefined);
     finished = new Promise((res) => {
       const b = new CodexBridge({ key: t.key, threadId: t.sessionId, cwd: t.cwd, ...(roots.length ? { roots } : {}), server, out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()), onSession: (id) => sessionNamed(id), onApprovals: (items) => approvals(items) });
@@ -851,7 +852,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
         key: t.key,
         bin: readBinaryPath("claude") ?? providerOf("claude").binary,
         configDir: configDir("claude", t.account),
-        env: sessionAgentConfigEnv("claude", t.account),
+        env: { ...sessionAgentConfigEnv("claude", t.account), ...sessionEnvironmentOverlay(t.cwd) },
         cwd: t.cwd,
         ...(roots.length ? { roots } : {}),
         sessionId: t.sessionId,
