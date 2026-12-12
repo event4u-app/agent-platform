@@ -15,7 +15,7 @@
 // Its file access lives in ./store-guard-io.ts, one per product.
 import { randomBytes } from "node:crypto";
 
-import { appendHeld, claimHeld, heldReadable, listHeld, readHeld, readHitsText, removeHeld, strandedAside, writeHitsText } from "./store-guard-io.js";
+import { appendHeld, claimHeld, heldPuttingBack, heldReadable, listHeld, readHeld, readHitsText, removeHeld, strandedAside, writeHitsText } from "./store-guard-io.js";
 import { describeRefusal, type GuardRefusal, guardWrite, REDACTED, redactForWrite, requireGuard, type WriteGuard } from "./vendor/secret-guard/index.js";
 
 const PRODUCT = "agent-nexus";
@@ -197,7 +197,7 @@ export function quarantineState(): QuarantineState {
   // No quarantine folder (or one the io module will not read): nothing held here.
   for (const f of listHeld()) {
     const base = heldFile(f);
-    if (!base) continue;
+    if (!base || heldPuttingBack(f)) continue;
     const n = (readHeld(f) ?? "").split("\n").filter(Boolean).length;
     if (n) {
       const store = base.slice(0, -".jsonl".length);
@@ -227,7 +227,7 @@ export function rearmGuard(): Rearm {
   out.working = true;
   for (const f of listHeld()) {
     const base = heldFile(f);
-    if (!base || (base !== f && !leftOver(f))) continue;
+    if (!base || (base !== f && !leftOver(f)) || heldPuttingBack(f)) continue;
     // One that cannot be read (past the size limit, no permission) keeps its name and stays
     // counted: claimed, it would sit under a draining name nothing looks at again.
     if (!heldReadable(f)) continue;

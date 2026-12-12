@@ -275,3 +275,28 @@ test("a re-arm stopped between the two renames of its claim: the next count and 
   assert.equal(quarantineState().total, 0);
   assert.deepEqual(fs.readdirSync(quarantineDir()), []);
 });
+
+test("held lines another sweep is putting back right now (both names one file) are counted and replayed once", () => {
+  const replayed: string[] = [];
+  onRearm("activity", (x) => replayed.push(x));
+  fs.mkdirSync(quarantineDir(), { recursive: true });
+  const file = path.join(quarantineDir(), "activity.jsonl");
+  fs.writeFileSync(file, held("activity", "once"));
+  const aside = `.activity.jsonl.${goneP()}-0123456789abcdef.aside`;
+  fs.linkSync(file, path.join(quarantineDir(), aside));
+  // This sweep cannot finish the put-back itself: the aside name stays, as while the other sweep is between its steps.
+  const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
+  const real = nodeFs.unlinkSync;
+  nodeFs.unlinkSync = () => {
+    throw Object.assign(new Error("busy"), { code: "EBUSY" });
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(quarantineState(), { stores: { activity: 1 }, total: 1 });
+    assert.equal(rearmGuard().replayed, 1);
+  } finally {
+    nodeFs.unlinkSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(replayed, ["once"]);
+});
