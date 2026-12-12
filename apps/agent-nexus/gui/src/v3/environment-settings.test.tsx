@@ -8,7 +8,7 @@ import { setLangForTests, t } from "../i18n/index.js";
 import { ASProvider } from "../vm/store.js";
 import { emptyViewModel } from "../vm/load.js";
 import { createNoticesStore } from "./adapter/environment-notices.js";
-import { EnvironmentDefaults, EnvironmentNoticesRow, EnvironmentSessionRow, type EnvironmentSettingsIo } from "./environment-settings.js";
+import { EnvironmentAutosweepRow, EnvironmentDefaults, EnvironmentNoticesRow, EnvironmentSessionRow, type EnvironmentSettingsIo } from "./environment-settings.js";
 import { ENVIRONMENT_INSTALL_COMMAND } from "./environments.js";
 
 afterEach(() => {
@@ -222,6 +222,49 @@ describe("the session variables switch (roadmap 5.1)", () => {
     expect(sw().disabled).toBe(true);
     await act(async () => finish());
     await waitFor(() => expect(sw().disabled).toBe(false));
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("the sweep from the service switch", () => {
+  const sw = () => screen.getByRole("switch", { name: t("environments.settings.autosweep") }) as HTMLButtonElement;
+
+  it("is disabled until read, shows what was read, and writes the other value", async () => {
+    let answer: (on: boolean | null) => void = () => {};
+    const write = vi.fn(async (_on: boolean) => {});
+    inWindow(<EnvironmentAutosweepRow read={() => new Promise<boolean | null>((r) => (answer = r))} write={write} />);
+    expect(sw().disabled).toBe(true);
+    await act(async () => answer(false));
+    expect(sw().disabled).toBe(false);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    await act(async () => void fireEvent.click(sw()));
+    expect(write).toHaveBeenCalledWith(true);
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("a CLI without the command, or one that cannot answer, leaves it disabled", async () => {
+    inWindow(<EnvironmentAutosweepRow read={async () => null} write={vi.fn()} />);
+    await act(async () => {});
+    expect(sw().disabled).toBe(true);
+  });
+
+  it("one write at a time, and a refused write turns the switch back", async () => {
+    let finish: () => void = () => {};
+    const write = vi.fn((_on: boolean) => new Promise<void>((r) => (finish = r)));
+    inWindow(<EnvironmentAutosweepRow read={async () => false} write={write} />);
+    await act(async () => {});
+    await act(async () => void fireEvent.click(sw()));
+    expect(sw().disabled).toBe(true);
+    await act(async () => void fireEvent.click(sw()));
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("a refused write shows what it was", async () => {
+    inWindow(<EnvironmentAutosweepRow read={async () => false} write={() => Promise.reject(new Error("no"))} />);
+    await act(async () => {});
+    await act(async () => void fireEvent.click(sw()));
     expect(sw().getAttribute("aria-checked")).toBe("false");
   });
 });

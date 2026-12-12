@@ -663,7 +663,10 @@ the machine restarted before the lifetime ran out; every part has `restart:
 gateway or a part is down becomes `degraded`, naming them (action `degraded`).
 `status` does the same for what it reads, with one container listing, and not
 with `--read-only`; an engine that does not answer leaves the state as it is. Idempotent; an
-engine error on one environment is reported and the others go on. Finished
+engine error on one environment is reported and the others go on. Each stop,
+removal, unshare, failed-operation or degraded mark decides again on the record read under
+the environment's lock: one another process changed in between (a clock
+extended, a start) is left alone, with no action reported. Finished
 operation records older than 7 days are dropped.
 
 ## Capacity before a start

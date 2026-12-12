@@ -142,9 +142,30 @@ Agent Nexus only names the environment: starting, stopping or extending one is
 Agent Environment's own MCP server, `agent-environment mcp serve`, run in the
 session's folder. Sharing, removing and a lifetime of `never` stay yours.
 
+
+## From the Agent Nexus service
+
+Agent Environment sweeps expired lifetimes and retention by itself while an
+environment runs, and whenever one of its commands runs; the window also reads
+`status` every 30 seconds. On a machine where the Agent Nexus service runs
+without the window (a login service from `agent-nexus service install`, a
+headless box), with no environment running and nobody typing a command, nothing
+sweeps: a stopped environment outlives its retention, and a clock that ran out
+across a restart waits.
+
+`agent-nexus environment autosweep on` has the service run
+`agent-environment sweep --json` every 5 minutes (the first a minute after it
+starts) and write each action to `daemon.log`. It ships off, because it makes
+the service start another product's program on a timer; turn it on where the
+gap above applies. The call runs in a child process, so the service never waits
+on it, and a missing Agent Environment is logged once and skipped.
+
+Turn it off again with `agent-nexus environment autosweep off`;
+`agent-nexus environment autosweep` shows the state.
+
 ## Undo
 
 Everything an environment start makes is Agent Environment's and is removed with
 `agent-nexus environment remove <env> --data` (or `agent-environment remove <env> --data`;
 without `--data` both only park it).
-Agent Nexus adds no file, setting or process of its own for it.
+Agent Nexus adds no file or process of its own for it; its one setting, the service sweep above, is off until you turn it on.

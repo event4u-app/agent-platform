@@ -132,6 +132,28 @@ describe("EnvironmentsProvider", () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "alert", text: expect.stringContaining("engine down") }));
   });
 
+  it("a start refused for capacity says why in the window's words, not the product's sentence", async () => {
+    const fake = io([ok([record("a")])]);
+    const detail = { exit: 3, needs: "capacity", capacity: { wouldHold: ["the machine holds new starts (memory-low)"], machine: { verdict: "hold", reason: "memory-low" }, engine: { verdict: "go", reason: "ok" } } };
+    fake.start = vi.fn(async () => ({ ok: false, reason: "failed", message: "a is not started: the machine holds new starts (memory-low)", code: 3, detail }) as EnvironmentAnswer);
+    const toast = await mount(fake);
+    await act(async () => seen!.actions.start("a"));
+    expect(toast).toHaveBeenCalledWith({ tone: "alert", text: "Not started: The machine is short of memory." });
+  });
+
+  it("a start that went through but would have waited says so, translated, and a clear start says nothing", async () => {
+    const fake = io([ok([record("a")])]);
+    const capacity = { verdict: "hold", wouldHold: ["the machine holds new starts (load-high)"], machine: { verdict: "hold", reason: "load-high" }, engine: { verdict: "go", reason: "ok" } };
+    fake.start = vi.fn(async () => ({ ok: true, value: { contract: 1, capacity } }) as EnvironmentAnswer);
+    const toast = await mount(fake);
+    await act(async () => seen!.actions.start("a"));
+    expect(toast).toHaveBeenCalledWith({ tone: "ok", text: "Started. It would have waited: The machine is busy." });
+    toast.mockClear();
+    fake.start = vi.fn(async () => ({ ok: true, value: { contract: 1, capacity: { verdict: "go", wouldHold: [], machine: { verdict: "go" }, engine: { verdict: "go" } } } }) as EnvironmentAnswer);
+    await act(async () => seen!.actions.start("a"));
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it("shows each warning once as a notice; a lifetime warning carries the one-step extend", async () => {
     const w = { env: "a", clock: "lifetime", deadline: "2026-12-12T18:00:00.000Z", minutes: 12, message: "" };
     const s = { env: "a", clock: "share", deadline: "2026-12-12T17:00:00.000Z", minutes: 5, message: "" };

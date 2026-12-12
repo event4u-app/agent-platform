@@ -257,7 +257,7 @@ export async function spaceAdd(a: { kind: SpaceCaptureKind; title: string; body:
 // One `environment … --json` call per read or action, each one shape of cli-allowlist.json. share and remove --data
 // are not here: they come with roadmap 2.3, behind a native confirmation.
 
-export type EnvironmentAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string; message: string; code: number | null };
+export type EnvironmentAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string; message: string; code: number | null; detail?: Record<string, unknown> };
 /** Where a folder-resolving call runs: a folder, or the start folder of a Nexus project. `treeDir` runs one manifest
  *  repository from a tree folder the product would not find itself (`--tree <repo>=<dir>`, only after a tree name). */
 export type EnvironmentPlace = ({ dir: string } | { project: string }) & { tree?: string; treeDir?: { repo: string; dir: string } };
@@ -275,7 +275,7 @@ async function runEnvironment(args: string[]): Promise<EnvironmentAnswer> {
   const json = spaceJson(out.stdout);
   if (!json) return { ok: false, reason: lacksCommand(out, args) !== null ? "lacking" : out.code === 0 ? "not-json" : "failed", message: "", code: out.code };
   const error = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : null;
-  if (out.code !== 0 || error) return { ok: false, reason: typeof error?.reason === "string" ? error.reason : "failed", message: typeof error?.message === "string" ? error.message : "", code: out.code };
+  if (out.code !== 0 || error) return { ok: false, reason: typeof error?.reason === "string" ? error.reason : "failed", message: typeof error?.message === "string" ? error.message : "", code: out.code, ...(error ? { detail: error } : {}) };
   return { ok: true, value: json };
 }
 
@@ -3415,6 +3415,28 @@ export async function getEnvironmentSession(): Promise<boolean> {
 
 export async function setEnvironmentSession(on: boolean): Promise<void> {
   await runCli(["environment", "session", on ? "on" : "off", "--json"]);
+}
+
+/** "Sweep from the Agent Nexus service" (`environment autosweep`): the service runs `agent-environment sweep` every five
+ *  minutes, so a stopped environment is removed when its retention ends even with no window open. Default off. A CLI
+ *  without the command answers null (older-cli.ts), anything but `enabled: true` is off. */
+export async function environmentAutosweep(): Promise<boolean | null> {
+  let out: string;
+  try {
+    out = await runCli(["environment", "autosweep", "status", "--json"]);
+  } catch {
+    return null;
+  }
+  try {
+    const json = JSON.parse(out) as { autosweep?: { enabled?: unknown } };
+    return json?.autosweep?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setEnvironmentAutosweep(on: boolean): Promise<void> {
+  await runCli(["environment", "autosweep", on ? "on" : "off"]);
 }
 
 /** "Point terminals at Agent Nexus" (`active-cli-repair`): a command Agent Switch's CLI passes on

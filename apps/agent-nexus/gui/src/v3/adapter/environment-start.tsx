@@ -12,6 +12,7 @@ import { StartDialog, type ClockSource, type StartRequest } from "@event4u/envir
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
 import { estimateWeightMiB } from "../../environment-weight.js";
+import { heldStartOf, refusedCapacityOf } from "../../environment-capacity.js";
 
 export interface EnvironmentStartIo {
   plan(place: ipc.EnvironmentPlace): Promise<ipc.EnvironmentAnswer>;
@@ -113,6 +114,8 @@ export function StartEnvironmentDialog({
   const [now] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Why the start would have waited (a person's start never does): shown instead of closing at once. */
+  const [held, setHeld] = useState<string | null>(null);
   /** Read synchronously: a second click while a start runs sends nothing. */
   const starting = useRef(false);
   /** Whether this dialog is still open: a start that ends after it closed must not close the next one. */
@@ -133,6 +136,17 @@ export function StartEnvironmentDialog({
     };
   }, [io, placeKey, treeDir]);
 
+  if (held)
+    return (
+      <div className="flex flex-col gap-3 py-2">
+        <p role="status" className="text-xs text-ac-text">
+          {t("environments.capacity.startedAnyway", { reason: held })}
+        </p>
+        <button type="button" className="self-end rounded-md border border-ac-line px-3 py-1.5 text-xs text-ac-text" onClick={onClose}>
+          {t("environments.capacity.close")}
+        </button>
+      </div>
+    );
   if (!plan) return <p className="py-2 text-xs text-ac-muted">{t("environments.start.loading")}</p>;
   if (!plan.ok)
     return (
@@ -149,10 +163,14 @@ export function StartEnvironmentDialog({
     try {
       const a = await io.up(resolved.place, req.for, changedSwitches(plan.switches, req.switches));
       if (!a.ok) {
-        if (open.current) setError(t("environments.error.action", { message: a.message || a.reason }));
+        if (open.current) setError(refusedCapacityOf(a) ?? t("environments.error.action", { message: a.message || a.reason }));
         return;
       }
-      if (open.current) onClose();
+      const why = heldStartOf(a);
+      if (open.current) {
+        if (why) setHeld(why);
+        else onClose();
+      }
       await refresh();
     } finally {
       starting.current = false;
