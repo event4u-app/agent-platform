@@ -145,7 +145,8 @@ const CASES: [string[], string[]][] = [
   [["status", ENV, "--services", "--read-only"], ["status", ENV, "--json", "--services", "--read-only"]],
   [["status", "--tree", "a"], ["status", "--json", "--tree=a"]],
   // A repository may be named with one letter: only a path left of nothing is a drive.
-  [["plan", "--tree", "a=/work/a"], ["plan", "--json", `--tree=a=${path.resolve("/work/a")}`]],
+  // The expectation is completed per run against the caller's folder (see BASED below).
+  [["plan", "--tree", "a=/work/a"], ["plan", "--json", "--tree=a=/work/a"]],
   [["plan", "--for", "2h", "--switch", "db=own", "--switch", "x=off", "--read-only"], ["plan", "--json", "--for=2h", "--switch=db=own", "--switch=x=off", "--read-only"]],
   [["up", "--for=never"], ["up", "--json", "--for=never", "--detach"]],
   [["start", ENV], ["start", ENV, "--json", "--detach"]],
@@ -175,7 +176,29 @@ test("each sub-command is one agent-environment call with --json, values as --na
     fs.writeFileSync(s.log, "");
     const r = run(home, s.bin, ["environment", ...argv, "--json"], { log: s.log });
     assert.equal(r.status, 0, `${argv.join(" ")}: ${r.stderr}`);
-    assert.deepEqual(calls(s).map((c) => c.args), [expected], argv.join(" "));
+    assert.deepEqual(calls(s).map((c) => c.args), [expected.map((a) => based(a, home))], argv.join(" "));
+  }
+});
+
+// A repo=dir value is resolved against the folder the call was made from, never the test's own.
+function based(arg: string, from: string): string {
+  const m = /^(--tree=[^=]+=)(.+)$/.exec(arg);
+  return m ? `${m[1]}${path.resolve(from, m[2]!)}` : arg;
+}
+
+test("--tree and --manifest: a drive-less or UNC path resolves like a relative one, against the caller's folder and its drive", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  const unc = "\\\\srv\\share\\b";
+  const r = run(home, s.bin, ["environment", "plan", "--tree", "a=/work/a", "--tree", `b=${unc}`, "--manifest", "/m.yml", "--json"], { log: s.log });
+  assert.equal(r.status, 0, r.stderr);
+  const args = calls(s)[0]!.args;
+  assert.deepEqual(args, ["plan", "--json", `--tree=a=${path.resolve(home, "/work/a")}`, `--tree=b=${path.resolve(home, unc)}`, `--manifest=${path.resolve(home, "/m.yml")}`]);
+  if (process.platform === "win32") {
+    const drive = path.win32.parse(home).root.toLowerCase();
+    assert.ok(args[2]!.slice("--tree=a=".length).toLowerCase().startsWith(drive), `${args[2]} is on the caller's drive ${drive}`);
+    assert.ok(args[4]!.slice("--manifest=".length).toLowerCase().startsWith(drive), `${args[4]} is on the caller's drive ${drive}`);
+    assert.equal(args[3], `--tree=b=${unc}`, "a UNC path stays as it is");
   }
 });
 

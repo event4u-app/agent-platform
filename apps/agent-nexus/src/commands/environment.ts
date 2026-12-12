@@ -136,12 +136,15 @@ function parse(argv: readonly string[]): Parsed {
   return { sub, words, values, switches, json };
 }
 
-/** A repo=dir tree gets an absolute dir (a Windows path has no `=`, so it is never read as a repo name). */
-function treeValue(v: string): string {
+/**
+ * A repo=dir tree gets an absolute dir (a Windows path has no `=`, so it is never read as a repo name).
+ * Relative, drive-less (`\work`) and UNC dirs resolve against the caller's folder, as --dir does.
+ */
+function treeValue(v: string, base: string): string {
   if (TREE_SET.test(v) && !v.includes("=")) return v;
   const eq = v.indexOf("=");
   if (eq <= 0 || eq === v.length - 1 || v.startsWith("-")) throw new Usage(`"${v}" is neither a tree-set name nor <repo>=<folder>`);
-  return `${v.slice(0, eq)}=${path.resolve(v.slice(eq + 1))}`;
+  return `${v.slice(0, eq)}=${path.resolve(base, v.slice(eq + 1))}`;
 }
 
 interface Plan {
@@ -187,8 +190,8 @@ function plan(argv: readonly string[], cwdOf: () => string = () => process.cwd()
   const values: Record<string, string | string[]> = {};
   for (const [name, list] of Object.entries(p.values)) {
     if (name === "dir" || name === "project") continue;
-    if (name === "tree") values[name] = list.map(treeValue);
-    else if (name === "manifest") values[name] = path.resolve(list[0]!);
+    if (name === "tree") values[name] = list.map((v) => treeValue(v, cwdOf()));
+    else if (name === "manifest") values[name] = path.resolve(cwdOf(), list[0]!);
     else values[name] = list.length === 1 && name !== "switch" ? list[0]! : list;
   }
 
