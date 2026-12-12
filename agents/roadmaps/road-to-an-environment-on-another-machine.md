@@ -73,7 +73,16 @@ agent does not hold. A stand-in container is not evidence.
 - [ ] **1.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
       arrive by Git and an explicit patch of uncommitted work, never by mounting laptop paths.
 - [ ] **1.2 Lifetime and retention there** are enforced by that machine's own `sweep`.
-- [ ] **1.3 A managed cloud provider**, one, chosen by demand.
+- [~] **1.3 A managed cloud provider**, one, chosen by demand.
+      carried (2026-12-12) to
+      [`road-to-an-environment-on-a-managed-cloud.md`](road-to-an-environment-on-a-managed-cloud.md),
+      created in the same change. Criterion verbatim above; blocker: its own trigger ("chosen by
+      demand") has not fired — no provider named, no account, token or budget. Options put: build
+      one adapter now · carry to a follow-up · park this roadmap · other. Council: configured,
+      quorum 0 of 2 (no member answered); a panel of 10 independent voters decided **carry, 10 of
+      10**, no dissent: AC-1 and AC-2 are met by the owner's host, and an adapter for a guessed
+      provider could not be tested while it would hold credentials and create billable
+      resources. Closes when the follow-up's Phase 1 is done and its AC-1 to AC-3 pass.
 
 ## Acceptance criteria
 
