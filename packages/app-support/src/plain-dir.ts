@@ -258,13 +258,16 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
   if (!stillConfined(c)) throw moved();
   let created = true;
   let fd: number;
+  // Windows opens an O_APPEND descriptor append-only, and the truncate that takes this call's bytes back then fails:
+  // there the bytes are written at the size seen after the open instead (one writer at a time, as below).
+  const APPEND = process.platform === "win32" ? 0 : fs.constants.O_APPEND;
   try {
-    fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o600);
+    fd = fs.openSync(file, fs.constants.O_WRONLY | APPEND | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o600);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     created = false;
     try {
-      fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | NOFOLLOW);
+      fd = fs.openSync(file, fs.constants.O_WRONLY | APPEND | NOFOLLOW);
     } catch (e2) {
       const code = (e2 as NodeJS.ErrnoException).code;
       if (code === "ELOOP" || code === "EMLINK") throw linked();
@@ -288,7 +291,7 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
     if (!mine.isFile() || mine.nlink !== 1n || !ours()) throw linked();
     if (!stillConfined(c)) throw moved();
     before = mine.size;
-    for (let off = 0; off < buf.byteLength; ) off += fs.writeSync(fd, buf, off, buf.byteLength - off);
+    for (let off = 0; off < buf.byteLength; ) off += fs.writeSync(fd, buf, off, buf.byteLength - off, APPEND ? null : Number(before) + off);
     if (!stillConfined(c)) throw moved();
     // The name moved but the file is still the only name of itself inside the checked folder: someone took it there
     // (a re-arm renames the held file before it reads it). The bytes stay in the file the taker holds and the line
