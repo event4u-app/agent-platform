@@ -246,7 +246,10 @@ function keptInFolder(c: ConfinedDir, fd: number): boolean {
  * folder. Remaining window: a taker that renames the file after the check before
  * the write and reads it whole before that one write lands loses this line,
  * which is reported stored; a taker reading exactly the size it saw refuses a
- * file that grows during its read. Returns the path.
+ * file that grows during its read. The folder listing that finds the file can
+ * be outdated by the time the append returns: a taker that removes or moves the
+ * file out right after the listing gets the same "reported stored" outcome.
+ * Returns the path.
  */
 export function appendConfined(c: ConfinedDir, name: string, data: string | Uint8Array): string {
   plainName(name);
@@ -329,7 +332,10 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
  * and moved back. Every later step acts on the random name, which the target
  * does not have. Remaining window: between that rename and its move back the
  * target's entry is missing from its name, and an entry made at that name
- * meanwhile is replaced by the move back.
+ * meanwhile is replaced by the move back. The price: a rename or remove is two
+ * steps, not one, so a process that stops between them leaves the entry under
+ * the aside name in its own folder, where no caller looks for it (for a
+ * quarantine claim, held lines are then neither counted nor replayed).
  */
 export function asideConfined(c: ConfinedDir, name: string): string | null {
   plainName(name);
@@ -366,7 +372,17 @@ export function renameConfined(c: ConfinedDir, from: string, to: string): string
   plainName(to);
   const aside = asideConfined(c, from);
   if (aside === null) throw new Error(`${c.message} (the folder changed before ${from} was renamed; nothing was renamed)`);
-  fs.renameSync(aside, path.join(c.dir, to));
+  try {
+    fs.renameSync(aside, path.join(c.dir, to));
+  } catch (e) {
+    // Refused at `to` (a folder with content there, a busy name on Windows): the entry goes back under `from`.
+    try {
+      fs.renameSync(aside, path.join(c.dir, from));
+    } catch {
+      /* the folder moved meanwhile; the entry stays under the aside name in it */
+    }
+    throw e;
+  }
   if (!stillConfined(c)) throw new Error(`${c.message} (the folder changed while ${from} was renamed)`);
   return path.join(c.dir, to);
 }

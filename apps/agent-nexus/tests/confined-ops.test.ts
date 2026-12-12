@@ -381,6 +381,17 @@ test("rename and remove still do their work in a plain folder, and leave no name
   assert.deepEqual(fs.readdirSync(c.dir), ["d"]);
 });
 
+test("rename: a last rename that fails (a folder with content at the new name) puts the entry back under its old name", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["f"], msg);
+  fs.writeFileSync(path.join(c.dir, "from"), "x");
+  fs.mkdirSync(path.join(c.dir, "to"));
+  fs.writeFileSync(path.join(c.dir, "to", "inside"), "y");
+  assert.throws(() => renameConfined(c, "from", "to"));
+  assert.deepEqual(fs.readdirSync(c.dir).sort(), ["from", "to"]);
+  assert.equal(fs.readFileSync(path.join(c.dir, "from"), "utf8"), "x");
+  assert.deepEqual(fs.readdirSync(path.join(c.dir, "to")), ["inside"]);
+});
+
 // ---- sub-folders and trees ----
 
 test("confineBelow: makes plain sub-folders; a link among them, or a moved parent, is refused", () => {
