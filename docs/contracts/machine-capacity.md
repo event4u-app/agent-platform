@@ -105,6 +105,42 @@ default. Defaults: AI council 2026-12-10.
 No setting is added to Agent Config (owner directive 2026-10-12). A Nexus dial
 beyond these thresholds waits on OQ-RA1.
 
+## Readers outside Nexus
+
+A product that does not import `apps/agent-nexus/` (Agent Environment reads the
+verdict before it starts an environment, and must work without Nexus) finds the
+file from this data, not from Nexus's code:
+
+```json capacity-resolution
+{
+  "root": [{ "env": "AGENT_SWITCH_HOME" }, { "home": ".agent-switch" }],
+  "file": "capacity/verdict.json",
+  "staleAfterMs": 10000,
+  "absent": "unknown",
+  "stale": "unknown"
+}
+```
+
+- `root` is tried in order: the first environment variable that is set is the
+  state root; else the person's home directory joined with `home`. `file` is
+  joined below the root with the platform's separator.
+- A record counts only when it is whole (§ The verdict file, Validity). An
+  absent, unreadable, partial or stale file is `unknown`, and `unknown` never
+  holds: the product starts as if no verdict existed. It never waits for Nexus
+  and never starts the Nexus service to get one.
+- The product only reads. It never writes, renames or removes the file (one
+  writer, above).
+- The verdict covers the machine only. A limit of the product's own — a
+  container engine's memory cap that binds before the machine does — is the
+  product's to read; the verdict does not take it on.
+- Reading the file is not consuming the readers: the trigger that promotes
+  `apps/agent-nexus/src/capacity/` to `packages/capacity` (OQ-RA6) fires when a
+  product imports the reader code, not when it reads this file.
+
+`tests/capacity-verdict-outside.test.mjs` resolves the file from this block in a
+folder outside `apps/agent-nexus/` and pins the block to Nexus's `ROOT`, the
+path its writer and reader default to, and the staleness.
+
 ## Surfaces
 
 | Surface | What |
