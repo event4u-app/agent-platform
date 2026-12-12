@@ -30,7 +30,7 @@ relates:
 > (PR #141, open when this file was written). `NX:` = `apps/agent-nexus/`,
 > `CAP:` = `packages/capacity/` at that branch pin, `PL:` = repository root.
 >
-> **Review:** Codex read-only pass over the first draft (2026-12-12, 25 findings:
+> **Review:** Codex read-only pass over the first draft (2026-12-12, findings on:
 > citations, the ramp's confirmation and hash, cross-machine claims, separation
 > evidence, repetition outcomes, way out); all folded in below.
 
