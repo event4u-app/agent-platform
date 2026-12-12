@@ -307,6 +307,33 @@ test("listTrees: a repository the session reaches through its launch (a second c
   assert.deepEqual(listTrees([row], null, () => []).map((r) => r.repository), [facts.repoRoot]);
 });
 
+test("listTrees 4.6: a linked tree an environment uses carries the environment and its reason; the main checkout never asks; one read per listing", async () => {
+  const { listTrees } = await import("../src/commands/worktrees.js");
+  const { gitFacts } = await import("../src/git-facts.js");
+  const a = repo();
+  const tree = path.join(path.dirname(a.repo), "app-env");
+  a.g("worktree", "add", "-q", "-b", "env", tree);
+  const other = path.join(path.dirname(a.repo), "app-plain");
+  a.g("worktree", "add", "-q", "-b", "plain", other);
+  const facts = gitFacts(a.repo)!;
+  const row = { key: "claude/p/11111111-2222-3333-4444-555555555556", row: { live: false } as never, git: { ...facts, cwd: a.repo, cwdSource: "test" } };
+  let reads = 0;
+  const envs = () => (reads++, { kind: "known" as const, list: [{ id: "app.env", state: "ready", dirs: [tree, a.repo] }] });
+  const [r] = listTrees([row], null, () => [], envs);
+  const by = new Map(r!.worktrees.map((w) => [w.path, w]));
+  assert.deepEqual(by.get(fs.realpathSync.native(tree))!.environment, {
+    reason: "environment app.env runs in it: `agent-environment stop app.env` stops it, `agent-environment remove app.env --data` removes it",
+    environments: [{ id: "app.env", state: "ready" }],
+  });
+  assert.equal(by.get(fs.realpathSync.native(other))!.environment, null);
+  assert.equal(by.get(fs.realpathSync.native(tree))!.removable, false, "a tree the removal refuses is never listed as removable");
+  assert.equal(by.get(fs.realpathSync.native(a.repo))!.environment, null, "the main checkout is never removed, so it is never asked about");
+  assert.equal(reads, 1);
+  // Product absent: every tree as before.
+  const [plain] = listTrees([row], null, () => [], () => ({ kind: "absent" as const }));
+  assert.deepEqual(plain!.worktrees.map((w) => w.environment), [null, null, null]);
+});
+
 test("nativeTreeRows: a tree path as git prints it (forward slashes on Windows; here a link) becomes the native, canonical one", () => {
   const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-native-")));
   const alias = `${real}-alias`;
@@ -522,4 +549,26 @@ test("deleteMergedBranch: a branch Nexus did not make is refused, whatever its s
   assert.equal(g("branch", "--list", "feat-login").replace(/^[*+ ]+/, ""), "feat-login");
   assert.match(deleteMergedBranch(r, "worktree-gone", { yes: true }, deps()).refused ?? "", /no branch/);
   assert.match(deleteMergedBranch(path.join(r, "..", "nowhere"), "worktree-x", { yes: true }, deps()).refused ?? "", /not .*git/);
+});
+
+test("removeTree 4.6: a tree an environment still uses is refused before agent-config or git is asked, naming the environment; product absent removes as before", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "envd", base: "fresh" });
+  const asked: string[][] = [];
+  const ac = (args: string[]) => (asked.push(args), { status: 0, stdout: "{}" });
+  const keeps = { ...deps(), ac, environments: () => ({ kind: "known" as const, list: [{ id: "app.envd", state: "stopped", dirs: [t.dir] }] }) };
+  for (const yes of [false, true]) {
+    const res = removeTree(t.dir, { yes }, keeps);
+    assert.equal(res.removed, false);
+    assert.equal(res.plan, undefined, "a kept tree has no plan");
+    assert.equal(res.refused, "environment app.envd is stopped and keeps its data: `agent-environment remove app.envd --data` removes it");
+    assert.deepEqual(res.environments, [{ id: "app.envd", state: "stopped" }]);
+  }
+  assert.deepEqual(asked, [], "agent-config's apply is never reached");
+  assert.ok(fs.existsSync(t.dir));
+  const silent = removeTree(t.dir, { yes: false }, { ...deps(), environments: () => ({ kind: "unavailable" as const, reason: "failed" as const }) });
+  assert.match(silent.refused ?? "", /^Agent Environment did not answer \(failed\)/);
+  assert.deepEqual(silent.environments, [], "no answer: an empty list, so the app says so in its own language");
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "absent" as const }) });
+  assert.equal(res.removed, true, res.refused ?? "");
 });

@@ -143,3 +143,59 @@ test("libraryRound: sessions sharing one repository ask agent-config's inventory
   assert.deepEqual(r.trees.offered.map((t) => t.path), ["/s/.worktrees/one", "/s/.worktrees/two"]);
   assert.equal(spy.calls.length, 1, "one inventory call for the one repository");
 });
+
+// road-to-a-tree-of-its-own-and-one-step-to-ship 4.6: a tree an environment still uses stays, named with the
+// command that stops or removes the environment. The reader is injected: no agent-environment runs here.
+const envAt = (id: string, state: string, dir: string) => ({ id, state, dirs: [dir] });
+const known = (...list: ReturnType<typeof envAt>[]) => () => ({ kind: "known" as const, list });
+
+test("treeStays 4.6: no environment offers the tree; a running one and a stopped one keep it with the command; product absent changes nothing; not answering keeps it", async () => {
+  const { treeStays } = await import("../src/worktrees.js");
+  const clean = rows[0]!;
+  assert.equal(treeStays(clean, rows, cache as any, known()), null, "none: offered as before");
+  assert.equal(treeStays(clean, rows, cache as any, known(envAt("app.other", "ready", "/r/.worktrees/other"))), null, "another tree's environment does not keep this one");
+  assert.equal(
+    treeStays(clean, rows, cache as any, known(envAt("app.clean", "ready", "/r/.worktrees/clean"))),
+    "environment app.clean runs in it: `agent-environment stop app.clean` stops it, `agent-environment remove app.clean --data` removes it",
+  );
+  assert.equal(
+    treeStays(clean, rows, cache as any, known(envAt("app.clean", "stopped", "/r/.worktrees/clean"))),
+    "environment app.clean is stopped and keeps its data: `agent-environment remove app.clean --data` removes it",
+  );
+  assert.equal(
+    treeStays(clean, rows, cache as any, known(envAt("app.clean", "parked", "/r/.worktrees/clean"))),
+    "environment app.clean is parked and keeps its data: `agent-environment remove app.clean --data` removes it",
+  );
+  assert.equal(treeStays(clean, rows, cache as any, () => ({ kind: "absent" as const })), null, "product absent: nothing changes");
+  assert.equal(
+    treeStays(clean, rows, cache as any, () => ({ kind: "unavailable" as const, reason: "timeout" as const })),
+    "Agent Environment did not answer (timeout), so whether an environment uses it is unknown: `agent-environment status` shows it",
+  );
+  // A tree that stays for git's reason never asks the product.
+  let asked = 0;
+  assert.equal(treeStays(rows[1]!, rows, cache as any, () => (asked++, { kind: "absent" as const })), "uncommitted changes");
+  assert.equal(asked, 0);
+});
+
+test("archivedTree and 4.2's item 4.6: a tree with an environment is named, never offered; the round still offers a tree without one", async () => {
+  const { archivedTree } = await import("../src/worktrees.js");
+  const { treeCandidates } = await import("../src/commands/needs.js");
+  const env = known(envAt("app.clean", "ready", "/r/.worktrees/clean"));
+  const t = archivedTree("claude/w/clean", rows, cache as any, null, { environments: env });
+  assert.deepEqual(t, { path: "/r/.worktrees/clean", offered: false, reason: "environment app.clean runs in it: `agent-environment stop app.clean` stops it, `agent-environment remove app.clean --data` removes it" });
+  assert.deepEqual(treeCandidates(rows, cache as any, null, env), [], "kept trees make no item");
+  const items = treeCandidates(rows, cache as any, null, known(envAt("app.x", "stopped", "/r/.worktrees/x")));
+  assert.equal(items.length, 1);
+  assert.equal(items[0]!.detail, "clean");
+});
+
+test("environmentKeeps (review): a folder below the tree keeps it, the main checkout above it never does; a record rebuilt with main checkouts keeps the tree of its name in that repository only", async () => {
+  const { environmentKeeps } = await import("../src/worktrees.js");
+  const read = (list: { id: string; state: string; dirs: string[]; tree?: string }[]) => () => ({ kind: "known" as const, list });
+  assert.equal(environmentKeeps("/r/.worktrees/task", read([{ id: "a.x", state: "ready", dirs: ["/r/.worktrees/task/services/api"] }]))?.environments[0]!.id, "a.x");
+  assert.equal(environmentKeeps("/r/.worktrees/task", read([{ id: "a.main", state: "ready", dirs: ["/r"], tree: "main" }]), "/r"), null, "the main checkout's environment keeps no tree");
+  assert.equal(environmentKeeps("/r/.worktrees/task-2", read([{ id: "a.t", state: "ready", dirs: ["/r/.worktrees/task"] }])), null, "a sibling with a longer name is not below");
+  assert.equal(environmentKeeps("/r/.worktrees/task", read([{ id: "a.task", state: "stopped", dirs: ["/r"], tree: "task" }]), "/r")?.environments[0]!.id, "a.task", "rebuilt: the tree's name in its repository");
+  assert.equal(environmentKeeps("/r/.worktrees/task", read([{ id: "b.task", state: "stopped", dirs: ["/other"], tree: "task" }]), "/r"), null, "the same name in another repository");
+  assert.deepEqual(environmentKeeps("/r/.worktrees/task", () => ({ kind: "unavailable" as const, reason: "timeout" as const }))?.environments, []);
+});
