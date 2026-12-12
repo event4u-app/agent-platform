@@ -9,6 +9,7 @@
 
 import { RAMP_REPETITIONS, stepResult, type CrowdRamp, type RampReason, type RampResult } from "./crowd-ramp.js";
 import type { CrowdRun, RunState } from "./crowd-runs.js";
+import { crowdSupported } from "./crowd-supervise.js";
 import { isLoopback } from "./crowd-target.js";
 
 /** What a step of the ramp shows: decided (CA7), or where it is. */
@@ -49,6 +50,8 @@ export interface RampCard {
   confirmedBy: "each-run";
   /** The child waiting for an answer or running now. */
   current?: { run: string; step: number; rep: number; state: RunState };
+  /** Why the waiting child cannot be started on this machine (as its own crowd card says). */
+  answerBlocked?: string;
   stepResults: RampCardStep[];
   result?: RampResult;
   separation: Separation;
@@ -81,11 +84,12 @@ export function separationOf(runs: readonly Pick<CrowdRun, "generator">[]): Sepa
 
 const ACTIVE: readonly RunState[] = ["starting", "running", "stopping"];
 
-/** The card of `ramp`, reading its children from `runs` (id → record). Pure. */
-export function rampCardOf(ramp: CrowdRamp, runs: ReadonlyMap<string, CrowdRun>, on: boolean): RampCard {
+/** The card of `ramp`, reading its children from `runs` (id → record); `platform` as in `cardOf`. Pure apart from the default platform. */
+export function rampCardOf(ramp: CrowdRamp, runs: ReadonlyMap<string, CrowdRun>, on: boolean, platform: string = process.platform): RampCard {
   const last = ramp.children[ramp.children.length - 1];
   const lastRun = last && !last.outcome ? runs.get(last.run) : undefined;
   const current = last && !last.outcome && lastRun && (lastRun.state === "asked" || ACTIVE.includes(lastRun.state)) ? { run: last.run, step: last.step, rep: last.rep, state: lastRun.state } : undefined;
+  const blocked = current?.state === "asked" ? crowdSupported(platform) : null;
   const stepResults: RampCardStep[] = ramp.steps.map((step) => {
     const mine = ramp.children.filter((c) => c.step === step);
     const list = mine.map((c) => ({ run: c.run, rep: c.rep, hash: c.hash, ...(c.outcome ? { outcome: c.outcome, ...(c.reason ? { reason: c.reason } : {}) } : {}) }));
@@ -129,6 +133,7 @@ export function rampCardOf(ramp: CrowdRamp, runs: ReadonlyMap<string, CrowdRun>,
     on,
     confirmedBy: "each-run",
     ...(current ? { current } : {}),
+    ...(blocked ? { answerBlocked: blocked } : {}),
     stepResults,
     ...(ramp.result ? { result: { ...ramp.result } } : {}),
     separation: ((sep) => (gap && sep === "apart" ? "not-proven" : sep))(separationOf(childRuns)),
@@ -191,7 +196,9 @@ export function rampCardText(c: RampCard): string[] {
     ...c.stepResults.map(stepLine),
     ...(c.current
       ? [
-          c.current.state === "asked"
+          c.current.state === "asked" && c.answerBlocked
+            ? `  Now:        step ${c.current.step}, run ${c.current.rep} of ${c.repetitions}: ${c.current.run} is asked. Cannot start here: ${c.answerBlocked}`
+            : c.current.state === "asked"
             ? `  Now:        step ${c.current.step}, run ${c.current.rep} of ${c.repetitions}: ${c.current.run} waits for your answer (agent-nexus crowd answer ${c.current.run} --start, or the Agent Nexus window)`
             : `  Now:        step ${c.current.step}, run ${c.current.rep} of ${c.repetitions}: ${c.current.run} is ${c.current.state} (stop it with: agent-nexus crowd stop ${c.current.run})`,
         ]

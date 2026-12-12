@@ -156,6 +156,7 @@ export const crowd = {
   "crowd.ramp.honesty": "Each step is its own crowd run; you confirm every one on its own card; this card starts nothing.",
   "crowd.ramp.current": "Now",
   "crowd.ramp.cur.waiting": "step {step}, run {rep} of 2 waits for your answer below",
+  "crowd.ramp.cur.blocked": "step {step}, run {rep} of 2 is asked but cannot start on this system yet (see its card below)",
   "crowd.ramp.cur.starting": "step {step}, run {rep} of 2: starting",
   "crowd.ramp.cur.running": "step {step}, run {rep} of 2: running",
   "crowd.ramp.cur.stopping": "step {step}, run {rep} of 2: stopping",
