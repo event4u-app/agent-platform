@@ -21,9 +21,9 @@ export const validHost = (h: string): boolean => HOST.test(h);
 export const RECEIVE_COMMAND: readonly string[] = Object.freeze(["agent-nexus", "clip", "receive", "--json"]);
 
 /** BatchMode: a password or host-key prompt would wait for a person who is not there. `command` is fixed by the caller. */
-export function sshArgs(host: string, command: readonly string[] = RECEIVE_COMMAND): string[] {
+export function sshArgs(host: string, command: readonly string[] = RECEIVE_COMMAND, options: readonly string[] = []): string[] {
   if (!validHost(host)) throw new Error(`not a host: ${JSON.stringify(host.slice(0, 80))}`);
-  return ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", host, ...command];
+  return ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", ...options.flatMap((o) => ["-o", o]), "--", host, ...command];
 }
 
 /** What one `ssh` call gave back. `stdout` is its last `stdoutCap` bytes at most; `overflow`: so much more came that the call was ended. */
@@ -45,6 +45,10 @@ export interface SshCall {
   stdoutCap: number;
   /** Tests only: the program and leading args that stand in for `ssh`. */
   ssh?: { command: string; args: string[] };
+  /** The PATH `ssh` is looked up on; default this process's. */
+  path?: string;
+  /** More `-o` options, from a fixed list in the caller (never from a person or the far side). */
+  options?: readonly string[];
 }
 
 /** Output past the kept tail that is still read before the call counts as runaway and is ended. */
@@ -53,7 +57,7 @@ export const STDOUT_RUNAWAY = 4 * 1024 * 1024;
 /** Runs the owner's `ssh` from PATH with an argument list (no shell); stdin is written and closed. */
 export function sshCall(c: SshCall): Promise<SshRun> {
   const command = c.ssh?.command ?? "ssh";
-  const argv = [...(c.ssh?.args ?? []), ...sshArgs(c.host, c.command)];
+  const argv = [...(c.ssh?.args ?? []), ...sshArgs(c.host, c.command, c.options)];
   return new Promise((resolve) => {
     const out: Buffer[] = [];
     let kept = 0;
@@ -62,7 +66,8 @@ export function sshCall(c: SshCall): Promise<SshRun> {
     let timedOut = false;
     let overflow = false;
     let done = false;
-    const child = spawn(command, argv, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const env = c.path === undefined ? undefined : { ...process.env, PATH: c.path };
+    const child = spawn(command, argv, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, ...(env ? { env } : {}) });
     const finish = (v: { code: number | null; error?: NodeJS.ErrnoException }) => {
       if (done) return;
       done = true;
@@ -75,6 +80,11 @@ export function sshCall(c: SshCall): Promise<SshRun> {
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
+      // A helper ssh started (a ProxyCommand) can outlive it and keep these pipes open: close this side's ends,
+      // so `close` comes and nothing here holds the process.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.stdin.destroy();
     }, c.timeoutMs);
     child.stdout.on("data", (d: Buffer) => {
       if (overflow) return;
