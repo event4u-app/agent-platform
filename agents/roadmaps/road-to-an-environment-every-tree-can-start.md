@@ -398,26 +398,26 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 
 ## Phase 8 — Sharing in the company network
 
-- [ ] **8.1 `share <env> --for <duration>`**: the gateway binds to the chosen interface, access
+- [x] **8.1 `share <env> --for <duration>`**: the gateway binds to the chosen interface, access
       protection is switched on, the address is printed; un-sharing binds to loopback again.
-- [ ] **8.2 The rule on data class** (X10, OQ-3): a `real` environment is shared only by a
+- [x] **8.2 The rule on data class** (X10, OQ-3): a `real` environment is shared only by a
       person, after a confirmation that names the data class, the plain-HTTP limit and the
       deadline; its share clock defaults to 30 min; an agent's share is refused for every
       class. The secure-context notice (X11) on every share.
-- [ ] **8.3 What the product must read from its environment** for this to work (G2): relative
+- [x] **8.3 What the product must read from its environment** for this to work (G2): relative
       addresses, origins and the dev server's allowed hosts from env, host-only cookies with a
       name per environment.
-- [ ] **8.4 Debug output**: a shared environment warns while debug pages are on.
-- [ ] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
-- [ ] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
+- [x] **8.4 Debug output**: a shared environment warns while debug pages are on.
+- [x] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
+- [x] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
       person's firewall by the product.
 
 ## Phase 9 — A second project
 
-- [ ] **9.1 One unrelated single-repository Compose project** runs after `init` with no change to
+- [x] **9.1 One unrelated single-repository Compose project** runs after `init` with no change to
       its Compose file.
-- [ ] **9.2 What `init` could not decide there** becomes a `doctor` row or a manifest field.
-- [ ] **9.3 Docs**: a start page, the manifest reference, "why is my environment not ready".
+- [x] **9.2 What `init` could not decide there** becomes a `doctor` row or a manifest field.
+- [x] **9.3 Docs**: a start page, the manifest reference, "why is my environment not ready".
 
 ## Another machine — carried out of this file (the former Phase 10)
 
