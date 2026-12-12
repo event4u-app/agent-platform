@@ -1,0 +1,79 @@
+// Argument parsing shared by every command.
+import { usage } from "./errors.js";
+
+const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services"]);
+const MULTI = new Set(["tree"]);
+const VALUE = new Set(["manifest", "for", "out", "tail"]);
+
+export interface Args {
+  readonly positional: string[];
+  readonly one: Map<string, string>;
+  readonly many: Map<string, string[]>;
+  readonly flags: Set<string>;
+}
+
+export function parseArgs(argv: readonly string[]): Args {
+  const a: Args = { positional: [], one: new Map(), many: new Map(), flags: new Set() };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === "-h") {
+      a.flags.add("help");
+      continue;
+    }
+    if (!arg.startsWith("--") || arg === "--") {
+      a.positional.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const name = eq > 0 ? arg.slice(2, eq) : arg.slice(2);
+    if (BOOLEAN.has(name)) {
+      if (eq > 0) throw usage(`--${name} takes no value`);
+      a.flags.add(name);
+      continue;
+    }
+    if (!VALUE.has(name) && !MULTI.has(name)) throw usage(`unknown option --${name}`);
+    let value: string;
+    if (eq > 0) value = arg.slice(eq + 1);
+    else {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) throw usage(`--${name} needs a value${next === undefined ? "" : `; to give one that starts with --, write --${name}=${next}`}`);
+      value = next;
+      i++;
+    }
+    if (MULTI.has(name)) a.many.set(name, [...(a.many.get(name) ?? []), value]);
+    else if (a.one.has(name)) throw usage(`--${name} given twice`);
+    else a.one.set(name, value);
+  }
+  return a;
+}
+
+/** Which options each command takes, beyond --json; and how many positionals (the command included). */
+export const COMMANDS: Readonly<Record<string, { options: readonly string[]; positionals: readonly [number, number] }>> = {
+  init: { options: ["out", "force", "print"], positionals: [1, 1] },
+  plan: { options: ["manifest", "tree", "for"], positionals: [1, 1] },
+  up: { options: ["manifest", "tree", "for", "detach"], positionals: [1, 2] },
+  start: { options: ["manifest", "tree", "detach"], positionals: [1, 2] },
+  stop: { options: ["manifest", "tree"], positionals: [1, 2] },
+  remove: { options: ["manifest", "tree", "data"], positionals: [1, 2] },
+  status: { options: ["services"], positionals: [1, 2] },
+  url: { options: ["manifest", "tree"], positionals: [1, 2] },
+  logs: { options: ["manifest", "tree", "tail"], positionals: [1, 3] },
+  doctor: { options: ["manifest"], positionals: [1, 1] },
+  sweep: { options: [], positionals: [1, 1] },
+  help: { options: [], positionals: [0, 1] },
+  __op: { options: [], positionals: [2, 2] },
+};
+
+export function checkCommand(command: string, a: Args): void {
+  const spec = COMMANDS[command];
+  if (!spec) throw usage(`unknown command ${JSON.stringify(command)}`);
+  const allowed = new Set([...spec.options, "json"]);
+  for (const name of [...a.one.keys(), ...a.many.keys(), ...a.flags]) {
+    if (name === "help") continue;
+    if (!allowed.has(name)) throw usage(`${command} takes no --${name}`);
+  }
+  const [min, max] = spec.positionals;
+  const n = a.positional.length;
+  if (n > max) throw usage(`usage: agent-environment ${command} takes no ${JSON.stringify(a.positional[max])}; agent-environment help lists what it takes`);
+  if (n < min) throw usage(`usage: agent-environment ${command} needs more arguments; agent-environment help lists them`);
+}

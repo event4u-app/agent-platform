@@ -42,7 +42,7 @@ import { ROOT, declaredGraph, nxBinary } from "./nx-graph.mjs";
 import { PRODUCTS, presentProducts, skippedNote } from "./products.mjs";
 
 /** The ci.yml job that runs each product's checks. */
-export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus", "agent-space": "space", "agent-config": "config" };
+export const CI_JOBS = { "agent-switch": "switch", "agent-nexus": "nexus", "agent-space": "space", "agent-environment": "environment", "agent-config": "config" };
 
 const NO_PRODUCT = [/^[^/]+\.md$/, /^docs\/.*\.md$/, /^agents\//];
 
@@ -62,7 +62,7 @@ const PLATFORM_PATHS = [
 /** Product code whose added lines are read for platform-sensitive calls. Tests
  *  and scripts are not: a temporary folder in a test is boilerplate, and a test
  *  that breaks on one platform still turns the push to main red. */
-const PLATFORM_CODE = /^(apps\/(agent-nexus|agent-switch|agent-space)|packages)\/.*\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
+const PLATFORM_CODE = /^(apps\/(agent-nexus|agent-switch|agent-space|agent-environment)|packages)\/.*\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const NOT_PRODUCT_CODE = /(^|\/)(tests?|__tests__|scripts|bin)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 
 /** A changed line that touches paths, processes, line endings, the home folder or services. */

@@ -1,0 +1,423 @@
+// One environment from start to gone: resolving what to start, the run behind
+// an operation, stop, start and remove. Commands call these; the work is here.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { type Caller, requirePerson } from "./caller.js";
+import { composeArgs, composeProjectName, type ComposeTarget, labels, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
+import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
+import { type Engine, EngineFailure, must } from "./engine.js";
+import { busy, EnvError, failed, refused } from "./errors.js";
+import { loopback, nginxConf } from "./gateway.js";
+import type { GuardInput } from "./guard.js";
+import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
+import { checkClockValue, type Clocks, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
+import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./manifest.js";
+import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
+import { probeGateway, probeLink, type HttpProbe } from "./probe.js";
+import { type DbCoordinates, readSecrets, removeTreeFiles, renderAll } from "./render.js";
+import { readSettings } from "./settings.js";
+import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
+import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
+import { resolveTrees } from "./trees.js";
+
+export interface Deps {
+  engine: Engine;
+  now(): Date;
+  sleep(ms: number): Promise<void>;
+  http: HttpProbe;
+  caller: Caller;
+  cwd: string;
+  guard?: GuardInput;
+  /** Starts `agent-environment <args>` detached from this process (up --detach). */
+  spawnDetached(args: string[]): number | null;
+}
+
+export interface Target {
+  manifest: Manifest;
+  tree: string;
+  id: string;
+  treeDirs: Record<string, string>;
+}
+
+export function resolveTarget(deps: Deps, opts: { manifest?: string; tree?: string | null; treeDirs?: Record<string, string> }): Target {
+  const manifest = loadManifest(findManifest(deps.cwd, opts.manifest));
+  const tree = opts.tree ?? treeOf(deps.cwd);
+  return { manifest, tree, id: envId(manifest.project, tree), treeDirs: opts.treeDirs ?? {} };
+}
+
+export interface PlanView {
+  id: string;
+  project: string;
+  tree: string;
+  manifest: string;
+  slot: number;
+  slotReserved: boolean;
+  port: number;
+  url: string;
+  composeProject: string;
+  parts: { repository: string; dir: string; source: string }[];
+  services: string[];
+  routes: { path: string; service: string; port: number }[];
+  databases: { name: string; database: string; template: string; server: string }[];
+  clocks: Clocks;
+  links: { from: string; to: string }[];
+}
+
+/** What `up` would start, under which names and on which port; writes nothing. */
+export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefined, services: string[]): PlanView {
+  const existing = readState(env, t.id);
+  const reserved = slotOf(env, t.id);
+  const slot = reserved ?? predictSlot(env, t.id);
+  const port = existing?.port ?? portOf(env, slot);
+  const trees = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
+  const clocks = existing && forFlag === undefined ? restartLifetime(existing.clocks, deps.now()) : resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks }, deps.now());
+  return {
+    id: t.id,
+    project: t.manifest.project,
+    tree: t.tree,
+    manifest: t.manifest.file,
+    slot,
+    slotReserved: reserved !== null,
+    port,
+    url: `http://127.0.0.1:${port}/`,
+    composeProject: composeProjectName(t.manifest.project, slot),
+    parts: Object.entries(trees).map(([repository, v]) => ({ repository, dir: v.dir, source: v.source })),
+    services,
+    routes: t.manifest.gateway.routes.map((r) => ({ path: r.path, service: r.service, port: r.port })),
+    databases: t.manifest.data.databases.map((d) => ({ name: d.name, database: databaseName(t.manifest.project, slot, d.name), template: t.manifest.data.server?.template ?? "", server: t.manifest.data.server?.container ?? "" })),
+    clocks,
+    links: t.manifest.links.map((l) => ({ from: l.from, to: l.to })),
+  };
+}
+
+export interface Begun {
+  op: OpRecord;
+  joined: boolean;
+  record: EnvRecord;
+}
+
+/**
+ * Starts an `up` (or `start`) for an environment, or joins the one already
+ * running for it. Reserves the slot and writes the state before any engine call.
+ */
+export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Target | null, id: string, forFlag: string | undefined): Promise<Begun> {
+  const home = openHome(env) as string;
+  return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs: 15_000 }, async () => {
+    const now = deps.now();
+    const existing = readState(env, id);
+    const running = activeOp(env, existing?.op ?? null, now, deps.guard);
+    if (running && existing) {
+      if (running.kind === "up" || running.kind === "start") return { op: running, joined: true, record: existing };
+      throw busy(`${id} is being ${running.kind === "stop" ? "stopped" : "removed"} (operation ${running.id}); try again when it is done`);
+    }
+    if (forFlag !== undefined) {
+      checkClockValue(forFlag, "--for");
+      if (forFlag === "never") requirePerson(deps.caller, "a lifetime of never");
+    }
+    let rec: EnvRecord;
+    if (existing) {
+      const clocks = forFlag === undefined ? restartLifetime(existing.clocks, now) : resolveClocks({ flag: { lifetime: forFlag }, manifest: {}, setting: {} }, now);
+      if (forFlag !== undefined) {
+        clocks.retention = existing.clocks.retention;
+        clocks.share = existing.clocks.share;
+        clocks.retention.deadline = null;
+      }
+      rec = { ...existing, clocks, state: "starting", reason: null, trees: t && t.id === id ? resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd) : existing.trees };
+    } else {
+      if (!t) throw failed(`no environment ${id}`);
+      const slot = await reserveSlot(env, id, now, deps.guard);
+      const port = portOf(env, slot);
+      const trees = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
+      rec = {
+        schema: 1,
+        id,
+        project: t.manifest.project,
+        tree: t.tree,
+        slot,
+        port,
+        composeProject: composeProjectName(t.manifest.project, slot),
+        manifest: t.manifest.file,
+        url: `http://127.0.0.1:${port}/`,
+        state: "starting",
+        reason: null,
+        trees,
+        clocks: resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks }, now),
+        databases: [],
+        files: [],
+        secretKeys: [],
+        links: [],
+        switches: Object.fromEntries(Object.entries(t.manifest.switches).map(([k, v]) => [k, v.default])),
+        bind: { address: "127.0.0.1", shared: false },
+        op: null,
+        created: now.toISOString(),
+        updated: now.toISOString(),
+      };
+    }
+    const op = createOp(env, kind, id, now, deps.guard);
+    rec = writeState(env, { ...rec, op: op.id }, now, deps.guard);
+    return { op, joined: false, record: rec };
+  });
+}
+
+export function target(env: Env, rec: EnvRecord, m: Manifest): ComposeTarget {
+  const home = openHome(env) as string;
+  const repo = m.compose.repository;
+  return {
+    composeProject: rec.composeProject,
+    overlay: layout(home).overlay(rec.id),
+    envFile: path.join(layout(home).rendered(rec.id), "compose.env"),
+    projectDir: repo ? (rec.trees[repo]?.dir ?? m.dir) : m.dir,
+  };
+}
+
+/** The non-external networks of a written overlay, by the names the engine gives them. */
+function overlayNetworks(file: string, composeProject: string): string[] {
+  try {
+    const model = JSON.parse(fs.readFileSync(file, "utf8")) as { networks?: Record<string, { external?: boolean } | null> };
+    return Object.entries(model.networks ?? {})
+      .filter(([, v]) => !v?.external)
+      .map(([k]) => `${composeProject}_${k}`);
+  } catch {
+    return [];
+  }
+}
+
+function serverPassword(m: Manifest): string | null {
+  const s = m.data.server;
+  if (!s?.passwordSecret) return null;
+  const main = m.repositories[m.compose.repository ?? mainRepo(m)]?.path ?? m.dir;
+  return readSecrets(main, [s.passwordSecret], "data.server.password_secret")[s.passwordSecret] as string;
+}
+
+export type Emit = (e: OpEvent) => void;
+
+/** The work behind an up or start operation. Never throws: the outcome is in the state and the operation record. */
+export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit: Emit): Promise<EnvRecord> {
+  const home = openHome(env) as string;
+  let rec = mustState(env, id);
+  const step = (name: string, status: OpEvent["status"], detail = ""): void => emit(appendEvent(env, { op: opId, at: deps.now().toISOString(), step: name, status, detail }, deps.guard));
+  const finish = (state: OpRecord["state"], error: string | null): void => {
+    const op = readOp(env, opId);
+    if (op) writeOp(env, { ...op, state, ended: deps.now().toISOString(), error }, deps.guard);
+  };
+  let current = "load";
+  try {
+    const m = loadManifest(rec.manifest);
+    const trees = Object.fromEntries(Object.entries(rec.trees).map(([k, v]) => [k, { dir: v.dir }]));
+    const server = m.data.server;
+    const dbs: DbCoordinates[] = m.data.databases.map((d) => ({ name: d.name, database: databaseName(rec.project, rec.slot, d.name), host: server?.container ?? "", port: server ? STRATEGIES[server.engine].port : 0 }));
+
+    current = "render";
+    step(current, "start");
+    const rendered = renderAll(
+      { manifest: m, coords: { id, project: rec.project, tree: rec.tree, slot: rec.slot, port: rec.port, url: rec.url, composeProject: rec.composeProject }, databases: dbs, switches: rec.switches, trees },
+      layout(home).rendered(id),
+      rec.files,
+      deps.guard,
+    );
+    rec = writeState(env, { ...rec, files: rendered.treeFiles, secretKeys: [...new Set(rendered.secretKeys)].sort() }, deps.now(), deps.guard);
+    step(current, "done", `${Object.keys(rendered.envFiles).length} env file(s) in the home${rendered.treeFiles.length ? `, ${rendered.treeFiles.length} in trees` : ""}; ${rec.secretKeys.length} secret key(s) by name`);
+
+    current = "model";
+    step(current, "start");
+    const t = target(env, rec, m);
+    const composeDir = m.compose.repository ? (rec.trees[m.compose.repository]?.dir ?? m.dir) : m.dir;
+    const model = await readModel(deps.engine, m.compose.files.map((f) => path.resolve(composeDir, f)), composeDir, t.envFile);
+    const conf = layout(home).gatewayConf(id);
+    writeGuarded("environment.gateway", conf, nginxConf(m.gateway.routes), deps.guard);
+    const repoTrees = Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, { main: fs.existsSync(r.path) ? fs.realpathSync.native(r.path) : r.path, dir: rec.trees[k]?.dir ?? r.path }]));
+    const lab = labels({ id, project: rec.project, tree: rec.tree, slot: rec.slot, deadlines: { lifetime: rec.clocks.lifetime.deadline, retention: rec.clocks.retention.deadline, share: rec.clocks.share.deadline } });
+    const ov = overlay(model, { manifest: m, composeProject: rec.composeProject, labels: lab, envFiles: rendered.envFiles, envKeys: rendered.keys, trees: repoTrees, gatewayConf: conf, binding: loopback(rec.port) });
+    writeGuarded("environment.overlay", t.overlay, `${JSON.stringify(ov, null, 2)}\n`, deps.guard);
+    await validateOverlay(deps.engine, t, id);
+    step(current, "done", `${Object.keys(ov.services).length} service(s), gateway on 127.0.0.1:${rec.port}`);
+
+    current = "create";
+    step(current, "start");
+    await must(deps.engine, composeArgs(t, "up", "--no-start", "--remove-orphans"), "creating the containers", { timeoutMs: 1_800_000 });
+    step(current, "done");
+
+    if (server && m.data.databases.length) {
+      current = "data";
+      step(current, "start");
+      const password = serverPassword(m);
+      for (const n of overlayNetworks(t.overlay, rec.composeProject)) await connectServer(deps.engine, server.container, n);
+      const strategy = STRATEGIES[server.engine];
+      const made: string[] = [];
+      for (const d of dbs) {
+        const ctx = { engine: deps.engine, server, database: d.database, password };
+        if (!(await strategy.exists(ctx))) {
+          await strategy.create(ctx);
+          made.push(d.database);
+        }
+      }
+      rec = writeState(env, { ...rec, databases: dbs.map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })) }, deps.now(), deps.guard);
+      step(current, "done", made.length ? `created ${made.join(", ")} from ${server.template}` : "databases exist already");
+    }
+
+    current = "start";
+    step(current, "start");
+    await must(deps.engine, composeArgs(t, "up", "-d", "--remove-orphans"), "starting the containers", { timeoutMs: 1_800_000 });
+    step(current, "done");
+
+    current = "probe";
+    step(current, "start");
+    const clock = { now: deps.now, sleep: deps.sleep };
+    const results = [];
+    for (const l of m.links) {
+      const r = await probeLink(deps.engine, t, l, clock);
+      results.push(r);
+      step(current, "info", `${l.from} → ${l.to}: ${r.ok ? "answered" : `broken (${r.detail})`}`);
+    }
+    const gw = await probeGateway(deps.http, rec.url, clock);
+    results.push(gw);
+    step(current, "info", `gateway ${rec.url}: ${gw.ok ? gw.detail : `broken (${gw.detail})`}`);
+    const broken = results.filter((r) => !r.ok);
+    rec = writeState(env, { ...rec, links: results, state: broken.length ? "degraded" : "ready", reason: broken.length ? `broken: ${broken.map((b) => `${b.from} → ${b.to}`).join(", ")}` : null }, deps.now(), deps.guard);
+    step(current, broken.length ? "failed" : "done", broken.length ? (rec.reason as string) : `ready at ${rec.url}`);
+    finish(broken.length ? "failed" : "done", broken.length ? rec.reason : null);
+    return rec;
+  } catch (e) {
+    const msg = e instanceof EngineFailure || e instanceof EnvError ? e.message : `unexpected: ${(e as Error).message}`;
+    step(current, "failed", msg);
+    rec = writeState(env, { ...mustState(env, id), state: "failed", reason: `${current}: ${msg}` }, deps.now(), deps.guard);
+    finish("failed", msg);
+    return rec;
+  }
+}
+
+async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>): Promise<T> {
+  const home = openHome(env) as string;
+  return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs: 15_000 }, async () => {
+    const rec = mustState(env, id);
+    const running = activeOp(env, rec.op, deps.now(), deps.guard);
+    if (running) throw busy(`${id} has operation ${running.id} (${running.kind}) running; agent-environment up ${id} follows it`);
+    return fn(rec);
+  });
+}
+
+export interface StopResult {
+  id: string;
+  state: string;
+  retentionDeadline: string | null;
+}
+
+/** Stops the containers; slot, data and address stay. `reason` says who stopped it. */
+export async function stopEnv(env: Env, deps: Deps, id: string, reason: string): Promise<StopResult> {
+  return underEnvLock(env, deps, id, async (rec) => {
+    const now = deps.now();
+    if (rec.state !== "stopped" && rec.state !== "parked") {
+      const m = loadManifestOr(rec);
+      if (m && fs.existsSync(target(env, rec, m).overlay)) await must(deps.engine, composeArgs(target(env, rec, m), "stop"), `stopping ${id}`, { timeoutMs: 300_000 });
+    }
+    const clocks = rec.state === "stopped" || rec.state === "parked" ? rec.clocks : startRetention(rec.clocks, now);
+    const next = writeState(env, { ...rec, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks }, now, deps.guard);
+    return { id, state: next.state, retentionDeadline: next.clocks.retention.deadline };
+  });
+}
+
+function loadManifestOr(rec: EnvRecord): Manifest | null {
+  try {
+    return loadManifest(rec.manifest);
+  } catch {
+    return null;
+  }
+}
+
+export interface RemoveResult {
+  id: string;
+  data: boolean;
+  removed: { containers: string[]; networks: string[]; volumes: string[]; databases: string[]; files: string[]; slot: number | null };
+  kept: { volumes: boolean; databases: string[]; files: string[]; slot: number | null };
+}
+
+/**
+ * Removes an environment. Without `data`: containers, networks, the gateway and
+ * the rendered files go; volumes, databases and the slot stay (state parked).
+ * With `data` (a person's act): everything, and the slot is free again.
+ */
+export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean, caller: Caller | null): Promise<RemoveResult> {
+  if (data && caller) requirePerson(caller, "a removal that deletes data (--data)");
+  const home = openHome(env) as string;
+  return underEnvLock(env, deps, id, async (rec) => {
+    const m = loadManifestOr(rec);
+    const out: RemoveResult = { id, data, removed: { containers: [], networks: [], volumes: [], databases: [], files: [], slot: null }, kept: { volumes: !data, databases: [], files: [], slot: null } };
+    const ov = layout(home).overlay(id);
+    if (m && fs.existsSync(ov)) {
+      const t = target(env, rec, m);
+      if (m.data.server) for (const n of overlayNetworks(ov, rec.composeProject)) await disconnectServer(deps.engine, m.data.server.container, n);
+      await must(deps.engine, composeArgs(t, "down", "--remove-orphans", ...(data ? ["-v"] : [])), `removing ${id}`, { timeoutMs: 600_000 });
+    }
+    for (const r of await removeLabelled(deps.engine, id, data)) {
+      const list = r.kind === "container" ? out.removed.containers : r.kind === "network" ? out.removed.networks : out.removed.volumes;
+      list.push(r.name);
+    }
+    if (data) {
+      const server = m?.data.server;
+      for (const d of rec.databases) {
+        if (!server || server.container !== d.server) {
+          out.kept.databases.push(d.database);
+          continue;
+        }
+        await STRATEGIES[d.engine].drop({ engine: deps.engine, server, database: d.database, password: m ? serverPassword(m) : null });
+        out.removed.databases.push(d.database);
+      }
+    } else out.kept.databases.push(...rec.databases.map((d) => d.database));
+    const tf = removeTreeFiles(rec.files);
+    out.removed.files.push(...tf.removed);
+    out.kept.files.push(...tf.kept);
+    fs.rmSync(layout(home).rendered(id), { recursive: true, force: true });
+    fs.rmSync(ov, { force: true });
+    fs.rmSync(path.dirname(layout(home).gatewayConf(id)), { recursive: true, force: true });
+    if (data) {
+      await releaseSlot(env, id, deps.guard);
+      out.removed.slot = rec.slot;
+      for (const op of opsOf(env, id)) removeOp(env, op);
+      removeStateDir(env, id);
+    } else {
+      out.kept.slot = rec.slot;
+      writeState(env, { ...rec, state: "parked", reason: "removed without its data", files: tf.kept.map((p) => rec.files.find((f) => f.path === p)).filter((f): f is { path: string; sha256: string } => !!f), links: [], op: null, clocks: startRetention(rec.clocks, deps.now()) }, deps.now(), deps.guard);
+    }
+    return out;
+  });
+}
+
+function opsOf(env: Env, id: string): string[] {
+  const home = openHome(env, false);
+  if (!home || !fs.existsSync(layout(home).ops)) return [];
+  return fs
+    .readdirSync(layout(home).ops)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => f.slice(0, -5))
+    .filter((op) => readOp(env, op)?.env === id);
+}
+
+export interface StatusView extends EnvRecord {
+  services: { service: string; state: string; health: string }[] | null;
+}
+
+export async function statusOf(env: Env, deps: Deps, rec: EnvRecord, live: boolean): Promise<StatusView> {
+  let services: StatusView["services"] = null;
+  if (live && RUNNING.includes(rec.state)) {
+    const m = loadManifestOr(rec);
+    if (m) services = await psServices(deps.engine, target(env, rec, m));
+  }
+  return { ...rec, services };
+}
+
+export const allStates = listStates;
+
+/** The environment a command names: `<project>.<tree>` as given, else the one of this folder. */
+export function pickId(deps: Deps, given: string | undefined, opts: { manifest?: string; tree?: string | null }): string {
+  if (given !== undefined) return given;
+  return resolveTarget(deps, opts).id;
+}
+
+export async function logs(env: Env, deps: Deps, rec: EnvRecord, service: string | undefined, tail: number): Promise<string> {
+  const m = loadManifestOr(rec);
+  if (!m) throw refused(`the manifest of ${rec.id} (${rec.manifest}) cannot be read`);
+  const t = target(env, rec, m);
+  if (!fs.existsSync(t.overlay)) throw refused(`${rec.id} has no containers (state ${rec.state})`);
+  return must(deps.engine, composeArgs(t, "logs", "--no-color", "--tail", String(tail), ...(service ? [service] : [])), `reading the logs of ${rec.id}`);
+}

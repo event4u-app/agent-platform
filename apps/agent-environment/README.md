@@ -1,0 +1,71 @@
+# Agent Environment
+
+A running copy of a project for every tree: one command starts it beside the
+others, with its own Compose project, its own database and one gateway on one port
+of this machine, for a lifetime you set. A headless command-line tool; it works
+without Agent Nexus and reads none of its stores. Not released yet: the names are
+checked first (see the contract § Names).
+
+The manifest format, the states, the `--json` contract and the exit codes are in
+[`docs/contracts/environment.md`](docs/contracts/environment.md).
+
+## Commands
+
+```bash
+agent-environment init                  # propose agent-environment.yml from the project's files; runs nothing
+agent-environment plan                  # what up would start, where and for how long; writes nothing
+agent-environment up                    # start the environment of this tree (operation id, then progress)
+agent-environment up --for 4h --detach  # a lifetime, and return after the operation id
+agent-environment status                # every environment with its state and deadline
+agent-environment url                   # http://127.0.0.1:<port>/
+agent-environment logs shop.main web --tail 100
+agent-environment stop                  # stop; slot, data and address stay
+agent-environment start shop.main       # the same address again
+agent-environment remove                # containers go, data and slot stay
+agent-environment remove --data         # everything goes (a person's act)
+agent-environment doctor                # what keeps environments apart; what it does not own
+agent-environment sweep                 # stop what ran out, remove what is past its retention
+agent-environment help
+```
+
+`agent-env` is the same command. Every command takes `--json`.
+
+## How it works
+
+An environment is the pair (project, tree), named `<project>.<tree>`. The
+manifest, `agent-environment.yml`, sits in the project's environment repository
+(`<main>-environment` beside the main checkout) or in the main checkout, and says
+what Compose cannot: the repositories, the Compose files, the gateway's routes,
+the values each service gets, the secret keys, the shared database server and the
+links that prove the parts reach each other.
+
+`up` reserves a slot (port 47100 + slot), renders each service's values into the
+home, reads the project's Compose model and turns it into one environment's
+(`ae-<project>-<slot>`, no published port but the gateway's on 127.0.0.1, no fixed
+names, no shared external networks, labels on everything), makes the databases
+from the template, starts it, and probes every link. It is `ready` only then.
+
+## Where it keeps things
+
+`$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
+0600 on macOS and Linux. Only `environments/<id>/env/*.env` may hold a secret;
+every other file is scanned first and refused on a hit.
+
+## Develop
+
+```bash
+pnpm --filter @event4u/agent-environment test       # unit and end-to-end tests against a fake engine
+DOCKER_CONFIG=~/.docker AE_DOCKER_TESTS=1 pnpm --filter @event4u/agent-environment test   # plus one run on the real engine
+```
+
+The test runner gives every run a temporary home, so `DOCKER_CONFIG` points the
+docker command back at its own configuration (where Compose is installed). The
+real-engine test pulls `nginx:alpine` and `busybox`, starts one environment, and
+removes everything carrying its label.
+
+## Remove everything
+
+`agent-environment remove <env> --data` for each environment
+(`agent-environment status` lists them), then
+`rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`), then
+`npm uninstall -g @event4u/agent-environment`.

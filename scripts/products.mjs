@@ -82,6 +82,24 @@ export const PRODUCTS = {
       services: { launchd: [], systemd: [] },
     },
   },
+  "agent-environment": {
+    name: "Agent Environment",
+    kind: "cli",
+    dir: "apps/agent-environment",
+    tagPrefix: "environment-v",
+    npm: "@event4u/agent-environment",
+    // The names are checked before the first public version (roadmap
+    // road-to-an-environment-every-tree-can-start, 1.1).
+    notReleased: "no public version before the name check (road-to-an-environment-every-tree-can-start, 1.1)",
+    // A running copy of a project per tree: a headless CLI whose state lives in
+    // its home and whose containers carry its labels.
+    isolation: {
+      stripEnv: ["EVENT4U_ENVIRONMENT"],
+      stateEnv: { EVENT4U_ENVIRONMENT_HOME: ".event4u-environment" },
+      socketEnv: [],
+      services: { launchd: [], systemd: [] },
+    },
+  },
   "agent-config": {
     name: "agent-config",
     kind: "cli",

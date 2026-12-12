@@ -1,0 +1,131 @@
+// The command line: argument checks, sweep before every command, dispatch,
+// human text and the `--json` contract (every JSON answer carries "contract": 1).
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { type Args, checkCommand, parseArgs } from "./args.js";
+import { callerFrom } from "./caller.js";
+import { doctorCommand } from "./commands/doctor.js";
+import { initCommand } from "./commands/init.js";
+import { planCommand } from "./commands/plan.js";
+import { logsCommand, statusCommand, urlCommand } from "./commands/status.js";
+import { removeCommand, stopCommand } from "./commands/stop.js";
+import { sweepCommand } from "./commands/sweep.js";
+import { opWorker, upCommand } from "./commands/up.js";
+import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
+import { engineFrom } from "./engine.js";
+import type { Deps } from "./environment.js";
+import { EnvError, EXIT } from "./errors.js";
+import { HELP } from "./help.js";
+import { fetchProbe } from "./probe.js";
+import { sweep, sweepDue } from "./sweep.js";
+
+export { CONTRACT, type Io };
+
+export function packageVersion(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (;;) {
+    const p = path.join(dir, "package.json");
+    if (fs.existsSync(p)) {
+      const pkg = JSON.parse(fs.readFileSync(p, "utf8")) as { name?: string; version?: string };
+      if (pkg.name === "@event4u/agent-environment") return pkg.version ?? "0.0.0";
+    }
+    const up = path.dirname(dir);
+    if (up === dir) return "0.0.0";
+    dir = up;
+  }
+}
+
+/** The dependencies of a real run: docker, the wall clock, fetch, this process's caller. */
+export function realDeps(io: Io): Deps {
+  return {
+    engine: engineFrom(io.env),
+    now: () => new Date(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    http: fetchProbe,
+    caller: callerFrom(io.env, io.tty),
+    cwd: process.cwd(),
+    spawnDetached(args) {
+      const child = spawn(process.execPath, [fileURLToPath(new URL("./index.js", import.meta.url)), ...args], { detached: true, stdio: "ignore", env: { ...process.env, ...io.env }, windowsHide: true });
+      child.unref();
+      return child.pid ?? null;
+    },
+  };
+}
+
+const NO_SWEEP = new Set(["help", "__op"]);
+
+async function dispatch(command: string, c: Ctx): Promise<number> {
+  switch (command) {
+    case "init":
+      return initCommand(c);
+    case "plan":
+      return planCommand(c);
+    case "up":
+      return upCommand(c, "up");
+    case "start":
+      return upCommand(c, "start");
+    case "stop":
+      return stopCommand(c);
+    case "remove":
+      return removeCommand(c);
+    case "status":
+      return statusCommand(c);
+    case "url":
+      return urlCommand(c);
+    case "logs":
+      return logsCommand(c);
+    case "doctor":
+      return doctorCommand(c);
+    case "sweep":
+      return sweepCommand(c);
+    case "__op":
+      return opWorker(c);
+    default:
+      throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
+  }
+}
+
+export async function main(argv: readonly string[], io: Io, deps?: Deps): Promise<number> {
+  let json = argv.includes("--json");
+  try {
+    const a: Args = parseArgs(argv);
+    json = a.flags.has("json");
+    if (a.flags.has("version")) {
+      io.out(`${packageVersion()}\n`);
+      return EXIT.ok;
+    }
+    const command = a.positional[0] ?? "help";
+    if (command === "help" || a.flags.has("help")) {
+      if (command === "help") checkCommand(command, a);
+      io.out(HELP);
+      return EXIT.ok;
+    }
+    checkCommand(command, a);
+    const d = deps ?? realDeps(io);
+    const c: Ctx = {
+      a,
+      io,
+      env: io.env,
+      deps: d,
+      json,
+      emit(data, human) {
+        io.out(json ? `${JSON.stringify({ contract: CONTRACT, ...data }, null, 2)}\n` : human);
+        return EXIT.ok;
+      },
+    };
+    if (!NO_SWEEP.has(command) && command !== "sweep" && sweepDue(io.env, d.now())) {
+      const r = await sweep(io.env, d);
+      for (const x of r.actions) io.err(`agent-environment: sweep: ${x.env}: ${x.action} — ${x.detail}\n`);
+    }
+    return await dispatch(command, c);
+  } catch (e) {
+    const err = e instanceof EnvError ? e : new EnvError(EXIT.failed, (e as Error).message ?? String(e));
+    io.err(`agent-environment: ${err.message}\n`);
+    if (err.exit === EXIT.usage && /^unknown (command|option)|^usage:/.test(err.message)) io.err(`usage: agent-environment <command> [options]; agent-environment help lists them\n`);
+    if (json) io.out(`${JSON.stringify({ contract: CONTRACT, error: { exit: err.exit, message: err.message, ...err.detail } }, null, 2)}\n`);
+    return err.exit;
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "@event4u/agent-environment",
+  "version": "0.1.0",
+  "description": "A running copy of a project for every tree: one command starts it beside the others, on its own port, with its own data, for a lifetime you set.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/event4u-app/agent-platform.git"
+  },
+  "type": "module",
+  "bin": {
+    "agent-environment": "dist/index.js",
+    "agent-env": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "store-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/chmod-bin.mjs",
+    "prepare": "npm run build",
+    "test": "tsc -p tsconfig.test.json && node ../../scripts/test-isolated.mjs --cwd dist-test -- node --test"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^5.9.3"
+  },
+  "bugs": {
+    "url": "https://github.com/event4u-app/agent-platform/issues"
+  }
+}
