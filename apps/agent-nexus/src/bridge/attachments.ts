@@ -16,6 +16,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { confineBelow, confineDir, removeConfined, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { refuseSecrets, StoreRefused } from "../store-guard.js";
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -70,19 +71,49 @@ function stage(dir: string, name: string, bytes: Buffer): string {
     if (err instanceof StoreRefused) throw new AttachmentRefused(err.message);
     throw err;
   }
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // `<root>/attachments/<session>`: both folders plain, below the state root's real path.
+  const box = refusedPlainly(() =>
+    confineDir(path.dirname(path.dirname(dir)), [path.basename(path.dirname(dir)), path.basename(dir)], (d, real) => `the staging folder ${d} is a link; attachments are staged only inside ${real}`),
+  );
   const sha = crypto.createHash("sha256").update(bytes).digest("hex");
-  const file = path.join(dir, `${sha.slice(0, 16)}-${safeName(name)}`);
+  const leaf = `${sha.slice(0, 16)}-${safeName(name)}`;
   try {
-    // "wx": fails if anything — a file or a planted link — already has the name.
-    fs.writeFileSync(file, bytes, { flag: "wx", mode: 0o600 });
+    // Exclusive: fails if anything — a file or a planted link — already has the name.
+    refusedPlainly(() => writeConfined(box, leaf, bytes, { exclusive: true }));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    const st = fs.lstatSync(file);
-    if (!st.isFile() || crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== sha)
-      throw new AttachmentRefused(`${safeName(name)}: the staging name is taken by something else`);
+    if (!sameStaged(box, leaf, sha)) throw new AttachmentRefused(`${safeName(name)}: the staging name is taken by something else`);
   }
-  return file;
+  return path.join(dir, leaf);
+}
+
+/** The file already at `leaf` is a regular one (opened without following a link) in the still-checked folder, holding these bytes. */
+function sameStaged(box: ConfinedDir, leaf: string, sha: string): boolean {
+  const file = path.join(box.dir, leaf);
+  let fd: number;
+  try {
+    if (!fs.lstatSync(file).isFile() || !stillConfined(box)) return false;
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  } catch {
+    return false;
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_ATTACHMENT_BYTES || !stillConfined(box)) return false;
+    return crypto.createHash("sha256").update(fs.readFileSync(fd)).digest("hex") === sha;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** A refusal of the confined store (an Error with no code) reaches the person as an AttachmentRefused. */
+function refusedPlainly<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof Error && !(err as NodeJS.ErrnoException).code && !(err instanceof AttachmentRefused)) throw new AttachmentRefused(err.message);
+    throw err;
+  }
 }
 
 /** A file-system error names the path, whose name the guard has not checked: the bridge gets the code only. */
@@ -141,27 +172,32 @@ export function resolveAttachment(a: Incoming, opts: { cwd: string; staging: str
 
 /** Remove staged files older than the TTL; returns how many went. */
 export function cleanStaging(root: string, now = Date.now()): number {
-  const base = path.join(root, "attachments");
+  const linked = (d: string) => `${d} is a link; nothing is swept through it`;
   let removed = 0;
+  let top: ConfinedDir;
   let dirs: string[];
   try {
-    dirs = fs.readdirSync(base);
+    if (!fs.existsSync(path.join(root, "attachments"))) return 0;
+    // A linked attachments/ or session folder is skipped: nothing is deleted through it.
+    top = confineDir(root, ["attachments"], linked);
+    dirs = fs.readdirSync(top.dir);
   } catch {
     return 0;
   }
   for (const d of dirs) {
-    const dir = path.join(base, d);
+    let box: ConfinedDir;
     let files: string[];
     try {
-      files = fs.readdirSync(dir);
+      if (!fs.lstatSync(path.join(top.dir, d)).isDirectory()) continue;
+      box = confineBelow(top, [d], linked);
+      files = fs.readdirSync(box.dir);
     } catch {
       continue;
     }
     for (const f of files) {
-      const p = path.join(dir, f);
       try {
-        const st = fs.lstatSync(p);
-        if (now - st.mtimeMs > STAGING_TTL_MS) (fs.unlinkSync(p), removed++);
+        const st = fs.lstatSync(path.join(box.dir, f));
+        if (!st.isDirectory() && now - st.mtimeMs > STAGING_TTL_MS && removeConfined(box, f)) removed++;
       } catch {
         // gone already
       }
