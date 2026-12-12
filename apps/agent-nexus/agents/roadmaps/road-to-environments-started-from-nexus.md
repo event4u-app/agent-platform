@@ -83,6 +83,8 @@ The card, start dialog, overview and settings page come from `packages/environme
 - [ ] **2.1 Environment card** on the project, on the tree and in the session header: state per
       part, address (open, copy), time left, switches, logs.
       ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
+      partly in (2026-12-12): packages' `EnvironmentCard` on the project page (tab Environment, `envsInFolders` over the members and their `<main>.worktrees/` siblings; the install hint when the product is absent), on a tree row (`envForDir`, a button that unfolds the card) and in the session's status bar (`envForPlace`, a chip that opens the card and closes when the session points at another environment): address open and copy, time left, stop, start, extend, park. One reading for the whole window (`NX:gui/src/v3/adapter/environments.tsx`, `status --json` every 30 s, 5 min while absent; an older answer never overwrites a newer one; one action per environment at a time). Pinned by `NX:gui/src/v3/environment-cards.test.tsx` 12, `NX:gui/src/environment-bridge.test.ts` 19, `NX:gui/src/v3/adapter/environments.test.tsx` 11.
+      open: the state per part (it needs `status --services`, a reading of the engine per environment, not every 30 s), the switches and the logs — the package's card takes no callback for either yet (`onSwitch`, `onLogs`); the window's calls exist (`environmentSwitch`, `environmentLogs`).
 - [ ] **2.2 Start dialog**: the lifetime picker preset from the resolved default (global →
       project), the switches with gps off, the weight estimate from the product's reading page.
       ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here. The weight estimate reads the reading page (`PL:docs/evidence/environment-baseline-reading.md`, product 0.8).
@@ -93,12 +95,15 @@ The card, start dialog, overview and settings page come from `packages/environme
 - [ ] **2.4 Overview** of all environments of the machine with time left, weight and who shares
       what.
       ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
+      partly in (2026-12-12): the Environments page (`NX:gui/src/v3/environments.tsx`, packages' `Overview` and the selected environment's card), its stripe item only once the product answered (absent or too old: nothing else in the window changes; a later failed reading shows the page's message instead of taking the tab away), who shares from the record's `share.by`; `older-cli.ts` row `environment status`. Pinned by `NX:gui/src/v3/environments.test.tsx` 10, `NX:gui/src/older-cli.test.ts`.
+      blocked: the weight — `status --json` prints no `weight` (AE contract § `status`), so the column reads "unknown"; the product has to print the expected memory of a running environment first.
 - [ ] **2.5 Settings page** for the global defaults of the three clocks and the warning lead;
       writes through `agent-environment settings`; a changed default never touches a running
       environment, and the page says so.
       ready (rescreen 2026-12-12, after #138): `agent-environment settings` exists (`AE:docs/contracts/environment.md` § Settings).
-- [ ] **2.6 Warnings** from `status --json` shown as Nexus notices, with the one-step extend.
+- [x] **2.6 Warnings** from `status --json` shown as Nexus notices, with the one-step extend.
       ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
+      done (2026-12-12): each warning of `status --json` becomes one notice (toast) per environment, clock and deadline, in the window's language; a lifetime warning carries Extend (`lifetime --extend 1h`, the step of the product's own window), guarded so the toast and the card never extend twice at once. The window names itself as a surface (`--surface nexus`) only while it is shown, and a hidden window keeps a warning for when it is shown, so the product's own desktop notice reaches a person whose window is hidden. Pinned by `NX:gui/src/v3/adapter/environments.test.tsx` 11 (seen red: module missing; the hidden-window and double-extend cases red before their fix).
 - [ ] **2.7 Languages**: every new key in English and German; no inline text (`gui/src/i18n/lint.test.ts`).
       blocked (rescreen 2026-12-12): lands with the keys of 2.1–2.6.
 

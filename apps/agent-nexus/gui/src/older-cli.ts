@@ -57,6 +57,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "needs", field: "items[].session", since: "next", absent: "a CI item's subject is its session key, as older CLIs wrote it" },
   { readout: "needs questions", since: "next", absent: "the Needs-you tab shows no Owner questions section" },
   { readout: "space status", since: "next", absent: "the Space page shows one row: this Agent Nexus is too old to reach Agent Space; File in Space says the same" },
+  { readout: "environment status", since: "next", absent: "the window has no Environments page and shows no environment card anywhere" },
   { readout: "auth-status", field: "schema", since: "next", absent: "nothing reads it" },
   { readout: "auth-status", field: "profiles", since: "next", absent: "the answer is the bare list of rows", reshaped: true },
   { readout: "auth-status", field: "profiles[].ending", since: "next", absent: "no reason is given for a login that ended" },

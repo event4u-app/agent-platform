@@ -7,12 +7,17 @@
  * confirmation through `worktrees remove`. Data and actions come in as props.
  */
 
-import { ExternalLink, FolderGit2, GitPullRequest, Lock, SquareTerminal, Trash2, Code2 } from "lucide-react";
+import { useState } from "react";
+import { ExternalLink, FolderGit2, GitPullRequest, Lock, Server, SquareTerminal, Trash2, Code2 } from "lucide-react";
+import { stateText } from "@event4u/environment-ui";
 
 import { cn } from "../lib/utils.js";
 import { IconButton } from "../ui/Button.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 import type { ProjectJson, WorktreeJson, WorktreesJson } from "../ipc.js";
+import { envForDir } from "../environment-bridge.js";
+import { useEnvironments } from "./adapter/environments.js";
+import { EnvironmentCards } from "./environment-cards.js";
 import { PageBody } from "./pages.js";
 
 export interface WorktreesActions {
@@ -116,8 +121,12 @@ function RepoSection({ r, on }: { r: WorktreesJson[number]; on: WorktreesActions
 function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
   const session = w.sessions[0];
   const off = session ? undefined : t("worktrees.action.needsSession");
+  const { view } = useEnvironments();
+  const [showEnv, setShowEnv] = useState(false);
+  const env = view.kind === "ok" ? envForDir(view.environments, w.path) : null;
   return (
-    <li data-tree={w.path} className="flex items-center gap-3 px-4 py-2 text-xs">
+    <li data-tree={w.path} className="px-4 py-2 text-xs">
+      <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-ac-mono text-[12px] text-ac-text" title={w.path}>
@@ -140,6 +149,11 @@ function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
           <span className={cn(w.removable === true ? "text-ac-ok" : w.removable === false ? "text-ac-soft" : "text-ac-muted")}>{verdictText(w)}</span>
         </p>
       </div>
+      {env && (
+        <IconButton label={t("envcard.tree.button")} title={t("envcard.tree.title", { id: env.id, state: stateText(env.state) })} aria-pressed={showEnv} onClick={() => setShowEnv((o) => !o)}>
+          <Server />
+        </IconButton>
+      )}
       <IconButton label={t("worktrees.action.session")} title={off ?? t("worktrees.action.session")} disabled={!session} onClick={() => session && on.openSession(session)}>
         <ExternalLink />
       </IconButton>
@@ -159,6 +173,12 @@ function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
         <IconButton label={t("worktrees.action.remove")} onClick={() => on.remove(w.path)}>
           <Trash2 />
         </IconButton>
+      )}
+      </div>
+      {env && showEnv && (
+        <div className="mt-2">
+          <EnvironmentCards envs={[env]} />
+        </div>
       )}
     </li>
   );

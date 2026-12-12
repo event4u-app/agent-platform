@@ -15,10 +15,13 @@ import { Select } from "../ui/Select.js";
 import { ago } from "../ui/format.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 import type { MappingRow, ProjectGitJson, ProjectGitMemberJson, ProjectJson, ProjectMemberJson, TreeDefaultJson } from "../ipc.js";
+import { envsInFolders } from "../environment-bridge.js";
+import { useEnvironments } from "./adapter/environments.js";
+import { EnvironmentCards } from "./environment-cards.js";
 import { CheckBox } from "./kit.js";
 import { PageBody, type TableSession } from "./pages.js";
 
-export type ProjectView = "sessions" | "repositories" | "git" | "settings";
+export type ProjectView = "sessions" | "repositories" | "git" | "environment" | "settings";
 type Tool = MappingRow["provider"];
 
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
@@ -183,6 +186,7 @@ function ProjectDetail({ p, view, sessions, waiting, nowMs, git, fetching, setti
             { value: "sessions", label: t("projects.tab.sessions") },
             { value: "repositories", label: t("projects.tab.repositories") },
             { value: "git", label: t("projects.tab.git") },
+            { value: "environment", label: t("envcard.project.tab") },
             { value: "settings", label: t("projects.tab.settings") },
           ]}
         />
@@ -191,10 +195,32 @@ function ProjectDetail({ p, view, sessions, waiting, nowMs, git, fetching, setti
         {view === "sessions" && <SessionsTab rows={f.sessions} waiting={waiting} nowMs={nowMs} onOpen={on.openSession} />}
         {view === "repositories" && <ReposTab members={members} onStart={(repo) => on.start(p, repo)} />}
         {view === "git" && <GitTab p={p} git={git} fetching={fetching} nowMs={nowMs} on={on} />}
+        {view === "environment" && <EnvironmentTab folders={members.map((m) => m.path)} />}
         {view === "settings" && <SettingsTab p={p} members={members} settings={settings} accounts={accounts} on={on} />}
       </div>
     </section>
   );
+}
+
+function EnvironmentTab({ folders }: { folders: readonly string[] }) {
+  const { view } = useEnvironments();
+  const line = (key: TKey, command?: string) => (
+    <p className="py-6 text-center text-xs text-ac-muted">
+      {t(key)}
+      {command && (
+        <>
+          {" "}
+          <code className="font-ac-mono text-ac-soft">{command}</code>
+        </>
+      )}
+    </p>
+  );
+  if (view.kind === "loading") return line("envcard.project.loading");
+  if (view.kind === "absent") return line("envcard.project.absent", "npm install -g @event4u/agent-environment");
+  if (view.kind === "lacking") return line("envcard.project.lacking");
+  if (view.kind === "unavailable") return <p className="py-6 text-center text-xs text-ac-muted">{t("envcard.project.unavailable", { message: view.message })}</p>;
+  const envs = envsInFolders(view.environments, folders);
+  return envs.length ? <EnvironmentCards envs={envs} /> : line("envcard.project.empty", "agent-environment up");
 }
 
 function SessionsTab({ rows, waiting, nowMs, onOpen }: { rows: readonly TableSession[]; waiting: ReadonlySet<string>; nowMs: number; onOpen: (key: string) => void }) {

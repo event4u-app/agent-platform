@@ -120,6 +120,8 @@ import { SwarmsSlot, useNewSwarm } from "./v3/adapter/swarms.js";
 import { SwarmFields } from "./v3/swarm.js";
 import { CrowdsSlot, crowdAskOffered, useCrowdKnown, useCrowdProbe, type CrowdProbe } from "./v3/adapter/crowds.js";
 import { SpaceSlot } from "./v3/adapter/space.js";
+import { EnvironmentsProvider, useEnvironments } from "./v3/adapter/environments.js";
+import { withEnvironmentsPage } from "./v3/adapter/environments-page.js";
 import { BoardPage } from "./v3/board/BoardPage.js";
 import { DeliberationChipSlot, DeliberationGlobalSlot } from "./v3/adapter/deliberation.js";
 import { ProjectsSlot, useStoredProjects } from "./v3/adapter/projects.js";
@@ -667,6 +669,19 @@ const LACKS: Record<string, () => Promise<void>> = {
     await asked("space status");
     await waitFor(() => expect(view.getByRole("status").textContent).toContain(t("space.reason.lacking")));
     expect(shell.calls.some((c) => readoutOf(c) === "space list")).toBe(false);
+  },
+  // The window reads `environment status` once for every environment view: a CLI without it reads as lacking, and the
+  // window then offers no Environments page (nothing else changes, no error toast).
+  "environment status": async () => {
+    const toast = vi.fn();
+    function Probe() {
+      const { view } = useEnvironments();
+      return h("p", { "data-testid": "env-probe" }, `${view.kind}:${withEnvironmentsPage(view, {} as never).environments ? "page" : "no-page"}`);
+    }
+    inWindow(h(EnvironmentsProvider, { toast, openUrl: () => {} }, h(Probe)));
+    await asked("environment status");
+    await waitFor(() => expect(view.getByTestId("env-probe").textContent).toBe("lacking:no-page"));
+    expect(toast).not.toHaveBeenCalled();
   },
   "crowd list": async () => {
     const toast = vi.fn();

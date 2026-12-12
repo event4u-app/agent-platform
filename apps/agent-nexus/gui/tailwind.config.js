@@ -1,7 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ["class"],
-  content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  // The environment views come from packages/environment-ui; their classes are scanned too.
+  content: ["./index.html", "./src/**/*.{ts,tsx}", "../../../packages/environment-ui/src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {

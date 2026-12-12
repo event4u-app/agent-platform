@@ -157,6 +157,12 @@ describe("Overview", () => {
     expect(onSelect).toHaveBeenCalledWith("shop.main");
   });
 
+  it("tells assistive technology which environment is selected", () => {
+    render(<Overview now={NOW} selected="shop.main" onSelect={vi.fn()} environments={[record(), record({ id: "shop.other" })]} />);
+    expect(screen.getByRole("button", { name: "shop.main" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "shop.other" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("says when the machine has none", () => {
     render(<Overview environments={[]} now={NOW} />);
     expect(screen.getByText("No environment on this machine.")).toBeTruthy();

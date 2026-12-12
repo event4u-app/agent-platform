@@ -18,6 +18,8 @@ import { capacity } from "./capacity.js";
 import { ship } from "./ship.js";
 import { worktrees } from "./worktrees.js";
 import { space } from "./space.js";
+import { environments } from "./environments.js";
+import { envcard } from "./envcard.js";
 import { approvals } from "./approvals.js";
 import { order } from "./order.js";
 import { needs } from "./needs.js";
@@ -84,6 +86,8 @@ export const en = {
   ...ship,
   ...worktrees,
   ...space,
+  ...environments,
+  ...envcard,
   ...approvals,
   ...order,
   ...needs,
