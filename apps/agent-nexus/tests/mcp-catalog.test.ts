@@ -317,6 +317,7 @@ test("built: a proposal over `mcp serve --groups catalog` appears in `needs --js
   const { spawn, execFileSync } = await import("node:child_process");
   const home = tmp();
   const env = { ...process.env, AGENT_SWITCH_HOME: home, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", AGENT_SWITCH_HOST_PANE: "" };
+  execFileSync(process.execPath, [CLI, "link", "on"], { env }); // the link ships off
   const child = spawn(process.execPath, [CLI, "mcp", "serve", "--groups", "catalog", "--tier", "1"], { env, stdio: ["pipe", "pipe", "pipe"] });
   children.push(child);
   let buf = "";

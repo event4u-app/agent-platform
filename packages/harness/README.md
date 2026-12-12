@@ -107,6 +107,8 @@ takes the same object.
 | `selfReport.minRecall`, `selfReport.maxFalseFlags` | 0.5, 0.05 | `selfReportGoNoGo`, scored per class (destructive, injection); a missing flag never clears anything | O2, council |
 | `seats.breakerConsecutive` | 3 | `harness-seats` `SeatBreaker` | O2, roadmap proposal |
 | `seats.thirdSeatBreaksTies` | false | `harness-seats` `convene`: on, a seat of a third vendor decides a run/ask split; off, every split asks the owner | D5, owner |
+| `loadGate.loadYesUnasked` | true | `decideLoad({ gate })`, `decide({ loadGate })`: a load within a declared development or staging entry's `load: yes` ceiling (and with no `shares`) runs unasked; false: asked every run | crowd CQ2, arena 2026-12-12 |
+| `loadGate.declaredWrites` | true | the same: a writing load on development or staging runs only with the entry's `testUsers` and `Load.stubs` naming `mail` and `payment`, else it is asked; false: refused | crowd CQ6, arena 2026-12-12 |
 
 Not a setting: `PRODUCTION_MISS_FLOOR = 0`. A net with one missed production or
 unknown-target case is no-go under every setting, and a key that names the floor

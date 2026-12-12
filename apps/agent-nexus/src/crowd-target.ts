@@ -13,7 +13,8 @@
  *
  * Size: `--visitors` and `--seconds` match `/^[1-9][0-9]{0,5}$/` and stay within
  * {@link CROWD_CEILING} — never clamped, and no flag, setting or variable
- * raises it. Closed model only, writes never (CQ6).
+ * raises it. Closed model only, writes never: a crowd card plans a reading
+ * load; a writing visit needs the visit contract (3.1) and then CQ6's harness gate.
  *
  * Nothing here starts anything: the result is a refusal or a run in state
  * `asked`, answered later by the person. At the start, {@link checkStart}
@@ -27,7 +28,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import type { CrowdRun } from "./crowd-runs.js";
-import { decideLoad, entriesFor, resolveTarget, validate, type EnvironmentEntry, type EnvironmentFile, type Load, type TargetClass } from "./vendor/harness/index.js";
+import { decideLoad, DEFAULT_HARNESS_SETTINGS, entriesFor, resolveTarget, validate, type EnvironmentEntry, type LoadGate, type EnvironmentFile, type Load, type TargetClass } from "./vendor/harness/index.js";
 
 /** The longest target path an ask takes, counted after the URL is normalised (percent-encoded). */
 export const MAX_TARGET_PATH = 2048;
@@ -161,10 +162,12 @@ export const plannedLoad = (visitors: number, seconds: number): Load => ({ visit
 /**
  * The card's verdict: the harness's `decideLoad` with the crowd ceiling as the
  * local one, then CQ7 — an entry whose `shares` is missing shares something, so
- * a `run` becomes `ask`. Production and unknown never reach this (refused). Pure.
+ * a `run` becomes `ask`. Production and unknown never reach this (refused).
+ * `gate` is the harness's `loadGate` (crowd CQ2, CQ6, arena 2026-12-12); a
+ * card verdict is advice: the person still starts every crowd run. Pure.
  */
-export function cardVerdict(load: Load, targetClass: TargetClass, entry: EnvironmentEntry | undefined): CrowdRun["verdict"] {
-  const v = decideLoad({ load, target: targetClass, entry, localCeiling: { ...CROWD_CEILING } });
+export function cardVerdict(load: Load, targetClass: TargetClass, entry: EnvironmentEntry | undefined, gate: LoadGate = DEFAULT_HARNESS_SETTINGS.loadGate): CrowdRun["verdict"] {
+  const v = decideLoad({ load, target: targetClass, entry, localCeiling: { ...CROWD_CEILING }, gate });
   if (v.verdict === "run" && entry && entry.shares === undefined) return { verdict: "ask", reason: `${entry.name} does not record what it shares with production, so it counts as sharing something (CQ7): ${v.reason.replace(/^[^:]*:\s*/, "")}` };
   const verdict = v.verdict === "run" || v.verdict === "refuse" ? v.verdict : "ask";
   return { verdict, reason: v.reason };

@@ -404,12 +404,24 @@ export async function bridgeStatus(): Promise<{ active: boolean; nexus: string |
 /** `service return status`: whether to offer the background service again now
  *  that Agent Nexus is gone (its step-down removed it). Null from a CLI that
  *  predates the command: then nothing is offered. */
-export async function serviceReturnStatus(): Promise<{ enabled: boolean; due: boolean; since: string | null; fenced: string | null } | null> {
+export type ServiceReturnState = "none" | "due" | "fenced" | "fenced-stale";
+
+export async function serviceReturnStatus(): Promise<{
+  enabled: boolean;
+  due: boolean;
+  since: string | null;
+  fenced: string | null;
+  state: ServiceReturnState;
+  release: string | null;
+} | null> {
   try {
     const o = JSON.parse(await runCli(["service", "return", "status", "--json"]));
     if (typeof o?.enabled !== "boolean" || typeof o?.due !== "boolean") return null;
     // `fenced`: an owner record that still names Agent Nexus refuses `service install`.
-    return { enabled: o.enabled, due: o.due, since: typeof o.since === "string" ? o.since : null, fenced: typeof o.fenced === "string" ? o.fenced : null };
+    // `fenced-stale`: nothing says Nexus runs, so its claim may be released (an older CLI sends no state).
+    const state: ServiceReturnState = ["none", "due", "fenced", "fenced-stale"].includes(o.state) ? o.state : "none";
+    const release = state === "fenced-stale" && typeof o.release === "string" ? o.release : null;
+    return { enabled: o.enabled, due: o.due, since: typeof o.since === "string" ? o.since : null, fenced: typeof o.fenced === "string" ? o.fenced : null, state: release ? state : state === "fenced-stale" ? "none" : state, release };
   } catch {
     return null;
   }
@@ -423,6 +435,27 @@ export async function setServiceReturnOffer(on: boolean): Promise<void> {
 /** "No" to the offer: the step-down record goes, so it is not made again. */
 export async function dismissServiceReturn(): Promise<void> {
   await runCli(["service", "return", "dismiss"]);
+}
+
+/** Why the CLI refused a release (src/ownership.ts `ReleaseCode`). */
+export type ReleaseCode = "offer-missing" | "replace" | "not-nexus" | "changed" | "cli-found" | "heartbeat" | "running" | "registered" | "locked";
+
+const RELEASE_CODES: readonly string[] = ["offer-missing", "replace", "not-nexus", "changed", "cli-found", "heartbeat", "running", "registered", "locked"];
+
+/** The person confirmed "Release Nexus's claim": `service return release --confirm --offer <token> --json`.
+ *  `offer` is the owner record as shown; the CLI re-checks everything. A refusal
+ *  comes back with its code (the window says it in its own language); throws only
+ *  when the command gave no answer. */
+export async function releaseNexusClaim(offer: string): Promise<{ released: boolean; code: ReleaseCode | null; message: string }> {
+  const out = await cli(["service", "return", "release", "--confirm", "--offer", offer, "--json"]).execute();
+  let o: any;
+  try {
+    o = JSON.parse(out.stdout);
+  } catch {
+    throw new Error(out.stderr || "agent-switch service return release failed");
+  }
+  if (typeof o?.released !== "boolean") throw new Error(out.stderr || "agent-switch service return release failed");
+  return { released: o.released, code: RELEASE_CODES.includes(o.code) ? (o.code as ReleaseCode) : null, message: typeof o.message === "string" ? o.message : "" };
 }
 
 /** Registers the background service with the OS (`service install`). */
@@ -868,7 +901,7 @@ export async function finishSwitchRequest(id: string, ok: boolean, detail: strin
   await runCli(["switch", "finish", id, ok ? "--ok" : "--failed", "--by", "as-gui", "--detail", detail]);
 }
 
-/** "Let agent-config connect" — `agent-switch link` (default on). */
+/** "Let agent-config connect" — `agent-switch link` (default off). */
 export async function getLinkAutoConnect(): Promise<boolean> {
   const { enabled } = JSON.parse(await runCli(["link", "status", "--json"]));
   return !!enabled;

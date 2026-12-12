@@ -738,7 +738,8 @@
       },
       "markers": [
         "owner.json"
-      ]
+      ],
+      "note": "Every change of hands (claimOwner, and the release of a stale Agent Nexus claim by service return release --confirm) takes the lock directory owner.json.lock beside it (row locks); removed when released, taken over after 10 s."
     },
     {
       "name": "replace-intent",
@@ -793,14 +794,15 @@
       "root": "home",
       "format": "lock",
       "writer": [
-        "src/replace.ts"
+        "src/replace.ts",
+        "src/ownership.ts"
       ],
       "readers": [
         "src/replace.ts"
       ],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "src/replace.ts on release",
+      "delete_path": "src/replace.ts on release; src/ownership.ts at the end of a release of a stale Agent Nexus claim",
       "hosts": "all",
       "status": "active",
       "guard": {
@@ -1554,6 +1556,7 @@
       "format": "lock dirs <target>.lock/ (also ~/.claude.json.lock and beside each store)",
       "writer": [
         "src/locks.ts",
+        "src/ownership.ts",
         "src/commands/profiles.ts",
         "src/claude-settings.ts",
         "src/follow.ts"

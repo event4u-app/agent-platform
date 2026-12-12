@@ -348,14 +348,15 @@ describe("Protection", () => {
     expect(sw().getAttribute("aria-checked")).toBe("false");
   });
 
-  it("reads Let agent-config connect from the CLI (on by default) and writes a change back", async () => {
+  it("reads Let agent-config connect from the CLI (off by default) and writes a change back", async () => {
+    ipcMock.getLinkAutoConnect.mockResolvedValue(false);
     mount("protection");
     const sw = () => screen.getByRole("switch", { name: "Let agent-config connect" }) as HTMLButtonElement;
     await waitFor(() => expect(sw().disabled).toBe(false));
-    expect(sw().getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(sw());
-    await waitFor(() => expect(ipcMock.setLinkAutoConnect).toHaveBeenCalledWith(false));
     expect(sw().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw());
+    await waitFor(() => expect(ipcMock.setLinkAutoConnect).toHaveBeenCalledWith(true));
+    expect(sw().getAttribute("aria-checked")).toBe("true");
   });
 
   it("reads Redeem Codex resets automatically from the CLI (off by default) and writes a change back", async () => {
