@@ -5,8 +5,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { guardCheck } from "../src/guard.js";
 import { MANIFEST_FILE, parseProjectFile } from "../src/manifest.js";
 import { memberRelative, projectInit, projectInitText } from "../src/project-init.js";
+import { guardWrite } from "../src/vendor/secret-guard/index.js";
 import { json, run, tempDir, tempHome } from "./helpers.js";
 
 type T = { after: (fn: () => void) => void };
@@ -144,6 +146,37 @@ test("the guard refuses a secret-shaped value: exit 4, no file", (t) => {
   checkout(path.join(env, "shop-api"), { origin: "https://example.invalid/a.git" });
   assert.throws(() => projectInit({ ...base, cwd: env, write: true, guard: refusing }), (e: { exit?: number }) => e.exit === 4);
   assert.equal(fs.existsSync(path.join(env, MANIFEST_FILE)), false);
+});
+
+test("2.2b (f): the real guard finds a secret in the proposal: exit 4, no file; --false-positive on its line lets it through", (t) => {
+  const env = folder(t);
+  checkout(path.join(env, TOKEN), { origin: "https://example.invalid/a.git" });
+  assert.throws(() => projectInit({ ...base, cwd: env, write: true, guard: guardWrite }), (e: { exit?: number }) => e.exit === 4);
+  assert.equal(fs.existsSync(path.join(env, MANIFEST_FILE)), false);
+  const proposal = projectInit({ ...base, cwd: env, guard: guardWrite });
+  const lines = proposal.yaml.split("\n").flatMap((l, i) => (l.includes(TOKEN) ? [i + 1] : []));
+  assert.ok(lines.length > 0, proposal.yaml);
+  const ok = projectInit({ ...base, cwd: env, write: true, guard: guardWrite, falsePositive: lines });
+  assert.equal(ok.written, true);
+});
+
+test("2.2b review: the CLI exits 4 on a secret in the proposal and forwards --false-positive", (t) => {
+  const dir = folder(t);
+  checkout(path.join(dir, TOKEN), { origin: "https://example.invalid/a.git" });
+  const home = tempHome(t);
+  const refused = run(home, ["project", "init", "--write", "--json"], { cwd: dir });
+  assert.equal(refused.status, 4, refused.stderr);
+  assert.equal(fs.existsSync(path.join(dir, MANIFEST_FILE)), false);
+  const yaml = json(run(home, ["project", "init", "--json"], { cwd: dir })).yaml as string;
+  const lines = yaml.split("\n").flatMap((l, i) => (l.includes(TOKEN) ? ["--false-positive", String(i + 1)] : []));
+  const ok = run(home, ["project", "init", "--write", "--json", ...lines], { cwd: dir });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(fs.existsSync(path.join(dir, MANIFEST_FILE)));
+});
+
+test("the false-positive option never lets through a refusal that names no finding", () => {
+  const empty = () => ({ ok: false as const, store: "environment.manifest", reason: "secret-found" as const, findings: [] });
+  assert.throws(() => guardCheck("environment.manifest", "x: 1\n", empty, [1]), (e: { exit?: number }) => e.exit === 4);
 });
 
 test("a CRLF config file is read, comments and other remotes are ignored", (t) => {
