@@ -144,6 +144,10 @@ export interface RunOpts {
   clock?: Clock;
   engine?: FakeEngine;
   http?: Deps["http"];
+  interfaces?: Deps["interfaces"];
+  confirm?: Deps["confirm"];
+  host?: Deps["host"];
+  platform?: string;
 }
 
 export interface Result {
@@ -171,6 +175,9 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
     cwd: o.cwd ?? f.main,
     // A pid no process has, so the "worker" is gone as soon as anyone looks.
     spawnDetached: () => 2147483646,
+    interfaces: o.interfaces ?? (() => ({ lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }], en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }] })),
+    ...(o.confirm ? { confirm: o.confirm } : {}),
+    ...(o.host ? { host: o.host, platform: o.platform ?? "darwin" } : {}),
   };
 }
 

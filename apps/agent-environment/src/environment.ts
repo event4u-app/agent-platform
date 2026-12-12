@@ -8,7 +8,7 @@ import { composeArgs, composeProjectName, type ComposeTarget, labels, overlay, p
 import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
 import { type Engine, EngineFailure, must } from "./engine.js";
 import { busy, EnvError, failed, refused } from "./errors.js";
-import { loopback, nginxConf } from "./gateway.js";
+import { nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
 import { checkClockValue, type Clocks, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
@@ -20,6 +20,7 @@ import { readSettings } from "./settings.js";
 import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { resolveTrees } from "./trees.js";
+import { bindingFor, type Confirm, dropCredential, type HostRunner, type Interfaces } from "./share.js";
 
 export interface Deps {
   engine: Engine;
@@ -31,6 +32,13 @@ export interface Deps {
   guard?: GuardInput;
   /** Starts `agent-environment <args>` detached from this process (up --detach). */
   spawnDetached(args: string[]): number | null;
+  /** The machine's network interfaces (default os.networkInterfaces). */
+  interfaces?: Interfaces;
+  /** Asks the person at the terminal (a real share's confirmation); absent: nobody can be asked. */
+  confirm?: Confirm;
+  /** Read-only host programs (the firewall's state). */
+  host?: HostRunner;
+  platform?: string;
 }
 
 export interface Target {
@@ -149,6 +157,7 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
         links: [],
         switches: Object.fromEntries(Object.entries(t.manifest.switches).map(([k, v]) => [k, v.default])),
         bind: { address: "127.0.0.1", shared: false },
+        share: null,
         op: null,
         created: now.toISOString(),
         updated: now.toISOString(),
@@ -225,13 +234,18 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     const composeDir = m.compose.repository ? (rec.trees[m.compose.repository]?.dir ?? m.dir) : m.dir;
     const model = await readModel(deps.engine, m.compose.files.map((f) => path.resolve(composeDir, f)), composeDir, t.envFile);
     const conf = layout(home).gatewayConf(id);
-    writeGuarded("environment.gateway", conf, nginxConf(m.gateway.routes), deps.guard);
+    const bound = bindingFor(env, rec, deps.now());
+    if (!bound.share && (rec.share || rec.bind.shared)) {
+      dropCredential(env, id);
+      rec = writeState(env, { ...rec, bind: { address: "127.0.0.1", shared: false }, share: null }, deps.now(), deps.guard);
+    }
+    writeGuarded("environment.gateway", conf, nginxConf(m.gateway.routes, { auth: bound.share ? { realm: `agent-environment ${id}` } : null }), deps.guard);
     const repoTrees = Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, { main: fs.existsSync(r.path) ? fs.realpathSync.native(r.path) : r.path, dir: rec.trees[k]?.dir ?? r.path }]));
-    const lab = labels({ id, project: rec.project, tree: rec.tree, slot: rec.slot, deadlines: { lifetime: rec.clocks.lifetime.deadline, retention: rec.clocks.retention.deadline, share: rec.clocks.share.deadline } });
-    const ov = overlay(model, { manifest: m, composeProject: rec.composeProject, labels: lab, envFiles: rendered.envFiles, envKeys: rendered.keys, trees: repoTrees, gatewayConf: conf, binding: loopback(rec.port) });
+    const lab = labels({ id, project: rec.project, tree: rec.tree, slot: rec.slot, deadlines: { lifetime: rec.clocks.lifetime.deadline, retention: rec.clocks.retention.deadline, share: bound.share?.until ?? rec.clocks.share.deadline } });
+    const ov = overlay(model, { manifest: m, composeProject: rec.composeProject, labels: lab, envFiles: rendered.envFiles, envKeys: rendered.keys, trees: repoTrees, gatewayConf: conf, binding: bound.binding });
     writeGuarded("environment.overlay", t.overlay, `${JSON.stringify(ov, null, 2)}\n`, deps.guard);
     await validateOverlay(deps.engine, t, id);
-    step(current, "done", `${Object.keys(ov.services).length} service(s), gateway on 127.0.0.1:${rec.port}`);
+    step(current, "done", `${Object.keys(ov.services).length} service(s), gateway on 127.0.0.1:${rec.port}${bound.share ? `, shared on ${bound.share.address} until ${bound.share.until}` : ""}`);
 
     current = "create";
     step(current, "start");
@@ -287,7 +301,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
   }
 }
 
-async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>): Promise<T> {
+export async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>): Promise<T> {
   const home = openHome(env) as string;
   return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs: 15_000 }, async () => {
     const rec = mustState(env, id);
@@ -312,12 +326,14 @@ export async function stopEnv(env: Env, deps: Deps, id: string, reason: string):
       if (m && fs.existsSync(target(env, rec, m).overlay)) await must(deps.engine, composeArgs(target(env, rec, m), "stop"), `stopping ${id}`, { timeoutMs: 300_000 });
     }
     const clocks = rec.state === "stopped" || rec.state === "parked" ? rec.clocks : startRetention(rec.clocks, now);
-    const next = writeState(env, { ...rec, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks }, now, deps.guard);
+    // A stop ends a share: a start never reopens the network on its own.
+    dropCredential(env, id);
+    const next = writeState(env, { ...rec, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks, bind: { address: "127.0.0.1", shared: false }, share: null }, now, deps.guard);
     return { id, state: next.state, retentionDeadline: next.clocks.retention.deadline };
   });
 }
 
-function loadManifestOr(rec: EnvRecord): Manifest | null {
+export function loadManifestOr(rec: EnvRecord): Manifest | null {
   try {
     return loadManifest(rec.manifest);
   } catch {
@@ -377,7 +393,7 @@ export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean,
       removeStateDir(env, id);
     } else {
       out.kept.slot = rec.slot;
-      writeState(env, { ...rec, state: "parked", reason: "removed without its data", files: tf.kept.map((p) => rec.files.find((f) => f.path === p)).filter((f): f is { path: string; sha256: string } => !!f), links: [], op: null, clocks: startRetention(rec.clocks, deps.now()) }, deps.now(), deps.guard);
+      writeState(env, { ...rec, state: "parked", reason: "removed without its data", bind: { address: "127.0.0.1", shared: false }, share: null, files: tf.kept.map((p) => rec.files.find((f) => f.path === p)).filter((f): f is { path: string; sha256: string } => !!f), links: [], op: null, clocks: startRetention(rec.clocks, deps.now()) }, deps.now(), deps.guard);
     }
     return out;
   });

@@ -135,6 +135,7 @@ export function propose(cwd: string, out?: string): Proposal {
 
   const template = ENV_TEMPLATES.map((t) => path.join(main, t)).find((f) => exists(f));
   const envService = web?.[0];
+  const debugKeys = template ? readTemplate(template).filter((t) => /(^|_)DEBUG$/i.test(t.key)) : [];
   if (template && envService) {
     read.push(fromMain(template));
     const tl = readTemplate(template);
@@ -164,6 +165,8 @@ export function propose(cwd: string, out?: string): Proposal {
     undecided.push(`${name} runs ${s.image}: as it stands every environment starts its own database server. To share one server with a database per environment, uncomment data.server (its running container and a template database) and data.databases`);
   }
 
+  undecided.push("data.class: synthetic (made-up data) or real (a copy of customer data); until it is set, sharing treats the environment as real");
+  if (debugKeys.length) line(`debug_keys: [${debugKeys.map((d) => q(d.key)).join(", ")}]`, debugKeys.map((d) => `${fromMain(template as string)}:${d.line}`).join(", "));
   undecided.push("links: which service calls which, and the command that proves it from inside the caller (links[].probe, e.g. wget -q -O- http://api/health)");
   if (pkg?.scripts?.dev) undecided.push(`package.json has a dev script (${String(pkg.scripts.dev).slice(0, 60)}); whether a tree runs it as a watcher comes with dev-server modes (roadmap 6.3)`);
 

@@ -7,11 +7,11 @@ import { L, listResources, type Resource } from "./compose.js";
 import type { Engine } from "./engine.js";
 import { EnvError } from "./errors.js";
 import type { Manifest } from "./manifest.js";
-import { readYamlSource, variablesWithoutDefault } from "./sources.js";
+import { readTemplate, readYamlSource, variablesWithoutDefault } from "./sources.js";
 import type { EnvRecord } from "./state.js";
 
 export interface Finding {
-  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "orphaned" | "unreadable";
+  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "orphaned" | "unreadable" | "share-address" | "share-open" | "share-unreachable";
   file: string;
   line: number;
   detail: string;
@@ -84,3 +84,102 @@ export async function engineFindings(engine: Engine, states: readonly EnvRecord[
 }
 
 export const engineError = (e: unknown): string => (e instanceof EnvError ? e.message : (e as Error).message);
+
+/** A row about sharing (roadmap 8.3) or about what the manifest leaves open (9.2); same shape as a finding. */
+export interface Row {
+  check: "absolute-address" | "fixed-origin" | "default-session-cookie" | "cookie-domain" | "no-links" | "data-class" | "debug-keys" | "env-file-in-tree" | "builds-image";
+  file: string;
+  line: number;
+  detail: string;
+}
+
+interface Value {
+  service: string;
+  key: string;
+  value: string;
+  file: string;
+  line: number;
+  /** A value from the manifest (it may hold placeholders); else literal text from a template or a Compose file. */
+  manifest: boolean;
+}
+
+/** Per service, the value each key ends up with: the Compose file's own, then the template, then the manifest's. */
+function effectiveValues(m: Manifest, composeDir: string): Value[] {
+  const by = new Map<string, Map<string, Value>>();
+  const put = (v: Value): void => {
+    if (!by.has(v.service)) by.set(v.service, new Map());
+    (by.get(v.service) as Map<string, Value>).set(v.key, v);
+  };
+  for (const f of m.compose.files) {
+    const file = path.resolve(composeDir, f);
+    const s = readYamlSource(file);
+    for (const [name, svc] of Object.entries((s?.data?.services ?? {}) as Record<string, any>)) {
+      const e = svc?.environment;
+      const pairs: [string, unknown][] = Array.isArray(e) ? e.map((x: string) => [String(x).split("=")[0] as string, String(x).includes("=") ? String(x).slice(String(x).indexOf("=") + 1) : ""]) : Object.entries((e ?? {}) as Record<string, unknown>);
+      for (const [k, v] of pairs) put({ service: name, key: k, value: String(v ?? ""), file, line: s?.line(["services", name, "environment"]) ?? 1, manifest: false });
+    }
+  }
+  for (const [svc, spec] of Object.entries(m.env)) {
+    const base = spec.repository ? (m.repositories[spec.repository]?.path as string) : m.dir;
+    if (spec.template) {
+      const file = path.resolve(base, spec.template);
+      for (const t of readTemplate(file)) put({ service: svc, key: t.key, value: t.value, file, line: t.line, manifest: false });
+    }
+    for (const [k, v] of Object.entries(spec.values)) put({ service: svc, key: k, value: v, file: m.file, line: 1, manifest: true });
+  }
+  return [...by.values()].flatMap((x) => [...x.values()]);
+}
+
+const ABSOLUTE = /https?:\/\/(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?/i;
+const ORIGIN_KEY = /(ORIGIN|CORS|ALLOWED_HOSTS|TRUSTED_HOSTS|STATEFUL)/i;
+const SESSION_NAME_KEY = /(SESSION_COOKIE|SESSION_NAME|COOKIE_NAME)$/i;
+const DOMAIN_KEY = /(SESSION|COOKIE)_DOMAIN$/i;
+const DEFAULT_COOKIES = new Set(["laravel_session", "phpsessid", "connect.sid", "session", "sessionid", "_session"]);
+const DEBUG_KEY = /(^|_)DEBUG$/i;
+
+/** What the product must read from its environment before a colleague can use a share (roadmap 8.3, G2). */
+export function shareReadiness(m: Manifest, composeDir: string): Row[] {
+  const out: Row[] = [];
+  const values = effectiveValues(m, composeDir);
+  for (const v of values) {
+    const where = `${v.service}: ${v.key}`;
+    const literal = !v.value.includes("{{");
+    if (literal && ABSOLUTE.test(v.value)) out.push({ check: "absolute-address", file: v.file, line: v.line, detail: `${where} is an absolute address on one machine (${(ABSOLUTE.exec(v.value) as RegExpExecArray)[0]}); a colleague's browser that follows it reaches its own machine. Use a relative path, or build it from the request's host` });
+    else if (v.manifest && /\{\{\s*env\.url\s*\}\}/.test(v.value)) out.push({ check: "absolute-address", file: v.file, line: v.line, detail: `${where} renders {{env.url}}, an address on 127.0.0.1: fine for the server, broken where a colleague's browser follows it. Where the browser uses it, prefer a relative path or the request's host` });
+    if (ORIGIN_KEY.test(v.key) && literal && v.value.trim() && v.value.trim() !== "*") out.push({ check: "fixed-origin", file: v.file, line: v.line, detail: `${where} lists fixed hosts (${v.value.slice(0, 80)}); behind the gateway there is one origin, so derive it from env (a value in the manifest) or drop the list` });
+    if (SESSION_NAME_KEY.test(v.key) && literal) out.push({ check: "default-session-cookie", file: v.file, line: v.line, detail: `${where} is the same name in every environment${DEFAULT_COOKIES.has(v.value.trim().toLowerCase()) ? " (a framework default)" : ""}; cookies are scoped by host, not port, so two environments on one address share a login. Set it in the manifest, e.g. ${v.key}: "${m.project.replace(/-/g, "_")}_{{env.slot}}"` });
+    if (DOMAIN_KEY.test(v.key) && v.value.trim() && !/^(null|none)$/i.test(v.value.trim())) out.push({ check: "cookie-domain", file: v.file, line: v.line, detail: `${where} is ${v.value}; a cookie bound to a domain does not reach a colleague on an address. Leave it empty (host-only)` });
+  }
+  const services = new Set(values.map((v) => v.service));
+  for (const svc of services) {
+    const keys = values.filter((v) => v.service === svc);
+    if (keys.some((v) => /^SESSION_/i.test(v.key)) && !keys.some((v) => SESSION_NAME_KEY.test(v.key))) {
+      const first = keys.find((v) => /^SESSION_/i.test(v.key)) as Value;
+      out.push({ check: "default-session-cookie", file: first.file, line: first.line, detail: `${svc} uses sessions but sets no session cookie name, so the framework's default is the same in every environment on one host; give it one per environment in the manifest (e.g. SESSION_COOKIE: "${m.project.replace(/-/g, "_")}_{{env.slot}}")` });
+    }
+  }
+  return out;
+}
+
+/** What the manifest leaves open that init could not decide (roadmap 9.2). Not counted in doctor's ok. */
+export function undecidedRows(m: Manifest, composeDir: string): Row[] {
+  const out: Row[] = [];
+  if (!m.links.length) out.push({ check: "no-links", file: m.file, line: 1, detail: "no links: ready proves only that the gateway answers. Name which service calls which and the command that proves it from inside the caller (links[].probe)" });
+  if (m.data.class === null) out.push({ check: "data-class", file: m.file, line: 1, detail: "no data.class: sharing treats this environment as real (a typed confirmation per share, 30 minutes). Say data: { class: synthetic } when its data is made up" });
+  const debugLike = [...new Set(effectiveValues(m, composeDir).filter((v) => DEBUG_KEY.test(v.key)).map((v) => v.key))];
+  const undeclared = debugLike.filter((k) => !m.debugKeys.includes(k));
+  if (undeclared.length) out.push({ check: "debug-keys", file: m.file, line: 1, detail: `${undeclared.join(", ")} look like debug switches; list them under debug_keys so a share warns while they are on` });
+  for (const f of m.compose.files) {
+    const file = path.resolve(composeDir, f);
+    const s = readYamlSource(file);
+    for (const [name, svc] of Object.entries((s?.data?.services ?? {}) as Record<string, any>)) {
+      const files = (Array.isArray(svc?.env_file) ? svc.env_file : svc?.env_file ? [svc.env_file] : []).map((x: any) => (typeof x === "string" ? { path: x, required: true } : { path: String(x?.path ?? ""), required: x?.required !== false }));
+      for (const e of files) {
+        const base = path.basename(e.path);
+        if (e.required && /^\.env(\.local)?$/.test(base)) out.push({ check: "env-file-in-tree", file, line: s?.line(["services", name, "env_file"]) ?? 1, detail: `${name} requires ${e.path}, a file a fresh tree does not have (and a copy brings the main checkout's values); give its values through env.${name} in the manifest, or make it required: false` });
+      }
+      if (svc?.build && !svc?.image) out.push({ check: "builds-image", file, line: s?.line(["services", name, "build"]) ?? 1, detail: `${name} has a build and no image: up builds it in every environment that lacks it. Give it an image tag the main checkout builds once` });
+    }
+  }
+  return out;
+}

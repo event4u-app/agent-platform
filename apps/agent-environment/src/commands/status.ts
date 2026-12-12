@@ -1,18 +1,27 @@
 import { allStates, logs, pickId, statusOf } from "../environment.js";
 import { usage } from "../errors.js";
+import { shareWarnings } from "../share.js";
 import { mustState, type EnvRecord } from "../state.js";
 import type { Ctx } from "./context.js";
 import { targetOptions } from "./context.js";
 
-const row = (s: EnvRecord): string => `${s.id.padEnd(28)} ${s.state.padEnd(9)} ${s.url.padEnd(26)} ${s.clocks.lifetime.deadline ? `stops ${s.clocks.lifetime.deadline}` : s.clocks.retention.deadline ? `removed after ${s.clocks.retention.deadline}` : "no deadline"}${s.reason ? `  (${s.reason})` : ""}\n`;
+const shareLine = (s: EnvRecord & { share?: { warnings?: string[] } | null }): string =>
+  s.share ? `  shared at ${s.share.url} until ${s.share.until} by ${s.share.by} (data ${s.share.dataClass})\n${(s.share.warnings ?? []).map((w) => `  warning: ${w}\n`).join("")}` : "";
+
+const row = (s: EnvRecord): string => `${s.id.padEnd(28)} ${s.state.padEnd(9)} ${s.url.padEnd(26)} ${s.clocks.lifetime.deadline ? `stops ${s.clocks.lifetime.deadline}` : s.clocks.retention.deadline ? `removed after ${s.clocks.retention.deadline}` : "no deadline"}${s.reason ? `  (${s.reason})` : ""}\n${shareLine(s)}`;
+
+/** The record as status shows it: the share's warnings recomputed on every read (roadmap 8.5). */
+function withShare<T extends EnvRecord>(c: Ctx, s: T): T {
+  return { ...s, share: s.share ? { ...s.share, warnings: shareWarnings(c.env, c.deps, s) } : null };
+}
 
 export async function statusCommand(c: Ctx): Promise<number> {
   const given = c.a.positional[1];
   if (given === undefined) {
-    const all = allStates(c.env);
+    const all = allStates(c.env).map((s) => withShare(c, s));
     return c.emit({ environments: all }, all.length ? all.map(row).join("") : "no environments\n");
   }
-  const v = await statusOf(c.env, c.deps, mustState(c.env, given), c.a.flags.has("services"));
+  const v = withShare(c, await statusOf(c.env, c.deps, mustState(c.env, given), c.a.flags.has("services")));
   const human = `${row(v)}  tree ${v.tree}, slot ${v.slot}, compose project ${v.composeProject}
 ${Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n")}
 ${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
@@ -23,7 +32,8 @@ ${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${
 export function urlCommand(c: Ctx): number {
   const id = pickId(c.deps, c.a.positional[1], targetOptions(c));
   const s = mustState(c.env, id);
-  return c.emit({ env: id, url: s.url, state: s.state, shared: s.bind.shared }, `${s.url}\n`);
+  const shareUrl = s.share?.url ?? null;
+  return c.emit({ env: id, url: s.url, state: s.state, shared: s.bind.shared, shareUrl }, `${s.url}\n${shareUrl ? `${shareUrl}  (shared until ${s.share?.until})\n` : ""}`);
 }
 
 export async function logsCommand(c: Ctx): Promise<number> {

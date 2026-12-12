@@ -3,7 +3,7 @@ import { usage } from "./errors.js";
 
 const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services"]);
 const MULTI = new Set(["tree"]);
-const VALUE = new Set(["manifest", "for", "out", "tail"]);
+const VALUE = new Set(["manifest", "for", "out", "tail", "interface"]);
 
 export interface Args {
   readonly positional: string[];
@@ -60,6 +60,8 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   logs: { options: ["manifest", "tree", "tail"], positionals: [1, 3] },
   doctor: { options: ["manifest"], positionals: [1, 1] },
   sweep: { options: [], positionals: [1, 1] },
+  share: { options: ["manifest", "tree", "for", "interface"], positionals: [1, 2] },
+  unshare: { options: ["manifest", "tree"], positionals: [1, 2] },
   help: { options: [], positionals: [0, 1] },
   __op: { options: [], positionals: [2, 2] },
 };

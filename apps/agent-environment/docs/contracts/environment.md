@@ -94,12 +94,14 @@ data:
   server: { engine: postgres, container: shop-postgres, user: postgres, password_secret: DB_ROOT_PASSWORD, template: shop_template }
   databases: [ { name: main, replaces: db } ]   # replaces: a Compose service left out
   caches: [redis]                # services that stay one container per environment
+  class: synthetic               # synthetic | real; missing counts as real when shared (§ Sharing)
 links:
   - { from: web, to: api, probe: "wget -q -O- http://api/health", timeout: 60 }
 switches:                        # read and kept in the state; enforced in roadmap Phase 6
   gps: { default: off, services: [gps], off: { GPS_URL: "" } }
 lifetime: { lifetime: 8h, retention: 7d, share: 2h }
 forbidden_hosts: [shop.example.com]
+debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sharing)
 ```
 
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
@@ -146,7 +148,7 @@ Database `ae_<project>_<slot>_<name>`. Address `http://127.0.0.1:<port>/`.
 reason, trees{repo: {dir, source: flag|tree|main}}, clocks, databases[{name,
 database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
 links[{from, to, ok, detail}], switches{name: on|off}, bind{address, shared},
-op, created, updated`; with `--services`, `services[{service, state, health}]`
+share (§ Sharing), op, created, updated`; with `--services`, `services[{service, state, health}]`
 from Compose.
 
 ### Clocks
@@ -231,29 +233,36 @@ while one runs is refused (exit 3).
 | `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url}`, then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
 | `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, links[]}}` |
 | `status` | `{environments: [record…]}`; with `<env>`: `{environment: record}` |
-| `url` | `{env, url, state, shared}` |
+| `url` | `{env, url, state, shared, shareUrl}` |
 | `logs` | `{env, service, logs}` |
 | `stop` | `{id, state, retentionDeadline}` |
 | `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
 | `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`) |
-| `doctor` | `{ok, manifest, findings[{check, file, line, detail}], notOwned[{kind, name}] \| null, engine}` |
-| `sweep` | `{actions[{env, action: stopped\|removed\|failed-op\|error, detail}], opsDropped, orphans[]}` |
+| `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
+| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|failed-op\|error, detail}], opsDropped, orphans[]}` |
+| `share`, `unshare` | § Sharing |
 | any error | `{error: {exit, message, …}}` |
 
 `doctor` checks: `fixed-container-name`, `published-port`, `external-network`,
 `external-volume`, `absolute-host-path`, `privileged` (also `network_mode: host`,
-`pid: host`), `variable-without-source`, `orphaned`, `unreadable`. `notOwned`
+`pid: host`), `variable-without-source`, `orphaned`, `unreadable`, and for a running share
+`share-address`, `share-open`, `share-unreachable`. `undecided[]` (same shape,
+not counted in `ok`) names what the manifest leaves open (roadmap 9.2):
+`no-links` (ready proves only the gateway), `data-class` (none declared, so a
+share treats it as real), `debug-keys` (a `*DEBUG` key the manifest does not
+list), `env-file-in-tree` (a service requires a `.env` a fresh tree lacks),
+`builds-image` (a build without an image tag). `notOwned`
 lists containers, volumes and networks without the label (sweep never touches
 them); `null` with `engine` set when the engine did not answer.
 
 ## Who may open
 
-A lifetime of `never` and `remove --data` need a person: stdin and stdout are a
+A lifetime of `never`, `remove --data` and `share` (every data class) need a person: stdin and stdout are a
 terminal and none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_THREAD_ID`,
 `CODEX_SANDBOX`, `AGENT_SWITCH_HOST_PANE`, `AGENT_SWITCH_PARENT_SESSION`,
 `ANTIGRAVITY_AGENT`, `GEMINI_CLI` is set. No flag claims to be a person; a pipe or
-script is refused like an agent. Stopping, and `remove` without `--data`, are
-open to every caller. `sweep` removing after the retention is not a caller's act:
+script is refused like an agent. Stopping, `unshare`, and `remove` without
+`--data`, are open to every caller. `sweep` removing after the retention is not a caller's act:
 the retention was set when the environment started.
 
 ## `sweep`
@@ -269,10 +278,112 @@ operation records older than 7 days are dropped.
 3 busy (a lock held by another live process, or an operation running) · 4 refused
 by the secret guard · 5 the container engine does not answer.
 
+## Sharing — threat model (roadmap Phase 8)
+
+Written before the code, and the code is built against it. Sharing turns the
+one port of an environment from this machine's loopback into an address other
+devices of a network can reach (roadmap X11, D14, OQ-3).
+
+**Assets.** The product copy and what it shows (A1), above all an environment
+whose data class is `real`, customer data from a dump (S10, A2); the access
+credential of a share (A3); the environment's database and cache, which hold
+the same data (A4); the person's machine and its other ports (A5).
+
+**Abuse cases and controls.**
+
+| # | Abuse case | Control | Negative test |
+|---|---|---|---|
+| T1 | An agent session (or a script it starts) shares an environment, or shares `real` data | `share` requires a person for every data class (a terminal, no agent marker; § Who may open); no flag claims to be a person | agent share → exit 2, nothing bound; pipe share → exit 2 |
+| T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a typed confirmation on the terminal that names the data class, the plain-HTTP limit and the deadline; no flag replaces the prompt; a manifest without `data.class` counts as `real` | real share without the typed id → exit 2, still on loopback |
+| T3 | A share outlives its deadline (forgotten, the person left) | a share clock always runs (`never` refused), defaults 2h, 30m for `real`, never past the lifetime; `sweep` (before every command, and the supervisor) rebinds to loopback and deletes the credential; a stop ends the share | share past its deadline → after the next command, bound to 127.0.0.1, credential file gone |
+| T4 | Anyone on the network opens the share (no protection), or guesses the credential | HTTP basic auth on the network-facing listener; a credential of 144 random bits per share, rotated on every share, shown once, never stored in plain text (only a salted hash in the declared secret store, `env/share.htpasswd`); after the rebind the product requests the share address and rolls the share back if it answers without asking | unauthenticated request → 401 (fake: the gateway config; real engine: the address) |
+| T5 | The network scans the machine and reaches the database or cache | no service but the gateway publishes a port (overlay, checked before every start and every rebind); the shared database server is reached only over the environment's own networks | after `share`, the overlay publishes only the gateway's port, on the chosen address |
+| T6 | A share binds to every interface, e.g. on a public Wi-Fi | the bind is one interface's address: `--interface <name\|address>`, else the one candidate when exactly one exists; `0.0.0.0` / `::` only when the person names them; an address outside the private ranges needs `--interface`; the notice names the network | several candidates and no `--interface` → refused; no `0.0.0.0` without it |
+| T7 | Debug pages (stack traces, environment dumps) reach a colleague | `debug_keys` in the manifest; a share warns while one of them is on in the rendered values, and `status` keeps warning while it is shared | `share` with `APP_DEBUG=true` prints the warning |
+| T8 | The person's own browser loses the environment, or has to log in to it | the gateway listens twice: loopback without a credential (container port 80) and the shared address with one (container port 81); a share on `0.0.0.0` has only the protected listener | — |
+| T9 | The product changes the firewall, or a share silently does not work | `doctor` reads the firewall state (read only) and checks each share: address still on its interface, the address asks for access; nothing on the firewall is changed | — |
+
+**Stated limits.** Plain HTTP: the credential and every page travel unencrypted
+on the network, and features that need a secure context (`crypto.randomUUID()`,
+clipboard, service workers) do not work for the colleague (0.7). Basic auth has
+no lockout; the credential's length is the control. Whoever is on the same
+network and sees the traffic of a share sees the credential; that is the reason
+for the short `real` clock and the per-share confirmation.
+
+## Sharing (roadmap Phase 8)
+
+```
+agent-environment share [<env>] [--for <d>] [--interface <name|address>]
+agent-environment unshare [<env>]
+```
+
+`share` is a person's act for every data class. The environment must be
+`ready` or `degraded`. The address: `--interface` names an interface (its first
+IPv4 address, else its first IPv6 one that is not link-local) or an address one
+of them carries, or `0.0.0.0` / `::` for every interface; without it, the one
+private IPv4 address of a non-virtual interface, refused when there are none or
+several. Loopback is refused (it is the default already).
+
+The share clock: `--for`, else the manifest's `lifetime.share`, else the setting
+`clock.share`, else 2h; for a `real` environment without `--for`, at most 30m.
+`never` is refused. The deadline is never past the lifetime's.
+
+**Data class** (`data.class` in the manifest: `synthetic` or `real`; missing
+counts as `real` and says so): a `real` share asks on the terminal, after
+naming the data class, the plain-HTTP limit and the deadline, for the
+environment id to be typed. Anything else refuses (exit 2).
+
+The credential: user `ae`, a fresh 24-character password per share, printed once
+(human text and `--json`), stored only as a salted SHA-1 (`{SSHA}`) in
+`environments/<id>/env/share.htpasswd`, deleted by `unshare`, by the deadline,
+by `stop` and by `remove`.
+
+The gateway is recreated alone (`up -d --no-deps --force-recreate ae-gateway`)
+from the overlay with a second published port on the share address. A `start` or
+`up` of a shared environment keeps the share until its deadline; a `stop` ends it.
+
+`unshare` is open to every caller.
+
+**State** (`status --json` → `environment`): `bind{address, shared}` and
+`share: {address, interface, url, by, since, until, dataClass, user, warnings[]}`
+or `null`. `by` is the login name of the person who shared; `warnings` are
+recomputed on read (debug keys on, address gone or changed).
+
+| Command | `--json` answer |
+|---|---|
+| `share` | `{id, url, address, interface, user, password, until, by, dataClass, notices[], warnings[], probe}` |
+| `unshare` | `{id, url, shared: false, was}` (`was`: the share that ended, or `null`) |
+| `url` | adds `shareUrl` (`null` unless shared) |
+
+`sweep` actions gain `unshared` (the share clock ran out). The `share-deadline`
+label is set on the gateway at each rebind.
+
+**What the product must read from its environment** (roadmap 8.3, G2): every
+address the browser uses is relative or built from the request's host; allowed
+origins and the dev server's allowed hosts come from env; the session cookie is
+host-only (no fixed domain) with a name per environment. `doctor` reports in
+`shareReadiness[]` (same shape as `findings`, not counted in `ok`):
+
+| Check | What it reads |
+|---|---|
+| `absolute-address` | a template or manifest value that is an `http(s)` address on loopback, `localhost` or a fixed IP (a colleague's browser reaches its own machine); `{{env.url}}` rendered into a browser-facing key counts too |
+| `fixed-origin` | an `*ORIGIN*`, `*CORS*`, `*ALLOWED_HOSTS*`, `*TRUSTED_HOSTS*` or `*STATEFUL*` key with a literal host |
+| `default-session-cookie` | a session-name key (`SESSION_COOKIE`, `SESSION_NAME`, …) missing a placeholder, or a template using a framework default (`laravel_session`, `PHPSESSID`, `connect.sid`, `session`) |
+| `cookie-domain` | a `*SESSION_DOMAIN*` / `*COOKIE_DOMAIN*` key with a value (cookies must be host-only) |
+
+**Diagnostics** (roadmap 8.6): `doctor --json` adds `firewall{platform, state:
+on|off|unknown, detail}` (macOS `socketfilterfw --getglobalstate`, Linux `ufw
+status` then `firewall-cmd --state`, Windows `netsh advfirewall show
+allprofiles state`; read only, never changed) and `shares[{env, url, checks[{check,
+ok, detail}]}]` with the checks `address` (still on an interface; `changed` when
+its interface has another one now; `gone` when none has it) and `asks-for-access`
+(the share address answers 401). A failed share check is a finding too
+(`share-address`, `share-open`, `share-unreachable`).
+
 ## Not in this contract yet
 
 Settings writes, `lifetime <env>`, warnings and the supervisor (Phase 3); `mcp
 serve` (Phase 5); switching a running environment (Phase 6); `reset` and the data
-class (Phase 7); `share` (Phase 8). Their seams: the three clocks in every record,
-`switches` in the manifest and the state, `bind.shared` in the state and the
-gateway binding.
+class taken from the data source (Phase 7; sharing reads `data.class` from the
+manifest until then). Their seams: the three clocks in every record, `switches`
+in the manifest and the state.
