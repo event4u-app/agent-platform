@@ -340,21 +340,21 @@ and un-sharing are open to every caller.
 
 ## Phase 3 — Lifetime
 
-- [ ] **3.1 The three clocks** with the precedence chain; `lifetime <env>` to read and change
+- [x] **3.1 The three clocks** with the precedence chain; `lifetime <env>` to read and change
       them; `--extend`.
-- [ ] **3.2 Settings**: `agent-environment settings` with the global defaults for lifetime,
+- [x] **3.2 Settings**: `agent-environment settings` with the global defaults for lifetime,
       retention, share and the warning lead; the manifest's project default; a changed default
       leaves running environments as they resolved. Built-in values (OQ-1): lifetime 8 h,
       retention 7 days, share 2 h (30 min for class `real`), warning 15 min; clocks count wall
       time, also while the machine sleeps (OQ-8).
-- [ ] **3.3 The supervisor**: starts with the first running environment, ends with the last,
+- [x] **3.3 The supervisor**: starts with the first running environment, ends with the last,
       runs `sweep` on its interval; one per home (a pid file elects it).
-- [ ] **3.4 Labels carry the deadlines**; `sweep` rebuilds a lost state file from them.
-- [ ] **3.5 Warnings** before each clock strikes, as a line in `status --json` that every
+- [x] **3.4 Labels carry the deadlines**; `sweep` rebuilds a lost state file from them.
+- [x] **3.5 Warnings** before each clock strikes, as a line in `status --json` that every
       surface can show; the operating system's notification when no surface is open.
-- [ ] **3.6 After a restart of the machine or the engine**: the next call, the supervisor's
+- [x] **3.6 After a restart of the machine or the engine**: the next call, the supervisor's
       start or the Nexus service enforces what ran out meanwhile.
-- [ ] **3.7 Opening rules** for `never` and for extending past a project's maximum, if the
+- [x] **3.7 Opening rules** for `never` and for extending past a project's maximum, if the
       manifest sets one.
 
 ## Agent Nexus — in its own roadmap (the former Phase 4)
@@ -366,13 +366,13 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 
 ## Phase 5 — Agents
 
-- [ ] **5.1 `agent-environment mcp serve`**: plan, up, status, url, logs, switch, stop. No
+- [x] **5.1 `agent-environment mcp serve`**: plan, up, status, url, logs, switch, stop. No
       share, no `never`, no removal of data.
 - [ ] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
       1.13; this step is done when that one is and the vendored copy in Nexus is refreshed.
 - [x] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
       `agent-environment`, never built by hand". Delivered, not applied (D18): § Handovers, H1.
-- [ ] **5.4 A reviewer gets the address and the logs read-only** unless it asks for its own.
+- [x] **5.4 A reviewer gets the address and the logs read-only** unless it asks for its own.
 
 ## Phase 6 — Switches and modes
 
