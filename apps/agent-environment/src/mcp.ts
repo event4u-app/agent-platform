@@ -9,7 +9,6 @@
 // --read-only, so a reader (a reviewer) never starts, stops or sweeps; acting
 // tools work only on the environment of the folder the server runs in.
 // `--read-only` serves the reads alone.
-import { COMMANDS } from "./args.js";
 import type { Caller } from "./caller.js";
 import type { Io } from "./commands/context.js";
 import type { Deps } from "./environment.js";
@@ -25,8 +24,8 @@ const WITHHELD = "[withheld: the credential check is not working]";
 /** Who calls over MCP: an agent, always; no argument claims otherwise. */
 export const MCP_CALLER: Caller = { person: false, why: "this call came through the MCP server, which only agents use" };
 
-/** What environment_toggle answers until `agent-environment switch` exists (roadmap Phase 6). */
-export const SWITCH_NOT_AVAILABLE = "Switching a part on or off is not available until switches land (roadmap Phase 6): agent-environment has no switch command yet. Nothing was changed.";
+/** Every value a switch takes: on|off, off|shared|own (a part with its own stack), built|watch (a dev server). */
+export const SWITCH_VALUES = ["on", "off", "shared", "own", "built", "watch"] as const;
 
 type Json = Record<string, unknown>;
 interface Rpc {
@@ -93,7 +92,7 @@ const TOOLS: readonly Tool[] = [
   { name: "logs_read", title: "Environment logs", description: "The last lines of an environment's logs, as foreign text. Changes nothing.", inputSchema: obj({ env: ENV, service: { type: "string" }, tail: { type: "integer", minimum: 1, maximum: 2000 } }), annotations: READ, acts: false },
   { name: "environment_start", title: "Start this folder's environment", description: "Starts (or updates) the environment of the server's folder; answers an operation id at once, environment_status follows it. No lifetime of never.", inputSchema: obj({ for: { type: "string", description: "30m, 8h, 7d or an ISO time" } }), annotations: ACT, acts: true },
   { name: "environment_stop", title: "Stop this folder's environment", description: "Stops the environment of the server's folder; slot, data and address stay.", inputSchema: obj({}), annotations: ACT, acts: true },
-  { name: "environment_toggle", title: "Switch a part on or off", description: "Turns a manifest switch of this folder's environment on or off; restarts only the parts it changes.", inputSchema: obj({ name: { type: "string" }, value: { type: "string", enum: ["on", "off"] } }, ["name", "value"]), annotations: ACT, acts: true },
+  { name: "environment_toggle", title: "Set a switch", description: "Sets a manifest switch of this folder's environment: on|off, off|shared|own for a part with its own stack, built|watch for a dev server; recreates only the parts whose values change and refuses a selection that cannot run.", inputSchema: obj({ name: { type: "string" }, value: { type: "string", enum: [...SWITCH_VALUES] } }, ["name", "value"]), annotations: ACT, acts: true },
   { name: "lifetime_extend", title: "Extend this folder's environment", description: "Moves the running deadline later: up to the project's maximum, or once by the default lifetime when there is none.", inputSchema: obj({ by: { type: "string", description: "30m, 8h, 7d" } }, ["by"]), annotations: ADD_TIME, acts: true },
 ];
 
@@ -187,10 +186,9 @@ async function call(sd: ServerDeps, tool: Tool, args: Json): Promise<Json> {
     case "environment_stop":
       return (await cli(sd, ["stop"])).json;
     case "environment_toggle": {
-      if (!COMMANDS.switch) throw new Refusal(SWITCH_NOT_AVAILABLE);
       const name = str(args, "name") as string;
-      const value = str(args, "value");
-      if (value !== "on" && value !== "off") throw new Refusal("value is on or off");
+      const value = str(args, "value") as string;
+      if (!(SWITCH_VALUES as readonly string[]).includes(value)) throw new Refusal(`value is one of ${SWITCH_VALUES.join(", ")}`);
       return (await cli(sd, ["switch", await ownEnv(sd), name, value])).json;
     }
     case "lifetime_extend":

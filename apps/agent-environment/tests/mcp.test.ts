@@ -5,10 +5,9 @@ import { spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { COMMANDS } from "../src/args.js";
 import { main } from "../src/cli.js";
-import { createHandler, foreign, SWITCH_NOT_AVAILABLE } from "../src/mcp.js";
-import { CLI, cli, deps, type Fixture, fixture, type RunOpts, SECRET, START, tempDir } from "./helpers.js";
+import { createHandler, foreign } from "../src/mcp.js";
+import { CLI, cli, deps, type Fixture, fixture, MANIFEST, type RunOpts, SECRET, START, tempDir } from "./helpers.js";
 
 function server(f: Fixture, o: RunOpts & { readOnly?: boolean } = {}) {
   const env = { EVENT4U_ENVIRONMENT_HOME: f.home, HOME: f.root, ...(o.env ?? {}) };
@@ -83,15 +82,20 @@ test("over MCP never is refused, whatever the process looks like, and no argumen
   assert.equal((await s.call("lifetime_extend", {})).isError, true);
 });
 
-test("environment_toggle forwards to switch when it exists, else says it is not available", async (t) => {
-  const f = fixture(t);
-  await cli(f, ["up"]);
-  const r = await server(f).call("environment_toggle", { name: "gps", value: "on" });
-  if (COMMANDS.switch) assert.notEqual(text(r), SWITCH_NOT_AVAILABLE);
-  else {
-    assert.equal(r.isError, true);
-    assert.equal(text(r), SWITCH_NOT_AVAILABLE);
-  }
+test("environment_toggle runs switch <env> <name> <value> on the folder's environment; an unknown value is refused", async (t) => {
+  const f = fixture(t, `${MANIFEST}switches:\n  flags: { off: { api: { FEATURE: "0" } }, on: { api: { FEATURE: "1" } } }\n`);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const s = server(f, { env: { CLAUDECODE: "1" } });
+  const r = await s.call("environment_toggle", { name: "flags", value: "on" });
+  assert.equal(r.isError, false, text(r));
+  const j = JSON.parse(text(r));
+  assert.deepEqual([j.id, j.switch, j.was, j.value], ["shop.main", "flags", "off", "on"]);
+  assert.equal((await cli(f, ["status", "shop.main", "--json"])).json().environment.switches.flags, "on");
+  const bad = await s.call("environment_toggle", { name: "flags", value: "maybe" });
+  assert.equal(bad.isError, true);
+  assert.match(text(bad), /value is one of on, off, shared, own, built, watch/);
+  const unknown = await s.call("environment_toggle", { name: "nope", value: "on" });
+  assert.equal(unknown.isError, true, "the CLI's refusal comes back as isError");
 });
 
 test("logs_read: container output is foreign, masked and capped, newest lines kept", async (t) => {

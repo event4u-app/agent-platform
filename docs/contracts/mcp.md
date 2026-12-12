@@ -447,9 +447,8 @@ absent here.
   "environment:<id>[/<service>]"`, masked, cut from the start so the newest lines
   stay. `environment_status` carries the warnings (environment.md § Warnings).
 - **Acting (tier 2, own scope).** `environment_start` (`up --detach`: an
-  operation id at once), `environment_stop`, `environment_toggle` (`switch`;
-  until roadmap Phase 6 lands it answers `isError: true`, "not available until
-  switches land") and `lifetime_extend` (`lifetime --extend`, within OQ-7: up to
+  operation id at once), `environment_stop`, `environment_toggle` (`switch <env>
+  <name> <value>`: on|off, off|shared|own, built|watch) and `lifetime_extend` (`lifetime --extend`, within OQ-7: up to
   the project's maximum, or once by the default lifetime) act only on the
   environment of the folder the server runs in: none takes an id or a tree, and
   an unknown argument refuses the call. An argument never becomes an option (a
@@ -504,7 +503,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `logs_read` | 0 | `environment` | environment | environment 5.1, 5.4: the last lines, foreign, newest kept |
 | `environment_start` | 2 | `environment` | environment | environment 5.1: `up --detach` for the server's folder only; no `never` |
 | `environment_stop` | 2 | `environment` | environment | environment 5.1: the server's folder only; slot, data and address stay |
-| `environment_toggle` | 2 | `environment` | environment | environment 5.1: a manifest switch of the server's folder; not available until roadmap Phase 6 |
+| `environment_toggle` | 2 | `environment` | environment | environment 5.1: a manifest switch of the server's folder (`switch`, roadmap Phase 6) |
 | `lifetime_extend` | 2 | `environment` | environment | environment 5.1, OQ-7: later only, within the project's maximum or once by the default |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
