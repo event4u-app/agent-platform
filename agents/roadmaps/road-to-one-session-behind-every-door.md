@@ -349,7 +349,7 @@ Recommendation: 1. If a door can turn its own switches, the tiers mean nothing.
 settings, as they stand: no MCP door exists until a host config registers
 `mcp serve` (Nexus writes no host config); once registered, Nexus's link setting
 "Let agent-config connect" (`linkAutoConnect`) ships **on** and is read on every
-request — the one place this departs from "default off", left to the owner below;
+request — the one place this departs from "default off" (decided off by the arena of 2026-12-12 below; to build);
 `agent-nexus mcp config` prints a new entry at tier 1; tier 2 is
 a per-setup choice at registration; the cap (`agent-nexus mcp cap`,
 `<root>/mcp.json`) defaults to no cap and is read on every call; the never class

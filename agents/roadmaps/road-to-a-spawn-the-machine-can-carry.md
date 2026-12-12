@@ -401,7 +401,8 @@ AI council or an arena; the council's seats have not answered since 2026-12-07, 
 16 seats (12 Claude over six profiles, Opus and Sonnet; 2 Codex; 2 Antigravity), each alone,
 neutral prompt with the question, a context excerpt and the options verbatim, no recommendation
 shown; ≥ 60 % decides, a split goes to the owner. Each verdict is a default the owner can
-change. Prompt, raw answers and tally: `PL:agents/runtime/council/arena-2026-12-12/` (local).
+change — except where this file reserves the question to the owner (OQ-RA2): there the tally
+is advice only. Prompt, raw answers and tally: `PL:agents/runtime/council/arena-2026-12-12/` (local).
 
 | Id | Tally | Verdict | Majority reason | Dissent | Revisit if |
 |---|---|---|---|---|---|
