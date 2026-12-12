@@ -5,7 +5,8 @@ import * as path from "node:path";
 
 import { refused } from "./errors.js";
 import { maskInterpolations as mask } from "./init.js";
-import { loadManifest, MANIFEST_FILE, resolveRef } from "./manifest.js";
+import { loadManifest, MANIFEST_FILE, parseProjectFile, resolveRef } from "./manifest.js";
+import { findEnvironmentRepository } from "./project.js";
 import { envKeys, findComposeFiles, findEnvTemplates, readCompose } from "./sources.js";
 
 export interface DoctorInput {
@@ -35,10 +36,21 @@ interface Source {
   readonly repo: string | null;
 }
 
+/** A project-only file in the folder is an environment repository's own file: doctor reads the folder's Compose files, as from a member below it. */
+function projectOnly(file: string): boolean {
+  const { file: parsed } = parseProjectFile(fs.readFileSync(file, "utf8"), path.dirname(file));
+  return parsed !== null && parsed.project !== undefined && parsed.environment === undefined;
+}
+
 function sources(input: DoctorInput): { list: Source[]; known: ReadonlySet<string> } {
   const cwdManifest = path.join(input.cwd, MANIFEST_FILE);
-  if (input.manifest !== undefined || (input.repos.length === 0 && fs.existsSync(cwdManifest))) {
-    const m = loadManifest(input.manifest ?? cwdManifest);
+  let manifestFile = input.manifest ?? (input.repos.length === 0 && fs.existsSync(cwdManifest) && !projectOnly(cwdManifest) ? cwdManifest : undefined);
+  if (manifestFile === undefined && input.repos.length === 0) {
+    const repo = findEnvironmentRepository(input.cwd);
+    if (repo?.parsed.environment) manifestFile = repo.file;
+  }
+  if (manifestFile !== undefined) {
+    const m = loadManifest(manifestFile);
     const names = new Set<string>(m.environment.secrets.keys);
     // Only what supplies a value while its part is on: the templates `values` declares and the secret keys.
     for (const v of m.environment.values) {

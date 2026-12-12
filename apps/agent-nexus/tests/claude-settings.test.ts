@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -205,6 +205,36 @@ test("cli: set / unset / rule write the global file and every profile; bare word
   assert.equal(read(t.prof("work")).model, undefined);
   const s = JSON.parse(t.cli("claude-settings", "status", "--json"));
   assert.deepEqual(s.profiles.map((p: { state: string }) => p.state), ["in-sync", "in-sync"]);
+});
+
+test("cli: a broad allow rule is still written, and the CLI names what it allows (arena 2026-12-12)", gate, () => {
+  const t = home();
+  const env = { ...process.env, HOME: t.h, USERPROFILE: t.h, AGENT_SWITCH_HOME: t.as };
+  const run = (...args: string[]) => spawnSync("node", [CLI, ...args], { env, encoding: "utf8", cwd: t.h });
+  const text = run("claude-settings", "rule", "allow", "Bash(*)", "Bash(make *)", "Edit", "on");
+  assert.equal(text.status, 0, text.stderr);
+  assert.deepEqual(read(t.global).permissions.allow, ["Bash(*)", "Bash(make *)", "Edit"]);
+  assert.match(text.stderr, /Bash\(\*\) lets Claude run any shell command without asking you first, unless an ask or deny rule covers it\./);
+  assert.match(text.stderr, /Edit lets Claude change any file without asking you first, unless an ask or deny rule covers it\./);
+  assert.doesNotMatch(text.stderr, /make/);
+  const json = run("claude-settings", "rule", "allow", "WebFetch", "Bash(git *)", "on", "--json");
+  assert.equal(json.status, 0, json.stderr);
+  const out = JSON.parse(json.stdout);
+  assert.deepEqual(out.warnings, [{ rule: "WebFetch", allows: "web" }]);
+  assert.equal(out.profiles.length, 2);
+  assert.equal(json.stderr, "", "--json keeps the warning in the JSON, not on stderr");
+  // Turning a broad rule off is no reason to warn.
+  const off = run("claude-settings", "rule", "allow", "Bash(*)", "off");
+  assert.equal(off.stderr, "");
+  // A tool named like an inherited Object property is an ordinary tool, not a crash.
+  const proto = run("claude-settings", "rule", "allow", "constructor", "WebSearch", "Edit(**)", "on", "--json");
+  assert.equal(proto.status, 0, proto.stderr);
+  assert.deepEqual(JSON.parse(proto.stdout).warnings, [{ rule: "constructor", allows: "any" }, { rule: "WebSearch", allows: "search" }]);
+  const protoText = run("claude-settings", "rule", "allow", "toString", "on");
+  assert.equal(protoText.status, 0, protoText.stderr);
+  assert.match(protoText.stderr, /toString lets Claude use every part of toString without asking you first, unless an ask or deny rule covers it\./);
+  // A plain change without broad rules carries no warnings key.
+  assert.equal(JSON.parse(run("claude-settings", "rule", "allow", "Bash(ls *)", "on", "--json").stdout).warnings, undefined);
 });
 
 test("cli: an invalid global file is never changed; an empty path is a usage error, not a crash", gate, () => {

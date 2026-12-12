@@ -345,6 +345,17 @@ old repository is archived last.
       rule allows. Dissent (2): refuse, so nobody grants unrestricted shell by accident.
       Revisit if a broad rule is set without the person reading the warning (a support
       case). To build (a later lane, en + de): the warning in the settings screen.
+      done: (2026-12-12) the warning is built and the field still accepts and sends the rule.
+      A rule that allows every use of its tool (`Bash`, `Bash(*)`, `Bash(:*)`, `PowerShell(*)`,
+      `Edit(//**)`, `WebFetch(domain:*)`, `WebSearch`, `mcp__server`, `mcp__server__*`) shows,
+      under the add field and as a notice over the rules already in the file, what it allows,
+      "unless an ask or deny rule covers it" (en + de); the collapsed section summary counts
+      them. Directory-scoped rules (`Read(**)`, `Edit(~/**)`, `Bash(git *)`) and single MCP
+      tools get none. `claude-settings rule allow … on` writes the rule as before and prints
+      the warning on stderr, or adds `warnings` to `--json`. No setting: display only, the
+      arena's default. Tests: `apps/agent-nexus/tests/broad-rule.test.ts` (case table, GUI
+      copy identical), `tests/claude-settings.test.ts`, `gui/src/claude-settings.test.ts`,
+      `gui/src/redesign/screens/settings/claude.test.tsx`; Agent Switch has no such field.
 - [x] **4.5 Each product is findable on its own** (R7): README, npm page, docs
       section and release titles for both; the root README opens with both and
       the either/or choice. *Since O7 the root README names the three ways to
@@ -563,6 +574,17 @@ now), the other did not, so R17 stands.
       `vendor.mjs` cannot rewrite an import from `packages/accounts` into the new package:
       then the placement of `keep-unknown` goes back to a vote (no fallback was voted). These three are no longer
       blocked on the owner; the other modules stay blocked as above.
+      progress (2026-12-12): the three moved as voted. `packages/app-support` holds
+      `keep-unknown`, `notify` and `release-notes`; its `bin/vendor.mjs` writes all three to
+      each app's `src/vendor/app-support` and `release-notes` alone to `gui/src/vendor/app-support`
+      (no `node:` import reaches a GUI); each app's four files are re-exports. The revisit
+      trigger did not fire: no module in `packages/accounts` imports `keep-unknown` (the
+      importers are the apps' `profiles`, `rebind`, `pools`, `mappings`, which have not moved).
+      Switch's shared-writes lint now scans `vendor/app-support` too, so `notify`'s in-place
+      write stays listed instead of disappearing from view. Switch pack: no `dependencies`, no
+      `workspace:`, `dist/vendor/app-support` in the tarball. Tests:
+      `packages/app-support/test/package.test.mjs`, `tests/app-support-vendor.test.mjs`, each
+      app's `tests/release-notes.test.ts`; Switch 1327, Nexus 4944, GUIs 672 and 3842 pass.
 
 ## Deferred, each with its trigger
 

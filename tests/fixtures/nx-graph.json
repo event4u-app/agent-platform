@@ -138,6 +138,13 @@
       ],
       "dependsOn": []
     },
+    "packages-app-support": {
+      "root": "packages/app-support",
+      "tags": [
+        "scope:shared"
+      ],
+      "dependsOn": []
+    },
     "packages-capacity": {
       "root": "packages/capacity",
       "tags": [

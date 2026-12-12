@@ -56,6 +56,7 @@ separate user account or a virtual machine.
 | `packages/protocol/` | the CLI `--json` shapes both GUIs read, types only; vendored into each GUI and imported type-only ([README](packages/protocol/README.md)) |
 | `packages/capacity/` | the machine-capacity readers (sampler, verdict, verdict file, hold check); vendored into Agent Nexus, imported by `packages/harness-seats` ([README](packages/capacity/README.md)) |
 | `packages/accounts/` | the shared account layer, module by module (keychain, credential store, locks so far); vendored into both products, never a runtime dependency ([README](packages/accounts/README.md)) |
+| `packages/app-support/` | the small modules both products share (keep-unknown, notify, release-notes); vendored into both products, `release-notes` into each GUI too, never a runtime dependency ([README](packages/app-support/README.md)) |
 | `agents/` | planning for the platform itself |
 | `scripts/`, `tests/` | import, release and repository checks |
 

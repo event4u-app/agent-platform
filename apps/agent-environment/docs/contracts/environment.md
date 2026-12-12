@@ -24,6 +24,10 @@ invented here.
 | `plan [--manifest <file\|dir>] [--tree <name>] [--tree-dir <part>=<dir>]… [--switch <part>=on\|off]… [--for <clock>]` | 1 | nothing |
 | `doctor [--manifest <file\|dir>] [--repo <dir>]…` | 1 (first rows) | nothing |
 | `home` | 1 | nothing |
+| `project [--dir <dir>]` | ER 1.2 | nothing |
+| `project init [--repo [<name>=]<dir>]… [--name <id>] [--write [--into <dir>]] [--false-positive <line>]…` | ER 2.3 | with `--write` only: `agent-environment.yml` |
+| `setup [--dir <dir>] [--with <member>]…` | ER 2.1 | the members it clones, the remote refs of members it fetches; the `setups` store |
+| `setup --undo [--dir <dir>]` | ER 2.2 | removes the members setup cloned; the `setups` store |
 | `up`, `status`, `url`, `logs`, `stop`, `start`, `remove`, `sweep` | 2 | the home, the engine |
 | `lifetime`, `settings` | 3 | the home |
 | `mcp serve` | 5 | — |
@@ -31,10 +35,18 @@ invented here.
 | `reset` | 7 | the engine |
 | `share` | 8 | the home, the engine |
 
+`ER <n>` marks a step of the environment-repository roadmap
+(`agents/roadmaps/road-to-an-environment-repository-per-project.md`), which owns the
+project section, its reader and `setup`.
+
 Every command takes `--json` (`--version --json` is `{contract, version}`, help is
 `{contract, help}`). Without `--manifest`, `plan` and `doctor` read
-`./agent-environment.yml`; the walk up to an environment repository is the
-environment-repository roadmap's reader (its step 1.2), not this one's.
+`./agent-environment.yml`; when there is none, they read the file of the environment
+repository the current folder lies in (§ Environment repository), when that file has an
+environment section. A file with only a project section (here or above) is refused by
+`plan` (exit 2, pointing to `init`); `doctor` then reads this folder's Compose files.
+`init` without `--into` writes into that environment repository too (§ Environment
+repository). Without an environment repository nothing changes.
 
 ## Manifest — `agent-environment.yml`, schema 1
 
@@ -98,12 +110,96 @@ Rules the reader enforces (`src/manifest.ts`):
 - **Switches.** A part without `switch` always runs. `switch: on|off` makes it
   switchable with that default; `when_off` belongs to switchable parts only.
 - **Clocks.** `<n>m`, `<n>h`, `<n>d` (n from 1) or `never`.
-- **The project section** is read only for its members (when `environment.repositories`
-  is absent) and its `main`; its other keys (`modules`, member `role`) belong to the
-  environment-repository roadmap and pass unchecked. One `schema` covers both sections.
+- **Sections.** A file has an `environment` section, a `project` section, or both. One
+  `schema` covers both. `plan` and `doctor` need the environment section; a file with
+  only a project section is an environment repository whose environment is not described
+  yet.
+- **The project section** is § Environment repository. `plan` reads it only for its
+  members (when `environment.repositories` is absent) and its `main`.
 
 An invalid manifest is refused with exit 2 and every error:
 `{"error": {"exit": 2, "message": "…", "file": "…", "errors": [{"key", "line", "message"}]}}`.
+
+## Environment repository
+
+`<project>-environment`, a small Git repository that holds `agent-environment.yml` with a
+project section, `env/` (templates with key names), and — only when the project uses
+agent-config — `agents/` and `settings/`. The members are cloned below it by `setup`
+and are not part of its history.
+
+```yaml
+schema: 1
+name: shop
+project:
+  main: api                        # a member name; optional
+  members:                         # at least one
+    api:
+      path: shop-api               # relative to this file, forward slashes
+      remote: "git@github.com:acme/shop-api.git"
+      branch: main                 # the branch setup clones; optional
+      role: backend                # a free label; optional
+    web:
+      path: clients/shop-web
+      remote: "https://github.com/acme/shop-web.git"
+      optional: true               # setup clones it only with --with web
+  modules:                         # folders in a member that carry agent material
+    - api:app/Modules/DailyReport  #   <member>:<path inside that member>
+```
+
+Rules the reader enforces (`src/manifest.ts`):
+
+- **Member names** match `^[a-z0-9][a-z0-9_-]{0,62}$`; `role` the same pattern.
+- **Member paths** are relative, with forward slashes; `..` only at the start (a main
+  repository naming its siblings); no `~`, no colon, no backslash, no segment `.git`, no
+  character Windows refuses (`<>:"|?*`, control characters), no device name (`con`,
+  `COM1`, `COM¹`…), no segment ending in a dot or space. A name of digits only is no
+  member name. Two members never share a folder or hold one another.
+  `setup` places only members below the repository; one outside (or the repository's
+  own folder, or one holding it) is `outside`.
+- **Remotes** are an `https`, `http`, `ssh`, `git` or `file` URL, or `user@host:path`.
+  Refused: a credential in the URL (user or token for `https`/`http`, a password for any,
+  a query or fragment, where tokens hide), a remote helper (`<transport>::…`), a leading `-`, whitespace. A remote reaches Git as
+  an argument; Git runs with `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file` besides.
+- **Branches** match `[A-Za-z0-9._/-]+`, no leading `-`, no `..`, no `//`, not ending in
+  `/`, `.` or `.lock`.
+- **Modules** are `<member>:<path>` with the path rules of a file reference, once each.
+  A module's agents folder lands in the environment repository at
+  `agents/<member>/<path>/` (roadmap § Mapping).
+
+**Finding it.** From any folder, the reader walks upward past every member's `.git` to
+the nearest folder whose `agent-environment.yml` has a project section. A
+`agent-environment.yml` without one (a main repository's manifest) is passed over; one
+that does not parse stops the walk (exit 2). An environment repository inside another is
+refused (exit 2). None above: `project` exits 1; `plan`, `doctor` and `init` behave as
+without one.
+
+**Member states** (`project`, read from disk, no process): `present` (a folder with
+`.git`), `missing`, `not-a-repository`, `not-a-folder`, `outside` (the path, or its real
+path through a symlink, leaves the repository).
+
+**`setup`** reads the file and, per member in file order: clones a missing one into a
+fresh folder beside its place and moves it there only while the place is still free
+(`git clone --no-recurse-submodules [--branch <b>] -- <remote> <temp>`), fetches a clean
+present one whose `origin` is the file's remote (no merge, no checkout), and skips with a
+reason every other: dirty (setup never touches a member with uncommitted changes), an
+origin that differs, a `.git` file (a linked worktree), optional without `--with`, no
+remote, not a repository, outside. Running it again clones nothing new. It writes the
+`setups` record before the first clone (so a refused record clones nothing) and again
+after, with the identity of each clone (its `.git` folder and remote). A member present
+below the repository that the repository's own Git does not ignore is named in
+`unignored`; setup never edits `.gitignore`. Git runs without a shell, with
+`GIT_TERMINAL_PROMPT=0`; a Git message copied into a reason has URL credentials and
+queries masked.
+
+**`setup --undo`** removes only members the record names that are still the checkout
+setup cloned (same `.git` identity and remote), and only when nothing local would be
+lost: no uncommitted, untracked or ignored file, no file marked assume-unchanged or
+skip-worktree, no stash, no commit on no remote (the reflog included), no other worktree.
+It moves the member aside, checks it again there and removes it only then; a check that
+fails moves it back. Folders setup created for a member go with it when empty. Every
+other member is kept and named with its reason, and stays in the record so a later undo
+can remove it; there is no force. The record is keyed by the repository's real path:
+after moving the repository, undo finds no record.
 
 ## Identity
 
@@ -167,6 +263,7 @@ repository and never inside a tree. `agent-environment home --json` lists it.
 | `settings` | `settings.json` | 3.2 | no | delete the file; or remove the home |
 | `rendered-env` | `environments/<env>/env/<part>.env` | 2.3 | **yes** (D9) | `remove <env>`; or remove the home |
 | `templates` | `templates/<project>.json` | 7.1 | no | delete the file; or remove the home |
+| `setups` | `setups/<project>-<12 hex>.json` | ER 2.2 | no | `setup --undo`; else delete the file; or remove the home |
 
 Every store is written through one function that runs the secret guard over the
 full text first (exit 4 on a hit) — except `rendered-env`, the one store declared
@@ -184,6 +281,27 @@ stdout, with the message on stderr too.
 
 **`home`** — `{home, exists, stores: [{name, path, step, secrets, holds, delete_path}]}`.
 
+**`project`** —
+
+```json
+{
+  "contract": 1,
+  "repository": "/abs/shop-environment",
+  "file": "/abs/shop-environment/agent-environment.yml",
+  "name": "shop",
+  "environment": false,
+  "main": "api",
+  "here": "api",
+  "members": [
+    { "name": "api", "path": "shop-api", "dir": "/abs/shop-environment/shop-api", "remote": "git@github.com:acme/shop-api.git", "branch": "main", "role": "backend", "optional": false, "main": true, "state": "present" }
+  ],
+  "modules": [{ "member": "api", "path": "app/Modules/DailyReport", "dir": "/abs/…/DailyReport", "agents": "agents/api/app/Modules/DailyReport" }]
+}
+```
+
+`environment` says whether the file has an environment section; `here` is the member
+the starting folder lies in, else `null`.
+
 **`init`** —
 
 ```json
@@ -199,12 +317,35 @@ stdout, with the message on stderr too.
 }
 ```
 
+`appended` is `true` when `--write` added the environment section to an environment
+repository's file that had only a project section (the file's text stays the prefix,
+unchanged); absent otherwise. `--false-positive` lines then count in the written
+file. A target that is a symlink is refused.
+
 `lines` has one entry per line of `yaml`; `source` is `<role>:<path>:<line>` for a
 line init read, `null` for one it decided itself. The same source stands as a
 `# from <role>:<path>:<line>` comment at the end of that line in `yaml`. `undecided`
 lists what init could not decide, with the files that made it undecidable; it is
 also the comment block at the end of `yaml`. Env templates are read for key names
 only; no value is copied.
+
+**`project init`** — `{name, target, written, yaml, members: [{name, path, remote, branch}], undecided: [{key, reason}], read}`.
+`yaml` holds `schema`, `name` and the project section only. A remote the reader would
+refuse (a credential in it, a helper) is left out and named in `undecided`, never echoed.
+
+**`setup`** — `{repository, file, name, members: [{name, path, dir, result, reason}], record, ok}`.
+`result` is `cloned`, `fetched`, `skipped` or `failed`; `reason` says why for every
+result but a plain clone or fetch. `record` is the `setups` file, else `null`. `ok` is
+false when a member failed, and the exit code is then 1. `unignored` lists member paths
+the environment repository's Git does not ignore.
+
+The `setups` record: `{schema: 1, repository, name, cloned: [{member, path, dir, remote, branch, at, identity: {dev, ino}, created: [<folder>], pending?}]}`,
+`identity` the `.git` folder's device and inode as decimal strings, `created` the folders
+the clone created (repository-relative, outermost first), `pending: true` only while a
+clone runs. It never holds a secret value.
+
+**`setup --undo`** — `{repository, name, removed: [{name, dir}], kept: [{name, dir, reason}], record, note}`.
+`record` is `null` once nothing is left in it; `note` says so when there was no record.
 
 **`plan`** —
 

@@ -22,6 +22,23 @@ The contract every caller relies on: [`docs/contracts/environment.md`](docs/cont
 Every command takes `--json` (`"contract": 1`). Starting, stopping and removing
 environments is Phase 2.
 
+## Environment repository
+
+A project's `<project>-environment` repository holds one `agent-environment.yml`
+whose `project` section lists the member repositories (where each sits, its
+remote and branch, which modules carry agent material). Planned in
+`agents/roadmaps/road-to-an-environment-repository-per-project.md`.
+
+| Command | Does |
+|---|---|
+| `project [--dir <dir>]` | finds the environment repository above this folder (past each member's `.git`) and lists its members with their state; reads only |
+| `project init [--repo [<name>=]<dir>]… [--write [--into <dir>]]` | proposes a project section from a folder of checkouts, their remotes and branches; runs nothing |
+| `setup [--with <member>]…` | clones every missing member at its place, fetches clean present ones, never touches one with changes |
+| `setup --undo` | removes only what `setup` cloned, and only members with nothing local; names every member it keeps |
+
+`plan` and `doctor` read the environment repository's file when the current
+folder has none; `init` writes into it.
+
 ## Development
 
 ```bash
@@ -36,6 +53,9 @@ UPDATE_SNAPSHOTS=1 npm test           # refresh tests/snapshots/help.txt
 
 ## Remove everything
 
+`agent-environment setup --undo` in each environment repository (removes the
+members `setup` cloned that hold nothing local; a member it keeps stays in its
+record — commit, push or delete it, then undo again), then
 `rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`), delete
-`agent-environment.yml` where `init --write` put it, then
+`agent-environment.yml` where `init --write` or `project init --write` put it, then
 `npm uninstall -g @event4u/agent-environment`.

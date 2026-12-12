@@ -279,3 +279,30 @@ test("a devcontainer's compose order is the stack; services merge across include
   assert.match(r.yaml, /"\/": "?app:3000"?/);
   assert.equal(r.undecided.some((u) => u.key === "environment.entry.routes"), false);
 });
+
+test("review 6: a symlinked agent-environment.yml is refused, in the append and the create path, and the link survives", (t) => {
+  const s = shop(t);
+  const envRepo = path.join(s.root, "shop-environment");
+  fs.mkdirSync(envRepo);
+  const target = path.join(envRepo, "agent-environment.yml");
+  const real = path.join(s.root, "real.yml");
+  fs.writeFileSync(real, "schema: 1\nname: shop\nproject:\n  members:\n    api: { path: ../shop-api }\n");
+  try {
+    fs.symlinkSync(real, target, "file");
+  } catch {
+    t.skip("symlinks need a privilege here (Windows without developer mode)");
+    return;
+  }
+  const before = fs.readFileSync(real);
+  const r = run(s.home, ["init", "--repo", s.api, "--into", envRepo, "--write", "--json"], { cwd: s.root });
+  assert.equal(r.status, 2);
+  assert.match(json(r).error.message, /is a symlink; init never replaces a link/);
+  assert.ok(fs.lstatSync(target).isSymbolicLink());
+  assert.ok(fs.readFileSync(real).equals(before));
+  fs.rmSync(target);
+  fs.symlinkSync(path.join(s.root, "dangling.yml"), target, "file");
+  const r2 = run(s.home, ["init", "--repo", s.api, "--into", envRepo, "--write", "--json"], { cwd: s.root });
+  assert.equal(r2.status, 2);
+  assert.match(json(r2).error.message, /is a symlink; init never replaces a link/);
+  assert.ok(!fs.existsSync(path.join(s.root, "dangling.yml")));
+});
