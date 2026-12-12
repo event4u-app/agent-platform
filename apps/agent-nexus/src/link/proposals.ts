@@ -16,8 +16,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import type { TurnInput } from "../approvals.js";
-import { withFileLockSync } from "../locks.js";
 import { confineDir, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
+import { existingConfined, listConfined, readConfinedText, removeConfined, withConfinedLock } from "../plain-read.js";
 import { ROOT } from "../profiles.js";
 import { cleanJson, refuseSecrets } from "../store-guard.js";
 
@@ -127,11 +127,31 @@ export const proposalsDir = (root: string = ROOT): string => path.join(root, "mc
  * the folder itself below its parent.
  */
 export function confineStore(dir: string, what: string): ConfinedDir {
-  const message = (d: string, real: string) => `${d} is a symlink; ${what} are written only inside ${real}`;
-  const rel = path.relative(path.resolve(ROOT), path.resolve(dir));
-  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) return confineDir(ROOT, rel.split(path.sep), message);
-  return confineDir(path.dirname(path.resolve(dir)), [path.basename(dir)], message);
+  const [root, parts] = storeParts(dir);
+  return confineDir(root, parts, storeMessage(what));
 }
+
+/**
+ * `confineStore` without making anything: the store folder as it stands, or
+ * null when it is missing or reached through a link (nothing is read there).
+ */
+export function existingStore(dir: string, what: string): ConfinedDir | null {
+  const [root, parts] = storeParts(dir);
+  return existingConfined(root, parts, storeMessage(what));
+}
+
+const storeMessage = (what: string) => (d: string, real: string) => `${d} is a symlink; ${what} are written only inside ${real}`;
+
+/** Below the state root: every folder from the root down is checked; elsewhere the folder itself below its parent. */
+function storeParts(dir: string): [string, string[]] {
+  const rel = path.relative(path.resolve(ROOT), path.resolve(dir));
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) return [ROOT, rel.split(path.sep)];
+  return [path.dirname(path.resolve(dir)), [path.basename(dir)]];
+}
+
+/** A proposal is a few kilobytes; a file far larger is not one this store wrote. */
+// The writer bounds no field of an outcome; the cap only stops a planted huge file, far above any record written here.
+const PROPOSAL_FILE_MAX = 64 * 1024 * 1024;
 
 export class ProposalStore {
   constructor(
@@ -139,16 +159,13 @@ export class ProposalStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  private file(id: string): string {
-    return path.join(this.dir, `${id}.json`);
-  }
-
   /** The checked folder while the lock is held; every write and delete goes through it. */
   private box: ConfinedDir | null = null;
 
   private locked<T>(fn: () => T): T {
     const box = confineStore(this.dir, "proposals");
-    return withFileLockSync(path.join(box.dir, "proposals"), () => {
+    // `<box.dir>/proposals.lock`, the name older processes take too; released only while it is still this one.
+    return withConfinedLock(box, "proposals", () => {
       this.box = box;
       try {
         return fn();
@@ -163,10 +180,17 @@ export class ProposalStore {
     return this.box;
   }
 
-  private read(id: string): Proposal | null {
-    if (!ID.test(id)) return null;
+  /** The folder reads go through: the one held under the lock, else the store as it stands (null: nothing to read). */
+  private where(): ConfinedDir | null {
+    return this.box ?? existingStore(this.dir, "proposals");
+  }
+
+  private read(id: string, c: ConfinedDir | null = this.where()): Proposal | null {
+    if (!ID.test(id) || !c) return null;
+    const raw = readConfinedText(c, `${id}.json`, PROPOSAL_FILE_MAX);
+    if (raw === null) return null;
     try {
-      const p = JSON.parse(fs.readFileSync(this.file(id), "utf8"));
+      const p = JSON.parse(raw);
       return p && p.v === PROPOSAL_SCHEMA && p.id === id ? (p as Proposal) : null;
     } catch {
       return null;
@@ -186,15 +210,11 @@ export class ProposalStore {
   }
 
   private all(): Proposal[] {
-    let names: string[];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch {
-      return [];
-    }
-    return names
+    const c = this.where();
+    if (!c) return [];
+    return listConfined(c)
       .filter((f) => /^[0-9a-f]{16}\.json$/.test(f))
-      .map((f) => this.read(f.slice(0, -5)))
+      .map((f) => this.read(f.slice(0, -5), c))
       .filter((p): p is Proposal => p !== null)
       .map((p) => this.settle(p))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
@@ -262,9 +282,8 @@ export class ProposalStore {
         if (Date.parse(p.outcome?.at ?? p.decision?.at ?? p.expiresAt) < cutoff) {
           // A folder swapped for a link since the check: delete nothing through it.
           const box = this.confined();
-          if (!stillConfined(box)) return;
-          fs.rmSync(path.join(box.dir, `${p.id}.json`), { force: true });
-          n++;
+          if (removeConfined(box, `${p.id}.json`)) n++;
+          else if (!stillConfined(box)) return;
         }
       }
     });

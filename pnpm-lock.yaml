@@ -342,6 +342,8 @@ importers:
 
   packages/app-support: {}
 
+  packages/capacity: {}
+
   packages/harness: {}
 
   packages/harness-seats: {}

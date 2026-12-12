@@ -6,8 +6,12 @@
 // risk or weak authorization. A split (seat one runs, seat two asks) asks the
 // owner unless the setting "third seat breaks ties" is on; then a seat of a third
 // vendor decides it. An error, a timeout or malformed output asks the owner.
-// Every call and every decision is recorded.
+// Every call and every decision is recorded. A seat is a `verify` start: with
+// `seats.machineHold` on, a review the machine holds calls no seat and the
+// result is `held` (D18), which is neither a run nor a seat failure.
 
+import { machineHold, type MachineHold } from '../../capacity/src/hold.ts';
+import type { Tier } from '../../capacity/src/verdict.ts';
 import { isReserved } from '../../harness/src/gate.ts';
 import { DEFAULT_HARNESS_SETTINGS } from '../../harness/src/settings.ts';
 import type { SessionMessage } from '../../harness/src/quote.ts';
@@ -30,6 +34,15 @@ export const SEAT_BREAKER_CONSECUTIVE = DEFAULT_HARNESS_SETTINGS.seats.breakerCo
  * Production, unknown and class R reach no seat either way.
  */
 export const THIRD_SEAT_BREAKS_TIES = DEFAULT_HARNESS_SETTINGS.seats.thirdSeatBreaksTies;
+
+/** The capacity tier of every seat start (spawn roadmap 3.7): it may wait, it is never dropped. */
+export const SEAT_TIER: Tier = 'verify';
+
+/** The default of the harness setting `seats.machineHold`: off, the machine is never read. */
+export const MACHINE_HOLD = DEFAULT_HARNESS_SETTINGS.seats.machineHold;
+
+/** What the machine says about one seat start; default: the verdict file through packages/capacity. */
+export type MachineCheck = (tier: Tier) => MachineHold | Promise<MachineHold>;
 
 /** One session's breaker. Tripped stays tripped until the session ends. */
 export class SeatBreaker {
@@ -74,12 +87,17 @@ export interface ConveneInput {
     mode?: 'enforced' | 'advisory';
     /** D5's setting `seats.thirdSeatBreaksTies`; absent: the default (off). */
     thirdSeatBreaksTies?: boolean;
+    /** The setting `seats.machineHold`; absent: the default (off), and `machine` is never called. */
+    machineHold?: boolean;
+    /** The machine check, once before the first seat call; absent: {@link machineHold} on the verdict file. */
+    machine?: MachineCheck;
     newInstance: () => string;
     now: () => string;
 }
 
 export interface ConveneResult {
-    decision: 'run' | 'ask-owner';
+    /** `held`: the machine held a seat; call again later, the gate stays shut until then. */
+    decision: 'run' | 'ask-owner' | 'held';
     reason: string;
     status: NetStatus;
     /** Seat calls made. */
@@ -109,8 +127,8 @@ export async function convene(input: ConveneInput): Promise<ConveneResult> {
     let hash = '0'.repeat(64);
     const textVersion = typeof packet?.textVersion === 'string' && packet.textVersion ? packet.textVersion : 'unknown';
 
-    const finish = (decision: 'run' | 'ask-owner', reason: string, reachable: boolean): ConveneResult => {
-        const status: NetStatus = !reachable ? 'unavailable' : mode;
+    const finish = (decision: 'run' | 'ask-owner' | 'held', reason: string, reachable: boolean): ConveneResult => {
+        const status: NetStatus = decision === 'held' ? 'held' : !reachable ? 'unavailable' : mode;
         recorder.append({ kind: 'convergence', at: input.now(), session: input.sessionId, packetHash: hash, textVersion, decision, reason, instances: [...instances], net: 'seats', status });
         return { decision, reason, status, calls };
     };
@@ -132,6 +150,21 @@ export async function convene(input: ConveneInput): Promise<ConveneResult> {
         return { decision: 'ask-owner', reason: blocked, status: 'enforced', calls: 0 };
     }
     if (breaker.tripped) return finish('ask-owner', `seat breaker tripped after ${breaker.limit} consecutive seat failures: the owner decides for the rest of the session`, false);
+
+    /**
+     * The machine is read once, before the first seat: a review is one `verify` start, so
+     * a hold delays all of it and an admitted review runs to its end — a retry never
+     * replays seats that already answered. A check that fails is unknown, which never holds.
+     */
+    const machineHeld = async (): Promise<MachineHold | null> => {
+        const check: MachineCheck = input.machine ?? ((tier) => machineHold(tier));
+        try {
+            const m = await check(SEAT_TIER);
+            return m.held ? m : null;
+        } catch {
+            return null;
+        }
+    };
 
     const prompt = renderSeatPrompt(packet);
     const ask = async (seat: Seat): Promise<Answer> => {
@@ -169,6 +202,10 @@ export async function convene(input: ConveneInput): Promise<ConveneResult> {
 
     const [first, ...rest] = input.seats;
     if (!first) return finish('ask-owner', 'no seat is configured', false);
+    if (input.machineHold ?? MACHINE_HOLD) {
+        const m = await machineHeld();
+        if (m) return finish('held', `the machine holds seat ${first.id} (${m.reason || 'hold'}): the review runs once the machine has room`, true);
+    }
     const one = await ask(first);
     if (failed(one)) return finish('ask-owner', `seat ${first.id}: ${one.outcome}`, false);
     if (one.outcome === 'ask-owner') return finish('ask-owner', `seat ${first.id} asks the owner`, true);

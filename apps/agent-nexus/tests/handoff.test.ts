@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   extractBrief,
@@ -250,5 +251,140 @@ test("seedCwd: the brief's folder is used only when it is the source session's r
     assert.deepEqual(seedCwd("no facts", repo), { cwd: null, why: null });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// ---------- 3.5: a handoff folder that is a link (road-to-every-store-kept-inside-its-root) ----------
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FIX = path.resolve(HERE, "../../tests/fixtures/timeline");
+const takeoverMod = new URL("../src/commands/takeover.js", import.meta.url).href;
+const libraryMod = new URL("../src/commands/library.js", import.meta.url).href;
+const SID = "9f640d3b-0a51-47b5-944c-934d3148a098";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A home with one Claude account `work` holding the fixture transcript; its handoff folder (or `.agent-switch/` above it) a link to a folder holding someone's old brief. */
+function linkedHome(linkAt: ".agent-switch" | "handoff"): { h: string; cfg: string; elsewhere: string; folder: string; theirs: string; before: string[] } {
+  const h = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-handoff-home-")));
+  const cfg = path.join(h, "claude", "work", "config");
+  fs.mkdirSync(path.join(cfg, "projects", "-work-fx"), { recursive: true });
+  fs.writeFileSync(path.join(cfg, ".claude.json"), "{}");
+  fs.copyFileSync(path.join(FIX, "claude-2.1.316.jsonl"), path.join(cfg, "projects", "-work-fx", `${SID}.jsonl`));
+  const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-handoff-elsewhere-")));
+  const inside = linkAt === "handoff" ? elsewhere : path.join(elsewhere, "handoff");
+  fs.mkdirSync(inside, { recursive: true });
+  const theirs = path.join(inside, "old.md");
+  fs.writeFileSync(theirs, "someone else's brief");
+  fs.utimesSync(theirs, new Date(1_000_000), new Date(1_000_000));
+  if (linkAt === "handoff") {
+    fs.mkdirSync(path.join(cfg, ".agent-switch"));
+    fs.symlinkSync(elsewhere, path.join(cfg, ".agent-switch", "handoff"), "junction");
+  } else fs.symlinkSync(elsewhere, path.join(cfg, ".agent-switch"), "junction");
+  return { h, cfg, elsewhere, folder: path.join(cfg, ...(linkAt === "handoff" ? [".agent-switch", "handoff"] : [".agent-switch"])), theirs, before: filesUnder(elsewhere) };
+}
+
+function filesUnder(dir: string): string[] {
+  return (fs.readdirSync(dir, { recursive: true }) as string[]).map((n) => n.split(path.sep).join("/")).sort();
+}
+
+function cli(h: string, code: string) {
+  return spawnSync(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, AGENT_SWITCH_HOME: h }, encoding: "utf8", timeout: 20_000 });
+}
+
+for (const linkAt of [".agent-switch", "handoff"] as const) {
+  test(`3.5 sessions resume --how brief --yes: with ${linkAt} a link nothing is run and the folder is named`, () => {
+    const f = linkedHome(linkAt);
+    try {
+      const r = cli(f.h, `const { cmdResume } = await import(${JSON.stringify(libraryMod)}); cmdResume(${JSON.stringify(SID)}, { how: "brief", yes: true });`);
+      assert.notEqual(r.status, 0);
+      assert.ok(r.stderr.includes(f.folder) && /Nothing was run/.test(r.stderr), r.stderr);
+      assert.ok(!/stopped:/.test(r.stderr), "no step of the plan was started");
+      assert.deepEqual(filesUnder(f.elsewhere), f.before, "nothing landed in or left the link target");
+    } finally {
+      fs.rmSync(f.h, { recursive: true, force: true });
+      fs.rmSync(f.elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test(`3.5 sweepBriefs: with ${linkAt} a link it sweeps nothing, deletes nothing behind it and does not throw`, () => {
+    const f = linkedHome(linkAt);
+    try {
+      assert.equal(sweepBriefs(f.cfg, Date.now() + 30 * DAY_MS), 0);
+      assert.ok(fs.existsSync(f.theirs), "the old brief behind the link is still there");
+      assert.deepEqual(filesUnder(f.elsewhere), f.before, "nothing changed behind the link");
+    } finally {
+      fs.rmSync(f.h, { recursive: true, force: true });
+      fs.rmSync(f.elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test(`3.5 handoff extract --print-only: with ${linkAt} a link the brief is printed, the folder skipped in one line, nothing touched behind it`, () => {
+    const f = linkedHome(linkAt);
+    try {
+      for (const json of [false, true]) {
+        const r = cli(f.h, `const { cmdHandoff } = await import(${JSON.stringify(takeoverMod)}); cmdHandoff("claude", "extract", [${JSON.stringify(SID)}], ${JSON.stringify({ from: "work", to: "codex", "print-only": true, ...(json ? { json: true } : {}) })});`);
+        assert.equal(r.status, 0, r.stderr);
+        if (json) assert.equal(JSON.parse(r.stdout).sessionId, SID, "the JSON on stdout is untouched by the skip line");
+        else assert.match(r.stdout, /LOSSY handoff/);
+        const lines = r.stderr.split(/\r?\n/).filter(Boolean);
+        assert.equal(lines.length, 1, r.stderr);
+        assert.ok(lines[0]!.includes(f.folder) && /skipped/i.test(lines[0]!) && /link/.test(lines[0]!), lines[0]);
+      }
+      assert.deepEqual(filesUnder(f.elsewhere), f.before, "nothing landed in or left the link target");
+    } finally {
+      fs.rmSync(f.h, { recursive: true, force: true });
+      fs.rmSync(f.elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test(`3.5 handoff extract (writing a brief): with ${linkAt} a link it still refuses, naming the folder, and writes nothing`, () => {
+    const f = linkedHome(linkAt);
+    try {
+      const r = cli(f.h, `const { cmdHandoff } = await import(${JSON.stringify(takeoverMod)}); cmdHandoff("claude", "extract", [${JSON.stringify(SID)}], { from: "work", to: "codex" });`);
+      assert.notEqual(r.status, 0, r.stdout);
+      assert.ok(r.stderr.includes(f.folder) && /symlink/.test(r.stderr), r.stderr);
+      assert.ok(!/Wrote handoff brief/.test(r.stdout), r.stdout);
+      assert.deepEqual(filesUnder(f.elsewhere), f.before, "nothing landed behind the link");
+    } finally {
+      fs.rmSync(f.h, { recursive: true, force: true });
+      fs.rmSync(f.elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test(`3.5 sessions resume (preflight): with ${linkAt} a link it still shows the plan; --how brief says in one line the brief is skipped`, () => {
+    const f = linkedHome(linkAt);
+    try {
+      const plain = cli(f.h, `const { cmdResume } = await import(${JSON.stringify(libraryMod)}); cmdResume(${JSON.stringify(SID)}, { json: true });`);
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.equal(JSON.parse(plain.stdout).key, `claude/work/${SID}`);
+      assert.equal(plain.stderr.trim(), "", "a resume that takes no brief says nothing about it");
+      const brief = cli(f.h, `const { cmdResume } = await import(${JSON.stringify(libraryMod)}); cmdResume(${JSON.stringify(SID)}, { json: true, how: "brief" });`);
+      assert.equal(brief.status, 0, brief.stderr);
+      assert.ok(JSON.parse(brief.stdout).commands.some((c: string[]) => c.includes("extract")), "the plan is still shown");
+      const lines = brief.stderr.split(/\r?\n/).filter(Boolean);
+      assert.equal(lines.length, 1, brief.stderr);
+      assert.ok(lines[0]!.includes(f.folder) && /skipped/i.test(lines[0]!) && /link/.test(lines[0]!), lines[0]);
+      assert.deepEqual(filesUnder(f.elsewhere), f.before, "nothing landed in or left the link target");
+    } finally {
+      fs.rmSync(f.h, { recursive: true, force: true });
+      fs.rmSync(f.elsewhere, { recursive: true, force: true });
+    }
+  });
+}
+
+test("3.5 sessions resume (preflight) makes no handoff folder: it only names where the brief would go", () => {
+  const h = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-handoff-home-")));
+  try {
+    const cfg = path.join(h, "claude", "work", "config");
+    fs.mkdirSync(path.join(cfg, "projects", "-work-fx"), { recursive: true });
+    fs.writeFileSync(path.join(cfg, ".claude.json"), "{}");
+    fs.copyFileSync(path.join(FIX, "claude-2.1.316.jsonl"), path.join(cfg, "projects", "-work-fx", `${SID}.jsonl`));
+    const r = cli(h, `const { cmdResume } = await import(${JSON.stringify(libraryMod)}); cmdResume(${JSON.stringify(SID)}, { json: true, how: "brief" });`);
+    assert.equal(r.status, 0, r.stderr);
+    const seed = (JSON.parse(r.stdout).commands as string[][]).find((c) => c.includes("seed"))!;
+    assert.equal(seed[seed.indexOf("--brief") + 1], path.join(cfg, ".agent-switch", "handoff", `${SID}.md`));
+    assert.equal(fs.existsSync(path.join(cfg, ".agent-switch")), false, "a preflight writes nothing");
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
   }
 });
