@@ -7,7 +7,7 @@ describe("lifetime", () => {
     expect(parseDuration("30m")).toBe(1_800_000);
     expect(parseDuration("8h")).toBe(28_800_000);
     expect(parseDuration("7d")).toBe(604_800_000);
-    for (const bad of ["0m", "8", "h", "1.5h", "-1h", "never", "8 hours", ""]) expect(parseDuration(bad), bad).toBeNull();
+    for (const bad of ["0m", "8", "h", "1.5h", "-1h", "04h", "00m", "007d", "never", "8 hours", ""]) expect(parseDuration(bad), bad).toBeNull();
   });
 
   it("turns a choice into a --for value, and an end time in the past into none", () => {

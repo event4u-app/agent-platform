@@ -24,7 +24,7 @@ import { onWindows } from "./platform.js";
 import { THEMES, themeById, type ThemeDef, type ThemeGroup } from "./themes/registry.js";
 import { resolveTheme, type Accent, type Appearance } from "./themes/resolve.js";
 
-export const SETTINGS_NAV = ["General", "Appearance", "Sign-ins", "Login mail", "Protection", "Distribution", "Notifications", "Desktop pet", "Clips", "Voice", "Providers", "Claude Code", "Open in", "Agents", "Remote", "Updates", "Advanced"] as const;
+export const SETTINGS_NAV = ["General", "Appearance", "Sign-ins", "Login mail", "Protection", "Distribution", "Notifications", "Desktop pet", "Clips", "Voice", "Providers", "Claude Code", "Open in", "Agents", "Remote", "Environments", "Updates", "Advanced"] as const;
 export type SettingsSection = (typeof SETTINGS_NAV)[number];
 
 /** The section ids stay English (they are identifiers); the nav shows the translated name. */
@@ -44,6 +44,7 @@ const NAV_KEY: Record<SettingsSection, TKey> = {
   "Open in": "settings.v3.nav.openIn",
   Agents: "settings.v3.nav.agents",
   Remote: "settings.v3.nav.remote",
+  Environments: "settings.v3.nav.environments",
   Updates: "settings.group.updates",
   Advanced: "settings.group.advanced",
 };

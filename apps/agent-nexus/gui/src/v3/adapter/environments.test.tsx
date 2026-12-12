@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import type { EnvironmentAnswer } from "../../ipc.js";
 import { setLangForTests } from "../../i18n/index.js";
-import { EnvironmentsProvider, POLL_MS, QUIET_POLL_MS, useEnvironments, type EnvironmentsIo } from "./environments.js";
+import { EnvironmentsProvider, POLL_MS, QUIET_POLL_MS, SURFACE_OPEN_MS, useEnvironments, type EnvironmentsIo } from "./environments.js";
+import { createNoticesStore, type NoticesStore } from "./environment-notices.js";
 
 afterEach(() => {
   cleanup();
@@ -60,9 +61,16 @@ function Probe() {
   return <p data-testid="kind">{seen.view.kind}</p>;
 }
 
-async function mount(fake: EnvironmentsIo, toast = vi.fn(), visible = () => true) {
+/** A notices setting already read as on: what every window did before the setting existed. */
+function noticesOn(): NoticesStore {
+  const store = createNoticesStore(async () => true);
+  store.set(true);
+  return store;
+}
+
+async function mount(fake: EnvironmentsIo, toast = vi.fn(), visible = () => true, notices: NoticesStore = noticesOn()) {
   render(
-    <EnvironmentsProvider io={fake} toast={toast} openUrl={vi.fn()} visible={visible}>
+    <EnvironmentsProvider io={fake} toast={toast} openUrl={vi.fn()} visible={visible} notices={notices}>
       <Probe />
     </EnvironmentsProvider>,
   );
@@ -195,5 +203,147 @@ describe("review findings (lane envui1)", () => {
     shownNow = true;
     await act(async () => void vi.advanceTimersByTime(POLL_MS));
     expect(toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the warning notices setting (roadmap 2.5)", () => {
+  const w = { env: "a", clock: "lifetime", deadline: "2026-12-12T18:00:00.000Z", minutes: 12, message: "" };
+
+  it("off: no notice, and the window does not name itself as a surface", async () => {
+    const store = createNoticesStore(async () => false);
+    store.set(false);
+    const fake = io([ok([record("a")], [w])]);
+    const toast = await mount(fake, vi.fn(), () => true, store);
+    expect(fake.calls).toEqual([["status", "-"]]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("on: the notice and the surface, as before the setting", async () => {
+    const fake = io([ok([record("a")], [w])]);
+    const toast = await mount(fake);
+    expect(fake.calls).toEqual([["status", "nexus"]]);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("while the setting is not yet known the first reading waits for it", async () => {
+    let answer: (on: boolean) => void = () => {};
+    const store = createNoticesStore(() => new Promise<boolean>((r) => (answer = r)));
+    const fake = io([ok([record("a")], [w])]);
+    const toast = await mount(fake, vi.fn(), () => true, store);
+    expect(fake.calls).toEqual([]);
+    await act(async () => answer(false));
+    expect(fake.calls).toEqual([["status", "-"]]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("a setting that cannot be read (an older CLI) counts as on", async () => {
+    const store = createNoticesStore(() => Promise.reject(new Error("unknown command")));
+    const fake = io([ok([record("a")], [w])]);
+    const toast = await mount(fake, vi.fn(), () => true, store);
+    expect(fake.calls).toEqual([["status", "nexus"]]);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("turned on again, a warning still within its lead is shown at the next reading", async () => {
+    vi.useFakeTimers();
+    const store = createNoticesStore(async () => false);
+    store.set(false);
+    const fake = io([ok([record("a")], [w])]);
+    const toast = await mount(fake, vi.fn(), () => true, store);
+    expect(toast).not.toHaveBeenCalled();
+    await act(async () => store.set(true));
+    await act(async () => void vi.advanceTimersByTime(POLL_MS));
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(fake.calls.at(-1)).toEqual(["status", "nexus"]);
+  });
+});
+
+describe("switching the notices off (review findings)", () => {
+  const warning = (env: string) => ({ env, clock: "lifetime", deadline: "2026-12-12T18:00:00.000Z", minutes: 12, message: "" });
+
+  it("keeps showing warnings while Agent Environment still counts the window as open, without naming itself again", async () => {
+    vi.useFakeTimers();
+    const store = noticesOn();
+    // A reading every POLL_MS; the window named itself at the first. Within SURFACE_OPEN_MS of it the product sends no
+    // desktop notice of its own, so the window must still show b; c comes after that and is the product's to show.
+    const polls = Math.ceil(SURFACE_OPEN_MS / POLL_MS) + 1;
+    const answers = [ok([record("a")]), ok([record("a")], [warning("b")]), ...Array.from({ length: polls - 2 }, () => ok([record("a")])), ok([record("a")], [warning("c")])];
+    const fake = io(answers);
+    const toast = await mount(fake, vi.fn(), () => true, store);
+    expect(fake.calls).toEqual([["status", "nexus"]]);
+    await act(async () => store.set(false));
+    await act(async () => void vi.advanceTimersByTime(POLL_MS));
+    expect(fake.calls.at(-1)).toEqual(["status", "-"]);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0][0].text).toContain("b");
+    for (let i = 1; i < polls; i++) await act(async () => void vi.advanceTimersByTime(POLL_MS));
+    expect(fake.calls).toHaveLength(polls + 1);
+    expect(fake.calls.slice(1).every((c) => c[1] === "-")).toBe(true);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not poll while the setting is still unknown", async () => {
+    vi.useFakeTimers();
+    const store = createNoticesStore(() => new Promise<boolean>(() => {}));
+    const fake = io([ok([])]);
+    await mount(fake, vi.fn(), () => true, store);
+    await act(async () => void vi.advanceTimersByTime(QUIET_POLL_MS + POLL_MS));
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("a reading that never named the window shows nothing, even when the switch went on meanwhile", async () => {
+    const store = createNoticesStore(async () => false);
+    store.set(false);
+    let release: (a: EnvironmentAnswer) => void = () => {};
+    const fake = io([ok([])]);
+    fake.status = vi.fn((o: { surface?: string }) => (fake.calls.push(["status", o.surface ?? "-"]), new Promise<EnvironmentAnswer>((r) => (release = r))));
+    const toast = await mount(fake, vi.fn(), () => true, store);
+    expect(fake.calls).toEqual([["status", "-"]]);
+    await act(async () => store.set(true));
+    await act(async () => release(ok([record("a")], [warning("b")])));
+    // Agent Environment did not count the window for this reading, so its own desktop notice went out.
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe("a setting changed outside the window (review finding)", () => {
+  it("is read again when the window is shown again or gets the focus", async () => {
+    const answers = [true, false, true];
+    const read = vi.fn(async () => answers.shift() ?? true);
+    const store = createNoticesStore(read);
+    await mount(io([ok([])]), vi.fn(), () => true, store);
+    expect(store.get()).toBe("on");
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(store.get()).toBe("off");
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(store.get()).toBe("on");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("a hidden window does not read it", async () => {
+    const read = vi.fn(async () => true);
+    const store = createNoticesStore(read);
+    await mount(io([ok([])]), vi.fn(), () => false, store);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("a re-read begun before the switch was flipped here does not undo the flip", async () => {
+    let n = 0;
+    let answer: (on: boolean) => void = () => {};
+    const store = createNoticesStore(() => (++n === 1 ? Promise.resolve(true) : new Promise<boolean>((r) => (answer = r))));
+    await mount(io([ok([])]), vi.fn(), () => true, store);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(async () => store.set(false));
+    await act(async () => answer(true));
+    expect(store.get()).toBe("off");
+  });
+
+  it("a CLI that cannot answer the re-read keeps the value it had", async () => {
+    let n = 0;
+    const store = createNoticesStore(() => (++n === 1 ? Promise.resolve(false) : Promise.reject(new Error("gone"))));
+    await mount(io([ok([])]), vi.fn(), () => true, store);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(store.get()).toBe("off");
   });
 });

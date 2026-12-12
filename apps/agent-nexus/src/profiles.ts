@@ -142,6 +142,9 @@ export interface State {
    *  separate question about its merged Nexus-made branch (second pass 3.4). Default false — removal
    *  alone never deletes a branch (W9); only a literal true turns the offer on. */
   offerBranchDelete: boolean;
+  /** "Show Agent Environment's clock warnings as notices": the window turns `status --json` warnings
+   *  into Nexus notices with Extend. Default true; only a literal false turns it off. */
+  environmentNotices: boolean;
   /** "Point the shell at Agent Nexus": a command Agent Switch's CLI passed on (AGENT_NEXUS_VIA_BRIDGE)
    *  rewrites `active-cli` from Switch's installed CLI to Nexus's own, so a prompt no longer starts
    *  two Node processes (road-to-nexus-beside-switch 5.1 D). Default false; only a literal true is on. */
@@ -407,7 +410,7 @@ export function readState(): State {
   // 2.1.0 install can have profiles and no state file — that user must keep the
   // pre-2.2 default (block), not be treated as new.
   const fresh = !fs.existsSync(STATE_FILE) && listAllProfiles().length === 0;
-  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, terminalSync: true, codexAutoReset: false, promptSuggestions: true, offerBranchDelete: false, activeCliRepair: false, linkAutoConnect: false, linkAutoConnectChosen: false, linkExecutor: "app", paceSuggest: true, quietHours: null, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
+  return { active: emptyActive(), labels: {}, colors: {}, disabled: [], autoSwitch: emptyAutoSwitch(), providers: emptyProviders(), binaryPaths: {}, osNotifications: false, keepSignedIn: true, terminalSync: true, codexAutoReset: false, promptSuggestions: true, offerBranchDelete: false, environmentNotices: true, activeCliRepair: false, linkAutoConnect: false, linkAutoConnectChosen: false, linkExecutor: "app", paceSuggest: true, quietHours: null, strategy: {}, rebind: { ...DEFAULT_REBIND_STATE }, guard: fresh ? FRESH_INSTALL_GUARD_POLICY : DEFAULT_GUARD_POLICY };
 }
 
 function stateOf(raw: any): State {
@@ -423,6 +426,7 @@ function stateOf(raw: any): State {
   const codexAutoReset = raw?.codexAutoReset === true;
   const promptSuggestions = raw?.promptSuggestions !== false;
   const offerBranchDelete = raw?.offerBranchDelete === true;
+  const environmentNotices = raw?.environmentNotices !== false;
   const activeCliRepair = raw?.activeCliRepair === true;
   const linkAutoConnectChosen = raw?.linkAutoConnectChosen === true;
   const linkAutoConnect = linkAutoConnectChosen ? raw?.linkAutoConnect === true : false;
@@ -434,12 +438,12 @@ function stateOf(raw: any): State {
   const guard = normalizeGuard(raw?.guard);
   // v1: { active: "<name>" } — a single Claude profile.
   if (typeof raw?.active === "string") {
-    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+    return { active: { ...emptyActive(), claude: raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, environmentNotices, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
   }
   if (raw?.active && typeof raw.active === "object") {
-    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+    return { active: { ...emptyActive(), ...raw.active }, labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, environmentNotices, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
   }
-  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
+  return { active: emptyActive(), labels, colors, disabled, autoSwitch, providers, binaryPaths, osNotifications, keepSignedIn, terminalSync, codexAutoReset, promptSuggestions, offerBranchDelete, environmentNotices, activeCliRepair, linkAutoConnect, linkAutoConnectChosen, linkExecutor, paceSuggest, quietHours, strategy, rebind, guard };
 }
 
 export function readOsNotifications(): boolean {
@@ -583,6 +587,18 @@ export function setOfferBranchDelete(on: boolean): void {
     const state = readState();
     state.offerBranchDelete = on;
     writeState(state, [["offerBranchDelete"]]);
+  });
+}
+
+export function readEnvironmentNotices(): boolean {
+  return readState().environmentNotices;
+}
+
+export function setEnvironmentNotices(on: boolean): void {
+  return withFileLockSync(STATE_FILE, () => {
+    const state = readState();
+    state.environmentNotices = on;
+    writeState(state, [["environmentNotices"]]);
   });
 }
 

@@ -8,7 +8,7 @@
  */
 
 import { useState } from "react";
-import { ExternalLink, FolderGit2, GitPullRequest, Lock, Server, SquareTerminal, Trash2, Code2 } from "lucide-react";
+import { ExternalLink, FolderGit2, GitPullRequest, Lock, Play, Server, SquareTerminal, Trash2, Code2 } from "lucide-react";
 import { stateText } from "@event4u/environment-ui";
 
 import { cn } from "../lib/utils.js";
@@ -18,6 +18,7 @@ import type { ProjectJson, WorktreeJson, WorktreesJson } from "../ipc.js";
 import { envForDir } from "../environment-bridge.js";
 import { useEnvironments } from "./adapter/environments.js";
 import { EnvironmentCards } from "./environment-cards.js";
+import { StartEnvironmentDialog, treePlaceOf } from "./adapter/environment-start.js";
 import { PageBody } from "./pages.js";
 
 export interface WorktreesActions {
@@ -110,7 +111,7 @@ function RepoSection({ r, on }: { r: WorktreesJson[number]; on: WorktreesActions
       ) : (
         <ul className="divide-y divide-ac-line">
           {trees.map((w) => (
-            <TreeRow key={w.path} w={w} on={on} />
+            <TreeRow key={w.path} w={w} main={r.repository} on={on} />
           ))}
         </ul>
       )}
@@ -118,11 +119,12 @@ function RepoSection({ r, on }: { r: WorktreesJson[number]; on: WorktreesActions
   );
 }
 
-function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
+function TreeRow({ w, main, on }: { w: WorktreeJson; main: string; on: WorktreesActions }) {
   const session = w.sessions[0];
   const off = session ? undefined : t("worktrees.action.needsSession");
-  const { view } = useEnvironments();
+  const { view, startIo, refresh } = useEnvironments();
   const [showEnv, setShowEnv] = useState(false);
+  const [starting, setStarting] = useState(false);
   const env = view.kind === "ok" ? envForDir(view.environments, w.path) : null;
   return (
     <li data-tree={w.path} className="px-4 py-2 text-xs">
@@ -154,6 +156,11 @@ function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
           <Server />
         </IconButton>
       )}
+      {view.kind === "ok" && !env && (
+        <IconButton label={t("environments.start.button")} aria-pressed={starting} onClick={() => setStarting((o) => !o)}>
+          <Play />
+        </IconButton>
+      )}
       <IconButton label={t("worktrees.action.session")} title={off ?? t("worktrees.action.session")} disabled={!session} onClick={() => session && on.openSession(session)}>
         <ExternalLink />
       </IconButton>
@@ -178,6 +185,11 @@ function TreeRow({ w, on }: { w: WorktreeJson; on: WorktreesActions }) {
       {env && showEnv && (
         <div className="mt-2">
           <EnvironmentCards envs={[env]} />
+        </div>
+      )}
+      {!env && starting && view.kind === "ok" && (
+        <div className="mt-2">
+          <StartEnvironmentDialog place={treePlaceOf(main, w.path)} treeDir={w.path} target={w.branch ?? w.path} io={startIo} refresh={refresh} onClose={() => setStarting(false)} />
         </div>
       )}
     </li>

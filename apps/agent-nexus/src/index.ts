@@ -224,6 +224,7 @@ async function main(): Promise<void> {
     case "terminal-sync": return (await mod.settings()).cmdTerminalSync(positional[0], !!flags.json);
     case "auto-reset": return (await mod.settings()).cmdAutoReset(positional[0], !!flags.json);
     case "prompt-suggestions": return (await mod.settings()).cmdPromptSuggestions(positional[0], !!flags.json);
+    case "environment-notices": return (await mod.settings()).cmdEnvironmentNotices(positional[0], !!flags.json);
     case "worktree-branch-offer": return (await mod.settings()).cmdWorktreeBranchOffer(positional[0], !!flags.json);
     case "active-cli-repair": return (await mod.settings()).cmdActiveCliRepair(positional[0], !!flags.json);
     case "uninstall": {

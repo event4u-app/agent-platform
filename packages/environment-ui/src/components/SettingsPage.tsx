@@ -28,8 +28,11 @@ const HINT: Record<SettingKey, TKey> = {
 export function SettingsPage({ settings, busy, error, onSave }: SettingsPageProps) {
   useLang();
   const [values, setValues] = useState<Record<SettingKey, string>>(() => Object.fromEntries(SETTING_KEYS.map((k) => [k, settings[k].value])) as Record<SettingKey, string>);
-  const invalid = SETTING_KEYS.filter((k) => parseDuration(values[k]) === null);
-  const changed = Object.fromEntries(SETTING_KEYS.filter((k) => values[k].trim() !== settings[k].value).map((k) => [k, values[k].trim()])) as Partial<Record<SettingKey, string>>;
+  const changedKeys = SETTING_KEYS.filter((k) => values[k].trim() !== settings[k].value);
+  // Only an edited field must be a duration the windows may write; a loaded value
+  // the CLI wrote (`never`, an ISO time) is never "invalid" for an unrelated edit.
+  const invalid = changedKeys.filter((k) => parseDuration(values[k]) === null);
+  const changed = Object.fromEntries(changedKeys.map((k) => [k, values[k].trim()])) as Partial<Record<SettingKey, string>>;
   return (
     <section aria-label={t("env.settings.title")} className="flex flex-col gap-3">
       <h2 className="text-base font-semibold">{t("env.settings.title")}</h2>

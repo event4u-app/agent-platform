@@ -1,0 +1,160 @@
+/**
+ * Settings › Environments (road-to-environments-started-from-nexus 2.5): whether the window shows Agent Environment's
+ * clock warnings as notices, and the product's global defaults of the three clocks and the warning lead. The defaults
+ * page is packages/environment-ui's; it writes through `agent-environment settings` one key at a time.
+ */
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CONTRACT, SETTING_KEYS, SettingsPage, parseSettings, type EnvironmentSettings, type SettingKey } from "@event4u/environment-ui";
+
+import * as ipc from "../ipc.js";
+import { t } from "../i18n/index.js";
+import { useRun } from "../redesign/screens/settings/prefs.js";
+import { Switch } from "../ui/Switch.js";
+import { ENVIRONMENT_NOTICES, type NoticesStore } from "./adapter/environment-notices.js";
+import { ENVIRONMENT_INSTALL_COMMAND } from "./environments.js";
+import { Group, Row } from "./settings.js";
+
+export function EnvironmentSettings() {
+  return (
+    <>
+      <Group title={t("environments.settings.noticesGroup")}>
+        <EnvironmentNoticesRow />
+      </Group>
+      <Group title={t("environments.settings.defaults")}>
+        <EnvironmentDefaults />
+      </Group>
+    </>
+  );
+}
+
+/** The `environment-notices` switch, read again each time the page opens. A CLI without the command (older-cli.ts)
+ *  leaves it disabled; the window then keeps showing notices. One write at a time: the switch waits for it. */
+export function EnvironmentNoticesRow({
+  read = ipc.getEnvironmentNotices,
+  write = ipc.setEnvironmentNotices,
+  store = ENVIRONMENT_NOTICES,
+}: { read?: () => Promise<boolean>; write?: (on: boolean) => Promise<void>; store?: NoticesStore } = {}) {
+  const run = useRun();
+  const [readable, setReadable] = useState(false);
+  const [writing, setWriting] = useState(false);
+  /** Read synchronously: a click while a write runs sends nothing. */
+  const pending = useRef(false);
+  const state = useSyncExternalStore(store.subscribe, store.get);
+  useEffect(() => {
+    let live = true;
+    read().then(
+      (on) => {
+        if (!live) return;
+        store.set(on);
+        setReadable(true);
+      },
+      () => live && setReadable(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [read, store]);
+  async function toggle(next: boolean) {
+    if (pending.current) return;
+    pending.current = true;
+    setWriting(true);
+    const before = store.get();
+    store.set(next);
+    try {
+      const ok = await run(async () => (await write(next), true));
+      // Written: the switch shows it, even if a re-read answered the old value meanwhile; refused: what it was.
+      if (ok) store.set(next);
+      else if (before !== "unknown") store.set(before === "on");
+    } finally {
+      pending.current = false;
+      setWriting(false);
+    }
+  }
+  return (
+    <Row title={t("environments.settings.notices")} detail={t("environments.settings.noticesDetail")}>
+      <Switch label={t("environments.settings.notices")} checked={state !== "off"} disabled={!readable || state === "unknown" || writing} onChange={(v) => void toggle(v)} />
+    </Row>
+  );
+}
+
+export interface EnvironmentSettingsIo {
+  settings(): Promise<ipc.EnvironmentAnswer>;
+  set(key: ipc.EnvironmentSetting, value: string): Promise<ipc.EnvironmentAnswer>;
+}
+
+const SETTINGS_IO: EnvironmentSettingsIo = { settings: ipc.environmentSettings, set: ipc.environmentSetSetting };
+
+type Reading = { kind: "loading" } | { kind: "absent" } | { kind: "lacking" } | { kind: "unavailable"; message: string } | { kind: "ok"; settings: EnvironmentSettings };
+
+/** What one `environment settings --json` answer means for the page. Pure. */
+function readingOf(answer: ipc.EnvironmentAnswer): Reading {
+  if (!answer.ok) {
+    if (answer.reason === "not-installed") return { kind: "absent" };
+    if (answer.reason === "lacking") return { kind: "lacking" };
+    return { kind: "unavailable", message: answer.message || answer.reason };
+  }
+  if (answer.value.installed === false) return { kind: "absent" };
+  if (answer.value.contract !== CONTRACT) return { kind: "unavailable", message: t("environments.error.contract") };
+  try {
+    return { kind: "ok", settings: parseSettings(JSON.stringify(answer.value)) };
+  } catch {
+    return { kind: "unavailable", message: t("environments.error.unreadable") };
+  }
+}
+
+export function EnvironmentDefaults({ io = SETTINGS_IO }: { io?: EnvironmentSettingsIo } = {}) {
+  const [reading, setReading] = useState<Reading>({ kind: "loading" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const load = useCallback(async () => setReading(readingOf(await io.settings())), [io]);
+  useEffect(() => void load(), [load]);
+
+  async function save(changed: Partial<Record<SettingKey, string>>) {
+    setBusy(true);
+    setSaved(false);
+    setError(null);
+    try {
+      for (const key of SETTING_KEYS) {
+        const value = changed[key];
+        if (value === undefined) continue;
+        const a = await io.set(`clock.${key}`, value);
+        if (!a.ok) {
+          setError(t("environments.error.action", { message: a.message || a.reason }));
+          return;
+        }
+      }
+      setSaved(true);
+    } finally {
+      await load();
+      setBusy(false);
+    }
+  }
+
+  if (reading.kind === "loading") return <p className="text-[13px] text-ac-muted">{t("environments.page.loading")}</p>;
+  if (reading.kind === "absent")
+    return (
+      <p className="text-[13px] text-ac-muted">
+        {t("environments.settings.absent")} <code className="font-mono text-ac-text">{ENVIRONMENT_INSTALL_COMMAND}</code>
+      </p>
+    );
+  if (reading.kind === "lacking") return <p className="text-[13px] text-ac-muted">{t("environments.page.lacking")}</p>;
+  if (reading.kind === "unavailable")
+    return (
+      <div role="alert" className="rounded-md border border-ac-warn bg-ac-warn-tint px-3 py-2 text-xs text-ac-warn-text">
+        {reading.message}
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Read again after a save: the page starts from the values the product now answers. */}
+      <SettingsPage key={JSON.stringify(reading.settings)} settings={reading.settings} busy={busy} error={error} onSave={(changed) => void save(changed)} />
+      {saved && (
+        <p role="status" className="text-xs text-ac-ok">
+          {t("environments.settings.saved")}
+        </p>
+      )}
+    </div>
+  );
+}

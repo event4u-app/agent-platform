@@ -164,7 +164,7 @@ command and no new MCP tool (non-goal; AC9).
 |---|---|---|---|---|---|
 | `link`, `link executor`, `remote …`, `mcp serve`, `mcp cap` | yes | link: yes | — | never | Remote and tier settings; `mcp serve` is the server itself |
 | `mcp status` | yes | — | — | 0 | The cap, recent servers and audit counts; no contents |
-| `pace`, `alerts`, `notifications` (read), `notify-mute`, `quiet-hours`, `os-notify`, `keep-signed-in`, `terminal-sync`, `auto-reset`, `prompt-suggestions`, `worktree-branch-offer`, `active-cli-repair`, `statusline`, `hooks chat` | yes | most | — | 0 (status), never (set) | Settings change what Nexus does on the owner's behalf; set at the keyboard or in the app |
+| `pace`, `alerts`, `notifications` (read), `notify-mute`, `quiet-hours`, `os-notify`, `keep-signed-in`, `terminal-sync`, `auto-reset`, `prompt-suggestions`, `worktree-branch-offer`, `environment-notices`, `active-cli-repair`, `statusline`, `hooks chat` | yes | most | — | 0 (status), never (set) | Settings change what Nexus does on the owner's behalf; set at the keyboard or in the app |
 | `notify` | yes | yes | — | 2 | Records a notification event |
 | `notifications clear` | yes | yes | — | 3 | |
 | `claude-settings` (read) | yes | — | — | 0 | |

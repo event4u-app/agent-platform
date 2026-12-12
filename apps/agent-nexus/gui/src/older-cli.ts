@@ -115,6 +115,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "privacy rearm", since: "next", absent: "not offered: its button sits on the quarantine row of the list `privacy status` draws" },
   { readout: "prompt-suggestions status", since: "next", absent: "the prompt-suggestions switch stays disabled" },
   { readout: "worktree-branch-offer status", since: "next", absent: "the Offer to delete the branch too switch stays disabled, and Remove and Clean up never offer a branch" },
+  { readout: "environment-notices status", since: "next", absent: "the Warning notices switch in Settings › Environments stays disabled, and the window keeps showing Agent Environment's warnings as notices" },
   { readout: "active-cli-repair status", since: "next", absent: "the Point terminals at Agent Nexus switch stays disabled" },
   { readout: "protection default", since: "next", absent: "Protect new accounts says the default was not read; its controls stay disabled" },
   { readout: "swarm list", since: "next", absent: "Swarms says a newer CLI is needed; New swarm is not offered" },

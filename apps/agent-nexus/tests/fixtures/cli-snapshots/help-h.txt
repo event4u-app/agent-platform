@@ -178,6 +178,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-nexus auto-reset [on|off|status] [--json]   at 100 % the service redeems one banked Codex reset by itself, once per cycle (default off)
   agent-nexus prompt-suggestions [on|off|status] [--json]   a chat in the app asks claude for a predicted next prompt after each turn, greyed in the input (default on)
   agent-nexus worktree-branch-offer [on|off|status] [--json]   after Remove or Clean up took a tree, the app asks once more about deleting its merged branch (default off)
+  agent-nexus environment-notices [on|off|status] [--json]   the window shows Agent Environment's clock warnings as notices (default on)
   agent-nexus active-cli-repair [on|off|status] [--json]   when terminals still call Agent Switch's installed CLI (one extra Node start per prompt), the next command it passes on points them at Agent Nexus; agent-nexus activate does it by hand (default off)
   agent-nexus launches [list|dismiss|undismiss] [id] [--json]   sessions the app started; a dismissed one leaves the Paused group, its transcript stays
   agent-nexus uninstall [--force] [--keep <parts>]   remove all agent-nexus data + daemon and what it added outside it (parts to keep: shell,autostart,claude,keychain,signing,webview)
