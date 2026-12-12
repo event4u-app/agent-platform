@@ -177,7 +177,7 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   // `browser tool-entry <account> --leg public|signed-in --tool ID`, `browser tool-entry --public-leg off|<tool>|status`.
   browser: new Set(["leg", "tool", "public-leg"]),
   // `crowd ask --url U --visitors N --seconds S --visit FILE --allow-host H` (crowd 2.1; --allow-host repeats, read from argv).
-  crowd: new Set(["url", "visitors", "seconds", "visit", "allow-host"]),
+  crowd: new Set(["url", "visitors", "seconds", "visit", "allow-host", "steps"]),
   // `swarm start --target URL --roles a,b --confirm-host H:P`, `swarm explorers set --max-per-host N --roles a,b` (crowd roadmap 4.1-4.4).
   swarm: new Set(["target", "roles", "confirm-host", "max-per-host"]),
   swarms: new Set(["target", "roles", "confirm-host", "max-per-host"]),
