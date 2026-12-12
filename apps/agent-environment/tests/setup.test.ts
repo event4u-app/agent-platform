@@ -1,0 +1,562 @@
+// setup and setup --undo (environment-repository roadmap 2.1, 2.2): members are cloned from
+// bare repositories this test builds in temp folders (file:// URLs); nothing touches the
+// network or the person's Git config.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { MANIFEST_FILE } from "../src/manifest.js";
+import { firstLine, maskCredentials } from "../src/git.js";
+import { setup, setupText, undoSetup, undoText } from "../src/setup.js";
+import { guardWrite } from "../src/vendor/secret-guard/index.js";
+import { json, lf, run, tempDir } from "./helpers.js";
+
+type T = { after: (fn: () => void) => void; skip: (msg?: string) => void };
+
+interface Box {
+  readonly root: string;
+  readonly home: string;
+  readonly env: Record<string, string>;
+}
+
+function box(t: T): Box {
+  const root = tempDir(t, "setup-");
+  const home = path.join(root, "home");
+  const gitconfig = path.join(root, "gitconfig");
+  fs.writeFileSync(gitconfig, "[init]\n\tdefaultBranch = main\n");
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("GIT_") && k !== "HOME" && k !== "USERPROFILE") env[k] = v;
+  Object.assign(env, { HOME: root, USERPROFILE: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitconfig, EVENT4U_ENVIRONMENT_HOME: home });
+  return { root, home, env };
+}
+
+function git(b: Box, cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, env: b.env, encoding: "utf8", input: "" });
+  assert.equal(r.status, 0, `git ${args.join(" ")} in ${cwd}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+interface Remote {
+  readonly url: string;
+  readonly work: string;
+}
+
+/** A bare repository with one commit on main and one more on dev; `ignore` adds a .gitignore for *.local. */
+function remote(b: Box, name: string, ignore = false): Remote {
+  const work = path.join(b.root, "work", name);
+  fs.mkdirSync(work, { recursive: true });
+  git(b, work, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(work, "README"), `${name}\n`);
+  if (ignore) fs.writeFileSync(path.join(work, ".gitignore"), "*.local\n");
+  git(b, work, "add", ".");
+  git(b, work, "commit", "-q", "-m", "first");
+  git(b, work, "checkout", "-q", "-b", "dev");
+  fs.writeFileSync(path.join(work, "DEV"), "dev\n");
+  git(b, work, "add", ".");
+  git(b, work, "commit", "-q", "-m", "dev");
+  git(b, work, "checkout", "-q", "main");
+  const bare = path.join(b.root, "remotes", `${name}.git`);
+  fs.mkdirSync(path.dirname(bare), { recursive: true });
+  git(b, b.root, "clone", "-q", "--bare", "--", work, bare);
+  git(b, work, "remote", "add", "origin", bare);
+  return { url: pathToFileURL(bare).href, work };
+}
+
+/** A new commit on the remote's main. */
+function pushCommit(b: Box, r: Remote): string {
+  fs.writeFileSync(path.join(r.work, "NEW"), "new\n");
+  git(b, r.work, "add", ".");
+  git(b, r.work, "commit", "-q", "-m", "new");
+  git(b, r.work, "push", "-q", "origin", "main");
+  return git(b, r.work, "rev-parse", "HEAD");
+}
+
+/** An environment repository (itself a Git repository) whose file lists `members` (YAML lines below `members:`). */
+function envRepo(b: Box, members: string, name = "shop"): string {
+  const dir = path.join(b.root, `${name}-environment`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, MANIFEST_FILE), `schema: 1\nname: ${name}\nproject:\n  members:\n${members}`);
+  git(b, dir, "init", "-q", "-b", "main");
+  return fs.realpathSync.native(dir);
+}
+
+const member = (name: string, p: string, url?: string, extra = ""): string => `    ${name}:\n      path: ${p}\n${url ? `      remote: "${url}"\n` : ""}${extra}`;
+
+const byName = <R extends { name: string }>(list: readonly R[]): Record<string, R> => Object.fromEntries(list.map((m) => [m.name, m]));
+
+function recordFile(b: Box, repo: string, name = "shop"): string {
+  const id = createHash("sha256").update(repo).digest("hex").slice(0, 12);
+  return path.join(fs.realpathSync.native(b.home), "setups", `${name}-${id}.json`);
+}
+
+const read = (f: string): string => lf(fs.readFileSync(f, "utf8"));
+
+test("2.1: missing members are cloned at their path, a nested one included, on the named branch", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const web = remote(b, "web");
+  const repo = envRepo(b, member("api", "group/api", api.url, "      branch: dev\n") + member("web", "web", web.url));
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.ok, true);
+  const m = byName(r.members);
+  assert.equal(m.api?.result, "cloned");
+  assert.equal(m.web?.result, "cloned");
+  assert.equal(m.api?.dir, path.join(repo, "group", "api"));
+  assert.equal(git(b, path.join(repo, "group", "api"), "rev-parse", "--abbrev-ref", "HEAD"), "dev");
+  assert.ok(fs.existsSync(path.join(repo, "group", "api", "DEV")));
+  assert.equal(git(b, path.join(repo, "web"), "rev-parse", "--abbrev-ref", "HEAD"), "main");
+  assert.equal(r.repository, repo);
+  assert.equal(r.name, "shop");
+  const text = setupText(r);
+  assert.match(text, /api\s+group\/api\s+cloned/);
+  assert.ok(/^[\x20-\x7e\n]*$/.test(text), "ASCII only");
+});
+
+test("2.1: an optional member is skipped unless named with `with`; an unknown name is a usage error", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const docs = remote(b, "docs");
+  const repo = envRepo(b, member("api", "api", api.url) + member("docs", "docs", docs.url, "      optional: true\n"));
+  const first = byName(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members);
+  assert.equal(first.docs?.result, "skipped");
+  assert.match(first.docs?.reason ?? "", /optional; setup --with docs clones it/);
+  assert.equal(fs.existsSync(path.join(repo, "docs")), false);
+  const second = byName(setup({ env: b.env, start: repo, with: ["docs"], guard: guardWrite }).members);
+  assert.equal(second.docs?.result, "cloned");
+  assert.throws(() => setup({ env: b.env, start: repo, with: ["nope"], guard: guardWrite }), (e: { exit?: number; message: string }) => e.exit === 2 && /nope/.test(e.message) && /api/.test(e.message) && /docs/.test(e.message));
+});
+
+test("2.1: no environment repository above is not found (exit 1)", (t) => {
+  const b = box(t);
+  const plain = path.join(b.root, "plain");
+  fs.mkdirSync(plain);
+  assert.throws(() => setup({ env: b.env, start: plain, with: [], guard: guardWrite }), (e: { exit?: number; message: string }) => e.exit === 1 && /no environment repository/.test(e.message));
+});
+
+test("2.1: a member without a remote is skipped; a folder without .git and a file are never touched", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("local", "local") + member("plain", "plain", remote(b, "plain").url) + member("file", "file", remote(b, "file").url));
+  fs.mkdirSync(path.join(repo, "plain"));
+  fs.writeFileSync(path.join(repo, "plain", "keep"), "mine\n");
+  fs.writeFileSync(path.join(repo, "file"), "a file\n");
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const m = byName(r.members);
+  assert.deepEqual([m.local?.result, m.local?.reason], ["skipped", "no remote"]);
+  assert.equal(m.plain?.result, "skipped");
+  assert.match(m.plain?.reason ?? "", /no \.git/);
+  assert.equal(m.file?.result, "skipped");
+  assert.match(m.file?.reason ?? "", /file/);
+  assert.deepEqual(fs.readdirSync(path.join(repo, "plain")), ["keep"]);
+  assert.equal(read(path.join(repo, "file")), "a file\n");
+  assert.equal(r.record, null, "nothing cloned, nothing recorded");
+  assert.equal(fs.existsSync(b.home), false);
+});
+
+test("2.1: a member outside the repository is skipped and nothing is created outside", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("lib", "../outside-lib", remote(b, "lib").url));
+  const m = byName(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members);
+  assert.equal(m.lib?.result, "skipped");
+  assert.match(m.lib?.reason ?? "", /outside the environment repository/);
+  assert.equal(fs.existsSync(path.join(b.root, "outside-lib")), false);
+});
+
+test("2.1: a member reached through a symlink out of the repository is skipped and the target untouched", (t) => {
+  const b = box(t);
+  const elsewhere = path.join(b.root, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  const repo = envRepo(b, member("api", "link/api", remote(b, "api").url));
+  try {
+    fs.symlinkSync(elsewhere, path.join(repo, "link"), "dir");
+  } catch {
+    t.skip("symlinks need a privilege here (Windows without developer mode)");
+    return;
+  }
+  const m = byName(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members);
+  assert.equal(m.api?.result, "skipped");
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test("2.1: a present clean member is fetched: the new commit is in origin, HEAD and the tree unchanged; a second run clones nothing", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+  const dir = path.join(repo, "api");
+  const head = git(b, dir, "rev-parse", "HEAD");
+  const newer = pushCommit(b, api);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual([r.members[0]?.result, r.members[0]?.reason], ["fetched", null]);
+  assert.equal(git(b, dir, "rev-parse", "origin/main"), newer);
+  assert.equal(git(b, dir, "rev-parse", "HEAD"), head);
+  assert.equal(fs.existsSync(path.join(dir, "NEW")), false);
+  assert.equal(git(b, dir, "status", "--porcelain"), "");
+});
+
+test("2.1: a dirty member is skipped and untouched: no fetch, file content and HEAD identical", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const dir = path.join(repo, "api");
+  fs.writeFileSync(path.join(dir, "README"), "my change\n");
+  const head = git(b, dir, "rev-parse", "HEAD");
+  const origin = git(b, dir, "rev-parse", "origin/main");
+  pushCommit(b, api);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.members[0]?.result, "skipped");
+  assert.match(r.members[0]?.reason ?? "", /dirty/);
+  assert.equal(read(path.join(dir, "README")), "my change\n");
+  assert.equal(git(b, dir, "rev-parse", "HEAD"), head);
+  assert.equal(git(b, dir, "rev-parse", "origin/main"), origin, "no fetch");
+});
+
+test("2.1: an empty .git folder in a member is never mistaken for the environment repository itself", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  fs.mkdirSync(path.join(repo, "api", ".git"), { recursive: true });
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.members[0]?.result, "skipped");
+  assert.deepEqual(fs.readdirSync(path.join(repo, "api", ".git")), []);
+});
+
+test("2.1: a clone that fails is reported with Git's message and leaves no folder behind", (t) => {
+  const b = box(t);
+  const gone = pathToFileURL(path.join(b.root, "remotes", "gone.git")).href;
+  const repo = envRepo(b, member("api", "group/api", gone));
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.ok, false);
+  assert.equal(r.members[0]?.result, "failed");
+  assert.ok((r.members[0]?.reason ?? "").length > 0);
+  assert.equal(fs.existsSync(path.join(repo, "group", "api")), false);
+  assert.equal(fs.existsSync(path.join(repo, "group")), false);
+});
+
+test("2.1: setup started deep inside a member works", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const web = remote(b, "web");
+  const repo = envRepo(b, member("api", "api", api.url) + member("web", "web", web.url));
+  git(b, repo, "clone", "-q", "--", api.url, path.join(repo, "api"));
+  const deep = path.join(repo, "api", "deep", "er");
+  fs.mkdirSync(deep, { recursive: true });
+  const r = setup({ env: b.env, start: deep, with: [], guard: guardWrite });
+  assert.equal(r.repository, repo);
+  assert.equal(byName(r.members).web?.result, "cloned");
+});
+
+test("2.1: git missing from PATH is a clear error (exit 1)", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  const env = { ...b.env, PATH: path.join(b.root, "no-bin"), Path: path.join(b.root, "no-bin") };
+  assert.throws(() => setup({ env, start: repo, with: [], guard: guardWrite }), (e: { exit?: number; message: string }) => e.exit === 1 && /git is not installed or not on PATH/.test(e.message));
+});
+
+test("2.2: the record names exactly the cloned members, in the home, and merges across runs", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const docs = remote(b, "docs");
+  const repo = envRepo(b, member("api", "api", api.url, "      branch: dev\n") + member("docs", "docs", docs.url, "      optional: true\n") + member("own", "own", remote(b, "own").url));
+  git(b, repo, "clone", "-q", "--", remote(b, "own2").url, path.join(repo, "own"));
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const file = recordFile(b, repo);
+  assert.equal(r.record, file);
+  const rec = JSON.parse(read(file));
+  assert.equal(rec.schema, 1);
+  assert.equal(rec.repository, repo);
+  assert.equal(rec.name, path.basename(file, ".json"));
+  assert.deepEqual(rec.cloned.map((c: { member: string }) => c.member), ["api"]);
+  assert.deepEqual({ ...rec.cloned[0], at: "x", identity: "i" }, { member: "api", path: "api", dir: path.join(repo, "api"), remote: api.url, branch: "dev", at: "x", identity: "i", created: [] });
+  assert.match(rec.cloned[0].at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  const st = fs.statSync(path.join(repo, "api", ".git"), { bigint: true });
+  assert.deepEqual(rec.cloned[0].identity, { dev: String(st.dev), ino: String(st.ino) });
+  setup({ env: b.env, start: repo, with: ["docs"], guard: guardWrite });
+  assert.deepEqual(JSON.parse(read(file)).cloned.map((c: { member: string }) => c.member).sort(), ["api", "docs"]);
+  const again = setup({ env: b.env, start: repo, with: ["docs"], guard: guardWrite });
+  assert.ok(again.members.every((m) => m.result !== "cloned"), "idempotent");
+  assert.equal(again.record, file);
+});
+
+test("2.2: undo removes a clean cloned member and keeps every member with something of the person's in it", (t) => {
+  const b = box(t);
+  const names = ["clean", "dirty", "ignored", "local", "stash", "pre"];
+  const remotes = Object.fromEntries(names.map((n) => [n, remote(b, n, n === "ignored")]));
+  const repo = envRepo(b, names.map((n) => member(n, n === "clean" ? `group/${n}` : n, remotes[n]?.url)).join(""));
+  git(b, repo, "clone", "-q", "--", remotes.pre?.url as string, path.join(repo, "pre"));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const at = (n: string): string => path.join(repo, n);
+  fs.writeFileSync(path.join(at("dirty"), "README"), "changed\n");
+  fs.writeFileSync(path.join(at("ignored"), "x.local"), "secret of mine\n");
+  fs.writeFileSync(path.join(at("local"), "MINE"), "mine\n");
+  git(b, at("local"), "add", ".");
+  git(b, at("local"), "commit", "-q", "-m", "mine");
+  fs.writeFileSync(path.join(at("stash"), "README"), "stashed\n");
+  git(b, at("stash"), "stash", "-q");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed.map((x) => x.name), ["clean"]);
+  assert.equal(fs.existsSync(path.join(repo, "group", "clean")), false);
+  const kept = Object.fromEntries(u.kept.map((k) => [k.name, k.reason]));
+  assert.match(kept.dirty ?? "", /uncommitted, untracked or ignored files/);
+  assert.match(kept.ignored ?? "", /uncommitted, untracked or ignored files/);
+  assert.match(kept.local ?? "", /commits not on a remote/);
+  assert.match(kept.stash ?? "", /a stash/);
+  assert.match(kept.pre ?? "", /not cloned by setup/);
+  for (const n of ["dirty", "ignored", "local", "stash", "pre"]) assert.ok(fs.existsSync(path.join(at(n), ".git")), n);
+  assert.equal(read(path.join(at("ignored"), "x.local")), "secret of mine\n");
+  const file = recordFile(b, repo);
+  assert.deepEqual(JSON.parse(read(file)).cloned.map((c: { member: string }) => c.member).sort(), ["dirty", "ignored", "local", "stash"]);
+  assert.match(undoText(u), /clean .*removed/);
+  // Cleaned up, the rest goes; the record with it.
+  git(b, at("dirty"), "checkout", "--", "README");
+  fs.rmSync(path.join(at("ignored"), "x.local"));
+  git(b, at("local"), "reset", "-q", "--hard", "origin/main");
+  git(b, at("stash"), "stash", "drop", "-q");
+  const second = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(second.removed.map((x) => x.name).sort(), ["dirty", "ignored", "stash"]);
+  // The commit reset away is still in the reflog: the member stays.
+  assert.match(byName(second.kept).local?.reason ?? "", /commits not on a remote, the reflog included/);
+  assert.ok(fs.existsSync(path.join(at("local"), ".git")));
+  assert.deepEqual(JSON.parse(read(file)).cloned.map((c: { member: string }) => c.member), ["local"]);
+  assert.equal(fs.existsSync(path.join(repo, "group")), false, "the parent folder setup created goes with the member");
+  assert.ok(fs.existsSync(path.join(at("pre"), ".git")));
+});
+
+test("2.2: undo keeps a member another worktree uses", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  git(b, path.join(repo, "api"), "worktree", "add", "-q", path.join(b.root, "api-wt"), "-b", "topic", "origin/main");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.match(u.kept[0]?.reason ?? "", /other worktrees use it/);
+});
+
+test("2.2: undo without a record removes nothing and says so", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.equal(u.record, null);
+  assert.match(u.kept[0]?.reason ?? "", /not cloned by setup/);
+  assert.match(undoText(u), /nothing/i);
+});
+
+test("2.2: a recorded member replaced by a symlink is kept and its target untouched", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const target = path.join(b.root, "target");
+  git(b, b.root, "clone", "-q", "--", api.url, target);
+  fs.rmSync(path.join(repo, "api"), { recursive: true, force: true });
+  try {
+    fs.symlinkSync(target, path.join(repo, "api"), "dir");
+  } catch {
+    t.skip("symlinks need a privilege here (Windows without developer mode)");
+    return;
+  }
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.match(u.kept[0]?.reason ?? "", /a symlink/);
+  assert.ok(fs.existsSync(path.join(target, ".git")));
+  assert.ok(fs.lstatSync(path.join(repo, "api")).isSymbolicLink());
+});
+
+test("2.2: a recorded member that is already gone is dropped from the record", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  fs.rmSync(path.join(repo, "api"), { recursive: true, force: true });
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.match(u.kept[0]?.reason ?? "", /already gone/);
+  assert.equal(u.record, null);
+  assert.equal(fs.existsSync(recordFile(b, repo)), false);
+});
+
+test("CLI: setup --json clones and exits 0, setup --undo --json removes it, --undo with --with is a usage error", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "shop-api", api.url));
+  const up = run(b.home, ["setup", "--json"], { cwd: repo, env: b.env });
+  assert.equal(up.status, 0, up.stderr);
+  const out = json(up);
+  assert.equal(out.contract, 1);
+  assert.deepEqual(out.members.map((m: { name: string; result: string }) => [m.name, m.result]), [["api", "cloned"]]);
+  assert.equal(run(b.home, ["setup", "--undo", "--with", "api"], { cwd: repo, env: b.env }).status, 2);
+  const undo = run(b.home, ["setup", "--undo", "--json"], { cwd: path.join(repo, "shop-api"), env: b.env });
+  assert.equal(undo.status, 0, undo.stderr);
+  assert.deepEqual(json(undo).removed.map((m: { name: string }) => m.name), ["api"]);
+  assert.equal(fs.existsSync(path.join(repo, "shop-api")), false);
+});
+
+test("CLI: a member setup could not clone makes setup exit 1", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "shop-api", pathToFileURL(path.join(b.root, "no-such.git")).href));
+  const r = run(b.home, ["setup", "--json"], { cwd: repo, env: b.env });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(json(r).members[0].result, "failed");
+});
+
+test("finding 1: a clone that fails never deletes a checkout at its path (two members aliasing through an in-repo symlink)", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("a", "x/api", remote(b, "a").url) + member("b", "y/api", remote(b, "b").url));
+  fs.mkdirSync(path.join(repo, "x"));
+  try {
+    fs.symlinkSync(path.join(repo, "x"), path.join(repo, "y"), "dir");
+  } catch {
+    t.skip("symlinks need a privilege here (Windows without developer mode)");
+    return;
+  }
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const m = byName(r.members);
+  assert.equal(m.a?.result, "cloned");
+  assert.notEqual(m.b?.result, "cloned");
+  assert.ok(fs.existsSync(path.join(repo, "x", "api", ".git")), "a's checkout survives b's failure");
+  assert.equal(read(path.join(repo, "x", "api", "README")), "a\n");
+  assert.deepEqual(fs.readdirSync(path.join(repo, "x")), ["api"], "no clone temp folder left");
+});
+
+test("finding 1: a failed clone leaves no temp folder beside the target", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", pathToFileURL(path.join(b.root, "remotes", "gone.git")).href));
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.members[0]?.result, "failed");
+  assert.deepEqual(fs.readdirSync(repo).filter((n) => n.includes("agent-env-clone")), []);
+});
+
+test("finding 2: undo keeps a checkout that replaced the one setup cloned, and one recorded without an identity", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const web = remote(b, "web");
+  const repo = envRepo(b, member("api", "api", api.url) + member("web", "web", web.url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  fs.renameSync(path.join(repo, "api"), path.join(b.root, "moved-api"));
+  git(b, b.root, "clone", "-q", "--", api.url, path.join(repo, "api"));
+  const file = recordFile(b, repo);
+  const rec = JSON.parse(read(file));
+  for (const c of rec.cloned) if (c.member === "web") delete c.identity;
+  fs.writeFileSync(file, JSON.stringify(rec));
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  const kept = byName(u.kept);
+  assert.match(kept.api?.reason ?? "", /not the checkout setup cloned: it was replaced since/);
+  assert.match(kept.web?.reason ?? "", /recorded without an identity; check and delete it yourself/);
+  assert.ok(fs.existsSync(path.join(repo, "api", ".git")));
+  assert.ok(fs.existsSync(path.join(repo, "web", ".git")));
+});
+
+test("finding 2: undo keeps a member whose origin was changed since setup", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  git(b, path.join(repo, "api"), "remote", "set-url", "origin", remote(b, "other").url);
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.match(u.kept[0]?.reason ?? "", /replaced since/);
+});
+
+test("finding 3: undo keeps edits hidden by assume-unchanged or skip-worktree", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("au", "au", remote(b, "au").url) + member("sw", "sw", remote(b, "sw").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  git(b, path.join(repo, "au"), "update-index", "--assume-unchanged", "README");
+  fs.writeFileSync(path.join(repo, "au", "README"), "hidden edit\n");
+  git(b, path.join(repo, "sw"), "update-index", "--skip-worktree", "README");
+  fs.writeFileSync(path.join(repo, "sw", "README"), "hidden edit\n");
+  assert.equal(git(b, path.join(repo, "au"), "status", "--porcelain"), "", "status shows it clean");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  for (const n of ["au", "sw"]) {
+    assert.match(byName(u.kept)[n]?.reason ?? "", /assume-unchanged or skip-worktree/);
+    assert.equal(read(path.join(repo, n, "README")), "hidden edit\n");
+  }
+});
+
+test("finding 5: a credential in Git's error output never reaches a reason or the text", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api"));
+  git(b, repo, "clone", "-q", "--", remote(b, "api").url, path.join(repo, "api"));
+  git(b, path.join(repo, "api"), "remote", "set-url", "origin", `${pathToFileURL(path.join(b.root, "gone.git")).href}?access_token=SECRET`);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.equal(r.members[0]?.result, "failed");
+  assert.ok(!JSON.stringify(r).includes("SECRET"), JSON.stringify(r));
+  assert.ok(!setupText(r).includes("SECRET"));
+  assert.equal(maskCredentials("fatal: unable to access 'https://user:SECRET@host/x.git/?access_token=SECRET&b=2': nope"), "fatal: unable to access 'https://<masked>@host/x.git/?<masked>': nope");
+  assert.equal(firstLine("\n  fatal: ssh://me:SECRET@h/x and https://tok@h/y?SECRET \n"), "fatal: ssh://<masked>@h/x and https://<masked>@h/y?<masked>");
+});
+
+test("finding 6: a present member whose origin differs from the file's remote is not fetched", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const other = remote(b, "other");
+  const repo = envRepo(b, member("api", "api", api.url));
+  git(b, repo, "clone", "-q", "--", other.url, path.join(repo, "api"));
+  const before = git(b, path.join(repo, "api"), "rev-parse", "origin/main");
+  pushCommit(b, other);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual([r.members[0]?.result, r.members[0]?.reason], ["skipped", "its origin differs from the file's remote; setup leaves it"]);
+  assert.equal(git(b, path.join(repo, "api"), "rev-parse", "origin/main"), before, "no fetch");
+});
+
+test("finding 6: a member whose .git is a file (linked worktree) is not fetched, and undo keeps it", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url) + member("wt", "wt", api.url));
+  const main = path.join(b.root, "main-api");
+  git(b, b.root, "clone", "-q", "--", api.url, main);
+  git(b, main, "worktree", "add", "-q", path.join(repo, "wt"), "-b", "topic", "origin/main");
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual([byName(r.members).wt?.result, byName(r.members).wt?.reason], ["skipped", "its .git is a file (a linked worktree); setup leaves it"]);
+  // setup's own clone replaced by a linked worktree: undo keeps it.
+  fs.rmSync(path.join(repo, "api"), { recursive: true, force: true });
+  git(b, main, "worktree", "add", "-q", path.join(repo, "api"), "-b", "topic2", "origin/main");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed, []);
+  assert.equal(byName(u.kept).api?.reason, "its .git is a file (a linked worktree); setup leaves it");
+  assert.ok(fs.existsSync(path.join(repo, "api", ".git")));
+});
+
+test("finding 6: undo removes the parent folders the clone created once they are empty", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "group/deep/api", remote(b, "api").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned[0].created, ["group", "group/deep"]);
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed.map((x) => x.name), ["api"]);
+  assert.equal(fs.existsSync(path.join(repo, "group")), false);
+});
+
+test("finding 7: a home inside a Git tree refuses before anything is cloned", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url));
+  const env = { ...b.env, EVENT4U_ENVIRONMENT_HOME: path.join(repo, "home") };
+  assert.throws(() => setup({ env, start: repo, with: [], guard: guardWrite }));
+  assert.equal(fs.existsSync(path.join(repo, "api")), false);
+});
+
+test("finding 7: the final record carries no pending entry", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url) + member("gone", "gone", pathToFileURL(path.join(b.root, "gone.git")).href));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const rec = JSON.parse(read(recordFile(b, repo)));
+  assert.deepEqual(rec.cloned.map((c: { member: string }) => c.member), ["api"]);
+  assert.equal(rec.cloned[0].pending, undefined);
+});
+
+test("finding 8: members the environment repository's Git does not ignore are named", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "api", remote(b, "api").url) + member("web", "group/web", remote(b, "web").url));
+  fs.writeFileSync(path.join(repo, ".gitignore"), "/api/\n");
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual(r.unignored, ["group/web"]);
+  assert.match(setupText(r), /not ignored by shop-environment's Git: add these to its \.gitignore: group\/web/);
+  assert.equal(read(path.join(repo, ".gitignore")), "/api/\n", "setup never writes .gitignore");
+  fs.writeFileSync(path.join(repo, ".gitignore"), "/api/\n/group/\n");
+  const again = setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  assert.deepEqual(again.unignored, []);
+  assert.doesNotMatch(setupText(again), /not ignored/);
+});

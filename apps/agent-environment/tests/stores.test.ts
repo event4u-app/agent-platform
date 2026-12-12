@@ -19,6 +19,7 @@ const NAMES: Readonly<Record<string, string[]>> = {
   settings: [],
   "rendered-env": ["galawork@main", "api"],
   templates: ["galawork"],
+  setups: ["shop-0123456789ab"],
 };
 
 test("the home is $EVENT4U_ENVIRONMENT_HOME, else ~/.event4u/environment", () => {

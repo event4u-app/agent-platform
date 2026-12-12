@@ -8,7 +8,7 @@ import * as path from "node:path";
 
 import { refused } from "./errors.js";
 import { type GuardInput, guardCheck } from "./guard.js";
-import { atomicWrite, ensureDir, type Env, exists, homePath, openHome, plainPath } from "./home.js";
+import { assertNotLink, atomicWrite, ensureDir, type Env, exists, homePath, openHome, plainPath } from "./home.js";
 import { WINDOWS_DEVICE } from "./manifest.js";
 
 export interface StoreSpec {
@@ -73,6 +73,14 @@ export const STORES: readonly StoreSpec[] = [
     holds: "which template database was built from which seed and migrations, keyed by their content",
     deletePath: "delete the file (the next up rebuilds the template); everything: remove the home",
   },
+  {
+    name: "setups",
+    parts: ["setups", "<setup>.json"],
+    step: "2.2",
+    secrets: false,
+    holds: "which members setup cloned into which environment repository, so setup --undo removes only those",
+    deletePath: "agent-environment setup --undo; else delete the file",
+  },
 ];
 
 /** A name that fills a `<…>` part: letters, digits, `.`, `_`, `@`, `-`; never a path, never `.` or `..`. */
@@ -129,6 +137,16 @@ export function readStore(env: Env, store: string, names: readonly string[]): st
   const file = plainPath(root, storeParts(storeSpec(store), names), true);
   if (!exists(file)) return null;
   return fs.readFileSync(file, "utf8");
+}
+
+/** Deletes one store file; absent is a no-op. Never through a symlink, never outside the home. */
+export function deleteStore(env: Env, store: string, names: readonly string[]): void {
+  const root = openHome(env, false);
+  if (root === null) return;
+  const file = plainPath(root, storeParts(storeSpec(store), names), true);
+  if (!exists(file)) return;
+  assertNotLink(file);
+  fs.rmSync(file);
 }
 
 export interface StoreView {

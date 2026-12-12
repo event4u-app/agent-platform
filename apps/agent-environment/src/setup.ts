@@ -1,0 +1,487 @@
+// setup and setup --undo (environment-repository roadmap 2.1, 2.2): put every member of the
+// environment repository at its path, and take back only what setup put there. A member that
+// holds anything of the person's (a change, an ignored file, a stash, a local commit, another
+// worktree) is named and kept, never removed; setup never merges, checks out or resets.
+import { createHash, randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { refused, notFound, usage } from "./errors.js";
+import { firstLine, runGit } from "./git.js";
+import type { GuardInput } from "./guard.js";
+import { type Env, exists, openHome, realOrPlanned } from "./home.js";
+import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
+import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
+import { deleteStore, readStore, storeParts, storeSpec, writeStore } from "./stores.js";
+
+const STORE = "setups";
+
+export type SetupOutcome = "cloned" | "fetched" | "skipped" | "failed";
+
+export interface SetupMember {
+  readonly name: string;
+  readonly path: string;
+  readonly dir: string;
+  readonly result: SetupOutcome;
+  readonly reason: string | null;
+}
+
+export interface SetupResult {
+  readonly repository: string;
+  readonly file: string;
+  /** The project's name. */
+  readonly name: string;
+  readonly members: readonly SetupMember[];
+  /** The record file, when this run wrote it or one exists; null when there is none. */
+  readonly record: string | null;
+  /** No member failed. */
+  readonly ok: boolean;
+  /** Paths of members present inside the environment repository that its own Git does not ignore. */
+  readonly unignored: readonly string[];
+}
+
+export interface UndoResult {
+  readonly repository: string;
+  readonly name: string;
+  readonly removed: readonly { name: string; dir: string }[];
+  readonly kept: readonly { name: string; dir: string; reason: string }[];
+  readonly record: string | null;
+  readonly note: string | null;
+}
+
+/** The checkout setup cloned: the device and inode of its `.git` folder, which a rename keeps. */
+interface Identity {
+  readonly dev: string;
+  readonly ino: string;
+}
+
+interface Entry {
+  readonly member: string;
+  readonly path: string;
+  readonly dir: string;
+  readonly remote: string;
+  readonly branch: string | null;
+  readonly at: string;
+  /** Null in a record written before setup kept one. */
+  readonly identity: Identity | null;
+  /** The parent folders the clone created, relative to the repository, outermost first. */
+  readonly created: readonly string[];
+  /** Written before the clone starts; a pending entry left behind means a run did not finish. */
+  readonly pending: boolean;
+}
+
+const LINKED = "its .git is a file (a linked worktree); setup leaves it";
+const REPLACED = "not the checkout setup cloned: it was replaced since";
+
+/** The record's name: the project's name and the repository's real path, so two checkouts of one project keep two records. */
+export function setupName(repo: EnvironmentRepository): string {
+  return `${repo.name}-${createHash("sha256").update(repo.dir).digest("hex").slice(0, 12)}`;
+}
+
+function openRepository(start: string): EnvironmentRepository {
+  const repo = findEnvironmentRepository(start);
+  if (repo === null) throw notFound(`no environment repository above ${path.resolve(start)}: no ${MANIFEST_FILE} with a project section in it or any folder above`);
+  return repo;
+}
+
+function recordPath(env: Env, name: string): string | null {
+  const root = openHome(env, false);
+  if (root === null) return null;
+  const file = path.join(root, ...storeParts(storeSpec(STORE), [name]));
+  return exists(file) ? file : null;
+}
+
+function readRecord(env: Env, name: string): Entry[] {
+  const text = readStore(env, STORE, [name]);
+  if (text === null) return [];
+  const bad = (): never => {
+    throw refused(`the setup record ${recordPath(env, name) ?? name} is not readable; check it or delete it (setup --undo then removes nothing)`);
+  };
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return bad();
+  }
+  const d = data as { schema?: unknown; cloned?: unknown };
+  if (d === null || typeof d !== "object" || d.schema !== 1 || !Array.isArray(d.cloned)) return bad();
+  return (d.cloned as unknown[]).map((e) => {
+    const x = e as Record<string, unknown>;
+    if (x === null || typeof x !== "object") return bad();
+    const str = (k: string): string => (typeof x[k] === "string" ? (x[k] as string) : bad());
+    const id = x.identity as Record<string, unknown> | undefined;
+    let identity: Identity | null = null;
+    if (id !== undefined) {
+      if (id === null || typeof id !== "object" || typeof id.dev !== "string" || typeof id.ino !== "string") return bad();
+      identity = { dev: id.dev, ino: id.ino };
+    }
+    const created = x.created === undefined ? [] : Array.isArray(x.created) && x.created.every((c) => typeof c === "string") ? (x.created as string[]) : bad();
+    return { member: str("member"), path: str("path"), dir: str("dir"), remote: str("remote"), branch: typeof x.branch === "string" ? x.branch : null, at: str("at"), identity, created, pending: x.pending === true };
+  });
+}
+
+function entryJson(e: Entry): Record<string, unknown> {
+  return { member: e.member, path: e.path, dir: e.dir, remote: e.remote, branch: e.branch, at: e.at, ...(e.identity ? { identity: e.identity } : {}), created: e.created, ...(e.pending ? { pending: true } : {}) };
+}
+
+/**
+ * Re-reads the record, applies `change` and writes the result (or deletes the file when no
+ * entry is left); returns the record file or null. There is no home lock yet (the environment
+ * roadmap's Phase 2 adds one): re-reading right before each write only narrows two concurrent runs.
+ */
+function updateRecord(env: Env, guard: GuardInput, repo: EnvironmentRepository, name: string, change: (current: Entry[]) => Entry[]): string | null {
+  const current = readRecord(env, name);
+  const next = change(current);
+  const json = (list: readonly Entry[]): string => JSON.stringify(list.map(entryJson));
+  if (json(next) === json(current)) return recordPath(env, name);
+  if (next.length === 0) {
+    deleteStore(env, STORE, [name]);
+    return null;
+  }
+  const text = `${JSON.stringify({ schema: 1, repository: repo.dir, name, cloned: next.map(entryJson) }, null, 2)}\n`;
+  return writeStore({ env, store: STORE, names: [name], text, guard });
+}
+
+/** The environment Git sees inside one member: no inherited repository, no walk up past the member's own folder. */
+function memberEnv(env: Env, dir: string): Env {
+  const out: Record<string, string | undefined> = { ...env };
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"]) delete out[k];
+  out.GIT_CEILING_DIRECTORIES = path.dirname(dir);
+  return out;
+}
+
+/** `git` inside a member, with fsmonitor off so a repository's own config starts no helper during a read. */
+function inMember(env: Env, dir: string, args: readonly string[]) {
+  return runGit(["-c", "core.fsmonitor=false", ...args], { cwd: dir, env: memberEnv(env, dir) });
+}
+
+/** The folder is a Git work tree of its own (not a stray `.git` that would let Git find a repository above). */
+function ownRepository(env: Env, dir: string): boolean {
+  const r = inMember(env, dir, ["rev-parse", "--show-toplevel"]);
+  if (r.status !== 0) return false;
+  try {
+    return fs.realpathSync.native(path.resolve(r.stdout.trim())) === fs.realpathSync.native(dir);
+  } catch {
+    return false;
+  }
+}
+
+/** The member's `.git` is a file: a linked worktree whose Git folder may lie anywhere. */
+function gitIsFile(dir: string): boolean {
+  try {
+    return fs.lstatSync(path.join(dir, ".git")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function originOf(env: Env, dir: string): string | null {
+  const r = inMember(env, dir, ["config", "--get", "remote.origin.url"]);
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+const random = (): string => randomBytes(6).toString("hex");
+
+const code = (err: unknown): string => (err as NodeJS.ErrnoException).code ?? (err as Error).message;
+
+/** Removes `from` and its parents up to `top` while they are empty folders this run created. */
+function removeCreated(from: string, top: string | undefined): void {
+  if (top === undefined) return;
+  for (let d = from; within(top, d); d = path.dirname(d)) {
+    try {
+      fs.rmdirSync(d);
+    } catch {
+      return;
+    }
+    if (d === top) return;
+  }
+}
+
+/** The folders from `top` (the first one mkdir created) down to `parent`, relative to the repository, outermost first. */
+function createdList(repoDir: string, top: string | undefined, parent: string): string[] {
+  if (top === undefined) return [];
+  const out: string[] = [];
+  for (let d = parent; within(top, d) && within(repoDir, d) && d !== repoDir; d = path.dirname(d)) out.unshift(path.relative(repoDir, d).split(path.sep).join("/"));
+  return out;
+}
+
+interface Outcome {
+  readonly result: SetupOutcome;
+  readonly reason: string | null;
+  readonly identity?: Identity;
+  readonly created?: readonly string[];
+}
+
+function cloneProblem(m: MemberView): Outcome | null {
+  if (m.remote === null) return { result: "skipped", reason: "no remote" };
+  const problem = remoteProblem(m.remote);
+  return problem === null ? null : { result: "failed", reason: `remote refused: ${problem}` };
+}
+
+/**
+ * Clones into a fresh folder beside the target that this run created, and moves it into place only
+ * when nothing is at the target; a failure removes that folder and never the target.
+ */
+function clone(env: Env, repo: EnvironmentRepository, m: MemberView): Outcome {
+  const problem = cloneProblem(m);
+  if (problem !== null) return problem;
+  const parent = path.dirname(m.dir);
+  const top = fs.mkdirSync(parent, { recursive: true });
+  const created = createdList(repo.dir, top, parent);
+  const real = realOrPlanned(m.dir);
+  if (real === null || !within(repo.dir, real)) {
+    removeCreated(parent, top);
+    return { result: "skipped", reason: "outside the environment repository; setup only places members below it" };
+  }
+  const tmp = path.join(parent, `.${path.basename(m.dir)}.agent-env-clone-${random()}`);
+  try {
+    fs.mkdirSync(tmp);
+  } catch (err) {
+    removeCreated(parent, top);
+    return { result: "failed", reason: `could not create a folder beside it (${code(err)})` };
+  }
+  const drop = (): void => {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    removeCreated(parent, top);
+  };
+  const args = ["clone", "--quiet", "--no-recurse-submodules", ...(m.branch ? ["--branch", m.branch] : []), "--", m.remote as string, tmp];
+  let r;
+  try {
+    r = runGit(args, { cwd: parent, env: memberEnv(env, parent) });
+  } catch (e) {
+    drop();
+    throw e;
+  }
+  if (r.status !== 0) {
+    drop();
+    return { result: "failed", reason: firstLine(r.stderr) };
+  }
+  if (exists(m.dir)) {
+    drop();
+    return { result: "skipped", reason: "something appeared at its path while setup cloned; setup leaves it" };
+  }
+  let identity: Identity;
+  try {
+    const st = fs.statSync(path.join(tmp, ".git"), { bigint: true });
+    identity = { dev: String(st.dev), ino: String(st.ino) };
+    fs.renameSync(tmp, m.dir);
+  } catch (err) {
+    drop();
+    return { result: "failed", reason: `could not move the clone into place (${code(err)})` };
+  }
+  return { result: "cloned", reason: null, identity, created };
+}
+
+function fetch(env: Env, m: MemberView): Outcome {
+  if (gitIsFile(m.dir)) return { result: "skipped", reason: LINKED };
+  if (!ownRepository(env, m.dir)) return { result: "skipped", reason: "its .git does not open as a repository of its own; setup never touches it" };
+  if (m.remote !== null && originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
+  const status = inMember(env, m.dir, ["status", "--porcelain=v1", "--untracked-files=normal"]);
+  if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
+  if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
+  const r = inMember(env, m.dir, ["fetch", "--no-recurse-submodules"]);
+  return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
+}
+
+/** Paths of present members inside the repository that the repository's own Git does not ignore. */
+function unignoredMembers(env: Env, repo: EnvironmentRepository, members: readonly MemberView[]): string[] {
+  if (!exists(path.join(repo.dir, ".git"))) return [];
+  return members
+    .filter((m) => m.state !== "outside" && exists(m.dir))
+    .map((m) => m.path)
+    .filter((p) => runGit(["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", p], { cwd: repo.dir, env: memberEnv(env, repo.dir) }).status !== 0);
+}
+
+/** Clones missing members, fetches clean present ones, skips everything else and says why; records what it cloned. */
+export function setup(input: { env: Env; start: string; with: readonly string[]; guard: GuardInput }): SetupResult {
+  const repo = openRepository(input.start);
+  const view = projectView(repo, input.start);
+  const names = view.members.map((m) => m.name);
+  const unknown = input.with.filter((w) => !names.includes(w));
+  if (unknown.length) throw usage(`no member ${unknown.map((u) => JSON.stringify(u)).join(", ")} in ${repo.file}; members: ${names.join(", ")}`);
+  const name = setupName(repo);
+  const decide = (m: MemberView): Outcome | "clone" | "fetch" => {
+    if (m.state === "outside") return { result: "skipped", reason: "outside the environment repository; setup only places members below it" };
+    if (m.optional && !input.with.includes(m.name)) return { result: "skipped", reason: `optional; setup --with ${m.name} clones it` };
+    if (m.state === "missing") return cloneProblem(m) ?? "clone";
+    if (m.state === "not-a-folder") return { result: "skipped", reason: "a file is there, not a folder; setup never touches it" };
+    if (m.state === "not-a-repository") return { result: "skipped", reason: "a folder with no .git is there; setup never touches it" };
+    return "fetch";
+  };
+  const plan = view.members.map((m) => ({ m, d: decide(m) }));
+  const planned = new Set(plan.filter((p) => p.d === "clone").map((p) => p.m.name));
+  const entry = (m: MemberView, o: Partial<Outcome>, pending: boolean): Entry => ({
+    member: m.name,
+    path: m.path,
+    dir: m.dir,
+    remote: m.remote as string,
+    branch: m.branch,
+    at: new Date().toISOString(),
+    identity: o.identity ?? null,
+    created: o.created ?? [],
+    pending,
+  });
+  // Recorded before the first clone, so a record that cannot be written stops the run before anything is cloned.
+  if (planned.size > 0) updateRecord(input.env, input.guard, repo, name, (cur) => [...cur.filter((e) => !planned.has(e.member)), ...plan.filter((p) => p.d === "clone").map((p) => entry(p.m, {}, true))]);
+  const cloned: Entry[] = [];
+  const members: SetupMember[] = plan.map(({ m, d }) => {
+    const out: Outcome = d === "fetch" ? fetch(input.env, m) : d === "clone" ? clone(input.env, repo, m) : d;
+    if (out.result === "cloned") cloned.push(entry(m, out, false));
+    return { name: m.name, path: m.path, dir: m.dir, result: out.result, reason: out.reason };
+  });
+  const record = updateRecord(input.env, input.guard, repo, name, (cur) => [...cur.filter((e) => !planned.has(e.member) && (e.pending || exists(e.dir))), ...cloned]);
+  const unignored = unignoredMembers(input.env, repo, view.members);
+  return { repository: repo.dir, file: repo.file, name: repo.name, members, record, ok: members.every((m) => m.result !== "failed"), unignored };
+}
+
+/** What in a checkout is the person's, or null when it holds nothing but what setup cloned. */
+function localWork(env: Env, dir: string): string | null {
+  const ask = (args: string[]): string | null => {
+    const r = inMember(env, dir, args);
+    if (r.status !== 0) throw new Error(firstLine(r.stderr));
+    return r.stdout.trim() === "" ? null : r.stdout;
+  };
+  try {
+    if (ask(["status", "--porcelain=v1", "--untracked-files=all", "--ignored"]) !== null) return "uncommitted, untracked or ignored files";
+    if (/^(?:[a-z]|S) /m.test(ask(["ls-files", "-v"]) ?? "")) return "files hidden by assume-unchanged or skip-worktree";
+    if (ask(["stash", "list"]) !== null) return "a stash";
+    if (ask(["rev-list", "-n", "1", "--all", "--reflog", "--not", "--remotes"]) !== null) return "commits not on a remote, the reflog included";
+    const trees = (ask(["worktree", "list", "--porcelain"]) ?? "").split(/\r?\n/).filter((l) => l.startsWith("worktree ")).length;
+    if (trees > 1) return "other worktrees use it";
+  } catch (err) {
+    return `git could not check it (${(err as Error).message})`;
+  }
+  return null;
+}
+
+/** Why the checkout at `dir` is not the one setup cloned and left untouched, or null. */
+function checkoutReason(env: Env, e: Entry, dir: string): string | null {
+  let gst: fs.BigIntStats;
+  try {
+    gst = fs.lstatSync(path.join(dir, ".git"), { bigint: true });
+  } catch {
+    return "no longer a repository";
+  }
+  if (gst.isFile()) return LINKED;
+  if (!gst.isDirectory() || !ownRepository(env, dir)) return "no longer a repository";
+  if (e.identity === null) return "recorded without an identity; check and delete it yourself";
+  if (String(gst.dev) !== e.identity.dev || String(gst.ino) !== e.identity.ino) return REPLACED;
+  if (originOf(env, dir) !== e.remote) return REPLACED;
+  return localWork(env, dir);
+}
+
+/** Why a recorded member stays, or null when it may go. */
+function keepReason(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
+  const expected = path.join(repo.dir, ...e.path.split("/"));
+  if (!within(repo.dir, expected)) return "outside the environment repository";
+  if (expected !== e.dir) return "recorded at another place (the environment repository moved since setup)";
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(expected);
+  } catch {
+    return "already gone";
+  }
+  if (e.pending) return "setup did not finish cloning it; check and delete it yourself";
+  if (st.isSymbolicLink()) return "a symlink";
+  if (realOrPlanned(expected) !== expected) return "a symlink";
+  if (!st.isDirectory()) return "no longer a repository";
+  return checkoutReason(env, e, expected);
+}
+
+/** The checks again on the folder moved aside: still a real folder inside the repository, reached through no symlink, holding nothing of the person's. */
+function recheck(env: Env, repo: EnvironmentRepository, e: Entry, aside: string): string | null {
+  try {
+    const st = fs.lstatSync(aside);
+    if (st.isSymbolicLink() || !st.isDirectory()) return "a symlink";
+    if (!within(fs.realpathSync.native(repo.dir), fs.realpathSync.native(aside))) return "outside the environment repository";
+    for (let d = path.dirname(aside); d !== repo.dir && within(repo.dir, d); d = path.dirname(d)) if (fs.lstatSync(d).isSymbolicLink()) return "a symlink";
+  } catch (err) {
+    return `could not check it after moving it aside (${code(err)})`;
+  }
+  return checkoutReason(env, e, aside);
+}
+
+/** Removes the folders the clone created, innermost first, while they are empty and no symlink. */
+function removeCreatedFolders(repoDir: string, created: readonly string[]): void {
+  for (const rel of [...created].reverse()) {
+    const d = path.join(repoDir, ...rel.split("/"));
+    if (d === repoDir || !within(repoDir, d)) continue;
+    try {
+      if (fs.lstatSync(d).isSymbolicLink()) continue;
+      fs.rmdirSync(d);
+    } catch {
+      // Not empty or already gone: it stays.
+    }
+  }
+}
+
+/** Moves the member aside, checks it again there, and removes it; returns why it stays, or null once it is gone. */
+function removeMember(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
+  const aside = path.join(path.dirname(e.dir), `.${path.basename(e.dir)}.agent-env-undo-${random()}`);
+  try {
+    fs.renameSync(e.dir, aside);
+  } catch (err) {
+    return `could not be moved aside to remove it (${code(err)})`;
+  }
+  const why = recheck(env, repo, e, aside);
+  if (why !== null) {
+    try {
+      fs.renameSync(aside, e.dir);
+    } catch (err) {
+      return `${why}; it is at ${aside} and could not be moved back (${code(err)})`;
+    }
+    return why;
+  }
+  // Residual: a write through a handle opened before the move still lands in the folder removed here.
+  fs.rmSync(aside, { recursive: true, force: true, maxRetries: 3 });
+  removeCreatedFolders(repo.dir, e.created);
+  return null;
+}
+
+/** Removes the members setup cloned that hold nothing of the person's; names every other one and why it stays. */
+export function undoSetup(input: { env: Env; start: string; guard: GuardInput }): UndoResult {
+  const repo = openRepository(input.start);
+  const view = projectView(repo, input.start);
+  const name = setupName(repo);
+  const entries = readRecord(input.env, name);
+  const recorded = new Set(entries.map((e) => e.member));
+  const removed: { name: string; dir: string }[] = [];
+  const kept: { name: string; dir: string; reason: string }[] = [];
+  const done = new Set<string>();
+  for (const e of entries) {
+    const reason = keepReason(input.env, repo, e) ?? removeMember(input.env, repo, e);
+    if (reason === null) {
+      removed.push({ name: e.member, dir: e.dir });
+      done.add(e.member);
+      continue;
+    }
+    kept.push({ name: e.member, dir: e.dir, reason });
+    if (reason === "already gone") done.add(e.member);
+  }
+  for (const m of view.members) if (!recorded.has(m.name)) kept.push({ name: m.name, dir: m.dir, reason: "not cloned by setup" });
+  const record = done.size > 0 ? updateRecord(input.env, input.guard, repo, name, (cur) => cur.filter((e) => !done.has(e.member))) : recordPath(input.env, name);
+  const note = entries.length === 0 ? "no setup record for this environment repository; nothing removed" : null;
+  return { repository: repo.dir, name: repo.name, removed, kept, record, note };
+}
+
+const ascii = (s: string): string => s.replace(/[^\x20-\x7e\n]/g, "?");
+
+export function setupText(r: SetupResult): string {
+  const w1 = Math.max(4, ...r.members.map((m) => m.name.length));
+  const w2 = Math.max(4, ...r.members.map((m) => m.path.length));
+  const out = [`${r.name}  ${r.repository}`];
+  for (const m of r.members) out.push(`  ${m.name.padEnd(w1)} ${m.path.padEnd(w2)} ${m.result}${m.reason ? `  (${m.reason})` : ""}`);
+  if (r.unignored.length) out.push(`not ignored by ${path.basename(r.repository)}'s Git: add these to its .gitignore: ${r.unignored.join(", ")}`);
+  out.push(r.record ? `record: ${r.record}` : "record: none (setup cloned nothing)");
+  return ascii(`${out.join("\n").replace(/ +$/gm, "")}\n`);
+}
+
+export function undoText(r: UndoResult): string {
+  const all = [...r.removed.map((x) => ({ ...x, what: "removed" })), ...r.kept.map((x) => ({ name: x.name, dir: x.dir, what: `kept  (${x.reason})` }))];
+  const w1 = Math.max(4, ...all.map((m) => m.name.length));
+  const out = [`${r.name}  ${r.repository}`];
+  if (r.note) out.push(r.note);
+  for (const m of all) out.push(`  ${m.name.padEnd(w1)} ${m.dir} ${m.what}`);
+  out.push(r.record ? `record: ${r.record} (the members kept)` : "record: none left");
+  return ascii(`${out.join("\n")}\n`);
+}

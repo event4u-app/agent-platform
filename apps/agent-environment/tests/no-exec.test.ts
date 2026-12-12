@@ -1,6 +1,7 @@
 // init, plan, doctor and home start no process: run each under a preload that makes every child_process starter throw.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -46,4 +47,13 @@ test("plan succeeds with every process starter blocked", (t) => {
   const r = blocked(tempHome(t), root, CLI, ["plan", "--json"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).environment, "vars@main");
+});
+
+test("project (the environment repository's reader) succeeds with every process starter blocked", (t) => {
+  const repo = path.join(tempDir(t), "shop-environment");
+  fs.mkdirSync(path.join(repo, "shop-api", ".git"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "agent-environment.yml"), "schema: 1\nname: shop\nproject:\n  members:\n    api: { path: shop-api }\n");
+  const r = blocked(tempHome(t), path.join(repo, "shop-api"), CLI, ["project", "--json"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).members[0].state, "present");
 });
