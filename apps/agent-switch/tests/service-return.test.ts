@@ -112,18 +112,19 @@ test("the offer is due only while on, recorded, Nexus gone, and this product's o
     nexusFound: () => o.nexus ?? false,
     owner: () => o.owner ?? "none",
     fence: () => null,
+    nexusRuns: () => null,
   });
   P.setServiceReturnOffer(true);
-  assert.deepEqual(S.serviceReturnStatus(deps()), { enabled: true, due: false, since: null, fenced: null }, "no record");
+  assert.deepEqual(S.serviceReturnStatus(deps()), { enabled: true, due: false, since: null, fenced: null, state: "none", release: null }, "no record");
 
   fs.writeFileSync(RECORD, JSON.stringify({ at, platform: "darwin" }));
-  assert.deepEqual(S.serviceReturnStatus(deps()), { enabled: true, due: true, since: at, fenced: null });
+  assert.deepEqual(S.serviceReturnStatus(deps()), { enabled: true, due: true, since: at, fenced: null, state: "due", release: null });
   assert.equal(S.serviceReturnStatus(deps({ nexus: true })).due, false, "Nexus still there");
   assert.equal(S.serviceReturnStatus(deps({ owner: "own" })).due, false, "this product's service installed (this or another build)");
   assert.equal(S.serviceReturnStatus(deps({ owner: "Agent Nexus" })).due, true, "a manifest left by Nexus is not this product's service");
 
   P.setServiceReturnOffer(false);
-  assert.deepEqual(S.serviceReturnStatus(deps()), { enabled: false, due: false, since: at, fenced: null });
+  assert.deepEqual(S.serviceReturnStatus(deps()), { enabled: false, due: false, since: at, fenced: null, state: "none", release: null });
   P.setServiceReturnOffer(true);
 
   fs.writeFileSync(RECORD, "not json");
@@ -149,11 +150,14 @@ test("fenced by an owner record that still names Nexus: status says so, the CLI 
   fs.writeFileSync(RECORD, JSON.stringify({ at: "2026-12-01T10:00:00.000Z", platform: "darwin" }));
   const owner = path.join(process.env.AGENT_SWITCH_HOME!, "owner.json");
   fs.writeFileSync(owner, JSON.stringify({ v: 1, product: OTHER.npm, generation: 1, command: null, service: OTHER.label, autostart: "x", since: "2026-12-01T09:00:00.000Z" }));
-  const deps = { nexusFound: () => false, owner: () => "none" };
+  // Nexus may still run (a fresh heartbeat or its service): the plain fence, no release offered.
+  const deps = { nexusFound: () => false, owner: () => "none", nexusRuns: () => ({ code: "registered" as const, reason: "its background service is registered" }) };
   try {
     const s = S.serviceReturnStatus(deps);
     assert.equal(s.due, true);
     assert.match(s.fenced ?? "", /Agent Nexus is installed for this user/);
+    assert.equal(s.state, "fenced");
+    assert.equal(s.release, null);
     const out: string[] = [];
     const log = console.log;
     console.log = (l: string) => void out.push(l);
@@ -213,7 +217,7 @@ test("e2e: `service return` runs in this CLI also while an Agent Nexus beside it
     assert.equal(spawnSync(process.execPath, [cli, "list"], { env, encoding: "utf8" }).status, 7, "other commands go to Nexus");
     const r = spawnSync(process.execPath, [cli, "service", "return", "status", "--json"], { env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(JSON.parse(r.stdout), { enabled: true, due: false, since: "2026-12-01T10:00:00.000Z", fenced: null }, "Nexus is still there: not due");
+    assert.deepEqual(JSON.parse(r.stdout), { enabled: true, due: false, since: "2026-12-01T10:00:00.000Z", fenced: null, state: "none", release: null }, "Nexus is still there: not due");
   } finally {
     fs.rmSync(path.dirname(path.dirname(path.dirname(nm))), { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });

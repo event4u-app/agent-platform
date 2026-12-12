@@ -989,7 +989,8 @@
       },
       "markers": [
         "owner.json"
-      ]
+      ],
+      "note": "Every change of hands (claimOwner here and Agent Switch's release of a stale Agent Nexus claim) takes the lock directory owner.json.lock beside it (row locks); removed when released, taken over after 10 s."
     },
     {
       "name": "replace-intent",

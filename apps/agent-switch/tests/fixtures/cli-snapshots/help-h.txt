@@ -58,7 +58,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch picks [--limit N] [--json]      which account each wrapped start chose, and why
   agent-switch limits [--provider P] [--json]  every account's limits from cache: usable or why not, and how fresh
   agent-switch switch list|show|request|decide|finish … [--json]   switch requests near a limit: raise one, record your decision (first decision counts), or claim a move and finish it
-  agent-switch link [on|off|status] [--json]    let agent-config connect (default on)
+  agent-switch link [on|off|status] [--json]    let agent-config connect (default off)
   agent-switch nexus-bridge [status] [--json]   beside Agent Nexus every command goes to agent-nexus (AGENT_SWITCH_BRIDGE=off keeps them here)
   agent-switch pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)
   agent-switch mcp serve                        the local MCP server agent-config starts over stdio
@@ -77,6 +77,7 @@ Run with no command to launch the tray/menubar GUI (single-instance).
   agent-switch shellenv install [--shell S] [--json]   add it to your shell's startup file
   agent-switch service run|start|stop|status|install|uninstall   background usage daemon
   agent-switch service return [status|on|off|dismiss] [--json]   offer the service again once Agent Nexus is gone, after its step-down removed it (default on; only asks)
+  agent-switch service return release [--confirm --offer <token>] [--json]   release the owner record Agent Nexus left behind, once its CLI is not found and its service is not running (explains without --confirm; the token comes from service return status)
   agent-switch notifications [clear] [--json]  recent notifications (usage-limit suggestions, fetch failures)
   agent-switch notify --kind K --title T --message M [--json]   record a notification event
   agent-switch os-notify [on|off|status] [--json]   daemon-side OS desktop notifications, Linux/Windows (default off; macOS: the app shows them)
