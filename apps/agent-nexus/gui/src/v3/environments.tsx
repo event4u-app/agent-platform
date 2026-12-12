@@ -6,12 +6,12 @@
  */
 
 import { useState } from "react";
-import { EnvironmentCard, Overview, type ShareCredential } from "@event4u/environment-ui";
+import { Overview, type ShareCredential } from "@event4u/environment-ui";
 
 import { t } from "../i18n/index.js";
 import type { EnvironmentView } from "../environment-bridge.js";
-import { EnvironmentEditor } from "./environment-cards.js";
 import type { EnvironmentActions } from "./adapter/environments.js";
+import { EnvironmentEditor, WiredCard } from "./environment-cards.js";
 import { PageBody } from "./pages.js";
 
 export const ENVIRONMENT_INSTALL_COMMAND = "npm install -g @event4u/agent-environment";
@@ -39,17 +39,7 @@ export function EnvironmentsPage({ view, now, busy, actions, credentials = {} }:
             const env = current(view, selected);
             return env ? (
               <div className="flex flex-col gap-1.5">
-                <EnvironmentCard
-                  env={env}
-                  now={now}
-                  busy={busy.has(env.id)}
-                  onOpen={actions.open}
-                  onCopy={actions.copy}
-                  onStart={(id) => void actions.start(id)}
-                  onStop={(id) => void actions.stop(id)}
-                  onExtend={(id) => void actions.extend(id)}
-                  onRemove={(id) => void actions.park(id)}
-                />
+                <WiredCard key={env.id} env={env} now={now} busy={busy} actions={actions} />
                 <EnvironmentEditor env={env} now={now} busy={busy.has(env.id)} actions={actions} credential={credentials[env.id]} />
               </div>
             ) : null;

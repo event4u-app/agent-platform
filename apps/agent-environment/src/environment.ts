@@ -22,6 +22,7 @@ import { checkSwitchValue, type ChangeReader, gitChanges, meaningsOf, planSelect
 import { readSettings } from "./settings.js";
 import type { ClockName } from "./manifest.js";
 import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
+import { type Weight, weightOfPlan, weightView } from "./weight.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
 import { resolveTrees } from "./trees.js";
@@ -82,6 +83,7 @@ export interface PlanView {
   maximum: string | null;
   links: { from: string; to: string }[];
   switches: { name: string; kind: string; value: string; values: readonly string[]; source: string; detail: string }[];
+  weight: Weight;
   leftOut: string[];
   dependencies: { service: string; manager: string; path: string; cache: string }[];
   dataClass: string;
@@ -103,6 +105,7 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
   const port = existing?.port ?? portOf(env, slot);
   const trees = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
   const sw = resolveSwitches(t.manifest, existing ? { values: existing.switches, sources: existing.switchSources ?? {} } : null, trees, switchFlags, deps.changes ?? gitChanges);
+  const switchRows = Object.entries(t.manifest.switches).map(([name, s]) => ({ name, kind: s.kind, value: sw.values[name] as string, values: s.values, source: sw.sources[name]?.source ?? "default", detail: sw.sources[name]?.detail ?? "" }));
   const sel = planSelection(t.manifest, model, sw.values);
   const dc = dataClassOf(t.manifest);
   const clocks = existing && forFlag === undefined ? restartLifetime(existing.clocks, deps.now()) : resolveClocks({ flag: forFlag ? { lifetime: forFlag } : {}, manifest: t.manifest.lifetime, setting: readSettings(env).clocks, maximum: t.manifest.lifetimeMaximum }, deps.now());
@@ -123,7 +126,8 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
     clocks,
     maximum: t.manifest.lifetimeMaximum,
     links: t.manifest.links.filter((l) => !sel.leftOut.includes(l.from) && !sel.leftOut.includes(l.to)).map((l) => ({ from: l.from, to: l.to })),
-    switches: Object.entries(t.manifest.switches).map(([name, s]) => ({ name, kind: s.kind, value: sw.values[name] as string, values: s.values, source: sw.sources[name]?.source ?? "default", detail: sw.sources[name]?.detail ?? "" })),
+    switches: switchRows,
+    weight: weightView(weightOfPlan(switchRows)),
     leftOut: sel.leftOut,
     dependencies: Object.entries(t.manifest.dependencies).map(([service, d]) => ({ service, manager: d.manager, path: d.path, cache: cacheVolume(d.manager) })),
     dataClass: dc.class,
@@ -665,15 +669,21 @@ function opsOf(env: Env, id: string): string[] {
 
 export interface StatusView extends EnvRecord {
   services: { service: string; state: string; health: string }[] | null;
+  /** With --services: the values each switch takes; null when not live or no manifest. */
+  switchValues?: Record<string, readonly string[]> | null;
 }
 
 export async function statusOf(env: Env, deps: Deps, rec: EnvRecord, live: boolean): Promise<StatusView> {
   let services: StatusView["services"] = null;
+  let switchValues: Record<string, readonly string[]> | null = null;
   if (live && RUNNING.includes(rec.state)) {
     const m = loadManifestOr(rec);
-    if (m) services = await psServices(deps.engine, target(env, rec, m));
+    if (m) {
+      services = await psServices(deps.engine, target(env, rec, m));
+      switchValues = Object.fromEntries(Object.entries(m.switches).map(([name, s]) => [name, s.values]));
+    }
   }
-  return { ...rec, services };
+  return live ? { ...rec, services, switchValues } : { ...rec, services };
 }
 
 export const allStates = listStates;
