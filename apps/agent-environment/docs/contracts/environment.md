@@ -343,8 +343,8 @@ the retention was set when the environment started.
 
 ## `sweep`
 
-Runs before every command (except `help`, the detached worker and the
-supervisor) when a deadline passed or an
+Runs before every command (except `help`, the detached worker, the supervisor
+and `mcp serve`, and a command given `--read-only`) when a deadline passed or an
 operation is open, and as `agent-environment sweep`, which also rebuilds lost
 state files (§ Labels). Idempotent; an
 engine error on one environment is reported and the others go on. Finished
@@ -356,9 +356,50 @@ operation records older than 7 days are dropped.
 3 busy (a lock held by another live process, or an operation running) · 4 refused
 by the secret guard · 5 the container engine does not answer.
 
+## Agents: `mcp serve` (roadmap 5.1)
+
+`agent-environment mcp serve [--read-only]`: a stdio MCP server, JSON-RPC 2.0
+one message per line, no SDK, no port, no network, after the repository's
+`docs/contracts/mcp.md` (tool register, annotations, caps). Each tool runs this
+CLI in the server's process with `--json`, and its caller is always an agent,
+whatever the process looks like: a lifetime of `never` and a lifetime past the
+rules of § Opening rules are refused exactly as for an agent in a terminal.
+
+| Tool | Command | Tier |
+|---|---|---|
+| `environment_plan {tree?, for?}` | `plan --read-only` | 0 |
+| `environment_status {env?}` | `status [<env>] --read-only` | 0 |
+| `url_get {env?}` | `url [<env>] --read-only` | 0 |
+| `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
+| `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
+| `environment_stop {}` | `stop` | 2 |
+| `environment_toggle {name, value}` | `switch <env> <name> on\|off` once that command exists (roadmap Phase 6); until then `isError: true`, "not available until switches land" | 2 |
+| `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
+
+The acting tools take no environment id and no tree: they act on the
+environment of the folder the server was started in. Not offered: `share`,
+`remove` (with or without `--data`), `reset`, `settings`, a lifetime of `never`.
+A refusal is `isError: true` with the CLI's sentence.
+
+## A reviewer reads, never acts (roadmap 5.4)
+
+A reviewer gets the address and the logs of another's environment without
+starting or changing anything:
+
+- **CLI:** `plan`, `status`, `url` and `logs` take `--read-only`: the sweep that
+  runs before every command is skipped, and nothing is written (`status
+  --surface` is refused with it). The command answers what the state file says,
+  also for an environment past its deadline.
+- **MCP:** `agent-environment mcp serve --read-only` serves the four reads alone
+  (with their own instructions); a call of an acting tool answers `isError: true`.
+  The full server's reads pass `--read-only` as well.
+
+A reviewer that needs an environment of its own asks for it like every agent:
+the full server, or `up`, in its own tree.
+
 ## Not in this contract yet
 
-`mcp serve` (Phase 5); switching a running environment (Phase 6); `reset` and the data
+Switching a running environment (Phase 6); `reset` and the data
 class (Phase 7); `share` (Phase 8). Their seams: the three clocks in every record,
 `switches` in the manifest and the state, `bind.shared` in the state and the
 gateway binding.

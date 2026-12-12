@@ -45,6 +45,9 @@ Commands
                        the global defaults clock.lifetime, clock.retention,
                        clock.share, clock.warning, ports.base and slots.max; a
                        change reaches only environments started afterwards
+  mcp serve [--read-only]
+                       the MCP server for agents (stdio); --read-only serves
+                       plan, status, url and logs alone and changes nothing
   help, --help, --version
 
 Options
@@ -54,6 +57,8 @@ Options
   --tree <repo>=<dir>  run one repository from <dir> (repeatable); else the tree of
                        that name under <repo>/.worktrees/, else its main checkout
   --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
+  --read-only          plan, status, url, logs: change nothing, not even what
+                       sweep would enforce (for a reviewer)
   --surface <name>     status: a window or tray that shows the warnings; while
                        one read status in the last 3 minutes, no notification
   --json               the contract (docs/contracts/environment.md); up prints

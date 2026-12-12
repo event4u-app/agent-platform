@@ -212,7 +212,7 @@ for (const [fault, expected] of [
 const SEEDED_ID = "11111111-2222-3333-4444-555555555555";
 const SEEDED = `claude/work/${SEEDED_ID}`;
 
-const MODULES = process.env.CONTRACT_MODULE ? [process.env.CONTRACT_MODULE] : ["agent-switch", "agent-nexus", "agent-space"];
+const MODULES = process.env.CONTRACT_MODULE ? [process.env.CONTRACT_MODULE] : ["agent-switch", "agent-nexus", "agent-space", "agent-environment"];
 
 for (const module of MODULES) {
   const dir = path.join(ROOT, "apps", module);
@@ -229,14 +229,17 @@ for (const module of MODULES) {
     PRIVACY_NET_LOG: netLog,
     // Agent Space: a temporary home, Git without the person's config.
     ...(module === "agent-space" ? { EVENT4U_SPACE_HOME: path.join(home, "space"), GIT_CONFIG_GLOBAL: path.join(home, "no-gitconfig"), GIT_CONFIG_NOSYSTEM: "1" } : {}),
+    // Agent Environment: a temporary home, and no docker to reach (a read calls none).
+    ...(module === "agent-environment" ? { EVENT4U_ENVIRONMENT_HOME: path.join(home, "environment"), EVENT4U_ENVIRONMENT_DOCKER: path.join(home, "no-docker") } : {}),
   };
   // Space reads by the folder it starts in: a temporary one that is no Git work tree, so it serves nothing.
-  const cwd = module === "agent-space" ? home : undefined;
+  // Environment acts on the folder it starts in: a temporary one with no manifest.
+  const cwd = module === "agent-space" || module === "agent-environment" ? home : undefined;
   const serve = (args) => (input) => spawnSync(process.execPath, [bin, "mcp", "serve", ...args], { env, input, cwd, encoding: "utf8", timeout: 30_000 });
   // Nexus's widest door (every group) over one seeded session whose title and answer exceed a field (§ Switches and cap).
   // The acting group (Phase 8) is asked beside link: tools/list only, no act is called, no agent starts.
   // The clips and shot groups are asked beside two others: tools/list only, clip_add and shot_request are not called.
-  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"], ["--groups", "link,act"], ["--groups", "link,sessions,clips"], ["--groups", "link,sessions,shot"]] : [[]];
+  const doors = module === "agent-nexus" ? [[], ["--groups", "link,sessions,catalog"], ["--groups", "link,act"], ["--groups", "link,sessions,clips"], ["--groups", "link,sessions,shot"]] : module === "agent-environment" ? [[], ["--read-only"]] : [[]];
   if (module === "agent-nexus") seedSession(env.AGENT_SWITCH_HOME);
   const seededProjects = module === "agent-nexus" ? seedProjects(env.AGENT_SWITCH_HOME) : null;
 
@@ -260,6 +263,15 @@ for (const module of MODULES) {
       assert.deepEqual(problems.facts.tools, ["space_list", "space_read", "space_add"]);
       const net = fs.existsSync(netLog) ? fs.readFileSync(netLog, "utf8").split("\n").filter(Boolean) : [];
       assert.deepEqual(net, [], "mcp serve opened no network connection");
+    });
+  }
+
+  if (module === "agent-environment") {
+    test("agent-environment: mcp serve --read-only serves the four reads alone and refuses an acting call", () => {
+      const s = session(serve(["--read-only"]), [init(1, "2025-06-18"), INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "environment_stop", arguments: {} } }]);
+      assert.deepEqual(s.byId(2)?.result?.tools.map((t) => t.name), ["environment_plan", "environment_status", "url_get", "logs_read"]);
+      assert.equal(s.byId(3)?.result?.isError, true);
+      assert.equal(fs.existsSync(env.EVENT4U_ENVIRONMENT_HOME), false, "no read, and no refused act, created the home");
     });
   }
 

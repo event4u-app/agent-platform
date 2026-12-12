@@ -207,12 +207,13 @@ test("warnings: a line in status --json within the lead before each running cloc
   assert.deepEqual(warningsOf([{ ...rec, clocks: { ...rec.clocks, share: { value: "2h", source: "built-in", deadline: iso(clock.t + M) } } }], new Date(clock.t), "15m").map((w) => w.clock), ["lifetime"], "an unshared environment has no share warning");
 });
 
-test("status --surface records an open surface", async (t) => {
+test("status --surface records an open surface; it does not go with --read-only", async (t) => {
   const f = fixture(t);
   assert.equal((await cli(f, ["status", "--json", "--surface", "nexus"])).code, 0);
   const seen = JSON.parse(fs.readFileSync(path.join(f.home, "surfaces.json"), "utf8"));
   assert.deepEqual(Object.keys(seen), ["nexus"]);
   assert.equal((await cli(f, ["status", "--surface", "Nexus Window"])).code, 2);
+  assert.equal((await cli(f, ["status", "--surface", "nexus", "--read-only"])).code, 2);
 });
 
 test("labels carry the deadlines; sweep rebuilds a lost state file from them, newest gateway labels first", async (t) => {

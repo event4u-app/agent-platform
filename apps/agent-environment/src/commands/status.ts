@@ -12,6 +12,7 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const given = c.a.positional[1];
   const surface = c.a.one.get("surface");
   if (surface !== undefined) {
+    if (c.a.flags.has("read-only")) throw usage("--surface records that a surface is open, so it does not go with --read-only");
     touchSurface(c.env, checkSurface(surface), c.deps.now(), c.deps.guard);
   }
   const now = c.deps.now();

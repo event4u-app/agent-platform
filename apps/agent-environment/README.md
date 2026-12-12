@@ -28,6 +28,8 @@ agent-environment sweep                 # stop what ran out, remove what is past
 agent-environment lifetime              # the three clocks of this tree's environment
 agent-environment lifetime --extend 1h  # later; --for, --keep and --share-for set a clock
 agent-environment settings set clock.lifetime 4h   # a default for environments started from now on
+agent-environment url shop.main --read-only         # a reviewer's read: no sweep, nothing written
+agent-environment mcp serve             # the MCP server for agents (--read-only: reads alone)
 agent-environment help
 ```
 
