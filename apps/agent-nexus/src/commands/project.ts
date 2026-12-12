@@ -36,6 +36,7 @@ import {
   type WriteOpts,
 } from "../projects.js";
 import { StoreRefused } from "../store-guard.js";
+import { importEnvironment, shareEnvironment } from "../environment-import.js";
 
 const USAGE = [
   "usage: agent-nexus project list [--all] [--json]",
@@ -47,6 +48,8 @@ const USAGE = [
   "       agent-nexus project pin|archive <project> [--off] [--revision N] [--json]",
   "       agent-nexus project relink <project> (<member> <dir> | --auto --expect V) [--json]",
   "       agent-nexus project import-ide <project> --expect V [--json]",
+  "       agent-nexus project import-environment [<dir>] [--project P] [--name N] [--expect V] [--json]",
+  "       agent-nexus project share-environment <project> [--write --expect V] [--json]",
   "       agent-nexus project resolve [<dir>] [--project P] [--repo R] [--start] [--json]",
   "       agent-nexus project git <project> [--fetch <member>] [--json]",
   "       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--advisor A] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]",
@@ -160,6 +163,35 @@ function cmdImportIde(ref: string | undefined, flags: Record<string, string | bo
   out(!!flags.json, { ok: true, project: view(now), added: drift.missing.map((l) => l.path) }, `Added to ${now.name}: ${drift.missing.map((l) => l.path).join(", ")}`);
 }
 
+function cmdImportEnvironment(dir: string | undefined, flags: Record<string, string | boolean>): void {
+  const str = (k: string): string | undefined => {
+    if (flags[k] === true) throw new ProjectError("bad-value", `--${k} needs a value`);
+    return typeof flags[k] === "string" ? (flags[k] as string) : undefined;
+  };
+  const project = str("project");
+  if (dir === undefined && project === undefined) die(USAGE);
+  const name = str("name");
+  const expect = str("expect");
+  const r = importEnvironment({ ...(dir !== undefined ? { dir } : {}), ...(project !== undefined ? { project } : {}), ...(name !== undefined ? { name } : {}), ...(expect !== undefined ? { expect } : {}) });
+  const missing = r.missing.length ? `\nNot checked out (agent-environment setup clones them): ${r.missing.map((m) => `${m.name} (${m.path}, ${m.state})`).join(", ")}` : "";
+  const text = r.written ? `${line(r.project)} — from ${r.repository}${r.added.length ? `\nAdded: ${r.added.join(", ")}` : ""}` : `${line(r.project)} already holds every checked-out member of ${r.repository}`;
+  out(!!flags.json, { ...r, project: view(r.project) }, `${text}${missing}`);
+}
+
+function cmdShareEnvironment(ref: string | undefined, flags: Record<string, string | boolean>): void {
+  if (!ref) die(USAGE);
+  if (flags.expect === true) throw new ProjectError("bad-value", "--expect needs the version shown");
+  const expect = typeof flags.expect === "string" ? flags.expect : undefined;
+  const r = shareEnvironment(ref, { write: flags.write === true, ...(expect !== undefined ? { expect } : {}) });
+  const adds = r.changes.filter((c): c is { change: "add"; member: string; path: string } => typeof c === "object" && c !== null && (c as { change?: unknown }).change === "add");
+  const text = !adds.length
+    ? `${r.repository}: its agent-environment.yml lists every member of this project below it; nothing to change.`
+    : r.written
+      ? `Written to ${r.repository}/agent-environment.yml: ${adds.map((c) => c.member).join(", ")}. The change is yours to commit there (git checkout -- agent-environment.yml drops it).`
+      : `${r.repository}/agent-environment.yml would gain: ${adds.map((c) => `${c.member} (${c.path})`).join(", ")}. Write it: agent-nexus project share-environment ${ref} --write --expect ${r.version}`;
+  out(!!flags.json, r, text);
+}
+
 function cmdSetDefault(ref: string | undefined, flags: Record<string, string | boolean>): void {
   if (!ref) die(USAGE);
   const str = (k: string): string | undefined => {
@@ -264,6 +296,10 @@ export function cmdProject(positional: string[], flags: Record<string, string | 
         return cmdRelink(rest, flags);
       case "import-ide":
         return cmdImportIde(rest[0], flags);
+      case "import-environment":
+        return cmdImportEnvironment(rest[0], flags);
+      case "share-environment":
+        return cmdShareEnvironment(rest[0], flags);
       case "resolve":
         return cmdResolve(rest[0], flags);
       case "git":
