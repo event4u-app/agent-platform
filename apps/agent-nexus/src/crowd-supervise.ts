@@ -72,6 +72,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { GeneratorRecorder } from "./crowd-generator.js";
 import { allowedHostsFor, startCrowdProxy, type CrowdProxy, type ProxyRecord } from "./crowd-proxy.js";
 import {
   checkGroup,
@@ -106,7 +107,7 @@ import {
   type StopReason,
   type Tracked,
 } from "./crowd-runs.js";
-import { asRunOf, evaluateStops, RecordTail, VISITS_FILE, type CrowdRecord } from "./crowd-stops.js";
+import { asRunOf, evaluateStops, RecordTail, timingsOf, VISITS_FILE, type CrowdRecord } from "./crowd-stops.js";
 import { checkStart } from "./crowd-target.js";
 import { checkVisit } from "./crowd-visit.js";
 
@@ -162,6 +163,8 @@ export interface SuperviseOptions {
   recordsStallMs?: number;
   /** Test seam: runs right after the holder is spawned, before its group is published (a supervisor that dies there). */
   afterSpawn?: (o: { pid: number; evidence: string }) => void;
+  /** The generator machine's recording for a run to `host` (capacity 1.1); tests pass stand-in readings. */
+  generator?: (host: string) => GeneratorRecorder;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -406,17 +409,26 @@ async function endRun(
 }
 
 /** Ends the record (a stop asked for before is the reason); a store that cannot be written is said, not thrown. */
-function finish(id: string, file: string, reason: StopReason, now = new Date(), extra: Partial<Pick<CrowdRun, "load" | "routesHit" | "note">> = {}): boolean {
+function finish(id: string, file: string, reason: StopReason, now = new Date(), extra: Partial<Pick<CrowdRun, "load" | "routesHit" | "note" | "generator" | "timings">> = {}): boolean {
   try {
     withCrowd(file, (doc) => {
       const r = doc.runs.find((x) => x.id === id);
-      if (!r || r.state === "ended") return;
+      if (!r) return;
+      if (r.state === "ended") {
+        // A stop wrote the end first (it does not wait for a slow closing reading): what this
+        // supervisor measured is still the run's, and nothing else writes it.
+        if (extra.generator && !r.generator) r.generator = extra.generator;
+        if (extra.timings && !r.timings) r.timings = extra.timings;
+        return;
+      }
       r.state = "ended";
       r.endedAt = now.toISOString();
       r.stopReason = r.stopReason ?? reason;
       if (extra.load) r.load = extra.load;
       if (extra.routesHit) r.routesHit = extra.routesHit;
       if (extra.note && !r.note) r.note = note(extra.note);
+      if (extra.generator) r.generator = extra.generator;
+      if (extra.timings) r.timings = extra.timings;
     });
     return true;
   } catch (e) {
@@ -498,6 +510,10 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
   if ("refused" in visit) return refuseStart(id, file, "runner-failed", visit.refused), findRun(id, file);
   const myStart = processStart(process.pid);
   if (!myStart) return refuseStart(id, file, "runner-failed", "the supervisor's own process could not be identified"), findRun(id, file);
+  // The generator's facts, the target's addresses and its room before the first request (capacity 1.1, CA3):
+  // read before the gate proxy exists, so nothing can have reached the target yet.
+  const recorder = (o.generator ?? ((host: string) => new GeneratorRecorder({ host })))(pre.host);
+  await recorder.begin();
 
   const proxyRecords: ProxyRecord[] = [];
   let proxy: CrowdProxy;
@@ -627,6 +643,7 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
   const holder = child as ChildProcess;
   // The group is published: the holder may start the runner now.
   holder.stdin?.end("go\n");
+  recorder.running();
   const g = { pgid: claimed.pgid!, pgidStart: claimed.pgidStart!, evidence };
   const startedAt = Date.parse(claimed.startedAt!);
   const deadline = startedAt + claimed.load.planned.seconds * 1000;
@@ -806,10 +823,14 @@ export async function superviseRun(id: string, runner: RunnerCommand | RunnerFac
     // The proxy stays the browser's only way out while its processes may live; it goes with this process.
     say(`${id}: the run's processes are still alive; stop them by hand (ps -g ${g.pgid}; ${path.join(evidence, PROCS_FILE)} lists the others)`);
     await closeProxy();
+    await recorder.end();
     return findRun(id, file);
   }
   await closeProxy();
-  finish(id, file, outcome, new Date(), { load: { ...claimed.load, asRun }, ...(routesHit ? { routesHit } : {}), ...(stopNote ? { note: stopNote } : {}) });
+  // After the last request: the runner's processes are gone and the proxy is closed.
+  const generator = await recorder.end();
+  const timings = timingsOf(records);
+  finish(id, file, outcome, new Date(), { load: { ...claimed.load, asRun }, ...(routesHit ? { routesHit } : {}), ...(stopNote ? { note: stopNote } : {}), generator, ...(timings ? { timings } : {}) });
   return findRun(id, file);
 }
 

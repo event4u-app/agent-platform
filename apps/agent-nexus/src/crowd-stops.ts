@@ -151,6 +151,21 @@ export function asRunOf(planned: Load, seconds: number, proxy: Pick<ProxyCounts,
   return { visitors: planned.visitors, model: "closed", seconds: Math.max(0.1, Math.round(seconds * 10) / 10), estimatedRequests: Math.max(0, Math.floor(proxy.requests)), writes: false };
 }
 
+/** Visit timings of one run: how many visits the runner recorded, and their p50 and p95 (nearest rank), in ms. */
+export interface CrowdTimings {
+  visits: number;
+  p50Ms: number;
+  p95Ms: number;
+}
+
+/** The timings of the visits in `records` (every finished visit, passed or not); undefined without one. Pure. */
+export function timingsOf(records: readonly CrowdRecord[]): CrowdTimings | undefined {
+  const ms = records.filter((r): r is Extract<CrowdRecord, { t: "test" }> => r.t === "test").map((r) => r.ms).sort((a, b) => a - b);
+  if (!ms.length) return undefined;
+  const rank = (p: number) => ms[Math.max(0, Math.ceil(p * ms.length) - 1)]!;
+  return { visits: ms.length, p50Ms: Math.round(rank(0.5)), p95Ms: Math.round(rank(0.95)) };
+}
+
 /**
  * Reads the records appended to a JSONL file since the last call: complete
  * lines only, at most `maxBytes` per call, a missing file is no records.

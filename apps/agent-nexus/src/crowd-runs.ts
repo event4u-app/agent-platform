@@ -28,6 +28,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { generatorOf, type CrowdGenerator } from "./crowd-generator-record.js";
+import type { CrowdTimings } from "./crowd-stops.js";
 import { STALENESS_MS } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { cleanJson } from "./store-guard.js";
@@ -92,6 +94,14 @@ export interface CrowdRun {
   /** The environment file that declared the host, and when its owner confirmed it (absent for loopback). */
   environment?: { file: string; confirmedAt: string | null };
   evidence?: string;
+  /**
+   * The machine the crowd was sent from and its room while it ran (capacity roadmap 1.1):
+   * facts, the target's resolved addresses and verdict samples. Absent on runs that never
+   * started, and on records written before it existed.
+   */
+  generator?: CrowdGenerator;
+  /** The visits the runner recorded and their p50 / p95 (capacity roadmap 1.2); absent when it recorded none. */
+  timings?: CrowdTimings;
 }
 
 export interface CrowdFile {
@@ -152,6 +162,13 @@ function loadOf(v: any): Load | undefined {
   return { visitors, model: v.model === "open" ? "open" : "closed", seconds, estimatedRequests: Number.isInteger(v.estimatedRequests) && v.estimatedRequests >= 0 ? v.estimatedRequests : 0, writes: v.writes === true };
 }
 
+function timingsOfRecord(v: any): CrowdTimings | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const visits = int(v.visits);
+  const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  return visits && ok(v.p50Ms) && ok(v.p95Ms) ? { visits, p50Ms: v.p50Ms, p95Ms: v.p95Ms } : undefined;
+}
+
 /** One stored run with only its known fields; anything else (a body, headers) is dropped. */
 function runOf(v: any): CrowdRun | null {
   if (!v || typeof v !== "object" || typeof v.id !== "string" || !RUN_ID.test(v.id) || !STATES.includes(v.state)) return null;
@@ -192,6 +209,8 @@ function runOf(v: any): CrowdRun | null {
       ? { environment: { file: v.environment.file, confirmedAt: typeof v.environment.confirmedAt === "string" ? v.environment.confirmedAt : null } }
       : {}),
     ...(typeof v.evidence === "string" ? { evidence: v.evidence } : {}),
+    ...(generatorOf(v.generator) ? { generator: generatorOf(v.generator)! } : {}),
+    ...(timingsOfRecord(v.timings) ? { timings: timingsOfRecord(v.timings)! } : {}),
   };
 }
 
