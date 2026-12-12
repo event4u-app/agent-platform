@@ -55,6 +55,21 @@ retention clock then removes the environment with its data later. `remove`
 without `--data` parks it (containers gone, data kept); `remove --data` deletes
 its data too.
 
+## In the window
+
+While Agent Environment is installed and answering, the window has an
+**Environments** page (its stripe item is not there otherwise, and nothing else
+in the window changes): every environment of the machine with its state, time
+left and sharing, and the card of the one you select. The same card shows on a
+project's **Environment** tab, on a tree's environment button and as a chip in a
+session's status bar.
+
+A warning that an environment is about to stop, lose its data or end its sharing
+arrives as a notice; the one about a lifetime has **Extend**, which adds one
+hour. Open, Copy address, Start, Stop and Remove (which only parks it) are on the
+card. For now sharing, removing data and a lifetime of `never` stay terminal
+acts.
+
 ## Who may do what
 
 Agent Environment decides on every call whether a person or an agent asks: an
