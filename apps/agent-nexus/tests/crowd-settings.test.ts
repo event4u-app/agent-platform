@@ -16,29 +16,45 @@ const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "
 test("settings: absent or damaged reads as the defaults; heldTimings ships off", () => {
   const d = tmp();
   const file = path.join(d, "crowd-settings.json");
-  assert.deepEqual(CROWD_SETTINGS_DEFAULTS, { heldTimings: false });
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false });
+  assert.deepEqual(CROWD_SETTINGS_DEFAULTS, { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
   fs.writeFileSync(file, "{not json");
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
   fs.writeFileSync(file, JSON.stringify({ heldTimings: "yes" }));
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false }, "only a real true switches it on");
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] }, "only a real true switches it on");
 });
 
 test("settings: set on and off, unknown keys kept, a bad key or value refused; reset returns the default", () => {
   const d = tmp();
   const file = path.join(d, "crowd-settings.json");
   fs.writeFileSync(file, JSON.stringify({ later: 1 }));
-  assert.deepEqual(setCrowdSetting("heldTimings", "on", file), { heldTimings: true });
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: true });
+  assert.deepEqual(setCrowdSetting("heldTimings", "on", file), { heldTimings: true, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: true, rampSteps: [1, 5, 10, 15, 20] });
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).later, 1);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(setCrowdSetting("heldTimings", "off", file), { heldTimings: false });
+  assert.deepEqual(setCrowdSetting("heldTimings", "off", file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
   assert.throws(() => setCrowdSetting("heldTimings", "maybe", file), /on or off/);
   assert.throws(() => setCrowdSetting("ceiling", "50", file), /no crowd setting ceiling/);
   setCrowdSetting("heldTimings", "on", file);
-  assert.deepEqual(resetCrowdSettings(file), { heldTimings: false });
-  assert.deepEqual(readCrowdSettings(file), { heldTimings: false });
+  assert.deepEqual(resetCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
+  assert.deepEqual(readCrowdSettings(file), { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).later, 1, "reset drops only the keys it knows");
+});
+
+test("settings: rampSteps (CA6) is a rising list within the crowd ceiling; reset returns 1,5,10,15,20", () => {
+  const d = tmp();
+  const file = path.join(d, "crowd-settings.json");
+  assert.deepEqual(setCrowdSetting("rampSteps", "2, 4,8", file).rampSteps, [2, 4, 8]);
+  assert.deepEqual(readCrowdSettings(file).rampSteps, [2, 4, 8]);
+  assert.throws(() => setCrowdSetting("rampSteps", "5,30", file), /30.*ceiling of 20/);
+  assert.throws(() => setCrowdSetting("rampSteps", "on", file), /whole numbers/);
+  assert.deepEqual(readCrowdSettings(file).rampSteps, [2, 4, 8], "a refused value changes nothing");
+  fs.writeFileSync(file, JSON.stringify({ rampSteps: [1, 50] }));
+  assert.deepEqual(readCrowdSettings(file).rampSteps, [1, 5, 10, 15, 20], "a stored list above the ceiling reads as the default");
+  assert.deepEqual(resetCrowdSettings(file).rampSteps, [1, 5, 10, 15, 20]);
+  assert.throws(() => setCrowdSetting("ramps", "on", file), /crowd ramp on/);
+  fs.writeFileSync(file, JSON.stringify({ rampSteps: [{ toString: null }] }));
+  assert.deepEqual(readCrowdSettings(file).rampSteps, [1, 5, 10, 15, 20], "review 8: a malformed list reads as the default");
 });
 
 test("timings: p50 and p95 of the visits the runner recorded; none without a visit", () => {

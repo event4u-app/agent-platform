@@ -247,19 +247,20 @@ test("capacity 1.2: crowd settings shows, sets and resets heldTimings (default o
   const file = path.join(h.home, "crowd-settings.json");
   const show = cli(h.home, ["crowd", "settings", "--json"]);
   assert.equal(show.status, 0, show.err);
-  assert.deepEqual(JSON.parse(show.out), { settings: { heldTimings: false }, defaults: { heldTimings: false } });
+  assert.deepEqual(JSON.parse(show.out), { settings: { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] }, defaults: { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] } });
   assert.match(cli(h.home, ["crowd", "settings"]).out, /heldTimings\s+off \(default\)/);
+  assert.match(cli(h.home, ["crowd", "settings"]).out, /rampSteps\s+1,5,10,15,20 \(default\)/);
   const on = cli(h.home, ["crowd", "settings", "set", "heldTimings", "on"]);
   assert.equal(on.status, 0, on.err);
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).heldTimings, true);
-  assert.deepEqual(JSON.parse(cli(h.home, ["crowd", "settings", "--json"]).out).settings, { heldTimings: true });
+  assert.deepEqual(JSON.parse(cli(h.home, ["crowd", "settings", "--json"]).out).settings, { heldTimings: true, rampSteps: [1, 5, 10, 15, 20] });
   assert.match(cli(h.home, ["crowd", "settings"]).out, /heldTimings\s+on/);
   assert.equal(cli(h.home, ["crowd", "settings", "set", "heldTimings", "maybe"]).status, 1);
   assert.equal(cli(h.home, ["crowd", "settings", "set", "nope", "on"]).status, 1);
   const reset = cli(h.home, ["crowd", "settings", "reset"]);
   assert.equal(reset.status, 0, reset.err);
   assert.equal(fs.existsSync(file), false, "reset with nothing else in it leaves no file");
-  assert.deepEqual(JSON.parse(cli(h.home, ["crowd", "settings", "--json"]).out).settings, { heldTimings: false });
+  assert.deepEqual(JSON.parse(cli(h.home, ["crowd", "settings", "--json"]).out).settings, { heldTimings: false, rampSteps: [1, 5, 10, 15, 20] });
 });
 
 test("capacity 1.1-1.3 (review): list/show --json carry the generator; heldTimings off keeps a held run's numbers out of the JSON too", gate, () => {

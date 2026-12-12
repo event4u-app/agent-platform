@@ -1,3 +1,3 @@
-{"settings":{"heldTimings":false},"defaults":{"heldTimings":false}}
+{"settings":{"heldTimings":false,"rampSteps":[1,5,10,15,20]},"defaults":{"heldTimings":false,"rampSteps":[1,5,10,15,20]}}
 --- stderr ---
 --- exit 0 ---

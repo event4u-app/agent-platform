@@ -483,7 +483,7 @@
       "name": "crowd-settings",
       "path": ".agent-switch/crowd-settings.json",
       "root": "home",
-      "format": "json ({ heldTimings: boolean }; unknown keys kept)",
+      "format": "json ({ heldTimings: boolean, rampSteps: number[] }; unknown keys kept)",
       "writer": [
         "src/crowd-settings.ts"
       ],
@@ -497,12 +497,37 @@
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "on/off switches from a fixed key list; no free text from a person or a session"
+        "reason": "on/off switches and a list of step numbers from a fixed key list; no free text from a person or a session"
       },
       "markers": [
         "crowd-settings.json"
       ],
-      "note": "road-to-a-capacity-measured-from-another-machine 1.2: crowd settings, every key off by default. heldTimings: show the visit timings of a run during which the sending machine read hold, marked; off, only the hold is shown. Absent or unparsable reads as the defaults. Written atomically (tmp + rename), mode 0600."
+      "note": "road-to-a-capacity-measured-from-another-machine 1.2: crowd settings, every key off by default. heldTimings: show the visit timings of a run during which the sending machine read hold, marked; off, only the hold is shown. rampSteps (capacity 3.1, CA6): the steps of a crowd ramp when `crowd ramp ask` names none, 1,5,10,15,20 by default, never above the crowd ceiling. Absent or unparsable reads as the defaults. Written atomically (tmp + rename), mode 0600."
+    },
+    {
+      "name": "crowd-ramps",
+      "path": ".agent-switch/crowd-ramps.json",
+      "root": "home",
+      "format": "json ({ schema: 1, on?: { at }, ramps: [{ id, host, origin, path, targetClass, entry?, project, visit: { file, sha }, allowHosts, seconds, steps, hash, ceiling, state, children: [{ step, rep, run, hash, outcome?, reason? }], result?, endedAt? }] })",
+      "writer": [
+        "src/crowd-ramp.ts"
+      ],
+      "readers": [
+        "src/crowd-ramp.ts",
+        "src/commands/crowd.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "crowd ramp off (ends every open ramp — a run waiting for an answer is declined, a running one goes on until it ends or crowd stop — and refuses new ones); crowd ramp decline <id>; crowd off ends every ramp; ended ramps beyond 20 are trimmed on the next write; deleting the file is ramps off with none remembered; uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "every write passes cleanJson(\"crowd-ramps\"); a ramp holds origin and path (no query), the project folder, the visit file and its sha-256, step numbers, run ids and outcome codes — no bodies, headers or secrets"
+      },
+      "markers": [
+        "crowd-ramps.json"
+      ],
+      "note": "road-to-a-capacity-measured-from-another-machine 3.1: crowd ramps, off until the person runs `crowd ramp on` on their own terminal (the switch lives here, and the crowd seam refuses an agent's write to this file). A ramp asks one child crowd run at a time; each is started only by the person like any crowd run. Written under a file lock, tmp + rename, mode 0600; a file that does not read whole counts as ramps off and is never written over."
     },
     {
       "name": "crowd-evidence",
