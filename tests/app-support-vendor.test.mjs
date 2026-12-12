@@ -15,6 +15,8 @@ import { drift, TARGETS, vendored, write } from "../packages/app-support/bin/ven
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch"];
+/** Products that import the copies where they use them, with no src/<module>.ts re-export (Agent Environment keeps its own notify). */
+const DIRECT = ["apps/agent-environment"];
 const MODULES = ["keep-unknown", "notify", "plain-dir", "plain-read", "release-notes"];
 const [CLI, GUI] = TARGETS.map((t) => t.dir);
 
@@ -23,7 +25,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
 const code = (file) => read(file).split("\n").filter((line) => line.trim() !== "" && !line.trim().startsWith("//"));
 
 test("every product's copies of the app modules match the package", () => {
-  for (const dir of CONSUMERS) assert.deepEqual(drift(path.join(ROOT, dir)), [], dir);
+  for (const dir of [...CONSUMERS, ...DIRECT]) assert.deepEqual(drift(path.join(ROOT, dir)), [], dir);
 });
 
 test("the package holds exactly the moved modules", () => {
