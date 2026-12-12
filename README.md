@@ -54,6 +54,7 @@ separate user account or a virtual machine.
 | `packages/agent-core/` | the one session core: the pure decisions every door shares (session refs, continue / attach / refuse, the resume preflight); bundled into Agent Nexus ([README](packages/agent-core/README.md)) |
 | `packages/agent-sdk/` | the typed client over the Agent Nexus session contract (start, resume, send, answer, list, stream) through `agent-nexus … --json` and the bridge's lines; owns the contract's types and line check ([README](packages/agent-sdk/README.md)) |
 | `packages/protocol/` | the CLI `--json` shapes both GUIs read, types only; vendored into each GUI and imported type-only ([README](packages/protocol/README.md)) |
+| `packages/capacity/` | the machine-capacity readers (sampler, verdict, verdict file, hold check); vendored into Agent Nexus, imported by `packages/harness-seats` ([README](packages/capacity/README.md)) |
 | `packages/accounts/` | the shared account layer, module by module (keychain, credential store, locks so far); vendored into both products, never a runtime dependency ([README](packages/accounts/README.md)) |
 | `agents/` | planning for the platform itself |
 | `scripts/`, `tests/` | import, release and repository checks |

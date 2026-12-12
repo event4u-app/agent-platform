@@ -340,6 +340,8 @@ importers:
 
   packages/agent-sdk: {}
 
+  packages/capacity: {}
+
   packages/harness: {}
 
   packages/harness-seats: {}
