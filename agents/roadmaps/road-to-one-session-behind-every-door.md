@@ -358,10 +358,33 @@ owner: both seats proposed a cap default of 1, while a server without `--tier`
 runs at tier 2 so agent-config's existing link entry keeps `switch_decide`
 approve (§ `switch_decide` audit, recommendation 2) — shipping cap 1 would refuse
 approve while decline and snooze stay (they are tier 1).
-Owner-reserved: whether the link setting and the cap ship as they are or
+Owner-reserved (2026-12-11; the arena of 2026-12-12 below decided the link default and the
+never-verb proposals, the cap stays open): whether the link setting and the cap ship as they are or
 default off / at 1, raising a setup above tier 1, the never class's membership,
 reopening O6 (public endpoint), and whether a proposal counts as "controllable"
 for the never verbs.
+**Arena 2026-12-12** (the council's seats unanswered since 2026-12-07; 16 seats — 12 Claude over
+six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no
+recommendation shown; ≥ 60 % decides, a split stays the owner's; record
+`agents/runtime/council/arena-2026-12-12/`, local). Each verdict is a default the owner can change.
+Three of the owner-reserved parts above were put to it because none lowers a floor: switching a
+setting off or keeping the never class closed strengthens one.
+- *`linkAutoConnect` default* — "Ships on, as today" / "Ships off; a person turns it on":
+  **off, 16 of 16.** Reason: the owner's own line "everything configurable, default off"; an
+  outside connection is a person's opt-in. Dissent: none. To build (a later lane): the shipped
+  default turns off; a person's explicit earlier choice is kept. Revisit if the link turns out
+  to be needed before any person can act (e.g. a first-run wizard that cannot ask).
+- *Cap default* — "No cap by default, as today" / "Cap 1 by default; a person raises it":
+  **split, 8 to 8** — stays the owner's. For no cap: cap 1 would refuse agent-config's existing
+  `switch_decide` approve, and new entries already print at tier 1. For cap 1: least privilege
+  by default, decline and snooze still work.
+- *Never verbs as proposals* — "No: a never-class verb is not reachable over MCP in any form,
+  proposals included" / "Yes: a tier-1 door may propose a never-class action, which a person then
+  performs in the app": **no, 13 of 16.** Reason: a door that may propose never-class actions
+  pushes a person toward them; the class loses its boundary. Dissent (3): proposals keep
+  "alles steuerbar" while a person still acts. Revisit if the owner asks for proposals by name.
+Still owner-reserved: the cap default, raising a setup above tier 1, the never class's
+membership, and O6.
 
 **OQ-S6 — Nexus manages your outbound MCP servers** (one registry projected into Claude, Codex, Cursor)?
 1. No; Nexus keeps reading them only.

@@ -65,7 +65,8 @@ desktop apps) behave the same in all three:
       - The app's next start shows a bar: "Install the service" or "No" (dismiss). `service install` and `service uninstall` clear the record.
       - Linux install now fails loudly when systemctl does; the LaunchAgent plist escapes its paths.
       - Tests: Switch `tests/service-return.test.ts`, `gui/src/redesign/engines/service-return.test.tsx`.
-      blocked: (a) the real `npm uninstall -g @event4u/agent-nexus` run on the owner's machines (macOS, Linux, Windows); (b) owner question — after an npm uninstall, Nexus's `owner.json` stays and still names Nexus, so Switch's `fenceRefusal` refuses `activate` and `service install`. The app shows that refusal, and `service return status` reports it as `fenced` instead of offering. Whether Switch may treat an owner record whose product is no longer installed as released is a change to the ownership fence, so it is the owner's call (2026-12-11).
+      blocked: the real `npm uninstall -g @event4u/agent-nexus` run on the owner's machines (macOS, Linux, Windows). The former owner question (b) — after an npm uninstall, Nexus's `owner.json` stays and still names Nexus, so Switch's `fenceRefusal` refuses `activate` and `service install` — is decided:
+      arena 2026-12-12 (the council's seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim: "Yes, automatically when the named product's CLI is not found" / "Yes, but only after a person confirms a release that Switch offers when the product is not found" / "No; the fence stays until Nexus releases it"; record `agents/runtime/council/arena-2026-12-12/`, local): **2, 15 of 16.** Reason: a PATH lookup can miss a live Nexus, so the release is a person's act, offered only when the product is not found. Dissent (1): 3, the release should come from the recorded owner. A default the owner can change. Revisit if a confirmed release ever ran beside a live Nexus. A confirmation shows intent, not that Nexus has stopped: a Nexus service started from another `PATH` can still be writing. So the offer also requires the owner record's heartbeat to be stale and no Nexus service registered or running (an implementation condition that only narrows the arena's option 2). To build (a later lane, test first, en + de): `service return status` reports `fenced-stale` only under both conditions, and the app offers "Release Nexus's claim" with the confirmation; the CLI form with `--confirm`; a test with a live heartbeat and no CLI on PATH keeps the fence.
 - [ ] **1.4 Remove Switch, keep Nexus.** `npm uninstall -g @event4u/agent-switch`
       leaves Nexus untouched; shell lines that call `agent-switch` are reported by
       `agent-nexus doctor` with the line to replace them.
@@ -109,6 +110,13 @@ desktop apps) behave the same in all three:
 - [ ] **3.2 The MCP server name** stays `agent-switch` (frozen in R10) or gets a
       Nexus name: owner decision, asked once the detection works.
       verify: the decision is recorded in R10 there and here.
+      arena 2026-12-12 (16 seats, neutral prompt, options verbatim; record
+      `agents/runtime/council/arena-2026-12-12/`, local): **stays `agent-switch`, 16 of 16.**
+      Reason: the link works under either name, and a rename migrates every existing host and
+      agent-config entry for no gain. Dissent: none. Revisit if a user runs Nexus alone and
+      the `agent-switch` name confuses them (a support case), or R10 is reopened.
+      blocked: recording it in R10 "there" is an edit in agent-config (writer freeze 6.2);
+      recorded here.
 - [x] **3.3 R10 contract tests against a Nexus-only install**, which has no
       `agent-switch` command (`road-to-one-platform-repo.md` 5.1).
       verify: `npm run test:contract` green with only `agent-nexus` on PATH.

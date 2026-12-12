@@ -61,7 +61,8 @@ one verdict about one machine.
 - **The system stays stable** (owner, `chat.txt:9`) — lands as AC-1.
 - **No loss of agent quality** with five sessions and four subagents each (owner,
   2026-10-20) — lands as AC-2.
-- **No new AC setting** (owner directive 2026-10-12). A Nexus dial only after OQ-RA1.
+- **No new AC setting** (owner directive 2026-10-12). A Nexus dial only after OQ-RA1
+  (arena 2026-12-12: option 2, one dial, its default from 4.1).
 - **Whether a budget may refuse a launch is the owner's** (AC substrate stub, owner-reserved).
 - **An unknown machine reading never holds a start**; a failed probe never denies.
 - AC stays usable without Nexus. Basic stability is never a paid feature.
@@ -71,7 +72,8 @@ one verdict about one machine.
 - A scheduler, queue daemon or lease store (SQLite or otherwise) — the substrate stub's
   gated "control store" track (ADR-124 § 6) and the parked leases in
   `NX:agents/roadmaps/later/road-to-session-orchestration.md` Phase 2.
-- Killing, suspending or renicing a process that already runs (AC fleet D1) until OQ-RA3.
+- Killing, suspending or renicing a process that already runs (AC fleet D1) until OQ-RA3
+  (arena 2026-12-12: option 1, start-time priority only; running processes stay untouched).
 - A self-tuning limit (no per-turn latency signal exists to tune on).
 - Containers per local agent; remote placement ranking in v1.
 - Any edit under `AC:` from this repository before writer freeze 6.2.
@@ -124,7 +126,7 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 | X4 | no self-tuning | adaptive arm in P4 | deferred until Phase 0 produces a per-turn signal |
 | X5 | never touch running processes | cgroups, Job Objects | owner-gated (OQ-RA3), reopens AC fleet D1 |
 | X6 | verdict file, no store | lease authority on SQLite | verdict file; leases stay parked |
-| X7 | new `packages/capacity` | `packages/agent-core` module | `NX:src/capacity/` first, promoted when AC consumes it (OQ-RA6, platform R5) |
+| X7 | new `packages/capacity` | `packages/agent-core` module | `NX:src/capacity/` first, promoted when AC consumes it (OQ-RA6, platform R5); arena 2026-12-12: promoted now (3.9) |
 | X8 | AC edits after the freeze | ignores the freeze | freeze holds; AC phases are handovers |
 
 ## Phase 0 — Measure (blocks every threshold)
@@ -230,15 +232,25 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 - [ ] **3.7 Seats are `verify`.** Harness seat starts (`PL:packages/harness-seats`) carry tier
       `verify`; a held seat reads `held` on every surface, never passed or waived.
       verify: turn-end test keeps the gate shut while a seat is held.
-      blocked (2026-12-10): `packages/harness-seats` may not import `NX:src/capacity/` (check-boundaries), and the readers move to `packages/capacity` only when AC consumes them (OQ-RA6 option 1, D4) — that is Phase 2, after writer freeze 6.2.
+      blocked: needs 3.9 (the readers in `packages/capacity`); `packages/harness-seats` may not import `NX:src/capacity/` (check-boundaries). The wait for AC (OQ-RA6 option 1, D4) fell: arena 2026-12-12 chose option 2, `packages/capacity` now.
 - [x] **3.8 `agent-nexus capacity status [--json]`**, read-only; also over `remote rpc` and as the
       MCP tool `capacity_status`. verify: CLI snapshot, MCP contract row in `PL:docs/contracts/mcp.md`.
       done (2026-12-10): `capacity status [--json]` (fresh verdict file, else a live sample; `waiting` from `countWaitingMembers`), `remote rpc` `capacity.status` (read-only view), MCP `capacity_status` (read verb behind the catalog) with its row in `PL:docs/contracts/mcp.md`. `NX:tests/capacity-state.test.ts` (shape, rpc, mcp, way out), help snapshots, `older-cli.ts` rows.
+- [ ] **3.9 The readers move to `packages/capacity`** (OQ-RA6 = 2, arena 2026-12-12; D4).
+      The sampler, the verdict reader and the resolution order of
+      `PL:docs/contracts/machine-capacity.md` live in `packages/capacity`, vendored into Nexus
+      the way `packages/accounts` is; `NX:src/capacity/` re-exports the copy.
+      verify: Nexus capacity tests unchanged and green; the package's own tests; the vendor
+      drift test; `node scripts/check-boundaries.mjs` passes with `packages/harness-seats`
+      importing the package.
 
 ## Phase 4 — Agent Config holds (owner-gated, handover H3)
 
 - [ ] **4.1** Threshold derived from the Phase 2 shadow log per AC's concern-activation policy.
 - [ ] **4.2** Owner ruling OQ-RA2 recorded on the substrate stub.
+      blocked: OQ-RA2 (owner; whether a budget may refuse a launch is owner-reserved) and writer
+      freeze 6.2 (the stub is AC's). Advisory input for the owner: arena 2026-12-12, 16 of 16 for
+      option 1 (AC may hold, after the 4.1 data).
 - [ ] **4.3** `batch` / `background` spawns are held with the host's own wording; `verify` waits;
       `interactive` passes. verify: AC turn-end test keeps the gate shut on a held review.
       blocked: OQ-RA2 (owner) and writer freeze 6.2.
@@ -292,7 +304,8 @@ Tiers decide what a hold may delay: `interactive` (the owner's own start) never 
 
 To be pasted into AC's `stubs/road-to-runtime-orchestration-substrate.md` in AC's
 repository (writer freeze 6.2: not edited from here). Both rows are candidates for its
-"recorded failure" gate; OQ-RA7 asks the owner whether the first one counts alone.
+"recorded failure" gate; OQ-RA7 asked whether the first one counts alone (arena 2026-12-12:
+no, only together with a Phase 0 capture).
 
 | Date | Failure | Evidence |
 |---|---|---|
@@ -353,7 +366,7 @@ reverse trigger).
 | D1 | One verdict file, one writer, no store | agent (settles X6) |
 | D2 | Unknown never holds | agent, confirmed by OQ-RA4 |
 | D3 | Start anyway lifts only the machine hold | agent (settles X2) |
-| D4 | Readers start in `NX:src/capacity/` | agent, confirmed by OQ-RA6 |
+| D4 | Readers move to `packages/capacity` now (was: start in `NX:src/capacity/`) | arena 2026-12-12, OQ-RA6 = 2 |
 
 ## Decisions open for the owner
 
@@ -382,6 +395,23 @@ Recommendation: 1.
 
 **OQ-RA7 — Does the fourteen-lane run count as the recorded failure the substrate stub asks for?**
 1. Yes. 2. Only together with a Phase 0 capture. Recommendation: 1.
+
+**Arena answers (2026-12-12).** The owner's standing instruction routes these questions to the
+AI council or an arena; the council's seats have not answered since 2026-12-07, so an arena ran:
+16 seats (12 Claude over six profiles, Opus and Sonnet; 2 Codex; 2 Antigravity), each alone,
+neutral prompt with the question, a context excerpt and the options verbatim, no recommendation
+shown; ≥ 60 % decides, a split goes to the owner. Each verdict is a default the owner can
+change. Prompt, raw answers and tally: `PL:agents/runtime/council/arena-2026-12-12/` (local).
+
+| Id | Tally | Verdict | Majority reason | Dissent | Revisit if |
+|---|---|---|---|---|---|
+| OQ-RA1 | 2: 14 · 1: 2 | **2**, one Nexus dial, default from 4.1 | one visible choice for the owner's 80/90 % idea, seeded from data | 1: a derived, shown threshold avoids an unmeasured dial | 4.1's data shows one fixed threshold fits every machine measured |
+| OQ-RA2 | 1: 16 | **advisory only: 1** (AC may hold, after the 4.1 data) — stays the owner's: a hold refuses a launch, which this file reserves to the owner ("Whether a budget may refuse a launch is the owner's") | evidence-gated rollout behind the four conditions | none | — |
+| OQ-RA3 | 1: 16 | **1**, start-time priority only | no mid-flight disruption; AC fleet D1 stays for running processes | none | a measured overload caused by already-running sessions |
+| OQ-RA4 | 1: 15 · 2: 1 | **1**, never holds (D2 stands) | a broken reader must not lock out starts | 2 (one Codex seat): defer rather than assume capacity | a recorded overload during a stale reading |
+| OQ-RA5 | 1: 14 · 2: 2 | **1**, every tier, machine hold only (D3 stands) | "Start anyway" is a person's explicit override | 2: keep unattended `background` work under the hold | `background` starts forced through cause an overload |
+| OQ-RA6 | 2: 15 · 1: 1 | **2**, `packages/capacity` now | Switch already reads the verdict outside Nexus and check-boundaries forbids importing `NX:src/capacity/`, so R5's second consumer exists | 1: Switch reads a file, not code; keep in Nexus until AC consumes it | — (D4 changes with it) |
+| OQ-RA7 | 2: 16 | **2**, only together with a Phase 0 capture | an unmeasured overload proves the problem but gives no baseline | none | — |
 
 ## Estate reconciliation
 

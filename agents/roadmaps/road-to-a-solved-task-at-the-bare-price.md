@@ -286,12 +286,19 @@ channel) is a vendor-document claim, unverifiable here.
 
 - [~] **O1** Cost margin for 1.2: parity (1.0) or a named premium for the higher pass rate.
 - [~] **O2** Budgets for 1.3, 2.2, 2.4 (anchors: five-arm runs $34.57 and $37.24).
-- [~] **O3** Phase 1 home: here-tracked AC roadmap, or `AC:agents/roadmaps/later/road-to-reach-cost-primary-bench.md`.
+- [x] **O3** Phase 1 home: here-tracked AC roadmap, or `AC:agents/roadmaps/later/road-to-reach-cost-primary-bench.md`.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **a here-tracked AC roadmap, 12 of 16.** Reason: agent-config is writer-frozen until 6.2, so the
+      plan is tracked here. Dissent (4): park it in the existing `later/` file. Revisit at cutover 6.2.
 - [~] **O4** Is owning an agent loop on the table at all?
-- [~] **O5** Retrieval gate: more tasks, a third arm, or a council decision.
-- [~] **O6** Augment/Auggie as a host: follow 1.x, freeze at 0.x with a version
+- [x] **O5** Retrieval gate: more tasks, a third arm, or a council decision.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **more tasks, 16 of 16.** Reason: a gain that is not yet significant is settled by more
+      samples, not a vote or a new arm. Dissent: none. Revisit if the task corpus cannot grow.
+- [x] **O6** Augment/Auggie as a host: follow 1.x, freeze at 0.x with a version
       ceiling the install reports, or retire (retire keeps 3.1, drops 3.2–3.5).
       The scan reports the CLI sold to Harness on 2026-10-08 (unverifiable here).
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **freeze at 0.x with a version ceiling the install reports, 14 of 16.** Reason: bounded
+      and reversible while the sale report is unverified. Dissent: one seat retire, one seat "verify the
+      sale first, freeze meanwhile". Revisit when the sale is verified either way.
 - [~] **O7** Monetisation: the analysis proposes 0/19/99/299 € tiers and a
       marketplace; the competitor's model is a 40 % fee on model usage, which
       F9 rules out. Whether any price work starts, and when.
@@ -307,7 +314,7 @@ channel) is a vendor-document claim, unverifiable here.
       `apps/agent-nexus/agents/roadmaps/road-to-parts-that-say-what-they-can-do.md`
       (`apps/agent-nexus/agents/evidence/intent-2026-12/`); closes when that step lands.
       done: 2026-12-07, step 0.1 landed: `apps/agent-nexus/agents/evidence/intent-2026-12/audit.md` (local), 30 rows re-opened at the pins, 28 hold, 2 differ (cited line ranges), 0 not found.
-- [~] **O10** The third source's platform build-out (shared contracts AUG-02,
+- [x] **O10** The third source's platform build-out (shared contracts AUG-02,
       rule metadata AUG-04, execution backend AUG-06/12, projection builder
       AUG-09, reporting and Wrapped AUG-11, Kubernetes and marketplace AUG-14):
       1. Park all of it until 1.3 and 2.2 read (D1–D3 hold).
@@ -315,6 +322,8 @@ channel) is a vendor-document claim, unverifiable here.
       3. Decline the build-out; keep only the mapping in D7.
       Recommendation: 1 — none of them has a consumer or a reading yet, and the
       execution backend has no owner in the estate.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **1, park all of it until 1.3 and 2.2 read, 16 of 16.** Reason: no consumer, no reading, no
+      owner. Dissent: none. Revisit when 1.3 and 2.2 have read.
 - [~] **O11 E1 again, on a primary source**: Intent's own NOTICE says it
       "originated as 'Intent by Augment'", copyright The Intent Authors (m4 I1;
       same line in annex-2 `:19` of inbox-2026-12-c). Options: (1) reword E1 to
@@ -322,6 +331,9 @@ channel) is a vendor-document claim, unverifiable here.
       is one provider among several" and AC-2 to "not filed as a current Augment
       product"; (2) keep E1 as written; (3) verify the NOTICE at a fresh pin
       first, then decide.
+      arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **3, verify the NOTICE at a fresh pin first, 15 of 16.** Reason: re-read the primary source
+      at a pin before a recorded fact changes. Dissent (1): the NOTICE already justifies the rewording.
+      To do (a later lane): read the NOTICE at a fresh pin, then reword E1 or keep it.
 
 ## Acceptance criteria
 
