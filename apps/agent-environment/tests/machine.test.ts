@@ -192,7 +192,7 @@ test("plan --machine sends the tree, checks it out on the host with the named se
   const checkout = root;
   assert.equal(fs.readFileSync(path.join(checkout, "work.txt"), "utf8"), "uncommitted\n", r.stderr);
   assert.equal(fs.readFileSync(path.join(checkout, ".env"), "utf8"), `STRIPE_KEY='${SECRET}'\n`);
-  assert.equal(fs.statSync(path.join(checkout, ".env")).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(checkout, ".env")).mode & 0o777, 0o600);
   const last = h.calls.at(-1) as string;
   assert.match(last, new RegExp(`^cd '${root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' && `));
   assert.match(last, /'plan' '--json' '--manifest=[^']*\/sources\/shop\/agent-environment\.yml' '--tree=main'$/);
