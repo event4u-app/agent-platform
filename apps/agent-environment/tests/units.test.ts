@@ -101,6 +101,16 @@ test("bind sources and build contexts under a main checkout move to that reposit
   assert.equal(retarget(r("shop", ".worktrees", "other", "x"), trees), r("shop", ".worktrees", "other", "x"), "a path already in a tree stays");
   assert.equal(retarget(r("shopping", "x"), trees), r("shopping", "x"));
   assert.equal(retarget(r("lib", "x"), trees), r("lib", "x"));
+  // Compose prints Windows paths with backslashes, a manifest's may carry forward slashes: both separators count, on every platform.
+  const win = { app: { main: "C:\\r\\shop", dir: "C:\\r\\shop\\.worktrees\\feat" } };
+  assert.equal(retarget("C:\\r\\shop\\api", win), "C:\\r\\shop\\.worktrees\\feat\\api");
+  assert.equal(retarget("C:/r/shop/api", win), "C:\\r\\shop\\.worktrees\\feat/api");
+  assert.equal(retarget("C:\\r\\shop\\.worktrees\\other\\x", win), "C:\\r\\shop\\.worktrees\\other\\x", "a path already in a tree stays");
+  assert.equal(retarget("C:/r/shop/.worktrees/other/x", win), "C:/r/shop/.worktrees/other/x", "a path already in a tree stays, either separator");
+  assert.equal(retarget("C:\\r\\shopping\\x", win), "C:\\r\\shopping\\x");
+  // On macOS and Linux a backslash is a file-name character: /srv/shop\assets is a sibling of /srv/shop, not inside it.
+  const posix = { app: { main: "/srv/shop", dir: "/srv/shop/.worktrees/feat" } };
+  assert.equal(retarget("/srv/shop\\assets", posix), process.platform === "win32" ? "/srv/shop/.worktrees/feat\\assets" : "/srv/shop\\assets");
 });
 
 test("the overlay refuses network_mode: host and a route to a service Compose does not have", () => {

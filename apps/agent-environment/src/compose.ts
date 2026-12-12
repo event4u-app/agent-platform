@@ -83,11 +83,29 @@ export const DEPENDENCY_DIRS: readonly string[] = ["node_modules", "vendor", ".p
 export function retarget(p: string, trees: OverlayInputs["trees"]): string {
   for (const t of Object.values(trees)) {
     if (t.dir === t.main) continue;
-    const inMain = p === t.main || p.startsWith(t.main + path.sep);
-    const inTrees = p.startsWith(path.join(t.main, ".worktrees") + path.sep);
-    if (inMain && !inTrees) return t.dir + p.slice(t.main.length);
+    const rest = below(p, t.main);
+    if (rest !== null && below(p, path.join(t.main, ".worktrees")) === null) return t.dir + rest;
   }
   return p;
+}
+
+/**
+ * What follows `base` in `p` (empty, or starting with a separator) when `p` is `base` or below it, else
+ * null. Compose prints Windows paths with backslashes and a manifest may carry forward slashes, so for a
+ * Windows path either separator counts; Windows compares without case. On macOS and Linux a backslash in
+ * a POSIX path is a file-name character, never a separator.
+ */
+function below(p: string, base: string): string | null {
+  const windows = process.platform === "win32" || /^[A-Za-z]:|\\/.test(base);
+  const fold = (s: string): string => {
+    const f = windows ? s.replace(/\\/g, "/") : s;
+    return process.platform === "win32" ? f.toLowerCase() : f;
+  };
+  const b = base.replace(/[\\/]+$/, "");
+  const fp = fold(p);
+  const fb = fold(b);
+  if (fp !== fb && !fp.startsWith(`${fb}/`)) return null;
+  return p.slice(b.length);
 }
 
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v && typeof v === "object" ? Object.keys(v) : []);
