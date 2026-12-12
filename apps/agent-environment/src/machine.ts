@@ -161,12 +161,16 @@ export const realSsh: SshTransport = {
       const child = spawn("ssh", [...SSH_OPTIONS, "-N", "-o", "ExitOnForwardFailure=yes", "-L", `127.0.0.1:${local}:127.0.0.1:${remote}`, "--", checkAlias(alias)], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
       child.stderr.on("data", (d: Buffer) => onErr(d.toString("utf8")));
       child.on("error", reject);
+      // Whatever ends this process ends the forward too; an ssh left behind would hold the port.
       const stop = (): void => {
         child.kill("SIGTERM");
       };
-      process.once("SIGINT", stop);
+      const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      for (const s of signals) process.once(s, stop);
+      process.once("exit", stop);
       child.on("close", (code) => {
-        process.removeListener("SIGINT", stop);
+        for (const s of signals) process.removeListener(s, stop);
+        process.removeListener("exit", stop);
         resolve(code ?? 0);
       });
     });
