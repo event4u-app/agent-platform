@@ -35,10 +35,27 @@ export interface Part {
 }
 
 export interface Member {
+  /** Relative to the manifest's folder, forward slashes; `..` only for a main repository's siblings. */
   readonly path: string;
+  /** What `setup` clones: a URL or scp-like address, never a credential. */
   readonly remote?: string;
+  /** The default branch `setup` clones. */
   readonly branch?: string;
+  /** A free label for the member's kind (backend, frontend, library). */
+  readonly role?: string;
   readonly optional: boolean;
+}
+
+/** A folder inside a member that carries agent material (a module or a package). */
+export interface ModuleRef {
+  readonly member: string;
+  readonly path: string;
+}
+
+export interface Project {
+  readonly main?: string;
+  readonly members: Readonly<Record<string, Member>>;
+  readonly modules: readonly ModuleRef[];
 }
 
 export interface Manifest {
@@ -47,7 +64,7 @@ export interface Manifest {
   /** The folder the manifest was read from; every relative path resolves against it. */
   readonly dir: string;
   /** The `project` section, owned by the environment-repository roadmap (its 1.1); read here only for its members. */
-  readonly project?: { readonly main?: string; readonly members: Readonly<Record<string, Member>> };
+  readonly project?: Project;
   readonly environment: {
     /** Role → absolute folder of its main checkout. */
     readonly repositories: Readonly<Record<string, string>>;
@@ -158,12 +175,15 @@ class Reader {
 }
 
 /** A Win32 device name (`con`, `nul.txt`, `COM1`…): Windows opens the device, not a file. */
-export const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+export const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\..*)?$/i;
 
 /** A file-name segment every platform reads as written: no device name, no trailing dot or space. */
 export function portableSegment(seg: string): boolean {
-  return !WINDOWS_DEVICE.test(seg) && !/[. ]$/.test(seg);
+  return !WINDOWS_DEVICE.test(seg) && !/[. ]$/.test(seg) && !/[<>:"|?*\x00-\x1f]/.test(seg);
 }
+
+/** A path segment that names a Git directory in any case: setup would clone into it. */
+const gitSegment = (p: string): boolean => p.split("/").some((s) => s.toLowerCase() === ".git");
 
 /** A relative path inside a repository: forward slashes, no `..`, not absolute, no `:` (an NTFS stream), portable segments. */
 function cleanRelative(p: string): boolean {
@@ -193,43 +213,9 @@ function fileRef(r: Reader, key: string, node: Node | null | undefined, roles: R
   return { repository, path: rel };
 }
 
-/** Parses manifest text read from `dir`. Never throws on bad input: every problem is an error entry. */
-export function parseManifest(text: string, dir: string): { manifest: Manifest | null; errors: ManifestError[] } {
-  const r = new Reader(text.replace(/\r\n/g, "\n"));
-  if (r.errors.length) return { manifest: null, errors: r.errors };
-  const top = r.map("", r.root, ["schema", "name", "project", "environment"]);
-  const schemaNode = r.get(top, "schema");
-  if (!isScalar(schemaNode) || schemaNode.value !== SCHEMA) r.fail("schema", schemaNode, `schema must be ${SCHEMA}`);
-  const name = r.str("name", r.get(top, "name"), PROJECT_ID);
-
-  let project: Manifest["project"];
-  const projectNode = r.get(top, "project");
-  if (projectNode !== undefined) {
-    const p = r.map("project", projectNode, ["main", "members", "modules"]);
-    const members: Record<string, Member> = {};
-    const membersNode = r.get(p, "members");
-    if (membersNode !== undefined) {
-      for (const [m, node] of r.map("project.members", membersNode)) {
-        if (!NAME.test(m)) r.fail(`project.members.${m}`, node, `${JSON.stringify(m)} is no member name`);
-        const f = r.map(`project.members.${m}`, node, ["path", "remote", "branch", "optional", "role"]);
-        const mp = r.str(`project.members.${m}.path`, r.get(f, "path"));
-        if (mp !== undefined && (path.isAbsolute(mp) || /^[A-Za-z]:/.test(mp))) r.fail(`project.members.${m}.path`, r.get(f, "path"), "a member path is relative to the manifest");
-        const remoteNode = r.get(f, "remote");
-        const branchNode = r.get(f, "branch");
-        const optNode = r.get(f, "optional");
-        const remote = remoteNode === undefined ? undefined : r.str(`project.members.${m}.remote`, remoteNode);
-        const branch = branchNode === undefined ? undefined : r.str(`project.members.${m}.branch`, branchNode);
-        if (optNode !== undefined && !(isScalar(optNode) && typeof optNode.value === "boolean")) r.fail(`project.members.${m}.optional`, optNode, "expected true or false");
-        if (mp !== undefined) put(members, m, { path: mp, ...(remote ? { remote } : {}), ...(branch ? { branch } : {}), optional: isScalar(optNode) && optNode.value === true });
-      }
-    }
-    const mainNode = r.get(p, "main");
-    const main = mainNode === undefined ? undefined : r.str("project.main", mainNode, NAME);
-    if (main !== undefined && !Object.hasOwn(members, main)) r.fail("project.main", mainNode, `main ${JSON.stringify(main)} is no member`);
-    project = { ...(main ? { main } : {}), members };
-  }
-
-  const e = r.map("environment", r.get(top, "environment"), ["repositories", "compose", "parts", "entry", "values", "secrets", "data", "lifetime"]);
+/** The environment section; every problem lands in `r.errors`. */
+function parseEnvironment(r: Reader, node: Node | null | undefined, dir: string, project: Project | undefined): Manifest["environment"] {
+  const e = r.map("environment", node, ["repositories", "compose", "parts", "entry", "values", "secrets", "data", "lifetime"]);
   const repositories: Record<string, string> = {};
   const repoNode = r.get(e, "repositories");
   if (repoNode !== undefined) {
@@ -357,26 +343,177 @@ export function parseManifest(text: string, dir: string): { manifest: Manifest |
     }
   }
 
-  if (r.errors.length || name === undefined) return { manifest: null, errors: r.errors };
   return {
-    manifest: {
-      schema: SCHEMA,
-      name,
-      dir,
-      ...(project ? { project } : {}),
-      environment: {
-        repositories,
-        compose,
-        parts,
-        entry: { routes, ...(portBase !== undefined ? { portBase } : {}) },
-        values,
-        secrets: { from: "main-checkout", keys },
-        data: { class: dataClass },
-        lifetime,
-      },
-    },
-    errors: [],
+    repositories,
+    compose,
+    parts,
+    entry: { routes, ...(portBase !== undefined ? { portBase } : {}) },
+    values,
+    secrets: { from: "main-checkout", keys },
+    data: { class: dataClass },
+    lifetime,
   };
+}
+
+/** URL schemes a committed remote may use; every other transport (`ext::`, a local path) is refused. */
+const REMOTE_SCHEMES = new Set(["https:", "http:", "ssh:", "git:", "file:"]);
+/** `user@host:path`, the scp-like address Git reads as SSH. */
+const SCP_LIKE = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-][^\s]*$/;
+/** A branch name `setup` may pass to Git: no leading dash, no `..`, no `//`, no trailing `/`, `.` or `.lock`. */
+const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]+(?<![/.])$/;
+
+/** Why `remote` is refused, or null. A remote reaches `git clone` as an argument, so it is checked like one. */
+export function remoteProblem(remote: string): string | null {
+  if (/[\s\x00-\x1f\x7f]/.test(remote)) return "a remote has no whitespace or control character";
+  if (remote.startsWith("-")) return "a remote never starts with -, Git would read it as an option";
+  if (/[?#]/.test(remote)) return "a remote never carries a query or fragment; tokens hide there";
+  if (remote.includes("::")) return "a remote helper (<transport>::<address>) is refused; use an https, ssh, git or file URL or user@host:path";
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(remote)) {
+    let u: URL;
+    try {
+      u = new URL(remote);
+    } catch {
+      return "no valid URL";
+    }
+    if (!REMOTE_SCHEMES.has(u.protocol)) return `the scheme ${u.protocol} is refused; https, http, ssh, git or file`;
+    if (u.password !== "" || ((u.protocol === "https:" || u.protocol === "http:") && u.username !== "")) return "a remote never carries a credential (user or token in the URL); Git asks its credential helper";
+    return null;
+  }
+  return SCP_LIKE.test(remote) ? null : "expected an https, http, ssh, git or file URL, or user@host:path";
+}
+
+/** A member path: relative, forward slashes, `..` only as leading segments (a main repository's siblings). */
+function memberPath(p: string): boolean {
+  if (p.startsWith("/") || p.startsWith("~") || /^[A-Za-z]:/.test(p) || p.includes("\\") || p.includes(":")) return false;
+  const segs = p.split("/");
+  let leading = true;
+  for (const s of segs) {
+    if (s === "..") {
+      if (!leading) return false;
+      continue;
+    }
+    leading = false;
+    if (s === "" || s === "." || !portableSegment(s)) return false;
+  }
+  return !leading;
+}
+
+/** `b` is `a` or below it. */
+function within(a: string, b: string): boolean {
+  const rel = path.relative(a, b);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/** Two folders are the same, or one holds the other. */
+function overlaps(a: string, b: string): boolean {
+  return within(a, b) || within(b, a);
+}
+
+/** The project section (environment-repository roadmap 1.1); every problem lands in `r.errors`. */
+function parseProject(r: Reader, node: Node | null, dir: string): Project {
+  const p = r.map("project", node, ["main", "members", "modules"]);
+  const members: Record<string, Member> = {};
+  const membersNode = r.get(p, "members");
+  const seen: [string, string][] = [];
+  if (membersNode === undefined) r.fail("project.members", node, "missing: a project names at least one member");
+  else {
+    const entries = r.map("project.members", membersNode);
+    if (isMap(membersNode) && entries.length === 0) r.fail("project.members", membersNode, "a project names at least one member");
+    for (const [m, mnode] of entries) {
+      const k = `project.members.${m}`;
+      if (!NAME.test(m)) r.fail(k, mnode, `${JSON.stringify(m)} is no member name`);
+      else if (/^[0-9]+$/.test(m)) r.fail(k, mnode, `${JSON.stringify(m)} is no member name: a member name needs a letter`);
+      const f = r.map(k, mnode, ["path", "remote", "branch", "optional", "role"]);
+      const pathNode = r.get(f, "path");
+      let mp = r.str(`${k}.path`, pathNode);
+      if (mp !== undefined && (!memberPath(mp) || gitSegment(mp))) {
+        r.fail(`${k}.path`, pathNode, `${JSON.stringify(mp)} is no member path: relative to the manifest, forward slashes, .. only at the start, no ~, no colon, no device name, no .git segment, no segment ending in a dot or space`);
+        mp = undefined;
+      }
+      if (mp !== undefined) {
+        const abs = path.resolve(dir, ...mp.split("/"));
+        const other = seen.find(([, o]) => overlaps(o, abs));
+        if (other) r.fail(`${k}.path`, pathNode, `${JSON.stringify(mp)} is the folder of member ${other[0]}, or inside it, or holds it`);
+        seen.push([m, abs]);
+      }
+      const remoteNode = r.get(f, "remote");
+      let remote = remoteNode === undefined ? undefined : r.str(`${k}.remote`, remoteNode);
+      const why = remote === undefined ? null : remoteProblem(remote);
+      if (why) {
+        r.fail(`${k}.remote`, remoteNode, why);
+        remote = undefined;
+      }
+      const branchNode = r.get(f, "branch");
+      const branch = branchNode === undefined ? undefined : r.str(`${k}.branch`, branchNode, BRANCH);
+      const roleNode = r.get(f, "role");
+      const role = roleNode === undefined ? undefined : r.str(`${k}.role`, roleNode, NAME);
+      const optNode = r.get(f, "optional");
+      if (optNode !== undefined && !(isScalar(optNode) && typeof optNode.value === "boolean")) r.fail(`${k}.optional`, optNode, "expected true or false");
+      if (mp !== undefined) put(members, m, { path: mp, ...(remote ? { remote } : {}), ...(branch ? { branch } : {}), ...(role ? { role } : {}), optional: isScalar(optNode) && optNode.value === true });
+    }
+  }
+  const mainNode = r.get(p, "main");
+  const main = mainNode === undefined ? undefined : r.str("project.main", mainNode, NAME);
+  if (main !== undefined && !Object.hasOwn(members, main)) r.fail("project.main", mainNode, `main ${JSON.stringify(main)} is no member`);
+  const modules: ModuleRef[] = [];
+  const modulesNode = r.get(p, "modules");
+  if (modulesNode !== undefined) {
+    if (!isSeq(modulesNode)) r.fail("project.modules", modulesNode, "expected a list of <member>:<path>");
+    else modulesNode.items.forEach((n, i) => {
+      const k = `project.modules[${i}]`;
+      const s = r.str(k, n as Node);
+      if (s === undefined) return;
+      const at = s.indexOf(":");
+      const member = at > 0 ? s.slice(0, at) : "";
+      const rel = at > 0 ? s.slice(at + 1) : "";
+      if (!member || !cleanRelative(rel) || gitSegment(rel)) r.fail(k, n as Node, `${JSON.stringify(s)} is no <member>:<relative path> (forward slashes, no .., no colon, no device name, no .git segment)`);
+      else if (!Object.hasOwn(members, member)) r.fail(k, n as Node, `member ${JSON.stringify(member)} is not one of project.members`);
+      else if (modules.some((x) => x.member === member && x.path === rel)) r.fail(k, n as Node, `${s} is listed twice`);
+      else modules.push({ member, path: rel });
+    });
+  }
+  return { ...(main ? { main } : {}), members, modules };
+}
+/** The text of a project file: the project section, the environment section, or both. */
+export interface ProjectFile {
+  readonly schema: 1;
+  readonly name: string;
+  readonly dir: string;
+  readonly project?: Project;
+  /** The environment section, when the file has one (validated like any manifest's). */
+  readonly environment?: Manifest["environment"];
+}
+
+function parseFile(text: string, dir: string): { file: ProjectFile | null; errors: ManifestError[] } {
+  const r = new Reader(text.replace(/\r\n/g, "\n"));
+  if (r.errors.length) return { file: null, errors: r.errors };
+  const top = r.map("", r.root, ["schema", "name", "project", "environment"]);
+  const schemaNode = r.get(top, "schema");
+  if (!isScalar(schemaNode) || schemaNode.value !== SCHEMA) r.fail("schema", schemaNode, `schema must be ${SCHEMA}`);
+  const name = r.str("name", r.get(top, "name"), PROJECT_ID);
+  const projectNode = r.get(top, "project");
+  const project = projectNode === undefined ? undefined : parseProject(r, projectNode, dir);
+  const environmentNode = r.get(top, "environment");
+  let environment: Manifest["environment"] | undefined;
+  if (environmentNode !== undefined) environment = parseEnvironment(r, environmentNode, dir, project);
+  else if (project === undefined) r.fail("environment", null, "missing: a file has an environment section, a project section, or both");
+  if (r.errors.length || name === undefined) return { file: null, errors: r.errors };
+  return { file: { schema: SCHEMA, name, dir, ...(project ? { project } : {}), ...(environment ? { environment } : {}) }, errors: [] };
+}
+
+/** Parses a project file (environment-repository roadmap 1.1): valid with a project section, an environment section, or both. */
+export function parseProjectFile(text: string, dir: string): { file: ProjectFile | null; errors: ManifestError[] } {
+  return parseFile(text, dir);
+}
+
+/** Parses manifest text read from `dir`. Never throws on bad input: every problem is an error entry. */
+export function parseManifest(text: string, dir: string): { manifest: Manifest | null; errors: ManifestError[] } {
+  const { file, errors } = parseFile(text, dir);
+  if (!file) return { manifest: null, errors };
+  if (!file.environment) {
+    return { manifest: null, errors: [{ key: "environment", line: 0, message: "missing: this file has only a project section (the members of an environment repository); plan and doctor need an environment section, which agent-environment init proposes" }] };
+  }
+  return { manifest: { schema: SCHEMA, name: file.name, dir, ...(file.project ? { project: file.project } : {}), environment: file.environment }, errors: [] };
 }
 
 /** The manifest at `file` (a file or a folder holding agent-environment.yml); refuses with every error listed. */

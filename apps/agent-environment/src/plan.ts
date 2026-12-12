@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { refused, usage } from "./errors.js";
 import type { Env } from "./home.js";
 import { type Clock, formatClock, loadManifest, MANIFEST_FILE, parseClock, refPath, resolveRef } from "./manifest.js";
+import { findEnvironmentRepository } from "./project.js";
 import { readStore } from "./stores.js";
 
 export interface PlanInput {
@@ -110,7 +111,15 @@ function slotFor(env: Env, id: string): { slot: { number: number; reserved: bool
 }
 
 export function plan(input: PlanInput): PlanResult {
-  const given = path.resolve(input.manifest ?? input.cwd);
+  let chosen = input.manifest;
+  if (chosen === undefined && !fs.existsSync(path.join(input.cwd, MANIFEST_FILE))) {
+    const repo = findEnvironmentRepository(input.cwd);
+    if (repo !== null) {
+      if (!repo.parsed.environment) throw refused(`${repo.file} has only a project section; agent-environment init proposes the environment section`, { file: repo.file });
+      chosen = repo.file;
+    }
+  }
+  const given = path.resolve(chosen ?? input.cwd);
   const m = loadManifest(given);
   const manifestFile = path.join(m.dir, isDir(given) ? MANIFEST_FILE : path.basename(given));
   if (!TREE_NAME.test(input.tree)) throw usage(`--tree ${JSON.stringify(input.tree)}: a tree name matches ${TREE_NAME.source}`);

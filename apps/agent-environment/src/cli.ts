@@ -10,6 +10,9 @@ import { HELP } from "./help.js";
 import type { Env } from "./home.js";
 import { init, initText } from "./init.js";
 import { plan, planText } from "./plan.js";
+import { projectText, readProject } from "./project.js";
+import { projectInit, projectInitText } from "./project-init.js";
+import { setup, setupText, undoSetup, undoText } from "./setup.js";
 import { homeView } from "./stores.js";
 import { guardWrite } from "./vendor/secret-guard/index.js";
 
@@ -23,9 +26,9 @@ export interface Io {
   err(text: string): void;
 }
 
-const BOOLEAN = new Set(["json", "help", "version", "write"]);
-const MULTI = new Set(["repo", "tree-dir", "switch", "false-positive"]);
-const VALUE = new Set(["manifest", "tree", "for", "name", "into"]);
+const BOOLEAN = new Set(["json", "help", "version", "write", "undo"]);
+const MULTI = new Set(["repo", "tree-dir", "switch", "false-positive", "with"]);
+const VALUE = new Set(["manifest", "tree", "for", "name", "into", "dir"]);
 
 interface Args {
   readonly positional: string[];
@@ -75,6 +78,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   init: ["repo", "name", "into", "write", "false-positive"],
   plan: ["manifest", "tree", "tree-dir", "for", "switch"],
   doctor: ["manifest", "repo"],
+  project: ["dir"],
+  "project init": ["repo", "name", "into", "write", "false-positive"],
+  setup: ["dir", "with", "undo"],
   help: [],
 };
 
@@ -84,7 +90,7 @@ function checkOptions(command: string, a: Args): void {
     if (name === "help") continue;
     if (!allowed.has(name)) throw usage(`${command} takes no --${name}`);
   }
-  const max = command === "help" ? 2 : 1;
+  const max = command === "help" || command === "project init" ? 2 : 1;
   if (a.positional.length > max) throw usage(`usage: ${COMMAND} ${command} takes no ${JSON.stringify(a.positional[max])}; ${COMMAND} help lists what it takes`);
 }
 
@@ -144,7 +150,8 @@ export function main(argv: readonly string[], io: Io): number {
       return EXIT.ok;
     }
     if (!(command in ALLOWED)) throw usage(`unknown command ${JSON.stringify(command)}`);
-    checkOptions(command, a);
+    const sub = command === "project" && a.positional[1] === "init" ? "project init" : command;
+    checkOptions(sub, a);
     const emit = (data: Record<string, unknown>, human: string): void => {
       io.out(json ? `${JSON.stringify({ contract: CONTRACT, ...data }, null, 2)}\n` : human);
     };
@@ -189,6 +196,36 @@ export function main(argv: readonly string[], io: Io): number {
         });
         emit({ ok: r.findings.length === 0, ...r }, doctorText(r));
         return r.findings.length ? EXIT.findings : EXIT.ok;
+      }
+      case "project": {
+        if (sub === "project init") {
+          const r = projectInit({
+            cwd: io.cwd,
+            repos: repoArgs(a, io.cwd),
+            ...(a.one.has("name") ? { name: a.one.get("name") as string } : {}),
+            ...(a.one.has("into") ? { into: path.resolve(io.cwd, a.one.get("into") as string) } : {}),
+            write: a.flags.has("write"),
+            guard: guardWrite,
+            falsePositive: falsePositives(a),
+          });
+          emit({ ...r }, projectInitText(r));
+          return EXIT.ok;
+        }
+        const v = readProject(path.resolve(io.cwd, a.one.get("dir") ?? "."));
+        emit({ ...v }, projectText(v));
+        return EXIT.ok;
+      }
+      case "setup": {
+        const start = path.resolve(io.cwd, a.one.get("dir") ?? ".");
+        if (a.flags.has("undo")) {
+          if (a.many.has("with")) throw usage("setup --undo takes no --with: it removes what setup cloned, whatever was switched on");
+          const r = undoSetup({ env: io.env, start, guard: guardWrite });
+          emit({ ...r }, undoText(r));
+          return EXIT.ok;
+        }
+        const r = setup({ env: io.env, start, with: a.many.get("with") ?? [], guard: guardWrite });
+        emit({ ...r }, setupText(r));
+        return r.ok ? EXIT.ok : EXIT.findings;
       }
       default:
         throw usage(`unknown command ${JSON.stringify(command)}`);

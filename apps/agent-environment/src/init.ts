@@ -5,7 +5,8 @@ import * as path from "node:path";
 import { refused, usage } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
 import type { Env } from "./home.js";
-import { MANIFEST_FILE, NAME, PROJECT_ID } from "./manifest.js";
+import { MANIFEST_FILE, NAME, parseProjectFile, PROJECT_ID } from "./manifest.js";
+import { findEnvironmentRepository } from "./project.js";
 import { COMPOSE_BASE, envKeys, findComposeFiles, findDevContainer, findEnvTemplates, findPackageManifests, readCompose, rel, SECRET_KEY, type ComposeService } from "./sources.js";
 
 export interface InitInput {
@@ -43,6 +44,8 @@ export interface InitResult {
   readonly lines: readonly ProposalLine[];
   readonly undecided: readonly Undecided[];
   readonly read: readonly string[];
+  /** The environment section was appended to an existing project file (`yaml` is still the proposal). */
+  readonly appended?: boolean;
 }
 
 const DATABASE = /mariadb|mysql|postgres|redis|mongo|memcached|valkey/i;
@@ -115,7 +118,7 @@ export function init(input: InitInput): InitResult {
   const { repos, prefix } = resolveRepos(input);
   const name = input.name ?? (prefix ? prefix.slice(0, -1) : sanitize(path.basename((repos[0] as RepoIn).dir)));
   if (!PROJECT_ID.test(name)) throw usage(`${JSON.stringify(name)} is no project id (${PROJECT_ID.source}); name it: --name <id>`);
-  const targetDir = input.into !== undefined ? folder(path.resolve(input.cwd, input.into), "--into folder") : (repos[0] as RepoIn).dir;
+  const targetDir = input.into !== undefined ? folder(path.resolve(input.cwd, input.into), "--into folder") : (findEnvironmentRepository(input.cwd)?.dir ?? (repos[0] as RepoIn).dir);
   const target = path.join(targetDir, MANIFEST_FILE);
 
   const read: string[] = [];
@@ -266,9 +269,14 @@ export function init(input: InitInput): InitResult {
   for (const u of undecided.splice(0)) undecided.push({ ...u, reason: maskInterpolations(u.reason) });
   const yaml = maskInterpolations(`${L.map((l) => (l.source ? `${l.text}  # from ${l.source}` : l.text)).join("\n")}\n`);
   const lines: ProposalLine[] = L.map((l, i) => ({ line: i + 1, source: l.source }));
-  const result = (written: boolean): InitResult => ({ name, target, written, yaml, lines, undecided, read: [...read].sort() });
+  const result = (written: boolean, more: Partial<InitResult> = {}): InitResult => ({ name, target, written, yaml, lines, undecided, read: [...read].sort(), ...more });
   if (!input.write) return result(false);
 
+  if (isLink(target)) throw refused(`${target} is a symlink; init never replaces a link`, { target });
+  if (fs.existsSync(target)) {
+    const file = appendEnvironment(target, targetDir, yaml, input.name, input.guard, input.falsePositive);
+    return result(true, { name: file, appended: true });
+  }
   if (fs.existsSync(target)) throw refused(`${target} exists; init never replaces a file`, { target });
   guardCheck("environment.manifest", yaml, input.guard, input.falsePositive);
   const tmp = path.join(targetDir, `.${MANIFEST_FILE}.${process.pid}.${Date.now().toString(36)}.tmp`);
@@ -279,6 +287,37 @@ export function init(input: InitInput): InitResult {
     fs.rmSync(tmp, { force: true });
   }
   return result(true);
+}
+
+function isLink(file: string): boolean {
+  try {
+    return fs.lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** Appends the proposal's environment section to a project-only file; returns the file's name. Nothing is written unless the merged text is valid. */
+function appendEnvironment(target: string, targetDir: string, proposal: string, wanted: string | undefined, guard: GuardInput, falsePositive: readonly number[]): string {
+  const existing = fs.readFileSync(target);
+  const parsed = parseProjectFile(existing.toString("utf8"), targetDir);
+  if (!parsed.file?.project || parsed.file.environment) throw refused(`${target} exists; init never replaces a file`, { target });
+  if (wanted !== undefined && wanted !== parsed.file.name) throw refused(`${target} names the project ${parsed.file.name}, not ${wanted}; init keeps the file's own name`, { target });
+  const at = proposal.search(/^environment:/m);
+  const addition = proposal.slice(at);
+  const merged = Buffer.concat([existing, Buffer.from(`${existing.length && existing[existing.length - 1] !== 0x0a ? "\n" : ""}${addition}`)]);
+  const check = parseProjectFile(merged.toString("utf8"), targetDir);
+  if (!check.file?.environment) throw refused(`the merged ${MANIFEST_FILE} is not valid:\n${check.errors.map((e) => `  ${e.key ? `${e.key}: ` : ""}${e.message}`).join("\n")}`, { target, errors: check.errors });
+  guardCheck("environment.manifest", merged.toString("utf8"), guard, falsePositive);
+  const tmp = path.join(targetDir, `.${MANIFEST_FILE}.${process.pid}.${Date.now().toString(36)}.tmp`);
+  try {
+    fs.writeFileSync(tmp, merged, { flag: "wx" });
+    if (!fs.readFileSync(target).equals(existing)) throw refused(`${target} changed while init was reading it; nothing is written, run again`, { target });
+    fs.renameSync(tmp, target);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  return check.file.name;
 }
 
 /**
