@@ -464,7 +464,7 @@ value wins over the one for every repository.
   in the folder exactly as before.
 - `status --cwd DIR` prints the value and where it comes from; with `--json`
   `{ on, source: "repo"|"install", repo, git, install, installBy, offer,
-  shared }`, where `shared` lists the live sessions in the folder's checkout
+  taskFolders, shared }`, where `shared` lists the live sessions in the folder's checkout
   (`key`, `title`, `hosted`) — what the New-session dialog names.
 - It applies to `run`, `host start`, `bridge --new` and `swarm start`, and to
   the app's New session, which shows the value and can differ for one start.
@@ -473,6 +473,39 @@ value wins over the one for every repository.
   second tree. A `claude` typed into a terminal is never moved.
 - Stored in `worktree-default.json` in the state folder: repository paths and
   on/off, nothing else.
+
+#### Task folders
+
+`worktree-default task-folders [on|off] [--json]` turns task folders on or off
+for every start (ADR-012, amendment B). Off unless turned on; without a value it
+prints the setting (`--json`: `{ taskFolders }`).
+
+- With it on, a start that makes trees asks `agent-environment project --json`
+  for the environment repository of the start folder. When a reached checkout
+  is a member of it and its committed build files point at another member by a
+  relative path — a Composer `path` repository, an npm `file:` dependency, or a
+  `../…` path in a compose file — directly or through other members, those
+  members' trees sit side by side at
+  `<environment repository>/.worktrees/<task>/<member path>` on branch
+  `worktree-<task>` in each: real `git worktree add`, no links, so a
+  `../<sibling>` reference still resolves. stderr names the task folder and
+  which member points at which.
+- A member the start did not reach gets its tree for the build only: it is
+  named on stderr and stays out of the session's recorded reach.
+- Otherwise every tree stays at `<repo>/.worktrees/<task>`, and stderr says
+  why (Agent Environment missing, no environment repository, no reached
+  member, no reference to another member). A reached repository that is no
+  member keeps its usual tree. A task folder whose name another task holds is
+  refused whole, never shared.
+- Only committed files are read (the checkout's `HEAD`, from git's object
+  store), never `vendor/` or `node_modules/`, never a file committed as a link; a path that leaves every member is no reference. A kind
+  the read does not know still breaks, and says so only at build time.
+- `.worktrees/` is kept out of the environment repository's `git status`
+  through its `info/exclude`. A link on the task folder's way is refused.
+- Way out: `task-folders off` puts every later tree back in its own
+  repository; a tree in a task folder is removed like any other
+  (`git -C <member> worktree remove <dir>`), and a tree a failed start takes
+  back also removes the folders it emptied.
 
 ### `project`
 

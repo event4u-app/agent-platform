@@ -105,6 +105,8 @@ export interface MadeWorktree {
   copied: string[];
   /** Files `.worktreeinclude` listed that were not copied, by name: the new tree does not ignore them, or a folder on their way is a link. */
   skipped: string[];
+  /** A tree in a task folder (5.2): the environment repository and the task's folder below it (`<root>/.worktrees/<name>`). */
+  taskFolder?: { root: string; dir: string };
 }
 
 export interface TreeOptions {
@@ -115,6 +117,12 @@ export interface TreeOptions {
   task?: string;
   fetchTimeoutMs?: number;
   rand?: () => string;
+  /**
+   * A place in a task folder (environment-repository 5.2): the tree goes exactly to
+   * `<root>/.worktrees/<name>/<member path>`, never renamed (the name is the task's), and a taken
+   * place is refused. Needs `name`.
+   */
+  at?: { root: string; memberPath: string };
 }
 
 /** `--base` and `--name` from parsed flags, checked: both need `--worktree`. Throws on a wrong value. */
@@ -242,6 +250,12 @@ function excludeTrees(main: string): void {
   const common = spawnSync("git", ["-C", main, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 30_000 }).stdout.trim();
   if (!common) return;
   const file = path.join(common, "info", "exclude");
+  // A link here could point anywhere: never written through (the tree is still made; git status may show it).
+  try {
+    if (fs.lstatSync(file).isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink()) return;
+  } catch {
+    // not there yet: made below as a real file
+  }
   let text = "";
   try {
     text = fs.readFileSync(file, "utf8");
@@ -265,6 +279,7 @@ function excludeTrees(main: string): void {
  * Throws with git's reason when it cannot be made.
  */
 export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions = {}): MadeWorktree {
+  if (o.at) return newTaskTree(cwd, o, o.at);
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
   const top = gitToplevel(cwd);
   const main = mainCheckout(cwd) ?? top;
@@ -289,6 +304,84 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     throw new Error(`could not make a worktree: ${(add.stderr || add.stdout).trim()}`);
   }
   throw new Error(`could not make a worktree: every name from ${base} to ${base}-50 is taken`);
+}
+
+/** A member path below an environment repository: forward slashes, relative, no `.` or `..` part. Throws otherwise. */
+export function memberPathParts(memberPath: string): string[] {
+  const parts = memberPath.split("/");
+  if (!memberPath || memberPath.includes("\\") || /^[A-Za-z]:/.test(memberPath) || parts.some((p) => p === "" || p === "." || p === "..")) throw new Error(`not a member path: ${JSON.stringify(memberPath)}`);
+  return parts;
+}
+
+/** Where a task's tree of one member sits: `<root>/.worktrees/<name>/<member path>`. */
+export function taskTreeDir(root: string, name: string, memberPath: string): string {
+  return path.join(root, TREES_DIR, name, ...memberPathParts(memberPath));
+}
+
+/**
+ * Makes each missing folder from `root` down to `dir`, refusing a link or a non-folder on the way,
+ * so nothing git or a person could redirect carries a tree out of the environment repository.
+ */
+function realFoldersDown(root: string, dir: string): void {
+  const rel = path.relative(root, dir);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`refused: ${dir} is not below ${root}`);
+  let at = root;
+  for (const part of rel.split(path.sep)) {
+    at = path.join(at, part);
+    let st: fs.Stats | null = null;
+    try {
+      st = fs.lstatSync(at);
+    } catch {
+      fs.mkdirSync(at);
+      continue;
+    }
+    if (st.isSymbolicLink()) throw new Error(`refused: ${at} is a symbolic link; a task folder is made only of real folders`);
+    if (!st.isDirectory()) throw new Error(`refused: ${at} is not a folder`);
+  }
+}
+
+/** Keeps `.worktrees/` out of the environment repository's own status, when it is a git repository of its own. */
+function excludeTaskFolders(root: string): void {
+  const top = spawnSync("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 30_000 });
+  if (top.status !== 0 || fs.realpathSync.native(top.stdout.trim()) !== fs.realpathSync.native(root)) return;
+  excludeTrees(root);
+}
+
+/** A member's tree in a task folder (5.2): exactly at its place, branch `worktree-<name>`, never renamed. */
+function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath: string }): MadeWorktree {
+  if (o.name === undefined) throw new Error("a tree in a task folder needs the task's name");
+  const name = checkTreeName(o.name);
+  const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
+  const top = gitToplevel(cwd);
+  const dir = taskTreeDir(at.root, name, at.memberPath);
+  const branch = `${TREE_BRANCH_PREFIX}${name}`;
+  if (lexists(dir)) throw new Error(`${dir} exists already`);
+  if (git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) throw new Error(`the branch ${branch} exists already`);
+  const prefix = git("rev-parse", "--show-prefix").stdout.trim();
+  const from = resolveBase(cwd, o.base ?? "fresh", o.fetchTimeoutMs);
+  realFoldersDown(at.root, path.dirname(dir));
+  excludeTaskFolders(at.root);
+  const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.commit || from.ref);
+  if (add.status !== 0) throw new Error(`could not make a worktree: ${(add.stderr || add.stdout).trim()}`);
+  return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...copyIncluded(top, dir), taskFolder: { root: at.root, dir: path.join(at.root, TREES_DIR, name) } };
+}
+
+/** Removes the folders a task tree's removal emptied, up to and with the task's folder; never `.worktrees` itself, never a folder with anything in it. */
+function pruneTaskFolder(w: MadeWorktree): void {
+  if (!w.taskFolder) return;
+  const stop = w.taskFolder.dir;
+  for (let d = path.dirname(w.dir); ; d = path.dirname(d)) {
+    const rel = path.relative(stop, d);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) return;
+    try {
+      const st = fs.lstatSync(d);
+      if (st.isSymbolicLink() || !st.isDirectory() || fs.readdirSync(d).length) return;
+      fs.rmdirSync(d);
+    } catch {
+      return;
+    }
+    if (rel === "") return;
+  }
 }
 
 /** One line for the person about a tree a start made: where, which branch, from what, and the names of copied files. */
@@ -426,5 +519,6 @@ export function removeWorktree(w: MadeWorktree): { removed: true } | { removed: 
   if (rm.status !== 0) return { removed: false, why: (rm.stderr || rm.stdout).trim() || "git refused to remove it" };
   // Compare-and-delete: only while the branch is still at the commit the tree was made at.
   git(main, "update-ref", "-d", `refs/heads/${w.branch}`, w.base.commit);
+  pruneTaskFolder(w);
   return { removed: true };
 }

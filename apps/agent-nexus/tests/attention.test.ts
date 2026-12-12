@@ -161,7 +161,7 @@ test("treeCandidates: a merged session's clean tree that can go is one System it
 
 test("treeDefaultCandidates: an existing installation is offered the tree default once, as one System item; Later hides it for good", async () => {
   const { treeDefaultCandidates } = await import("../src/commands/needs.js");
-  const pending = { install: "off" as const, installBy: "existing-installation" as const, offer: "pending" as const, repos: {} };
+  const pending = { install: "off" as const, installBy: "existing-installation" as const, offer: "pending" as const, repos: {}, taskFolders: "off" as const };
   const items = treeDefaultCandidates(() => pending);
   assert.deepEqual(items.map((i) => [i.kind, i.subject, i.verb]), [["update", "worktree-default", "Turn on"]]);
   const later = snooze(emptyState(), { id: itemId(items[0]!.kind, items[0]!.subject), version: items[0]!.version });
