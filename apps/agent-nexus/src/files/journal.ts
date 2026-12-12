@@ -19,6 +19,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { confineBelow, confineDir, copyTreeConfined, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
+import { existingConfined, listConfined, readConfined, readConfinedText } from "../plain-read.js";
 import { FileRefused } from "./paths.js";
 import type { TreeHash } from "./hash.js";
 import type { Ident } from "./paths.js";
@@ -125,60 +127,118 @@ export class Journal {
     return path.join(this.dir, id);
   }
 
+  /** The journal folder below the state root, a plain folder (made when missing): never followed through a link. */
+  private box(): ConfinedDir {
+    return confineDir(path.dirname(this.dir), [path.basename(this.dir)], (d, real) => `${d} is a link; the file journal is kept only inside ${real}`);
+  }
+
+  /** `<journal>/<parts…>` as it stands, reached through no link; null otherwise. Creates nothing. */
+  private found(...parts: string[]): ConfinedDir | null {
+    return existingConfined(path.dirname(this.dir), [path.basename(this.dir), ...parts], (d, real) => `${d} is a link; the file journal is kept only inside ${real}`);
+  }
+
   /** A new entry, saved (with its pre-images) before any write happens. */
   begin(op: string, items: Item[], steps: Step[], preImages: { name: string; from: string }[] = []): JournalEntry {
-    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const jc = this.box();
     this.prune();
     let id: string;
     do id = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-    while (fs.existsSync(path.join(this.dir, id)));
-    const dir = path.join(this.dir, id);
-    fs.mkdirSync(path.join(dir, "pre"), { recursive: true, mode: 0o700 });
-    for (const p of preImages) fs.cpSync(p.from, path.join(dir, "pre", p.name), { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
-    const now = new Date().toISOString();
-    const e: JournalEntry = { schema: 1, id, op, createdAt: now, updatedAt: now, state: "prepared", items, steps, pid: process.pid };
-    this.save(e);
-    return e;
+    while (present(path.join(jc.dir, id)));
+    try {
+      const entry = confineBelow(jc, [id], (d) => `${d} is a link; ${jc.message}`);
+      const pre = confineBelow(entry, ["pre"], (d) => `${d} is a link; ${jc.message}`);
+      // A link inside a pre-imaged folder is refused, never copied through (the helper cannot recreate a link).
+      // A script keeps its execute bit, so an undo through the pre-image puts back a runnable file.
+      for (const p of preImages) copyTreeConfined(pre, p.name, p.from, { exclusive: true, keepExecutable: true });
+      const now = new Date().toISOString();
+      const e: JournalEntry = { schema: 1, id, op, createdAt: now, updatedAt: now, state: "prepared", items, steps, pid: process.pid };
+      this.save(e);
+      return e;
+    } catch (err) {
+      removeConfined(jc, id, { recursive: true });
+      throw err;
+    }
   }
 
-  /** Atomic: a temp file renamed over entry.json, flushed first. */
+  /** Atomic: a temp file renamed over entry.json, flushed first; only in the entry's own folder. */
   save(e: JournalEntry): void {
     e.updatedAt = new Date().toISOString();
-    const file = path.join(this.entryDir(e.id), "entry.json");
-    const tmp = `${file}.${process.pid}.tmp`;
-    const fd = fs.openSync(tmp, "w", 0o600);
-    try {
-      fs.writeSync(fd, JSON.stringify(e, null, 1));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(tmp, file);
+    const dir = this.entryDir(e.id);
+    const c = this.found(e.id);
+    if (!c) throw new Error(`${dir} is a link or not a plain folder inside ${this.dir}; the journal entry is not saved`);
+    writeConfined(c, "entry.json", JSON.stringify(e, null, 1), {
+      rename: (tmp, file) => {
+        const fd = fs.openSync(tmp, fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0));
+        try {
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(tmp, file);
+      },
+    });
   }
 
   preImagePath(id: string, name: string): string {
     return path.join(this.entryDir(id), "pre", name);
   }
 
-  load(id: string): JournalEntry {
-    const file = path.join(this.entryDir(id), "entry.json");
-    let text: string;
+  /**
+   * The path of a pre-image as it stands in the entry's own `pre/` folder, or null when that
+   * folder is a link or not a plain folder of this journal, or the copy at the name is a link.
+   * What is read from it is still checked against the recorded hash by the caller.
+   */
+  preImageFound(id: string, name: string): string | null {
+    this.entryDir(id);
+    if (!name || name !== path.basename(name) || name === "." || name === "..") return null;
+    const c = this.found(id, "pre");
+    if (!c) return null;
+    const p = path.join(c.dir, name);
     try {
-      text = fs.readFileSync(file, "utf8");
+      return fs.lstatSync(p).isSymbolicLink() ? null : p;
     } catch {
-      throw new FileRefused("no-entry", `no journal entry ${id}`);
+      return null;
     }
+  }
+
+  /** The bytes of a pre-image or pending write, read only from the entry's own `pre/` folder (never through a link). */
+  readPre(id: string, name: string): Buffer {
+    this.entryDir(id);
+    const c = this.found(id, "pre");
+    const b = c && readConfined(c, name, Number.MAX_SAFE_INTEGER);
+    if (!b) throw new FileRefused("no-entry", `the journal's copy ${name} of entry ${id} is gone or behind a link`);
+    return b;
+  }
+
+  /** A pending write's new content, created in the entry's own `pre/` folder (0600; refused behind a link or over an existing name). */
+  writePre(id: string, name: string, content: Buffer): void {
+    const dir = path.join(this.entryDir(id), "pre");
+    const c = this.found(id, "pre");
+    if (!c) throw new Error(`${dir} is a link or not a plain folder inside ${this.dir}; nothing is written there`);
+    writeConfined(c, name, content, { exclusive: true });
+  }
+
+  load(id: string): JournalEntry {
+    this.entryDir(id);
+    const c = this.found(id);
+    const text = c && readConfinedText(c, "entry.json");
+    if (text === null || text === undefined) throw new FileRefused("no-entry", `no journal entry ${id}`);
     return JSON.parse(text) as JournalEntry;
   }
 
   ids(): string[] {
-    let names: string[] = [];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch {
-      return [];
-    }
-    return names.filter((n) => /^[0-9]{13}-[0-9a-f]{8}$/.test(n) && fs.existsSync(path.join(this.dir, n, "entry.json"))).sort();
+    const jc = this.found();
+    if (!jc) return [];
+    return listConfined(jc)
+      .filter((n) => {
+        if (!/^[0-9]{13}-[0-9a-f]{8}$/.test(n)) return false;
+        try {
+          return fs.lstatSync(path.join(jc.dir, n, "entry.json")).isFile();
+        } catch {
+          return false;
+        }
+      })
+      .sort();
   }
 
   /** Every entry, newest first. A torn entry (no readable entry.json) is skipped. */
@@ -194,6 +254,13 @@ export class Journal {
     return out;
   }
 
+  /** Removes one entry folder, only while the journal folder is the plain one below the root. */
+  private remove(id: string): void {
+    this.entryDir(id);
+    const jc = this.found();
+    if (jc) removeConfined(jc, id, { recursive: true });
+  }
+
   drop(id: string, waitMs = 3000): void {
     const unlock = this.lock(waitMs);
     try {
@@ -204,11 +271,11 @@ export class Journal {
   }
 
   private dropLocked(id: string): void {
-    const dir = this.entryDir(id);
-    if (!fs.existsSync(dir)) throw new FileRefused("no-entry", `no journal entry ${id}`);
+    this.entryDir(id);
+    if (!this.found(id)) throw new FileRefused("no-entry", `no journal entry ${id}`);
     const e = this.load(id);
     if (e.state === "applying" || e.state === "undoing" || e.state === "prepared") throw new FileRefused("busy", `entry ${id} is unfinished; run files recover first`);
-    fs.rmSync(dir, { recursive: true, force: true });
+    this.remove(id);
   }
 
   /** Remove every ended entry (applied, undone, rolled back, conflict). Returns how many. */
@@ -225,7 +292,7 @@ export class Journal {
     let n = 0;
     for (const e of this.list()) {
       if (e.state === "applying" || e.state === "undoing" || e.state === "prepared") continue;
-      fs.rmSync(this.entryDir(e.id), { recursive: true, force: true });
+      this.remove(e.id);
       n++;
     }
     return n;
@@ -238,32 +305,29 @@ export class Journal {
    * unreadable (older than KEEP_DAYS). An unfinished entry is never pruned.
    */
   prune(now = Date.now()): void {
-    let names: string[] = [];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch {
-      return;
-    }
+    const jc = this.found();
+    if (!jc) return;
     const old = (ms: number) => now - ms > KEEP_DAYS * 86_400_000;
-    for (const n of names) {
+    for (const n of listConfined(jc)) {
       if (!/^[0-9]{13}-[0-9a-f]{8}$/.test(n)) continue;
       const created = Number(n.slice(0, 13));
-      const file = path.join(this.dir, n, "entry.json");
-      if (!fs.existsSync(file)) {
-        if (now - created > 60_000) fs.rmSync(path.join(this.dir, n), { recursive: true, force: true });
+      const entry = this.found(n);
+      const text = entry && readConfinedText(entry, "entry.json");
+      if (!entry || !present(path.join(entry.dir, "entry.json"))) {
+        if (now - created > 60_000) removeConfined(jc, n, { recursive: true });
         continue;
       }
       try {
-        JSON.parse(fs.readFileSync(file, "utf8"));
+        JSON.parse(text ?? "");
       } catch {
-        if (old(created)) fs.rmSync(path.join(this.dir, n), { recursive: true, force: true });
+        if (old(created)) removeConfined(jc, n, { recursive: true });
       }
     }
     const all = this.list();
-    for (const e of all) if (e.state === "conflict" && old(Date.parse(e.createdAt))) fs.rmSync(this.entryDir(e.id), { recursive: true, force: true });
+    for (const e of all) if (e.state === "conflict" && old(Date.parse(e.createdAt))) this.remove(e.id);
     const ended = all.filter((e) => e.state === "applied" || e.state === "undone" || e.state === "rolled-back");
     ended.forEach((e, i) => {
-      if (old(Date.parse(e.createdAt)) || i >= KEEP_ENDED) fs.rmSync(this.entryDir(e.id), { recursive: true, force: true });
+      if (old(Date.parse(e.createdAt)) || i >= KEEP_ENDED) this.remove(e.id);
     });
   }
 
@@ -271,54 +335,106 @@ export class Journal {
    * One writer at a time: a lock folder holding the owner's pid. A dead owner's lock is
    * taken over by renaming it aside under a unique name first — only one contender's
    * rename succeeds — and re-reading the pid of what was renamed: a live owner's lock
-   * (taken meanwhile) is put back and waited for.
+   * (taken meanwhile) is put back and waited for. Everything happens in the journal folder
+   * as it was checked: a link at the lock's name is refused (no pid is read through it),
+   * and the release removes the lock only while the folder is still that one and the lock
+   * is the one this call made (device and inode), never another writer's.
    */
   lock(waitMs = 3000): () => void {
-    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const lock = path.join(this.dir, ".lock");
+    const jc = this.box();
+    const lock = path.join(jc.dir, ".lock");
+    const moved = () => new Error(`${jc.message} (the folder changed; nothing was locked)`);
     const until = Date.now() + waitMs;
     for (;;) {
+      if (!stillConfined(jc)) throw moved();
+      let st: fs.BigIntStats | undefined;
       try {
-        fs.mkdirSync(lock);
-        fs.writeFileSync(path.join(lock, "pid"), String(process.pid));
-        return () => fs.rmSync(lock, { recursive: true, force: true });
+        st = fs.lstatSync(lock, { bigint: true });
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-        if (lockIsStale(lock)) {
-          const aside = `${lock}.stale-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
-          try {
-            fs.renameSync(lock, aside);
-          } catch {
-            continue; // another contender took it aside first
-          }
-          if (lockIsStale(aside)) fs.rmSync(aside, { recursive: true, force: true });
-          else {
-            try {
-              fs.renameSync(aside, lock);
-            } catch {
-              fs.rmSync(aside, { recursive: true, force: true });
-            }
-          }
-          continue;
-        }
-        if (Date.now() > until) throw new FileRefused("busy", "another file operation is running; try again in a moment");
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       }
+      if (st && !st.isDirectory()) throw new Error(`${lock} is a link or not a folder; the file journal is not locked through it`);
+      if (!st) {
+        try {
+          fs.mkdirSync(lock);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
+          throw e;
+        }
+        const made = fs.lstatSync(lock, { bigint: true });
+        const mine: ConfinedDir = { dir: lock, message: jc.message, dev: made.dev, ino: made.ino };
+        const release = () => {
+          try {
+            const now = fs.lstatSync(lock, { bigint: true });
+            if (stillConfined(jc) && now.isDirectory() && now.dev === mine.dev && now.ino === mine.ino) fs.rmSync(lock, { recursive: true, force: true });
+          } catch {
+            /* already gone */
+          }
+        };
+        try {
+          if (!made.isDirectory() || !stillConfined(jc)) throw moved();
+          writeConfined(mine, "pid", String(process.pid), { exclusive: true });
+        } catch (e) {
+          release();
+          throw e;
+        }
+        return release;
+      }
+      if (lockIsStale(jc, ".lock")) {
+        const aside = `.lock.stale-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+        try {
+          renameConfined(jc, ".lock", aside);
+        } catch {
+          if (!stillConfined(jc)) throw moved();
+          continue; // another contender took it aside first
+        }
+        if (lockIsStale(jc, aside)) removeConfined(jc, aside, { recursive: true });
+        else {
+          try {
+            renameConfined(jc, aside, ".lock");
+          } catch {
+            removeConfined(jc, aside, { recursive: true });
+          }
+        }
+        continue;
+      }
+      if (Date.now() > until) throw new FileRefused("busy", "another file operation is running; try again in a moment");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
 }
-function lockIsStale(lock: string): boolean {
-  let pid = NaN;
+/** Anything at `p`, a link included. */
+function present(p: string): boolean {
   try {
-    pid = Number(fs.readFileSync(path.join(lock, "pid"), "utf8"));
+    fs.lstatSync(p);
+    return true;
   } catch {
-    // No pid yet: stale only when old (a writer between mkdir and its pid write).
-    try {
-      return Date.now() - fs.statSync(lock).mtimeMs > 10_000;
-    } catch {
-      return true;
-    }
+    return false;
   }
+}
+
+/**
+ * The lock `<jc>/<name>` is stale: its owner's pid (read only from a plain file in a plain
+ * lock folder of the checked journal folder) is gone, or it has no pid and is old. A link
+ * there, or a folder no longer the one checked, is never stale: nothing is taken over through it.
+ */
+function lockIsStale(jc: ConfinedDir, name: string): boolean {
+  if (!stillConfined(jc)) return false;
+  const dir = path.join(jc.dir, name);
+  let st: fs.BigIntStats;
+  try {
+    st = fs.lstatSync(dir, { bigint: true });
+  } catch {
+    return false; // gone: the next round sees that
+  }
+  if (!st.isDirectory()) return false;
+  const lockDir: ConfinedDir = { dir, message: jc.message, dev: st.dev, ino: st.ino };
+  const text = readConfinedText(lockDir, "pid", 64);
+  if (text === null) {
+    // No pid yet (a writer between mkdir and its pid write), or not a plain file: stale only when old.
+    return Date.now() - Number(st.mtimeMs) > 10_000;
+  }
+  const pid = Number(text);
   if (!Number.isInteger(pid) || pid <= 0) return true;
   if (pid === process.pid) return true;
   try {

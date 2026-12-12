@@ -126,14 +126,19 @@ test("parseFileArgs: repeated --root/--path, values that start with '-', unknown
   assert.throws(() => parseFileArgs(["read", "--path"]), /needs a value/);
 });
 
-test("the file service reaches no model, bridge or provider: src/files imports only node, itself and the secret guard", () => {
+test("the file service reaches no model, bridge or provider: src/files imports only node, itself, the secret guard and the confined-store helpers", () => {
   const dir = path.join(APP, "src", "files");
   for (const f of fs.readdirSync(dir)) {
     const text = fs.readFileSync(path.join(dir, f), "utf8");
     for (const m of text.matchAll(/^import[^"]*"([^"]+)"/gm)) {
-      assert.ok(/^node:|^\.\/|^\.\.\/vendor\/secret-guard\//.test(m[1]), `${f} imports ${m[1]}`);
+      assert.ok(/^node:|^\.\/|^\.\.\/vendor\/secret-guard\/|^\.\.\/plain-(dir|read)\.js$/.test(m[1]), `${f} imports ${m[1]}`);
     }
     assert.doesNotMatch(text, /spawn(Sync)?\("(claude|codex|agy|antigravity)/, f);
+  }
+  // The journal keeps its store with these two (road-to-every-store-kept-inside-its-root 2.7); they import only node and each other.
+  for (const f of ["plain-dir.ts", "plain-read.ts"]) {
+    const text = fs.readFileSync(path.join(APP, "src", f), "utf8");
+    for (const m of text.matchAll(/^import[^"]*"([^"]+)"/gm)) assert.ok(/^node:|^\.\/plain-(dir|read)\.js$/.test(m[1]), `${f} imports ${m[1]}`);
   }
 });
 
