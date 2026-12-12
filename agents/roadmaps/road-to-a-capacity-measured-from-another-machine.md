@@ -131,21 +131,21 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
 
 ## Phase 1 — The generator's machine in the record
 
-- [ ] **1.1 `generator` on the crowd record:** OS, cores, total memory, interface
+- [x] **1.1 `generator` on the crowd record:** OS, cores, total memory, interface
       addresses, the target's resolved addresses (CA8), and the verdict samples (CA3).
       No user names, no host names. verify: shape test; a run of 1 s still has a sample
       before and after; a repeated `sampledAt` is dropped; an older record without the field
       still reads; `crowd list --json` snapshot updated.
-      ready (rescreen 2026-12-12): `packages/capacity` is on main (#141; vendored in `NX:src/vendor/capacity/`); the record type `CrowdRun` (`NX:src/crowd-runs.ts`) has no `generator` field yet.
-- [ ] **1.2 `crowd settings [--json]` with `reset`, and its first key `heldTimings`
+      done: `NX:src/crowd-generator.ts` (recorder: facts, target lookup with a 3 s timeout, a sample before the gate proxy starts, every 2 s once the runner goes, one after the last request; file reading only when fresh, new and — for the closing one — not older than the end; a non-regular verdict path is never opened; every reading bounded by 5 s; failed, hung or skipped readings counted as `missed`; reasons kept as codes only) and `NX:src/crowd-generator-record.ts` (the stored shape, `addressesCut` past 128 addresses); wired in `superviseRun`, kept when a stop wrote the end first. Tests: `tests/crowd-generator.test.ts` (10), `tests/crowd-supervise.test.ts` (2 new), `tests/crowd-command.test.ts` (list/show `--json` with a generator). Known limit for 4.1: the gate proxy resolves the target again on connect, so a name that changes between the start and a request is not seen by CA8.
+- [x] **1.2 `crowd settings [--json]` with `reset`, and its first key `heldTimings`
       (default off):** on, timings of a step with a `hold` sample are shown, marked; off,
       only the hold is shown. The step never counts toward "held up to" either way.
       verify: both values tested; `reset` returns the default; store-manifest row.
-      blocked: needs 1.1.
-- [ ] **1.3 Every surface:** card line "generator: this machine; room seen / not fully
+      done: `NX:src/crowd-settings.ts` (`crowd-settings.json`, 0600, unknown keys kept, store-manifest row `crowd-settings`); a run now records `timings` (visits, p50, p95 from the runner's visit records, `timingsOf` in `NX:src/crowd-stops.ts`) so there is something to show; off, a run with a `hold` sample shows only the hold, also in `--json` (`run.timings` left out). Tests: `tests/crowd-settings.test.ts` (7), `tests/crowd-command.test.ts` (settings set/reset, JSON both values), `crowd-settings--json` CLI snapshot.
+- [x] **1.3 Every surface:** card line "generator: this machine; room seen / not fully
       seen", window and CLI text in en and de, help and snapshots.
       verify: render test, i18n lint, `cli-snapshot`.
-      blocked: needs 1.1.
+      done: card field `generator` (room `pending` / `seen` / `not-fully-seen` / `not-recorded`, holds, missed) and `timings` in `NX:src/crowd-card.ts`, CLI line `Generator:` / `Timings:`; window rows on the asked card and on every started run (`NX:gui/src/v3/crowd.tsx`, en and de keys in `gui/src/i18n/*/crowd.ts`, older-cli rows for both fields); help line and snapshots; reference docs. Tests: `tests/crowd-card.test.ts` (2 new), `gui/src/v3/crowd.test.tsx` (13 new), i18n lint, `cli-snapshot`.
 
 ## Phase 2 — The target's machine, when it is the owner's
 
@@ -153,7 +153,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       only, with a timeout; no login or no Nexus there reads as "target machine not seen".
       verify: tests with a stand-in `ssh` on PATH (never a real host); a hung login ends
       within its timeout and never stops the crowd run.
-      blocked: needs 1.1. Shares its reader with the spawn roadmap's 6.1.
+      ready: 1.1 is done (the record has `generator`). Shares its reader with the spawn roadmap's 6.1.
 - [ ] **2.2 The same on two of the owner's machines.** verify: one recorded run with both
       verdict series.
       blocked: needs 0.2 and the owner's machines (CP1).
@@ -168,7 +168,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       (one machine, so records say "same machine"); a ramp above the ceiling refused with the
       number; one failing repetition gives "unsettled"; a stop button gives "void"; the kill
       switch ends the ramp; `crowd ramp off` refuses a new ramp.
-      blocked: needs 1.1.
+      ready: 1.1 is done (the record has `generator` and `timings`).
 - [ ] **3.2 One generator per target:** a ramp refuses a target unless this machine is the
       generator CP1 names for it (a local setting); the card says the claim is this
       machine's only (T3). verify: test; a second machine's ramp is refused by its own setting.
@@ -183,7 +183,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       records only. verify: tests — no number beyond the largest measured step; a void,
       unsettled or held step ends the claim below it; same-machine or unproven separation
       yields no statement of either form; a different ramp hash refuses a comparison.
-      blocked: needs 1.1 (the record shape) and 3.1 (ramp records to build from).
+      blocked: needs 3.1 (ramp records to build from); the record shape of 1.1 is done.
 - [ ] **4.2 The statement of 3.3's ramp,** built by 4.1 from its records.
       verify: statement in `agents/evidence/capacity-runs/` (local) next to the records; re-built from them gives the same text.
       blocked: needs 3.3 and 4.1.
