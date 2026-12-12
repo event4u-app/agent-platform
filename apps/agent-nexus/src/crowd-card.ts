@@ -53,6 +53,16 @@ export interface CrowdCard {
    * `heldTimings` setting on (`shown`), marked. Such a run never counts as a capacity.
    */
   timings?: CardTimings;
+  /** The crowd ramp this run is a step of (capacity roadmap 3.1); absent for a run asked on its own. */
+  ramp?: CardRamp;
+}
+
+/** A ramp child's place: the ramp, its step (visitors), which of the two repetitions, and every step of the ramp. */
+export interface CardRamp {
+  id: string;
+  step: number;
+  rep: number;
+  steps: number[];
 }
 
 export type CardTimings = { visits: number; held: boolean } & ({ shown: true; p50Ms: number; p95Ms: number } | { shown: false });
@@ -237,6 +247,7 @@ export function cardText(c: CrowdCard): string[] {
     `  Generator: ${generatorText(c.generator)}`,
     ...(c.targetMachine ? [`  Target machine: ${targetMachineText(c.targetMachine)}`] : []),
     ...(c.timings ? [`  Timings:   ${timingsText(c.timings)}`] : []),
+    ...(c.ramp ? [`  Ramp:      ${c.ramp.id}, step ${c.ramp.step} visitors (of ${c.ramp.steps.join(", ")}), run ${c.ramp.rep} of 2; you confirm this run on its own`] : []),
     ...(c.answerBlocked ? [`  Cannot start here: ${c.answerBlocked}`] : []),
   ];
 }

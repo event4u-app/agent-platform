@@ -22,6 +22,9 @@ export interface CrowdsSlotProps {
   stop?: typeof ipc.stopCrowd;
   off?: typeof ipc.crowdOff;
   on?: typeof ipc.crowdOn;
+  readRamps?: typeof ipc.listCrowdRamps;
+  declineRamp?: typeof ipc.declineCrowdRamp;
+  rampOff?: typeof ipc.crowdRampOff;
   nowMs?: () => number;
 }
 
@@ -57,25 +60,41 @@ export function useCrowdKnown(read: typeof ipc.listCrowds = ipc.listCrowds): boo
  */
 export const crowdAskOffered = (probe: CrowdProbe, platform: "mac" | "windows" | "linux"): boolean => (probe === "known" || probe === "failed") && platform !== "windows";
 
-export function CrowdsSlot({ toast, read = ipc.listCrowds, answer = ipc.answerCrowd, stop = ipc.stopCrowd, off = ipc.crowdOff, on = ipc.crowdOn, nowMs = Date.now }: CrowdsSlotProps) {
+export function CrowdsSlot({ toast, read = ipc.listCrowds, answer = ipc.answerCrowd, stop = ipc.stopCrowd, off = ipc.crowdOff, on = ipc.crowdOn, readRamps = ipc.listCrowdRamps, declineRamp = ipc.declineCrowdRamp, rampOff = ipc.crowdRampOff, nowMs = Date.now }: CrowdsSlotProps) {
   const [data, setData] = useState<Awaited<ReturnType<typeof ipc.listCrowds>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lacking, setLacking] = useState(false);
+  // Ramps are read after `crowd list` answered (a CLI without `crowd` is never asked for ramps), together with it.
+  const [ramps, setRamps] = useState<Awaited<ReturnType<typeof ipc.listCrowdRamps>> | null>(null);
+  const [rampsLacking, setRampsLacking] = useState(false);
+  const [rampsError, setRampsError] = useState<string | null>(null);
   const [now, setNow] = useState(nowMs());
   const started = useRef(0);
   const applied = useRef(0);
+  // The ramp list has its own sequence: an earlier, slower ramp response must never replace a later one.
+  const rampStarted = useRef(0);
+  const rampApplied = useRef(0);
   const load = useCallback(
     () => {
       const seq = ++started.current;
       const fresh = () => seq > applied.current && ((applied.current = seq), true);
       return read().then(
-        (r) => fresh() && (setData(r), setError(null), setLacking(false), setNow(nowMs())),
+        (r) => {
+          if (!fresh()) return;
+          setData(r), setError(null), setLacking(false), setNow(nowMs());
+          const rampSeq = ++rampStarted.current;
+          const rampFresh = () => rampSeq > rampApplied.current && ((rampApplied.current = rampSeq), true);
+          return readRamps().then(
+            (x) => rampFresh() && (setRamps(x), setRampsLacking(false), setRampsError(null)),
+            (e: unknown) => rampFresh() && (e instanceof ipc.CliLacksCommand ? (setRamps(null), setRampsLacking(true), setRampsError(null)) : setRampsError(message(e))),
+          );
+        },
         (e: unknown) => fresh() && (e instanceof ipc.CliLacksCommand ? (setData({ off: false, runs: [], cards: [] }), setLacking(true)) : setError(message(e))),
       );
     },
     // `nowMs` is a clock; a new function each render must not restart the reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [read],
+    [read, readRamps],
   );
   useEffect(() => void load(), [load]);
   const active = !!data?.runs.some((r) => crowdActive(r.state));
@@ -103,6 +122,12 @@ export function CrowdsSlot({ toast, read = ipc.listCrowds, answer = ipc.answerCr
       onStop={(id) => act(t("crowd.toast.stop"), () => stop(id))}
       onOff={() => act(t("crowd.toast.off"), off)}
       onOn={() => act(t("crowd.toast.on"), on)}
+      rampCards={ramps?.cards}
+      rampsOn={ramps?.on ?? false}
+      rampsLacking={rampsLacking}
+      rampsError={rampsError}
+      onRampDecline={(id) => act(t("crowd.toast.rampDecline"), () => declineRamp(id))}
+      onRampOff={() => act(t("crowd.toast.rampOff"), rampOff)}
     />
   );
 }

@@ -84,6 +84,20 @@ test("Edit, MultiEdit of crowd-runs.json and its lock and temp siblings are refu
   denied(pre("NotebookEdit", { notebook_path: path.join(root, "crowd-confirm", "x.ipynb"), new_source: "" }), root);
 });
 
+test("the ramp store (capacity 3.1: it holds the ramps switch) and its siblings are refused to the write tools", () => {
+  const root = rootDir();
+  denied(pre("Write", { file_path: path.join(root, "crowd-ramps.json"), content: "{\"schema\":1,\"on\":{\"at\":\"x\"},\"ramps\":[]}" }), root);
+  denied(pre("Edit", { file_path: path.join(root, "crowd-ramps.json"), old_string: "x", new_string: "y" }), root);
+  denied(pre("Write", { file_path: path.join(root, "crowd-ramps.json.lock"), content: "" }), root);
+  allowed(pre("Write", { file_path: path.join(root, "crowd-settings.json"), content: "{}" }), root);
+});
+
+test("Bash naming the ramp store is refused (review: a shell write could turn ramps on)", () => {
+  const root = rootDir();
+  denied(bash(`printf '{"schema":1,"on":{"at":"x"},"ramps":[]}' > ~/.agent-switch/crowd-ramps.json`), root);
+  denied(bash("cp /tmp/x ~/.agent-switch/CROWD-RAMPS.JSON"), root);
+});
+
 test("a case-changed path is refused where the file system ignores case (darwin, win32), not on linux", () => {
   // Each case builds its paths with the path module of the platform it names, so the
   // runner's own platform (a C:\ root on Windows) never decides the answer.
@@ -151,6 +165,10 @@ test("Bash changing crowd state on the agent's behalf is refused", () => {
     "case x in x)agent-nexus crowd on;; esac",
     "if true; then agent-nexus crowd on; fi",
     "! agent-nexus crowd on",
+    // Capacity 3.1: only the person turns ramps on.
+    "agent-nexus crowd ramp on",
+    "npx agent-nexus crowd ramp --json on",
+    "bash -c 'agent-nexus crowd ramp on'",
   ]) {
     denied(bash(c), root);
   }
@@ -166,6 +184,10 @@ test("Bash crowd commands that change nothing the person decides are allowed", (
     "agent-nexus crowd stop cr-1",
     "agent-nexus crowd remove cr-1",
     "agent-nexus crowd off",
+    "agent-nexus crowd ramp off",
+    "agent-nexus crowd ramp list --json",
+    "agent-nexus crowd ramp ask --url http://127.0.0.1:4173/ --seconds 30 --visit visits/shop.spec.ts --steps 1,5",
+    "agent-nexus crowd ramp decline rp-20261212-abcdef",
     "echo --start; agent-nexus crowd list",
     "git status",
     "ls -la",

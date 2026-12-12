@@ -16,7 +16,7 @@ import type { PlaceSwarm, SwarmLineups, SwarmStart } from "./swarm.js";
 import { t, tp, type TKey } from "../i18n/index.js";
 import { tx } from "../i18n/react.js";
 import { v3window as v3windowEn } from "../i18n/en/v3window.js";
-import type { CrowdAsk, OwnerQuestions, ProjectJson } from "../ipc.js";
+import type { CrowdAsk, CrowdRampAsk, OwnerQuestions, ProjectJson } from "../ipc.js";
 import { OwnerQuestionsSection } from "./owner-questions.js";
 import type { ProjectsPageNav } from "./projects.js";
 import { DecisionSheet, EndDialog, NewSessionDialog, planInProject, thinkingFor, type MoveHow, type NewSessionFacts, type NewSessionPlan, type SheetMove, type SheetSession } from "./dialogs.js";
@@ -169,6 +169,8 @@ export interface V3Slots {
   crowds?: () => ReactNode;
   /** New crowd run's ask (`crowd ask --json`, crowd 2.4): records the run and its card, starts nothing. With `crowds`, the dialog offers it. */
   crowdAsk?: (a: CrowdAsk) => Promise<unknown>;
+  /** The same as a ramp (`crowd ramp ask --json`): the dialog then offers "Ask as a ramp". Absent: it does not. */
+  crowdRampAsk?: (a: CrowdRampAsk) => Promise<unknown>;
   /** False: the CLI has no `swarm` (older-cli.ts), so New session offers no New swarm. */
   newSwarm?: boolean;
   /** New swarm's placement before start (swarm roadmap 1.8): `swarm start --dry-run`. Absent: the dialog shows none. */
@@ -1656,7 +1658,7 @@ export function V3Window({
           if (rev !== undefined) act({ type: "project-default", plan, revision: rev });
         }}
         onJoin={(key) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openSession(key))}
-        {...(slots.crowds && slots.crowdAsk ? { crowd: { ask: async (a: CrowdAsk) => void (await slots.crowdAsk!(a)), onAsked: () => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openPage("crowds")) } } : {})}
+        {...(slots.crowds && slots.crowdAsk ? { crowd: { ask: async (a: CrowdAsk) => void (await slots.crowdAsk!(a)), ...(slots.crowdRampAsk ? { askRamp: async (a: CrowdRampAsk) => void (await slots.crowdRampAsk!(a)) } : {}), onAsked: () => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), openPage("crowds")) } } : {})}
         {...(slots.swarms && slots.newSwarm !== false ? { swarm: { place: slots.swarmPlace, ...(slots.swarmLineups ? { lineups: slots.swarmLineups } : {}), onStart: (swarm: SwarmStart) => (close(), setNewMode("session"), setStartPreset(null), act({ type: "start-draft", plan: null }), act({ type: "swarm-start", swarm }), openPage("swarms")) } } : {})}
       />
     ) : decision ? (
