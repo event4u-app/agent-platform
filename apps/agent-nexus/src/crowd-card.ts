@@ -7,6 +7,7 @@
 
 import { CROWD_HTTPS_WRITES_NOTE, writesCheckedFor } from "./crowd-proxy.js";
 import type { CrowdRun } from "./crowd-runs.js";
+import { CROWD_SETTINGS_DEFAULTS, type CrowdSettings } from "./crowd-settings.js";
 import { crowdSupported } from "./crowd-supervise.js";
 
 export type CardStop = "error-share" | "slow" | "too-many" | "planned-end" | "stop-button" | "crowd-off";
@@ -41,6 +42,51 @@ export interface CrowdCard {
   httpsHonesty?: string;
   /** When the run has extra hosts (--allow-host): they are reached over plain http only. Absent otherwise. */
   extraHostsHonesty?: string;
+  /** The machine the crowd is sent from, and whether its room was seen (capacity roadmap 1.1, 1.3). */
+  generator: CardGenerator;
+  /**
+   * The run's visit timings, absent when it recorded none. `held`: the generator was short
+   * of room (a `hold` sample) during the run; then the numbers are shown only with the
+   * `heldTimings` setting on (`shown`), marked. Such a run never counts as a capacity.
+   */
+  timings?: CardTimings;
+}
+
+export type CardTimings = { visits: number; held: boolean } & ({ shown: true; p50Ms: number; p95Ms: number } | { shown: false });
+
+/** The card's timings under `settings`. Pure. */
+export function timingsOfCard(run: Pick<CrowdRun, "timings" | "generator">, settings: Pick<CrowdSettings, "heldTimings">): CardTimings | undefined {
+  const t = run.timings;
+  if (!t) return undefined;
+  const held = !!run.generator?.samples.some((s) => s.verdict === "hold");
+  return held && !settings.heldTimings ? { visits: t.visits, held, shown: false } : { visits: t.visits, p50Ms: t.p50Ms, p95Ms: t.p95Ms, held, shown: true };
+}
+
+/**
+ * `pending`: the run has not ended, its room is read while it goes; `seen`: at least two
+ * readings, each with a verdict and the CPU known; `not-fully-seen`: fewer, or one whose
+ * verdict or CPU is unknown (Windows reads memory only); `not-recorded`: a run that ended
+ * without one (written before the field existed, or never started).
+ */
+export type GeneratorRoom = "pending" | "seen" | "not-fully-seen" | "not-recorded";
+
+export interface CardGenerator {
+  /** Version 1 sends every crowd from this machine (CA2). */
+  machine: "this";
+  room: GeneratorRoom;
+  /** Readings where the machine was short of room (`hold`). */
+  holds: number;
+  samples: number;
+  /** Readings missed during the run (absent when none): the room was not fully seen. */
+  missed?: number;
+}
+
+/** The card's generator line from the record. Pure. */
+export function generatorOfCard(run: Pick<CrowdRun, "state" | "generator">): CardGenerator {
+  const g = run.generator;
+  if (!g) return { machine: "this", room: run.state === "ended" || run.state === "declined" ? "not-recorded" : "pending", holds: 0, samples: 0 };
+  const full = g.samples.length >= 2 && !g.missed && g.samples.every((s) => s.verdict !== "unknown" && s.cpu === "known");
+  return { machine: "this", room: full ? "seen" : "not-fully-seen", holds: g.samples.filter((s) => s.verdict === "hold").length, samples: g.samples.length, ...(g.missed ? { missed: g.missed } : {}) };
 }
 
 export const CARD_STOPS: readonly CardStop[] = ["error-share", "slow", "too-many", "planned-end", "stop-button", "crowd-off"];
@@ -55,7 +101,7 @@ export const HTTPS_HONESTY = `Writes and per-request rate cannot be checked insi
 export const EXTRA_HOSTS_HONESTY = "Extra hosts (--allow-host) are reached over plain http only; on an https target an extra host on port 443 is blocked.";
 
 /** The card of `run`; `platform` decides whether a start is possible here (tests pass one). Pure apart from the default platform. */
-export function cardOf(run: CrowdRun, off: boolean, platform: string = process.platform): CrowdCard {
+export function cardOf(run: CrowdRun, off: boolean, platform: string = process.platform, settings: Pick<CrowdSettings, "heldTimings"> = CROWD_SETTINGS_DEFAULTS): CrowdCard {
   const blocked = run.state === "asked" ? crowdSupported(platform) : null;
   const answerable = run.state === "asked" && !off && !blocked && run.targetClass !== "production" && run.targetClass !== "unknown";
   const writesChecked = writesCheckedFor(run.origin);
@@ -82,7 +128,28 @@ export function cardOf(run: CrowdRun, off: boolean, platform: string = process.p
     writesChecked,
     ...(writesChecked ? {} : { httpsHonesty: HTTPS_HONESTY }),
     ...(run.hosts.length > 1 ? { extraHostsHonesty: EXTRA_HOSTS_HONESTY } : {}),
+    generator: generatorOfCard(run),
+    ...(run.timings ? { timings: timingsOfCard(run, settings)! } : {}),
   };
+}
+
+/** The timings line in words. */
+export function timingsText(t: CardTimings): string {
+  if (!t.shown) return "not shown: the generator was short of room (hold) during this run (crowd settings set heldTimings on shows them, marked)";
+  const line = `${t.visits} visit${t.visits === 1 ? "" : "s"}; p50 ${t.p50Ms} ms, p95 ${t.p95Ms} ms`;
+  return t.held ? `${line} — measured while the generator was short of room (hold); not a capacity` : line;
+}
+
+/** The generator line in words. */
+export function generatorText(g: CardGenerator): string {
+  const room =
+    g.room === "pending"
+      ? "its room is read before, during and after the run"
+      : g.room === "not-recorded"
+        ? "its room was not recorded"
+        : `room ${g.room === "seen" ? "seen" : "not fully seen"} (${g.samples} reading${g.samples === 1 ? "" : "s"})`;
+  const missed = g.missed ? `; ${g.missed} reading${g.missed === 1 ? "" : "s"} missed` : "";
+  return `this machine; ${room}${missed}${g.holds ? `; short of room in ${g.holds} of ${g.samples} (hold)` : ""}`;
 }
 
 const STOP_WORDS: Record<CardStop, string> = {
@@ -111,6 +178,8 @@ export function cardText(c: CrowdCard): string[] {
     `  Verdict:   ${c.verdict.verdict} — ${c.verdict.reason}`,
     `  Note:      ${c.honesty}`,
     ...(c.httpsHonesty ? [`  https:     ${c.httpsHonesty}`] : []),
+    `  Generator: ${generatorText(c.generator)}`,
+    ...(c.timings ? [`  Timings:   ${timingsText(c.timings)}`] : []),
     ...(c.answerBlocked ? [`  Cannot start here: ${c.answerBlocked}`] : []),
   ];
 }

@@ -241,3 +241,62 @@ test("F2: crowd ask refuses a visit the visit check refuses, and records nothing
   assert.match(r.err, /visit/);
   assert.equal(fs.existsSync(path.join(h.home, "crowd-runs.json")), false);
 });
+
+test("capacity 1.2: crowd settings shows, sets and resets heldTimings (default off)", gate, () => {
+  const h = home();
+  const file = path.join(h.home, "crowd-settings.json");
+  const show = cli(h.home, ["crowd", "settings", "--json"]);
+  assert.equal(show.status, 0, show.err);
+  assert.deepEqual(JSON.parse(show.out), { settings: { heldTimings: false }, defaults: { heldTimings: false } });
+  assert.match(cli(h.home, ["crowd", "settings"]).out, /heldTimings\s+off \(default\)/);
+  const on = cli(h.home, ["crowd", "settings", "set", "heldTimings", "on"]);
+  assert.equal(on.status, 0, on.err);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).heldTimings, true);
+  assert.deepEqual(JSON.parse(cli(h.home, ["crowd", "settings", "--json"]).out).settings, { heldTimings: true });
+  assert.match(cli(h.home, ["crowd", "settings"]).out, /heldTimings\s+on/);
+  assert.equal(cli(h.home, ["crowd", "settings", "set", "heldTimings", "maybe"]).status, 1);
+  assert.equal(cli(h.home, ["crowd", "settings", "set", "nope", "on"]).status, 1);
+  const reset = cli(h.home, ["crowd", "settings", "reset"]);
+  assert.equal(reset.status, 0, reset.err);
+  assert.equal(fs.existsSync(file), false, "reset with nothing else in it leaves no file");
+  assert.deepEqual(JSON.parse(cli(h.home, ["crowd", "settings", "--json"]).out).settings, { heldTimings: false });
+});
+
+test("capacity 1.1-1.3 (review): list/show --json carry the generator; heldTimings off keeps a held run's numbers out of the JSON too", gate, () => {
+  const h = home();
+  const sample = (verdict: string, at: number) => ({ sampledAt: at, verdict, reason: verdict === "hold" ? "memory-low" : "ok", source: "live", cpu: "known" });
+  const run = {
+    id: "cr-20261212-0a0b0c",
+    host: "127.0.0.1:4173",
+    origin: "http://127.0.0.1:4173",
+    path: "/shop",
+    targetClass: "local",
+    shares: [],
+    hosts: ["127.0.0.1:4173"],
+    visit: { file: "visits/shop.spec.ts", sha: "d".repeat(64) },
+    project: h.project,
+    commit: null,
+    runner: { name: "playwright", version: null },
+    load: { planned: { visitors: 2, model: "closed", seconds: 5, estimatedRequests: 10, writes: false } },
+    state: "ended",
+    stopReason: "planned-end",
+    verdict: { verdict: "run", reason: "local" },
+    askedAt: "2026-12-12T10:00:00.000Z",
+    generator: { os: "linux", cores: 4, memoryMiB: 4096, addresses: ["10.0.0.2"], target: ["127.0.0.1"], samples: [sample("go", 1), sample("hold", 2), sample("go", 3)] },
+    timings: { visits: 12, p50Ms: 150, p95Ms: 900 },
+  };
+  fs.writeFileSync(path.join(h.home, "crowd-runs.json"), JSON.stringify({ schema: 1, runs: [run] }));
+  const list = JSON.parse(cli(h.home, ["crowd", "list", "--json"]).out);
+  assert.deepEqual(list.runs[0].generator, run.generator);
+  assert.deepEqual(list.cards[0].generator, { machine: "this", room: "seen", holds: 1, samples: 3 });
+  assert.equal(list.runs[0].timings, undefined, "off: the raw numbers are not in the run either");
+  assert.deepEqual(list.cards[0].timings, { visits: 12, held: true, shown: false });
+  const show = JSON.parse(cli(h.home, ["crowd", "show", run.id, "--json"]).out);
+  assert.equal(show.run.timings, undefined);
+  assert.doesNotMatch(cli(h.home, ["crowd", "show", run.id]).out, /900 ms/);
+  assert.equal(cli(h.home, ["crowd", "settings", "set", "heldTimings", "on"]).status, 0);
+  const on = JSON.parse(cli(h.home, ["crowd", "list", "--json"]).out);
+  assert.deepEqual(on.runs[0].timings, run.timings);
+  assert.equal(on.cards[0].timings.shown, true);
+  assert.match(cli(h.home, ["crowd", "show", run.id]).out, /p95 900 ms — measured while the generator was short of room/);
+});
