@@ -274,68 +274,68 @@ and un-sharing are open to every caller.
 
 ## Phase 0 — Measure and clear the ground (blocks every default and threshold)
 
-- [ ] **0.1 What runs now.** List every container, network and volume on the owner's machine
+- [x] **0.1 What runs now.** List every container, network and volume on the owner's machine
       that belongs to none of the project's Compose projects, with its age. List only; nothing
       is removed by this step. → the first input of `doctor` (2.9).
-- [ ] **0.2 One environment by hand.** One Compose file for one environment (G1): the existing
+- [x] **0.2 One environment by hand.** One Compose file for one environment (G1): the existing
       images, no fixed container names, no published ports except one gateway, no membership in
       the shared external network. Path routes at the gateway. Write down every change the
       project needed (G2).
-- [ ] **0.3 A second one beside it.** Different marker rows in both databases, a different key
+- [x] **0.3 A second one beside it.** Different marker rows in both databases, a different key
       in both caches, a queued job in each, a login in each in the same browser. Record which
       of the five crossed.
-- [ ] **0.4 Weight.** Memory and CPU of one environment in each mode (own dev servers, shared
+- [x] **0.4 Weight.** Memory and CPU of one environment in each mode (own dev servers, shared
       built assets), against the engine's limit; cold and warm start times.
-- [ ] **0.5 Data.** Time to make one environment's databases from a template by each candidate
+- [x] **0.5 Data.** Time to make one environment's databases from a template by each candidate
       strategy; whether a copy at volume level is possible on this engine at all.
-- [ ] **0.6 Env delivery.** For each service: does it run with values given as container
+- [x] **0.6 Env delivery.** For each service: does it run with values given as container
       environment only, or does it need a file in its tree?
 - [ ] **0.7 A second device** in the company network opens the gateway by address and port.
       Record what breaks: addresses, origins, cookies, the dev server's host check, features
       that need a secure context.
-- [ ] **0.8 Reading page** `PL:docs/evidence/environment-baseline-reading.md` with 0.1–0.7. Every
+- [x] **0.8 Reading page** `PL:docs/evidence/environment-baseline-reading.md` with 0.1–0.7. Every
       number in later phases cites it.
 
 ## Phase 1 — The product and its contract
 
-- [ ] **1.1 Name check** for the package, the command `agent-environment`, its alias `agent-env`
+- [x] **1.1 Name check** for the package, the command `agent-environment`, its alias `agent-env`
       and the manifest name `agent-environment.yml` (OQ-5) before anything is published, the
       same gate Agent Space is held behind (`README.md:48`).
-- [ ] **1.2 Scaffold `AE:`** in the shape of `apps/agent-space/`: `package.json` with the `bin`,
+- [x] **1.2 Scaffold `AE:`** in the shape of `apps/agent-space/`: `package.json` with the `bin`,
       `project.json`, `store-manifest.json`, isolated tests, `help`, `--json` on every command.
-- [ ] **1.3 The home and its stores**, each with a delete path; a secret-shaped value is refused
+- [x] **1.3 The home and its stores**, each with a delete path; a secret-shaped value is refused
       in every store except the rendered env files, which are declared as such (D9).
-- [ ] **1.4 Contract** `AE:docs/contracts/environment.md`: the manifest schema with a version,
+- [x] **1.4 Contract** `AE:docs/contracts/environment.md`: the manifest schema with a version,
       the states, the `--json` shapes, the operation record, the labels, exit codes.
-- [ ] **1.5 `init`**: reads Compose files, env templates, package manifests and an existing
+- [x] **1.5 `init`**: reads Compose files, env templates, package manifests and an existing
       development-container file. Runs nothing. Writes a proposed `agent-environment.yml` into
       the environment repository when the project has one (else the main repository), with the
       source path of every line and a list of what it could not decide.
-- [ ] **1.6 `plan`**: what would be started, under which names, on which port, from which tree
+- [x] **1.6 `plan`**: what would be started, under which names, on which port, from which tree
       or checkout per part, with which lifetime. Writes nothing.
-- [ ] **1.7 `doctor`, first rows**: fixed container names, published ports, external networks,
+- [x] **1.7 `doctor`, first rows**: fixed container names, published ports, external networks,
       absolute host paths, privileged services, template variables without a source.
 
 ## Phase 2 — One environment, from start to gone
 
-- [ ] **2.1 Slots**: reserved in the home under a lock; released only by `remove`.
-- [ ] **2.2 Trees per part**: given on the command line (`--tree api=<dir>`), else found by the
+- [x] **2.1 Slots**: reserved in the home under a lock; released only by `remove`.
+- [x] **2.2 Trees per part**: given on the command line (`--tree api=<dir>`), else found by the
       tree name under each repository's `.worktrees/`, else the main checkout. Never a
       similarly named branch.
-- [ ] **2.3 Renderer** (template, coordinates, switches, named secrets) with the forbidden-host
+- [x] **2.3 Renderer** (template, coordinates, switches, named secrets) with the forbidden-host
       guard; delivery as container environment, file fallback per 0.6.
-- [ ] **2.4 Compose provider**: a generated overlay beside the project's files, a project name
+- [x] **2.4 Compose provider**: a generated overlay beside the project's files, a project name
       from the slot, ownership labels on everything it creates, the rendered model validated
       before start, leftover published ports refused.
-- [ ] **2.5 Gateway container** from the manifest's routes; loopback only.
-- [ ] **2.6 Database per environment** in the shared server from the template (the strategy
+- [x] **2.5 Gateway container** from the manifest's routes; loopback only.
+- [x] **2.6 Database per environment** in the shared server from the template (the strategy
       0.5 picked); a cache container per environment.
-- [ ] **2.7 Operations**: `up` returns an operation id at once; progress as `--json` lines; a
+- [x] **2.7 Operations**: `up` returns an operation id at once; progress as `--json` lines; a
       second `up` for the same environment joins the first.
-- [ ] **2.8 The link probe** and the `ready` state.
-- [ ] **2.9 `status`, `url`, `logs`, `stop`, `start`, `remove`**; `remove` names what it deletes
+- [x] **2.8 The link probe** and the `ready` state.
+- [x] **2.9 `status`, `url`, `logs`, `stop`, `start`, `remove`**; `remove` names what it deletes
       and keeps data unless told otherwise; `doctor` lists what `sweep` would not touch.
-- [ ] **2.10 Lifetime, minimal**: `up --for <duration|never>`, the built-in default, the
+- [x] **2.10 Lifetime, minimal**: `up --for <duration|never>`, the built-in default, the
       deadline in `status`, `sweep` on every call. (Its full form is Phase 3.)
 
 ## Phase 3 — Lifetime
@@ -370,8 +370,8 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
       share, no `never`, no removal of data.
 - [ ] **5.2 Classifier rows** — landed through `road-to-one-harness-under-every-product` step
       1.13; this step is done when that one is and the vendored copy in Nexus is refreshed.
-- [ ] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
-      `agent-environment`, never built by hand".
+- [x] **5.3 Handover H1** to agent-config: one rule, "a running copy is asked for from
+      `agent-environment`, never built by hand". Delivered, not applied (D18): § Handovers, H1.
 - [ ] **5.4 A reviewer gets the address and the logs read-only** unless it asks for its own.
 
 ## Phase 6 — Switches and modes
@@ -419,12 +419,11 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 - [ ] **9.2 What `init` could not decide there** becomes a `doctor` row or a manifest field.
 - [ ] **9.3 Docs**: a start page, the manifest reference, "why is my environment not ready".
 
-## Phase 10 — Another machine (deferred; trigger in § Deferred)
+## Another machine — carried out of this file (the former Phase 10)
 
-- [ ] **10.1 The same provider on a Linux machine** reached over the owner's own SSH; trees
-      arrive by Git and an explicit patch of uncommitted work, never by mounting laptop paths.
-- [ ] **10.2 Lifetime and retention there** are enforced by that machine's own `sweep`.
-- [ ] **10.3 A managed cloud provider**, one, chosen by demand.
+Moved unchanged, with its trigger and the owner's answer OQ-9, to
+`road-to-an-environment-on-another-machine.md` on 2026-12-12 (D16). Nothing in it was dropped;
+it starts there when stop rule 3 fires or the owner names an office machine.
 
 ## Phase 11 — A window of its own (owner, turn 3)
 
@@ -489,6 +488,45 @@ once and are moved, not drawn twice.
 |---|---|
 | H1 | The rule in 5.3, and the command in the agent's list of things it may run |
 
+The detailed G1/G2 list measured on the owner's machine (twelve fixed host ports, the `/api/`
+path collision, the two spellings of one app key, the session name, the vite proxy pointing at
+the main stack, and the rest) is on the reading page, § G1/G2.
+
+**H1, ready to apply** (delivered 2026-12-12, not applied: D18). A new file in agent-config's
+repository, `src/rules/environment-not-by-hand.md`, beside `docker-commands.md`:
+
+```markdown
+---
+type: "auto"
+tier: "3"
+description: "A running copy of a project for a tree, a preview, a second instance, a stack beside the main one"
+triggers:
+  - keyword: "agent-environment"
+  - phrase: "running copy"
+  - phrase: "second instance"
+  - phrase: "docker compose up"
+workspaces: [engineering]
+packs: [engineering-base]
+collision_ok:
+  "docker compose up": "a whole stack for a tree goes through agent-environment"
+obligation_frequency: "per-task"
+---
+
+# Environment Not By Hand
+
+**Iron Law.** A running copy of a project is asked for from `agent-environment` (`plan`, `up`,
+`status`, `url`, `logs`, `stop`; MCP `agent-environment mcp serve`), never built by hand: no
+hand-written Compose file, no fixed host port, no env file copied or read out of a container,
+no shared database or cache of the main stack. Sharing, a lifetime of `never` and removal of
+data are a person's act; an agent asks for them, it does not run them.
+
+When the project has no `agent-environment.yml` yet, run `agent-environment init` and hand the
+proposal to the person; do not start a stack around it.
+```
+
+And in the command list an agent may run (`agent-config`'s harness allowlist): `agent-environment`
+and `agent-env` with the classes harness step 1.13 assigns.
+
 ## Deferred, each with its trigger
 
 | Item | Trigger |
@@ -499,7 +537,7 @@ once and are moved, not drawn twice.
 | A development-container file as a provider target | a named user who works in one |
 | Sharing running parts between environments | 0.4 shows that eight built-state parts still do not fit |
 | Secrets from a keychain or a password manager | a second machine or a second user of one manifest |
-| Phase 10 (another machine, the cloud) | stop rule 3, or the owner names an office machine (OQ-9) |
+| Phase 10 (another machine, the cloud) — now `road-to-an-environment-on-another-machine` | stop rule 3, or the owner names an office machine (OQ-9) |
 
 ## Risk register
 
@@ -551,6 +589,10 @@ once and are moved, not drawn twice.
 | D12 | A window of its own, after Nexus's, from shared components | owner, 2026-12-11 (turn 3; order OQ-10) |
 | D13 | The manifest lives in the project's environment repository (`<project>-environment`) | owner, 2026-12-11 (OQ-4) |
 | D14 | `real` data may be shared, by a person, with a confirmation per share | owner, 2026-12-11 (OQ-3) |
+| D15 | 11.1 inverted: the components are born in a shared package that the own window imports and Nexus's window phase consumes, instead of being drawn in Nexus first and moved. Checked first: Nexus has no environment UI yet, and both windows use the same stack (React 18, Tauri 2, Vite) | council, 2026-12-12 (both members) |
+| D16 | Phase 10 carried into its own roadmap, `road-to-an-environment-on-another-machine` (`later/` is gitignored at this root, so a move there would untrack it) | panel of 10, 2026-12-12 (9 for, 1 for leaving it open) |
+| D17 | 5.2 is done by landing harness step 1.13 in the same change, after the command surface is final; a row looser than the default would halt to the owner | panel of 10, 2026-12-12 (9 for, 1 against); council split 1:1 |
+| D18 | 5.3 is a delivered, ready-to-apply handover, not an applied rule: agent-config is not edited from here | council, 2026-12-12 (both members) |
 
 ## Owner answers (2026-12-11, asked one per turn)
 
