@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { chooseAddress, shareClock } from "../src/share.js";
+import { chooseAddress, dataClassOf, shareClock } from "../src/share.js";
 import { parseManifest } from "../src/manifest.js";
 import { cli, type Clock, fixture, MANIFEST, START } from "./helpers.js";
 
@@ -136,7 +136,7 @@ test("T2: real data (or no declared class) is shared only after the person types
   const wrong = await cli(f, ["share"], { ...PERSON, http, confirm: async (q) => ((asked = q), "yes") });
   assert.equal(wrong.code, 2);
   assert.match(wrong.stderr, /not confirmed; shop\.main stays on 127\.0\.0\.1/);
-  assert.match(asked, /class real \(the manifest declares no data\.class, so it counts as real\)/);
+  assert.match(asked, /class real \(a template made outside agent-environment/, "the record's derived class (7.5), and why");
   assert.match(asked, /plain HTTP/);
   assert.match(asked, new RegExp(`ends at ${new Date(START + 30 * 60_000).toISOString().replace(/\./g, "\\.")}`));
   assert.equal(h.state().bind.shared, false);
@@ -328,4 +328,27 @@ test("a value set with lifetime --share-for before sharing is the share's clock"
   assert.equal((await cli(f, ["lifetime", "--share-for", "45m"], { env: { CLAUDECODE: "1" } })).code, 0);
   const j = (await cli(f, ["share", "--json"], { ...PERSON, http })).json();
   assert.equal(j.until, new Date(START + 45 * 60_000).toISOString());
+});
+
+test("sharing reads the record's data class (7.5); a record without one counts as real", () => {
+  const declared = parseManifest(SYNTHETIC, "/p/agent-environment.yml");
+  const silent = parseManifest(MANIFEST, "/p/agent-environment.yml");
+  assert.deepEqual(dataClassOf({ dataClass: "synthetic", dataClassSource: "the manifest's data.class" }, declared), { dataClass: "synthetic", declared: true, source: "the manifest's data.class" });
+  assert.deepEqual(dataClassOf({ dataClass: "synthetic", dataClassSource: "built from the seed (data.template)" }, silent), { dataClass: "synthetic", declared: false, source: "built from the seed (data.template)" });
+  assert.equal(dataClassOf({}, declared).dataClass, "real", "no recorded class (rebuilt, never started): real, even when the manifest says synthetic");
+  assert.equal(dataClassOf({}, null).declared, false);
+});
+
+test("a switch on a shared environment keeps the share: the recreated gateway still listens on the address behind its credential", async (t) => {
+  const f = fixture(t, `${SYNTHETIC}switches:\n  flags: { off: { api: { FEATURE: "0" } }, on: { api: { FEATURE: "1" } } }\n`);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const h = homeFiles(f.home);
+  const shared = (await cli(f, ["share", "--json"], { ...PERSON, http })).json();
+  const r = await cli(f, ["switch", "flags", "on", "--json"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual((published(h.overlay())[0]?.[1] ?? []).map((p: any) => `${p.host_ip}:${p.target}`), ["127.0.0.1:80", "192.168.1.20:81"]);
+  assert.match(h.conf(), /auth_basic/);
+  assert.equal(h.overlay().services["ae-gateway"].labels["dev.event4u.environment.share-deadline"], shared.until);
+  assert.equal(h.state().share.until, shared.until);
+  assert.equal(fs.existsSync(h.credential), true);
 });

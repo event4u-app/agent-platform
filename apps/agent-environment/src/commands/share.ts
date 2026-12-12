@@ -23,7 +23,7 @@ export async function shareCommand(c: Ctx): Promise<number> {
   user      ${r.user}
   password  ${r.password}
   (shown once; a new share makes a new one, agent-environment unshare ${id} ends it)
-  data      ${r.dataClass}${r.dataClassDeclared ? "" : " (assumed: the manifest declares no data.class)"}
+  data      ${r.dataClass}${r.dataClassDeclared ? "" : " (derived: the manifest declares no data.class)"}
 ${r.notices.map((n) => `note: ${n}\n`).join("")}${r.warnings.map((w) => `warning: ${w}\n`).join("")}`;
   return c.emit({ ...r }, human);
 }

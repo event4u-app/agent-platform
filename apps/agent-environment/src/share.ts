@@ -169,10 +169,16 @@ export function shareClock(m: Manifest, env: Env, forFlag: string | undefined, d
   return { value, source, deadline, capped };
 }
 
-/** The data class sharing reads: the manifest's, else `real` (an undeclared class is treated as the dangerous one). */
-export function dataClassOf(m: Manifest | null): { dataClass: DataClass; declared: boolean } {
-  const c = m?.data.class ?? null;
-  return c ? { dataClass: c, declared: true } : { dataClass: "real", declared: false };
+/**
+ * The data class sharing reads: the record's (roadmap 7.5, written at every
+ * start: the manifest's data.class, else derived from the data source). A record
+ * without one (written before a start, or rebuilt from labels) counts as `real`,
+ * the dangerous class. `declared`: the manifest names the class itself.
+ */
+export function dataClassOf(rec: Pick<EnvRecord, "dataClass" | "dataClassSource">, m: Manifest | null): { dataClass: DataClass; declared: boolean; source: string } {
+  const declared = (m?.data.class ?? null) !== null;
+  if (rec.dataClass) return { dataClass: rec.dataClass, declared, source: rec.dataClassSource ?? (declared ? "the manifest's data.class" : "derived") };
+  return { dataClass: "real", declared: false, source: "no data class is recorded for this environment, so it counts as real" };
 }
 
 const TRUTHY = /^(1|true|yes|on)$/i;
@@ -267,7 +273,7 @@ export async function shareEnv(env: Env, deps: Deps, id: string, o: ShareOptions
   const m = loadManifestOr(pre);
   if (!m) throw refused(`the manifest of ${id} (${pre.manifest}) cannot be read`);
   const now = deps.now();
-  const { dataClass, declared } = dataClassOf(m);
+  const { dataClass, declared, source: classSource } = dataClassOf(pre, m);
   const clock = shareClock(m, env, o.forFlag, dataClass, pre.clocks.lifetime.deadline, now, pre.clocks.share);
   const ifaces = (deps.interfaces ?? (os.networkInterfaces as Interfaces))();
   const chosen = chooseAddress(ifaces, o.iface);
@@ -275,7 +281,7 @@ export async function shareEnv(env: Env, deps: Deps, id: string, o: ShareOptions
   const url = urlFor(told, pre.port);
 
   if (dataClass === "real") {
-    const q = `${id} holds data of class real${declared ? "" : " (the manifest declares no data.class, so it counts as real)"}: customer data may be on its pages.
+    const q = `${id} holds data of class real${declared ? "" : ` (${classSource})`}: customer data may be on its pages.
 It would be reachable at ${url} over plain HTTP: the pages and the credential travel unencrypted on this network.
 The share ends at ${clock.deadline}${clock.capped ? " (the environment's lifetime ends then)" : ""}.
 Type ${id} to share it, anything else to stop: `;
