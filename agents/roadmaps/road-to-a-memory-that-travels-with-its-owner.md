@@ -507,16 +507,22 @@ second reading for personal notes only and gates nothing here.
       unchanged; stubs that sleep 10 s, exit 1 or print an unknown contract
       give "not available" within the budget; a planted `fs` read of an AC or
       vault path in `NX:src` fails a test.
-      blocked: the Space part needs the active project of 1.6 (blocked on E14); AC has no
-      `gap:` JSON output yet (its knowledge generator is the AC handover; a grep of
-      `AC:src/scripts` finds no gap line). E13 is decided (arena 2026-12-12: no automatic start, explicit
+      blocked: AC has no
+      `gap:` JSON output yet (its knowledge generator is the AC handover). `code-graph map`'s
+      provenance carries a `gap` text (`AC:src/scripts/code_graph/map_knowledge.ts:203`), but it names
+      missing provenance sources, not repository-knowledge gaps, and has no stable key per gap (the
+      handover below asks for one), so it cannot feed "Answer this gap" (rescreen 2026-12-12). E13 is decided (arena 2026-12-12: no automatic start, explicit
       refresh only), so the AC part builds as a refresh button once the `gap:` output exists.
+      The Space part no longer waits on E14 (rescreen 2026-12-12): 1.6's active project is built
+      locally (`agent-space project of|use`, `PL:apps/agent-space/src/projects.ts`); E14 gates only
+      `projects.origins_travel`. It is not built alone, since the step closes only with the AC part.
 - [ ] **3.6 Delivered here:** the Space ids a session received, with vault
       and binding, and "no active project" where D10 applies.
       verify: component test with none, project, product and team; no entry
       text stored.
-      blocked: delivery per D10 is AC's 5.3a (handed to AC) and needs 1.6's active project
-      (blocked on E14); with no delivery there are no received ids to show (2026-12-10).
+      blocked: delivery per D10 is AC's 5.3a (handed to AC); with no delivery there are no
+      received ids to show (2026-12-10). 1.6's active project is built locally, so E14 no longer
+      blocks this step (rescreen 2026-12-12).
 
 ## Phase 4 — Agents note things for the owner
 
