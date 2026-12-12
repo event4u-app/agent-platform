@@ -290,7 +290,7 @@ and un-sharing are open to every caller.
       strategy; whether a copy at volume level is possible on this engine at all.
 - [x] **0.6 Env delivery.** For each service: does it run with values given as container
       environment only, or does it need a file in its tree?
-- [ ] **0.7 A second device** in the company network opens the gateway by address and port.
+- [ ] **0.7 A second device** in the company network opens the gateway by address and port. <!-- blocked-by: second-device | asked: no — not a question but a physical act; the run reports it in the PR and the closing summary -->
       Record what breaks: addresses, origins, cookies, the dev server's host check, features
       that need a secure context.
 - [x] **0.8 Reading page** `PL:docs/evidence/environment-baseline-reading.md` with 0.1–0.7. Every
@@ -376,25 +376,25 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 
 ## Phase 6 — Switches and modes
 
-- [ ] **6.1 Switches** in the manifest with the off-meaning for every dependent part; `switch
+- [x] **6.1 Switches** in the manifest with the off-meaning for every dependent part; `switch
       <env> <name> on|off` on a running environment restarts only the parts whose values changed.
-- [ ] **6.2 gps**: off (default), shared, own.
-- [ ] **6.3 Dev servers**: own watcher or shared built assets, chosen by whether the tree changed
+- [x] **6.2 gps**: off (default), shared, own.
+- [x] **6.3 Dev servers**: own watcher or shared built assets, chosen by whether the tree changed
       the front end; the default from 0.4.
-- [ ] **6.4 Dependencies per tree** with shared download caches; never the main checkout's
+- [x] **6.4 Dependencies per tree** with shared download caches; never the main checkout's
       installed dependencies mounted into another tree.
-- [ ] **6.5 The dependency graph refuses impossible selections** and names the reason.
+- [x] **6.5 The dependency graph refuses impossible selections** and names the reason.
 
 ## Phase 7 — Data
 
-- [ ] **7.1 The template**: built once from the project's seed, rebuilt when the seed or the
+- [x] **7.1 The template**: built once from the project's seed, rebuilt when the seed or the
       migrations change (keyed by their content).
-- [ ] **7.2 The faster strategy**, only if 0.5 showed the simple one is too slow.
-- [ ] **7.3 Queues and mail** isolated per environment or switched off.
-- [ ] **7.4 Outbound effects** (mail, payments, webhooks, the gps integration) blocked or
+- [x] **7.2 The faster strategy**, only if 0.5 showed the simple one is too slow.
+- [x] **7.3 Queues and mail** isolated per environment or switched off.
+- [x] **7.4 Outbound effects** (mail, payments, webhooks, the gps integration) blocked or
       pointed at a catcher by default.
-- [ ] **7.5 The data class** on every environment, from its data source.
-- [ ] **7.6 `reset`**: a fresh copy of the template; a person's act.
+- [x] **7.5 The data class** on every environment, from its data source.
+- [x] **7.6 `reset`**: a fresh copy of the template; a person's act.
 
 ## Phase 8 — Sharing in the company network
 
@@ -430,18 +430,36 @@ it starts there when stop rule 3 fires or the owner names an office machine.
 Starts when the Nexus roadmap's window phase (its Phase 2) is green, so the components exist
 once and are moved, not drawn twice.
 
-- [ ] **11.1 Shared components.** The environment card, start dialog with the lifetime picker,
+- [x] **11.1 Shared components.** The environment card, start dialog with the lifetime picker,
       overview and settings page move from `NX:gui/` into one package both windows import;
       Nexus keeps rendering them unchanged. verify: Nexus's existing view tests stay green;
       the package has no Nexus import (`check-boundaries`).
-- [ ] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
+- [x] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
       that call the same CLI (`--json`), never a second engine. verify: the window shows an
       environment that the CLI started, and the CLI sees one the window started.
-- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an
+- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an <!-- blocked-by: nexus-window -->
       edit in one is visible in the other on its next read. Nexus stays the place where
       environments meet sessions; the own window never reads a Nexus store.
-- [ ] **11.4 Every surface for the new app**: languages (English, German), three platforms,
+- [x] **11.4 Every surface for the new app**: languages (English, German), three platforms,
       stores, what the app may run, a way to remove the app and everything it made, docs.
+
+## Blockers
+
+### blocker: second-device
+
+- **Status:** open
+- **Owner:** the owner — a person with a second device in the company network
+- **Blocks:** 0.7
+- **What to do:** run `agent-environment share <env> --for 15m` on the owner's machine, open the printed address from a phone or a colleague's laptop in the same network, log in, and add what broke to the reading page § 0.7. The substitute run (a container on a separate network reaching the host's LAN address, and the second-project docker test sharing on the LAN address) is already on the reading page; it is not a second device.
+- **Resolved when:** the reading page records a real second device opening a shared environment, with what broke.
+
+### blocker: nexus-window
+
+- **Status:** open
+- **Owner:** `road-to-environments-started-from-nexus` (Nexus roadmap, Phase 2)
+- **Blocks:** 11.3
+- **What to do:** build Nexus's window phase from `packages/environment-ui` (D15), then open the same environment in both windows, extend it in one and read it in the other.
+- **Resolved when:** both windows show the same environments and deadlines and an edit in one is visible in the other on its next read.
 
 ## Acceptance criteria
 
