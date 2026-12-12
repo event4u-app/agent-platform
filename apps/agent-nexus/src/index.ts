@@ -72,6 +72,7 @@ const mod = {
   settings: () => import("./commands/settings.js"),
   sharing: () => import("./commands/sharing.js"),
   space: () => import("./commands/space.js"),
+  environment: () => import("./commands/environment.js"),
   ship: () => import("./commands/ship.js"),
   statusline: () => import("./commands/statusline.js"),
   project: () => import("./commands/project.js"),
@@ -104,6 +105,8 @@ const UNFENCED = new Set([
   "gui", "activate", "service", "beside-switch",
   // Agent Space is another product's store: `space` never reads or writes this state folder.
   "space",
+  // Agent Environment is another product's store: `environment` never reads or writes this state folder (it reads projects.json only for --project).
+  "environment",
 ]);
 
 async function main(): Promise<void> {
@@ -167,7 +170,7 @@ async function main(): Promise<void> {
   // command while fenced: a replace may still refuse to take these profiles over.
   // `mcp config` only prints a snippet: it never touches state, so it never migrates it.
   // `space` only calls agent-space: it touches no profile and writes nothing here.
-  const printsOnly = (cmd === "mcp" && positional[0] === "config") || cmd === "space";
+  const printsOnly = (cmd === "mcp" && positional[0] === "config") || cmd === "space" || cmd === "environment";
   if (!fenced && !printsOnly && (cmd === undefined || !["help", "--help", "-h", "shellenv"].includes(cmd))) {
     const moved = migrateLegacyLayout();
     if (moved.length > 0) {
@@ -383,6 +386,7 @@ async function main(): Promise<void> {
     case "debug-log": return (await mod.debugLog()).cmdDebugLog(positional[0], positional.slice(1), flags);
     case "privacy": return (await mod.privacy()).cmdPrivacy(positional[0], flags);
     case "space": return (await mod.space()).cmdSpace(positional, flags);
+    case "environment": return (await mod.environment()).cmdEnvironment(rest);
     case "help": case "--help": case "-h": return (await mod.help()).usage();
     // A bare `agent-nexus` (no command) launches the GUI; an unknown command
     // still prints usage and exits non-zero.

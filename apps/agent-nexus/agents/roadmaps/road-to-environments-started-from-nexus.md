@@ -60,21 +60,21 @@ Nexus shows an install hint and nothing else changes.
 - **N6** What the window may run is listed in `NX:gui/src-tauri/cli-allowlist.json` with a cases
   file.
 
-## Phase 1 — The bridge (entry: product Phase 2 green)
+## Phase 1 — The bridge (entry: product Phase 2 green — on main since #138)
 
-- [ ] **1.1 `NX:src/environment.ts`** in the shape of `NX:src/space.ts`: absent, unavailable, json;
+- [x] **1.1 `NX:src/environment.ts`** in the shape of `NX:src/space.ts`: absent, unavailable, json;
       the contract number; the install hint when absent. Long operations: the operation id comes
       back at once; progress is read with `status --json`, never by holding one call open past
       its timeout. verify: tests for absent, wrong contract, timeout, a progress sequence.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12).
-- [ ] **1.2 `agent-nexus environment …`** passes through, and adds what only Nexus knows: the
+      done (2026-12-12): `NX:src/environment.ts` — `callEnvironment` (absent / unavailable: timeout, failed, not-json, contract / json with the exit), `environmentStatus` (`--version --json`), `findEnvironment` (npm's Windows shim run with node, never cmd.exe), 10 s for a read, 180 s for an act (the product gives its engine calls 120 s); `up`/`start` always `--detach`, the `accepted` line read from the first line; `watchOperation` reads `status <env> --json` per reading until the state is no longer `starting`. Pinned by `NX:tests/environment-bridge.test.ts` 17/17 (seen red: module missing).
+- [x] **1.2 `agent-nexus environment …`** passes through, and adds what only Nexus knows: the
       project of a folder and the trees of a tree set as `--tree` arguments. verify:
       `tests/cli-snapshot.test.ts` pins the `--json` shape.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1.
-- [ ] **1.3 What the app may run**: `agent-environment` and its subcommands in
+      done (2026-12-12): `NX:src/commands/environment.ts` passes every product command but `mcp`, `init`, `project`, `setup`, `caches` through; what only Nexus knows: `--dir` / `--project <id|name>` (a Nexus project's main folder) choose the folder the product resolves the manifest and the tree from, `status --project` keeps only the environments with a part in the project's folders, `--tree <name>` is a tree set (the product's own name rule), `--tree <repo>=<dir>` and `--manifest` made absolute; `--wait` follows a start through `status` (exit 0 only on `ready`, as the product's `up`; another operation taking over ends it); own exits 2 (usage) and 6 (absent or not answering; the product owns 0–5). Pinned by `NX:tests/environment-cli.test.ts` 16/16 (seen red: no `environment` command) and `NX:tests/cli-snapshot.test.ts` (`environment-status--json`, `usage-error-environment`, the help line).
+- [x] **1.3 What the app may run**: `agent-environment` and its subcommands in
       `cli-allowlist.json` and its cases file; `share`, `lifetime … never` and `remove --data`
       only from a person's click.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). The subcommands to list come from the product's contract (its 1.4).
+      done (2026-12-12): 20 `env-*` shapes in `NX:gui/src-tauri/cli-allowlist.json` (main; stop, extend, url, unshare, status and version also the tray), 105 cases (seen red in vitest and `cargo test` before the shapes). `share`, `remove --data` and a lifetime of `never` are not on the window's list (cases pin them refused): they come with 2.3 behind a native confirmation like `crowd_confirm.rs`, and the product decides person vs agent again on every call. Tree names follow the product's rule (no slash), `--dir` only an absolute path (UNC included). The window's call functions are in `NX:gui/src/ipc.ts` (`environment*`), unused until Phase 2.
 
 ## Phase 2 — The window
 
@@ -82,43 +82,43 @@ The card, start dialog, overview and settings page come from `packages/environme
 
 - [ ] **2.1 Environment card** on the project, on the tree and in the session header: state per
       part, address (open, copy), time left, switches, logs.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1.
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **2.2 Start dialog**: the lifetime picker preset from the resolved default (global →
       project), the switches with gps off, the weight estimate from the product's reading page.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1 and the product's reading page for the weight estimate.
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here. The weight estimate reads the reading page (`PL:docs/evidence/environment-baseline-reading.md`, product 0.8).
 - [ ] **2.3 Edit while running**: extend by one step, set an end time, keep indefinitely (a
       person only), stop now, the retention after stop. Share: for a `real` environment the
       confirmation names the data class, plain HTTP and the 30 min deadline (product OQ-3).
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1, and the product's commands behind the controls: extend, end time and retention come with its Phase 3 (Lifetime), share with its Phase 8.
+      blocked (rescreen 2026-12-12, after #138): extend, end time, retention and stop exist (`lifetime --extend/--for/--keep`, `stop`). Share of a `real` environment does not: agent-environment asks for the typed id on a terminal only and refuses anything else (`AE:docs/contracts/environment.md` § Sharing), so a window confirmation needs the product to accept one first.
 - [ ] **2.4 Overview** of all environments of the machine with time left, weight and who shares
       what.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1.
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **2.5 Settings page** for the global defaults of the three clocks and the warning lead;
       writes through `agent-environment settings`; a changed default never touches a running
       environment, and the page says so.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs `agent-environment settings`.
+      ready (rescreen 2026-12-12, after #138): `agent-environment settings` exists (`AE:docs/contracts/environment.md` § Settings).
 - [ ] **2.6 Warnings** from `status --json` shown as Nexus notices, with the one-step extend.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1.
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **2.7 Languages**: every new key in English and German; no inline text (`gui/src/i18n/lint.test.ts`).
-      blocked (2026-12-12): lands with the keys of 2.1–2.6, which wait for agent-environment Phase 2 (open PR #138; Phase 1 is on main, rescreen 2026-12-12).
+      blocked (rescreen 2026-12-12): lands with the keys of 2.1–2.6.
 
 ## Phase 3 — Tray and pet
 
 - [ ] **3.1 Tray**: running environments, copy address, extend, stop.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). Also needs 1.1.
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **3.2 Pet**: nothing, unless a held start should show there (decide with 4.2).
-      blocked (2026-12-12): decided with 4.2, which waits for agent-environment Phase 2.
+      blocked (rescreen 2026-12-12): decided with 4.2.
 
 ## Phase 4 — The service
 
 - [ ] **4.1 The Nexus service calls `sweep`** on its interval when the product is installed.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12). The product's `sweep` does not exist yet.
+      ready (rescreen 2026-12-12, after #138): `agent-environment sweep` exists (`AE:docs/contracts/environment.md` § `sweep`), and the product's own supervisor already runs it every 60 s while an environment runs; this step decides whether Nexus's call adds anything.
 - [ ] **4.2 Capacity**: an environment start goes through `admit`; a held start shows the reason;
       a person's start never waits.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12).
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **4.3 A tree with an environment** is kept by the tree roadmap's rule (its 4.6); the
       window's remove action shows why and offers to stop or remove the environment first.
-      blocked (2026-12-12): waits for the tree roadmap's 4.6, which needs `agent-environment status --tree <name> --json` from Phase 2 (open PR #138; Phase 1 is on main, rescreen 2026-12-12).
+      blocked (rescreen 2026-12-12): waits for the tree roadmap's 4.6 (still open); the reader it needs, `agent-environment status --tree <name> --json`, is on main since #138.
 
 ## Phase 5 — Sessions and agents
 
@@ -126,23 +126,23 @@ The card, start dialog, overview and settings page come from `packages/environme
       session in a tree that has one (address, state command), never its secrets. A session
       start never starts an environment on its own (product OQ-11, owner 2026-12-11): it is
       started on request — the card's button, the CLI, or the agent through MCP.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12).
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **5.2 Nexus MCP** names the session's environment; starting one stays the product's own
       MCP server.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12).
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 - [ ] **5.3 `remote rpc`**: read-only status; opening stays a person's act on the machine itself.
-      blocked (2026-12-12): waits for agent-environment Phase 2, this file's entry ("product Phase 2 green"); Phase 1 is on main (#136), Phase 2 is in open PR #138 (rescreen 2026-12-12).
+      ready (rescreen 2026-12-12, after #138): the product's Phases 1–9 and 11 are on main and the bridge (1.1) is here.
 
 ## Phase 6 — Every other surface
 
 - [ ] **6.1** Platforms: macOS, Linux, Windows rows (paths through `fileURLToPath`, no `"` in
       file names).
-      blocked (2026-12-12): checked against the code Phases 1–5 add, which waits for agent-environment Phase 2.
+      blocked (rescreen 2026-12-12): checked against the code Phases 1–5 add; Phase 1 is in, 2–5 are open.
 - [ ] **6.2** Stores: none added (Nexus stores nothing about environments); `node
       scripts/check-stores.mjs` unchanged.
-      blocked (2026-12-12): checked once Phases 1–5 land (`node scripts/check-stores.mjs` unchanged then), which wait for agent-environment Phase 2.
-- [ ] **6.3** Docs: a page in `NX:starlight/` that points at the product's docs.
-      blocked (2026-12-12): the product's contract is on main (`AE:docs/contracts/environment.md`), its user docs (`AE:docs/start.md`) come with open PR #138; the page points at both once they are on main (rescreen 2026-12-12).
+      blocked (rescreen 2026-12-12): checked once Phases 1–5 land (`node scripts/check-stores.mjs` unchanged then); Phase 1 is in, 2–5 are open.
+- [x] **6.3** Docs: a page in `NX:starlight/` that points at the product's docs.
+      done (2026-12-12): `NX:starlight/src/content/docs/guides/environments.mdx` points at the product's start page, manifest, not-ready page and contract; `NX:starlight/src/content/docs/reference/cli.mdx` § Agent Environment describes `agent-nexus environment`.
 - [x] **6.4** The Switch bridge: nothing (it passes commands on) — stated, not built.
       done (2026-12-12): Switch has no `environment` command of its own: with the bridge on and Nexus found, `forwards()` selects every form and `PL:apps/agent-switch/src/index.ts:109-110` passes it on whole, through the same generic path as every forwarded command (`LOCAL` keeps only Switch's own). With `AGENT_SWITCH_BRIDGE=off` or no Nexus it stays in Switch, which knows no such command — as for any other Nexus command. Pinned by `PL:apps/agent-switch/tests/nexus-bridge.test.ts` "environment commands pass on to Nexus whole" (`status --json`, `up --tree`, `remove --data`, `share`; seen red with `environment` added to `LOCAL`), 17/17.
 

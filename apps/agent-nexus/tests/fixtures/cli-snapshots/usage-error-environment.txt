@@ -1,0 +1,4 @@
+--- stderr ---
+error: unknown environment command "bogus"
+usage: agent-nexus environment version | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> | logs <env> [<service>] | lifetime <env> | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]
+--- exit 2 ---

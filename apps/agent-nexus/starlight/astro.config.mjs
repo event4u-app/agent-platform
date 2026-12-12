@@ -100,6 +100,7 @@ export default defineConfig({
 						{ slug: 'guides/notifications-and-pet' },
 						{ slug: 'guides/machine-capacity' },
 						{ slug: 'guides/capacity-ramps' },
+						{ slug: 'guides/environments' },
 						{ slug: 'guides/share-settings' },
 						{ slug: 'guides/codex' },
 						{ slug: 'guides/antigravity' },
