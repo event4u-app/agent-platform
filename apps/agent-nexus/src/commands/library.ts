@@ -40,7 +40,7 @@ import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
 import { eventFile, lastHookCwd, readEvents } from "../hooks.js";
 import { gitFacts } from "../git-facts.js";
-import { handoffDir } from "../handoff.js";
+import { briefPathFor, linkedHandoffFolder } from "../handoff.js";
 import { identity } from "../profiles.js";
 import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { codexResumeCommand, preflight, shellLine, type How, type Preflight, type Target } from "../resume.js";
@@ -628,7 +628,7 @@ export function claudePreflight(s: { key: string; files: SessionFiles; account: 
     worktree: git?.worktree ?? false,
     how,
     ...(toAccount !== undefined ? { toAccount } : {}),
-    briefPath: path.join(handoffDir(cfg), `${id}.md`),
+    briefPath: briefPathFor(cfg, id),
     account_ready: { signedIn: identity("claude", acct) !== null, tightestPct: tight },
   });
 }
@@ -652,6 +652,11 @@ export function cmdResume(arg: string | undefined, flags: Record<string, string 
   const expect = flags["expect-target"];
   if (expect !== undefined && (typeof expect !== "string" || !EXPECT_TARGETS.includes(expect as Target))) die("--expect-target is one of same_cwd, worktree, new_worktree");
   const p = claudePreflight(s, how, toAccount);
+  // The preflight writes nothing; a brief it plans behind a link is skipped here and refused by `handoff extract`.
+  const linked = how === "brief" ? linkedHandoffFolder(configDir("claude", s.account)) : null;
+  if (linked) console.error(`Skipped the handoff brief: ${linked} is a link, so \`handoff extract\` will not write one there.`);
+  // Running the plan would stop at its extract step: refuse before any step starts.
+  if (linked && flags.yes) die(`${linked} is a link, so the handoff brief cannot be written there. Nothing was run.`);
   // The window confirmed a plan it showed: with --yes, a plan that differs now (the checkout got dirty, the branch went) is not run.
   if (flags.yes && expect !== undefined && p.target !== expect) die(`the plan changed since you saw it: you saw ${expect}, it is now ${p.target}. Nothing was run; open Resume again.`);
   if (flags.json) {
