@@ -560,3 +560,23 @@ test("finding 8: members the environment repository's Git does not ignore are na
   assert.deepEqual(again.unignored, []);
   assert.doesNotMatch(setupText(again), /not ignored/);
 });
+
+test("review b0e3489e4: undo from inside a member with a relative home keeps using the same store", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("api", "shop-api", remote(b, "api").url));
+  const up = run(b.home, ["setup", "--json"], { cwd: repo, env: { ...b.env, EVENT4U_ENVIRONMENT_HOME: path.join("..", "home") } });
+  assert.equal(up.status, 0, up.stderr);
+  const undo = run(b.home, ["setup", "--undo", "--json"], { cwd: path.join(repo, "shop-api"), env: { ...b.env, EVENT4U_ENVIRONMENT_HOME: path.join("..", "..", "home") } });
+  assert.equal(undo.status, 0, undo.stderr);
+  assert.deepEqual(json(undo).removed.map((m: { name: string }) => m.name), ["api"]);
+  assert.equal(fs.existsSync(recordFile(b, repo)), false, "the record in the original store drops the removed member (and goes once empty)");
+});
+
+test("review b0e3489e4: undo removes a parent folder two cloned members shared once both are gone", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, `${member("api", "group/api", remote(b, "api").url)}${member("web", "group/web", remote(b, "web").url)}`);
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(u.removed.map((x) => x.name).sort(), ["api", "web"]);
+  assert.equal(fs.existsSync(path.join(repo, "group")), false);
+});

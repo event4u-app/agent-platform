@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { refused, notFound, usage } from "./errors.js";
 import { firstLine, runGit } from "./git.js";
 import type { GuardInput } from "./guard.js";
-import { type Env, exists, openHome, realOrPlanned } from "./home.js";
+import { type Env, exists, homePath, openHome, realOrPlanned } from "./home.js";
 import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
 import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
 import { deleteStore, readStore, storeParts, storeSpec, writeStore } from "./stores.js";
@@ -215,7 +215,7 @@ function removeCreated(made: readonly string[]): void {
     try {
       fs.rmdirSync(d);
     } catch {
-      return;
+      // Not empty or already gone: the next one up is still tried, rmdir never removes a folder with something in it.
     }
   }
 }
@@ -438,13 +438,12 @@ function removeCreatedFolders(repoDir: string, created: readonly string[]): void
 /** Moves the member aside, checks it again there, and removes it; returns why it stays, or null once it is gone. */
 function removeMember(env: Env, repo: EnvironmentRepository, e: Entry): string | null {
   const aside = path.join(path.dirname(e.dir), `.${path.basename(e.dir)}.agent-env-undo-${random()}`);
-  // Windows refuses to move a folder that is this process's current folder; undo started inside the member steps out first.
-  const here = realOrPlanned(process.cwd());
-  const dir = realOrPlanned(e.dir);
-  if (here !== null && dir !== null && within(dir, here)) process.chdir(repo.dir);
+  const back = stepOut(repo, e);
+  if (typeof back === "string") return back;
   try {
     fs.renameSync(e.dir, aside);
   } catch (err) {
+    back?.();
     return `could not be moved aside to remove it (${code(err)})`;
   }
   const why = recheck(env, repo, e, aside);
@@ -454,26 +453,57 @@ function removeMember(env: Env, repo: EnvironmentRepository, e: Entry): string |
     } catch (err) {
       return `${why}; it is at ${aside} and could not be moved back (${code(err)})`;
     }
+    back?.();
     return why;
   }
   // Residual: a write through a handle opened before the move still lands in the folder removed here.
   fs.rmSync(aside, { recursive: true, force: true, maxRetries: 3 });
-  removeCreatedFolders(repo.dir, e.created);
   return null;
+}
+
+/**
+ * Windows refuses to move or remove a folder that is this process's current folder: undo started inside
+ * the member, or a parent folder setup created for it, steps out to the repository first. Returns how to
+ * step back when the member stays, null when nothing changed, or why it stays when stepping out failed.
+ */
+function stepOut(repo: EnvironmentRepository, e: Entry): (() => void) | null | string {
+  const before = process.cwd();
+  const here = realOrPlanned(before);
+  const outer = e.created.length > 0 ? path.join(repo.dir, ...(e.created[0] as string).split("/")) : e.dir;
+  const dir = realOrPlanned(outer);
+  if (here === null || dir === null || !within(dir, here)) return null;
+  try {
+    process.chdir(repo.dir);
+  } catch (err) {
+    return `could not leave it to remove it (${code(err)})`;
+  }
+  return () => {
+    try {
+      process.chdir(before);
+    } catch {
+      // The folder is still there, but if it cannot be re-entered the repository stays the current folder.
+    }
+  };
+}
+
+/** `$EVENT4U_ENVIRONMENT_HOME` made absolute once, so a later change of the current folder never moves the store. */
+function pinHome(env: Env): Env {
+  return env.EVENT4U_ENVIRONMENT_HOME ? { ...env, EVENT4U_ENVIRONMENT_HOME: homePath(env) } : env;
 }
 
 /** Removes the members setup cloned that hold nothing of the person's; names every other one and why it stays. */
 export function undoSetup(input: { env: Env; start: string; guard: GuardInput }): UndoResult {
+  const env = pinHome(input.env);
   const repo = openRepository(input.start);
   const view = projectView(repo, input.start);
   const name = setupName(repo);
-  const entries = readRecord(input.env, name);
+  const entries = readRecord(env, name);
   const recorded = new Set(entries.map((e) => e.member));
   const removed: { name: string; dir: string }[] = [];
   const kept: { name: string; dir: string; reason: string }[] = [];
   const done = new Set<string>();
   for (const e of entries) {
-    const reason = keepReason(input.env, repo, e) ?? removeMember(input.env, repo, e);
+    const reason = keepReason(env, repo, e) ?? removeMember(env, repo, e);
     if (reason === null) {
       removed.push({ name: e.member, dir: e.dir });
       done.add(e.member);
@@ -482,8 +512,10 @@ export function undoSetup(input: { env: Env; start: string; guard: GuardInput })
     kept.push({ name: e.member, dir: e.dir, reason });
     if (reason === "already gone") done.add(e.member);
   }
+  // After every member, so a parent two members shared goes once both are gone, whichever recorded it.
+  for (const e of entries) if (done.has(e.member)) removeCreatedFolders(repo.dir, e.created);
   for (const m of view.members) if (!recorded.has(m.name)) kept.push({ name: m.name, dir: m.dir, reason: "not cloned by setup" });
-  const record = done.size > 0 ? updateRecord(input.env, input.guard, repo, name, (cur) => cur.filter((e) => !done.has(e.member))) : recordPath(input.env, name);
+  const record = done.size > 0 ? updateRecord(env, input.guard, repo, name, (cur) => cur.filter((e) => !done.has(e.member))) : recordPath(env, name);
   const note = entries.length === 0 ? "no setup record for this environment repository; nothing removed" : null;
   return { repository: repo.dir, name: repo.name, removed, kept, record, note };
 }
