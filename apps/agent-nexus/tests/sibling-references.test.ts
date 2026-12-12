@@ -135,3 +135,10 @@ test("5.1: a folder that is no git checkout has no references", () => {
   fs.writeFileSync(path.join(dir, "composer.json"), composer("../lib"));
   assert.deepEqual(referencesIn(dir), []);
 });
+
+test("5.1: a compose comment is no reference, and a quoted path with a space is read whole", () => {
+  const compose = ["services:", "  a:", "    # old: build: ../api", '    build: "../Shared Lib/docker"', "    volumes:", "      - '../Shared Lib:/lib' # mounted"].join("\n");
+  const p = project({ infra: { "docker-compose.yml": compose }, api: { "x.txt": "x\n" }, "Shared Lib": { "x.txt": "x\n" } });
+  assert.deepEqual(referencesIn(p.dirs.infra!).map((r) => r.ref), ["../Shared Lib/docker", "../Shared Lib"]);
+  assert.deepEqual(memberLinks([{ name: "infra", dir: p.dirs.infra! }, { name: "api", dir: p.dirs.api! }, { name: "lib", dir: p.dirs["Shared Lib"]! }]).map((l) => l.to), ["lib", "lib"]);
+});

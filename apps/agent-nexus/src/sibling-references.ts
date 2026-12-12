@@ -52,8 +52,15 @@ const COMPOSE_NAME = /^(?:docker-)?compose(?:\.[^/]+)?\.ya?ml$/;
 const SKIPPED_DIRS = new Set(["vendor", "node_modules"]);
 const NPM_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 
-/** A `../` path in a compose file: a build context, a volume, a variable's default. Not part of a longer word. */
-const COMPOSE_REF = /(?<![A-Za-z0-9_./\\])((?:\.\.[/\\])+[^\s:"'`,}\]]*)/g;
+/**
+ * A `../` path in a compose file: a build context, a volume, a variable's default. Quoted, it runs
+ * to the quote (spaces included) or a `:`; unquoted, to a space, `:`, quote, `,`, `}` or `]`. Not
+ * part of a longer word.
+ */
+const COMPOSE_REF = /"((?:\.\.[/\\])+[^":]*)|'((?:\.\.[/\\])+[^':]*)|(?<![A-Za-z0-9_./\\])((?:\.\.[/\\])+[^\s:"'`,}\]]*)/g;
+
+/** A YAML comment: `#` at a line's start or after a space, to the end of the line. */
+const stripComment = (line: string) => line.replace(/(^|\s)#.*$/, "$1");
 
 const isAbsolute = (ref: string) => ref.startsWith("/") || ref.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(ref);
 
@@ -131,7 +138,12 @@ function refsOf(rel: string, text: string): { kind: ReferenceKind; ref: string; 
       return Object.values(deps).flatMap((v) => (typeof v === "string" && v.startsWith("file:") ? [{ kind: "npm-file" as const, ref: v, path: v.slice("file:".length) }] : []));
     });
   }
-  return [...text.replace(/\r\n/g, "\n").matchAll(COMPOSE_REF)].map((m) => ({ kind: "compose" as const, ref: m[1]!, path: m[1]! }));
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map(stripComment)
+    .flatMap((line) => [...line.matchAll(COMPOSE_REF)].map((m) => m[1] ?? m[2] ?? m[3]!))
+    .map((ref) => ({ kind: "compose" as const, ref, path: ref }));
 }
 
 /** A reference's folder: separators unified, a glob's part dropped (Composer's `packages/*`). */

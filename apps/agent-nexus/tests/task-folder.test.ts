@@ -255,3 +255,28 @@ test("5.2: both starts that make trees (run and host start) ask the task-folder 
     for (const c of calls) assert.match(c, /\{ taskFolder: resolveTaskFolder \}\)$/, `${f}: ${c}`);
   }
 });
+
+test("5.2: an info folder that is a link is never written through either", { skip: process.platform === "win32" ? "a symbolic link needs a privilege on Windows" : false }, () => {
+  const e = envRepo();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "asw-taskf-info-"));
+  fs.rmSync(path.join(e.root, ".git", "info"), { recursive: true, force: true });
+  fs.symlinkSync(outside, path.join(e.root, ".git", "info"));
+  const folder = { root: e.root, members: [{ name: "api", path: "team/api", dir: e.api, reached: true }, { name: "lib", path: "lib", dir: e.lib, reached: true }], links: [] };
+  newTreeSet([e.api, e.lib], "claude", OPTS, { taskFolder: folder });
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test("5.2: a set that made no tree leaves no task folder behind, so the name can be used again", () => {
+  const e = envRepo();
+  git(e.api, "branch", "worktree-task-one");
+  git(e.lib, "branch", "worktree-task-one");
+  const folder = { root: e.root, members: [{ name: "api", path: "team/api", dir: e.api, reached: true }, { name: "lib", path: "lib", dir: e.lib, reached: true }], links: [] };
+  const set = newTreeSet([e.api, e.lib], "claude", OPTS, { taskFolder: folder });
+  assert.deepEqual(set.made, []);
+  assert.equal(fs.existsSync(path.join(e.root, ".worktrees", "task-one")), false);
+});
+
+test("5.2: on Windows the command for a tree not made is quoted for cmd", () => {
+  const lines = treeSetLines({ name: "t", made: [], missing: [{ repo: "C:\\Client Work\\api", why: "the branch worktree-t exists already" }] }, undefined, "win32");
+  assert.match(lines[0]!, /git -C "C:\\Client Work\\api" worktree add "\.worktrees\/t" -b worktree-t$/);
+});

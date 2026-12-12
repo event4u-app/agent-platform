@@ -251,11 +251,14 @@ function excludeTrees(main: string): void {
   if (!common) return;
   const file = path.join(common, "info", "exclude");
   // A link here could point anywhere: never written through (the tree is still made; git status may show it).
-  try {
-    if (fs.lstatSync(file).isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink()) return;
-  } catch {
-    // not there yet: made below as a real file
-  }
+  const isLink = (p: string) => {
+    try {
+      return fs.lstatSync(p).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  };
+  if (isLink(path.dirname(file)) || isLink(file)) return;
   let text = "";
   try {
     text = fs.readFileSync(file, "utf8");

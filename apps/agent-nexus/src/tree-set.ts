@@ -97,14 +97,15 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
   const missing: TreeSet["missing"] = [];
   // A task folder is the whole task's: one that exists already is another task's, never shared.
   const taskDir = deps.taskFolder ? path.join(deps.taskFolder.root, TREES_DIR, name) : null;
-  const folderTaken = taskDir !== null && lexists(taskDir);
+  // Reserved by creating it: of two starts with one name, only the one whose mkdir succeeds owns it.
+  const folderTaken = taskDir !== null ? reserve(deps.taskFolder!.root, taskDir) : null;
   for (const repo of checkouts) {
     const key = pathKey(canonical(repo));
     if (seen.has(key)) continue;
     seen.add(key);
     const memberPath = memberPathIn(deps.taskFolder, repo);
     if (memberPath !== null && folderTaken) {
-      missing.push({ repo, why: `the task folder ${taskDir} exists already` });
+      missing.push({ repo, why: folderTaken });
       continue;
     }
     let at: string | null = null;
@@ -130,7 +131,40 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
       missing.push({ repo, why: (e as Error).message });
     }
   }
+  // Nothing made in the task folder: the reservation goes, so the name can be used again.
+  if (taskDir !== null && !folderTaken && !made.some((m) => m.taskFolder)) removeEmptyFolders(taskDir);
   return { name, made, missing };
+}
+
+/** Creates `<root>/.worktrees/<name>` exclusively; null when this start owns it now, else why not. */
+function reserve(root: string, taskDir: string): string | null {
+  const trees = path.dirname(taskDir);
+  try {
+    if (fs.lstatSync(root).isSymbolicLink()) return `refused: ${root} is a symbolic link`;
+    try {
+      if (fs.lstatSync(trees).isSymbolicLink()) return `refused: ${trees} is a symbolic link; a task folder is made only of real folders`;
+    } catch {
+      fs.mkdirSync(trees);
+    }
+    fs.mkdirSync(taskDir);
+    return null;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EEXIST" ? `the task folder ${taskDir} exists already` : `refused: ${taskDir} could not be made (${(e as Error).message})`;
+  }
+}
+
+/** Removes `dir` and the folders below it when they hold nothing else; never follows a link, never removes a file. */
+function removeEmptyFolders(dir: string): boolean {
+  try {
+    const st = fs.lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    const empty = fs.readdirSync(dir).every((n) => removeEmptyFolders(path.join(dir, n)));
+    if (!empty) return false;
+    fs.rmdirSync(dir);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function lexists(p: string): boolean {
@@ -142,15 +176,16 @@ function lexists(p: string): boolean {
   }
 }
 
-/** A word for a POSIX shell line, quoted. */
-const q = (word: string) => `'${word.replace(/'/g, `'\\''`)}'`;
+/** A word for the person's shell, quoted: cmd on Windows (a path holds no `"` there), a POSIX shell elsewhere. */
+const quoteFor = (platform: NodeJS.Platform) => (word: string) => (platform === "win32" ? `"${word}"` : `'${word.replace(/'/g, `'\\''`)}'`);
 
 /**
  * The lines for the person about a set: each tree made, then each repository without one — with
  * the command that makes it by hand, quoted, unless the place was refused (a link on the way, a
  * task folder another task holds): then no command that would go through what was refused.
  */
-export function treeSetLines(s: TreeSet, folder?: TaskFolder): string[] {
+export function treeSetLines(s: TreeSet, folder?: TaskFolder, platform: NodeJS.Platform = process.platform): string[] {
+  const q = quoteFor(platform);
   const place = (repo: string) => {
     const memberPath = memberPathIn(folder, repo);
     try {
