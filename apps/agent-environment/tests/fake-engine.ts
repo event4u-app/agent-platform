@@ -40,6 +40,10 @@ export class FakeEngine implements Engine {
   down = false;
   /** Existing containers an `up` named again (compose recreates them: the gateway after a lifetime change, a part `switch` restarts). */
   recreated: string[] = [];
+  /** `docker info` MemTotal in bytes; undefined: the call fails (no engine reading). */
+  memTotal: number | undefined;
+  /** `docker stats` MemUsage per container name (`512MiB`); a running container without one reads 0B. */
+  memUsage = new Map<string, string>();
 
   constructor(model: Record<string, any>) {
     this.model = model;
@@ -107,6 +111,10 @@ export class FakeEngine implements Engine {
         return ok();
       case "exec":
         return this.db(args, opts);
+      case "info":
+        return this.memTotal === undefined ? fail("fake engine: no info") : ok(`${this.memTotal}\n`);
+      case "stats":
+        return ok(this.lines(args.slice(4).map((id) => ({ ID: id, MemUsage: `${this.memUsage.get(id.replace(/^id-/, "")) ?? "0B"} / 8GiB` }))));
     }
     return fail(`fake engine: unknown call docker ${args.join(" ")}`);
   }

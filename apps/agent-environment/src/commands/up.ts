@@ -1,9 +1,10 @@
 import { begin, resolveTarget, runUp, pickId } from "../environment.js";
-import { EXIT, usage } from "../errors.js";
+import { capacityBeforeStart } from "../capacity.js";
+import { EnvError, EXIT, usage } from "../errors.js";
 import { follow, readOp, writeOp, type OpEvent } from "../ops.js";
 import { loadManifest } from "../manifest.js";
 import { parseSwitchFlags } from "../selection.js";
-import { mustState } from "../state.js";
+import { mustState, readState, RUNNING } from "../state.js";
 import { ensureSupervisor } from "../supervisor.js";
 import { CONTRACT, type Ctx, targetOptions } from "./context.js";
 
@@ -26,10 +27,18 @@ export async function upCommand(c: Ctx, kind: "up" | "start"): Promise<number> {
   const flags = c.a.many.get("switch") ?? [];
   let switchFlags: Record<string, string> = {};
   if (flags.length) switchFlags = parseSwitchFlags(t ? t.manifest : loadManifest(mustState(c.env, id).manifest), flags);
+  // Capacity before a start (roadmap "Capacity"): an agent's start holds, a person's never waits.
+  const before = readState(c.env, id);
+  const cap = before && RUNNING.includes(before.state) ? null : await capacityBeforeStart(c.env, c.deps.engine, c.deps.now());
+  if (cap?.verdict === "hold" && !c.deps.caller.person) {
+    throw new EnvError(EXIT.busy, `${id} is not started: ${cap.reasons.join("; ")}. Try again later, or a person starts it (a person's start never waits)`, { needs: "capacity", capacity: cap });
+  }
   const b = await begin(c.env, c.deps, kind, t, id, forFlag, switchFlags);
   const line = (data: Record<string, unknown>): void => c.io.out(`${JSON.stringify({ contract: CONTRACT, ...data })}\n`);
-  if (c.json) line({ event: "accepted", op: b.op.id, env: id, kind: b.op.kind, joined: b.joined, url: b.record.url });
+  const wouldHold = cap?.verdict === "hold" ? cap.reasons : [];
+  if (c.json) line({ event: "accepted", op: b.op.id, env: id, kind: b.op.kind, joined: b.joined, url: b.record.url, capacity: cap ? { verdict: cap.verdict, wouldHold, machine: cap.machine, engine: cap.engine } : null });
   else c.io.out(`operation ${b.op.id} for ${id} (${b.joined ? "joined the one running" : "started"})\n`);
+  if (wouldHold.length) c.io.err(`agent-environment: warning: started by a person although ${wouldHold.join("; ")}\n`);
   // The environment runs from here on, so the clocks need their watcher (roadmap 3.3).
   ensureSupervisor(c.env, c.deps);
   if (c.a.flags.has("detach")) {

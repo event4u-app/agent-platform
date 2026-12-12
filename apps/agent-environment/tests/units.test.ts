@@ -77,7 +77,7 @@ test("a rendered value that points at another machine's stack stops the start an
   const r = await cli(f, ["up", "--json"]);
   assert.equal(r.code, 1);
   assert.match(r.lines().at(-1).reason, /render: env\.api: APP_URL points at localhost:3000/);
-  assert.equal(f.engine.calls.length, 0, "nothing started");
+  assert.deepEqual(f.engine.calls.map((c) => c.args[0]), ["info"], "nothing started; only the capacity reading asked the engine");
 });
 
 test("a missing secret key is refused by name; the value is never in a message", async (t) => {

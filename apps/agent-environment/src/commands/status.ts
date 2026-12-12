@@ -2,7 +2,9 @@ import { allStates, logs, pickId, statusOf } from "../environment.js";
 import { usage } from "../errors.js";
 import { warningLead } from "../settings.js";
 import { shareWarnings } from "../share.js";
+import { PROJECT_ID } from "../manifest.js";
 import { mustState, type EnvRecord } from "../state.js";
+import { TREE_NAME } from "../trees.js";
 import { reconcile } from "../sweep.js";
 import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
@@ -30,8 +32,18 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const now = c.deps.now();
   const lead = warningLead(c.env);
   const warnText = (w: { message: string }[]): string => w.map((x) => `warning: ${x.message}\n`).join("");
+  // --tree <name> [--project <id>] (the Nexus roadmap's reader): the environments of one tree.
+  const trees = c.a.many.get("tree") ?? [];
+  const project = c.a.one.get("project");
+  if (trees.length > 1 || trees.some((x) => x.includes("="))) throw usage("status --tree takes one tree name");
+  if (given !== undefined && (trees.length || project !== undefined)) throw usage("status takes an environment id or --tree/--project, not both");
+  const tree = trees[0];
+  if (tree !== undefined && !TREE_NAME.test(tree)) throw usage(`${JSON.stringify(tree)} is no tree name`);
+  if (project !== undefined && !PROJECT_ID.test(project)) throw usage(`${JSON.stringify(project)} is no project id`);
   if (given === undefined) {
-    const all = allStates(c.env).map((s) => withShare(c, s));
+    const all = allStates(c.env)
+      .filter((s) => (tree === undefined || s.tree === tree) && (project === undefined || s.project === project))
+      .map((s) => withShare(c, s));
     const warnings = warningsOf(all, now, lead);
     return c.emit({ environments: all, warnings }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
   }

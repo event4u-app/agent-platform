@@ -167,7 +167,7 @@ test("up --detach returns after the operation id; the worker's pid owns the oper
   assert.equal(l.length, 1);
   const op = JSON.parse(fs.readFileSync(path.join(f.home, "ops", `${l[0].op}.json`), "utf8"));
   assert.equal(op.pid, 2147483646);
-  assert.equal(f.engine.calls.length, 0, "nothing ran in the caller");
+  assert.deepEqual(f.engine.calls.map((c) => c.args[0]), ["info"], "nothing ran in the caller but the capacity reading");
 });
 
 test("an operation whose process is gone is failed by the next call", async (t) => {

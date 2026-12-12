@@ -21,14 +21,18 @@ Commands
   up [--for <d>] [--detach]
                        start (or update) the environment of this folder; prints an
                        operation id at once, then its progress; a second up for
-                       the same environment follows the running one
+                       the same environment follows the running one. Before a
+                       start it reads the machine verdict and the engine's memory:
+                       an agent's start is refused (exit 3) when they hold, a
+                       person's starts and names what would have held it
   start [<env>]        start a stopped environment again (same slot, address, data)
   stop [<env>]         stop it; slot, data and address stay
   remove [<env>] [--data]
                        remove containers, networks, gateway and rendered files;
                        volumes, databases and the slot stay unless --data
-  status [<env>] [--services]
-                       every environment, or one with its parts and probed links
+  status [<env>] [--services] [--tree <name> [--project <id>]]
+                       every environment, or one with its parts and probed links;
+                       --tree (and --project) lists only that tree's
   url [<env>]          the address of an environment
   logs [<env>] [<service>] [--tail <n>]
   doctor               what in the Compose files keeps environments from running

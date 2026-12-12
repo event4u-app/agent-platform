@@ -474,12 +474,12 @@ while one runs is refused (exit 3).
 
 | Command | Answer |
 |---|---|
-| `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url}`, then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
+| `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url, capacity}` (§ Capacity before a start), then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
 | `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
 | `switch` | `{id, switch, value, was, applied, restarted[], started[], stopped[], state}` |
 | `reset` | `{id, databases[{database, from, copy}], template: {database, built}}` |
 | `caches` | `{caches[{volume, manager}], removed[]}` |
-| `status` | `{environments: [record…], warnings[]}`; with `<env>`: `{environment: record, warnings[]}` |
+| `status` | `{environments: [record…], warnings[]}`; with `<env>`: `{environment: record, warnings[]}`; `--tree <name>` (and `--project <id>`) lists only that tree's environments (the Nexus reader, `road-to-environments-started-from-nexus`); an id together with them is a usage error |
 | `lifetime` | `{id, state, clocks, maximum, defaultLifetime, changed[], relabelled, warnings[]}` |
 | `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
 | `url` | `{env, url, state, shared, shareUrl}` |
@@ -548,10 +548,35 @@ with `--read-only`; an engine that does not answer leaves the state as it is. Id
 engine error on one environment is reported and the others go on. Finished
 operation records older than 7 days are dropped.
 
+## Capacity before a start
+
+Before `up` or `start` of an environment that does not run, two readings:
+
+- **The machine verdict**, read only at the place `PL:docs/contracts/machine-capacity.md`
+  § Readers outside Nexus names: `$AGENT_SWITCH_HOME/capacity/verdict.json`, else
+  `<home>/.agent-switch/capacity/verdict.json` (the run's `HOME`). A record counts
+  only when it is whole and its `sampledAt` is at most 10 s old; absent,
+  unreadable, partial or stale is `unknown`. It holds only when `verdict` is
+  `hold` and the writer holds starts (`hold: true`; `false` is a shadow readout).
+  Nothing else of Nexus is read, nothing is written, and Nexus is never started.
+- **The engine's own reading**, because its memory limit binds before the
+  machine's (finding S8): `docker info` `MemTotal` and `docker stats --no-stream`
+  of the running containers carrying this product's label. One more environment
+  is expected to weigh the mean of the running ones; it holds when the running
+  ones plus that would leave less than 10 % of the engine's memory free. Nothing
+  running, or a reading that fails, does not hold.
+
+Either holding holds; **unknown never holds**. An agent's start (§ Who may open)
+is refused with exit 3, `needs: "capacity"` and both readings in
+`error.capacity`, before anything is reserved. A person's start never waits: it
+starts, the `accepted` line carries `capacity: {verdict, wouldHold[], machine,
+engine}`, and stderr says what would have held it.
+
 ## Exit codes
 
 0 ok · 1 failed, not ready, not found, doctor findings · 2 usage or refused ·
-3 busy (a lock held by another live process, or an operation running) · 4 refused
+3 busy (a lock held by another live process, an operation running, or an agent's
+start held on capacity) · 4 refused
 by the secret guard · 5 the container engine does not answer.
 
 ## Sharing — threat model (roadmap Phase 8)
