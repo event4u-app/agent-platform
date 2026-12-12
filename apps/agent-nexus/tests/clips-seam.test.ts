@@ -58,7 +58,10 @@ test("src/clips imports only node: built-ins, src/clips and the vendored secret-
 });
 
 test("the confinement helper the clips use imports only node: built-ins, so it stays inside the seam", () => {
-  const specs = SPEC.flatMap((re) => [...fs.readFileSync(PLAIN_DIR, "utf8").matchAll(re)].map((m) => m[1]!.trim()));
+  const importsOf = (file: string) => SPEC.flatMap((re) => [...fs.readFileSync(file, "utf8").matchAll(re)].map((m) => m[1]!.trim()));
+  // src/plain-dir.ts is the re-export of the copy vendored from packages/app-support; the code is the copy.
+  assert.deepEqual(importsOf(PLAIN_DIR), ["./vendor/app-support/plain-dir.js"]);
+  const specs = importsOf(path.join(APP, "src", "vendor", "app-support", "plain-dir.ts"));
   assert.ok(specs.length > 0, "the scanner read its imports");
   assert.deepEqual(specs.filter((s) => !s.startsWith("node:")), []);
 });

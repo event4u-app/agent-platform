@@ -15,7 +15,7 @@ import { drift, TARGETS, vendored, write } from "../packages/app-support/bin/ven
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch"];
-const MODULES = ["keep-unknown", "notify", "release-notes"];
+const MODULES = ["keep-unknown", "notify", "plain-dir", "plain-read", "release-notes"];
 const [CLI, GUI] = TARGETS.map((t) => t.dir);
 
 const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
