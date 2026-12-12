@@ -1,6 +1,8 @@
 import { begin, resolveTarget, runUp, pickId } from "../environment.js";
 import { EXIT, usage } from "../errors.js";
 import { follow, readOp, writeOp, type OpEvent } from "../ops.js";
+import { loadManifest } from "../manifest.js";
+import { parseSwitchFlags } from "../selection.js";
 import { mustState } from "../state.js";
 import { CONTRACT, type Ctx, targetOptions } from "./context.js";
 
@@ -20,7 +22,10 @@ export async function upCommand(c: Ctx, kind: "up" | "start"): Promise<number> {
     id = pickId(c.deps, given, opts);
     if (kind === "start") mustState(c.env, id);
   }
-  const b = await begin(c.env, c.deps, kind, t, id, forFlag);
+  const flags = c.a.many.get("switch") ?? [];
+  let switchFlags: Record<string, string> = {};
+  if (flags.length) switchFlags = parseSwitchFlags(t ? t.manifest : loadManifest(mustState(c.env, id).manifest), flags);
+  const b = await begin(c.env, c.deps, kind, t, id, forFlag, switchFlags);
   const line = (data: Record<string, unknown>): void => c.io.out(`${JSON.stringify({ contract: CONTRACT, ...data })}\n`);
   if (c.json) line({ event: "accepted", op: b.op.id, env: id, kind: b.op.kind, joined: b.joined, url: b.record.url });
   else c.io.out(`operation ${b.op.id} for ${id} (${b.joined ? "joined the one running" : "started"})\n`);

@@ -1,8 +1,8 @@
 // Argument parsing shared by every command.
 import { usage } from "./errors.js";
 
-const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services"]);
-const MULTI = new Set(["tree"]);
+const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "remove"]);
+const MULTI = new Set(["tree", "switch"]);
 const VALUE = new Set(["manifest", "for", "out", "tail"]);
 
 export interface Args {
@@ -50,8 +50,8 @@ export function parseArgs(argv: readonly string[]): Args {
 /** Which options each command takes, beyond --json; and how many positionals (the command included). */
 export const COMMANDS: Readonly<Record<string, { options: readonly string[]; positionals: readonly [number, number] }>> = {
   init: { options: ["out", "force", "print"], positionals: [1, 1] },
-  plan: { options: ["manifest", "tree", "for"], positionals: [1, 1] },
-  up: { options: ["manifest", "tree", "for", "detach"], positionals: [1, 2] },
+  plan: { options: ["manifest", "tree", "for", "switch"], positionals: [1, 1] },
+  up: { options: ["manifest", "tree", "for", "detach", "switch"], positionals: [1, 2] },
   start: { options: ["manifest", "tree", "detach"], positionals: [1, 2] },
   stop: { options: ["manifest", "tree"], positionals: [1, 2] },
   remove: { options: ["manifest", "tree", "data"], positionals: [1, 2] },
@@ -62,6 +62,9 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   sweep: { options: [], positionals: [1, 1] },
   help: { options: [], positionals: [0, 1] },
   __op: { options: [], positionals: [2, 2] },
+  switch: { options: ["manifest", "tree"], positionals: [3, 4] },
+  reset: { options: ["manifest", "tree"], positionals: [1, 2] },
+  caches: { options: ["remove"], positionals: [1, 1] },
 };
 
 export function checkCommand(command: string, a: Args): void {

@@ -3,7 +3,7 @@
 // product does not own. It deletes nothing.
 import * as path from "node:path";
 
-import { L, listResources, type Resource } from "./compose.js";
+import { CACHE_LABEL, DEPENDENCY_DIRS, L, listResources, type Resource } from "./compose.js";
 import type { Engine } from "./engine.js";
 import { EnvError } from "./errors.js";
 import type { Manifest } from "./manifest.js";
@@ -11,7 +11,7 @@ import { readYamlSource, variablesWithoutDefault } from "./sources.js";
 import type { EnvRecord } from "./state.js";
 
 export interface Finding {
-  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "orphaned" | "unreadable";
+  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable";
   file: string;
   line: number;
   detail: string;
@@ -50,6 +50,8 @@ export function fileFindings(m: Manifest, composeDir: string): Finding[] {
         if (typeof src !== "string") continue;
         const abs = src.startsWith("/") || src.startsWith("~") || /^[A-Za-z]:[\\/]/.test(src);
         if (abs && !roots.some((r) => src.startsWith(r))) out.push({ check: "absolute-host-path", file, line: s.line(["services", name, "volumes"]), detail: `${name} mounts ${src}, a path outside the project's repositories; every environment would share it` });
+        const last = src.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+        if (DEPENDENCY_DIRS.includes(last) && !(name in m.dependencies)) out.push({ check: "dependency-mount", file, line: s.line(["services", name, "volumes"]), detail: `${name} mounts installed dependencies from the host (${src}); a tree's environment would use the main checkout's or none: declare dependencies.${name} so each environment installs its own` });
       }
     }
     for (const [name, n] of Object.entries((s.data.networks ?? {}) as Record<string, any>)) {
@@ -65,6 +67,12 @@ export function fileFindings(m: Manifest, composeDir: string): Finding[] {
       out.push({ check: "variable-without-source", file, line: v.line, detail: `\${${v.name}} has no default and no source in the manifest (compose.env.values or compose.env.secrets)` });
     }
   }
+  const ob = m.effects.outbound;
+  for (const [svc, keys] of Object.entries(ob.keys)) {
+    for (const [k, how] of Object.entries(keys)) {
+      if (how === "catcher" && !ob.catcher) out.push({ check: "outbound-without-catcher", file: m.file, line: 1, detail: `outbound.keys.${svc}.${k} goes to a catcher, but outbound.catcher names none, so it is blocked instead; add outbound.catcher (a service that records every request)` });
+    }
+  }
   return out;
 }
 
@@ -76,6 +84,7 @@ export async function engineFindings(engine: Engine, states: readonly EnvRecord[
   const notOwned: { kind: string; name: string }[] = [];
   for (const r of all) {
     const id = r.labels[L.id];
+    if (CACHE_LABEL in r.labels) continue;
     if (id === undefined) {
       if (!(r.kind === "network" && DEFAULT_NETWORKS.has(r.name))) notOwned.push({ kind: r.kind, name: r.name });
     } else if (!known.has(id)) orphans.push({ check: "orphaned", file: "(engine)", line: 0, detail: `${r.kind} ${r.name} carries the label of ${id}, which has no state in this home` });

@@ -4,12 +4,13 @@
 // compose.overlay.json. A Compose override file can add but never take away
 // published ports, fixed names or external networks, so the overlay is the
 // whole model, not a patch on top of the project's files.
+import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { refused } from "./errors.js";
 import { type Engine, must } from "./engine.js";
 import { GATEWAY_SERVICE, gatewayService, type Binding } from "./gateway.js";
-import type { Manifest } from "./manifest.js";
+import type { Manifest, PackageManager } from "./manifest.js";
 
 export const LABEL = "dev.event4u.environment";
 export const L = {
@@ -56,7 +57,18 @@ export interface OverlayInputs {
   trees: Record<string, { main: string; dir: string }>;
   gatewayConf: string;
   binding: Binding;
+  /** Services the switches leave out (selection.ts); their Compose dependencies were checked there. */
+  leftOut?: readonly string[];
 }
+
+/** The label on a shared download cache: not an environment's, so no removal of one environment touches it. */
+export const CACHE_LABEL = `${LABEL}.cache`;
+export const cacheVolume = (manager: PackageManager): string => `ae-cache-${manager}`;
+export const CACHE_MOUNT = (manager: PackageManager): string => `/ae-cache/${manager}`;
+/** The variable each package manager reads its download cache folder from. */
+export const CACHE_VARIABLE: Readonly<Record<PackageManager, string>> = { npm: "npm_config_cache", pnpm: "npm_config_store_dir", yarn: "YARN_CACHE_FOLDER", composer: "COMPOSER_CACHE_DIR" };
+/** Folders that hold installed dependencies; a main checkout's are never mounted into another tree's environment. */
+export const DEPENDENCY_DIRS: readonly string[] = ["node_modules", "vendor", ".pnpm-store"];
 
 /** A bind source or build context under a main checkout moves to that repository's tree. */
 export function retarget(p: string, trees: OverlayInputs["trees"]): string {
@@ -80,6 +92,10 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
   for (const r of o.manifest.gateway.routes) if (!(r.service in services) || replaced.has(r.service)) throw refused(`gateway route ${r.path} goes to ${r.service}, which the Compose files do not have`);
   for (const l of o.manifest.links) for (const s of [l.from, l.to]) if (!(s in services) || replaced.has(s)) throw refused(`link ${l.from} → ${l.to}: no service ${s}`);
   for (const c of o.manifest.data.caches) if (!(c in services)) throw refused(`data.caches names ${c}, which the Compose files do not have`);
+  for (const svc of Object.keys(o.envFiles)) if (!(svc in services) || replaced.has(svc)) throw refused(`values are rendered for ${svc} (a switch, mail, queues or outbound names it), but the Compose files have no service ${svc}`);
+  for (const svc of Object.keys(o.manifest.dependencies)) if (!(svc in services)) throw refused(`dependencies.${svc}: the Compose files have no service ${svc}`);
+  for (const svc of [o.manifest.effects.mail?.catcher?.service, o.manifest.effects.outbound.catcher?.service]) if (svc && !(svc in services)) throw refused(`the catcher ${svc} is no service of the Compose files`);
+  const leftOut = new Set(o.leftOut ?? []);
   if (GATEWAY_SERVICE in services) throw refused(`the Compose files have a service named ${GATEWAY_SERVICE}, the name of the environment's gateway`);
 
   const nets: Obj = m.networks ?? {};
@@ -92,7 +108,7 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
   }
 
   for (const name of Object.keys(services)) {
-    if (replaced.has(name)) {
+    if (replaced.has(name) || leftOut.has(name)) {
       delete services[name];
       continue;
     }
@@ -105,8 +121,8 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
     s.restart = "no";
     s.labels = { ...(Array.isArray(s.labels) ? Object.fromEntries(s.labels.map((x: string) => x.split("=", 2))) : (s.labels ?? {})), ...o.labels };
     if (s.depends_on && typeof s.depends_on === "object") {
-      if (Array.isArray(s.depends_on)) s.depends_on = s.depends_on.filter((d: string) => !replaced.has(d));
-      else for (const d of Object.keys(s.depends_on)) if (replaced.has(d)) delete s.depends_on[d];
+      if (Array.isArray(s.depends_on)) s.depends_on = s.depends_on.filter((d: string) => !replaced.has(d) && !leftOut.has(d));
+      else for (const d of Object.keys(s.depends_on)) if (replaced.has(d) || leftOut.has(d)) delete s.depends_on[d];
     }
     if (s.networks) {
       for (const n of asList(s.networks)) if (external.has(n)) (Array.isArray(s.networks) ? (s.networks = s.networks.filter((x: string) => x !== n)) : delete s.networks[n]);
@@ -116,6 +132,18 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
       }
     }
     if (Array.isArray(s.volumes)) for (const v of s.volumes) if (v && v.type === "bind" && typeof v.source === "string") v.source = retarget(v.source, o.trees);
+    const dep = o.manifest.dependencies[name];
+    if (dep) {
+      // Installed per environment, downloaded once: the volume is this environment's, the cache every environment's.
+      const own = `deps-${name}`;
+      const cache = cacheVolume(dep.manager);
+      s.volumes = [...(Array.isArray(s.volumes) ? s.volumes.filter((v: Obj) => v?.target !== dep.path && v?.target !== CACHE_MOUNT(dep.manager)) : []), { type: "volume", source: own, target: dep.path, volume: {} }, { type: "volume", source: cache, target: CACHE_MOUNT(dep.manager), volume: {} }];
+      (m.volumes ??= {})[own] = { labels: { ...o.labels } };
+      m.volumes[cache] = { external: true, name: cache };
+      const envVar = CACHE_VARIABLE[dep.manager];
+      if (Array.isArray(s.environment)) s.environment = [...s.environment.filter((e: string) => !e.startsWith(`${envVar}=`)), `${envVar}=${CACHE_MOUNT(dep.manager)}`];
+      else s.environment = { ...(s.environment ?? {}), [envVar]: CACHE_MOUNT(dep.manager) };
+    }
     if (s.build && typeof s.build === "object" && typeof s.build.context === "string") s.build.context = retarget(s.build.context, o.trees);
     if (o.envFiles[name]) {
       const files = Array.isArray(s.env_file) ? s.env_file : s.env_file ? [s.env_file] : [];
@@ -132,8 +160,10 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
     (v as Obj).labels = { ...((v as Obj).labels ?? {}), ...o.labels };
   }
 
+  checkDependencyMounts(services, o.trees);
+
   const gwNets = new Set<string>();
-  for (const r of o.manifest.gateway.routes) {
+  for (const r of o.manifest.gateway.routes.filter((x) => !leftOut.has(x.service))) {
     const s = services[r.service] as Obj;
     const n = s.networks ? asList(s.networks) : ["default"];
     for (const x of n) gwNets.add(x);
@@ -147,6 +177,38 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
   else delete m.networks;
   if (Object.keys(vols).length) m.volumes = vols;
   return m;
+}
+
+const real = (p: string): string => {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
+};
+
+/**
+ * Roadmap 6.4: a service of a repository that runs from a tree never gets the
+ * main checkout's installed dependencies, also not through a symlink in the
+ * tree. Refused with the mount and the way out.
+ */
+export function checkDependencyMounts(services: Obj, trees: OverlayInputs["trees"]): void {
+  const mains = Object.values(trees).filter((t) => t.dir !== t.main).map((t) => real(t.main));
+  if (!mains.length) return;
+  const problems: string[] = [];
+  for (const [name, s] of Object.entries(services)) {
+    for (const v of Array.isArray(s?.volumes) ? s.volumes : []) {
+      if (v?.type !== "bind" || typeof v.source !== "string") continue;
+      const src = real(v.source);
+      for (const main of mains) {
+        const rel = path.relative(main, src);
+        if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
+        const first = rel.split(path.sep)[0] as string;
+        if (DEPENDENCY_DIRS.includes(first)) problems.push(`${name} would mount ${src}, the main checkout's installed dependencies, at ${v.target}`);
+      }
+    }
+  }
+  if (problems.length) throw refused(`${problems.join("; ")}; an environment of a tree installs its own: declare dependencies.<service> with its manager and path`, { problems });
 }
 
 /** What a validated overlay must hold: no published port but the gateway's, our labels everywhere. */

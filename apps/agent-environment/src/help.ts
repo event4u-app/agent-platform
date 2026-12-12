@@ -36,6 +36,16 @@ Commands
                        own; deletes nothing
   sweep                stop what is past its lifetime, remove what is past its
                        retention; runs before every other command too
+  switch [<env>] <name> <value>
+                       set a switch (on|off), a part with its own stack
+                       (off|shared|own) or a dev server (built|watch); on a
+                       running environment only the parts whose values changed
+                       are recreated; an impossible selection is refused with
+                       its reason
+  reset [<env>]        replace the environment's databases with a fresh copy of
+                       the template (built again first when the seed changed)
+  caches [--remove]    the shared download caches (npm, pnpm, yarn, composer)
+                       every environment installs from; --remove removes them
   help, --help, --version
 
 Options
@@ -45,6 +55,10 @@ Options
   --tree <repo>=<dir>  run one repository from <dir> (repeatable); else the tree of
                        that name under <repo>/.worktrees/, else its main checkout
   --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
+  --switch <name>=<value>
+                       up and plan: a switch's state from this start on
+                       (repeatable); else the manifest's default, and a dev
+                       server watches only when the tree changed its paths
   --json               the contract (docs/contracts/environment.md); up prints
                        one JSON line per event
 
@@ -52,8 +66,15 @@ Lifetime: --for, else the manifest's lifetime:, else the global setting, else
 8h. When it runs out the environment is stopped and kept; 7 days later it is
 removed with its data. Values resolved at start stay until changed.
 
-A person's act (a terminal with no agent marker): up --for never, and
-remove --data. Stopping is open to everyone.
+A person's act (a terminal with no agent marker): up --for never,
+remove --data and reset. Stopping and switching are open to everyone.
+
+Data: a database per environment in one shared server, copied from a template
+built once from the seed and again when its inputs change; MySQL and MariaDB copy
+table by table on the server (dump and restore when the template holds views,
+routines or triggers). Every environment says whether its data is synthetic or
+real. Queue keys get the environment's own prefix, mail goes to its catcher, and
+outbound keys point at a catcher or are blocked.
 
 Secrets: the manifest names keys; they are read from the main checkout's .env by
 this process and written only to the rendered env files in the home. No other

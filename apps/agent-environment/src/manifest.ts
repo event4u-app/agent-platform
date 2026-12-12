@@ -44,7 +44,10 @@ export interface GatewaySpec {
   routes: Route[];
 }
 
-export type DbEngine = "postgres" | "mysql";
+export type DbEngine = "postgres" | "mysql" | "mariadb";
+
+/** How a MySQL-family database is copied from its template (roadmap 7.2). */
+export type CopyStrategy = "server-side" | "dump";
 
 export interface DataServer {
   engine: DbEngine;
@@ -54,6 +57,18 @@ export interface DataServer {
   /** A key of the compose repository's main .env holding the server password. */
   passwordSecret: string | null;
   template: string;
+  /** MySQL and MariaDB only: CREATE TABLE … LIKE + INSERT … SELECT (default), or dump into restore. */
+  copy: CopyStrategy;
+}
+
+/** Roadmap 7.1: the template built from the project's seed, keyed by the content of its inputs. */
+export interface TemplateSpec {
+  /** The repository whose folder holds the inputs; null: the compose repository's. */
+  repository: string | null;
+  /** Files and folders whose content is the key (seeders, migrations, schema). */
+  inputs: string[];
+  /** A one-off container of the environment's model fills the empty template database. */
+  build: { service: string; command: string[]; databaseKey: string };
 }
 
 export interface DatabaseSpec {
@@ -69,12 +84,54 @@ export interface Link {
   timeoutSec: number;
 }
 
-/** Phase 6 seam: a part that can be switched, and what the others see while it is off. */
+/** service → KEY → value: what a dependent part sees in one state of a switch. */
+export type Meaning = Record<string, Record<string, string>>;
+
+/**
+ * A part that can be switched (roadmap 6.1–6.3). `switch`: on|off. `stack`, a
+ * part with its own stack: off|shared|own. `dev`, a dev server: built|watch,
+ * chosen by whether the tree changed `paths`.
+ */
 export interface SwitchSpec {
-  default: "on" | "off";
+  kind: "switch" | "stack" | "dev";
+  /** The value at the first start; a dev server's is decided from the tree. */
+  default: string;
+  values: readonly string[];
+  /** Compose services that run only in the engaged state (on, own, watch). */
   services: string[];
-  off: Record<string, string>;
+  /** state → what each dependent part sees in it. */
+  meanings: Record<string, Meaning>;
+  /** stack, shared: running containers of the main stack that join the environment's networks. */
+  containers: string[];
+  /** Switches that must be engaged while this one is. */
+  requires: string[];
+  /** dev: the repository whose tree is compared, and the front-end paths in it. */
+  repository: string | null;
+  paths: string[];
 }
+
+export const ENGAGED: Readonly<Record<SwitchSpec["kind"], readonly string[]>> = { switch: ["on"], stack: ["shared", "own"], dev: ["watch"] };
+/** The state in which a switch's own services run. */
+export const RUNS: Readonly<Record<SwitchSpec["kind"], string>> = { switch: "on", stack: "own", dev: "watch" };
+
+export type PackageManager = "npm" | "pnpm" | "yarn" | "composer";
+export const MANAGERS: readonly PackageManager[] = ["npm", "pnpm", "yarn", "composer"];
+
+/** Roadmap 6.4: a service installs its own dependencies into a volume of this environment. */
+export interface DependencySpec {
+  manager: PackageManager;
+  /** Where the installed dependencies live in the container (node_modules, vendor). */
+  path: string;
+}
+
+/** Roadmap 7.3 and 7.4: queues, mail and outbound effects. */
+export interface EffectsSpec {
+  queues: { servers: string[]; prefix: Record<string, string[]> };
+  mail: { catcher: { service: string; port: number } | null; values: Meaning; off: Meaning } | null;
+  outbound: { catcher: { service: string; url: string } | null; keys: Record<string, Record<string, "catcher" | "block">> };
+}
+
+export type DataClass = "synthetic" | "real";
 
 export interface Manifest {
   version: number;
@@ -85,9 +142,11 @@ export interface Manifest {
   compose: { repository: string | null; files: string[]; env: EnvSpec | null };
   gateway: GatewaySpec;
   env: Record<string, EnvSpec>;
-  data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[] };
+  data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[]; template: TemplateSpec | null; class: DataClass | null };
   links: Link[];
   switches: Record<string, SwitchSpec>;
+  dependencies: Record<string, DependencySpec>;
+  effects: EffectsSpec;
   lifetime: Partial<Record<ClockName, string>>;
   forbiddenHosts: string[];
 }
@@ -181,7 +240,7 @@ export function parseManifest(text: string, file: string): Manifest {
   } catch (e) {
     throw refused(`${file}: not valid YAML: ${(e as Error).message.split("\n")[0]}`);
   }
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "lifetime", "forbidden_hosts"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -227,20 +286,40 @@ export function parseManifest(text: string, file: string): Manifest {
   }
   if (compose.env) repo(compose.env.repository, "compose.env.repository");
 
-  const d = r.obj(top.data, "data", ["server", "databases", "caches"]);
+  const d = r.obj(top.data, "data", ["server", "databases", "caches", "template", "class"]);
   let server: DataServer | null = null;
   if (d.server !== undefined && d.server !== null) {
-    const s = r.obj(d.server, "data.server", ["engine", "container", "user", "password_secret", "template"]);
+    const s = r.obj(d.server, "data.server", ["engine", "container", "user", "password_secret", "template", "copy"]);
     const eng = r.str(s.engine, "data.server.engine");
-    if (eng !== "postgres" && eng !== "mysql") r.bad("data.server.engine", "postgres or mysql");
+    if (eng !== "postgres" && eng !== "mysql" && eng !== "mariadb") r.bad("data.server.engine", "postgres, mysql or mariadb");
+    const copy = r.optStr(s.copy, "data.server.copy") ?? "server-side";
+    if (copy !== "server-side" && copy !== "dump") r.bad("data.server.copy", "server-side or dump");
+    if (eng === "postgres" && s.copy !== undefined) r.bad("data.server.copy", "postgres copies with CREATE DATABASE … TEMPLATE; copy is for mysql and mariadb");
     server = {
       engine: eng as DbEngine,
       container: r.str(s.container, "data.server.container", NAME),
       user: r.optStr(s.user, "data.server.user", /^[A-Za-z0-9_]+$/) ?? (eng === "postgres" ? "postgres" : "root"),
       passwordSecret: r.optStr(s.password_secret, "data.server.password_secret", ENV_KEY),
       template: r.str(s.template, "data.server.template", DB_NAME),
+      copy: copy as CopyStrategy,
     };
   }
+  let template: TemplateSpec | null = null;
+  if (d.template !== undefined && d.template !== null) {
+    if (!server) r.bad("data.template", "a template needs data.server");
+    const o = r.obj(d.template, "data.template", ["repository", "inputs", "build"]);
+    const inputs = r.list(o.inputs, "data.template.inputs").map((x, i) => relPath(r, x, `data.template.inputs[${i}]`));
+    if (!inputs.length) r.bad("data.template.inputs", "name the seed and migration paths whose content keys the template");
+    const b = r.obj(o.build, "data.template.build", ["service", "command", "database_key"]);
+    const command = Array.isArray(b.command) ? b.command.map((p, j) => r.str(p, `data.template.build.command[${j}]`)) : r.str(b.command, "data.template.build.command").split(/\s+/).filter(Boolean);
+    template = {
+      repository: repo(r.optStr(o.repository, "data.template.repository", NAME), "data.template.repository"),
+      inputs,
+      build: { service: r.str(b.service, "data.template.build.service", NAME), command, databaseKey: r.str(b.database_key, "data.template.build.database_key", ENV_KEY) },
+    };
+  }
+  const klass = r.optStr(d.class, "data.class");
+  if (klass !== null && klass !== "synthetic" && klass !== "real") r.bad("data.class", "synthetic or real");
   const databases = r.list(d.databases, "data.databases").map((x, i) => {
     const o = r.obj(x, `data.databases[${i}]`, ["name", "replaces"]);
     return { name: r.str(o.name, `data.databases[${i}].name`, DB_NAME), replaces: r.optStr(o.replaces, `data.databases[${i}].replaces`, NAME) };
@@ -256,16 +335,18 @@ export function parseManifest(text: string, file: string): Manifest {
     return { from: r.str(o.from, `links[${i}].from`, NAME), to: r.str(o.to, `links[${i}].to`, NAME), probe, timeoutSec: timeout };
   });
 
-  const switches: Record<string, SwitchSpec> = {};
-  for (const [k, v] of Object.entries(r.map(top.switches, "switches"))) {
-    if (!NAME.test(k)) r.bad("switches", `${JSON.stringify(k)} is no switch name`);
-    const o = r.obj(v, `switches.${k}`, ["default", "services", "off"]);
-    const dflt = r.optStr(o.default, `switches.${k}.default`) ?? "off";
-    if (dflt !== "on" && dflt !== "off") r.bad(`switches.${k}.default`, "on or off");
-    const off: Record<string, string> = {};
-    for (const [ok, ov] of Object.entries(r.map(o.off, `switches.${k}.off`))) off[r.str(ok, `switches.${k}.off`, ENV_KEY)] = String(ov);
-    switches[k] = { default: dflt as "on" | "off", services: r.list(o.services, `switches.${k}.services`).map((s, i) => r.str(s, `switches.${k}.services[${i}]`, NAME)), off };
+  const switches = parseSwitches(r, top.switches, top.dev_servers, repo);
+  const dependencies: Record<string, DependencySpec> = {};
+  for (const [svc, v] of Object.entries(r.map(top.dependencies, "dependencies"))) {
+    if (!NAME.test(svc)) r.bad("dependencies", `${JSON.stringify(svc)} is no service name`);
+    const o = r.obj(v, `dependencies.${svc}`, ["manager", "path"]);
+    const manager = r.str(o.manager, `dependencies.${svc}.manager`);
+    if (!(MANAGERS as readonly string[]).includes(manager)) r.bad(`dependencies.${svc}.manager`, MANAGERS.join(", "));
+    const p = r.str(o.path, `dependencies.${svc}.path`, /^\/[A-Za-z0-9._\/-]+$/);
+    dependencies[svc] = { manager: manager as PackageManager, path: p };
   }
+  const effects = parseEffects(r, top);
+  for (const q of effects.queues.servers) if (!caches.includes(q)) r.bad("queues.servers", `${q} holds queues but is not in data.caches, so environments would share it; list it there (one container per environment)`);
 
   const l = r.obj(top.lifetime, "lifetime", CLOCK_NAMES);
   const lifetime: Partial<Record<ClockName, string>> = {};
@@ -273,7 +354,133 @@ export function parseManifest(text: string, file: string): Manifest {
 
   const forbiddenHosts = r.list(top.forbidden_hosts, "forbidden_hosts").map((h, i) => r.str(h, `forbidden_hosts[${i}]`, /^[A-Za-z0-9.-]+$/).toLowerCase());
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches }, links, switches, lifetime, forbiddenHosts };
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, forbiddenHosts };
+}
+
+function relPath(r: Reader, v: unknown, where: string): string {
+  const p = r.str(v, where);
+  if (path.isAbsolute(p) || p.split(/[\\/]/).includes("..")) r.bad(where, "a path inside the repository's tree, without ..");
+  return p.replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function meaning(r: Reader, v: unknown, where: string): Meaning {
+  const out: Meaning = {};
+  for (const [svc, vals] of Object.entries(r.map(v, where))) {
+    if (!NAME.test(svc)) r.bad(where, `${JSON.stringify(svc)} is no service name`);
+    if (vals === null || typeof vals !== "object" || Array.isArray(vals)) r.bad(`${where}.${svc}`, `the values one dependent part sees: ${where}: { <service>: { KEY: value } }`);
+    out[svc] = {};
+    for (const [k, val] of Object.entries(vals as Obj)) {
+      if (!ENV_KEY.test(k)) r.bad(`${where}.${svc}`, `${JSON.stringify(k)} is no variable name`);
+      if (typeof val !== "string" && typeof val !== "number" && typeof val !== "boolean") r.bad(`${where}.${svc}.${k}`, "expected a text value");
+      (out[svc] as Record<string, string>)[k] = String(val);
+    }
+  }
+  return out;
+}
+
+function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | null, where: string) => string | null): Record<string, SwitchSpec> {
+  const out: Record<string, SwitchSpec> = {};
+  for (const [k, v] of Object.entries(r.map(sw, "switches"))) {
+    if (!NAME.test(k)) r.bad("switches", `${JSON.stringify(k)} is no switch name`);
+    const w = `switches.${k}`;
+    const o = r.obj(v, w, ["default", "services", "on", "off", "shared", "own", "requires"]);
+    const stack = o.shared !== undefined || o.own !== undefined;
+    if (stack && o.on !== undefined) r.bad(w, "a part with its own stack has off, shared and own, not on");
+    const values = stack ? ["off", "shared", "own"] : ["on", "off"];
+    const dflt = r.optStr(o.default, `${w}.default`) ?? "off";
+    if (!values.includes(dflt)) r.bad(`${w}.default`, values.join(" or "));
+    const meanings: Record<string, Meaning> = { off: meaning(r, o.off, `${w}.off`) };
+    let containers: string[] = [];
+    if (stack) {
+      const sh = r.obj(o.shared, `${w}.shared`, ["containers", "values"]);
+      containers = r.list(sh.containers, `${w}.shared.containers`).map((c, i) => r.str(c, `${w}.shared.containers[${i}]`, NAME));
+      if (o.shared !== undefined && o.shared !== null && !containers.length) r.bad(`${w}.shared.containers`, "name the main stack's running containers the environment points at");
+      meanings.shared = meaning(r, sh.values, `${w}.shared.values`);
+      meanings.own = meaning(r, o.own, `${w}.own`);
+    } else meanings.on = meaning(r, o.on, `${w}.on`);
+    out[k] = {
+      kind: stack ? "stack" : "switch",
+      default: dflt,
+      values,
+      services: r.list(o.services, `${w}.services`).map((s, i) => r.str(s, `${w}.services[${i}]`, NAME)),
+      meanings,
+      containers,
+      requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
+      repository: null,
+      paths: [],
+    };
+  }
+  for (const [k, v] of Object.entries(r.map(dev, "dev_servers"))) {
+    if (!NAME.test(k)) r.bad("dev_servers", `${JSON.stringify(k)} is no name`);
+    if (k in out) r.bad("dev_servers", `${k} is also a switch`);
+    const w = `dev_servers.${k}`;
+    const o = r.obj(v, w, ["repository", "paths", "services", "watch", "built", "requires"]);
+    const paths = r.list(o.paths, `${w}.paths`).map((p, i) => relPath(r, p, `${w}.paths[${i}]`));
+    if (!paths.length) r.bad(`${w}.paths`, "name the front-end paths whose change gives this tree its own watcher");
+    const services = r.list(o.services, `${w}.services`).map((s, i) => r.str(s, `${w}.services[${i}]`, NAME));
+    if (!services.length) r.bad(`${w}.services`, "name the watcher service(s)");
+    out[k] = {
+      kind: "dev",
+      default: "built",
+      values: ["built", "watch"],
+      services,
+      meanings: { built: meaning(r, o.built, `${w}.built`), watch: meaning(r, o.watch, `${w}.watch`) },
+      containers: [],
+      requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
+      repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`),
+      paths,
+    };
+  }
+  const owner = new Map<string, string>();
+  for (const [k, s] of Object.entries(out)) {
+    for (const q of s.requires) if (!(q in out)) r.bad(`switches.${k}.requires`, `no switch or dev server ${q}`);
+    for (const svc of s.services) {
+      const was = owner.get(svc);
+      if (was) r.bad(`switches.${k}.services`, `${svc} is also switched by ${was}; a service belongs to one switch`);
+      owner.set(svc, k);
+    }
+  }
+  return out;
+}
+
+function parseEffects(r: Reader, top: Obj): EffectsSpec {
+  const q = r.obj(top.queues, "queues", ["servers", "prefix"]);
+  const prefix: Record<string, string[]> = {};
+  for (const [svc, keys] of Object.entries(r.map(q.prefix, "queues.prefix"))) {
+    if (!NAME.test(svc)) r.bad("queues.prefix", `${JSON.stringify(svc)} is no service name`);
+    prefix[svc] = r.list(keys, `queues.prefix.${svc}`).map((k, i) => r.str(k, `queues.prefix.${svc}[${i}]`, ENV_KEY));
+  }
+  const queues = { servers: r.list(q.servers, "queues.servers").map((x, i) => r.str(x, `queues.servers[${i}]`, NAME)), prefix };
+
+  let mail: EffectsSpec["mail"] = null;
+  if (top.mail !== undefined && top.mail !== null) {
+    const o = r.obj(top.mail, "mail", ["catcher", "values", "off"]);
+    let catcher: { service: string; port: number } | null = null;
+    if (o.catcher !== "off") {
+      const c = r.obj(o.catcher, "mail.catcher", ["service", "port"]);
+      catcher = { service: r.str(c.service, "mail.catcher.service", NAME), port: r.port(c.port, "mail.catcher.port") };
+    }
+    mail = { catcher, values: meaning(r, o.values, "mail.values"), off: meaning(r, o.off, "mail.off") };
+    if (catcher === null && Object.keys(mail.values).length) r.bad("mail.values", "with catcher: off nothing receives mail; say what the parts see in mail.off");
+  }
+
+  const ob = r.obj(top.outbound, "outbound", ["catcher", "keys"]);
+  let catcher: { service: string; url: string } | null = null;
+  if (ob.catcher !== undefined && ob.catcher !== null) {
+    const c = r.obj(ob.catcher, "outbound.catcher", ["service", "url"]);
+    catcher = { service: r.str(c.service, "outbound.catcher.service", NAME), url: r.str(c.url, "outbound.catcher.url", /^https?:\/\/[A-Za-z0-9._-]+(:\d+)?(\/\S*)?$/) };
+  }
+  const keys: Record<string, Record<string, "catcher" | "block">> = {};
+  for (const [svc, v] of Object.entries(r.map(ob.keys, "outbound.keys"))) {
+    if (!NAME.test(svc)) r.bad("outbound.keys", `${JSON.stringify(svc)} is no service name`);
+    keys[svc] = {};
+    for (const [k, how] of Object.entries(r.map(v, `outbound.keys.${svc}`))) {
+      if (!ENV_KEY.test(k)) r.bad(`outbound.keys.${svc}`, `${JSON.stringify(k)} is no variable name`);
+      if (how !== "catcher" && how !== "block") r.bad(`outbound.keys.${svc}.${k}`, "catcher or block");
+      (keys[svc] as Record<string, "catcher" | "block">)[k] = how;
+    }
+  }
+  return { queues, mail, outbound: { catcher, keys } };
 }
 
 export function loadManifest(file: string): Manifest {

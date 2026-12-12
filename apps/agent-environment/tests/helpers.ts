@@ -113,6 +113,28 @@ links:
   - { from: web, to: api, probe: "wget -q -O- http://api:8080/health", timeout: 2 }
 `;
 
+/** Appended to MANIFEST: a switch, a part with its own stack, a dev server, dependencies and the effects. */
+export const SWITCHES = `switches:
+  worker: { services: [worker] }
+  gps:
+    services: [gps]
+    off: { api: { GPS_URL: "" } }
+    shared: { containers: [gps-main], values: { api: { GPS_URL: "http://gps-main:8080" } } }
+    own: { api: { GPS_URL: "http://gps:8080" } }
+dev_servers:
+  assets: { repository: main, paths: [resources/js, package.json], services: [vite] }
+dependencies: { vite: { manager: npm, path: /app/node_modules } }
+queues: { servers: [redis], prefix: { api: [REDIS_PREFIX] } }
+mail: { catcher: { service: mailpit, port: 1025 }, values: { api: { MAIL_HOST: "{{mail.host}}", MAIL_PORT: "{{mail.port}}" } } }
+outbound: { catcher: { service: catcher, url: "http://catcher:8080/" }, keys: { api: { PAY_URL: catcher, HOOK_URL: block } } }
+`;
+
+/** Goes under data: in MANIFEST: a template built from the seed. */
+export const TEMPLATE = `  template:
+    inputs: [database]
+    build: { service: api, command: [seed, --fresh], database_key: DB_DATABASE }
+`;
+
 export interface Fixture {
   root: string;
   main: string;
