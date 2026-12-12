@@ -8,6 +8,16 @@
       ],
       "dependsOn": []
     },
+    "agent-environment": {
+      "root": "apps/agent-environment",
+      "tags": [
+        "part:cli",
+        "product:agent-environment"
+      ],
+      "dependsOn": [
+        "packages-secret-guard"
+      ]
+    },
     "agent-nexus": {
       "root": "apps/agent-nexus",
       "tags": [

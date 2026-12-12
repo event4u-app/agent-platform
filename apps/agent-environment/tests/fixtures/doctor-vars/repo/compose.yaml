@@ -1,0 +1,11 @@
+# Fake project for tests: one case of every template-variable shape.
+services:
+  app:
+    image: example.invalid/app:1
+    environment:
+      A: ${HAS_TEMPLATE}
+      B: ${NO_SOURCE}
+      C: ${NO_SOURCE}
+      D: ${WITH_DEFAULT:-x}
+      E: ${COVERED_BY_MANIFEST}
+      F: ${WHEN_OFF_KEY}

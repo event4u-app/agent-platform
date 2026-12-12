@@ -1,0 +1,168 @@
+{
+  "$comment": "Where Agent Environment stores data (docs/contracts/store-manifest.md; apps/agent-environment/docs/contracts/environment.md § Home and stores). Home paths assume the default root ~/.event4u/environment, which $EVENT4U_ENVIRONMENT_HOME moves. Atomic-write temps (.<file>.<pid>.<hex>.tmp) beside a file carry its row. Folders 0700, files 0600 on POSIX. The home stores are parked until the roadmap step named in each row writes them; every one passes src/stores.ts writeStore, which runs the secret guard over the full text except for the rendered env files (D9).",
+  "product": "agent-environment",
+  "scan_dirs": [
+    "src"
+  ],
+  "reviewed_not_writers": [],
+  "stores": [
+    {
+      "name": "environment-environments",
+      "path": ".event4u/environment/environments/<env>/environment.json",
+      "root": "home",
+      "format": "json: one environment, its key (project, tree), slot, parts, switches and the three clocks as resolved at start (environment.md § Environment record)",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment remove <env> (roadmap 2.9); everything: remove the Environment home",
+      "hosts": "all",
+      "status": "parked",
+      "guard": "secret-guard",
+      "markers": [
+        "environment.json"
+      ],
+      "note": "Written from roadmap step 2.1 on, through writeStore (store environment.environments)."
+    },
+    {
+      "name": "environment-slots",
+      "path": ".event4u/environment/slots.json",
+      "root": "home",
+      "format": "json: {schema: 1, slots: {<slot>: <env>}} (environment.md § Slots)",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment remove <env> releases its slot; everything: remove the Environment home",
+      "hosts": "all",
+      "status": "parked",
+      "guard": "secret-guard",
+      "markers": [
+        "slots.json"
+      ],
+      "note": "Written from roadmap step 2.1 on, under a lock in the home; plan reads it to name the next free slot."
+    },
+    {
+      "name": "environment-operations",
+      "path": ".event4u/environment/operations/<operation>.json",
+      "root": "home",
+      "format": "json: one operation record (environment.md § Operation record)",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "delete the file; everything: remove the Environment home",
+      "hosts": "all",
+      "status": "parked",
+      "guard": "secret-guard",
+      "markers": [
+        "operations"
+      ],
+      "note": "Written from roadmap step 2.7 on."
+    },
+    {
+      "name": "environment-settings",
+      "path": ".event4u/environment/settings.json",
+      "root": "home",
+      "format": "json: the global defaults of the three clocks and the warning lead (environment.md § Lifetime)",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "delete the file (no file is every built-in default); everything: remove the Environment home",
+      "hosts": "all",
+      "status": "parked",
+      "guard": "secret-guard",
+      "markers": [
+        "settings.json"
+      ],
+      "note": "Written from roadmap step 3.2 on."
+    },
+    {
+      "name": "environment-rendered-env",
+      "path": ".event4u/environment/environments/<env>/env/<part>.env",
+      "root": "home",
+      "format": "env file: KEY=value lines rendered for one part of one environment",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "secret",
+      "owner": "user",
+      "delete_path": "agent-environment remove <env> (roadmap 2.9); everything: remove the Environment home",
+      "hosts": "all",
+      "status": "parked",
+      "guard": {
+        "reason": "the one store declared to hold secret values (roadmap D9): the named secret keys are rendered here, outside every tree, for the containers' environment; files 0600 in a 0700 home"
+      },
+      "markers": [
+        "rendered-env"
+      ],
+      "session_text": false,
+      "note": "Written from roadmap step 2.3 on. Never read into a session by the product."
+    },
+    {
+      "name": "environment-templates",
+      "path": ".event4u/environment/templates/<project>.json",
+      "root": "home",
+      "format": "json: which template database was built from which seed and migrations, keyed by their content",
+      "writer": [
+        "src/stores.ts"
+      ],
+      "readers": [
+        "src/stores.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "delete the file (the next up rebuilds the template); everything: remove the Environment home",
+      "hosts": "all",
+      "status": "parked",
+      "guard": "secret-guard",
+      "markers": [
+        "templates"
+      ],
+      "note": "Written from roadmap step 7.1 on."
+    },
+    {
+      "name": "environment-manifest",
+      "path": "agent-environment.yml",
+      "root": "workspace",
+      "format": "yaml: the manifest, schema 1 (environment.md § Manifest), with a # from <role>:<path>:<line> comment on every line init read",
+      "writer": [
+        "src/init.ts"
+      ],
+      "readers": [
+        "src/manifest.ts"
+      ],
+      "privacy": "project",
+      "owner": "project",
+      "delete_path": "delete the file; init --write never replaces an existing one",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "agent-environment.yml"
+      ],
+      "session_text": true,
+      "note": "Written only by init --write, into the environment repository given by --into, else the first repository; meant to be committed. Holds key names, never values; the full text passes the secret guard (store environment.manifest) before it lands."
+    }
+  ]
+}

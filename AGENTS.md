@@ -3,7 +3,8 @@
 Two products ship from this repository: Agent Switch (`apps/agent-switch/`) and
 Agent Nexus (`apps/agent-nexus/`). A third, Agent Space (`apps/agent-space/`), is a
 headless CLI with no window of its own and is not released yet; Nexus is its only
-graphical surface. `README.md` covers setup and layout; this file holds the rules
+graphical surface. Agent Environment (`apps/agent-environment/`) is a headless
+CLI of the same shape, also not released yet. `README.md` covers setup and layout; this file holds the rules
 every change in any of them follows.
 
 ## Languages

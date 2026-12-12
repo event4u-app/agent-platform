@@ -1,0 +1,31 @@
+# Fake: review findings F, G and H. Every value here is made up.
+x-defaults: &defaults
+  privileged: true
+  container_name: merged-name
+  ports:
+    - "8088:80"
+  volumes:
+    - /srv/merged:/merged
+  network_mode: host
+
+services:
+  merged:
+    <<: *defaults
+    image: example/merged
+  overridden:
+    <<: *defaults
+    privileged: false
+    image: example/overridden
+  interpolated:
+    image: "${IMAGE:-example/fake-image-default-value}"
+    build: "${CONTEXT:-fake-build-default-value}"
+    container_name: "${CNAME:-fake-cname-default-value}"
+    ports:
+      - "${PORT:-demo-secret-value}:80"
+    expose:
+      - "${EXPOSE:-fake-expose-default-value}"
+    volumes:
+      - "${DATA_DIR:-/opt/fake-data-default-value}:/data"
+      - "${REL_DIR:-./relative}:/rel"
+    network_mode: "${NETMODE:-fake-netmode-default-value}"
+    env_file: "${ENVF:-fake-envfile-default-value}"

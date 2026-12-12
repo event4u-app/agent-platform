@@ -1,0 +1,42 @@
+# Fake project for tests: no real service, no real credential.
+services:
+  api:
+    build: .
+    container_name: shop-api
+    ports:
+      - "8080:8080"
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD}
+      MAPS_URL: ${MAPS_URL:-http://maps-api:9000}
+      APP_URL: ${APP_URL}
+    volumes:
+      - ./:/srv/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - db
+    networks: [shared, default]
+  worker:
+    build: .
+    command: ["php", "artisan", "queue:work"]
+    depends_on: [db]
+  db:
+    image: mariadb:11
+    ports:
+      - "3306:3306"
+    environment:
+      MARIADB_DATABASE: shop
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+  maps-api:
+    image: example.invalid/maps-api:1
+    privileged: true
+    expose: ["9000"]
+
+volumes:
+  db-data:
+
+networks:
+  shared:
+    external: true

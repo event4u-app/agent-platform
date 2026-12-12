@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { drift, TARGET, write } from "../packages/secret-guard/bin/vendor.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch", "apps/agent-space"];
+const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch", "apps/agent-space", "apps/agent-environment"];
 
 test("every product's copy of the guard matches the package", () => {
   for (const dir of CONSUMERS) assert.deepEqual(drift(path.join(ROOT, dir)), [], dir);

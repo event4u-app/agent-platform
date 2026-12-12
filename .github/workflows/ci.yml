@@ -35,6 +35,7 @@ jobs:
       agent-switch: ${{ steps.affected.outputs.agent-switch }}
       agent-nexus: ${{ steps.affected.outputs.agent-nexus }}
       agent-space: ${{ steps.affected.outputs.agent-space }}
+      agent-environment: ${{ steps.affected.outputs.agent-environment }}
       agent-config: ${{ steps.affected.outputs.agent-config }}
       full-platforms: ${{ steps.affected.outputs.full-platforms }}
       tests: ${{ steps.tests.outputs.tests }}
@@ -191,6 +192,37 @@ jobs:
         run: node packages/secret-guard/bin/vendor.mjs apps/agent-space --check
         working-directory: .
 
+  # Agent Environment: a CLI with no GUI, shaped like Agent Space; its one
+  # runtime dependency (yaml) comes from the workspace install.
+  environment:
+    needs: changes
+    if: needs.changes.outputs.agent-environment == 'true'
+    name: environment (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/agent-environment
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.changes.outputs.full-platforms == 'true' && '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm exec tsc --noEmit -p .
+      - run: npm run build
+      - run: npm test
+      - name: The vendored guard matches packages/secret-guard
+        run: node packages/secret-guard/bin/vendor.mjs apps/agent-environment --check
+        working-directory: .
+
   # agent-config's required checks (config-ci.yml); its other workflows
   # (config-*.yml) select themselves by their own path filters.
   config:
@@ -206,7 +238,7 @@ jobs:
   result:
     name: Platform result
     if: always()
-    needs: [changes, platform, switch, nexus, space, config]
+    needs: [changes, platform, switch, nexus, space, environment, config]
     runs-on: ubuntu-latest
     permissions:
       contents: read
