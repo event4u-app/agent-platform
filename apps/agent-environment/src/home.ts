@@ -143,12 +143,15 @@ export async function withLock<T>(lockFile: string, opts: LockOptions, fn: () =>
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     let holder = 0;
+    let writing = false;
     try {
       holder = Number(fs.readFileSync(lockFile, "utf8").split(" ")[0]);
+      // Created but not written yet: its creator is between open and write. Only an old one is a crash.
+      writing = !holder && Date.now() - fs.statSync(lockFile).mtimeMs < 5_000;
     } catch {
       continue;
     }
-    if (!alive(holder)) {
+    if (!writing && !alive(holder)) {
       // Moved aside, not removed: two takers race on the rename and only one wins it.
       const aside = `${lockFile}.stale-${randomBytes(4).toString("hex")}`;
       try {
