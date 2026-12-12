@@ -585,6 +585,45 @@ now), the other did not, so R17 stands.
       `workspace:`, `dist/vendor/app-support` in the tarball. Tests:
       `packages/app-support/test/package.test.mjs`, `tests/app-support-vendor.test.mjs`, each
       app's `tests/release-notes.test.ts`; Switch 1327, Nexus 4944, GUIs 672 and 3842 pass.
+      Panel 2026-12-12 (store guard): after #148 and #149 (`fix/switch-quarantine-confined`, open),
+      each app's `src/store-guard.ts` differs from the other only in `PRODUCT` (line 21) and a comment
+      (line 14), and on #149's branch `src/store-guard-io.ts` only in `PRODUCT` and comments, both on
+      app-support's `plain-dir` / `plain-read`; `privacy-status.ts` is identical and imports only the
+      type `QuarantineState` from the guard. Question: move the three into `packages/app-support`
+      with the product injected, or keep them per app with the twin test. Classified
+      council-decidable (internal, reversible placement, behaviour unchanged, no floor lowered); the
+      council's seats unanswered since 2026-12-07, so a panel: one independent Opus seat on another
+      profile and Codex read-only, same neutral prompt, options "1 Move with product injected" /
+      "2 Keep twins + twin test". **Both 2: the three stay per app.** Reasons: `store-guard.ts`
+      imports `vendor/secret-guard`, another package, and `bin/vendor.mjs` rewrites only
+      package-local imports, so the imports are not closed; the two `store-guard-io.ts` behaved
+      differently on `main` until #149 picked the confined one, and R17 keeps that kind of winner a
+      per-module decision after 3.2; a credential path moves only when nothing else changes with it.
+      Both seats name the same risk: `store-guard-io.ts` has no drift guard (it diverged unseen
+      before #149), so the twin test grows to cover it (6.4). Revisit, provided the guard is not in
+      the 3.2 patch's file list, if any of: 3.2 is caught up and Switch's owner accepts the
+      confined `store-guard-io`; `vendor.mjs` rewrites imports of another package (or
+      `secret-guard` reaches `app-support` another way); the twin test catches a real drift twice;
+      the guard's imports and product-specific parts are redesigned so one shared copy is plainly
+      safe (Codex's wording). If moved later: a factory per app (`createStoreGuard({ product })`, no
+      module-level setter), each app's `store-guard.ts` re-exports a bound guard so no importer
+      changes, the quarantine path stays `guard/quarantine/<product>`, the per-app tests run once
+      per product, and `privacy-status.ts` moves in the same change. The run's first Opus answer
+      was lost (its printed result was a reply to a stop hook, the transcript not kept); the same
+      prompt ran once more, unchanged. Record: `agents/runtime/council/panel-store-guard-placement/`
+      (`prompt.md`, `answer-opus.md`, `answer-codex.md`; machine-local).
+- [ ] **6.4 Twin guard for the store guard's file access** (panel 2026-12-12 at 6.3). Extend
+      `tests/store-guard-twins.test.mjs` to `src/store-guard-io.ts`, normalising only the
+      `const PRODUCT = "agent-…";` line and the leading comment block above the first `import`
+      (on #149's branch lines 1-5 in Nexus, 1-6 in Switch; never every comment), and to `src/privacy-status.ts` byte for
+      byte.
+      verify: a planted change to one code line of Switch's `store-guard-io.ts` (and, separately,
+      one line of its `privacy-status.ts`) makes the twin test fail, seen red, then reverted; the
+      test passes on both apps as they stand.
+      blocked: waits for #149 to merge; on `origin/main` the two `store-guard-io.ts` still differ
+      in substance, which is what #149 removes. Then the lane that takes
+      `road-to-a-confined-store-that-loses-no-line` 1.1/2.1 builds it, since it edits the same
+      products' store-guard tests.
 
 ## Deferred, each with its trigger
 
