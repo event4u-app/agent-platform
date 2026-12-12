@@ -8,7 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { stillConfined, type ConfinedDir } from "./plain-dir.ts";
+import { asideConfined, stillConfined, type ConfinedDir } from "./plain-dir.ts";
 
 const plainName = (n: string): boolean => !!n && n === path.basename(n) && n !== "." && n !== "..";
 
@@ -82,15 +82,22 @@ export function readConfinedText(c: ConfinedDir, name: string, maxBytes?: number
 
 /**
  * Removes `<c.dir>/<name>` while the folder is still the one checked and the
- * entry is not a folder; a swapped folder is left alone. True when something
- * was removed.
+ * entry is not a folder; a swapped folder is left alone. The entry is first
+ * moved to a random name (`asideConfined`, which states the remaining window)
+ * and removed only there; an entry that turns out to be a folder is moved back.
+ * True when something was removed.
  */
 export function removeConfined(c: ConfinedDir | null, name: string): boolean {
   if (!c || !plainName(name) || !stillConfined(c)) return false;
-  const file = path.join(c.dir, name);
   try {
-    if (fs.lstatSync(file).isDirectory()) return false;
-    fs.rmSync(file, { force: true });
+    if (fs.lstatSync(path.join(c.dir, name)).isDirectory()) return false;
+    const aside = asideConfined(c, name);
+    if (aside === null) return false;
+    if (fs.lstatSync(aside).isDirectory()) {
+      fs.renameSync(aside, path.join(c.dir, name));
+      return false;
+    }
+    fs.rmSync(aside, { force: true });
     return true;
   } catch {
     return false;

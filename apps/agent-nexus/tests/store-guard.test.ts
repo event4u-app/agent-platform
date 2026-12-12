@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 
 import { cleanForStore, cleanJson, guardDir, onRearm, quarantineDir, quarantineState, readGuardHits, rearmGuard, refuseSecrets, refuseSecretsIn, setGuardForTests, StoreRefused } from "../src/store-guard.js";
 import { guardWrite } from "../src/vendor/secret-guard/index.js";
@@ -199,4 +200,38 @@ test("a held file at the size limit takes no more, so it never grows past what r
   setGuardForTests(null);
   assert.equal(cleanForStore("activity", "one more"), null, "still not written unguarded");
   assert.equal(fs.statSync(file).size, LIMIT - 4, "nothing appended past the limit");
+});
+
+test("a line appended while a re-arm claims the held file stays in the claimed file and is replayed, not cut out of it", () => {
+  // road-to-a-confined-store-that-loses-no-line 1.1: the claim (a rename inside the quarantine folder) lands between
+  // the append's write and its check after it.
+  const replayed: string[] = [];
+  onRearm("activity", (x) => replayed.push(x));
+  setGuardForTests(null);
+  assert.equal(cleanForStore("activity", "first"), null);
+  const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
+  const real = nodeFs.writeSync;
+  const claimed = path.join(quarantineDir(), `activity.jsonl.draining-${goneP()}`);
+  let done = false;
+  (nodeFs as { writeSync: unknown }).writeSync = function (this: unknown, ...a: unknown[]) {
+    const r = (real as (...x: unknown[]) => number).apply(this, a);
+    if (!done && Buffer.isBuffer(a[1]) && a[1].toString().includes("second")) {
+      done = true;
+      nodeFs.renameSync(path.join(quarantineDir(), "activity.jsonl"), claimed);
+    }
+    return r;
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(cleanForStore("activity", "second"), null);
+  } finally {
+    nodeFs.writeSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.ok(done, "the claim ran between the write and the check");
+  assert.equal(fs.readFileSync(claimed, "utf8").split("\n").filter(Boolean).length, 2, "both lines are in the claimed file");
+  setGuardForTests(guardWrite);
+  assert.equal(rearmGuard().replayed, 2);
+  assert.deepEqual(replayed, ["first", "second"]);
+  assert.equal(quarantineState().total, 0);
 });

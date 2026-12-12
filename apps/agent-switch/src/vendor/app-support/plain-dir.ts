@@ -211,12 +211,42 @@ export function writeConfined(c: ConfinedDir, name: string, data: ConfinedData, 
 }
 
 /**
+ * The open file `fd` is, right now, a plain file with one name, and that name is
+ * an entry of the checked folder (matched by device and inode), and the folder is
+ * still the checked one after the listing.
+ */
+function keptInFolder(c: ConfinedDir, fd: number): boolean {
+  try {
+    const f = fs.fstatSync(fd, { bigint: true });
+    if (!f.isFile() || f.nlink !== 1n) return false;
+    const found = fs.readdirSync(c.dir).some((n) => {
+      try {
+        const st = fs.lstatSync(path.join(c.dir, n), { bigint: true });
+        return st.isFile() && st.dev === f.dev && st.ino === f.ino;
+      } catch {
+        return false;
+      }
+    });
+    return found && stillConfined(c);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Appends `data` to `<c.dir>/<name>`, made 0600 when missing. A link at the
  * name is refused (O_NOFOLLOW where the OS has it, and the entry at the name
  * must be the opened file), and so is a file with a second hard link, whose
  * other name may be anywhere. The folder is checked before the open and around
  * the write; when it moved meanwhile, the bytes of this call are cut off again
- * (a file this call made is emptied and removed) and it throws. Returns the path.
+ * (a file this call made is emptied and removed) and it throws. When only the
+ * name moved, to another name inside the same checked folder (a reader claimed
+ * the file by renaming it), the bytes stay where they are and the append counts
+ * as stored; the file renamed out of the folder, or removed, is treated as a moved
+ * folder. Remaining window: a taker that renames the file after the check before
+ * the write and reads it whole before that one write lands loses this line,
+ * which is reported stored; a taker reading exactly the size it saw refuses a
+ * file that grows during its read. Returns the path.
  */
 export function appendConfined(c: ConfinedDir, name: string, data: string | Uint8Array): string {
   plainName(name);
@@ -257,7 +287,12 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
     if (!stillConfined(c)) throw moved();
     before = mine.size;
     for (let off = 0; off < buf.byteLength; ) off += fs.writeSync(fd, buf, off, buf.byteLength - off);
-    if (!stillConfined(c) || !ours()) throw moved();
+    if (!stillConfined(c)) throw moved();
+    // The name moved but the file is still the only name of itself inside the checked folder: someone took it there
+    // (a re-arm renames the held file before it reads it). The bytes stay in the file the taker holds and the line
+    // counts as stored. Cutting them out would lose a line the taker reads later; writing it again under the name
+    // would store it twice whenever the taker reads after this write, which is the usual order.
+    if (!ours() && !keptInFolder(c, fd)) throw moved();
     ok = true;
     return file;
   } finally {
@@ -278,29 +313,84 @@ export function appendConfined(c: ConfinedDir, name: string, data: string | Uint
 }
 
 /**
+ * Moves the entry `<c.dir>/<name>` to a fresh random name in the same folder and
+ * returns that path once it is known to hold the entry that was checked: the
+ * entry seen at `name` (device and inode), in the folder still the checked one.
+ * Null when the folder stopped being the checked one: whatever was moved through
+ * a link is moved back under its name, and nothing else happens. Throws what
+ * the rename throws (ENOENT for a missing name), nothing moved then.
+ *
+ * Why the detour: Node has no renameat / unlinkat, and a descriptor of the folder
+ * held across the call cannot be handed to any call that acts by name, so it
+ * narrows nothing (measured by the step sweeps in agent-nexus's
+ * tests/confined-ops.test.ts). What does narrow it is that only this first rename
+ * acts on a name someone else could have: a folder swapped for a link right
+ * before it renames the link target's entry to the random name, which is checked
+ * and moved back. Every later step acts on the random name, which the target
+ * does not have. Remaining window: between that rename and its move back the
+ * target's entry is missing from its name, and an entry made at that name
+ * meanwhile is replaced by the move back.
+ */
+export function asideConfined(c: ConfinedDir, name: string): string | null {
+  plainName(name);
+  if (!stillConfined(c)) return null;
+  const at = path.join(c.dir, name);
+  const seen = fs.lstatSync(at, { bigint: true });
+  const aside = path.join(c.dir, `.${name}.${crypto.randomBytes(8).toString("hex")}.aside`);
+  fs.renameSync(at, aside);
+  let now: fs.BigIntStats | null = null;
+  try {
+    now = fs.lstatSync(aside, { bigint: true });
+  } catch {
+    /* moved in a folder that was swapped away right after: not reachable by name any more */
+  }
+  if (now && now.dev === seen.dev && now.ino === seen.ino && stillConfined(c)) return aside;
+  if (now) {
+    try {
+      fs.renameSync(aside, at);
+    } catch {
+      /* the folder moved again; nothing more can be put back by name */
+    }
+  }
+  return null;
+}
+
+/**
  * Renames `<c.dir>/<from>` to `<c.dir>/<to>` (a link at `to` is replaced, not
- * followed). The folder is checked right before and after; Node has no
- * renameat, so a swap in between is detected, not prevented. Returns the new path.
+ * followed), through `asideConfined`: a folder swapped for a link during the
+ * call leaves the link's target as it was. The folder is checked again after
+ * the last rename. Returns the new path.
  */
 export function renameConfined(c: ConfinedDir, from: string, to: string): string {
   plainName(from);
   plainName(to);
-  const moved = () => new Error(`${c.message} (the folder changed before ${from} was renamed; nothing was renamed)`);
-  if (!stillConfined(c)) throw moved();
-  fs.renameSync(path.join(c.dir, from), path.join(c.dir, to));
+  const aside = asideConfined(c, from);
+  if (aside === null) throw new Error(`${c.message} (the folder changed before ${from} was renamed; nothing was renamed)`);
+  fs.renameSync(aside, path.join(c.dir, to));
   if (!stillConfined(c)) throw new Error(`${c.message} (the folder changed while ${from} was renamed)`);
   return path.join(c.dir, to);
 }
 
 /**
  * Removes `<c.dir>/<name>` (a link there is removed, never followed; `recursive`
- * for a folder). When the folder is no longer the one checked nothing is
- * removed and it returns false.
+ * for a folder), through `asideConfined`: a folder swapped for a link during the
+ * call has nothing removed behind it. A missing name is not an error. When the
+ * folder is no longer the one checked nothing is removed and it returns false.
+ * A recursive remove reads the entries below by path: a folder below the removed
+ * one swapped for a link meanwhile is removed as a link, never followed, by
+ * Node's `rmSync`.
  */
 export function removeConfined(c: ConfinedDir, name: string, opts: { recursive?: boolean } = {}): boolean {
   plainName(name);
-  if (!stillConfined(c)) return false;
-  fs.rmSync(path.join(c.dir, name), { force: true, recursive: !!opts.recursive });
+  let aside: string | null;
+  try {
+    aside = asideConfined(c, name);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return stillConfined(c);
+    throw e;
+  }
+  if (aside === null) return false;
+  fs.rmSync(aside, { force: true, recursive: !!opts.recursive });
   return true;
 }
 

@@ -20,6 +20,7 @@ import {
   stillConfined,
   writeConfined,
 } from "../src/plain-dir.js";
+import { removeConfined as removeRead } from "../src/plain-read.js";
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
 const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -177,6 +178,56 @@ test("append: a swap between the open and the write takes the appended bytes bac
   assert.equal(fs.readFileSync(path.join(root, "a.moved", "log.jsonl"), "utf8"), "kept\n", "only the bytes of this call were taken back");
 });
 
+/** Runs `fn` with `move()` done right after the first `fs.writeSync` returns: between an append's write and its check. */
+function movedAfterWrite(move: () => void, fn: () => void): boolean {
+  const real = nodeFs.writeSync;
+  let done = false;
+  (nodeFs as { writeSync: unknown }).writeSync = function (this: unknown, ...a: unknown[]) {
+    const r = (real as (...x: unknown[]) => number).apply(this, a);
+    if (!done) {
+      done = true;
+      move();
+    }
+    return r;
+  };
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    nodeFs.writeSync = real;
+    syncBuiltinESMExports();
+  }
+  return done;
+}
+
+test("append: the name renamed inside the checked folder after the write keeps the bytes and counts as stored", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["a"], msg);
+  appendConfined(c, "log.jsonl", "one\n");
+  const claimed = path.join(c.dir, "log.jsonl.draining-1");
+  assert.ok(movedAfterWrite(() => nodeFs.renameSync(path.join(c.dir, "log.jsonl"), claimed), () => appendConfined(c, "log.jsonl", "two\n")));
+  assert.equal(fs.readFileSync(claimed, "utf8"), "one\ntwo\n");
+  assert.deepEqual(fs.readdirSync(c.dir), ["log.jsonl.draining-1"]);
+});
+
+test("append: the name renamed out of the checked folder, or a second name made for it, takes this call's bytes back", () => {
+  const root = realTmp("asw-ops-root-");
+  const c = confineDir(root, ["a"], msg);
+  appendConfined(c, "log.jsonl", "one\n");
+  const out = path.join(root, "elsewhere.jsonl");
+  assert.ok(movedAfterWrite(() => nodeFs.renameSync(path.join(c.dir, "log.jsonl"), out), () => assert.throws(() => appendConfined(c, "log.jsonl", "two\n"), /changed/)));
+  assert.equal(fs.readFileSync(out, "utf8"), "one\n");
+  const c2 = confineDir(root, ["b"], msg);
+  appendConfined(c2, "log.jsonl", "one\n");
+  const second = path.join(root, "second-name");
+  assert.ok(
+    movedAfterWrite(() => {
+      nodeFs.linkSync(path.join(c2.dir, "log.jsonl"), second);
+      nodeFs.renameSync(path.join(c2.dir, "log.jsonl"), path.join(c2.dir, "log.jsonl.draining-1"));
+    }, () => assert.throws(() => appendConfined(c2, "log.jsonl", "two\n"), /changed/)),
+  );
+  assert.equal(fs.readFileSync(second, "utf8"), "one\n");
+});
+
 // ---- rename and remove ----
 
 test("rename: renames inside the folder; refuses plain-name escapes; a swapped folder renames nothing", () => {
@@ -205,6 +256,129 @@ test("remove: removes inside the folder; a swapped folder removes nothing", () =
   swapForLink(path.join(root, "r"), elsewhere);
   assert.equal(removeConfined(c, "keep"), false);
   assert.deepEqual(fs.readdirSync(elsewhere), ["keep"]);
+});
+
+// ---- a swap after each step of a rename or remove (road-to-a-confined-store-that-loses-no-line 2.1) ----
+
+const WATCHED = ["lstatSync", "renameSync", "rmSync", "readdirSync", "openSync", "fstatSync", "closeSync"] as const;
+
+/**
+ * Runs `fn`, calling `after(i)` right after the i-th call (from 1) to one of the watched fs functions or
+ * `realpathSync.native` returns. Returns how many such calls `fn` made.
+ */
+function stepped(after: (i: number) => void, fn: () => void): number {
+  const saved = new Map<string, unknown>(WATCHED.map((k) => [k, nodeFs[k]]));
+  const savedNative = nodeFs.realpathSync.native;
+  let i = 0;
+  let inside = false;
+  const wrap = <F extends (...a: never[]) => unknown>(real: F): F =>
+    function (this: unknown, ...a: Parameters<F>) {
+      try {
+        return real.apply(this, a);
+      } finally {
+        // The swap itself goes through the same functions and is not a step of `fn`.
+        if (!inside) {
+          inside = true;
+          try {
+            after(++i);
+          } finally {
+            inside = false;
+          }
+        }
+      }
+    } as F;
+  for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = wrap(saved.get(k) as (...a: never[]) => unknown);
+  nodeFs.realpathSync.native = wrap(savedNative);
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = saved.get(k);
+    nodeFs.realpathSync.native = savedNative;
+    syncBuiltinESMExports();
+  }
+  return i;
+}
+
+/** The names and bytes of every file below `dir`, to compare a victim folder before and after. */
+function snapshot(dir: string): string {
+  return filesBelow(dir)
+    .map((f) => `${path.relative(dir, f)}=${fs.readFileSync(f, "utf8")}`)
+    .sort()
+    .join("|");
+}
+
+/**
+ * Swaps the checked folder for a link to a victim folder after each step of `op` in turn, and returns the steps
+ * after which the victim folder was left changed. A victim the call touched and put back counts as unchanged.
+ */
+function sweep(op: (c: ReturnType<typeof confineDir>) => void): { steps: number; acted: number[] } {
+  const ours = (root: string) => {
+    const c = confineDir(root, ["s"], msg);
+    fs.writeFileSync(path.join(c.dir, "from"), "ours");
+    fs.mkdirSync(path.join(c.dir, "dir"));
+    fs.writeFileSync(path.join(c.dir, "dir", "f"), "ours deep");
+    return c;
+  };
+  const plain = ours(realTmp("asw-sweep-root-"));
+  const steps = stepped(() => {}, () => op(plain));
+  const acted: number[] = [];
+  for (let k = 1; k <= steps; k++) {
+    const root = realTmp("asw-sweep-root-");
+    const victim = realTmp("asw-sweep-victim-");
+    const c = ours(root);
+    fs.writeFileSync(path.join(victim, "from"), "theirs");
+    fs.writeFileSync(path.join(victim, "to"), "theirs too");
+    fs.mkdirSync(path.join(victim, "dir"));
+    fs.writeFileSync(path.join(victim, "dir", "f"), "deep");
+    const before = snapshot(victim);
+    stepped((i) => {
+      if (i === k) swapForLink(path.join(root, "s"), victim);
+    }, () => {
+      try {
+        op(c);
+      } catch {
+        /* a refusal is a fine outcome; the victim folder decides */
+      }
+    });
+    if (snapshot(victim) !== before) acted.push(k);
+  }
+  return { steps, acted };
+}
+
+test("rename: a folder swapped for a link after any step of the call leaves the link's target as it was", () => {
+  const r = sweep((c) => renameConfined(c, "from", "to"));
+  assert.ok(r.steps >= 4, `${r.steps} steps`);
+  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+});
+
+test("remove (plain-dir): a folder swapped for a link after any step of the call leaves the link's target as it was", () => {
+  const r = sweep((c) => removeConfined(c, "from"));
+  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  const d = sweep((c) => removeConfined(c, "dir", { recursive: true }));
+  assert.deepEqual(d.acted, [], `recursive: steps that changed the victim folder: ${d.acted.join(", ")} of ${d.steps}`);
+});
+
+test("remove (plain-read): a folder swapped for a link after any step of the call leaves the link's target as it was", () => {
+  const r = sweep((c) => removeRead(c, "from"));
+  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+});
+
+test("rename and remove still do their work in a plain folder, and leave no name of their own behind", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["p"], msg);
+  fs.writeFileSync(path.join(c.dir, "from"), "x");
+  fs.writeFileSync(path.join(c.dir, "to"), "replaced");
+  assert.equal(renameConfined(c, "from", "to"), path.join(c.dir, "to"));
+  assert.deepEqual(fs.readdirSync(c.dir), ["to"]);
+  assert.equal(fs.readFileSync(path.join(c.dir, "to"), "utf8"), "x");
+  assert.equal(removeRead(c, "to"), true);
+  assert.deepEqual(fs.readdirSync(c.dir), []);
+  assert.throws(() => renameConfined(c, "missing", "to"), (e: NodeJS.ErrnoException) => e.code === "ENOENT");
+  assert.deepEqual(fs.readdirSync(c.dir), []);
+  assert.equal(removeConfined(c, "missing"), true, "force: a missing name is not an error, as before");
+  fs.mkdirSync(path.join(c.dir, "d"));
+  assert.equal(removeRead(c, "d"), false, "plain-read leaves a folder alone");
+  assert.deepEqual(fs.readdirSync(c.dir), ["d"]);
 });
 
 // ---- sub-folders and trees ----
