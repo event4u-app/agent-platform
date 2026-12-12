@@ -157,6 +157,12 @@ describe("Overview", () => {
     expect(onSelect).toHaveBeenCalledWith("shop.main");
   });
 
+  it("tells assistive technology which environment is selected", () => {
+    render(<Overview now={NOW} selected="shop.main" onSelect={vi.fn()} environments={[record(), record({ id: "shop.other" })]} />);
+    expect(screen.getByRole("button", { name: "shop.main" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "shop.other" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("says when the machine has none", () => {
     render(<Overview environments={[]} now={NOW} />);
     expect(screen.getByText("No environment on this machine.")).toBeTruthy();
@@ -179,5 +185,29 @@ describe("SettingsPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /^Warn before/ }), { target: { value: "30m" } });
     fireEvent.click(save);
     expect(onSave).toHaveBeenCalledWith({ lifetime: "4h", warning: "30m" });
+  });
+
+  it("never calls an unchanged value invalid, even one the CLI wrote that is not a duration", () => {
+    const onSave = vi.fn();
+    render(<SettingsPage settings={{ ...BUILT_IN_SETTINGS, retention: { value: "never", source: "setting" }, share: { value: "2026-12-24T10:00:00Z", source: "setting" } }} onSave={onSave} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Lifetime/ }), { target: { value: "4h" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledWith({ lifetime: "4h" });
+  });
+
+  it("refuses an edited value with a leading zero", () => {
+    render(<SettingsPage settings={BUILT_IN_SETTINGS} onSave={vi.fn()} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Lifetime/ }), { target: { value: "04h" } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says the three clocks count from the next start and the warning lead applies at once", () => {
+    render(<SettingsPage settings={BUILT_IN_SETTINGS} onSave={vi.fn()} />);
+    expect(screen.getByText(/from the next start/)).toBeTruthy();
+    expect(screen.getByText(/warning lead applies at once/)).toBeTruthy();
   });
 });

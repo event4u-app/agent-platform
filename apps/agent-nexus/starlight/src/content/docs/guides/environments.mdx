@@ -55,6 +55,48 @@ retention clock then removes the environment with its data later. `remove`
 without `--data` parks it (containers gone, data kept); `remove --data` deletes
 its data too.
 
+## In the window
+
+While Agent Environment is installed and answering, the window has an
+**Environments** page (its stripe item is not there otherwise, and nothing else
+in the window changes): every environment of the machine with its state, time
+left and sharing, and the card of the one you select. The same card shows on a
+project's **Environment** tab, on a tree's environment button and as a chip in a
+session's status bar. A tree without one has a start button: the start runs from
+the repository's main checkout with `--tree <name>` (the tree's folder name), and
+for a tree outside `.worktrees/` (an older `<repository>.worktrees/<name>` or
+`.claude/worktrees/<name>`) also `--tree <repository>=<folder>`, so the environment
+is that tree's and not main's.
+
+A warning that an environment is about to stop, lose its data or end its sharing
+arrives as a notice; the one about a lifetime has **Extend**, which adds one
+hour. Open, Copy address, Start, Stop and Remove (which only parks it) are on the
+card. For now sharing, removing data and a lifetime of `never` stay terminal
+acts.
+
+## Warnings
+
+The window shows Agent Environment's clock warnings as notices, with **Extend**
+for a lifetime. `agent-nexus environment-notices off` (or Settings › Environments)
+turns them off. The window then no longer names itself to Agent Environment as an
+open surface, so Agent Environment's own desktop notification reaches you (macOS,
+Linux; Windows has none yet). Agent Environment still counts the window as open for
+three minutes after it last named itself; until then the window keeps showing the
+warnings, so none is lost in between. A change made in a terminal reaches an open
+window when it comes back to the front.
+
+## In the tray
+
+While an environment runs, the tray lists it above its footer: its name, its
+address and the time left (marked once a lifetime warning is due). Each row can
+copy the address, extend the environment by one hour (not one kept without an
+end) and stop it. The tray reads `agent-environment status` each time you open
+it and after an extend or a stop, never on a timer of its own; with no
+environment running, or Agent Environment absent, the tray shows nothing new.
+Opening the tray does not hold back Agent Environment's own desktop warning.
+Starting, removing and everything else stay in the window. The list is part of
+the current tray; the older 2.11 window keeps its tray as it was.
+
 ## Who may do what
 
 Agent Environment decides on every call whether a person or an agent asks: an

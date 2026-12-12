@@ -73,6 +73,16 @@ test("crowd ask records an asked run and starts nothing", gate, () => {
   assert.equal(fs.existsSync(path.join(h.home, "crowd-runs", id)), false, "no evidence folder: nothing ran");
 });
 
+test("crowd ask in words: how the person starts it, or on Windows why it cannot start here", gate, () => {
+  const h = home();
+  const r = cli(h.home, ["crowd", "ask", "--url", "http://127.0.0.1:4173/shop", "--visitors", "5", "--seconds", "30", "--visit", "visits/shop.spec.ts", "--project", h.project], h.project);
+  assert.equal(r.status, 0, r.err);
+  if (WIN) {
+    assert.match(r.out, /cannot start here: crowd runs are not supported on Windows/);
+    assert.doesNotMatch(r.out, /--start/);
+  } else assert.match(r.out, /The person starts it with: agent-nexus crowd answer cr-\S+ --start/);
+});
+
 test("crowd ask: --allow-host is repeatable and lands on the record", gate, () => {
   const h = home();
   const id = ask(h, ["--allow-host", "localhost:9000", "--allow-host", "127.0.0.2:8080"]);

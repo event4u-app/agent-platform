@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../../dist/index.js");
-const gate = { skip: fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
+const WIN = process.platform === "win32";
+const gate = { skip:fs.existsSync(CLI) ? false : "run `npm run build` first (dist/index.js missing)" };
 const VISIT = `import { test } from "@playwright/test";\ntest("shop", async ({ page }) => { await page.goto("/shop"); });\n`;
 
 function home(): { home: string; project: string } {
@@ -81,19 +82,40 @@ test("crowd ramp ask: the ramp card and one asked child; crowd list marks the ch
   assert.match(card.hash, /^[0-9a-f]{64}$/);
   assert.equal(card.confirmedBy, "each-run");
   assert.equal(card.current.state, "asked");
+  if (WIN) assert.match(card.answerBlocked, /not supported on Windows/);
+  else assert.equal(card.answerBlocked, undefined);
+  const listed = JSON.parse(cli(h.home, ["crowd", "ramp", "list", "--json"]).out).cards[0];
+  assert.equal(listed.answerBlocked, card.answerBlocked, "the window's data source carries the same reason");
   const runs = store(h.home).runs;
   assert.equal(runs.length, 1);
   assert.equal(runs[0].state, "asked");
   assert.equal(runs[0].pid, undefined, "nothing started");
   const list = JSON.parse(cli(h.home, ["crowd", "list", "--json"]).out);
   assert.deepEqual(list.cards[0].ramp, { id: ramp.id, step: 1, rep: 1, steps: [1, 5] });
-  assert.equal(list.cards[0].canAnswer, true, "the child is answered like any crowd run");
+  // The child is answered like any crowd run: where crowd runs cannot start (Windows), no crowd run can be answered.
+  assert.equal(list.cards[0].canAnswer, !WIN, "the child is answered like any crowd run");
+  if (WIN) assert.match(list.cards[0].answerBlocked, /not supported on Windows/);
+  else assert.equal(list.cards[0].answerBlocked, undefined);
   const shown = cli(h.home, ["crowd", "show", runs[0].id]);
   assert.match(shown.out, new RegExp(`Ramp: +${ramp.id}, step 1 visitors \\(of 1, 5\\), run 1 of 2`));
   const text = cli(h.home, ["crowd", "ramp", "show", ramp.id]);
   assert.equal(text.status, 0, text.err);
   assert.match(text.out, /Steps: +1, 5 visitors, each run 2 times, 30 s per run/);
-  assert.match(text.out, /waits for your answer/);
+  if (WIN) {
+    assert.match(text.out, /Cannot start here: crowd runs are not supported on Windows/);
+    assert.doesNotMatch(text.out, /--start/);
+  } else assert.match(text.out, /waits for your answer/);
+});
+
+test("crowd ramp ask in words: the first child's next step is the answer, or on Windows why it cannot start", gate, () => {
+  const h = home();
+  turnOn(h.home);
+  const r = cli(h.home, askArgs(h, ["--steps", "1,5"]).filter((a) => a !== "--json"), h.project);
+  assert.equal(r.status, 0, r.err);
+  if (WIN) {
+    assert.match(r.out, /cannot start here: crowd runs are not supported on Windows/);
+    assert.doesNotMatch(r.out, /--start/);
+  } else assert.match(r.out, /waits for your answer: agent-nexus crowd answer cr-\S+ --start/);
 });
 
 test("a declined child ends its ramp void; crowd ramp decline ends one; an ended ramp asks nothing more", gate, () => {

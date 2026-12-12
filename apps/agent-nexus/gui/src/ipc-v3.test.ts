@@ -49,6 +49,11 @@ describe("v3 IPC calls", () => {
     [() => ipc.reviewAct("k", "discard", "img.png", undefined, "f1"), ["diff", "k", "discard", "--file", "img.png", "--file-hash", "f1", "--json"]],
     [() => ipc.continueSession("k"), ["continue", "k"]],
     [() => ipc.continueSession("k", "fix lint"), ["continue", "k", "--text", "fix lint"]],
+    [() => ipc.environmentUp({ project: "p-0123abcd" }, "8h"), ["environment", "up", "--project", "p-0123abcd", "--for", "8h", "--json"]],
+    [() => ipc.environmentUp({ project: "p-0123abcd" }, "8h", {}), ["environment", "up", "--project", "p-0123abcd", "--for", "8h", "--json"]],
+    [() => ipc.environmentUp({ dir: "/Users/me/shop", tree: "feature-x" }, "4h", { search: "off", gps: "on" }), ["environment", "up", "--dir", "/Users/me/shop", "--tree", "feature-x", "--for", "4h", "--switch=gps=on", "--switch=search=off", "--json"]],
+    [() => ipc.setEnvironmentNotices(true), ["environment-notices", "on"]],
+    [() => ipc.setEnvironmentNotices(false), ["environment-notices", "off"]],
   ] as const)("%# runs the exact CLI line", async (call, args) => {
     await call();
     expect(create).toHaveBeenCalledWith("agent-nexus", [...args]);
@@ -64,6 +69,14 @@ describe("v3 IPC calls", () => {
     const head = "0123456789abcdef0123456789abcdef01234567";
     execute.mockResolvedValue({ code: 0, stdout: JSON.stringify({ removed: ["/r/.worktrees/a"], skipped: [], branches: [{ path: "/r/.worktrees/a", branch: "worktree-a", main: "/r", head }, { path: "/r/.worktrees/b", branch: "worktree-b", main: "/r" }] }), stderr: "" });
     expect((await ipc.cleanupMerged()).branches).toEqual([{ path: "/r/.worktrees/a", branch: "worktree-a", main: "/r", head }]);
+  });
+
+  it("the environment notices setting reads `environment-notices status --json`; anything but true is off", async () => {
+    execute.mockResolvedValueOnce({ code: 0, stdout: '{"enabled":true}', stderr: "" });
+    expect(await ipc.getEnvironmentNotices()).toBe(true);
+    expect(create).toHaveBeenLastCalledWith(expect.anything(), ["environment-notices", "status", "--json"]);
+    execute.mockResolvedValueOnce({ code: 0, stdout: '{"enabled":false}', stderr: "" });
+    expect(await ipc.getEnvironmentNotices()).toBe(false);
   });
 
   it("a failing engine call reads as a stopped engine", async () => {

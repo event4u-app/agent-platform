@@ -154,6 +154,7 @@ export const crowd = {
   "crowd.ramp.honesty": "Jede Stufe ist ein eigener Crowd-Lauf; du bestätigst jeden auf seiner eigenen Karte; diese Karte startet nichts.",
   "crowd.ramp.current": "Gerade",
   "crowd.ramp.cur.waiting": "Stufe {step}, Lauf {rep} von 2 wartet unten auf deine Antwort",
+  "crowd.ramp.cur.blocked": "Stufe {step}, Lauf {rep} von 2 ist angefragt, kann auf diesem System aber noch nicht starten (siehe seine Karte unten)",
   "crowd.ramp.cur.starting": "Stufe {step}, Lauf {rep} von 2: startet",
   "crowd.ramp.cur.running": "Stufe {step}, Lauf {rep} von 2: läuft",
   "crowd.ramp.cur.stopping": "Stufe {step}, Lauf {rep} von 2: hält an",

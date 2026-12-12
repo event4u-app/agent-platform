@@ -258,8 +258,9 @@ export async function spaceAdd(a: { kind: SpaceCaptureKind; title: string; body:
 // are not here: they come with roadmap 2.3, behind a native confirmation.
 
 export type EnvironmentAnswer = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string; message: string; code: number | null };
-/** Where a folder-resolving call runs: a folder, or the start folder of a Nexus project. */
-export type EnvironmentPlace = ({ dir: string } | { project: string }) & { tree?: string };
+/** Where a folder-resolving call runs: a folder, or the start folder of a Nexus project. `treeDir` runs one manifest
+ *  repository from a tree folder the product would not find itself (`--tree <repo>=<dir>`, only after a tree name). */
+export type EnvironmentPlace = ({ dir: string } | { project: string }) & { tree?: string; treeDir?: { repo: string; dir: string } };
 export type EnvironmentSurface = "nexus" | "nexus-tray";
 export type EnvironmentSwitchState = "on" | "off" | "shared" | "own" | "built" | "watch";
 export type EnvironmentSetting = "clock.lifetime" | "clock.retention" | "clock.share" | "clock.warning";
@@ -278,7 +279,10 @@ async function runEnvironment(args: string[]): Promise<EnvironmentAnswer> {
   return { ok: true, value: json };
 }
 
-const placeArgs = (p: EnvironmentPlace): string[] => [...("dir" in p ? ["--dir", p.dir] : ["--project", p.project]), ...(p.tree ? ["--tree", p.tree] : [])];
+const placeArgs = (p: EnvironmentPlace): string[] => [
+  ...("dir" in p ? ["--dir", p.dir] : ["--project", p.project]),
+  ...(p.tree ? ["--tree", p.tree, ...(p.treeDir && "dir" in p ? ["--tree", `${p.treeDir.repo}=${p.treeDir.dir}`] : [])] : []),
+];
 const surfaceArgs = (surface?: EnvironmentSurface): string[] => (surface ? ["--surface", surface] : []);
 
 /** `environment version --json`: whether Agent Environment is installed (not installed is an answer). */
@@ -290,10 +294,22 @@ export const environmentStatus = (o: { project?: string; tree?: string; surface?
 export const environmentStatusOne = (env: string, surface?: EnvironmentSurface): Promise<EnvironmentAnswer> => runEnvironment(["environment", "status", env, ...surfaceArgs(surface), "--json"]);
 /** `environment whoami --json`: whether this window's calls count as a person's. */
 export const environmentWhoami = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "whoami", "--json"]);
-/** `environment plan --dir d | --project p [--tree t] --json`. */
+/** `environment plan --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --json`. */
 export const environmentPlan = (place: EnvironmentPlace): Promise<EnvironmentAnswer> => runEnvironment(["environment", "plan", ...placeArgs(place), "--json"]);
-/** `environment up --dir d | --project p [--tree t] --for f --json`: the operation id at once, never the wait. */
-export const environmentUp = (place: EnvironmentPlace, forValue: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "up", ...placeArgs(place), "--for", forValue, "--json"]);
+/** `environment up --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --for f [--switch=name=on|off …] --json`: the operation id at once,
+ *  never the wait. Only the switches the person changed go along, sorted by name. */
+export const environmentUp = (place: EnvironmentPlace, forValue: string, switches: Record<string, "on" | "off"> = {}): Promise<EnvironmentAnswer> =>
+  runEnvironment([
+    "environment",
+    "up",
+    ...placeArgs(place),
+    "--for",
+    forValue,
+    ...Object.keys(switches)
+      .sort()
+      .map((name) => `--switch=${name}=${switches[name]}`),
+    "--json",
+  ]);
 export const environmentStart = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "start", env, "--json"]);
 export const environmentStop = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "stop", env, "--json"]);
 /** `environment lifetime <env> --extend <duration> --json`: one step longer. */
@@ -3379,6 +3395,17 @@ export async function setBranchOffer(on: boolean): Promise<void> {
   await runCli(["worktree-branch-offer", on ? "on" : "off"]);
 }
 
+/** "Warning notices" (`environment-notices`): the window shows Agent Environment's clock warnings as notices and names
+ *  itself as a surface; off leaves them to Agent Environment's own desktop notification. Default on. */
+export async function getEnvironmentNotices(): Promise<boolean> {
+  const { enabled } = JSON.parse(await runCli(["environment-notices", "status", "--json"]));
+  return enabled === true;
+}
+
+export async function setEnvironmentNotices(on: boolean): Promise<void> {
+  await runCli(["environment-notices", on ? "on" : "off"]);
+}
+
 /** "Point terminals at Agent Nexus" (`active-cli-repair`): a command Agent Switch's CLI passes on
  *  moves the shell wrapper's `active-cli` onto Nexus's CLI. Default off. */
 export async function getActiveCliRepair(): Promise<boolean> {
@@ -3886,6 +3913,8 @@ export interface RampCardJson {
   on: boolean;
   confirmedBy: "each-run";
   current?: { run: string; step: number; rep: number; state: CrowdState };
+  /** Why the waiting child cannot start on this system (Windows today); the child's own card says it too. */
+  answerBlocked?: string;
   stepResults: RampCardStepJson[];
   result?: { kind: "held" | "failed" | "unsettled" | "void"; step: number; reason?: CrowdRampReason; note?: string };
   separation: "same-machine" | "not-proven" | "apart";

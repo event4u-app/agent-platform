@@ -255,8 +255,8 @@ function rampResultLine(res: NonNullable<RampCardJson["result"]>): string {
   return t(known(`crowd.ramp.result.${res.kind}`, "crowd.ramp.result.void"), { visitors, reason: reasonPart(res.reason) });
 }
 
-function rampCurrentLine(c: NonNullable<RampCardJson["current"]>): string {
-  const key = c.state === "asked" ? "waiting" : c.state === "starting" || c.state === "running" || c.state === "stopping" ? c.state : "other";
+function rampCurrentLine(c: NonNullable<RampCardJson["current"]>, blocked: boolean): string {
+  const key = c.state === "asked" ? (blocked ? "blocked" : "waiting") : c.state === "starting" || c.state === "running" || c.state === "stopping" ? c.state : "other";
   return t(`crowd.ramp.cur.${key}` as TKey, { step: c.step, rep: c.rep });
 }
 
@@ -292,7 +292,7 @@ export function RampCardView({ card, onDecline }: { card: RampCardJson; onDeclin
         <Row label={t("crowd.ramp.separation")}>
           <span className={card.separation === "apart" ? undefined : "text-ac-warn-text"}>{t(known(`crowd.ramp.separation.${card.separation}`, "crowd.ramp.separation.not-proven"))}</span>
         </Row>
-        {card.current && <Row label={t("crowd.ramp.current")}>{rampCurrentLine(card.current)}</Row>}
+        {card.current && <Row label={t("crowd.ramp.current")}>{rampCurrentLine(card.current, !!card.answerBlocked)}</Row>}
         {card.result && <Row label={t("crowd.ramp.result")}>{rampResultLine(card.result)}</Row>}
       </dl>
       <ul className="mt-2 text-[12px] text-ac-text">

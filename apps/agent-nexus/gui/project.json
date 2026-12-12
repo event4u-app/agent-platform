@@ -9,7 +9,8 @@
   ],
   "implicitDependencies": [
     "agent-nexus",
-    "packages-theme"
+    "packages-theme",
+    "packages-environment-ui"
   ],
   "targets": {
     "build": {

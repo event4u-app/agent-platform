@@ -63,6 +63,7 @@ test("activeFor / setActive are per-provider", () => {
     codexAutoReset: false,
     promptSuggestions: true,
     offerBranchDelete: false,
+    environmentNotices: true,
     activeCliRepair: false,
     linkAutoConnect: false,
     linkAutoConnectChosen: false,
@@ -158,6 +159,7 @@ test("legacy global auto-switch migrates onto every provider", () => {
     codexAutoReset: false,
     promptSuggestions: true,
     offerBranchDelete: false,
+    environmentNotices: true,
     activeCliRepair: false,
     linkAutoConnect: false,
     linkAutoConnectChosen: false,
@@ -495,4 +497,17 @@ test("promptSuggestions defaults ON — the chat suggests the next prompt like t
   assert.equal(P.readPromptSuggestions(), false);
   P.setPromptSuggestions(true);
   assert.equal(P.readPromptSuggestions(), true);
+});
+
+test("environmentNotices defaults ON — only a literal false turns it off — and persists a change", () => {
+  fs.rmSync(P.STATE_FILE, { force: true });
+  assert.equal(P.readEnvironmentNotices(), true);
+  fs.writeFileSync(P.STATE_FILE, JSON.stringify({ active: {}, environmentNotices: "no" }));
+  assert.equal(P.readEnvironmentNotices(), true, "only a literal false turns it off");
+  P.setEnvironmentNotices(false);
+  assert.equal(P.readEnvironmentNotices(), false);
+  P.setActive("codex", null); // survives an unrelated state write
+  assert.equal(P.readEnvironmentNotices(), false);
+  P.setEnvironmentNotices(true);
+  assert.equal(P.readEnvironmentNotices(), true);
 });
