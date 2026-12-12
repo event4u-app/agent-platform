@@ -612,7 +612,7 @@ now), the other did not, so R17 stands.
       was lost (its printed result was a reply to a stop hook, the transcript not kept); the same
       prompt ran once more, unchanged. Record: `agents/runtime/council/panel-store-guard-placement/`
       (`prompt.md`, `answer-opus.md`, `answer-codex.md`; machine-local).
-- [ ] **6.4 Twin guard for the store guard's file access** (panel 2026-12-12 at 6.3). Extend
+- [x] **6.4 Twin guard for the store guard's file access** (panel 2026-12-12 at 6.3). Extend
       `tests/store-guard-twins.test.mjs` to `src/store-guard-io.ts`, normalising only the
       `const PRODUCT = "agent-…";` line and the leading comment block above the first `import`
       (on #149's branch lines 1-5 in Nexus, 1-6 in Switch; never every comment), and to `src/privacy-status.ts` byte for
@@ -624,6 +624,13 @@ now), the other did not, so R17 stands.
       in substance, which is what #149 removes. Then the lane that takes
       `road-to-a-confined-store-that-loses-no-line` 1.1/2.1 builds it, since it edits the same
       products' store-guard tests.
+      done (2026-12-12, after #149 merged): `tests/store-guard-twins.test.mjs` compares each
+      app's `src/store-guard-io.ts` with the `const PRODUCT = "agent-…";` line normalised and
+      only the leading `//` block above the first `import` set aside (a comment below it still
+      counts, pinned by its own case), and `src/privacy-status.ts` byte for byte (CRLF-safe).
+      Seen red: a planted change to `const HITS` in Switch's `store-guard-io.ts`, and separately
+      a trailing space on one line of its `privacy-status.ts`, each failed the test; reverted,
+      it passes on both apps as they stand.
 
 ## Deferred, each with its trigger
 
