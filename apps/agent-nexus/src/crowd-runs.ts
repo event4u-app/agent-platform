@@ -29,6 +29,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { generatorOf, type CrowdGenerator } from "./crowd-generator-record.js";
+import { targetMachineOf, type CrowdTargetMachine } from "./crowd-target-machine-record.js";
 import type { CrowdTimings } from "./crowd-stops.js";
 import { STALENESS_MS } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
@@ -100,6 +101,11 @@ export interface CrowdRun {
    * started, and on records written before it existed.
    */
   generator?: CrowdGenerator;
+  /**
+   * The target machine's room over the owner's SSH login (capacity roadmap 2.1), read while
+   * the crowd setting `targetRoom` is on; absent while it is off and on older records.
+   */
+  targetMachine?: CrowdTargetMachine;
   /** The visits the runner recorded and their p50 / p95 (capacity roadmap 1.2); absent when it recorded none. */
   timings?: CrowdTimings;
 }
@@ -210,6 +216,7 @@ function runOf(v: any): CrowdRun | null {
       : {}),
     ...(typeof v.evidence === "string" ? { evidence: v.evidence } : {}),
     ...(generatorOf(v.generator) ? { generator: generatorOf(v.generator)! } : {}),
+    ...(targetMachineOf(v.targetMachine) ? { targetMachine: targetMachineOf(v.targetMachine)! } : {}),
     ...(timingsOfRecord(v.timings) ? { timings: timingsOfRecord(v.timings)! } : {}),
   };
 }

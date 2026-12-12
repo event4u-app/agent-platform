@@ -3,6 +3,9 @@
  * shipping off. The first is `heldTimings`: whether the visit timings of a run during
  * which the generator machine was short of room (a `hold` sample) are shown, marked.
  * Off, only the hold is shown. Either way such a run never counts toward a capacity.
+ * The second is `targetRoom` (2.1): whether the target machine's `capacity.status` is read
+ * over the owner's SSH login while a run lives (`crowd-target-machine.ts`). Off, nothing is
+ * dialled and the record has no target machine.
  *
  * Store: `<state root>/crowd-settings.json` (store-manifest row `crowd-settings`), 0600,
  * written atomically, unknown keys kept. Absent or damaged reads as the defaults.
@@ -16,11 +19,12 @@ import { ROOT } from "./profiles.js";
 
 export interface CrowdSettings {
   heldTimings: boolean;
+  targetRoom: boolean;
 }
 
 export type CrowdSettingKey = keyof CrowdSettings;
 
-export const CROWD_SETTINGS_DEFAULTS: Readonly<CrowdSettings> = Object.freeze({ heldTimings: false });
+export const CROWD_SETTINGS_DEFAULTS: Readonly<CrowdSettings> = Object.freeze({ heldTimings: false, targetRoom: false });
 export const CROWD_SETTING_KEYS = Object.keys(CROWD_SETTINGS_DEFAULTS) as CrowdSettingKey[];
 export const CROWD_SETTINGS_FILE = path.join(ROOT, "crowd-settings.json");
 
@@ -36,7 +40,7 @@ function readRaw(file: string): Record<string, unknown> {
 /** The settings over their defaults; only a real `true` switches a key on. */
 export function readCrowdSettings(file: string = CROWD_SETTINGS_FILE): CrowdSettings {
   const raw = readRaw(file);
-  return { heldTimings: raw.heldTimings === true };
+  return { heldTimings: raw.heldTimings === true, targetRoom: raw.targetRoom === true };
 }
 
 function write(file: string, doc: Record<string, unknown>): void {
