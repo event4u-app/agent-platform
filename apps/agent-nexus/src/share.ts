@@ -37,6 +37,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isAccountScopedKey } from "./claude-settings.js";
 import { keepUnknown, readStored } from "./keep-unknown.js";
+import { confineDir, renameConfined, writeConfined } from "./plain-dir.js";
 
 type ItemKind = "file" | "dir" | "log";
 
@@ -77,23 +78,39 @@ const ITEM_KIND = new Map<string, ItemKind>(
 
 const MANIFEST = ".agent-switch-shared.json";
 
+/** The profile's config folder, checked to be a real folder: what this file writes into it stays there. */
+const profileDir = (dir: string) => confineDir(dir, [], (d) => `${d} is a link; shared settings are written only inside it`);
+
+const isLink = (p: string): boolean => {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+/** The links the manifest names: plain names in the profile's folder only. A manifest that is itself a link is not read. */
 function readManifest(dir: string): string[] {
   try {
-    const data = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), "utf8"));
-    return Array.isArray(data?.links) ? data.links : [];
+    const file = path.join(dir, MANIFEST);
+    if (isLink(file)) return [];
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    let data: any;
+    try {
+      data = JSON.parse(fs.readFileSync(fd, "utf8"));
+    } finally {
+      fs.closeSync(fd);
+    }
+    return Array.isArray(data?.links) ? data.links.filter((n: unknown) => typeof n === "string" && n !== "" && n === path.basename(n) && n !== "." && n !== "..") : [];
   } catch {
     return [];
   }
 }
 
 function writeManifest(dir: string, links: string[]): void {
-  const stored = readStored(path.join(dir, MANIFEST)) as any;
+  const stored = (isLink(path.join(dir, MANIFEST)) ? undefined : readStored(path.join(dir, MANIFEST))) as any;
   const seen = { links: readManifest(dir), tool: stored?.tool };
-  fs.writeFileSync(
-    path.join(dir, MANIFEST),
-    JSON.stringify(keepUnknown(stored, seen, { links, tool: "agent-switch" }), null, 2) + "\n",
-    { mode: 0o600 },
-  );
+  writeConfined(profileDir(dir), MANIFEST, JSON.stringify(keepUnknown(stored, seen, { links, tool: "agent-switch" }), null, 2) + "\n");
 }
 
 /**
@@ -126,8 +143,11 @@ const stampOf = (l: string): number | null => {
  * merged, so a concurrent append is not lost. Returns the lines added.
  */
 export function mergePromptHistory(src: string, extra: string): number {
-  const linesOf = (f: string) =>
-    fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter((l) => l.trim() !== "") : [];
+  // Neither history is read through a link: its lines would land in the shared history.
+  const linesOf = (f: string) => {
+    if (isLink(f)) throw new Error(`the prompt history ${f} is a link; it is not merged`);
+    return fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter((l) => l.trim() !== "") : [];
+  };
   const incoming = linesOf(extra);
   for (let attempt = 0; ; attempt++) {
     const before = fs.existsSync(src) ? fs.statSync(src).size : -1;
@@ -141,14 +161,24 @@ export function mergePromptHistory(src: string, extra: string): number {
       return { l, i, t: last };
     });
     keyed.sort((a, b) => a.t - b.t || a.i - b.i);
-    const tmp = `${src}.agent-switch-merge`;
-    fs.writeFileSync(tmp, keyed.map((k) => k.l).join("\n") + "\n", { mode: 0o600 });
-    const after = fs.existsSync(src) ? fs.statSync(src).size : -1;
-    if (after !== before && attempt < 3) {
-      fs.unlinkSync(tmp);
-      continue;
+    // A fresh temp name in the history's own (checked) folder: never written through a link planted there.
+    const box = confineDir(path.dirname(src), [], (d) => `${d} is a link; the prompt history is not merged through it`);
+    let grew = false;
+    try {
+      writeConfined(box, path.basename(src), keyed.map((k) => k.l).join("\n") + "\n", {
+        rename: (tmp, file) => {
+          const after = fs.existsSync(src) ? fs.statSync(src).size : -1;
+          if (after !== before && attempt < 3) {
+            grew = true;
+            throw new Error("the prompt history grew while it was merged");
+          }
+          fs.renameSync(tmp, file);
+        },
+      });
+    } catch (err) {
+      if (grew) continue;
+      throw err;
     }
-    fs.renameSync(tmp, src);
     return added.length;
   }
 }
@@ -159,7 +189,7 @@ function adoptLog(src: string, dst: string, name: string): string {
   const n = mergePromptHistory(src, dst);
   let backup = `${dst}.pre-share`;
   if (fs.existsSync(backup)) backup = `${backup}-${Date.now()}`;
-  fs.renameSync(dst, backup);
+  renameConfined(profileDir(path.dirname(dst)), path.basename(dst), path.basename(backup));
   return `merged ${n} prompt(s) from ${name} (original kept as ${path.basename(backup)})`;
 }
 
@@ -397,9 +427,23 @@ export function removeSharing(targetDir: string): string[] {
       if (st.isSymbolicLink()) {
         const shared = ITEM_KIND.get(name) === "log" && fs.existsSync(dst) ? fs.realpathSync(dst) : null;
         fs.unlinkSync(dst);
-        // Unsharing must not empty a profile's prompt history: it keeps a copy.
-        if (shared) fs.copyFileSync(shared, dst);
-        actions.push(`unlinked ${name}`);
+        // Unsharing must not empty a profile's prompt history: it keeps a copy, created at the
+        // freed name in the profile's own folder (never written through a link planted there).
+        if (shared) {
+          // The shared history may grow while it is copied (a live session appends): try again, and say so when it never settles.
+          let copied = false;
+          let why = "";
+          for (let attempt = 0; attempt < 3 && !copied; attempt++) {
+            try {
+              writeConfined(profileDir(targetDir), name, { copyOf: shared }, { exclusive: true });
+              copied = true;
+            } catch (err) {
+              why = (err as Error).message;
+              if ((err as NodeJS.ErrnoException).code === "EEXIST") break;
+            }
+          }
+          actions.push(copied ? `unlinked ${name}` : `unlinked ${name}; its copy was not kept (${why}); the shared one stays at ${shared}`);
+        } else actions.push(`unlinked ${name}`);
       }
     } catch {
       /* already gone */

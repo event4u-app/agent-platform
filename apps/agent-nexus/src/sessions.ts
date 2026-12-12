@@ -34,6 +34,7 @@ import { LiveSession, liveSessionPids, liveSessions } from "./api.js";
 import { UNCONFIRMED_AFTER_MS, runtimeState } from "./runtime-state.js";
 import { readWorkflows } from "./workflows.js";
 import { configDir as profileConfigDir, listProfiles } from "./profiles.js";
+import { confineDir, writeConfined } from "./plain-dir.js";
 
 /** The documented encoding of a project cwd into its transcript dir name:
  *  every non-alphanumeric character of the absolute path becomes `-`. */
@@ -1134,15 +1135,20 @@ export function transferCodexSession(loc: CodexSessionLocation, tgtConfigDir: st
       `target already has a rollout for this session id (${tgtRollout}) — refusing to overwrite`,
     );
   }
-  fs.mkdirSync(path.dirname(tgtRollout), { recursive: true, mode: 0o700 });
+  // Every date folder below the target home is a plain folder; the copy is created exclusively and
+  // checked to keep the source's size, and nothing lands behind a folder swapped for a link.
+  // `rel` comes from path.relative, so the host's separator; a POSIX name may hold a backslash.
+  const parts = loc.rel.split(path.sep).filter(Boolean);
+  const leaf = parts.pop() ?? "";
+  const box = confineDir(tgtConfigDir, parts, (d, real) => `${d} is a link; Codex rollouts are moved only inside ${real}`);
   const actions: string[] = [];
 
-  fs.copyFileSync(loc.rollout, tgtRollout);
   const srcSize = fs.statSync(loc.rollout).size;
-  const tgtSize = fs.statSync(tgtRollout).size;
-  if (srcSize !== tgtSize) {
-    fs.rmSync(tgtRollout, { force: true });
-    throw new Error(`rollout copy failed verification (${srcSize} != ${tgtSize} bytes)`);
+  try {
+    writeConfined(box, leaf, { copyOf: loc.rollout }, { exclusive: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`target already has a rollout for this session id (${tgtRollout}) — refusing to overwrite`);
+    throw err;
   }
   actions.push(`copied rollout (${srcSize} bytes, verified)`);
 
