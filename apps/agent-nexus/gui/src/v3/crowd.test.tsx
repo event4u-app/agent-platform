@@ -815,6 +815,13 @@ describe("ramps on the Crowd runs page (capacity ramps 3.1)", () => {
     expect(text).not.toMatch(/each run|waits for/);
   });
 
+  it("asked child that cannot start on this system: says so, never to answer below", () => {
+    rampPage({ rampCards: [rampCard({ answerBlocked: "crowd runs are not supported on Windows yet" })] });
+    const text = box().textContent ?? "";
+    expect(text).toContain(t("crowd.ramp.cur.blocked", { step: 5, rep: 1 }));
+    expect(text).not.toContain(t("crowd.ramp.cur.waiting", { step: 5, rep: 1 }));
+  });
+
   it("running child: says where the ramp is", () => {
     rampPage({ rampCards: [rampCard({ current: { run: "cr-1", step: 5, rep: 2, state: "running" } })] });
     expect(box().textContent).toContain("step 5, run 2 of 2: running");
