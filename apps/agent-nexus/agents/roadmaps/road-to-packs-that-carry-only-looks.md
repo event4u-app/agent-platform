@@ -101,8 +101,8 @@ three operating systems.
       window, tray (it applies the main window's appearance, `NX:gui/src/tray-main.tsx:13`) and
       pet; removing the selected pack falls back to the default in all three. verify: tests per
       window for "installed theme selected" and "selected pack removed".
-- [ ] **1.2** Built-in figures and themes load through the same loader (F1). Needs the boards
-      roadmap's 1.4 first: today's sheets decode to 11,501,568 B, over the contract's 0.75 MB.
+- [ ] **1.2** Built-in figures and themes load through the same loader (F1). Its precondition, the boards
+      roadmap's 1.4 (in-app sheets ≤ 0.75 MB decoded), is done; it waits only for Phase 1's trigger (rescreen 2026-12-12).
 - [ ] **1.3** Theme palettes go through the existing derivation and the contrast check (F3).
 - [ ] **1.4** Refusals: path escape, links, oversized sheet, script / markup / CSS, contrast
       failure, id collision. verify (1.1–1.4): one test per refusal; `pack remove` leaves no
