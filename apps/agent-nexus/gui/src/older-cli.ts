@@ -166,6 +166,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "project set-default", since: "next", absent: "no stored project, so no Set as default is offered" },
   { readout: "project relink", since: "next", absent: "the offer to re-link a project is made by the CLI's needs, which an older one never lists" },
   { readout: "project import-ide", since: "next", absent: "the offer to import a project's IDE folders is made by the CLI's needs, which an older one never lists" },
+  { readout: "project import-environment", since: "next", absent: "the offer to import a project's environment repository is made by the CLI's needs, which an older one never lists" },
   { readout: "project git", since: "next", absent: "the project's Git view says the CLI cannot read it yet" },
   { readout: "clip settings", since: "next", absent: "Settings › Clips says this CLI cannot keep a clip history yet and to update it; no switch or limit is shown" },
   { readout: "carry", since: "next", absent: "the clear dialog says this CLI cannot clear a conversation yet and to update it, and offers no clear: its chat bridge has no `clear` either (both reached main in one merge), so a clear sent to it would do nothing" },
