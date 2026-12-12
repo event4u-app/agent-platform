@@ -136,7 +136,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       No user names, no host names. verify: shape test; a run of 1 s still has a sample
       before and after; a repeated `sampledAt` is dropped; an older record without the field
       still reads; `crowd list --json` snapshot updated.
-      blocked: needs `packages/capacity` on main (PR #141).
+      ready (rescreen 2026-12-12): `packages/capacity` is on main (#141; vendored in `NX:src/vendor/capacity/`); the record type `CrowdRun` (`NX:src/crowd-runs.ts`) has no `generator` field yet.
 - [ ] **1.2 `crowd settings [--json]` with `reset`, and its first key `heldTimings`
       (default off):** on, timings of a step with a `hold` sample are shown, marked; off,
       only the hold is shown. The step never counts toward "held up to" either way.

@@ -24,6 +24,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   "hooks.ts": { count: 1, reason: "writes a settings.json in a Claude config dir, not an agent-switch root file" },
   "launchers.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
   "mappings.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
+  "vendor/app-support/plain-dir.ts": { count: 1, reason: "writeConfined fills its own O_EXCL temp file through the descriptor and renames it over the name; the lint cannot see a temp path behind an fd" },
   "vendor/app-support/notify.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
   "profiles.ts": { count: 5, reason: "profile layout work: first-run state seed, import marker, credential copies into a new config dir, layout marker; each runs once in a command that owns the profile" },
   "protection.ts": { count: 2, reason: "writes a settings.json in a Claude config dir, not an agent-switch root file" },
@@ -32,7 +33,6 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   "sessions.ts": { count: 1, reason: "trash manifest inside a fresh trash dir this call just created" },
   "share.ts": { count: 2, reason: "share manifest inside a profile dir, and the empty placeholder for a shared file; both written by the share command only" },
   "shellenv.ts": { count: 2, reason: "the person's shell rc file; edited in place on purpose, after a backup" },
-  "store-guard-io.ts": { count: 1, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper (a counter; a lost count is tolerable)" },
   "tmux.ts": { count: 2, reason: "agent-switch root file still written in place by a short-lived command; convert to the helper" },
   "token-freshen.ts": { count: 1, reason: "a timestamp stamp file in the Claude config dir; a torn read parses as 0" },
 };

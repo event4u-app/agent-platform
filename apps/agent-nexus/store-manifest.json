@@ -63,9 +63,9 @@
       "reason": "the word undo is in kill-point names (step<i>:undo) and messages next to its renames; ops.ts never writes .agent-switch/undo (row undo, writer src/commands/diff.ts): its undo state lives in the file journal (row file-journal)"
     },
     {
-      "file": "src/plain-read.ts",
+      "file": "src/vendor/app-support/plain-read.ts",
       "root": ".lock",
-      "reason": "withConfinedLock makes <store>/<name>.lock, the writer lock of the store folder it is given (rows .agent-switch/mcp/proposals/<id>.json and .agent-switch/mcp/shots/<id>.json, callers src/link/proposals.ts and src/link/shots.ts; a lock beside a store carries its row), never another store's .lock"
+      "reason": "the copy of packages/app-support/src/plain-read.ts; withConfinedLock makes <store>/<name>.lock, the writer lock of the store folder it is given (rows .agent-switch/mcp/proposals/<id>.json and .agent-switch/mcp/shots/<id>.json, callers src/link/proposals.ts and src/link/shots.ts; a lock beside a store carries its row), never another store's .lock"
     },
     {
       "file": "src/crowd-runs.ts",
