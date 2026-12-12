@@ -78,7 +78,7 @@ that check first.
 agent-environment share --for 1h
 ```
 
-Only a person at a terminal can share; an agent session is refused. The address
+Only a person can share, at a terminal or in a window; an agent session is refused. The address
 becomes reachable on this machine's network address, behind a user (`ae`) and a
 password printed once. Your own browser keeps using `127.0.0.1` without a
 password. The share ends at its deadline, at `stop`, or with
@@ -87,7 +87,11 @@ password. The share ends at its deadline, at `stop`, or with
 It is plain HTTP: pages and the password travel unencrypted on the network, and
 browser features that need a secure context do not work for the colleague. For an
 environment whose data is `real` (or undeclared), `share` asks you to type its
-name and ends after 30 minutes by default. `doctor` lists what the product must
+name and ends after 30 minutes by default. A window confirms it in its own dialog
+instead: it shows what `agent-environment share --preview` answers (the data
+class, the address and the exact end time), and only the act you confirmed there
+runs, once. A window never shares on every interface, and a share it confirms
+needs at least a minute left. `doctor` lists what the product must
 read from its environment for a colleague's browser to work (relative addresses,
 a session cookie name per environment, no fixed cookie domain).
 

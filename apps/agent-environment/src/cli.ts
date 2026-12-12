@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { type Args, checkCommand, parseArgs } from "./args.js";
-import { callerFrom, lazyCaller, readAncestry } from "./caller.js";
+import { callerFrom, lazyCaller, readAncestry, requirePerson } from "./caller.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { initCommand } from "./commands/init.js";
 import { lifetimeCommand } from "./commands/lifetime.js";
@@ -28,11 +28,12 @@ import { projectCommand, setupCommand } from "./commands/project.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
-import { EnvError, EXIT } from "./errors.js";
+import { EnvError, EXIT, refused } from "./errors.js";
 import { HELP } from "./help.js";
 import { osNotifier } from "./notify.js";
 import { fetchProbe } from "./probe.js";
 import { hostRunner } from "./share.js";
+import { takeConfirmToken } from "./share-confirm.js";
 import { sweep, sweepDue } from "./sweep.js";
 
 export { CONTRACT, type Io };
@@ -148,6 +149,8 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
 }
 
 export async function main(argv: readonly string[], io: Io, deps?: Deps): Promise<number> {
+  // Read once and gone at once, whatever the command: nothing this process starts inherits it.
+  const confirmToken = takeConfirmToken(io.env);
   let json = argv.includes("--json");
   try {
     const a: Args = parseArgs(argv);
@@ -170,13 +173,19 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       env: io.env,
       deps: d,
       json,
+      ...(confirmToken !== undefined ? { confirmToken } : {}),
       emit(data, human) {
         io.out(json ? `${JSON.stringify({ contract: CONTRACT, ...data }, null, 2)}\n` : human);
         return EXIT.ok;
       },
     };
-    // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce.
-    if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && sweepDue(io.env, d.now())) {
+    // A window's act (8.7): the person and the token are checked before the sweep, so a refused call changes nothing anywhere.
+    if (a.flags.has("from-window")) {
+      requirePerson(d.caller, command === "lifetime" ? "keeping a share open longer" : "sharing an environment in the network");
+      if (confirmToken === undefined || confirmToken === "") throw refused(`the window's confirmation is missing; confirm in the window, or run agent-environment ${command} at a terminal`, { needs: "confirmation" });
+    }
+    // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce; nor does a share preview (8.7).
+    if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && !a.flags.has("preview") && sweepDue(io.env, d.now())) {
       const r = await sweep(io.env, d);
       for (const x of r.actions) io.err(`agent-environment: sweep: ${x.env}: ${x.action} — ${x.detail}\n`);
     }

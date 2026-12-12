@@ -25,7 +25,8 @@ import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.j
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
 import { resolveTrees } from "./trees.js";
-import { bindingFor, type Confirm, dropCredential, type HostRunner, type Interfaces } from "./share.js";
+import { bindingFor, type Confirm, dataClassOf as shareClassOf, dropCredential, type HostRunner, type Interfaces } from "./share.js";
+import { confirmDir, consumeProof } from "./share-confirm.js";
 
 export interface Deps {
   engine: Engine;
@@ -738,18 +739,28 @@ export interface LifetimeView {
   relabelled: boolean;
 }
 
-/** Reads, or changes, an environment's three clocks under its lock (roadmap 3.1, 3.7). */
-export async function changeLifetime(env: Env, deps: Deps, id: string, change: LifetimeChange): Promise<LifetimeView> {
+/**
+ * Reads, or changes, an environment's three clocks under its lock (roadmap 3.1,
+ * 3.7). `window`: a lengthening of the running share confirmed in a window
+ * (8.7); a person first, then the proof, consumed against the facts read under
+ * the lock, before anything is written.
+ */
+export async function changeLifetime(env: Env, deps: Deps, id: string, change: LifetimeChange, window?: { token: string | undefined }): Promise<LifetimeView> {
   if (change.lifetime !== undefined) checkClockValue(change.lifetime, "--for");
   if (change.extend !== undefined) checkDuration(change.extend, "--extend");
   if (change.retention !== undefined) checkClockValue(change.retention, "--keep");
   if (change.share !== undefined) checkClockValue(change.share, "--share-for");
+  if (window) {
+    requirePerson(deps.caller, "keeping a share open longer");
+    if (!window.token) throw refused(`the window's confirmation is missing; confirm the lengthening in the window, or run agent-environment lifetime ${id} --share-for <d> yourself`, { needs: "confirmation" });
+  }
   const view = (rec: EnvRecord, changed: ClockName[], relabelled: boolean): LifetimeView => {
     const r = rulesOf(env, loadManifestOr(rec));
     return { id: rec.id, state: rec.state, clocks: rec.clocks, maximum: r.maximum, defaultLifetime: r.defaultLifetime, changed, relabelled };
   };
   if (Object.values(change).every((v) => v === undefined)) return view(mustState(env, id), [], false);
   return underEnvLock(env, deps, id, async (rec) => {
+    if (window && !rec.share) throw refused(`${id} is not shared; a window confirms only the lengthening of a running share`, { needs: "confirmation" });
     const now = deps.now();
     const rules = rulesOf(env, loadManifestOr(rec));
     const c: Clocks = { lifetime: { ...rec.clocks.lifetime }, retention: { ...rec.clocks.retention }, share: { ...rec.clocks.share } };
@@ -769,7 +780,9 @@ export async function changeLifetime(env: Env, deps: Deps, id: string, change: L
       if (v === "never") requirePerson(deps.caller, what);
       const clock: Clock = c[k];
       const runs = k === "retention" ? clock.deadline !== null : !!rec.share;
-      c[k] = { ...clock, value: v, source: "flag", deadline: runs ? deadlineOf(v, now) : clock.deadline };
+      const deadline = runs ? deadlineOf(v, now) : clock.deadline;
+      // A window's absolute deadline belongs to this share alone; the share setting stays (roadmap 8.7).
+      c[k] = window && k === "share" ? { ...clock, deadline } : { ...clock, value: v, source: "flag", deadline };
       changed.push(k);
     }
     // A running share keeps its binding; its clock is the share's deadline, and it
@@ -780,6 +793,12 @@ export async function changeLifetime(env: Env, deps: Deps, id: string, change: L
       if (change.share === "never") throw refused(`${id} is shared, and a share always ends; give a duration (--share-for 1h), or agent-environment unshare ${id}`);
       let until = change.share !== undefined ? (c.share.deadline as string) : share.until;
       if (c.lifetime.deadline !== null && Date.parse(c.lifetime.deadline) < Date.parse(until)) until = c.lifetime.deadline;
+      if (window) {
+        const facts = { operation: "share-for" as const, env: id, dataClass: shareClassOf(rec, loadManifestOr(rec)).dataClass, address: share.address, until, instance: share.since };
+        // The proof's age is judged when it is used, not when the lock was taken.
+        const check = consumeProof(facts, window.token, { dir: confirmDir(env), now: deps.now().getTime() });
+        if ("refused" in check) throw refused(`${check.refused}; the share of ${id} keeps its deadline ${share.until}`, { needs: "confirmation" });
+      }
       if (Date.parse(until) > Date.parse(share.until)) requirePerson(deps.caller, "keeping a share open longer");
       share = { ...share, until };
       c.share = { ...c.share, deadline: until };

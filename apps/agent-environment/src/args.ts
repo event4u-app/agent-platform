@@ -1,7 +1,7 @@
 // Argument parsing shared by every command.
 import { usage } from "./errors.js";
 
-const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo"]);
+const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo", "preview", "from-window"]);
 const MULTI = new Set(["tree", "switch", "repo", "with", "false-positive"]);
 const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface", "project", "dir", "name", "into"]);
 
@@ -58,12 +58,12 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   status: { options: ["services", "read-only", "surface", "tree", "project"], positionals: [1, 2] },
   url: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
   logs: { options: ["manifest", "tree", "tail", "read-only"], positionals: [1, 3] },
-  lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for"], positionals: [1, 2] },
+  lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for", "preview", "from-window"], positionals: [1, 2] },
   settings: { options: [], positionals: [1, 4] },
   mcp: { options: ["read-only"], positionals: [2, 2] },
   doctor: { options: ["manifest"], positionals: [1, 1] },
   sweep: { options: [], positionals: [1, 1] },
-  share: { options: ["manifest", "tree", "for", "interface"], positionals: [1, 2] },
+  share: { options: ["manifest", "tree", "for", "interface", "preview", "from-window"], positionals: [1, 2] },
   unshare: { options: ["manifest", "tree"], positionals: [1, 2] },
   help: { options: [], positionals: [0, 1] },
   __op: { options: [], positionals: [2, 2] },
