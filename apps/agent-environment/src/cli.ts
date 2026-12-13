@@ -25,6 +25,7 @@ import { cachesCommand } from "./commands/caches.js";
 import { whoamiCommand } from "./commands/whoami.js";
 import { homeCommand } from "./commands/home.js";
 import { projectCommand, setupCommand } from "./commands/project.js";
+import { forwardCommand, machineCommand, shipCommand } from "./commands/machine.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
 import type { Deps } from "./environment.js";
@@ -72,6 +73,7 @@ export function realDeps(io: Io): Deps {
     },
     host: hostRunner,
     confirm: io.tty ? (q) => askTerminal(q) : undefined,
+    packageDir,
   };
 }
 
@@ -89,7 +91,7 @@ async function askTerminal(question: string): Promise<string | null> {
 }
 
 // The supervisor sweeps on its own; mcp serve sweeps per acting call, never for a read.
-const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup"]);
+const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup", "machine", "__ship"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -143,6 +145,10 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return projectCommand(c);
     case "setup":
       return setupCommand(c);
+    case "machine":
+      return machineCommand(c);
+    case "__ship":
+      return shipCommand(c);
     default:
       throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
   }
@@ -165,7 +171,13 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       io.out(json ? `${JSON.stringify({ contract: CONTRACT, help: HELP }, null, 2)}\n` : HELP);
       return EXIT.ok;
     }
-    checkCommand(command, a);
+    // --machine <name> (roadmap road-to-an-environment-on-another-machine): the command's own options are checked here, the command runs there.
+    const machine = command !== "machine" ? a.one.get("machine") : undefined;
+    if (machine !== undefined) {
+      const own = new Map(a.one);
+      own.delete("machine");
+      checkCommand(command, { ...a, one: own });
+    } else checkCommand(command, a);
     const d = deps ?? realDeps(io);
     const c: Ctx = {
       a,
@@ -184,6 +196,7 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       requirePerson(d.caller, command === "lifetime" ? "keeping a share open longer" : "sharing an environment in the network");
       if (confirmToken === undefined || confirmToken === "") throw refused(`the window's confirmation is missing; confirm in the window, or run agent-environment ${command} at a terminal`, { needs: "confirmation" });
     }
+    if (machine !== undefined) return await forwardCommand(c, command, argv);
     // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce; nor does a share preview (8.7).
     if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && !a.flags.has("preview") && sweepDue(io.env, d.now())) {
       const r = await sweep(io.env, d);

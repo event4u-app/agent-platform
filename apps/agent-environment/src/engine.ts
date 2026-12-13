@@ -29,7 +29,8 @@ export class DockerEngine implements Engine {
 
   run(args: readonly string[], opts: RunOptions = {}): Promise<ExecResult> {
     return new Promise((resolve, reject) => {
-      execFile(
+      // Standard input is closed at once: a docker that asks (Compose's "recreate?") reads EOF and takes its default.
+      const child = execFile(
         this.bin,
         [...args],
         {
@@ -48,6 +49,8 @@ export class DockerEngine implements Engine {
           resolve({ code, stdout: String(stdout), stderr: String(stderr) });
         },
       );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end();
     });
   }
 }

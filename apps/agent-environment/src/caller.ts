@@ -12,8 +12,8 @@ import * as path from "node:path";
 
 import { refused } from "./errors.js";
 
-/** Variables agent hosts set in the processes they start (Agent Nexus's INSIDE_AGENT and the hosts' own). */
-export const AGENT_MARKERS: readonly string[] = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "AGENT_SWITCH_HOST_PANE", "AGENT_SWITCH_PARENT_SESSION", "ANTIGRAVITY_AGENT", "GEMINI_CLI"];
+/** Variables agent hosts set in the processes they start (Agent Nexus's INSIDE_AGENT and the hosts' own), and the one a call forwarded to a machine for an agent carries (machine.ts). */
+export const AGENT_MARKERS: readonly string[] = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "AGENT_SWITCH_HOST_PANE", "AGENT_SWITCH_PARENT_SESSION", "ANTIGRAVITY_AGENT", "GEMINI_CLI", "AGENT_ENVIRONMENT_FORWARDED_FOR_AGENT"];
 
 export interface Caller {
   person: boolean;

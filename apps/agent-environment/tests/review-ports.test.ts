@@ -111,7 +111,8 @@ test("home lists every store of the home with its path and delete path, and crea
     assert.ok(s.path.startsWith(home), s.path);
     assert.ok(s.delete_path, s.name);
   }
-  assert.deepEqual(j.stores.filter((s: any) => s.secrets).map((s: any) => s.name).sort(), ["environment-rendered", "environment-share-credential"]);
+  // A machine's copy of the sent trees holds the named secret keys (another-machine roadmap 1.1); nothing else joins.
+  assert.deepEqual(j.stores.filter((s: any) => s.secrets).map((s: any) => s.name).sort(), ["environment-machine-sources", "environment-rendered", "environment-share-credential"]);
   const setups = j.stores.find((s: any) => s.name === "environment-setups");
   assert.equal(setups?.path, path.join(home, "setups", "<project>-<12 hex>.json"), "setup's record (PR #139) is listed with its way out");
   assert.match(setups.delete_path, /setup --undo/);
