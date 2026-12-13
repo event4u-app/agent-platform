@@ -16,6 +16,7 @@ import { setMute } from "../src/voice/control.js";
 import { setVoiceSetting } from "../src/voice/settings.js";
 import { confineDir, stillConfined, writeConfined } from "../src/plain-dir.js";
 import { makeEvidence, writeEvidenceFile } from "../src/crowd-runs.js";
+const heldSkip = { skip: process.platform === "win32" ? "the write runs inside the folder held as the working directory, which Windows refuses to rename (tests/confined-held.test.ts measures that refusal), so this swap cannot happen there" : false };
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
 const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -51,7 +52,9 @@ async function swappedBeforeOpen<T>(under: string, swap: () => void, fn: () => T
   const realPOpen = nodeFs.promises.open;
   let done = false;
   const maybe = (p: unknown) => {
-    if (done || typeof p !== "string" || !p.startsWith(under) || !/\.(tmp|partial)$/.test(p)) return;
+    // A plain name is resolved against the working directory: the confined write opens it inside the held folder.
+    const abs = typeof p === "string" ? path.resolve(p) : null;
+    if (done || abs === null || !abs.startsWith(under) || !/\.(tmp|partial)$/.test(abs)) return;
     done = true;
     swap();
   };
@@ -82,7 +85,7 @@ async function swappedBeforeOpen<T>(under: string, swap: () => void, fn: () => T
 
 const KEY = "claude/work/0b6f1c2e-1111-4222-8333-944455556677";
 
-test("a spoken message is not written behind bridge/ swapped for a link after the check", async () => {
+test("a spoken message is not written behind bridge/ swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   // The same layout behind the link, so a write that follows it succeeds there.
@@ -96,7 +99,7 @@ test("a spoken message is not written behind bridge/ swapped for a link after th
   assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
 });
 
-test("a spoken message is not written behind the chat's own folder swapped for a link after the check", async () => {
+test("a spoken message is not written behind the chat's own folder swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   fs.mkdirSync(inboxDir(root, KEY), { recursive: true });
@@ -122,7 +125,7 @@ const draft = (root: string) => submitDraft(root, KEY, { text: "draft words", so
 const ITEM = { id: "r1", tool: "Bash", summary: "npm test", since: "2026-12-11T00:00:00Z" };
 
 for (const [what, send] of [["a typed message", typed], ["an answer", answer], ["a draft", draft]] as const) {
-  test(`${what} is not written behind bridge/ swapped for a link after the check`, async () => {
+  test(`${what} is not written behind bridge/ swapped for a link after the check`, heldSkip, async () => {
     const root = realTmp("asw-confined-root-");
     const elsewhere = realTmp("asw-confined-elsewhere-");
     fs.mkdirSync(path.join(elsewhere, path.relative(path.join(root, "bridge"), inboxDir(root, KEY))), { recursive: true });
@@ -135,7 +138,7 @@ for (const [what, send] of [["a typed message", typed], ["an answer", answer], [
     assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
   });
 
-  test(`${what} is not written behind the chat's own folder swapped for a link after the check`, async () => {
+  test(`${what} is not written behind the chat's own folder swapped for a link after the check`, heldSkip, async () => {
     const root = realTmp("asw-confined-root-");
     const elsewhere = realTmp("asw-confined-elsewhere-");
     fs.mkdirSync(inboxDir(root, KEY), { recursive: true });
@@ -156,7 +159,7 @@ for (const [what, send] of [["a typed message", typed], ["an answer", answer], [
   });
 }
 
-test("a pending entry is not written behind bridge/ swapped for a link after the check", async () => {
+test("a pending entry is not written behind bridge/ swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   fs.mkdirSync(path.join(elsewhere, "pending"));
@@ -169,7 +172,7 @@ test("a pending entry is not written behind bridge/ swapped for a link after the
   assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
 });
 
-test("a pending entry is not written behind pending/ swapped for a link after the check", async () => {
+test("a pending entry is not written behind pending/ swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   fs.mkdirSync(pendingDir(root), { recursive: true });
@@ -209,7 +212,7 @@ test("clearing or pruning pending entries never deletes behind bridge/ swapped f
   assert.deepEqual(filesBelow(elsewhere).sort(), before, "nothing behind the link was deleted");
 });
 
-test("the mute flag is not written behind voice/ swapped for a link after the check", async () => {
+test("the mute flag is not written behind voice/ swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   fs.mkdirSync(path.join(root, "voice"));
@@ -221,7 +224,7 @@ test("the mute flag is not written behind voice/ swapped for a link after the ch
   assert.deepEqual(filesBelow(elsewhere), [], "nothing landed behind the link");
 });
 
-test("a voice setting is not written behind voice/ swapped for a link after the check", async () => {
+test("a voice setting is not written behind voice/ swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-confined-root-");
   const elsewhere = realTmp("asw-confined-elsewhere-");
   fs.mkdirSync(path.join(root, "voice"));
