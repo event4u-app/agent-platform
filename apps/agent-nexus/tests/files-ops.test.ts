@@ -231,6 +231,68 @@ test("journal: list, drop, clear, retention of ended entries; the lock refuses a
   assert.equal(EMPTY_FILE.startsWith("f:"), true);
 });
 
+const noChmod = process.platform === "win32" || process.getuid?.() === 0 ? "needs a folder the process may not write (POSIX, not root)" : false;
+
+/** `a/f` and `z/f` below `dir`, `z` not writable: a recursive remove of `dir` goes part-way, then stops. */
+function stuck(dir: string): void {
+  for (const d of ["a", "z"]) {
+    fs.mkdirSync(path.join(dir, d), { recursive: true });
+    fs.writeFileSync(path.join(dir, d, "f"), "x");
+  }
+  fs.chmodSync(path.join(dir, "z"), 0o500);
+}
+/** Lifts `stuck` on every entry of `dir`, under its name or an aside name. */
+function lift(dir: string): void {
+  for (const n of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    try {
+      fs.chmodSync(path.join(dir, n, "z"), 0o700);
+    } catch {
+      /* not one */
+    }
+  }
+}
+const asides = (dir: string) => fs.readdirSync(dir).filter((n) => n.endsWith(".removing"));
+
+test("journal (5.5i): drop and clear of an entry whose folder stops part-way do not throw; the next begin finishes it", { skip: noChmod }, () => {
+  const j = new Journal(path.join(world().base, "j"));
+  const ended = () => {
+    const e = j.begin("t", [], []);
+    e.state = "applied";
+    j.save(e);
+    return e.id;
+  };
+  const a = ended();
+  const b = ended();
+  stuck(path.join(j.dir, a));
+  stuck(path.join(j.dir, b));
+  try {
+    j.drop(a);
+    assert.ok(!j.list().some((x) => x.id === a));
+    assert.equal(j.clear(), 1);
+    assert.deepEqual(j.list(), []);
+    assert.equal(asides(j.dir).length, 2, fs.readdirSync(j.dir).join(", "));
+    lift(j.dir);
+    j.begin("t", [], []);
+    assert.deepEqual(asides(j.dir), []);
+  } finally {
+    lift(j.dir);
+  }
+});
+
+test("journal (5.5i): a torn entry that is removed only in part does not stop begin", { skip: noChmod }, () => {
+  const j = new Journal(path.join(world().base, "j"));
+  const torn = path.join(j.dir, `${Date.now() - 120_000}-0badf00d`);
+  stuck(torn);
+  try {
+    const e = j.begin("t", [], []);
+    assert.ok(j.list().some((x) => x.id === e.id));
+    assert.equal(fs.existsSync(torn), false);
+    assert.equal(asides(j.dir).length, 1, fs.readdirSync(j.dir).join(", "));
+  } finally {
+    lift(j.dir);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 2.1: a process killed at every write point leaves a known state or an explicit conflict.
 

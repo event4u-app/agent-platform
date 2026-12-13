@@ -32,7 +32,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { confineBelow, confineDir, copyTreeConfined, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { confineBelow, confineDir, copyTreeConfined, recoverAsides, removeConfined, RemovedInPart, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
 import { existingConfined, readConfined } from "./plain-read.js";
 import { claudeProjectsRoot } from "./sessions.js";
 import type { Store } from "./store/store.js";
@@ -310,8 +310,9 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
   // Every folder from the vault down to the account is a plain folder below the root, and the copy
   // is built and swapped in only there: nothing lands, and nothing is removed, behind a link.
   const acc = confineDir(root, ["vault", provider, account], (d, real) => `${d} is a link; the vault is kept only inside ${real}`);
+  recoverAsides(acc);
   const tmpName = `${sessionId}.tmp-${process.pid}`;
-  removeConfined(acc, tmpName, { recursive: true });
+  removeAside(acc, tmpName);
   const tmp = confineBelow(acc, [tmpName], (d) => `${d} is a link; ${acc.message}`);
   let bytes: number;
   let sha: string;
@@ -331,10 +332,10 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
     sha = sha256(copied);
     if (sha !== sha256(original)) throw new Error(`the transcript of ${key} changed while it was copied; try again`);
     writeConfined(tmp, "manifest.json", JSON.stringify({ key, sha256: sha, bytes, copiedAt: now(), source: files }, null, 2));
-    removeConfined(acc, sessionId, { recursive: true });
+    removeAside(acc, sessionId);
     renameConfined(acc, tmpName, sessionId);
   } catch (err) {
-    removeConfined(acc, tmpName, { recursive: true });
+    removeAside(acc, tmpName);
     throw err;
   }
   store.db.run(
@@ -348,6 +349,15 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
     sourceMtime,
   );
   return { bytes, sha256: sha };
+}
+
+/** A recursive remove whose stopped rest is left aside: the name is free, and the next copy in the folder finishes it. */
+function removeAside(c: ConfinedDir, name: string): void {
+  try {
+    removeConfined(c, name, { recursive: true });
+  } catch (e) {
+    if (!(e instanceof RemovedInPart)) throw e;
+  }
 }
 
 export function vaultEntry(store: Store, key: string): { path: string; sha256: string; bytes: number; copiedAt: string; sourceMtime: number } | null {
@@ -401,9 +411,17 @@ export function vaultRestore(store: Store, key: string, files: SessionFiles): vo
   } catch (err) {
     // Only what this call made: the step that hit an existing name (EEXIST) made nothing there.
     const exists = (err as NodeJS.ErrnoException).code === "EEXIST";
+    const left: string[] = [];
     written.forEach(([to, name], i) => {
-      if (!(exists && i === written.length - 1)) removeConfined(to, name, { recursive: true });
+      if (exists && i === written.length - 1) return;
+      try {
+        removeConfined(to, name, { recursive: true });
+      } catch (e) {
+        left.push(`; ${path.join(to.dir, name)} could not be taken back: ${(e as Error).message}`);
+      }
     });
+    // Nexus does not sweep the provider's folders: naming what stayed is the outcome.
+    if (left.length && err instanceof Error) err.message += left.join("");
     throw err;
   }
 }
@@ -570,7 +588,7 @@ function rmdirIfEmpty(dir: string | null): void {
  * the person keeps it again, so the background round does not copy it back.
  * The provider's transcripts are not touched.
  */
-export function vaultClear(store: Store, root: string, scope: VaultScope, conversationOf: (key: string) => ConversationKeys = onePart): { removed: string[]; released: string[]; bytes: number } {
+export function vaultClear(store: Store, root: string, scope: VaultScope, conversationOf: (key: string) => ConversationKeys = onePart): { removed: string[]; released: string[]; bytes: number; left?: string[] } {
   const rows = vaultScope(store, scope);
   const known = new Set(rows.map((r) => r.key));
   const accounts: [string, string][] = [];
@@ -581,6 +599,14 @@ export function vaultClear(store: Store, root: string, scope: VaultScope, conver
       if (pdir && fs.lstatSync(pdir).isDirectory()) for (const a of fs.readdirSync(pdir)) accounts.push([p, a]);
     }
   } else accounts.push([scope.provider, scope.account]);
+  // A stopped remove in an account folder is finished first; one that still cannot be is named in the result (5.5i).
+  const left: string[] = [];
+  for (const [p, a] of accounts) {
+    const c = existingConfined(root, ["vault", p, a], (d, real) => `${d} is a link; the vault is cleared only inside ${real}`);
+    if (!c) continue;
+    const r = recoverAsides(c);
+    for (const n of [...r.failed, ...r.kept]) left.push(path.join(c.dir, n));
+  }
   const plans = accounts.map(([p, a]) => ({ p, ...accountCopies(root, p, a, known) }));
 
   const removed = [...new Set([...rows.map((r) => r.key), ...plans.flatMap((x) => x.keys)])];
@@ -601,5 +627,5 @@ export function vaultClear(store: Store, root: string, scope: VaultScope, conver
   }
   if (scope === "all") rmdirIfEmpty(path.join(root, "vault"));
   for (const r of rows) store.db.run("DELETE FROM vault WHERE key = ?", r.key);
-  return { removed, released, bytes: rows.reduce((n, r) => n + r.bytes, 0) };
+  return { removed, released, bytes: rows.reduce((n, r) => n + r.bytes, 0), ...(left.length ? { left } : {}) };
 }

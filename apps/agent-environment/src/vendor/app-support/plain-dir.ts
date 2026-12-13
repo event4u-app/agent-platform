@@ -505,6 +505,26 @@ export function asideConfined(c: ConfinedDir, name: string, step: AsideStep = "a
   return aside === null ? null : path.join(c.dir, aside);
 }
 
+/**
+ * A recursive `removeConfined` that stopped after part of the folder went: the name is free, the rest is under `aside`
+ * until `recoverAsides` on the same folder finishes it. A caller that does not run `recoverAsides` there names `aside`
+ * in its result (environment-repository 5.5i).
+ */
+export class RemovedInPart extends Error {
+  readonly removed: string;
+  readonly aside: string;
+  constructor(removed: string, aside: string, why: string) {
+    super(`${removed} was removed in part (${why}); the rest is under ${aside} until it is cleaned up`);
+    this.removed = removed;
+    this.aside = aside;
+  }
+}
+
+/** True for an aside name a two-step rename or remove uses (`.<name>.<pid>-<tag>.<step>`): never a name of its own. */
+export function isAside(entry: string): boolean {
+  return parseAside(entry) !== null;
+}
+
 /** An entry's identity as a caller checked it (device and inode): the entry a remove may act on, nothing put at the name since. */
 export interface EntryIdentity {
   readonly dev: bigint;
@@ -853,7 +873,7 @@ export function removeConfined(c: ConfinedDir, name: string, opts: { recursive?:
       // After the walk lost its place a plain name acts nowhere known; after part of the folder went, putting it back
       // would show a half-removed folder under its name: in both cases the rest stays aside, for `recoverAsides`.
       if (e instanceof LostHold) throw e;
-      if (walk.removed) throw new Error(`${path.join(c.dir, name)} was removed in part (${(e as Error).message}); the rest is under ${path.join(c.dir, aside)} until it is cleaned up`);
+      if (walk.removed) throw new RemovedInPart(path.join(c.dir, name), path.join(c.dir, aside), (e as Error).message);
       // Refused before anything went (a folder without `recursive`, a folder that is not empty for `emptyFolder`, a busy
       // file on Windows): the entry goes back under its name, unless something took the name meanwhile, and only while
       // the aside name still holds the entry moved there (another folder put at it is never moved).

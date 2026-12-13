@@ -123,6 +123,7 @@ function cmdVaultClear(store: Store, account: string | undefined, flags: Record<
   if (flags.json) return void console.log(JSON.stringify({ wouldRemove: [], ...r }));
   console.log(`Removed ${r.removed.length} vault ${r.removed.length === 1 ? "copy" : "copies"} from ${where} (${r.bytes} bytes); the sessions' own transcripts stay.`);
   if (r.released.length) console.log(`Unpinned: ${r.released.join(", ")}.`);
+  if (r.left?.length) console.log(`Not removed whole, still there: ${r.left.join(", ")}.`);
 }
 
 /** `sessions vault retention [--days N|off] [--max-mb N|off] [--json]`: show or set the rule. */
