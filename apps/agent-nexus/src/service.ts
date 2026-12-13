@@ -300,7 +300,9 @@ function machineRetireOs(): RetireOs {
  * another CLI since, is left alone. Disabled and gone, not stopped: the daemon
  * exits by itself right after, as Switch's step-down does.
  */
-export function retireOrphanService(script: string, log: (line: string) => void, sys: RetireOs = machineRetireOs(), manifest: string = MANIFEST): "removed" | "kept" | "not-ours" | "other-cli" | "none" {
+export function retireOrphanService(script: string, log: (line: string) => void, sys: RetireOs = machineRetireOs(), manifest: string = MANIFEST, exists: (p: string) => boolean = fs.existsSync): "removed" | "kept" | "back" | "not-ours" | "other-cli" | "none" {
+  // Asked again here: a reinstall to the same path can land after the daemon's last check.
+  if (exists(script)) return "back";
   const m = readManifestRaw(manifest);
   const owner = manifestOwner(m);
   if (owner === "none") return "none";
@@ -311,7 +313,11 @@ export function retireOrphanService(script: string, log: (line: string) => void,
     for (const f of files) fs.rmSync(f, { force: true });
     sys.runDetached("launchctl", ["remove", LABEL]);
   } else if (sys.platform === "linux") {
-    sys.run("systemctl", ["--user", "disable", SYSTEMD_UNIT]);
+    const off = sys.run("systemctl", ["--user", "disable", SYSTEMD_UNIT]);
+    if (off.status !== 0) {
+      log(`The ${SELF.name} systemd unit ${SYSTEMD_UNIT} was not removed although ${script} is gone: ${off.out.trim() || `systemctl exited ${off.status}`}`);
+      return "kept";
+    }
     for (const f of files) fs.rmSync(f, { force: true });
     sys.run("systemctl", ["--user", "daemon-reload"]);
   } else if (sys.platform === "win32") {

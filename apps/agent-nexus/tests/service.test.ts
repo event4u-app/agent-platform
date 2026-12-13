@@ -260,6 +260,29 @@ test("an orphaned daemon leaves a registration that runs another CLI, belongs to
   assert.equal(fs.existsSync(manifest), true);
 });
 
+test("an orphaned daemon changes nothing when its CLI is back by the time it acts, or when systemd refuses to disable the unit", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asn-svc-orphan3-"));
+  const script = path.join(dir, "back", "dist", "index.js");
+  const manifest = path.join(dir, "service-manifest.json");
+  const unit = path.join(dir, S.SYSTEMD_UNIT);
+  const write = () => {
+    fs.writeFileSync(unit, "x");
+    fs.writeFileSync(manifest, JSON.stringify({ label: S.SERVICE_LABEL, files: [unit], invocation: { exec: "/usr/bin/node", args: [script, "service", "run"] } }));
+  };
+  write();
+  // A reinstall to the same path between the daemon's last check and this call.
+  let f = fakeOs("linux", dir);
+  assert.equal(S.retireOrphanService(script, () => {}, f.sys, manifest, () => true), "back");
+  assert.deepEqual(f.calls, []);
+  assert.equal(fs.existsSync(unit) && fs.existsSync(manifest), true);
+  // systemctl --user disable failed: the unit may stay enabled, so manifest and unit stay and it is said.
+  const lines: string[] = [];
+  f = fakeOs("linux", dir, 1);
+  assert.equal(S.retireOrphanService(script, (l) => lines.push(l), f.sys, manifest, () => false), "kept");
+  assert.equal(fs.existsSync(unit) && fs.existsSync(manifest), true);
+  assert.match(lines.join("\n"), /not removed/);
+});
+
 test("the registered service's daemon watches for its own code to be removed", () => {
   const o = S.serviceRunOptions().orphan;
   assert.ok(o, "service run passes an orphan watch");

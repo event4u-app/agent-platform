@@ -266,7 +266,9 @@ version is installed. See
    npm runs nothing of Agent Nexus while it removes it. A background service
    left running notices within about a minute that its program is gone,
    removes its own registration and stops, so Agent Switch, if you keep it, can
-   run its service again (`agent-switch service install`).
+   run its service again (`agent-switch service install`). Where the system
+   refuses to remove the registration, the service still stops and says so in
+   its log (`daemon.log` in the state folder, or the systemd journal).
 
 4. **If you used an installer,** remove the desktop app the way you remove any
    app on your system.
