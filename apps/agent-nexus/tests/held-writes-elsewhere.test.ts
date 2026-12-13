@@ -13,34 +13,7 @@ import type { Member } from "../src/projects.js";
 import { newWorktree, removeWorktree, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
 import { removeTree, type RemoveDeps } from "../src/worktrees.js";
 import { realTmp, stepped, swapDuringGit, sweep, WIN } from "./step-sweep.js";
-
-const ok = (cwd: string, ...a: string[]) => {
-  const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
-  assert.equal(r.status, 0, `git ${a.join(" ")}: ${r.stderr}`);
-  return r.stdout.trim();
-};
-
-/** `<root>/app` with one commit pushed to `<root>/origin.git`. */
-function appWithOrigin(root: string): string {
-  const repo = path.join(root, "app");
-  fs.mkdirSync(repo);
-  ok(repo, "init", "-q", "-b", "main");
-  fs.writeFileSync(path.join(repo, "a.txt"), "a");
-  ok(repo, "add", ".");
-  ok(repo, "commit", "-qm", "init");
-  assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", path.join(root, "origin.git")]).status, 0);
-  ok(repo, "remote", "add", "origin", path.join(root, "origin.git"));
-  ok(repo, "push", "-q", "origin", "main");
-  return repo;
-}
-
-// No agent-config, no environment product: Nexus's own removal runs, and nothing of the person's state is read.
-const removeDeps = (): RemoveDeps => ({ ac: null, mergedHead: () => false, environments: () => ({ kind: "absent" as const }) });
-
-/** A repository whose tree `t1` (made by a start, its tip on the remote) `removeTree` removes. */
-function withTree(made: Map<string, MadeWorktree>): (root: string) => void {
-  return (root) => made.set(root, newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" }));
-}
+import { adminOf, appWithOrigin, ok, removeDeps, withTree } from "./held-writes-fixtures.js";
 
 test("removeTree: with no swap the clean tree and its registration go, its branch stays, and git worktree remove is never run", () => {
   const made = new Map<string, MadeWorktree>();
@@ -113,103 +86,8 @@ test("removeTree: core.worktree set for the tree cannot point the cleanliness ch
   assert.equal(fs.readFileSync(path.join(m.dir, ".git-local-only"), "utf8"), "mine");
 });
 
-test("removeTree: the tree's folder (.worktrees) swapped for a link before or after any step deletes nothing behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => path.join(root, "app", TREES_DIR), (root) => {
-    removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-  }, (victim) => {
-    // A full copy of the tree, its .git file included, so a removal by the registered path finds a clean tree there.
-    fs.cpSync([...made.values()].at(-1)!.dir, path.join(victim, "t1"), { recursive: true });
-  });
-  assert.ok(r.swaps > 0 && r.steps >= 6, `${r.steps} steps, ${r.swaps} swaps`);
-  assert.deepEqual(r.changes, []);
-});
-
-test("removeTree: the tree itself swapped for a link before or after any step deletes nothing behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => made.get(root)!.dir, (root) => {
-    removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-  }, (victim) => {
-    fs.cpSync([...made.values()].at(-1)!.dir, victim, { recursive: true, force: true });
-    // Only the copy: an untracked marker would give a removal by path a reason to refuse.
-    fs.rmSync(path.join(victim, "theirs"));
-  });
-  assert.ok(r.swaps > 0, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
-});
-
-test("removeTree: the git directory swapped for a link before or after any step deletes no tree entry behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => path.join(root, "app", ".git"), (root) => {
-    removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-  }, (victim) => {
-    // A full copy of the git directory, the tree's entry in worktrees/ included.
-    const m = [...made.values()].at(-1)!;
-    fs.cpSync(path.join(path.dirname(path.dirname(m.dir)), ".git"), victim, { recursive: true });
-  });
-  assert.ok(r.swaps > 0, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
-});
-
 // environment-repository 5.5d (5): the removal acts on the tree and the registration it checked, never on a plain
 // folder or another registration put at either name since; (2) a registration that could not be removed is reported.
-
-/** The tree's entry in the git directory, as its .git file names it. */
-const adminOf = (m: MadeWorktree): string => /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(m.dir, ".git"), "utf8"))![1]!;
-
-/**
- * Runs the removal once per step k with `at(root)` replaced right after step k by a plain folder holding a file
- * `theirs`; returns the steps after which that folder did not survive the removal.
- */
-function replacedSweep(at: (m: MadeWorktree) => string): { steps: number; lost: number[]; replaced: number } {
-  const made = new Map<string, MadeWorktree>();
-  const plain = realTmp("nx-held-");
-  withTree(made)(plain);
-  const steps = stepped(() => {}, () => {
-    removeTree(made.get(plain)!.dir, { yes: true }, removeDeps());
-  });
-  const lost: number[] = [];
-  let replaced = 0;
-  for (let k = 1; k <= steps; k++) {
-    const root = realTmp("nx-held-");
-    withTree(made)(root);
-    const target = at(made.get(root)!);
-    let did = false;
-    stepped((i) => {
-      if (i !== k || did || !fs.existsSync(target)) return;
-      try {
-        fs.renameSync(target, `${target}.moved`);
-      } catch {
-        return;
-      }
-      fs.mkdirSync(target);
-      fs.writeFileSync(path.join(target, "theirs"), "theirs");
-      did = true;
-    }, () => {
-      try {
-        removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-      } catch {
-        /* a refusal is a fine outcome */
-      }
-    });
-    if (!did) continue;
-    replaced++;
-    if (!fs.existsSync(path.join(target, "theirs"))) lost.push(k);
-  }
-  return { steps, lost, replaced };
-}
-
-test("removeTree (5.5d 5): a plain folder put at the tree's name after any step is never removed", () => {
-  const r = replacedSweep((m) => m.dir);
-  assert.ok(r.replaced > 0, `${r.steps} steps`);
-  assert.deepEqual(r.lost, [], `removed after steps ${r.lost.join(", ")} of ${r.steps}`);
-});
-
-test("removeTree (5.5d 5): another folder put at the tree's registration (worktrees/<id>) after any step is never removed", () => {
-  const r = replacedSweep(adminOf);
-  assert.ok(r.replaced > 0, `${r.steps} steps`);
-  assert.deepEqual(r.lost, [], `removed after steps ${r.lost.join(", ")} of ${r.steps}`);
-});
 
 const cannotChmod = process.platform === "win32" || process.getuid?.() === 0;
 
