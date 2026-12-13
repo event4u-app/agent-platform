@@ -19,6 +19,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { inConfined, type ConfinedDir } from "./plain-dir.js";
 import { confinedAt, plainFolderIn } from "./start-choice.js";
@@ -31,10 +32,14 @@ export const CLAIM_STALE_MS = 10 * 60_000;
 /** A removal not begun within this time of its claim is refused, so the claim still holds while git removes the tree. */
 export const CLAIM_USE_MS = CLAIM_STALE_MS / 2;
 
+/** How often a removal renews its claim while it runs (tree 4.8 (2)): well inside CLAIM_STALE_MS. */
+export const CLAIM_RENEW_MS = 60_000;
+
 export interface Claim {
   admin: ConfinedDir;
   name: string;
   at: number;
+  token: string;
 }
 
 /** A claim written; another removal's live claim (`busy`); or why none could be written (`failed`). */
@@ -127,7 +132,7 @@ export function writeRemovalClaim(tree: string, main: string, now: Date = new Da
         fs.rmSync(name, { force: true });
         throw e;
       }
-      return { claim: { admin, name, at: now.getTime() } };
+      return { claim: { admin, name, at: now.getTime(), token } };
     });
   } catch (e) {
     return { failed: (e as Error).message };
@@ -157,4 +162,55 @@ export function dropRemovalClaim(c: Claim): void {
   } catch {
     /* the admin folder went with the tree, or cannot be reached: the stale rule ends it */
   }
+}
+
+/**
+ * Runs beside the removal in a worker thread: the removal blocks the main thread (agent-config's `apply` and git run
+ * through spawnSync), and a claim that is not renewed stops holding CLAIM_STALE_MS after its `at`. Every `everyMs` the
+ * claim's `at` is set to now, in the file itself: opened without O_CREAT and without following a link, so a file that
+ * went (with the tree, or dropped) is never made again, and written only while it is still this removal's (its token).
+ * The flag stops it at once; the thread is ended too.
+ */
+const RENEWER = `
+const { workerData } = require("node:worker_threads");
+const fs = require("node:fs");
+const { file, token, everyMs, stop } = workerData;
+const flag = new Int32Array(stop);
+const renew = () => {
+  if (Atomics.load(flag, 0) !== 0) return;
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    if (!fs.fstatSync(fd).isFile()) return;
+    const c = JSON.parse(fs.readFileSync(fd, "utf8"));
+    if (c.token !== token || Atomics.load(flag, 0) !== 0) return;
+    c.at = new Date().toISOString();
+    const body = Buffer.from(JSON.stringify(c) + "\\n");
+    fs.ftruncateSync(fd, 0);
+    fs.writeSync(fd, body, 0, body.length, 0);
+  } catch {
+    // gone with the tree, dropped, or unreadable: nothing to renew
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+};
+setInterval(renew, everyMs);
+`;
+
+/** Starts renewing `c` while the removal runs; the returned function stops it (call it before the claim is dropped or kept). */
+export function renewWhileRemoving(c: Claim, everyMs: number = CLAIM_RENEW_MS): () => void {
+  const stop = new SharedArrayBuffer(4);
+  let worker: Worker | null = null;
+  try {
+    worker = new Worker(RENEWER, { eval: true, workerData: { file: path.join(c.admin.dir, c.name), token: c.token, everyMs, stop } });
+    worker.unref();
+    // A renewer that fails ends; the claim then holds for CLAIM_STALE_MS from its last `at`, as before 4.8.
+    worker.on("error", () => {});
+  } catch {
+    worker = null;
+  }
+  return () => {
+    Atomics.store(new Int32Array(stop), 0, 1);
+    void worker?.terminate();
+  };
 }

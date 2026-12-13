@@ -689,7 +689,7 @@
       "guard": {
         "reason": "a process id, the host name, a time, a random token and the tree's path; no free text from a person or a session"
       },
-      "delete_path": "goes with the tree (git worktree remove and Nexus's removal delete the admin folder); one file per removal, deleted by removeTree on every refusal (src/removal-claim.ts dropRemovalClaim, its own file only), and kept only when agent-config did not answer in time; it holds for 10 minutes after it was written and no longer (its contract, § Trees Agent Nexus removes); the next removal of that tree deletes stale ones",
+      "delete_path": "goes with the tree (git worktree remove and Nexus's removal delete the admin folder); one file per removal, deleted by removeTree on every refusal (src/removal-claim.ts dropRemovalClaim, its own file only), and kept only when agent-config did not answer in time (no longer renewed then); it holds for 10 minutes after its at and no longer — removeTree renews at every minute while the removal runs (src/removal-claim.ts renewWhileRemoving, stopped when removeTree returns) (its contract, § Trees Agent Nexus removes); the next removal of that tree deletes stale ones",
       "markers": [
         "agent-nexus-removal."
       ],

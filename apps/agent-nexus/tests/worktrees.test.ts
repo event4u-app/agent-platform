@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { deleteMergedBranch, inventoryVerdicts, nativeTreeRows, nexusBranch, parseWorktreeList, removeTree, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
+import { deleteMergedBranch, inventoryVerdicts, nativeTreeRows, nexusBranch, parseWorktreeList, removeTree, treeKey, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
 import { newWorktree } from "../src/start-choice.js";
 
 const MAIN = "/code/app";
@@ -779,4 +779,90 @@ test("removeTree 4.7: a claim written whose neighbours cannot be listed is delet
   }
   assert.match(res.refused ?? "", /could not be marked/);
   assert.deepEqual(claimsIn(admin), []);
+});
+
+// ---------- 4.8: what the removal claim could not cover yet ----------
+
+test("removeTree 4.8 (2): a removal that runs long renews its claim while it runs, so a start then is still refused", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "long", base: "fresh" });
+  // The claim is written nine minutes "ago": without a renewal it would no longer hold a minute later.
+  const then = new Date(Date.now() - 9 * 60_000);
+  let atDuring: number | null = null;
+  const ac = () => {
+    // agent-config's git removing a large tree: the main thread blocks, as spawnSync does (up to 5 s, so a slow start
+    // of the renewing thread on a loaded runner is waited for).
+    const [name] = claimsIn(adminOf(t.dir));
+    const file = path.join(adminOf(t.dir), name!);
+    for (let i = 0; i < 100; i++) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      try {
+        atDuring = Date.parse(JSON.parse(fs.readFileSync(file, "utf8")).at);
+      } catch {
+        continue; // read while it was rewritten
+      }
+      if (atDuring > then.getTime() + 8 * 60_000) break;
+    }
+    return { status: 0, stdout: JSON.stringify({ outcomes: [{ path: t.dir, removed: false, error: "kept" }] }) };
+  };
+  removeTree(t.dir, { yes: true }, { ...deps(), ac, now: () => then, renewEveryMs: 50, environments: () => ({ kind: "known" as const, list: [] }) });
+  assert.ok(atDuring !== null && atDuring > then.getTime() + 8 * 60_000, `the claim's at was renewed while the removal ran (at ${atDuring === null ? "none" : new Date(atDuring).toISOString()})`);
+  assert.equal(claimed(t.dir), false, "a refusal still drops it");
+});
+
+test("removeTree 4.8 (2): a claim kept because agent-config did not answer is no longer renewed (it goes stale on its own)", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "slowrenew", base: "fresh" });
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), renewEveryMs: 30, ac: () => ({ status: -1, stdout: "", timedOut: true as const }), environments: () => ({ kind: "known" as const, list: [] }) });
+  assert.match(res.refused ?? "", /did not answer in time/);
+  const [name] = claimsIn(adminOf(t.dir));
+  const file = path.join(adminOf(t.dir), name!);
+  const before = fs.readFileSync(file, "utf8");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  assert.equal(fs.readFileSync(file, "utf8"), before, "nothing renews it after removeTree returned");
+});
+
+test("removeTree 4.8 (5): an Agent Environment that does not name the removal claim keeps the tree, as one that does not answer", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "oldae", base: "fresh" });
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "unavailable" as const, reason: "no-removal-claim" as const }) });
+  assert.equal(res.removed, false);
+  assert.match(res.refused ?? "", /older than the removal claim/);
+  assert.match(res.refused ?? "", /npm install -g @event4u\/agent-environment/);
+  assert.ok(fs.existsSync(t.dir));
+  assert.equal(claimed(t.dir), false, "the claim is dropped with the refusal");
+});
+
+test("removeTree 4.8 (6): a tree whose folder name holds a backslash is not the tree with a slash there (POSIX)", { skip: process.platform === "win32" ? "a backslash separates folders on Windows" : false }, () => {
+  const { repo: r, g } = repo();
+  const back = path.join(path.dirname(r), "x\\y");
+  const slash = path.join(path.dirname(r), "x", "y");
+  g("worktree", "add", "-q", "-b", "with-backslash", back);
+  g("worktree", "add", "-q", "-b", "with-slash", slash);
+  const res = removeTree(slash, { yes: true }, { ...deps(), mergedHead: () => true, environments: () => ({ kind: "absent" as const }) });
+  assert.equal(res.removed, true, res.refused ?? "");
+  assert.equal(res.path, slash);
+  assert.equal(res.branch, "with-slash");
+  assert.equal(fs.existsSync(slash), false);
+  assert.ok(fs.existsSync(back), "the tree named with a backslash stays");
+  const viaAc = removeTree(back, { yes: true }, { ...deps(), ac: () => ({ status: 0, stdout: JSON.stringify({ outcomes: [{ path: back.replace(/\\/g, "/"), removed: true }] }) }), environments: () => ({ kind: "absent" as const }) });
+  assert.equal(viaAc.removed, false, "agent-config's outcome for another path is not this tree's");
+});
+
+test("inventoryVerdicts 4.8 (6): on POSIX a verdict for /r/a\\b is not the verdict for /r/a/b (the listing and the round read it by tree)", { skip: process.platform === "win32" ? "a backslash separates folders on Windows" : false }, () => {
+  const v = inventoryVerdicts(JSON.stringify({ rows: [
+    { path: "/r/.worktrees/a\\b", classification: "safe", reasons: [] },
+    { path: "/r/.worktrees/a/b", classification: "review", reasons: ["unpushed"] },
+  ] }))!;
+  assert.equal(v.size, 2);
+  assert.equal(v.get(treeKey("/r/.worktrees/a/b"))?.removable, false);
+  assert.equal(v.get(treeKey("/r/.worktrees/a\\b"))?.removable, true);
+  assert.equal(v.get(treeKey("/r/.worktrees/a/b/"))?.removable, false, "a trailing separator still names the tree");
+});
+
+test("treeMaker 4.8 (6) second review: on POSIX a backslash in a folder name is no separator (maker labels)", { skip: process.platform === "win32" ? "a backslash separates folders on Windows" : false }, () => {
+  const row = (p: string, branch: string | null = "b") => ({ path: p, head: null, branch, locked: false, main: false });
+  assert.equal(treeMaker(row("/r/.claude\\worktrees/x"), "/r"), "other");
+  assert.equal(treeMaker(row("/r/.claude/worktrees/x"), "/r"), "claude");
+  assert.equal(treeMaker(row("/r.worktrees\\x"), "/r"), "other");
 });
