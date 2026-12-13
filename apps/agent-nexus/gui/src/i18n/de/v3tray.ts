@@ -13,5 +13,7 @@ export const v3tray: { readonly [K in keyof typeof en]: string } = {
   "v3tray.env.copied": "Kopiert",
   "v3tray.env.extend": "{env} um 1 h verlängern",
   "v3tray.env.stop": "{env} stoppen",
+  "v3tray.env.share": "{env} teilen…",
+  "v3tray.env.unshare": "Freigabe von {env} beenden",
   "v3tray.env.failed": "Das hat nicht geklappt: {message}",
 };

@@ -40,7 +40,7 @@ const record = (id: string, state = "ready") => ({
 });
 
 function actions(): EnvironmentActions {
-  return { open: vi.fn(), copy: vi.fn(), start: vi.fn(async () => {}), stop: vi.fn(async () => {}), extend: vi.fn(async () => {}), park: vi.fn(async () => {}) };
+  return { open: vi.fn(), copy: vi.fn(), start: vi.fn(async () => {}), stop: vi.fn(async () => {}), extend: vi.fn(async () => {}), park: vi.fn(async () => {}), setEnd: vi.fn(async () => {}), setRetention: vi.fn(async () => {}), keepForever: vi.fn(async () => {}), share: vi.fn(async () => {}), lengthen: vi.fn(async () => {}), unshare: vi.fn(async () => {}), dismissCredential: vi.fn() };
 }
 const now = new Date("2026-12-12T12:00:00.000Z");
 const page = (view: EnvironmentView, a = actions(), busy: ReadonlySet<string> = new Set()) => render(<EnvironmentsPage view={view} now={now} busy={busy} actions={a} />);
@@ -48,6 +48,14 @@ const page = (view: EnvironmentView, a = actions(), busy: ReadonlySet<string> = 
 const okView = (...ids: string[]) => ({ kind: "ok", environments: ids.map((i) => record(i)), warnings: [] }) as unknown as EnvironmentView;
 
 describe("Environments page", () => {
+  it("draws the editor under the selected running environment, wired to the page's actions (roadmap 2.3)", () => {
+    const a = actions();
+    page(okView("shop-a"), a);
+    fireEvent.click(screen.getByRole("button", { name: "Share for 30 min" }));
+    expect(a.share).toHaveBeenCalledWith("shop-a", 30);
+    fireEvent.click(screen.getByRole("button", { name: "Keep running until I stop it" }));
+    expect(a.keepForever).toHaveBeenCalledWith("shop-a");
+  });
   it("loading says it is reading", () => {
     page({ kind: "loading" });
     expect(screen.getByText(t("environments.page.loading"))).toBeTruthy();

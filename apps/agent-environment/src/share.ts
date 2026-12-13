@@ -13,7 +13,7 @@ import { requirePerson } from "./caller.js";
 import { composeArgs, L, listResources, validateOverlay } from "./compose.js";
 import { type ExecResult, must } from "./engine.js";
 import { type Deps, loadManifestOr, target, underEnvLock } from "./environment.js";
-import { failed, refused, usage } from "./errors.js";
+import { EnvError, failed, refused, usage } from "./errors.js";
 import { ALL_INTERFACES, type Binding, GATEWAY_SERVICE, gatewayService, loopback, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, writeGuarded, writeRendered } from "./home.js";
@@ -21,6 +21,7 @@ import { BUILT_IN_REAL_SHARE, checkClockValue, type Clock, type ClockSource, dea
 import type { Manifest } from "./manifest.js";
 import { parseDotenv } from "./render.js";
 import { readSettings } from "./settings.js";
+import { CONFIRM_ENV, confirmDir, consumeProof, MAX_LIFETIME_MS, type ShareOperation } from "./share-confirm.js";
 import { type DataClass, type EnvRecord, mustState, RUNNING, type ShareInfo, writeState } from "./state.js";
 
 export interface NetIf {
@@ -251,6 +252,10 @@ export interface ShareOptions {
   forFlag?: string;
   iface?: string;
   by: string;
+  /** Confirmed in a window (roadmap 8.7): the proof is consumed instead of the terminal prompt. */
+  fromWindow?: boolean;
+  /** AGENT_ENVIRONMENT_SHARE_CONFIRM as read at start. */
+  token?: string;
 }
 
 export interface ShareResult {
@@ -269,25 +274,118 @@ export interface ShareResult {
   probe: string;
 }
 
-/** Shares an environment in the network (roadmap 8.1, 8.2). Every step that can refuse runs before anything is bound. */
-export async function shareEnv(env: Env, deps: Deps, id: string, o: ShareOptions): Promise<ShareResult> {
-  requirePerson(deps.caller, "sharing an environment in the network");
-  const pre = mustState(env, id);
-  if (!RUNNING.includes(pre.state) || pre.state === "starting") throw refused(`${id} is ${pre.state}; only a running environment is shared (agent-environment start ${id})`);
-  const m = loadManifestOr(pre);
-  if (!m) throw refused(`the manifest of ${id} (${pre.manifest}) cannot be read`);
-  const now = deps.now();
-  const { dataClass, declared, source: classSource } = dataClassOf(pre, m);
-  const clock = shareClock(m, env, o.forFlag, dataClass, pre.clocks.lifetime.deadline, now, pre.clocks.share);
+/** A value of --for / --share-for that is an absolute time, never a duration a later run would recompute. */
+export function isAbsoluteTime(v: string | undefined): v is string {
+  return v !== undefined && v !== "never" && parseDuration(v) === null && !Number.isNaN(Date.parse(v));
+}
+
+/** What a share of `rec` would be now: everything that can refuse runs here, before anything is bound. */
+interface Proposed {
+  m: Manifest;
+  dataClass: DataClass;
+  declared: boolean;
+  classSource: string;
+  clock: ShareClock;
+  chosen: Chosen;
+  url: string;
+}
+
+function propose(env: Env, deps: Deps, rec: EnvRecord, o: Pick<ShareOptions, "forFlag" | "iface">, now: Date): Proposed {
+  const m = loadManifestOr(rec);
+  if (!m) throw refused(`the manifest of ${rec.id} (${rec.manifest}) cannot be read`);
+  const { dataClass, declared, source: classSource } = dataClassOf(rec, m);
+  const clock = shareClock(m, env, o.forFlag, dataClass, rec.clocks.lifetime.deadline, now, rec.clocks.share);
   const ifaces = (deps.interfaces ?? (os.networkInterfaces as Interfaces))();
   const chosen = chooseAddress(ifaces, o.iface);
-  const told = tellAddress(chosen, ifaces);
-  const url = urlFor(told, pre.port);
+  return { m, dataClass, declared, classSource, clock, chosen, url: urlFor(tellAddress(chosen, ifaces), rec.port) };
+}
 
-  if (dataClass === "real") {
-    const q = `${id} holds data of class real${declared ? "" : ` (${classSource})`}: customer data may be on its pages.
-It would be reachable at ${url} over plain HTTP: the pages and the credential travel unencrypted on this network.
-The share ends at ${clock.deadline}${clock.capped ? " (the environment's lifetime ends then)" : ""}.
+const shareable = (rec: EnvRecord): boolean => RUNNING.includes(rec.state) && rec.state !== "starting";
+
+export interface SharePreview {
+  id: string;
+  operation: ShareOperation;
+  dataClass: DataClass;
+  dataClassDeclared: boolean;
+  /** The resolved bind address, never only an interface name. */
+  address: string;
+  interface: string | null;
+  url: string;
+  /** The absolute deadline the act would set, after every cap. */
+  until: string;
+  capped: boolean;
+  /** The running share's deadline, or null. */
+  current: string | null;
+  /** What the dialog was shown for: the run (share) or the running share (share-for); the proof names it. */
+  instance: string;
+  confirm: { dir: string; env: typeof CONFIRM_ENV; maxAgeMs: number };
+}
+
+/** The run a share is for: when it started, the record's creation when no start is recorded (roadmap 8.7). */
+export const runInstance = (rec: EnvRecord): string => rec.clocks.lifetime.started || rec.created;
+
+/** The least time a share confirmed in a window has left when its proof is used. */
+export const WINDOW_MIN_LEFT_MS = 60_000;
+
+const confirmInfo = (env: Env): SharePreview["confirm"] => ({ dir: confirmDir(env), env: CONFIRM_ENV, maxAgeMs: MAX_LIFETIME_MS });
+
+/** The facts a share would have now (roadmap 8.7): read only, for every caller; no sweep, no lock, no write. */
+export function previewShare(env: Env, deps: Deps, id: string, o: Pick<ShareOptions, "forFlag" | "iface">): SharePreview {
+  const rec = mustState(env, id);
+  if (!shareable(rec)) throw refused(`${id} is ${rec.state}; only a running environment is shared (agent-environment start ${id})`);
+  const now = deps.now();
+  const p = propose(env, deps, rec, o, now);
+  if (Date.parse(p.clock.deadline as string) <= now.getTime()) throw refused(`${id}'s lifetime ended at ${p.clock.deadline}; there is nothing left to share (agent-environment lifetime ${id} --extend <d>)`);
+  return { id, operation: "share", dataClass: p.dataClass, dataClassDeclared: p.declared, address: p.chosen.address, interface: p.chosen.interface, url: p.url, until: p.clock.deadline as string, capped: p.clock.capped, current: rec.share?.until ?? null, instance: runInstance(rec), confirm: confirmInfo(env) };
+}
+
+/** The facts a lengthening of the running share would have now (`lifetime --share-for --preview`); only while shared. */
+export function previewShareFor(env: Env, deps: Deps, id: string, value: string): SharePreview {
+  checkClockValue(value, "--share-for");
+  const rec = mustState(env, id);
+  const s = rec.share;
+  if (!s) throw refused(`${id} is not shared; only a running share is lengthened (agent-environment share ${id} --preview)`);
+  if (value === "never") throw refused(`${id} is shared, and a share always ends; give a duration (--share-for 1h)`);
+  let until = deadlineOf(value, deps.now()) as string;
+  let capped = false;
+  const life = rec.clocks.lifetime.deadline;
+  if (life !== null && Date.parse(life) < Date.parse(until)) {
+    until = life;
+    capped = true;
+  }
+  const { dataClass, declared } = dataClassOf(rec, loadManifestOr(rec));
+  return { id, operation: "share-for", dataClass, dataClassDeclared: declared, address: s.address, interface: s.interface, url: s.url, until, capped, current: s.until, instance: s.since, confirm: confirmInfo(env) };
+}
+
+const everyInterface = (id: string, address: string): string =>
+  `a window never shares on every interface (${address}); it names one address. agent-environment share ${id} --interface ${address} at a terminal binds every interface`;
+
+/**
+ * The share clock a share leaves behind. A window's absolute deadline is this
+ * share's alone: the setting (value, source) stays, so it never outlives the
+ * share as a time that has passed (roadmap 8.7).
+ */
+function shareSetting(rec: EnvRecord, clock: ShareClock, until: string, fromWindow: boolean | undefined): Clock {
+  return fromWindow ? { ...rec.clocks.share, deadline: until } : { ...rec.clocks.share, value: clock.value, source: clock.source, deadline: until };
+}
+
+/** Shares an environment in the network (roadmap 8.1, 8.2, 8.7). Every step that can refuse runs before anything is bound. */
+export async function shareEnv(env: Env, deps: Deps, id: string, o: ShareOptions): Promise<ShareResult> {
+  // A person first, for every path, before any proof is read.
+  requirePerson(deps.caller, "sharing an environment in the network");
+  if (o.fromWindow && !o.token) throw refused(`the window's confirmation is missing; confirm the share in the window, or run agent-environment share ${id} at a terminal`, { needs: "confirmation" });
+  if (o.fromWindow && o.iface !== undefined && ALL_INTERFACES.has(o.iface)) throw refused(everyInterface(id, o.iface), { needs: "confirmation" });
+  const pre = mustState(env, id);
+  if (!shareable(pre)) throw refused(`${id} is ${pre.state}; only a running environment is shared (agent-environment start ${id})`);
+  if (!loadManifestOr(pre)) throw refused(`the manifest of ${id} (${pre.manifest}) cannot be read`);
+  const now = deps.now();
+  // The terminal path asks on the facts read now; the window path reads them only under the lock.
+  const asked = o.fromWindow ? null : propose(env, deps, pre, o, now);
+
+  if (asked && asked.dataClass === "real") {
+    const q = `${id} holds data of class real${asked.declared ? "" : ` (${asked.classSource})`}: customer data may be on its pages.
+It would be reachable at ${asked.url} over plain HTTP: the pages and the credential travel unencrypted on this network.
+The share ends at ${asked.clock.deadline}${asked.clock.capped ? " (the environment's lifetime ends then)" : ""}.
 Type ${id} to share it, anything else to stop: `;
     const answer = deps.confirm ? await deps.confirm(q) : null;
     if (answer === null) throw refused(`${id} holds real data; sharing it needs the confirmation typed at a terminal, and none could be asked here`, { needs: "confirmation" });
@@ -295,14 +393,34 @@ Type ${id} to share it, anything else to stop: `;
   }
 
   const cred = newCredential();
-  const notices = [SECURE_CONTEXT_NOTICE];
-  if (ALL_INTERFACES.has(chosen.address)) notices.push(`bound to every interface (${chosen.address}): every network this machine is on reaches it, behind the credential; your own browser needs it too`);
-  else notices.push(`everyone on the network of ${chosen.interface ?? chosen.address} reaches ${url}; only the credential keeps them out`);
-  if (!ALL_INTERFACES.has(chosen.address) && !isPrivate(chosen.address)) notices.push(`${chosen.address} is not a private address: the share may be reachable beyond this network`);
-  if (clock.capped) notices.push(`the share ends with the environment's lifetime at ${clock.deadline}`);
 
   return underEnvLock(env, deps, id, async (rec) => {
-    if (!RUNNING.includes(rec.state) || rec.state === "starting") throw refused(`${id} is ${rec.state}; only a running environment is shared`);
+    if (!shareable(rec)) throw refused(`${id} is ${rec.state}; only a running environment is shared`);
+    let p = asked as Proposed;
+    if (o.fromWindow) {
+      // Recomputed from the record read under the lock; the proof must name exactly these facts.
+      const at = deps.now();
+      try {
+        p = propose(env, deps, rec, o, at);
+      } catch (e) {
+        if (e instanceof EnvError) throw refused(`${e.message}; the window's confirmation no longer holds, ${id} stays on 127.0.0.1`, { needs: "confirmation" });
+        throw e;
+      }
+      if (ALL_INTERFACES.has(p.chosen.address)) throw refused(everyInterface(id, p.chosen.address), { needs: "confirmation" });
+      const until = p.clock.deadline as string;
+      // The proof's age is judged when it is used, not when the facts were first read.
+      const consumedAt = deps.now().getTime();
+      const check = consumeProof({ operation: "share", env: id, dataClass: p.dataClass, address: p.chosen.address, until, instance: runInstance(rec) }, o.token, { dir: confirmDir(env), now: consumedAt });
+      if ("refused" in check) throw refused(`${check.refused}; ${id} stays on 127.0.0.1`, { needs: "confirmation" });
+      if (Date.parse(until) - consumedAt < WINDOW_MIN_LEFT_MS) throw refused(`the share would end at ${until}, less than ${WINDOW_MIN_LEFT_MS / 1000} s from now; confirm again in the window; ${id} stays on 127.0.0.1`, { needs: "confirmation" });
+    }
+    const { m, chosen, url, clock, dataClass, declared } = p;
+    const notices = [SECURE_CONTEXT_NOTICE];
+    if (ALL_INTERFACES.has(chosen.address)) notices.push(`bound to every interface (${chosen.address}): every network this machine is on reaches it, behind the credential; your own browser needs it too`);
+    else notices.push(`everyone on the network of ${chosen.interface ?? chosen.address} reaches ${url}; only the credential keeps them out`);
+    if (!ALL_INTERFACES.has(chosen.address) && !isPrivate(chosen.address)) notices.push(`${chosen.address} is not a private address: the share may be reachable beyond this network`);
+    if (clock.capped) notices.push(`the share ends with the environment's lifetime at ${clock.deadline}`);
+
     const home = openHome(env) as string;
     const file = credentialFile(home, id);
     writeRendered(file, cred.htpasswd);
@@ -317,19 +435,25 @@ Type ${id} to share it, anything else to stop: `;
     }
     // The share asks for access, or it goes back to loopback: fail closed.
     const probeUrl = ALL_INTERFACES.has(chosen.address) ? `http://127.0.0.1:${rec.port}/` : url;
-    const p = await deps.http(probeUrl, 5000);
-    const status = Number(/HTTP (\d+)/.exec(p.detail)?.[1] ?? 0);
+    const pr = await deps.http(probeUrl, 5000);
+    const status = Number(/HTTP (\d+)/.exec(pr.detail)?.[1] ?? 0);
     if (status && status !== 401) {
       dropCredential(env, id);
       await rebind(env, deps, rec, m, loopback(rec.port), null);
-      throw failed(`${url} answered ${p.detail} without asking for access; the share was taken back to 127.0.0.1`);
+      throw failed(`${url} answered ${pr.detail} without asking for access; the share was taken back to 127.0.0.1`);
+    }
+    // A confirmed deadline that passed while Compose rebound the gateway: never listen past what the person saw.
+    if (o.fromWindow && deps.now().getTime() >= Date.parse(share.until)) {
+      dropCredential(env, id);
+      await rebind(env, deps, rec, m, loopback(rec.port), null);
+      throw failed(`the share's deadline ${share.until} passed while the gateway was rebound; the share was taken back to 127.0.0.1 (confirm again in the window)`);
     }
     const warnings: string[] = [];
-    if (!status) warnings.push(`this machine could not reach ${url} (${p.detail}); a firewall may block it (agent-environment doctor reads its state)`);
+    if (!status) warnings.push(`this machine could not reach ${url} (${pr.detail}); a firewall may block it (agent-environment doctor reads its state)`);
     const on = debugOn(env, rec, m);
     if (on.length) warnings.push(debugWarning(on));
-    writeState(env, { ...rec, bind: { address: chosen.address, shared: true }, share, clocks: { ...rec.clocks, share: { ...rec.clocks.share, value: clock.value, source: clock.source, deadline: share.until } } }, now, deps.guard);
-    return { id, url, address: chosen.address, interface: chosen.interface, user: cred.user, password: cred.password, until: share.until, by: o.by, dataClass, dataClassDeclared: declared, notices, warnings, probe: p.detail };
+    writeState(env, { ...rec, bind: { address: chosen.address, shared: true }, share, clocks: { ...rec.clocks, share: shareSetting(rec, clock, share.until, o.fromWindow) } }, now, deps.guard);
+    return { id, url, address: chosen.address, interface: chosen.interface, user: cred.user, password: cred.password, until: share.until, by: o.by, dataClass, dataClassDeclared: declared, notices, warnings, probe: pr.detail };
   });
 }
 

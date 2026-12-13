@@ -21,6 +21,8 @@ export interface Ctx {
   env: Env;
   deps: Deps;
   json: boolean;
+  /** AGENT_ENVIRONMENT_SHARE_CONFIRM as it was at start (already deleted from the environment); only --from-window reads it. */
+  confirmToken?: string;
   /** One JSON answer (with --json) or the human text; returns exit 0. */
   emit(data: Record<string, unknown>, human: string): number;
 }
