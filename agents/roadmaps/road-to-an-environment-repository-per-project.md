@@ -531,6 +531,10 @@ reaches every member's sessions.
       cannot stop that one rename or unlink. Closes when git can name its lock files relative to its working directory
       or a descriptor (a git option or release, measured by `scripts/probes/git-midrun.mjs` with no absolute lock call
       after the swap), or when these writes no longer go through git.
+      progress (2026-12-13): measured in CI (`.github/workflows/git-lock-versions.yml`, Linux strace,
+      `docs/evidence/git-lock-versions-2026-12-13.md`): the runner's git 2.56.1, v2.56.1 built from source and
+      master all still rename or unlink a lock by its absolute path after the swap, so the step stays open; the
+      workflow's weekly schedule re-measures released and master git.
 - [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
