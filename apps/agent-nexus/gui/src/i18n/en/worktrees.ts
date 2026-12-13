@@ -42,7 +42,7 @@ export const worktrees = {
   "worktrees.action.remove": "Remove tree",
   "worktrees.action.needsSession": "No session works in this tree",
   "worktrees.confirm.title": "Remove this worktree?",
-  "worktrees.confirm.body": "Removes {path} with git worktree remove, without force: git refuses if anything in it is not committed. The branch {branch} stays.",
+  "worktrees.confirm.body": "Removes {path} without force, as git worktree remove would: it stays if anything in it is not committed. The branch {branch} stays.",
   "worktrees.confirm.ok": "Remove",
   "worktrees.toast.removed": "Removed {path}; its branch stays.",
   "worktrees.toast.kept": "Kept {path}: {reason}",

@@ -3860,7 +3860,7 @@
       ],
       "privacy": "project",
       "owner": "project",
-      "delete_path": "agent-nexus worktrees remove <path> --yes (src/worktrees.ts removeTree: agent-config's proven set when installed, else git worktree remove without force for a clean merged tree; never a branch, never a locked tree, never prune); swarm end removes members the same way",
+      "delete_path": "agent-nexus worktrees remove <path> --yes (src/worktrees.ts removeTree: agent-config's proven set when installed, else a clean merged tree as git worktree remove without force would, through confined removes (removeLinkedTree); never a branch, never a locked tree, never prune); swarm end removes members the same way",
       "hosts": "all",
       "status": "active",
       "guard": {

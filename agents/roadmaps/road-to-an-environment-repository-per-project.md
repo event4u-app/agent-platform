@@ -474,10 +474,55 @@ reaches every member's sessions.
       `fetch` and `update-ref` write by absolute path during their run, and whether `GIT_DIR=.` from a held folder
       keeps them relative; record what stays. Closes when each git call 5.5 lists has a measured row (macOS rows in
       5.5's panel record).
-- [ ] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
+- [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
       when each runs through the held form (or records why not) with a step sweep.
+      done (2026-12-13): all three run through the held form, each sweep seen red against main first.
+      `worktrees remove` no longer runs `git worktree remove` (it deletes by the registered path, so holding git's
+      working directory would not help): `NX:src/start-choice.ts` `removeLinkedTree` keeps git's refusals (locked, a
+      submodule by `worktrees/<id>/modules` or a gitlink in the index, modified or untracked files, read in the held tree
+      with `GIT_DIR=.git`), then removes the tree and its entry through `dropTree`'s confined removes; the branch stays.
+      `fetchMember` (`NX:src/project-git.ts`) holds the member's own git directory, reached by plain names from the held
+      member (a linked tree's entry from its repository's git directory, read from the `.git` file, since git names it by
+      its target), and fetches there with `GIT_DIR=.` and `--no-recurse-submodules` (a recursion would reach each
+      submodule by path). Agent Environment's `fetch` (`apps/agent-environment/src/setup.ts`) holds `<member>/.git`
+      reached from the pinned repository (`confinedFolder`) through `runGit({ held })`; its read checks now pass
+      `--no-optional-locks`, which stops `git status` refreshing the index by path. Tests: `NX:tests/held-writes-elsewhere.test.ts`
+      (removal with `.worktrees`, the tree or the git directory swapped before or after any step, git calls included;
+      fetch with the member or its git directory swapped; a linked-tree member and its swapped entry; submodule kept),
+      `NX:tests/worktrees.test.ts` (no `git worktree remove` call, untracked file keeps the tree),
+      `apps/agent-environment/tests/setup.test.ts` 5.5c sweeps (member and its `.git` swapped before or after any step;
+      neutralising the hold turns the `.git` sweep red). The step sweep moved to `NX:tests/step-sweep.ts`, shared with
+      `NX:tests/task-folder-confined.test.ts`. What stays: the root class of 5.5a (a member or repository ancestor swapped
+      before its first real-path read is trusted) and git's own run (5.5b).
+      review (Codex, read-only, 2026-12-13): fixed with a test each — the removal is bound to the registration it
+      checked (the entry's `gitdir` names this tree's `.git`; `dropTree` takes the checked tree's device/inode and entry
+      id), its reads set `GIT_WORK_TREE=.` so `core.worktree` cannot point them at a clean copy, a large index listing is
+      not refused for its size, an emptied `worktrees/` goes as git removes it; the project fetch refuses a remote given
+      as a relative folder (it would resolve from the git directory); Agent Environment refuses a member `.git` that is a
+      link to another repository's `.git` below the root (the held folder must be at the member's own place) and a
+      member folder gone between two checks skips that member instead of ending setup (the sweep now fails on an
+      escaping exception). Second pass, fixed with a test each: a tree that sets `core.worktree` is kept (the
+      ignored-file check read the folder it names); remote URLs are checked as git uses them (`ls-remote --get-url`,
+      after `url.<base>.insteadOf`) in both fetches; Agent Environment matches the held `.git` to the member's place by
+      device and inode, every folder on the way a plain one, so a folder spelled in another case on a case-insensitive
+      file system is still fetched. Left for 5.5d: findings on the shared confined removal, the hold and a held git
+      directory's descendants.
+- [ ] **5.5d The confined removal's descendants and the hold's return** (from 5.5c's Codex review; pre-existing in
+      `packages/app-support` `removeConfined`/`inConfined`, used by 5.5's and 5.5c's removals alike): (1) the recursive
+      remove renames the entry aside in the held parent, then Node's `rmSync` walks its descendants by path, so a
+      descendant swapped for a link during that walk can have files deleted behind it; (2) `dropTree` ignores a failed
+      removal of the `worktrees/<id>` entry after the tree went, so a removal is reported done with a stale registration
+      (git prunes it later); (3) `inConfined` returns to the earlier working directory by its path, so a folder swapped
+      there meanwhile becomes the process's working directory; (4) a held git directory's own subfolders (`objects`,
+      `refs/remotes`, a linked tree's `commondir` target) are opened by git by name, so one swapped for a link before
+      git starts takes fetched objects or refs behind it; (5) `dropTree` compares the tree's identity and entry id, then
+      `removeConfined` takes its own snapshot: a plain folder put at the name in between, or another registration put at
+      `worktrees/<id>`, is removed unchecked. Also: the sweeps observe steps at the return of a watched call, never
+      inside `rmSync`'s own walk or git's run, and Agent Environment's sweep never leaves the member name absent. Closes when the remove walks descendants held one
+      folder at a time (or records why not), a failed entry removal is reported, the hold returns by a held handle or
+      records why Node cannot, and a sweep steps inside the recursive walk.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
