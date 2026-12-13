@@ -332,6 +332,13 @@ reaches every member's sessions.
       `NX:tests/worktree-default.test.ts` (task-folders command), `NX:tests/cli-snapshot.test.ts` (help),
       `NX:gui/src/v3/environment-settings.test.tsx`, `NX:gui/src/older-cli.test.ts`, `NX:gui/src/cli-allowlist.test.ts`
       + cargo allowlist cases.
+      done (2026-12-13, confined writes): what a start writes itself goes through the confined helpers
+      (`NX:src/plain-dir.ts`): the `info/exclude` line by the confined append into a plain `info/`
+      (`NX:src/start-choice.ts` `excludeTrees`), `.worktrees`, a task folder and the folders down to a member's place
+      by `plainFolderIn` (checked before and after each mkdir, a folder made behind a swapped link taken back), the
+      task folder reserved exclusively (`NX:src/tree-set.ts` `reserveTaskFolder`). Tests:
+      `NX:tests/task-folder-confined.test.ts` (each write with its folder swapped for a link after every fs step;
+      the link's target keeps every file and folder).
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
       blocked (2026-12-13): 5.2 is built and #169 is merged; still waits on agent-config's cleanup root for a task folder
@@ -342,6 +349,17 @@ reaches every member's sessions.
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
       amendment carries the owner answer above its status line; the status flips to Accepted
       when 5.2 is built.
+- [ ] **5.5 The window inside `git worktree add`**: from the last check of the folder to git's own mkdir and
+      checkout, git acts by path, and Node cannot hand it a held folder; a folder swapped for a link in that window
+      gets the checkout behind the link. Same for a plain tree (`<repo>/.worktrees/<name>`, ADR-012 decision 1),
+      which no roadmap tracked. Evidence: `NX:src/start-choice.ts:375-377` (plain tree) and `:437-438` (task folder):
+      `stillConfined` right before `spawnSync("git", ["worktree", "add", …])`. Options: (a) let git make the tree in a
+      fresh folder of a private temp parent and move it in with one confined rename, then
+      `git worktree repair` (git records the path; a move after the add needs the repair); (b) run `git worktree add`
+      with `-C` set to a held folder through a small native helper (`openat` + `fchdir`; macOS/Linux only, Windows
+      needs its own). "Another local process already has the person's rights" is not an accepted reason to leave it
+      (the store-root roadmaps closed this class elsewhere). Closes when one option is chosen (AI council), built, and
+      a step-sweep test shows no checkout behind a link swapped in after each step.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
