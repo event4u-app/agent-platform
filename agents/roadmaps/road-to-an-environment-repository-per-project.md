@@ -482,15 +482,24 @@ reaches every member's sessions.
       as a relative folder (it would resolve from the git directory); Agent Environment refuses a member `.git` that is a
       link to another repository's `.git` below the root (the held folder must be at the member's own place) and a
       member folder gone between two checks skips that member instead of ending setup (the sweep now fails on an
-      escaping exception). Left for 5.5d: findings on the shared confined removal and the hold.
+      escaping exception). Second pass, fixed with a test each: a tree that sets `core.worktree` is kept (the
+      ignored-file check read the folder it names); remote URLs are checked as git uses them (`ls-remote --get-url`,
+      after `url.<base>.insteadOf`) in both fetches; Agent Environment matches the held `.git` to the member's place by
+      device and inode, every folder on the way a plain one, so a folder spelled in another case on a case-insensitive
+      file system is still fetched. Left for 5.5d: findings on the shared confined removal, the hold and a held git
+      directory's descendants.
 - [ ] **5.5d The confined removal's descendants and the hold's return** (from 5.5c's Codex review; pre-existing in
       `packages/app-support` `removeConfined`/`inConfined`, used by 5.5's and 5.5c's removals alike): (1) the recursive
       remove renames the entry aside in the held parent, then Node's `rmSync` walks its descendants by path, so a
       descendant swapped for a link during that walk can have files deleted behind it; (2) `dropTree` ignores a failed
       removal of the `worktrees/<id>` entry after the tree went, so a removal is reported done with a stale registration
       (git prunes it later); (3) `inConfined` returns to the earlier working directory by its path, so a folder swapped
-      there meanwhile becomes the process's working directory. Also: the sweeps observe steps at the return of a
-      watched call, never inside `rmSync`'s own walk or git's run. Closes when the remove walks descendants held one
+      there meanwhile becomes the process's working directory; (4) a held git directory's own subfolders (`objects`,
+      `refs/remotes`, a linked tree's `commondir` target) are opened by git by name, so one swapped for a link before
+      git starts takes fetched objects or refs behind it; (5) `dropTree` compares the tree's identity and entry id, then
+      `removeConfined` takes its own snapshot: a plain folder put at the name in between, or another registration put at
+      `worktrees/<id>`, is removed unchecked. Also: the sweeps observe steps at the return of a watched call, never
+      inside `rmSync`'s own walk or git's run, and Agent Environment's sweep never leaves the member name absent. Closes when the remove walks descendants held one
       folder at a time (or records why not), a failed entry removal is reported, the hold returns by a held handle or
       records why Node cannot, and a sweep steps inside the recursive walk.
 
