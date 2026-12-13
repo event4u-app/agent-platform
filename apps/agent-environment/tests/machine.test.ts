@@ -11,7 +11,8 @@ import { test } from "node:test";
 
 import { callerFrom } from "../src/caller.js";
 import type { ExecResult } from "../src/engine.js";
-import { FORWARDED_AGENT, remoteCommand, shQuote, type SshTransport, UNINSTALL_SH } from "../src/machine.js";
+import { FORWARDED_AGENT, remoteCommand, shQuote, simTransport, type SshTransport, UNINSTALL_SH } from "../src/machine.js";
+import { cgroupMemoryLimit, readEngine } from "../src/capacity.js";
 import { checkoutOnHost, planShip, snapshot } from "../src/ship.js";
 import { loadManifest } from "../src/manifest.js";
 import { CLI, cli, fixture, type Fixture, SECRET } from "./helpers.js";
@@ -365,4 +366,101 @@ test("status --all-machines: this machine's and every installed machine's enviro
   assert.ok(Array.isArray(o.environments));
   assert.ok(h.calls.every((c) => /'--read-only'/.test(c)), "the hosts are only read");
   assert.equal((await cli(f, ["status", "shop.main", "--all-machines"], { ssh: h.t })).code, 2, "no environment id with --all-machines");
+});
+
+// road-to-environments-wherever-they-run Phase 2: simulated machines on a real one. The real host's
+// run is docs/evidence/environment-tiers-reading.md § Phase 2; these pin the laptop's half.
+
+/** A transport that records every call and answers from `reply` (default: success, empty). */
+function recorder(reply: (alias: string, command: string) => Partial<ExecResult> = () => ({})): { t: SshTransport; calls: { alias: string; command: string; input: string }[] } {
+  const calls: { alias: string; command: string; input: string }[] = [];
+  const t: SshTransport = {
+    exec(alias, command, opts = {}) {
+      calls.push({ alias, command, input: String(opts.input ?? "") });
+      return Promise.resolve({ code: 0, stdout: "", stderr: "", ...reply(alias, command) });
+    },
+    gitUrl: (_a, p) => p,
+    gitEnv: () => ({ GIT_SSH_COMMAND: "ssh" }),
+    forward: async () => 0,
+  };
+  return { t, calls };
+}
+
+/** The laptop's registry with the real machine `big` (installed) and, if given, simulated machines on it. */
+function registry(f: Fixture, sims: { name: string; installed?: boolean }[] = []): void {
+  fs.mkdirSync(f.home, { recursive: true, mode: 0o700 });
+  const inst = (home: string) => ({ at: "2026-12-12T09:00:00Z", version: "0.1.0", user: "root", home, runtime: "/root/.event4u/environment-runtime", bin: "/root/.event4u/environment-runtime/bin/agent-environment", arch: "x64", docker: true });
+  const machines = [
+    { name: "big", ssh: "big-host", added: "2026-12-12T09:00:00Z", tier: "rented", installed: inst("/home/agent/.event4u/environment") },
+    ...sims.map((x) => ({ name: x.name, ssh: "big-host", added: "2026-12-12T09:00:00Z", tier: "rented", installed: x.installed ? inst("/root/.event4u/environment") : null, simulated: { on: "big", container: `ae-sim-${x.name}`, network: `ae-sim-${x.name}`, volume: `ae-sim-${x.name}-docker`, memory: null, cpus: null } })),
+  ];
+  fs.writeFileSync(path.join(f.home, "machines.json"), JSON.stringify({ schema: 1, machines }), { mode: 0o600 });
+}
+
+test("machine add --simulated: a person's act on a real machine, its limits checked, the container named and recorded", async (t) => {
+  const f = fixture(t);
+  registry(f);
+  const r = recorder();
+  assert.equal((await cli(f, ["machine", "add", "s1", "--on", "big", "--simulated"], { ssh: r.t })).code, 2, "an agent may not hand out the host's root");
+  assert.equal((await cli(f, ["machine", "add", "s1", "--simulated"], { tty: true, ssh: r.t })).code, 2, "needs --on");
+  assert.equal((await cli(f, ["machine", "add", "s1", "--on", "big", "--simulated", "--ssh", "x"], { tty: true, ssh: r.t })).code, 2, "not --ssh");
+  assert.equal((await cli(f, ["machine", "add", "s1", "--on", "big", "--simulated", "--memory", "lots"], { tty: true, ssh: r.t })).code, 2, "a limit docker run reads");
+  assert.equal((await cli(f, ["machine", "add", "s1", "--on", "big", "--memory", "4g"], { tty: true, ssh: r.t })).code, 2, "--memory belongs to a simulated machine");
+  assert.equal(r.calls.length, 0, "nothing reached the host while refused");
+  const add = await cli(f, ["machine", "add", "s1", "--on", "big", "--simulated", "--memory", "2g", "--cpus", "1.5", "--json"], { tty: true, ssh: r.t });
+  assert.equal(add.code, 0, add.stderr);
+  const call = r.calls[0] as { alias: string; command: string; input: string };
+  assert.equal(call.alias, "big-host");
+  assert.match(call.command, /docker run "\$@" ae-sim-base:1/);
+  assert.match(call.command, /--privileged/);
+  assert.match(call.command, /'s1' '2g' '1\.5'$/);
+  assert.match(call.input, /^FROM ubuntu:24\.04/, "the image comes on standard input");
+  const rec = (await cli(f, ["machine", "list", "--json"])).json().machines.find((m: { name: string }) => m.name === "s1");
+  assert.deepEqual(rec.simulated, { on: "big", container: "ae-sim-s1", network: "ae-sim-s1", volume: "ae-sim-s1-docker", memory: "2g", cpus: "1.5" });
+  assert.equal((await cli(f, ["machine", "add", "s2", "--on", "s1", "--simulated"], { tty: true, ssh: r.t })).code, 2, "not on a simulated machine");
+});
+
+test("a simulated machine is reached through its real machine: docker exec, a Git push over ext::, nothing by its own alias", async () => {
+  const r = recorder();
+  const t = simTransport(r.t, "big-host", { container: "ae-sim-s1" }, () => "/root/.event4u/environment-runtime/node/bin/node");
+  await t.exec("ignored", remoteCommand(["agent-environment", "status", "--json"], { cwd: "/x y" }), { input: "in" });
+  const c = r.calls[0] as { alias: string; command: string; input: string };
+  assert.equal(c.alias, "big-host");
+  const words = spawnSync("sh", ["-c", `set -- ${c.command}; printf '%s\\0' "$@"`], { encoding: "utf8" }).stdout.split("\0").slice(0, -1);
+  assert.deepEqual(words.slice(0, 6), ["docker", "exec", "-i", "ae-sim-s1", "sh", "-c"]);
+  assert.equal(words[6], `cd '/x y' && 'agent-environment' 'status' '--json'`, "the inner command reaches the container's shell unchanged");
+  assert.equal(c.input, "in");
+  assert.equal(t.gitUrl("ignored", "/root/store/a"), "ext::ssh -o BatchMode=yes -o ConnectTimeout=15 -- big-host docker exec -i ae-sim-s1 git %s /root/store/a");
+  assert.deepEqual(t.gitEnv(), { GIT_SSH_COMMAND: "ssh", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.ext.allow", GIT_CONFIG_VALUE_0: "always" });
+});
+
+test("the way out: uninstall --data removes a simulated machine's container, network and volume; its real machine waits for it", async (t) => {
+  const f = fixture(t);
+  registry(f, [{ name: "s1", installed: true }]);
+  const r = recorder((_a, cmd) => (/status.*--json.*--read-only/.test(cmd) ? { stdout: JSON.stringify({ contract: 1, environments: [{ id: "shop.main" }] }) } : {}));
+  assert.equal((await cli(f, ["machine", "uninstall", "big", "--data"], { tty: true, ssh: r.t })).code, 2, "the real machine still carries s1");
+  assert.equal((await cli(f, ["machine", "remove", "big", "--force"], { tty: true, ssh: r.t })).code, 2, "not even with --force");
+  assert.equal((await cli(f, ["machine", "uninstall", "s1"], { tty: true, ssh: r.t })).code, 2, "environments first: --data");
+  const u = await cli(f, ["machine", "uninstall", "s1", "--data", "--json"], { tty: true, ssh: r.t });
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(u.json().destroyed, "ae-sim-s1");
+  const destroy = r.calls.at(-1) as { alias: string; command: string };
+  assert.equal(destroy.alias, "big-host");
+  assert.match(destroy.command, /docker rm -f "\$C"/);
+  assert.match(destroy.command, /'s1'$/);
+  assert.ok(!/docker exec/.test(destroy.command.split("docker rm")[0] ?? ""), "the destroy runs on the real machine, not inside");
+  assert.ok(r.calls.some((x) => /^'docker' 'exec' '-i' 'ae-sim-s1'/.test(x.command) && /remove.*shop\.main.*--data/.test(x.command)), "the environment was removed inside first");
+});
+
+test("a container's memory limit is the engine's memory for the machine verdict (2.2)", async () => {
+  assert.equal(cgroupMemoryLimit(() => "2147483648\n"), 2147483648);
+  assert.equal(cgroupMemoryLimit(() => "max\n"), null);
+  assert.equal(cgroupMemoryLimit(() => {
+    throw new Error("ENOENT");
+  }), null);
+  const engine = { run: async (args: string[]) => (args[0] === "info" ? { code: 0, stdout: String(32 * 1024 ** 3), stderr: "" } : args[0] === "ps" ? { code: 0, stdout: "", stderr: "" } : { code: 0, stdout: "", stderr: "" }) };
+  const capped = await readEngine(engine as never, () => 2 * 1024 ** 3);
+  assert.equal(capped.totalBytes, 2 * 1024 ** 3, "the limit, not the host's 32 GiB");
+  const free = await readEngine(engine as never, () => null);
+  assert.equal(free.totalBytes, 32 * 1024 ** 3);
 });
