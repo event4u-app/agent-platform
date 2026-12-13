@@ -1,0 +1,49 @@
+# Manual, non-gating measurement for env-repository 5.5b: where git's writes land when a folder it was given is
+# swapped for a link during its run (scripts/probes/git-midrun.mjs). Nothing requires this workflow; it uploads
+# one report per platform. The pull_request trigger is limited to the probe's own files, so a change to the probe
+# measures itself and a workflow that exists only on a branch can run at all.
+name: git mid-run probe (env-repository 5.5b)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/git-midrun-probe.yml
+      - scripts/probes/**
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: git --version
+      # The swap is made by git's own reference-transaction hook; on Windows the hook's node script makes a junction.
+      - run: node scripts/probes/git-midrun.mjs > "probe-${{ runner.os }}.md"
+      - run: cat "probe-${{ runner.os }}.md"
+      # Syscall evidence on Linux: every write git makes, before and after the swap, by what its path is relative to.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q strace
+          node scripts/probes/git-midrun.mjs --strace > strace-summary.md
+          cat strace-summary.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: git-midrun-${{ runner.os }}
+          path: |
+            *.md
+            strace/
+          if-no-files-found: error
