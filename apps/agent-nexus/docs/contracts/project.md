@@ -249,7 +249,10 @@ the name. The only action is `--fetch <member>`: `git fetch` in that one member
 no fast-forward, no write to any working tree. The fetch runs in the member's own
 git directory held as git's working directory, reached from the member folder by
 plain names, so a member or git directory swapped for a link is refused and gets
-nothing; submodules are not fetched (environment-repository 5.5c).
+nothing; submodules are not fetched (environment-repository 5.5c). A git directory holding a
+link (among its entries, or below `objects`, `refs` or `logs`; a linked tree's own entry and its
+repository's git directory both) is refused before git starts: git opens those by name and would
+write behind the link (5.5d).
 
 ```json
 {

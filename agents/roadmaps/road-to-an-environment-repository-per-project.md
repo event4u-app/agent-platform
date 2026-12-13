@@ -509,7 +509,7 @@ reaches every member's sessions.
       device and inode, every folder on the way a plain one, so a folder spelled in another case on a case-insensitive
       file system is still fetched. Left for 5.5d: findings on the shared confined removal, the hold and a held git
       directory's descendants.
-- [ ] **5.5d The confined removal's descendants and the hold's return** (from 5.5c's Codex review; pre-existing in
+- [x] **5.5d The confined removal's descendants and the hold's return** (from 5.5c's Codex review; pre-existing in
       `packages/app-support` `removeConfined`/`inConfined`, used by 5.5's and 5.5c's removals alike): (1) the recursive
       remove renames the entry aside in the held parent, then Node's `rmSync` walks its descendants by path, so a
       descendant swapped for a link during that walk can have files deleted behind it; (2) `dropTree` ignores a failed
@@ -523,6 +523,35 @@ reaches every member's sessions.
       inside `rmSync`'s own walk or git's run, and Agent Environment's sweep never leaves the member name absent. Closes when the remove walks descendants held one
       folder at a time (or records why not), a failed entry removal is reported, the hold returns by a held handle or
       records why Node cannot, and a sweep steps inside the recursive walk.
+      done (2026-12-13): each item seen red first, then fixed in `packages/app-support` (re-vendored into Nexus, Switch
+      and Environment) and its callers. (1) `removeConfined` with `recursive` walks the removed folder one folder at a
+      time (`removeTreeHeld`): entered by its plain name from the held folder above, checked by device and inode, emptied
+      by plain names, left by `..` and checked again; a link is removed as a link, never entered; `recoverAsides`
+      finishes a stopped remove the same way. (2) `dropTree` reports a `worktrees/<id>` entry that stayed after the tree
+      went: `worktrees remove` says it (`registrationLeft` in `--json`, the text after "But", an alert toast in the
+      window, en+de), a start's rollback prints it (`removeWorktree`'s `left`). (3) `inConfined` returns through
+      `/proc/self/fd` on Linux; on macOS (`/dev/fd/N` refused, measured) and Windows by the path with the identity
+      checked after, the file system's root when the path reaches another folder. (4) `linksBelow` / `gitDirLink`: a git
+      directory holding a link among its entries or below `objects`, `refs`, `logs` is refused before git starts in
+      Nexus's fresh fetch, `worktree add` (also `worktrees`), `update-ref -d` (the branch then stays and is said) and
+      `project git --fetch` (a linked tree's entry and its repository's git directory), and in Agent Environment's member
+      fetch. (5) `removeConfined(…, {expect})`: the tree and its entry are removed only while each is the folder checked
+      (`removeLinkedTree` reads the entry's identity around its registration check). The Environment sweep now also
+      leaves the member name absent (no defect found: setup still answers). Tests: `NX:tests/confined-held.test.ts`
+      (walk sweep stepping inside the walk, return), `NX:tests/held-writes-elsewhere.test.ts` (replaced tree and entry
+      after every step, entry left reported for `removeTree` and `removeWorktree`, six git-directory link cases),
+      `NX:gui/src/v3/worktrees.test.tsx` (toast en+de), `apps/agent-environment/tests/setup.test.ts` (absent sweep, two
+      link cases). What stays is recorded in ADR-012 § The confined removal and the hold: the return on macOS and
+      Windows (5.5f), the instant before a now empty folder's `rmdir` (5.5f), and the moment between the link check and
+      git opening a folder, which is git's own run (5.5b).
+- [ ] **5.5f What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
+      and Windows the return from a hold is by the earlier folder's path (Node has no `fchdir`; macOS refuses
+      `chdir("/dev/fd/N")`): a path swapped meanwhile ends at the file system's root instead of the folder left; (2) the
+      instant between the `lstat` of a now empty folder of a removed tree and its `rmdir` by name, in which an empty
+      folder put there would be removed. Closes when Node offers a held return (`fchdir`, or `chdir` to a descriptor's
+      path on macOS) or `rmdir` relative to a descriptor and the hold uses it, with
+      `NX:tests/confined-held.test.ts`'s return test asserting the folder left on every platform; re-check on each Node
+      major.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 

@@ -167,6 +167,39 @@ what Windows gives for a 128-bit file id, not checked here). A file system witho
   stable index (`ino` 0, as FAT/exFAT may give) has nothing to pin; Agent Environment pins nothing
   there and says so for `project pin`.
 
+## The confined removal and the hold (environment-repository 5.5d, 2026-12-13)
+
+Node has `chdir` but no `fchdir`, `openat`, `unlinkat` or `mkdirat`. The writes around a tree
+reach a folder only as the process's working directory (`inConfined`, 5.5); what that leaves:
+
+- **A removed folder's descendants** are removed one folder at a time, each entered by its plain
+  name from the held folder above, checked to be the folder `lstat` saw (device and inode), and
+  emptied by plain names; the walk goes back by `..` and checks the folder it reaches. A link at any
+  name is removed as a link, never entered or followed: nothing behind a link swapped in at any
+  step (`removeTreeHeld`, `NX:tests/confined-held.test.ts`, whose sweep steps inside the walk).
+  Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
+  an empty folder put at that name inside the removed, aside-named tree would be removed instead
+  (environment-repository 5.5f).
+- **The way back from a hold.** On Linux the folder left is held open and returned to through
+  `/proc/self/fd/<fd>`. On macOS `chdir("/dev/fd/<fd>")` is refused (`ENOTDIR`, measured with Node
+  26 on macOS 26) and Windows has no such path, so there the return is by the folder's path and its
+  identity is checked after: a path that now reaches another folder (the earlier one swapped for a
+  link while the hold ran) makes the file system's root the working directory, never that folder.
+  Trusted there: nothing is done in the earlier folder after the return; the cost is that a process
+  whose working directory was swapped ends at `/` (or the drive's root) (environment-repository 5.5f). Windows refuses to rename
+  the held folder and the folders above it, so a swap during the hold itself cannot happen there.
+- **Bound to what was checked.** A remove may be given the identity the caller checked
+  (`removeConfined(…, {expect})`); the tree and its `worktrees/<id>` entry are removed only while
+  each is the folder checked (`dropTree`), and an entry that stays after the tree went is reported
+  (`registrationLeft`, `MadeWorktree` removal's `left`), never hidden.
+- **A held git directory's own folders.** Git opens `objects`, `refs`, `logs` (and a linked tree's
+  common directory) by name after it starts. A git directory holding a link among its entries or
+  below those folders is refused before git starts (`linksBelow`, `gitDirLink`; Nexus's fetches,
+  `worktree add`, `update-ref -d`, Agent Environment's member fetch). Trusted: the moment between
+  that check and git opening a folder, which is git's own run and is measured by
+  environment-repository 5.5b; the sweeps observe steps at the return of a Node call and cannot
+  step inside git's run.
+
 ## Not decided here
 
 - The push passing the harness's seam (harness 2.7) — when that seam exists.
