@@ -501,9 +501,10 @@ once and are moved, not drawn twice.
 - [x] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
       that call the same CLI (`--json`), never a second engine. verify: the window shows an
       environment that the CLI started, and the CLI sees one the window started.
-- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an <!-- blocked-by: nexus-window -->
+- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an
       edit in one is visible in the other on its next read. Nexus stays the place where
       environments meet sessions; the own window never reads a Nexus store.
+      ready (rescreen 2026-12-13): the `nexus-window` blocker is resolved (record below). Both windows read the same CLI: Nexus's card `NX:gui/src/v3/environment-cards.tsx:51` and this product's `AE:gui/src/App.tsx:124` both extend, and both parse `status --json` with `packages/environment-ui` (`parseStatus`). Doable here: a contract test that one `status --json` reading gives the same ids and deadlines through both windows' adapters and that an extend shows in the next read of both. The side-by-side look at two installed windows stays a person's.
 - [x] **11.4 Every surface for the new app**: languages (English, German), three platforms,
       stores, what the app may run, a way to remove the app and everything it made, docs.
 
@@ -519,7 +520,7 @@ once and are moved, not drawn twice.
 
 ### blocker: nexus-window
 
-- **Status:** open
+- **Status:** resolved (rescreen 2026-12-13): Nexus's Phase 2 is all `[x]` on main (`NX:agents/roadmaps/road-to-environments-started-from-nexus.md`, 2.3 with #170), built from `packages/environment-ui`; both cards have Extend (`NX:gui/src/v3/environment-cards.tsx:51`, `AE:gui/src/App.tsx:124`). 11.3's own check is now doable.
 - **Owner:** `road-to-environments-started-from-nexus` (Nexus roadmap, Phase 2)
 - **Blocks:** 11.3
 - **What to do:** build Nexus's window phase from `packages/environment-ui` (D15), then open the same environment in both windows, extend it in one and read it in the other.
