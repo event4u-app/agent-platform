@@ -86,6 +86,8 @@ test("removeTree: a tree whose .git file names another tree's registration stays
   withTree(made)(root);
   const a = made.get(root)!;
   const b = newWorktree(path.join(root, "app"), "claude", { name: "t2", base: "here" });
+  // Removed first: git marks the .git file hidden on Windows, which refuses to open a hidden file for overwriting.
+  fs.rmSync(path.join(a.dir, ".git"));
   fs.writeFileSync(path.join(a.dir, ".git"), fs.readFileSync(path.join(b.dir, ".git"), "utf8"));
   const r = removeTree(a.dir, { yes: true }, removeDeps());
   assert.equal(r.removed, false);
