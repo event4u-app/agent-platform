@@ -12,6 +12,8 @@ export interface GitResult {
   readonly status: number;
   readonly stdout: string;
   readonly stderr: string;
+  /** Set when `guard` refused the call: git did not start. */
+  readonly refused?: string;
 }
 
 export const GIT_ALLOW_PROTOCOL = "https:http:ssh:git:file";
@@ -21,14 +23,17 @@ export const GIT_ALLOW_PROTOCOL = "https:http:ssh:git:file";
  * the checked folder, so a folder swapped for a link meanwhile redirects nothing; throws when `held` changed before it
  * was held). Git missing from PATH is exit 1; a Git error is the caller's to read.
  */
-export function runGit(args: readonly string[], opts: { cwd: string; env: Env } | { held: ConfinedDir; env: Env }): GitResult {
+export function runGit(args: readonly string[], opts: { cwd: string; env: Env } | { held: ConfinedDir; env: Env; guard?: () => string | null }): GitResult {
   if ("cwd" in opts && !exists(opts.cwd)) throw new EnvError(EXIT.failed, `${opts.cwd} does not exist; git was not started`);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(opts.env)) if (v !== undefined) env[k] = v;
   env.GIT_TERMINAL_PROMPT = "0";
   env.GIT_ALLOW_PROTOCOL = GIT_ALLOW_PROTOCOL;
   const spawn = (cwd?: string) => spawnSync("git", [...args], { ...(cwd === undefined ? {} : { cwd }), env, shell: false, encoding: "utf8", input: "", windowsHide: true });
-  const r = "cwd" in opts ? spawn(opts.cwd) : inConfined(opts.held, () => spawn());
+  // `guard` runs in the same hold, right before git starts (environment-repository 5.5d): a reason refuses the call.
+  let refused: string | null = null;
+  const r = "cwd" in opts ? spawn(opts.cwd) : inConfined(opts.held, () => ((refused = opts.guard?.() ?? null) === null ? spawn() : null));
+  if (r === null) return { status: 1, stdout: "", stderr: refused ?? "", refused: refused ?? "" };
   if (r.error) {
     if ((r.error as NodeJS.ErrnoException).code === "ENOENT") throw new EnvError(EXIT.failed, "git is not installed or not on PATH; setup needs it to clone and fetch members");
     throw new EnvError(EXIT.failed, `git could not be started: ${r.error.message}`);

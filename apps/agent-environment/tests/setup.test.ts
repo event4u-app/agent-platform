@@ -1023,6 +1023,27 @@ for (const sub of ["objects", "refs/remotes"]) {
   });
 }
 
+test("5.5d review: a member's .git with a commondir file naming another repository is not fetched, and that repository gets nothing", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+  fs.writeFileSync(path.join(api.work, "NEW"), "new\n");
+  git(b, api.work, "add", ".");
+  git(b, api.work, "commit", "-q", "-m", "new");
+  git(b, api.work, "push", "-q", "origin", "main");
+  const other = path.join(b.root, "other");
+  git(b, b.root, "clone", "-q", api.url, other);
+  git(b, other, "reset", "-q", "--hard", "HEAD~1");
+  git(b, other, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const before = tree(path.join(other, ".git", "refs"));
+  fs.writeFileSync(path.join(repo, "api", ".git", "commondir"), path.join(other, ".git"));
+  const out = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+  assert.notEqual(out?.result, "fetched");
+  assert.match(out?.reason ?? "", /commondir/);
+  assert.equal(tree(path.join(other, ".git", "refs")), before);
+});
+
 test("5.5c review: a member whose .git is a link to another repository's .git below the root is not fetched there", (t) => {
   if (!linksAvailable(t)) return t.skip("directory links are not available here");
   const b = box(t);

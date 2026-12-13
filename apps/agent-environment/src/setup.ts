@@ -356,27 +356,44 @@ function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcom
   // At the member's own place: a .git that is a link to another repository's .git below the root resolves to a plain
   // folder too, and is refused here.
   if (!held || !root || !atOwnPlace(root, m.path, held)) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
-  // Git opens the git directory's objects, refs and logs by name and would write behind a link there (5.5d); a check
-  // of the moment before git starts, what changes while it runs is git's own run (5.5b).
-  let links: string[];
-  try {
-    links = linksBelow(held, ["objects", "refs", "logs"]);
-  } catch {
-    return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
-  }
-  if (links.length) return { result: "skipped", reason: `its .git holds a link (${links[0]}), and git would write behind it; setup never fetches it` };
+
   // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
   let r;
   try {
     // As git uses it (after url.<base>.insteadOf): a relative folder would resolve from the held .git, not the member.
     const url = runGit(["-c", "core.fsmonitor=false", "ls-remote", "--get-url", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." } }).stdout.trim();
     if (!path.isAbsolute(url) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url) && !/^[^/]+:/.test(url)) return { result: "skipped", reason: "its origin is a relative folder; setup leaves it" };
-    r = runGit(["-c", "core.fsmonitor=false", "fetch", "--no-recurse-submodules", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." } });
+    r = runGit(["-c", "core.fsmonitor=false", "fetch", "--no-recurse-submodules", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." }, guard: () => gitDirRefusal(held) });
+    if (r.refused) return { result: "skipped", reason: r.refused };
   } catch (e) {
     if (e instanceof EnvError) throw e;
     return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
   }
   return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
+}
+
+/**
+ * Why git must not fetch into the held `.git` (environment-repository 5.5d), checked in the hold that starts the fetch:
+ * a link among its entries or below the folders git opens by name to write (objects, refs, logs, reftable), or a
+ * `commondir` file, which would make git write in another repository's git directory; null when there is none.
+ */
+function gitDirRefusal(held: ConfinedDir): string | null {
+  let links: string[];
+  try {
+    links = linksBelow(held, ["objects", "refs", "logs", "reftable"]);
+  } catch {
+    return "its .git changed before the fetch; setup never fetches it";
+  }
+  if (links.length) return `its .git holds a link (${links[0]}), and git would write behind it; setup never fetches it`;
+  // Called in the hold: the plain name is the held .git's own entry (a link there counts too).
+  let named = true;
+  try {
+    fs.lstatSync("commondir");
+  } catch {
+    named = false;
+  }
+  if (named) return "its .git names another git directory (commondir), which git would write in; setup never fetches it";
+  return null;
 }
 
 /**
