@@ -80,7 +80,7 @@ test("project import-environment <dir> --json makes the project from the checked
 
   const text = run(home, s, ["project", "import-environment", repo], env);
   assert.match(text.stdout, /already holds every checked-out member/);
-  assert.match(text.stdout, /\(agent-environment setup clones them\): docs/);
+  assert.ok(text.stdout.includes(`(agent-nexus project setup ${repo} clones them): docs`), text.stdout);
 
   assert.equal(run(home, s, ["project", "add-repo", id, admin, "--json"], env).status, 0);
   const shown = run(home, s, ["project", "share-environment", id], env);

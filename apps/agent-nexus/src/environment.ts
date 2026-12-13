@@ -41,6 +41,13 @@ export const ACT_TIMEOUT_MS = 180_000;
  * out before the product does, so nothing is killed half-way.
  */
 export const SWEEP_TIMEOUT_MS = 30 * 60_000;
+/**
+ * `setup` clones every missing member of an environment repository and fetches the others, one after another, and
+ * the product sets Git no timeout of its own; `setup --undo` checks and removes whole checkouts. A call this bridge
+ * cuts off stops the product mid-clone and shows the person no result, so the bridge waits long: 30 minutes covers
+ * several large clones over a slow line.
+ */
+export const SETUP_TIMEOUT_MS = 30 * 60_000;
 /** Far above any status of one machine; a larger answer is not Agent Environment's. */
 export const ENVIRONMENT_OUTPUT_CAP = 8 * 1024 * 1024;
 
@@ -124,6 +131,7 @@ export function timeoutFor(args: readonly string[]): number {
   // A share preview (`share --preview`, `lifetime --share-for … --preview`) computes the facts and changes nothing.
   if ((sub === "share" || sub === "lifetime") && args.includes("--preview")) return READ_TIMEOUT_MS;
   if (sub === "sweep") return SWEEP_TIMEOUT_MS;
+  if (sub === "setup") return SETUP_TIMEOUT_MS;
   if (ACTS.has(sub)) return ACT_TIMEOUT_MS;
   if (sub === "settings" && (args[1] === "set" || args[1] === "unset")) return ACT_TIMEOUT_MS;
   // --services asks the engine for every part's state.

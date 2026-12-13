@@ -37,6 +37,7 @@ import {
 } from "../projects.js";
 import { StoreRefused } from "../store-guard.js";
 import { importEnvironment, shareEnvironment } from "../environment-import.js";
+import { setupEnvironment, setupFolder, setupText, undoText } from "../environment-setup.js";
 
 const USAGE = [
   "usage: agent-nexus project list [--all] [--json]",
@@ -50,6 +51,7 @@ const USAGE = [
   "       agent-nexus project import-ide <project> --expect V [--json]",
   "       agent-nexus project import-environment [<dir>] [--project P] [--name N] [--expect V] [--json]",
   "       agent-nexus project share-environment <project> [--write --expect V] [--json]",
+  "       agent-nexus project setup [<dir> | --project P] [--with M,… | --undo] [--json]",
   "       agent-nexus project resolve [<dir>] [--project P] [--repo R] [--start] [--json]",
   "       agent-nexus project git <project> [--fetch <member>] [--json]",
   "       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--advisor A] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]",
@@ -173,7 +175,7 @@ function cmdImportEnvironment(dir: string | undefined, flags: Record<string, str
   const name = str("name");
   const expect = str("expect");
   const r = importEnvironment({ ...(dir !== undefined ? { dir } : {}), ...(project !== undefined ? { project } : {}), ...(name !== undefined ? { name } : {}), ...(expect !== undefined ? { expect } : {}) });
-  const missing = r.missing.length ? `\nNot checked out (agent-environment setup clones them): ${r.missing.map((m) => `${m.name} (${m.path}, ${m.state})`).join(", ")}` : "";
+  const missing = r.missing.length ? `\nNot checked out (agent-nexus project setup ${r.repository} clones them): ${r.missing.map((m) => `${m.name} (${m.path}, ${m.state})`).join(", ")}` : "";
   const text = r.written ? `${line(r.project)} — from ${r.repository}${r.added.length ? `\nAdded: ${r.added.join(", ")}` : ""}` : `${line(r.project)} already holds every checked-out member of ${r.repository}`;
   out(!!flags.json, { ...r, project: view(r.project) }, `${text}${missing}`);
 }
@@ -190,6 +192,21 @@ function cmdShareEnvironment(ref: string | undefined, flags: Record<string, stri
       ? `Written to ${r.repository}/agent-environment.yml: ${adds.map((c) => c.member).join(", ")}. The change is yours to commit there (git checkout -- agent-environment.yml drops it).`
       : `${r.repository}/agent-environment.yml would gain: ${adds.map((c) => `${c.member} (${c.path})`).join(", ")}. Write it: agent-nexus project share-environment ${ref} --write --expect ${r.version}`;
   out(!!flags.json, r, text);
+}
+
+function cmdSetup(dir: string | undefined, flags: Record<string, string | boolean>): void {
+  for (const k of ["project", "with"]) if (flags[k] === true) throw new ProjectError("bad-value", `--${k} needs a value`);
+  const project = typeof flags.project === "string" ? flags.project : undefined;
+  if (dir === undefined && project === undefined) die(USAGE);
+  const undo = flags.undo === true;
+  const withs = typeof flags.with === "string" ? flags.with.split(",").map((w) => w.trim()).filter(Boolean) : [];
+  const input = { ...(dir !== undefined ? { dir } : {}), ...(project !== undefined ? { project } : {}), with: withs, undo };
+  const json = !!flags.json;
+  // The product answers only at the end; a person at a terminal learns at once what the wait is for.
+  if (!json) console.error(undo ? `Removing what setup cloned in ${setupFolder(input)}…` : `Cloning the missing members of ${setupFolder(input)} and fetching the others; this can take minutes…`);
+  const r = setupEnvironment(input);
+  out(json, r.json, undo ? undoText(r.json) : setupText(r.json));
+  if (r.exit !== 0) process.exit(r.exit);
 }
 
 function cmdSetDefault(ref: string | undefined, flags: Record<string, string | boolean>): void {
@@ -300,6 +317,8 @@ export function cmdProject(positional: string[], flags: Record<string, string | 
         return cmdImportEnvironment(rest[0], flags);
       case "share-environment":
         return cmdShareEnvironment(rest[0], flags);
+      case "setup":
+        return cmdSetup(rest[0], flags);
       case "resolve":
         return cmdResolve(rest[0], flags);
       case "git":
