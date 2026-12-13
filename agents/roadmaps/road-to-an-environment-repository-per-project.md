@@ -635,7 +635,8 @@ reaches every member's sessions.
       `chdir("/dev/fd/N")`): a path swapped meanwhile ends at the file system's root instead of the folder left; (2) the
       instant between the `lstat` of a now empty folder of a removed tree and its `rmdir` by name, in which an empty
       folder put there would be removed; (3) on Windows, the instant between the re-checked `lstat` of a read-only file
-      whose remove was refused and the `chmod` that makes it writable. Closes when Node offers a held return (`fchdir`, or `chdir` to a descriptor's
+      whose remove was refused and the `chmod` that makes it writable (measured on windows-latest, Node 22.17 and 24:
+      libuv's unlink removes a read-only file itself, so the retry is not reached there; the test checks that first). Closes when Node offers a held return (`fchdir`, or `chdir` to a descriptor's
       path on macOS) or `rmdir` relative to a descriptor and the hold uses it, with
       `NX:tests/confined-held.test.ts`'s return test asserting the folder left on every platform; re-check on each Node
       major.

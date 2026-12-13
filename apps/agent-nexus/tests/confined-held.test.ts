@@ -504,6 +504,18 @@ test("removeConfined recursive (5.5d): a read-only file below is removed (Window
 
 test("removeConfined recursive on Windows (5.5d review 6): a read-only file swapped for a link before the retry keeps the link's target read-only", { skip: WIN ? false : "Windows only: the chmod retry exists there" }, (t) => {
   const root = realTmp("nx-held-");
+  // Measured on windows-latest (Node 22.17 and 24, PR #189): libuv's unlink clears the read-only attribute itself, so
+  // the refused unlink this retry answers does not happen there. Checked here, not assumed.
+  const probe = path.join(root, "probe");
+  fs.writeFileSync(probe, "x");
+  fs.chmodSync(probe, 0o444);
+  try {
+    fs.unlinkSync(probe);
+    return t.skip("this Windows removes a read-only file with unlink itself (libuv): the chmod retry is never reached");
+  } catch {
+    fs.chmodSync(probe, 0o666);
+    fs.unlinkSync(probe);
+  }
   const c = confineDir(root, ["s"], msg);
   fs.mkdirSync(path.join(c.dir, "task"));
   fs.writeFileSync(path.join(c.dir, "task", "ro"), "x");

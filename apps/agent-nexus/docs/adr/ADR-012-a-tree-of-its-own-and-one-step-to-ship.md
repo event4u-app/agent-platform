@@ -242,7 +242,8 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   the outer folder stops the outer one.
   Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
   an empty folder put at that name inside the removed, aside-named tree would be removed instead
-  (environment-repository 5.5g), and on Windows the instant between that re-check and the `chmod`.
+  (environment-repository 5.5g), and on Windows the instant between that re-check and the `chmod` (not reached on windows-latest with Node
+  22.17 or 24, whose unlink removes a read-only file itself).
 - **The way back from a hold.** On Linux the folder left is held open and returned to through
   `/proc/self/fd/<fd>`. On macOS `chdir("/dev/fd/<fd>")` is refused (`ENOTDIR`, measured with Node
   26 on macOS 26) and Windows has no such path, so there the return is by the folder's path and its
