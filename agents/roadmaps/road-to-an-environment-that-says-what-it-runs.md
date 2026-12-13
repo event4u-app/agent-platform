@@ -7,9 +7,12 @@ relates:
   - slug: road-to-an-environment-every-tree-can-start
     relation: amends
     note: "Its `ready` (2.8), capacity (Phase 6 notes, `capacity.ts`) and tree resolution (`trees.ts`) say less than a person reads into them. This file makes them say what runs; it adds no new product surface."
-  - slug: road-to-two-consumer-environments-side-by-side
+  - slug: road-to-two-environments-side-by-side
     relation: informs
-    note: "That file's reference matrix (its 2.2) is only evidence once `verified`, the source record and honest capacity exist; its gate G2 waits on Phases 1–3 here."
+    note: "That file's reference matrix (its 2.4) is only evidence once `verified`, the source record and honest capacity exist; its gate G-pair waits on Phases 1–3 here."
+  - slug: road-to-environments-that-leave-the-project-untouched
+    relation: informs
+    note: "The source record says which tree runs; that file makes the mapping of a tree into the containers unambiguous (its 2.1, reproduced in round inbox-2026-12-k) and keeps the project's wiring (its 2.2–2.3)."
   - slug: road-to-environments-wherever-they-run
     relation: consumes
     note: "Capacity on a simulated or remote machine uses that file's machine model and limit; this file adds no second machine reader."
@@ -26,6 +29,11 @@ relates:
 > in the round's intake note. Plan: [`27`](../plan/27-an-environment-with-its-own-room-and-name.md).
 >
 > **Pin:** `main@2d89878f53`. `AE:` = `apps/agent-environment/`, `PL:` = repository root.
+>
+> **Arrivals:** 2 — latest `inbox-2026-12-k` (2026-12-13); earlier: `inbox-2026-12-j`. Round
+> `-k` kept this file (it was project-neutral already) and added two regression cases: a
+> source record must name the tree a nested repository maps to (1.2), and a nested engine that
+> reports 0 B per container reads `unknown` (3.1).
 >
 > **Council:** the four conflicts between the two final drafts were put to the council on
 > 2026-12-13 (2 of 2 seats, record `agents/runtime/council/responses/envroom-conflicts.md`,
@@ -87,7 +95,9 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
       dependency on `main` → started with `source: main` shown.
 - [ ] **1.2 The source record.** Plan and result name, per repository: path, origin
       (`flag` / `tree` / `main`), `HEAD`, dirty yes/no, role. `status --json` carries it as
-      `sources`; a tree whose `HEAD` changed between plan and start is planned again.
+      `sources`; a tree whose `HEAD` changed between plan and start is planned again. With nested
+      repositories the record names, per bind source and build context, the tree it was mapped to
+      — the same in either key order (`road-to-environments-that-leave-the-project-untouched` 2.1).
 - [ ] **1.3 What was built.** Per service with a `build`: the Dockerfile's digest, the lockfiles'
       digests and the image ID the container runs, in `sources`. A test changes the Dockerfile in
       tree A: A's record changes, B's does not.
@@ -115,7 +125,9 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
       lines returned; read once more when the list changed; missing, duplicate or unreadable
       lines → `unknown` with the reason. Regression tests: the four cases (both lines, one line,
       two zeros with running services, two plausible lines) plus a container that changed
-      between list and stats.
+      between list and stats, plus a nested engine that reports 0 B per running container
+      (`PL:docs/evidence/environment-tiers-reading.md:149`) — its environment is read at the
+      outer container's cgroup, never as zero.
 - [ ] **3.2 Foreign load.** Count the whole engine's use; show Agent Environment's share apart;
       take the smaller of engine limit, host and a simulated machine's limit; never add inner
       containers to the outer total. Plan value per limit:
@@ -125,7 +137,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 - [ ] **3.4 Weight from the selection.** The estimate adds the selected services' measured
       weights (reading page) instead of one flat number; the flat number stays the fallback.
 - [ ] **3.5 Shadow, then decide.** Old and new verdict are logged side by side for every start;
-      after the pilot (`road-to-two-consumer-environments-side-by-side` G2) the new verdict
+      after the pilot (`road-to-two-environments-side-by-side` G-pair) the new verdict
       becomes the one agents obey. A person still sees it and still decides.
 
 ## Phase 4 — Data and deadlines in sight

@@ -31,9 +31,12 @@ relates:
   - slug: road-to-an-environment-that-says-what-it-runs
     relation: informs
     note: "Round inbox-2026-12-j: `ready` (2.8), the capacity reading and the tree fallback say less than a reader assumes; that file makes them say what runs (sources / reachable / verified, unknown on an incomplete reading)."
-  - slug: road-to-two-consumer-environments-side-by-side
+  - slug: road-to-two-environments-side-by-side
     relation: informs
-    note: "Round inbox-2026-12-j: Phase 0 here measured one environment; that file runs two against a control group and the second-checkout data-loss chain."
+    note: "Round inbox-2026-12-j, made generic in round inbox-2026-12-k: Phase 0 here measured one environment on the owner's project; that file proves two side by side on fixture projects, then on a real project left unchanged."
+  - slug: road-to-environments-that-leave-the-project-untouched
+    relation: amends
+    note: "Round inbox-2026-12-k: the handover list G1–G4 to the project's repositories is gone; § Handovers now says what the wrapper does, and that file owns the open wrapper answers."
   - slug: road-to-an-environment-with-its-own-room-and-name
     relation: informs
     note: "Round inbox-2026-12-j: this file's Deferred row 'a host-level gateway with a name per environment' moved there, behind gate G-name; names, wrappers, own images, an engine per environment and leases are gated phases there."
@@ -66,10 +69,11 @@ relates:
 > were not re-read; they are marked as such. External systems the drafts studied are described,
 > not named (AGENTS.md § External sources).
 >
-> **Arrivals:** 2 — latest `inbox-2026-12-j` (2026-12-13); earlier: `inbox-2026-12-i`
-> (codenames only). The second round did not repeat a demand; it compared this product with a
-> colleague's Consumer instance manager and found what `ready` and capacity do not yet say
-> (§ What round `-j` found).
+> **Arrivals:** 3 — latest `inbox-2026-12-k` (2026-12-13); earlier: `inbox-2026-12-j`,
+> `inbox-2026-12-i` (codenames only). Round `-j` compared this product with a colleague's
+> instance manager and found what `ready` and capacity do not yet say (§ What round `-j` found).
+> Round `-k` set the floor that projects are not changed at all (§ What round `-k` found,
+> § Handovers).
 
 ## Goal
 
@@ -155,9 +159,22 @@ three new files so this one can close:
 | `ready` counts a 404 as answered | `AE:src/probe.ts:21` | `road-to-an-environment-that-says-what-it-runs` Phase 2 |
 | A missing tree silently runs the main checkout | `AE:src/trees.ts:26` | same file, 1.1 |
 | Capacity sees only own containers, halves on a missing stats line, `switch` is unchecked | `AE:src/capacity.ts:119-131`, `AE:src/commands/switch.ts:10` | same file, Phase 3 |
-| A second Consumer checkout started by hand may reach the main stack's customer DB (`--fresh`) — derived, not run | consumer-api's `AGENTS.md`, `Makefile`, `.env.example` (read by the drafts) | `road-to-two-consumer-environments-side-by-side` Phase 0 |
+| A second checkout of the owner's project started by hand may reach the main stack's databases — derived, not run | the project's own files (read by the drafts) | round `-k`: no project-specific check; the generic collision check of `road-to-environments-that-leave-the-project-untouched` 3.3 |
 | Path routing shares cookies between environments; the handover G2's cookie and `/api/` items exist only because of it | `AE:src/gateway.ts:2`, reading page § G1/G2 | `road-to-an-environment-with-its-own-room-and-name` Phase 1 (gated); G2 stays until host mode is proven |
 | Already fixed before the round closed: Nexus's native share and keep-forever dialogs named no machine | PR #196 | — |
+
+## What round `-k` found (verified at `9e52c1cd9c`)
+
+Round `inbox-2026-12-k` reviewed PR #199 with the owner: the projects are not to be changed, the
+reference tool not to be used. Every item of the old handover list has a wrapper answer
+(§ Handovers); two defects of the transform were reproduced offline:
+
+| Finding | Evidence | Now owned by |
+|---|---|---|
+| Nested repositories: the tree a path maps to depends on key order | `AE:src/compose.ts:83-90`, reproduced | `road-to-environments-that-leave-the-project-untouched` 2.1 |
+| An external network removed with a service also on a private network loses its alias | `AE:src/compose.ts:129, 162-168`, reproduced | same file, 2.2 |
+| Rendered files go into the tree without asking git whether it ignores them | `AE:src/render.ts:192-240` | same file, 1.2 |
+| The handover list asked the project for changes | § Handovers (old G1–G4) | replaced by "What the wrapper does" |
 
 ## What the sessions and the machine say (draft B, not re-read here)
 
@@ -594,24 +611,47 @@ once and are moved, not drawn twice.
 
 ## Handovers
 
-**To the project's repositories (Consumer), small and once:**
+**To the project's repositories: none.** Round `inbox-2026-12-k` replaced the former list
+G1–G4 of changes the project was to deliver, on the owner's word (2026-12-13):
 
-| # | Change | Needed by |
-|---|---|---|
-| G1 | One Compose file for one environment: existing images, no fixed names, no fixed host ports, no shared external network | 0.2 |
-| G2 | Addresses relative where the browser uses them; allowed origins and the dev server's allowed hosts from env; session cookie host-only with a name from env | 0.3, 8.3 |
-| G3 | A template database or a reproducible seed | 2.6 |
-| G4 | A health address for the web part and the API | 2.8 |
+> "Wichtig ist, dass wir an den Projekten nichts umbauen müssen. Ein Wrapper aussen drum, wie schon geplant ist ok." <!-- md-language-check: ignore -->
+
+Every item of the measured list (reading page,
+§ G1/G2) has a wrapper answer; owner of the open ones:
+[`road-to-environments-that-leave-the-project-untouched`](road-to-environments-that-leave-the-project-untouched.md).
+
+**What the wrapper does instead** (each item of the reading page's list):
+
+| Item | What the project brings | Wrapper answer | State |
+|---|---|---|---|
+| G1.1 | two repositories meet over one shared external network | both repositories in one Compose project; the external network replaced by one per environment **with its aliases kept** | dropping it: built (`AE:src/compose.ts:129`); aliases lost when a service also sits on a private network — reproduced, untouched 2.2 |
+| G1.2 | fixed host ports, several on all interfaces | the overlay drops `ports` | built (`compose.ts:146`) |
+| G1.3 | `restart: unless-stopped` | the overlay sets `"no"` | built |
+| G1.4 | `env_file: .env` in the tree is required | the rendered file mounted into the container; a tree file only when a host tool needs it and git ignores it | today written into the tree without an ignore check — untouched 1.2 |
+| G1.5 | an SSH secret and `~/.ssh` in every PHP container | the overlay drops both where the runtime does not need them | untouched 1.4 |
+| G1.6 | images built with a registry token; an environment never builds | a build by the wrapper with a tag per environment, the token as a build secret from the host | gated: room and name Phase 3 |
+| G1.7 | a restarter with the engine socket | a switch, off by default | built |
+| G1.8 | writable paths in the tree | a volume per environment per path, `HOME` set | measured working (reading page 0.2) |
+| G1.9–10 | debug twins, dashboards, PDF, mail | switches, off by default | built |
+| G2.1 | `/api/` used twice on one origin | the gateway puts the API under `/_api/`; the address comes from a runtime variable | measured working, no code change (reading page) |
+| G2.2 | a hard-coded shortcut when the host contains `localhost` | the tenant forced by a rendered value; **required** in host mode, where `<env>.localhost` contains `localhost` | by value; room and name 1.2 |
+| G2.3 | one key in two spellings | the renderer derives one value from the other | by value; the manifest must be able to say it |
+| G2.4 | PHP's default session cookie; cookies ignore ports | a mounted `php.ini` addition per environment (`session.name`, strict mode) — the general `mounts` capability; host names only if that fails | untouched 1.3 and 3.2; room and name Phase 1 (gated) |
+| G2.5 | cookie domain `localhost` in the example env | rendered value empty | by value |
+| G2.6 | fixed allowed origins | not needed on one origin | measured |
+| G2.7 | dev server proxy points at the main stack | rendered values, already variables | by value |
+| G2.8 | `crypto.randomUUID()` without a fallback fails outside a secure context | `127.0.0.1` and `*.localhost` are secure contexts; in the LAN, TLS at the gateway or a stated limit | product 0.7 and OQ-J3 |
+| G3 | a template database or seed | exists (reading page) | nothing to do |
+| G4 | health addresses | exist (`/up`, `/health`) | nothing to do |
+
+**Non-binding hints a project could take on its own** (never a precondition, never cited as
+one): drop the `localhost` shortcut of G2.2; use the existing UUID fallback helper of G2.8.
 
 **To agent-config (after its writer freeze, or as a change in its own repository):**
 
 | # | Change |
 |---|---|
 | H1 | The rule in 5.3, and the command in the agent's list of things it may run |
-
-The detailed G1/G2 list measured on the owner's machine (twelve fixed host ports, the `/api/`
-path collision, the two spellings of one app key, the session name, the vite proxy pointing at
-the main stack, and the rest) is on the reading page, § G1/G2.
 
 **H1, ready to apply** (delivered 2026-12-12, not applied: D18). A new file in agent-config's
 repository, `src/rules/environment-not-by-hand.md`, beside `docker-commands.md`:
@@ -670,7 +710,7 @@ and `agent-env` with the classes harness step 1.13 assigns.
 | The engine restarts containers by their own restart policy after a reboot | an expired environment is up again | the overlay sets the restart policy; 3.6 |
 | Env values are readable through the engine | a secret reaches an agent | development credentials only; forbidden-host guard; stated limit (X7) |
 | A shared environment shows real customer data | a data-protection incident | data class; a person's act with a confirmation per share; 30 min share clock; access protection; never an agent (OQ-3) |
-| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3; the concurrent-login row of `road-to-two-consumer-environments-side-by-side` 2.2 decides whether host names follow |
+| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment by a mounted setting (`road-to-environments-that-leave-the-project-untouched` 3.2, no project change); checked in 0.3; the concurrent-login row of `road-to-two-environments-side-by-side` 2.4 decides whether host names follow |
 | The state file and the engine disagree | wrong status, wrong cleanup | labels decide what runs, the file decides what is reserved; `doctor` shows both |
 | Copy at volume level does not exist on this engine | 7.2 has no fast path | 0.5 decides before anything is planned on it |
 | The product grows a service | breaks "no permanent service" | the supervisor ends with the last environment; a test holds it |
