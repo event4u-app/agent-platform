@@ -91,12 +91,30 @@ export function bytesOf(text: string): number | null {
   return u === undefined ? null : Number(m[1]) * u;
 }
 
+/**
+ * The memory limit of this process's cgroup (cgroup v2 `memory.max`), or null when there is none.
+ * Inside a container with a limit — a simulated machine started with `--memory`
+ * (road-to-environments-wherever-they-run 2.2) — the engine reports the host's memory, but the
+ * environments get only the limit.
+ */
+export function cgroupMemoryLimit(read: (p: string) => string = (p) => fs.readFileSync(p, "utf8")): number | null {
+  try {
+    const v = read("/sys/fs/cgroup/memory.max").trim();
+    const n = Number(v);
+    return /^\d+$/.test(v) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The engine's memory and the measured weight of this product's running environments. */
-export async function readEngine(engine: Engine): Promise<EngineReading> {
+export async function readEngine(engine: Engine, limit: () => number | null = cgroupMemoryLimit): Promise<EngineReading> {
   const none = (reason: string): EngineReading => ({ verdict: "unknown", reason, totalBytes: null, usedBytes: null, estimateBytes: null, running: 0 });
   try {
     const info = await engine.run(["info", "--format", "{{json .MemTotal}}"], { timeoutMs: 10_000 });
-    const total = info.code === 0 ? Number(info.stdout.trim()) : NaN;
+    const reported = info.code === 0 ? Number(info.stdout.trim()) : NaN;
+    const cap = limit();
+    const total = cap !== null && Number.isFinite(reported) && cap < reported ? cap : reported;
     if (!Number.isFinite(total) || total <= 0) return none("the engine's memory could not be read");
     const running = (await listContainers(engine, { owned: true })).filter((c) => c.state === "running");
     const envs = new Set(running.map((c) => c.labels[L.id]));

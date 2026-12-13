@@ -119,3 +119,48 @@ reach an environment's address, and who holds the machine.
   code.
 - **Way out:** `machine uninstall <name> --data` removes the simulated host's engine, network and
   volumes. The real machine keeps nothing of it (2.3 verifies).
+
+## Phase 2 — simulated machines on hostinger-ac (2026-12-13)
+
+**Mechanism, chosen on measurement before 2.1 was built.** `hostinger-ac` is itself a KVM guest:
+Ubuntu 24.04, kernel 6.8, 8 cores, 31 GiB, Docker 29.9.2, cgroup v2, **no `/dev/kvm`** (no
+VT extensions in the guest) and no sysbox. A lightweight VM is therefore not available; a nested
+engine in a privileged container is, and the owner approved it in session for this host.
+
+**The person's steps**, run by the owner in their own terminal: `machine add s1 --on hostinger
+--simulated --memory 4g --cpus 2`, `machine add s2 --on hostinger --simulated --memory 2g --cpus
+1`, `machine install s1`, `machine install s2`. Every later step ran as an agent session.
+
+| Check | Result |
+|---|---|
+| two at once | `up --for 30m --machine s1` and `--machine s2` started concurrently from one folder; both `counter.main ready at http://127.0.0.1:47100/` — the same port, each on its own machine |
+| isolation | the host's engine lists only `ae-sim-s1` and `ae-sim-s2`; each inner engine lists only its own three containers and its own `ae-counter-0_redis-data` volume |
+| reach | `machine connect s1 counter.main --port 47391` and `s2 … --port 47392` at once: `visits 3`, `visits 4` on s1, `visits 2` on s2 — separate data |
+| limits | inside the containers `memory.max` is 4294967296 and 2147483648; `up --json`'s accepted line reports the engine's memory as 4096 MiB on s1 and 2048 MiB on s2, not the host's 31 GiB; `machine list --reach` reads 4096 and 2048 MiB |
+| clocks | cron runs in both; the sweep line `… sweep --json … # agent-environment sweep` is in root's crontab |
+| one overview | `status --all-machines` lists hostinger's parked `counter.main` and the four environments on s1 and s2, each with its machine, and labels each warning with its machine |
+
+**Defects the real path found, fixed in the same change:**
+
+- **The Git push of the trees** refused the `ext::` URL twice. First, `-c url.<url>.insteadOf` is
+  not a valid config key when the URL holds spaces, so the guard now applies to ssh URLs only.
+  Second, `runGit`'s fixed `GIT_ALLOW_PROTOCOL` list excludes `ext`; `ext` is now added for that
+  one push only (`alsoProtocol`), never to the default list.
+- **The inner engine measured 0 B per container.** Its root cgroup handed down only `cpuset cpu
+  pids`, so the machine verdict could never hold. The image (`ae-sim-base:2`) now starts like the
+  official docker:dind entrypoint: it moves itself into a child group and hands every controller
+  down. A throwaway privileged container from `ae-sim-base:2` with a volume measured a nested
+  container at 352 KiB where `:1` read 0 B, and was removed without a trace. s1 and s2 still ran
+  `:1`; a simulated machine added from now on runs `:2`.
+- **`machine list --reach`** read `/proc/meminfo` (the host's memory). It now takes the cgroup's
+  `memory.max` when that is smaller.
+- **Warnings** in the human `status --all-machines` text now name their machine.
+
+**2.3 — the way out, run by the owner:** `machine uninstall s1 --data`, `machine uninstall s2
+--data`, `machine remove s1`, `machine remove s2`. Afterwards the host's engine listed no
+`ae-sim-` container, network or volume and nothing carrying the label
+`dev.event4u.environment.simulated`; the laptop's `machines.json` holds `hostinger` only. One gap
+the run showed: the base images `ae-sim-base:1` and `:2` stayed. The destroy script now removes
+every `ae-sim-base:*` image when the last simulated machine on a host goes; the two left by this
+run were removed with the same commands, and the host now holds no `ae-sim-base`, `ubuntu` or
+`alpine` image.

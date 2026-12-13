@@ -123,6 +123,10 @@ The tree travels as a Git snapshot without history (uncommitted work included, a
 `.env` never); the secret keys the manifest names go separately and only those. The
 host's own sweep keeps the clocks while the laptop sleeps.
 
+To try several setups on one server, `agent-environment machine add s1 --on box
+--simulated --memory 4g` adds a simulated machine there: a container with its own
+engine, used like any machine; `machine uninstall s1 --data` leaves nothing of it.
+
 A machine has a tier: `own-site` (your company network — `share` works there as on
 the laptop), `own-remote` or `rented` (the internet — reach it with `machine connect`);
 without `--tier` it is `rented`. `agent-environment settings set machine.default box`

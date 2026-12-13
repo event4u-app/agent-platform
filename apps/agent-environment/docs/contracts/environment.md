@@ -1146,6 +1146,21 @@ network as on the laptop (1.2); on `own-remote` and `rented` it is refused (exit
 on the laptop. Any other command with `--machine` is refused (exit 2). Exit 1 with `needs: "ssh"`
 when the host does not answer, with `needs: "install"` before `machine install`.
 
+**Simulated machines (road-to-environments-wherever-they-run 2.1-2.3).** `machine add <name>
+--on <machine> --simulated [--memory <n>m|g] [--cpus <n>]` (a person's act) creates on the real
+machine `<machine>` the image `ae-sim-base:2` once (Ubuntu 24.04 with Docker, Compose, Git, cron;
+its start hands every cgroup controller down, so the inner engine measures memory), a network
+`ae-sim-<name>`, a volume `ae-sim-<name>-docker` for the inner engine and a privileged container
+`ae-sim-<name>` with the given limits, each labelled `dev.event4u.environment.simulated=<name>`.
+The record carries `simulated: { on, container, network, volume, memory, cpus }`. Every command
+then runs through the real machine's SSH and `docker exec -i`; the trees go through Git's `ext::`
+transport, allowed for that push only; `machine connect` relays each connection to the container's
+loopback. The machine verdict and `machine list --reach` read the cgroup's `memory.max`. It
+isolates environments from each other, **not** from the host. `machine uninstall <name> --data`
+removes its environments, then the container, network and volume, and with the last simulated
+machine of a host the `ae-sim-base` images; a real machine refuses `uninstall` and `remove` while a
+simulated machine runs on it.
+
 **Default machine (1.3).** The setting `machine.default` (`local` unless set; setting it to
 anything but `local` is a person's act) is where `plan`, `up`, `start`, `stop`, `remove`,
 `status`, `url`, `logs`, `lifetime`, `switch`, `reset`, `unshare` and `share` run without
