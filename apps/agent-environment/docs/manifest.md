@@ -29,6 +29,9 @@ init` proposes one.
 | `debug_keys` | no | none | Keys that turn debug pages on (`APP_DEBUG`). A share warns while one is on. |
 | `mounts` | no | none | Rendered files mounted read-only at a container path, per service (below). Nothing is written into a tree. |
 | `host_keys` | no | none | Services whose running container needs the host's keys; every other service starts without build secrets, build SSH forwarding, `~/.ssh` mounts and the SSH agent (below). |
+| `doctor` | no | `{ collisions: true }` | `doctor: { collisions: false }` turns off the alias-collision check (below) for this project. |
+
+`agent-environment doctor` reads the engine's networks and reports an alias that more than one Compose project answers to on one network (`alias-collision`: project, service, network). Replicas of one project with the same alias are not a collision. It starts nothing and needs no credential.
 
 ## `repositories`
 

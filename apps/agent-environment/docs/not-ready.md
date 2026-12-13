@@ -65,4 +65,6 @@ The reason names the edge: `broken: web → api` or `this machine → gateway`.
 
 `agent-environment doctor` lists what in the Compose files keeps environments
 apart, what the manifest leaves open (`undecided`), what a share needs
-(`shareReadiness`) and what on the engine this product does not own.
+(`shareReadiness`) and what on the engine this product does not own, an alias two Compose projects share
+on one network (`alias-collision`) and a Compose project started by hand in an
+environment's tree (`foreign-writer`).

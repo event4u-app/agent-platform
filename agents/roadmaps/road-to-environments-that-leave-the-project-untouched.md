@@ -183,7 +183,7 @@ named actions, the profile — lives outside the project.
       reports an alias present from more than one Compose project (U-D2), with project, service
       and network; shown in `doctor`, the window and Nexus's session card; off per project. No
       credentials, no second start, no write.
-- [ ] **3.4 One writer per Compose project.** `doctor` reports a Compose project whose working
+- [x] **3.4 One writer per Compose project.** `doctor` reports a Compose project whose working
       folder is an environment's tree and that Agent Environment did not start, and never touches
       it. The README states the rule.
 

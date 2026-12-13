@@ -176,6 +176,8 @@ export interface Manifest {
   forbiddenHosts: string[];
   /** Keys that switch a service's debug pages on; a share warns while one is on (roadmap 8.4). */
   debugKeys: string[];
+  /** `doctor.collisions`: false turns the alias-collision check off for this project (default on). */
+  doctor: { collisions: boolean };
   /** The project section when the manifest is an environment repository's file (environment-repository roadmap 1.1), else null. */
   projectSection: Project | null;
   /** Untouched 1.3: service → rendered files mounted into it. */
@@ -350,7 +352,7 @@ export function parseProjectFile(text: string, dir: string, file = path.join(dir
 }
 
 function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys", "mounts", "host_keys"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys", "mounts", "host_keys", "doctor"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -475,7 +477,10 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
   const mounts = parseMounts(r, top.mounts, repo);
   const hostKeys = r.list(top.host_keys, "host_keys").map((s, i) => r.str(s, `host_keys[${i}]`, NAME));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection, mounts, hostKeys };
+  const dr = r.obj(top.doctor, "doctor", ["collisions"]);
+  const doctor = { collisions: r.bool(dr.collisions, "doctor.collisions", true) };
+
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, doctor, projectSection, mounts, hostKeys };
 }
 
 /** Untouched 1.3: `mounts: { <service>: [ { target, template | text, repository } ] }`. */

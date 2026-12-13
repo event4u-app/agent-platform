@@ -149,6 +149,14 @@ trust boundary: `docs/contracts/environment.md` § Another machine.
 (and, on a machine, the `.env` of a sent main checkout under `sources/`, with the
 keys the manifest names); every other file is scanned first and refused on a hit.
 
+## One writer per Compose project
+
+Never start a stack by hand (`docker compose up`) in a tree that an environment runs
+from: two writers on one Compose project undo each other's containers, networks and
+volumes. `doctor` reports a Compose project whose working folder is an environment's
+tree and that this product did not start (`foreign-writer`); it never touches it.
+Start the stack through `agent-environment up`.
+
 ## Window and tray
 
 `gui/` is a small window and a tray over the same CLI (`--json`), with the views
