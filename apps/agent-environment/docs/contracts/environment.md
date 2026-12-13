@@ -301,7 +301,9 @@ path through a symlink, leaves the repository).
 **`setup`** reads the file and, per member in file order: clones a missing one into a
 fresh folder beside its place and moves it there only while the place is still free
 (`git clone --no-recurse-submodules [--branch <b>] -- <remote> <temp>`), fetches a clean
-present one whose `origin` is the file's remote (no merge, no checkout), and skips with a
+present one whose `origin` is the file's remote (no merge, no checkout; the fetch runs in
+the member's `.git` held as git's working directory, reached from the repository by plain
+names, so a member or `.git` swapped for a link gets nothing and is skipped), and skips with a
 reason every other: dirty (setup never touches a member with uncommitted changes), an
 origin that differs, a `.git` file (a linked worktree), optional without `--with`, no
 remote, not a repository, outside. Running it again clones nothing new. It writes the

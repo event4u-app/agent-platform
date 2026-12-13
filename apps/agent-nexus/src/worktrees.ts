@@ -16,13 +16,14 @@
  * Whether a tree can go is agent-config's answer when it is installed (its
  * `worktree:cleanup inventory --json`, the contract tests/contract pins), and
  * `unknown` otherwise. Removal exists once: with agent-config its `apply` for
- * that one branch; without it one clean tree by `git worktree remove` without
- * force, and only when both hold:
+ * that one branch; without it one clean tree as `git worktree remove` without
+ * force would remove it (but through the confined removes, environment-repository
+ * 5.5c: `removeLinkedTree`), and only when both hold:
  *   - its tip is reachable from a remote-tracking ref (`refs/remotes/…`) or is
  *     the head of a merged PR in the PR cache. Another local branch is no
  *     proof: it is only another name in the same repository.
- *   - it holds no ignored file that cannot be made again, because `git worktree
- *     remove` deletes ignored files without asking. An ignored file is fine
+ *   - it holds no ignored file that cannot be made again, because the removal,
+ *     as `git worktree remove`, deletes ignored files without asking. An ignored file is fine
  *     only under a well-known regenerable folder (REGENERABLE: node_modules,
  *     dist, build, caches, virtualenvs, …) or when it is exactly a
  *     `.worktreeinclude` copy made at birth: listed there, a regular file, and
@@ -42,7 +43,7 @@ import * as path from "node:path";
 
 import type { Candidate } from "./attention.js";
 import { resolveBinary } from "./providers.js";
-import { TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
+import { removeLinkedTree, TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
 import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
 import { canonical, pathKey } from "./git-facts.js";
@@ -369,7 +370,7 @@ function sha(file: string): string | null {
 }
 
 /**
- * The ignored files in `tree` that `git worktree remove` would delete and that
+ * The ignored files in `tree` that the removal would delete and that
  * cannot be made again (see the header), by name; null when git cannot say,
  * which keeps the tree too. Never reads a file beyond hashing it.
  */
@@ -407,9 +408,11 @@ const namesOf = (files: readonly string[], max = 20) => (files.length > max ? `$
  * tree's branch decides (it re-checks and journals itself). Without it, the
  * tree must be a linked, unlocked tree whose tip is on a remote-tracking ref or
  * is the head of a merged PR, holding no ignored file that cannot be made again
- * (see the header); then `git worktree remove` without force,
- * from the main checkout, so git refuses a dirty tree itself and its refusal is
- * shown as it is. The branch always stays.
+ * (see the header); then `removeLinkedTree`: kept, as `git worktree remove`
+ * without force keeps it, when it has modified or untracked files or a submodule;
+ * the tree and its entry in the git directory go through the confined removes, so
+ * a folder or the git directory swapped for a link meanwhile has nothing removed
+ * behind it (environment-repository 5.5c). The branch always stays.
  */
 export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = {}): RemoveResult {
   const git = deps.git ?? realGit;
@@ -458,12 +461,11 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const onRemote = tip ? git(main, ["for-each-ref", "--format=%(refname)", "--contains", tip, "refs/remotes"]).stdout.split("\n").some(Boolean) : false;
   if (!onRemote && !(tip && deps.mergedHead?.(tip))) return { ...at, refused: "not merged: its commits are on no remote branch, and no merged PR has its head (another local branch is no proof)" };
   const keep = unreproducibleIgnored(git, row.path, main);
-  if (keep === null) return { ...at, refused: "git could not list its ignored files, and git worktree remove would delete them" };
-  if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and git worktree remove would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
+  if (keep === null) return { ...at, refused: "git could not list its ignored files, and the removal would delete them" };
+  if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and the removal would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
   if (!o.yes) return { ...at, plan };
-  const r = git(main, ["worktree", "remove", row.path]);
-  if (r.status !== 0) {
-    const said = (r.stderr || r.stdout).trim() || `git exited ${r.status}`;
+  const said = removeLinkedTree(native, main);
+  if (said !== null) {
     deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });
     return { ...at, refused: said };
   }
