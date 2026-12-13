@@ -908,3 +908,79 @@ test("2.2c review: a stopped removal undo cannot finish keeps its member in the 
   assert.match(byName(u.kept).cut?.reason ?? "", /stopped undo/);
   assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned.map((c: { member: string }) => c.member), ["cut"]);
 });
+
+// Step 5.5c (environment-repository roadmap): the member fetch runs in the member's own .git held as git's working
+// directory (GIT_DIR=.), reached from the pinned repository by plain names, so the member folder or its .git swapped
+// for a link before the fetch, or after any step of setup, gets no ref or object out there.
+
+/**
+ * A fresh environment repository whose member `api` is cloned and then one commit behind its remote; `swapped`
+ * (relative to the repository) is swapped for a link to a copy of itself before setup's first step (k = 0) and after
+ * step k, for every k. Returns the steps after which the copy out there was changed.
+ */
+function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; swaps: number } {
+  const b = box(t);
+  const api = remote(b, "api");
+  let n = 0;
+  const fresh = (): string => {
+    const repo = envRepo(b, member("api", "api", api.url), `f${++n}`);
+    assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+    fs.writeFileSync(path.join(api.work, "NEW"), `new ${n}\n`);
+    git(b, api.work, "add", ".");
+    git(b, api.work, "commit", "-q", "-m", `new ${n}`);
+    git(b, api.work, "push", "-q", "origin", "main");
+    return repo;
+  };
+  const plain = fresh();
+  const steps = stepped(() => {}, () => setup({ env: b.env, start: plain, with: [], guard: guardWrite }));
+  assert.equal(git(b, path.join(plain, "api"), "rev-parse", "origin/main"), git(b, api.work, "rev-parse", "HEAD"), "without a swap setup fetches");
+  const acted: number[] = [];
+  let swaps = 0;
+  for (let k = 0; k <= steps; k++) {
+    const repo = fresh();
+    const at = path.join(repo, ...swapped.split("/"));
+    const outside = path.join(b.root, `outside-${n}`);
+    fs.cpSync(at, outside, { recursive: true });
+    const before = tree(outside);
+    let did = false;
+    const swap = (): void => {
+      if (did || !fs.existsSync(at)) return;
+      try {
+        nodeFs.renameSync(at, `${at}.moved`);
+      } catch (e) {
+        // Windows refuses to rename a folder held as a working directory (or one above it): the protection there.
+        if (process.platform === "win32" && ["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) return;
+        throw e;
+      }
+      dirLink(outside, at);
+      did = true;
+    };
+    if (k === 0) swap();
+    stepped((i) => {
+      if (i === k) swap();
+    }, () => {
+      try {
+        setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+      } catch {
+        /* a refusal is a fine outcome; the folder out there decides */
+      }
+    });
+    if (did) swaps++;
+    if (tree(outside) !== before) acted.push(k);
+  }
+  return { steps, acted, swaps };
+}
+
+test("5.5c: the member's .git swapped for a link before or after any step of setup gets no fetched ref or object out there", (t) => {
+  if (!linksAvailable(t)) return t.skip("directory links are not available here");
+  const r = fetchSweep(t, "api/.git");
+  assert.ok(r.swaps > 0, `${r.steps} steps`);
+  assert.deepEqual(r.acted, [], `steps that changed the folder out there: ${r.acted.join(", ")} of ${r.steps}`);
+});
+
+test("5.5c: the member's folder swapped for a link before or after any step of setup gets no fetched ref or object out there", (t) => {
+  if (!linksAvailable(t)) return t.skip("directory links are not available here");
+  const r = fetchSweep(t, "api");
+  assert.ok(r.swaps > 0, `${r.steps} steps`);
+  assert.deepEqual(r.acted, [], `steps that changed the folder out there: ${r.acted.join(", ")} of ${r.steps}`);
+});
