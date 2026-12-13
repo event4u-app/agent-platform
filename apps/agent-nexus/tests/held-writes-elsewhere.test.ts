@@ -356,7 +356,7 @@ const shot = (d: string): string => {
     for (const e of fs.readdirSync(p, { withFileTypes: true })) {
       const q = path.join(p, e.name);
       if (e.isDirectory()) walk(q);
-      out.push(`${path.relative(d, q)}${e.isDirectory() ? "/" : `=${fs.readFileSync(q, "utf8").length}`}`);
+      out.push(`${path.relative(d, q)}${e.isDirectory() ? "/" : `=${fs.readFileSync(q).toString("base64")}`}`);
     }
   };
   walk(d);
@@ -416,4 +416,72 @@ test("removeWorktree (5.5d 4): refs/heads swapped for a link after the tree was 
   assert.equal(shot(copy), before, "the branch behind the link was deleted");
   assert.equal(r.removed, true, r.removed ? "" : r.why);
   assert.match(r.removed ? r.left ?? "" : "", /branch/);
+});
+
+// 5.5d review: git takes the common directory from a `commondir` file, and a reftable repository keeps its refs below
+// `reftable/`; a failed branch delete is said, never dropped.
+
+test("fetchMember (5.5d review 3): a member's .git with a commondir file naming another repository is refused, and that repository gets nothing", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const other = path.join(root, "other");
+  ok(root, "clone", "-q", path.join(root, "origin.git"), other);
+  ok(other, "reset", "-q", "--hard", "HEAD~1");
+  ok(other, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const before = shot(path.join(other, ".git", "refs"));
+  fs.writeFileSync(path.join(root, "member", ".git", "commondir"), path.join(other, ".git"));
+  const r = fetchMember(member(root));
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /commondir/);
+  assert.equal(shot(path.join(other, ".git", "refs")), before);
+});
+
+test("fetchMember (5.5d review 3): a linked tree whose commondir names another repository is refused", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const other = path.join(root, "other");
+  ok(root, "clone", "-q", path.join(root, "origin.git"), other);
+  const admin = /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(tree, ".git"), "utf8"))![1]!;
+  fs.writeFileSync(path.join(admin, "commondir"), path.join(other, ".git"));
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /commondir/);
+});
+
+test("fetchMember: a linked tree's own entry still fetches (its commondir names its repository)", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(r.ok, true, r.error);
+});
+
+const reftable = spawnSync("git", ["init", "-q", "--ref-format=reftable", realTmp("nx-held-rt-")]).status === 0;
+
+test("fetchMember (5.5d review 4): a reftable repository's tables.list as a link is refused", { skip: reftable ? false : "this git has no reftable" }, () => {
+  const root = realTmp("nx-held-");
+  appWithOrigin(root);
+  ok(root, "clone", "-q", "--ref-format=reftable", path.join(root, "origin.git"), path.join(root, "member"));
+  const list = path.join(root, "member", ".git", "reftable", "tables.list");
+  const copy = path.join(realTmp("nx-held-victim-"), "tables.list");
+  fs.copyFileSync(list, copy);
+  fs.rmSync(list);
+  fs.symlinkSync(copy, list, "file");
+  const before = fs.readFileSync(copy, "utf8");
+  const r = fetchMember(member(root));
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /link/);
+  assert.equal(fs.readFileSync(copy, "utf8"), before);
+});
+
+test("removeWorktree (5.5d review 8): a branch delete git refuses (a lock on the branch) is said, not dropped", () => {
+  const root = realTmp("nx-held-");
+  const m = newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" });
+  fs.writeFileSync(path.join(root, "app", ".git", "refs", "heads", `${m.branch}.lock`), "");
+  const r = removeWorktree(m);
+  assert.equal(r.removed, true, r.removed ? "" : r.why);
+  assert.match(r.removed ? r.left ?? "" : "", new RegExp(`branch ${m.branch} stayed`));
 });

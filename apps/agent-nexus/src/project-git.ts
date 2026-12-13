@@ -153,13 +153,14 @@ function memberGitDir(dir: string): { held: ConfinedDir; common: ConfinedDir | n
 export function fetchMember(m: Member): { member: string; ok: boolean; error?: string } {
   if (!fs.existsSync(m.path)) return { member: m.path, ok: false, error: "the folder is not there" };
   let held: ConfinedDir;
+  let guard: () => string | null;
   try {
     const at = memberGitDir(m.path);
     held = at.held;
-    // Git writes objects and refs by name in the git directory (a linked tree's in its repository's): a link there
-    // would take them behind it (environment-repository 5.5d).
-    const link = gitDirLink(held, at.common ? ["logs"] : GIT_WRITES) ?? (at.common ? gitDirLink(at.common) : null);
-    if (link) return { member: m.path, ok: false, error: link };
+    // Git writes objects and refs by name in the git directory (a linked tree's in its repository's, which its
+    // commondir must name): a link there would take them behind it (environment-repository 5.5d). Checked in the hold
+    // that starts the fetch, after the remote lookups.
+    guard = () => gitDirLink(held, at.common ? ["logs"] : GIT_WRITES, at.common ?? undefined) ?? (at.common ? gitDirLink(at.common) : null);
   } catch (e) {
     return { member: m.path, ok: false, error: (e as Error).message };
   }
@@ -172,7 +173,9 @@ export function fetchMember(m: Member): { member: string; ok: boolean; error?: s
     const urls = names.map((n) => gitHeld(held, ["ls-remote", "--get-url", n], ".").stdout.trim()).filter(Boolean);
     const relative = urls.find((u) => !path.isAbsolute(u) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(u) && !/^[^/]+:/.test(u));
     if (relative) return { member: m.path, ok: false, error: `its remote ${relative} is a relative folder; run git fetch in the member yourself` };
-    r = gitHeld(held, ["fetch", "--quiet", "--prune", "--no-recurse-submodules"], ".", FETCH_TIMEOUT_MS);
+    const f = gitHeld(held, ["fetch", "--quiet", "--prune", "--no-recurse-submodules"], ".", FETCH_TIMEOUT_MS, undefined, guard);
+    if (f.refused) return { member: m.path, ok: false, error: f.refused };
+    r = f;
   } catch (e) {
     return { member: m.path, ok: false, error: (e as Error).message };
   }
