@@ -309,9 +309,16 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   locking or holds is refused at once (`VaultBusy`), so a copy started from inside a clear never
   waits on itself; another process is waited for up to 10 s per lock taken (2 s per copy in a
   retention round, which leaves that copy to its next round). Retention deletes only while the
-  row is the one chosen (`copied_at`, `bytes`, `sha256`), so a copy published before its lock is
-  not removed on the old row's decision. A copy stopped between its swap-in and its row write (a
-  crash) is 5.5n. Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
+  row is the one chosen (`copied_at`, `bytes`, `sha256`; a replacement published in the same
+  millisecond with the same transcript and size passes, and its folder and row then go together)
+  and only while the session is still unkept; the background round's copy is made only while the
+  conversation is still kept (`onlyIf`), both asked under the lock, so a clear's release or a pin
+  in between is not undone. An emptied account, provider or vault folder is tidied by one `rmdir`
+  of its plain name in the held parent, never moved aside, so a copy another account published
+  into it meanwhile stays. Trusted: the lock is held on the file SQLite opened, so a lock file
+  renamed or removed while held (nothing in Nexus does that; `uninstall --force` does) lets
+  another opener make a new one (5.5m). A copy stopped between its swap-in and its row write (a
+  crash, or a failed row write) is 5.5n. Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
   prunes after every fs step and store call of a prune, a clear and a restore, including a first
   copy into an account the whole vault's clear has not seen; a holder killed outright).
 

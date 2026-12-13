@@ -784,7 +784,12 @@ reaches every member's sessions.
       whole copy under it; second pass: the whole vault's clear acting on an account it had not locked, two spellings of
       one account, retention hiding a store error, a listing `ENOENT`, test gaps — each fixed with a test (the unlocked
       account seen red with the check neutralised); the lock folder opened by path and a copy stopped between swap-in and
-      row are the two steps below.
+      row are the two steps below. Third pass: the emptied provider folder's tidy (moved aside, then `rmdir`) carried off
+      a copy another account published into it while a third recreated the folder, seen red (step 123 of a clear) and
+      fixed with one `rmdir` by plain name in the held parent; the background round's copy and retention now ask "still
+      kept / still unkept" under the lock (`onlyIf`, a pin before retention's lock keeps the copy; seen red with the check
+      neutralised); the retention test's fresh-copy assertion made strict; the lock held by inode (a lock file renamed
+      while held) folded into 5.5m; reads by path (manifests, listings) stay what ADR-012 records as trusted.
 - [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
       `putBack`, reached from `vaultCopy`, `vaultClear`, the profiles, the shared profile and the held store): a
       stopped remove is finished in the hold (5.5d), but a stopped rename's entry goes back by `link`/`rename`/`unlink`
@@ -792,18 +797,23 @@ reaches every member's sessions.
       carrying the same random aside name renamed, linked or unlinked (recorded as trusted in `recoverAsides`' own
       comment). Closes when `putBack` acts by plain names inside the hold with the entry's identity checked, re-vendored,
       with a sweep that seeds a stopped rename and swaps the folder after every step.
-- [ ] **5.5m SQLite files opened by a path SQLite builds** (from 5.5k's second Codex review): the vault's account locks
+- [ ] **5.5m SQLite files opened by a path SQLite builds** (from 5.5k's second and third Codex reviews): the vault's account locks
       (`NX:src/library.ts` `withAccountLock`, `<store>/vault-locks/<hash>.db`) are opened while their plain folder is held
       as the working directory and checked again once the lock is taken, but SQLite turns the name into a full path
       (`getcwd`) and opens that, so a `vault-locks` folder swapped for a link and put back within that open leaves the lock
       on another file while the check passes; the store's own database (`agent-switch.db`) is opened by its full path the
-      same way. Closes when the lock (and the store) is opened relative to a held descriptor, or the opened file's identity
-      is checked against the held folder's entry, with a sweep that swaps the folder around the open; needs a SQLite open
-      that Node's `node:sqlite` does not offer today.
+      same way. Also a link at `<hash>.db` reaches SQLite before the check refuses it, and the store folder swapped
+      before `vault-locks` is made gets that folder made behind the link. And the lock is held on the file SQLite opened:
+      a lock file renamed or removed while held (nothing in Nexus does; `uninstall --force` does) lets another opener
+      make a new one. Closes when the lock (and the store) is opened relative to a held descriptor and the opened file's
+      identity is checked against the held folder's entry (and while held), with a sweep that swaps the folder and the
+      file around the open; needs a SQLite open that Node's `node:sqlite` does not offer today.
 - [ ] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
       `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
-      written, leaves no folder under an old row, or a new folder under the old row's hash; restore refuses it ("does not
-      match its hash") until the next background round copies the changed transcript again. Closes when a copy's
+      written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's
+      hash; restore refuses it ("does not match its hash"), and only a later copy settles it: the background round's
+      copy when the transcript changed since the row's `sourceMtime`, else none (a forced copy of an unchanged transcript
+      stays broken until the next `sessions vault <session>`). Closes when a copy's
       publication is recoverable (a record written before the swap that the next copy, restore or clear settles), with a
       test that stops a copy at each of those steps and checks folder and row agree after the next operation.
 
