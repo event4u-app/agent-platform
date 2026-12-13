@@ -595,7 +595,7 @@ reaches every member's sessions.
       fetch. (5) `removeConfined(…, {expect})`: the tree and its entry are removed only while each is the folder checked
       (`removeLinkedTree` reads the entry's identity around its registration check). The Environment sweep now also
       leaves the member name absent (no defect found: setup still answers). Tests: `NX:tests/confined-held.test.ts`
-      (walk sweep stepping inside the walk, return), `NX:tests/held-writes-elsewhere.test.ts` (replaced tree and entry
+      (walk sweep stepping inside the walk, return), `NX:tests/held-writes-*.test.ts` (one removal sweep per file; replaced tree and entry
       after every step, entry left reported for `removeTree` and `removeWorktree`, six git-directory link cases),
       `NX:gui/src/v3/worktrees.test.tsx` (toast en+de), `apps/agent-environment/tests/setup.test.ts` (absent sweep, two
       link cases). What stays is recorded in ADR-012 § The confined removal and the hold: the return on macOS and

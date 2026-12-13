@@ -687,7 +687,8 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
       try {
         if (!removeConfined(c, n, { recursive: true, ...(expect ? { expect } : {}) })) left.push(`${path.join(c.dir, n)} stayed (its folder changed while it was taken back)`);
       } catch (e) {
-        left.push(`${path.join(c.dir, n)} stayed (${(e as Error).message})`);
+        // A remove stopped part-way says where the rest is (its aside name, environment-repository 5.5i).
+        left.push(`${path.join(c.dir, n)} could not be taken back: ${(e as Error).message}`);
       }
     };
     const at = placedAs || (staged ? tmp : "");
