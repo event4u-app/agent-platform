@@ -59,11 +59,11 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Phase 0 — Reading and boundaries
 
-- [ ] **0.1 Reading page** `PL:docs/evidence/environment-tiers-reading.md`: what each `machine`
+- [x] **0.1 Reading page** `PL:docs/evidence/environment-tiers-reading.md`: what each `machine`
       subcommand does today, what crosses to the host (trees, named secret keys, package), what
       the windows can and cannot do, and the network each tier exposes. Every later step cites it.
       verify: the page exists and names each `machine` subcommand with a file:line.
-- [ ] **0.2 Threat model per tier**, written before any code: who can reach an environment, what
+- [x] **0.2 Threat model per tier**, written before any code: who can reach an environment, what
       a tier-2 LAN share exposes compared with the laptop's, what a window's call may do on a
       remote host (the opening rules across the hop), and what a simulated machine's isolation
       does and does not protect (a container host is not a VM boundary). A tier whose model is
