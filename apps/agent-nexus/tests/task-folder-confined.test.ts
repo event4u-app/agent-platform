@@ -583,7 +583,7 @@ test("newWorktree: the post-checkout hook runs once, in the new tree, as git wor
   fs.mkdirSync(hooks);
   const log = path.join(root, "hook.log");
   assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
-  fs.writeFileSync(path.join(hooks, "post-checkout"), `#!/bin/sh\necho "$1 $2 $3 $(pwd -P) $(git rev-parse --abbrev-ref HEAD)" >> '${log}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(hooks, "post-checkout"), `#!/bin/sh\necho "$1 $2 $3 $(pwd -W 2>/dev/null || pwd -P) $(git rev-parse --abbrev-ref HEAD)" >> '${log}'\n`, { mode: 0o755 });
   const m = newWorktree(repo, "claude", { name: "t1", base: "here" });
   const head = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   const lines = fs.readFileSync(log, "utf8").trim().split(/\r?\n/);
