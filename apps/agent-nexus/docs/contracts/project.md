@@ -181,7 +181,7 @@ An environment repository (`<project>-environment`, Agent Environment's
 `agent-environment project --dir <dir> --json` for its members and takes the
 checked-out (`present`) ones as members — into `--project`, else the project
 already linked to it, else a new project named after the file, its `main`
-member main. The others are named (`agent-environment setup` clones them).
+member main. The others are named (`project setup` clones them).
 `environment` records the link; the project's name, pins, order and start
 defaults stay personal here. Importing again adds only what is new.
 
@@ -205,6 +205,32 @@ file is touched. Errors with `--json`: `environment-absent` (agent-environment
 is not installed; the install line), `environment-refused` (its refusal passed
 on), `no-environment` (no repository above the main member, or no link to
 share through), `no-member`, `changed`.
+
+## Setting up an environment repository (environment-repository 2.1b)
+
+`project setup [<dir>] [--project P] [--with M,… | --undo] [--json]` runs
+Agent Environment's `setup` through the bridge: one
+`agent-environment setup --json --dir=<dir> [--with=<m>]… [--undo]` call, run
+in `<dir>` (with `--project`: the repository the project was imported from,
+else the one above its main member). The product clones the members the file
+names that are missing, fetches the clean present ones, skips the rest with a
+reason, and records what it cloned; `--with` adds optional members by name
+(`--undo` takes none: it is refused with `bad-value` before any call).
+Nexus clones nothing, parses nothing of the file and keeps nothing. The call
+waits up to 30 minutes (a clone has no read's 10 s timeout); stdin is never
+handed to it. Without `--json` a line on stderr says what the wait is for.
+
+`--json` prints the product's answer as it gave it (its contract's `setup` and
+`setup --undo` shapes). Exit 1 when a member failed, with every member's
+outcome. The way out: `project setup <dir> --undo` removes only what setup
+cloned and names what it kept and why. Errors: `environment-absent`,
+`environment-refused` (the product's refusal or no answer, including no
+environment repository above `<dir>`), `no-environment` (`--project` lies in
+none).
+
+Who may: whoever runs the CLI; the caller's environment travels with the call
+and the product applies its own rule (`setup` is open to every caller there). No `remote rpc` method, MCP
+tool or window action runs it.
 
 ## The project's Git (J10, step 3.4)
 
