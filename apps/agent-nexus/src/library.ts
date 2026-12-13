@@ -692,14 +692,19 @@ function removeCopy(acc: ConfinedDir, name: string, expect: EntryIdentity): { do
 
 /**
  * `<parent>/<name>` when it is an empty folder, removed by its plain name inside the held parent; anything else stays.
- * One `rmdir`, which the file system refuses for a folder that is not empty and for a link: never moved aside first, so a
+ * One `rmdir` of a plain folder (a link at the name is left), which the file system refuses for a folder that is not
+ * empty: never moved aside first, so a
  * copy another account published into it meanwhile is never carried off with it (5.5k).
  */
 function removeIfEmpty(parent: ConfinedDir | null, name: string): void {
   // Tidying only: it never stops the caller from settling what it removed.
   try {
     if (!parent) return;
-    inConfined(parent, () => fs.rmdirSync(name));
+    inConfined(parent, () => {
+      // A plain folder only: Windows' rmdir would remove a junction put at the name (its target stays, the entry goes).
+      const st = fs.lstatSync(name);
+      if (st.isDirectory() && !st.isSymbolicLink()) fs.rmdirSync(name);
+    });
   } catch {
     // filled meanwhile, a link, or already gone
   }
@@ -729,6 +734,9 @@ function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentit
     } catch {
       return false;
     }
+    // The original still there now that the account is locked: one gone while retention waited may be the last copy.
+    const src = dir ? copySource(dir).transcript : null;
+    if (dir && (!src || !fs.existsSync(src))) return false;
     if (dir) {
       const acc = existingConfined(root, ["vault", provider, account], deletedOnly);
       if (!acc || removeCopy(acc, sessionId, seen).done === "refused") return false;

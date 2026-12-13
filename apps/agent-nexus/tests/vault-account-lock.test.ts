@@ -117,7 +117,8 @@ store.close();
 process.stdout.write(out);
 `,
 );
-const NOW = Date.UTC(2026, 11, 5);
+// Now: the seeded rows (copied 2026-01-01) are past the 1-day rule, a copy published during the test is not.
+const NOW = Date.now();
 
 /** `op` run by another process against the same store and vault; its outcome word. */
 function other(op: "copy" | "clear" | "prune", store: Store, root: string, files: Files | null, key = KEY): string {
@@ -211,6 +212,7 @@ test("vaultClear: tidying the emptied provider folder never strands another acco
     const plain = realTmp("nx-vlock-tidy-count-");
     seeded(store, plain);
     const steps = steppedWithStore(store, () => {}, () => clear(store, plain));
+    let published = 0;
     for (let k = 1; k < steps; k++) {
       store.db.run("DELETE FROM vault");
       const root = realTmp("nx-vlock-tidy-");
@@ -228,11 +230,13 @@ test("vaultClear: tidying the emptied provider folder never strands another acco
           /* refused */
         }
       });
+      if (outcomes.includes("published")) published++;
       for (const [key, o] of [[SECOND, outcomes[0]], [THIRD, outcomes[1]]] as const) {
         agree(store, root, `tidy, step ${k}`, key);
         if (o === "published") assert.ok(vaultEntry(store, key), `after step ${k}: ${key} was published and must stay`);
       }
     }
+    assert.ok(published > 0, "the other processes did publish");
   });
 });
 
@@ -418,6 +422,24 @@ test("retention: a session pinned at any step before retention takes the account
       if (k === 0) pin();
       steppedWithStore(store, (i) => i === k && pin(), () => prune(store, root));
       assert.ok(vaultEntry(store, KEY) && fs.existsSync(path.join(copyDir(root), "transcript.jsonl")), `pinned after step ${k}: the copy stays`);
+    }
+  });
+});
+
+test("retention: an original deleted at any step before retention takes the account's lock keeps its copy (it may be the last)", { skip }, async () => {
+  await withStore((store) => {
+    const plain = realTmp("nx-vlock-last-count-");
+    seeded(store, plain);
+    const lock = vaultLockFile(store, plain, "claude", "work");
+    let firstHeld = 0;
+    steppedWithStore(store, (i) => void (!firstHeld && !lockFree(lock) && (firstHeld = i)), () => prune(store, plain));
+    assert.ok(firstHeld > 1);
+    for (let k = 1; k < firstHeld; k++) {
+      store.db.run("DELETE FROM vault");
+      const root = realTmp("nx-vlock-last-");
+      const files = seeded(store, root);
+      steppedWithStore(store, (i) => void (i === k && fs.rmSync(files.transcript, { force: true })), () => prune(store, root));
+      assert.ok(vaultEntry(store, KEY) && fs.existsSync(path.join(copyDir(root), "transcript.jsonl")), `original gone after step ${k}: the copy stays`);
     }
   });
 });
