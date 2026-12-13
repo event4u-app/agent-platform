@@ -57,6 +57,7 @@ export const OLDER_CLI: readonly OlderCliRow[] = [
   { readout: "needs", field: "items[].session", since: "next", absent: "a CI item's subject is its session key, as older CLIs wrote it" },
   { readout: "needs questions", since: "next", absent: "the Needs-you tab shows no Owner questions section" },
   { readout: "space status", since: "next", absent: "the Space page shows one row: this Agent Nexus is too old to reach Agent Space; File in Space says the same" },
+  { readout: "worktrees", field: "worktrees[].taskFolder", since: "next", absent: "a task folder's trees are listed under their members' repositories, not grouped by task, and a start from one names the environment's tree by its folder", as: null },
   { readout: "environment status", since: "next", absent: "the window has no Environments page and shows no environment card anywhere" },
   { readout: "environment status", field: "environments[].services", since: "next", absent: "a card names its parts from the trees, without their state (`status <env> --services` answers without it)" },
   { readout: "environment status", field: "environments[].switchValues", since: "next", absent: "a switch offers the values its state implies (on and off, built and watch, off, shared and own)" },

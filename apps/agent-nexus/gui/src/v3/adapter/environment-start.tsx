@@ -59,8 +59,9 @@ const pathKey = (p: string) => {
  * in another layout (Nexus's older `<main>.worktrees/<name>`, `.claude/worktrees/<name>`) would plan as main: the start
  * runs from the main checkout, where the manifest is found as for main, and names the tree by its folder. Pure.
  */
-export function treePlaceOf(main: string, treeDir: string): ipc.EnvironmentPlace {
-  const folder = treeDir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+export function treePlaceOf(main: string, treeDir: string, name?: string): ipc.EnvironmentPlace {
+  // A task-folder tree (environment-repository 5.3) is the task's: named by the task, as every member's tree is.
+  const folder = name ?? treeDir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
   const cleaned = folder.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 100);
   return { dir: main, tree: TREE_NAME.test(cleaned) ? cleaned : "tree" };
 }

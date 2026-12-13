@@ -375,10 +375,11 @@ the platform already has.
       `AE:tests/claim-gaps.test.ts` 4.8 (5) — red first.
       done (2026-12-13) (6) `real()` in `NX:src/worktrees.ts` keys a path with `pathKey` (on Windows
       `/` and `\` are one separator and case does not count; elsewhere `\` is part of a name). Sibling
-      search for the `\`→`/` construct in that file: 5 sites (`real`, `inventoryVerdicts`, `treeRows`,
-      `treeKey` now `keyOf`/`pathKey`; `treeMaker` normalises only on Windows, second Codex pass).
+      search for the `\`→`/` construct in that file: 6 sites (`real`, `inventoryVerdicts`, `treeRows`,
+      `treeKey` now `keyOf`/`pathKey`; `treeMaker` (second Codex pass) and `taskFolderOf` (5.3, merged
+      meanwhile) through `shape`, which normalises only a Windows path).
       Pinned by `NX:tests/worktrees.test.ts` 4.8 (6) (a tree named `x\y` is not `x/y` for `removeTree`
-      and agent-config's outcome; verdicts keyed apart; maker labels) — red first.
+      and agent-config's outcome; verdicts keyed apart; maker labels; a task folder's member) — red first.
 
 ## Phase 5 — Written down
 

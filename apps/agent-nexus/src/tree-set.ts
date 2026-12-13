@@ -14,7 +14,8 @@
  * on, their trees sit side by side at `<root>/.worktrees/<name>/<member path>` instead,
  * so a `../<sibling>` reference still resolves. A reached repository that is no member
  * keeps its usual tree. Way out: `agent-nexus worktree-default task-folders off`, and each
- * tree is removed like any other (`git -C <member> worktree remove <dir>`).
+ * tree is removed on its own like any other (`agent-nexus worktrees remove <dir>`, environment-repository
+ * 5.3), the last one taking the emptied task folder with it.
  */
 
 import { spawnSync } from "node:child_process";

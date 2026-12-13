@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { deleteMergedBranch, inventoryVerdicts, nativeTreeRows, nexusBranch, parseWorktreeList, removeTree, treeKey, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
+import { deleteMergedBranch, inventoryVerdicts, nativeTreeRows, nexusBranch, parseWorktreeList, removeTree, taskFolderOf, treeKey, treeMaker, treesCanGo, type RemoveDeps } from "../src/worktrees.js";
 import { newWorktree } from "../src/start-choice.js";
 
 const MAIN = "/code/app";
@@ -865,4 +865,9 @@ test("treeMaker 4.8 (6) second review: on POSIX a backslash in a folder name is 
   assert.equal(treeMaker(row("/r/.claude\\worktrees/x"), "/r"), "other");
   assert.equal(treeMaker(row("/r/.claude/worktrees/x"), "/r"), "claude");
   assert.equal(treeMaker(row("/r.worktrees\\x"), "/r"), "other");
+});
+
+test("taskFolderOf 4.8 (6) merge: on POSIX a backslash in a member's folder name stays part of the name", { skip: process.platform === "win32" ? "a backslash separates folders on Windows" : false }, () => {
+  const row = { path: "/env/.worktrees/t/sub\\dir", branch: "worktree-t", main: false };
+  assert.deepEqual(taskFolderOf(row, "/elsewhere/sub\\dir"), { root: "/env", task: "t", member: "sub\\dir" });
 });
