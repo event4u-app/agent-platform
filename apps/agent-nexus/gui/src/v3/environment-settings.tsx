@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CONTRACT, SETTING_KEYS, SettingsPage, parseSettings, type EnvironmentSettings, type SettingKey } from "@event4u/environment-ui";
+import { CONTRACT, MachinesPage, SETTING_KEYS, SettingsPage, parseMachines, parseSettings, type AddMachineRequest, type EnvironmentSettings, type MachineRecord, type SettingKey } from "@event4u/environment-ui";
 
 import * as ipc from "../ipc.js";
 import { t } from "../i18n/index.js";
@@ -29,8 +29,96 @@ export function EnvironmentSettings() {
       <Group title={t("environments.settings.defaults")}>
         <EnvironmentDefaults />
       </Group>
+      <Group title={t("environments.settings.machines")}>
+        <EnvironmentMachines />
+      </Group>
     </>
   );
+}
+
+/** What the machines page reads and does (road-to-environments-wherever-they-run 3.3); each act is one CLI call. */
+export interface MachinesIo {
+  list(reach: boolean): Promise<ipc.EnvironmentAnswer>;
+  settings(): Promise<ipc.EnvironmentAnswer>;
+  whoami(): Promise<ipc.EnvironmentAnswer>;
+  add(r: AddMachineRequest): Promise<ipc.EnvironmentAnswer>;
+  install(name: string): Promise<ipc.EnvironmentAnswer>;
+  uninstall(name: string): Promise<ipc.EnvironmentAnswer>;
+  remove(name: string): Promise<ipc.EnvironmentAnswer>;
+  setDefault(name: string): Promise<ipc.EnvironmentAnswer>;
+}
+
+export const MACHINES_IO: MachinesIo = {
+  list: ipc.environmentMachines,
+  settings: ipc.environmentSettings,
+  whoami: ipc.environmentWhoami,
+  add: (r) => ipc.environmentMachineAdd(r),
+  install: ipc.environmentMachineInstall,
+  uninstall: ipc.environmentMachineUninstall,
+  remove: ipc.environmentMachineRemove,
+  setDefault: ipc.environmentSetDefaultMachine,
+};
+
+/** The product's machines in Nexus's settings: the shared page, never deleting data (uninstall without --data). */
+export function EnvironmentMachines({ io = MACHINES_IO }: { io?: MachinesIo } = {}) {
+  const [machines, setMachines] = useState<MachineRecord[] | null>(null);
+  const [def, setDef] = useState("local");
+  const [person, setPerson] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(
+    async (reach = false) => {
+      const [list, settings, who] = await Promise.all([io.list(reach), io.settings(), io.whoami()]);
+      if (!list.ok) {
+        setError(t("environments.error.action", { message: list.message || list.reason }));
+        return;
+      }
+      try {
+        setMachines(parseMachinesAnswer(list.value));
+      } catch {
+        setError(t("environments.error.unreadable"));
+        return;
+      }
+      const row = settings.ok && Array.isArray(settings.value.settings) ? (settings.value.settings as { key?: unknown; value?: unknown }[]).find((r) => r?.key === "machine.default") : undefined;
+      setDef(typeof row?.value === "string" && row.value ? row.value : "local");
+      setPerson(who.ok && who.value.caller === "person");
+      setError(null);
+    },
+    [io],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = (fn: () => Promise<ipc.EnvironmentAnswer>, reach = false) => {
+    setBusy(true);
+    fn()
+      .then((a) => {
+        if (!a.ok) setError(t("environments.error.action", { message: a.message || a.reason }));
+        return load(reach);
+      })
+      .finally(() => setBusy(false));
+  };
+  if (!machines) return error ? <p role="alert" className="text-xs text-ac-warn-text">{error}</p> : <p className="text-xs text-ac-muted">{t("environments.start.loading")}</p>;
+  return (
+    <MachinesPage
+      machines={machines}
+      defaultMachine={def}
+      person={person}
+      busy={busy}
+      error={error}
+      onReach={() => act(() => io.list(true), true)}
+      onAdd={(r) => act(() => io.add(r))}
+      onInstall={(n) => act(() => io.install(n))}
+      onUninstall={(n) => act(() => io.uninstall(n))}
+      onRemove={(n) => act(() => io.remove(n))}
+      onSetDefault={(n) => act(() => io.setDefault(n))}
+    />
+  );
+}
+
+/** `machine list --json` read through the shared contract's reader. */
+function parseMachinesAnswer(value: Record<string, unknown>): MachineRecord[] {
+  return parseMachines(JSON.stringify({ contract: CONTRACT, ...value }));
 }
 
 /** The `environment-notices` switch, read again each time the page opens. A CLI without the command (older-cli.ts)

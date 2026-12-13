@@ -13,10 +13,12 @@ import { fileURLToPath } from "node:url";
 import {
   PRODUCTS,
   SCENARIOS,
+  TRACER_SOURCE,
   answeredBy,
   bridgeStatus,
   childEnv,
   diffData,
+  doctorActiveCli,
   doctorShellNote,
   exitCode,
   fence,
@@ -30,6 +32,7 @@ import {
   seedState,
   serviceManager,
   snapshotData,
+  timing,
   tracedScripts,
   updateRefusal,
 } from "../scripts/side-by-side-checks.mjs";
@@ -127,6 +130,23 @@ test("the trace names the CLI that answered", () => {
   assert.equal(answeredBy([sw]), "agent-switch");
   assert.equal(answeredBy(["/x/npm-cli.js"]), null);
   assert.equal(answeredBy([]), null);
+});
+
+test("the tracer records the real file a command started through npm's bin link, not the link", { skip: process.platform === "win32" ? "npm links bins with .cmd shims on Windows, which start node on the real file" : false }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = fs.realpathSync(tmp());
+  const real = path.join(dir, "node_modules", "@event4u", "agent-switch", "dist", "index.js");
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, "");
+  fs.mkdirSync(path.join(dir, "bin"));
+  fs.symlinkSync(real, path.join(dir, "bin", "agent-switch"));
+  fs.writeFileSync(path.join(dir, "trace.cjs"), TRACER_SOURCE);
+  const trace = path.join(dir, "trace.jsonl");
+  const r = spawnSync(process.execPath, ["--require", path.join(dir, "trace.cjs"), path.join(dir, "bin", "agent-switch")], { encoding: "utf8", env: { ...process.env, SBS_TRACE: trace } });
+  assert.equal(r.status, 0, r.stderr);
+  const scripts = tracedScripts(fs.readFileSync(trace, "utf8"));
+  assert.deepEqual(scripts, [real]);
+  assert.equal(answeredBy(scripts), "agent-switch");
 });
 
 test("the bridge's own status is read from its JSON line", () => {
@@ -272,13 +292,19 @@ test(
   },
 );
 
-test("the workflow runs only on demand, on fresh runners, and keeps its logic in the script", () => {
+test("the workflow runs on demand or on a pull request that changes the run itself, on fresh runners, with its logic in the script", () => {
   const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "side-by-side.yml"), "utf8");
   const on = yml.slice(yml.indexOf("\non:\n"), yml.indexOf("\npermissions:"));
   assert.match(on, /workflow_dispatch/);
-  assert.doesNotMatch(on, /\b(push|pull_request|schedule|workflow_run|release):/);
+  assert.doesNotMatch(on, /\b(push|schedule|workflow_run|release|pull_request_target):/);
+  // A pull request runs it only when it changes the run's own files: a branch can measure itself.
+  const paths = on.slice(on.indexOf("paths:")).split("\n").filter((l) => /^\s+- /.test(l)).map((l) => l.replace(/^\s+- /, "").trim());
+  assert.match(on, /pull_request:\n\s+paths:/);
+  assert.deepEqual(paths.sort(), [".github/workflows/side-by-side.yml", "scripts/side-by-side-checks.mjs", "scripts/side-by-side.mjs", "tests/side-by-side-run.test.mjs"]);
   assert.match(yml, /\npermissions:\n {2}contents: read\n/);
   for (const os_ of ["ubuntu-latest", "macos-latest", "windows-latest"]) assert.ok(yml.includes(os_), os_);
+  // macOS runs, but does not gate: its runner has no GUI session for launchd.
+  assert.match(yml, /continue-on-error: \$\{\{ matrix\.os == 'macos-latest' \}\}/);
   for (const s of SCENARIOS) assert.ok(yml.includes(s), s);
   assert.match(yml, /persist-credentials: false/);
   assert.doesNotMatch(yml, /secrets\./);
@@ -288,4 +314,46 @@ test("the workflow runs only on demand, on fresh runners, and keeps its logic in
   assert.match(yml, /GITHUB_STEP_SUMMARY|step summary/i);
   // Every run step is short: the logic lives in the script.
   for (const block of yml.split(/\n\s+- (?:name|run|uses):/)) assert.ok(block.split("\n").length < 25, block.slice(0, 80));
+});
+
+test("nexus-first waits for the uninstalled Nexus' daemon to retire before Switch takes the service back", () => {
+  for (const platform of ["linux", "darwin", "win32"]) {
+    const p = plan("nexus-first", platform);
+    const ids = p.map((c) => c.id);
+    assert.ok(ids.includes("nexus-retired"), platform);
+    assert.ok(ids.indexOf("nexus-retired") < ids.indexOf("switch-alone"));
+    assert.equal(p.find((c) => c.id === "nexus-retired").service, true);
+    assert.match(p.find((c) => c.id === "nexus-retired").name, /^1\.3 .*daemon .*registration/);
+  }
+});
+
+test("doctor's active-cli check is read with the product the record names", () => {
+  const report = (check) => JSON.stringify({ checks: [{ id: "shell-integration", status: "ok" }, ...(check ? [check] : [])] });
+  const warn = { id: "active-cli", status: "warn", title: "Terminals call Agent Switch's CLI", detail: "active-cli names /usr/lib/node_modules/@event4u/agent-switch/dist/index.js, which passes …", fix: "agent-nexus activate" };
+  assert.deepEqual(doctorActiveCli(report(warn)), { status: "warn", title: warn.title });
+  assert.deepEqual(doctorActiveCli(report({ id: "active-cli", status: "ok", title: "Terminals call Agent Nexus directly" })), { status: "ok", title: "Terminals call Agent Nexus directly" });
+  assert.equal(doctorActiveCli(report(null)), null);
+  assert.equal(doctorActiveCli("not json"), null);
+  // The record itself is a bare CLI path; the product is read the same way as from a command line.
+  assert.equal(productOfCommandLine("C:\\npm\\node_modules\\@event4u\\agent-switch\\dist\\index.js\r\n"), "agent-switch");
+  assert.equal(productOfCommandLine("/usr/local/lib/node_modules/@event4u/agent-nexus/dist/index.js\n"), "agent-nexus");
+});
+
+test("a timing is reported as mean and median of the samples, in whole milliseconds", () => {
+  assert.deepEqual(timing([100, 120, 110, 130]), { n: 4, mean: 115, median: 115 });
+  assert.deepEqual(timing([59.6, 60.4, 300]), { n: 3, mean: 140, median: 60 });
+  assert.equal(timing([]), null);
+});
+
+test("switch-first also measures the active-cli record on every platform (nexus-beside-switch 5.1)", () => {
+  for (const platform of ["linux", "darwin", "win32"]) {
+    const p = plan("switch-first", platform);
+    const ids = p.map((c) => c.id);
+    for (const id of ["active-cli-doctor", "active-cli-repair"]) assert.ok(ids.includes(id), `${platform} ${id}`);
+    // Measured after the bridge checks, before Switch is removed.
+    assert.ok(ids.indexOf("active-cli-doctor") > ids.indexOf("info-bars"));
+    assert.ok(ids.indexOf("active-cli-repair") < ids.indexOf("switch-removed"));
+    for (const id of ["active-cli-doctor", "active-cli-repair"]) assert.equal(p.find((c) => c.id === id).service, false);
+    assert.match(p.find((c) => c.id === "active-cli-repair").name, /^5\.1 /);
+  }
 });

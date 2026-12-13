@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { EnvironmentCard, RUNNING_STATES, type EnvironmentRecord } from "@event4u/environment-ui";
+import { EnvironmentCard, LOCAL_MACHINE, envKey, RUNNING_STATES, type EnvironmentRecord } from "@event4u/environment-ui";
 import { t, useLang } from "./i18n/index.js";
 import * as ipc from "./ipc.js";
 import { POLL_MS } from "./App.js";
@@ -44,7 +44,7 @@ export function TrayApp({ now = () => new Date() }: { now?: () => Date }) {
       )}
       {envs !== null && running.length === 0 && <p className="text-xs text-muted-foreground">{t("tray.none")}</p>}
       {running.map((e) => (
-        <EnvironmentCard key={e.id} env={e} now={at} busy={busy} onStop={(id) => act(() => ipc.stop(id))} onExtend={(id) => act(() => ipc.extend(id))} />
+        <EnvironmentCard key={envKey(e)} env={e} now={at} busy={busy} onStop={(id) => act(() => ipc.stop(id, e.machine ?? LOCAL_MACHINE))} onExtend={(id) => act(() => ipc.extend(id, e.machine ?? LOCAL_MACHINE))} />
       ))}
       <div className="flex justify-between">
         <button type="button" className="text-xs underline" onClick={() => void ipc.showWindow()}>

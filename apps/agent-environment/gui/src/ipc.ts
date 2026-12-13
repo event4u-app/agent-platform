@@ -8,12 +8,18 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import {
+  defaultMachineOf,
   errorOf,
+  LOCAL_MACHINE,
+  parseAllStatus,
+  parseMachines,
   parseSettings,
-  parseStatus,
+  type AddMachineRequest,
   type ClockSource,
   type EnvironmentRecord,
   type EnvironmentSettings,
+  type MachineReading,
+  type MachineRecord,
   type SettingKey,
 } from "@event4u/environment-ui";
 
@@ -28,18 +34,35 @@ export const EXTEND_BY = "1h";
 
 /** The argument lists the window may send. Each matches one shape of
  *  src-tauri/cli-allowlist.json (src/cli-allowlist.test.ts holds the two together). */
+/**
+ * The argument lists the window may send. Each matches one shape of src-tauri/cli-allowlist.json
+ * (src/cli-allowlist.test.ts holds the two together). Every act on an environment names its machine
+ * — `local` for this one — so the setting machine.default never redirects a window's act
+ * (road-to-environments-wherever-they-run 3.1, 3.2).
+ */
 export const ARGS = {
-  status: (): string[] => ["status", "--json"],
+  /** Every machine's environments, each with its machine (wherever-they-run 1.4). */
+  status: (): string[] => ["status", "--all-machines", "--json"],
   whoami: (): string[] => ["whoami", "--json"],
-  plan: (manifest: string, tree: string): string[] => ["plan", "--manifest", manifest, "--tree", tree, "--json"],
-  up: (manifest: string, tree: string, forValue: string): string[] => ["up", "--manifest", manifest, "--tree", tree, "--for", forValue, "--detach", "--json"],
-  start: (id: string): string[] => ["start", id, "--detach", "--json"],
-  stop: (id: string): string[] => ["stop", id, "--json"],
+  plan: (manifest: string, tree: string, machine: string = LOCAL_MACHINE): string[] => ["plan", "--manifest", manifest, "--tree", tree, "--machine", machine, "--json"],
+  up: (manifest: string, tree: string, forValue: string, machine: string = LOCAL_MACHINE): string[] => ["up", "--manifest", manifest, "--tree", tree, "--for", forValue, "--detach", "--machine", machine, "--json"],
+  start: (id: string, machine: string = LOCAL_MACHINE): string[] => ["start", id, "--detach", "--machine", machine, "--json"],
+  stop: (id: string, machine: string = LOCAL_MACHINE): string[] => ["stop", id, "--machine", machine, "--json"],
   /** `lifetime <env> --extend <duration>`: moves the running deadline (an hour, as the warning suggests). */
-  extend: (id: string, by: string = EXTEND_BY): string[] => ["lifetime", id, "--extend", by, "--json"],
+  extend: (id: string, by: string = EXTEND_BY, machine: string = LOCAL_MACHINE): string[] => ["lifetime", id, "--extend", by, "--machine", machine, "--json"],
   settings: (): string[] => ["settings", "--json"],
   /** The CLI's keys are `clock.<name>` (contract § Settings). */
   setSetting: (key: SettingKey, value: string): string[] => ["settings", "set", `clock.${key}`, value, "--json"],
+  setDefaultMachine: (machine: string): string[] => ["settings", "set", "machine.default", machine, "--json"],
+  machines: (reach = false): string[] => ["machine", "list", ...(reach ? ["--reach"] : []), "--json"],
+  addMachine: (r: AddMachineRequest): string[] =>
+    r.kind === "ssh"
+      ? ["machine", "add", r.name, "--ssh", r.ssh, "--tier", r.tier, "--json"]
+      : ["machine", "add", r.name, "--on", r.on, "--simulated", "--tier", r.tier, ...(r.memory ? ["--memory", r.memory] : []), ...(r.cpus ? ["--cpus", r.cpus] : []), "--json"],
+  installMachine: (name: string): string[] => ["machine", "install", name, "--json"],
+  /** Never with --data: deleting environments' data is a person's act at a terminal. */
+  uninstallMachine: (name: string): string[] => ["machine", "uninstall", name, "--json"],
+  removeMachine: (name: string): string[] => ["machine", "remove", name, "--json"],
 };
 
 export class CliError extends Error {
@@ -67,29 +90,62 @@ export async function whoami(): Promise<boolean> {
 }
 
 export async function listEnvironments(): Promise<EnvironmentRecord[]> {
-  return parseStatus(await runCli(ARGS.status()));
+  return (await readAll()).environments;
+}
+
+/** Every machine's environments and which machines answered (`status --all-machines`). */
+export async function readAll(): Promise<{ environments: EnvironmentRecord[]; machines: MachineReading[] }> {
+  return parseAllStatus(await runCli(ARGS.status()));
+}
+
+export async function listMachines(reach = false): Promise<MachineRecord[]> {
+  return parseMachines(await runCli(ARGS.machines(reach)));
+}
+
+export async function defaultMachine(): Promise<string> {
+  return defaultMachineOf(await runCli(ARGS.settings()));
+}
+
+export async function setDefaultMachine(machine: string): Promise<void> {
+  await runCli(ARGS.setDefaultMachine(machine));
+}
+
+export async function addMachine(r: AddMachineRequest): Promise<void> {
+  await runCli(ARGS.addMachine(r));
+}
+
+export async function installMachine(name: string): Promise<void> {
+  await runCli(ARGS.installMachine(name));
+}
+
+export async function uninstallMachine(name: string): Promise<void> {
+  await runCli(ARGS.uninstallMachine(name));
+}
+
+export async function removeMachine(name: string): Promise<void> {
+  await runCli(ARGS.removeMachine(name));
 }
 
 /** The default lifetime `up` would resolve for this manifest and tree (global → project). */
-export async function defaultLifetime(manifest: string, tree: string): Promise<{ value: string; source: ClockSource }> {
-  const plan = JSON.parse(await runCli(ARGS.plan(manifest, tree))) as { plan?: { clocks?: { lifetime?: { value: string; source: ClockSource } } } };
+export async function defaultLifetime(manifest: string, tree: string, machine: string = LOCAL_MACHINE): Promise<{ value: string; source: ClockSource }> {
+  const plan = JSON.parse(await runCli(ARGS.plan(manifest, tree, machine))) as { plan?: { clocks?: { lifetime?: { value: string; source: ClockSource } } } };
   return plan.plan?.clocks?.lifetime ?? { value: "8h", source: "built-in" };
 }
 
-export async function startNew(manifest: string, tree: string, forValue: string): Promise<void> {
-  await runCli(ARGS.up(manifest, tree, forValue));
+export async function startNew(manifest: string, tree: string, forValue: string, machine: string = LOCAL_MACHINE): Promise<void> {
+  await runCli(ARGS.up(manifest, tree, forValue, machine));
 }
 
-export async function startAgain(id: string): Promise<void> {
-  await runCli(ARGS.start(id));
+export async function startAgain(id: string, machine: string = LOCAL_MACHINE): Promise<void> {
+  await runCli(ARGS.start(id, machine));
 }
 
-export async function stop(id: string): Promise<void> {
-  await runCli(ARGS.stop(id));
+export async function stop(id: string, machine: string = LOCAL_MACHINE): Promise<void> {
+  await runCli(ARGS.stop(id, machine));
 }
 
-export async function extend(id: string): Promise<void> {
-  await runCli(ARGS.extend(id));
+export async function extend(id: string, machine: string = LOCAL_MACHINE): Promise<void> {
+  await runCli(ARGS.extend(id, EXTEND_BY, machine));
 }
 
 export async function readSettings(): Promise<EnvironmentSettings> {

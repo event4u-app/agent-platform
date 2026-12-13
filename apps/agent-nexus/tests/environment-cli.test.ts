@@ -521,3 +521,48 @@ test("up held on capacity by an agent: the product's refusal passes through whol
   assert.match(h.stderr, /web\.main is not started: memory 91% in use/);
   assert.equal(h.stdout, "");
 });
+
+// road-to-environments-wherever-they-run: the machine passes through; machine sub-commands are one call each.
+test("--machine, status --all-machines and machine list/add/install/uninstall/remove pass through as one call each", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  const go = (args: string[]) => run(home, s.bin, ["environment", ...args, "--json"], { log: s.log });
+  for (const args of [
+    ["status", "--all-machines"],
+    ["stop", ENV, "--machine", "s1"],
+    ["lifetime", ENV, "--extend", "1h", "--machine", "local"],
+    ["machine", "list", "--reach"],
+    ["machine", "add", "office", "--ssh", "office-host", "--tier", "own-site"],
+    ["machine", "add", "s1", "--on", "big", "--simulated", "--memory", "2g"],
+    ["machine", "install", "office"],
+    ["machine", "uninstall", "office"],
+    ["machine", "remove", "office"],
+  ]) {
+    const r = go(args);
+    assert.equal(r.status, 0, `${args.join(" ")}: ${r.stderr}`);
+  }
+  assert.deepEqual(
+    calls(s).map((c) => c.args),
+    [
+      ["status", "--json", "--all-machines"],
+      ["stop", ENV, "--json", "--machine=s1"],
+      ["lifetime", ENV, "--json", "--extend=1h", "--machine=local"],
+      ["machine", "list", "--json", "--reach"],
+      ["machine", "add", "office", "--json", "--ssh=office-host", "--tier=own-site"],
+      ["machine", "add", "s1", "--json", "--on=big", "--memory=2g", "--simulated"],
+      ["machine", "install", "office", "--json"],
+      ["machine", "uninstall", "office", "--json"],
+      ["machine", "remove", "office", "--json"],
+    ],
+  );
+});
+
+test("machine connect and a wrong machine shape are refused before any call; --all-machines takes no id", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  for (const args of [["machine", "connect", "box"], ["machine", "list", "box"], ["machine", "install"], ["machine", "frobnicate", "x"], ["status", ENV, "--all-machines"]]) {
+    const r = run(home, s.bin, ["environment", ...args, "--json"], { log: s.log });
+    assert.equal(r.status, 2, `${args.join(" ")} should be a usage error`);
+  }
+  assert.deepEqual(calls(s), []);
+});

@@ -284,23 +284,34 @@ const placeArgs = (p: EnvironmentPlace): string[] => [
   ...(p.tree ? ["--tree", p.tree, ...(p.treeDir && "dir" in p ? ["--tree", `${p.treeDir.repo}=${p.treeDir.dir}`] : [])] : []),
 ];
 const surfaceArgs = (surface?: EnvironmentSurface): string[] => (surface ? ["--surface", surface] : []);
+/**
+ * Where an act runs (road-to-environments-wherever-they-run 3.2): every act on an environment names its machine,
+ * `local` for this one, so the product's setting machine.default never redirects a window's act.
+ */
+const whereArgs = (machine?: string): string[] => ["--machine", machine ?? "local"];
+/** What `environment machine add` takes: a machine over an SSH alias, or a simulated one on a real machine. */
+export type EnvironmentMachineAdd =
+  | { kind: "ssh"; name: string; tier: string; ssh: string }
+  | { kind: "simulated"; name: string; tier: string; on: string; memory: string | null; cpus: string | null };
 
 /** `environment version --json`: whether Agent Environment is installed (not installed is an answer). */
 export const environmentVersion = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "version", "--json"]);
 /** `environment status [--project p] [--tree t] [--surface s] --json`: every environment of the machine, or a project's. */
 export const environmentStatus = (o: { project?: string; tree?: string; surface?: EnvironmentSurface } = {}): Promise<EnvironmentAnswer> =>
   runEnvironment(["environment", "status", ...(o.project ? ["--project", o.project] : []), ...(o.tree ? ["--tree", o.tree] : []), ...surfaceArgs(o.surface), "--json"]);
-/** `environment status <env> [--services] [--surface s] --json`. `services`: the state per part and the values each
+/** `environment status --all-machines [--surface s] --json`: every machine's environments, each with its machine (1.4). */
+export const environmentStatusAll = (o: { surface?: EnvironmentSurface } = {}): Promise<EnvironmentAnswer> => runEnvironment(["environment", "status", "--all-machines", ...surfaceArgs(o.surface), "--json"]);
+/** `environment status <env> [--services] [--surface s] --machine m --json`. `services`: the state per part and the values each
  *  switch takes (an engine reading per environment, so only on demand, never in the window's 30 s reading). */
-export const environmentStatusOne = (env: string, surface?: EnvironmentSurface, services = false): Promise<EnvironmentAnswer> =>
-  runEnvironment(["environment", "status", env, ...(services ? ["--services"] : []), ...surfaceArgs(surface), "--json"]);
+export const environmentStatusOne = (env: string, surface?: EnvironmentSurface, services = false, machine?: string): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "status", env, ...(services ? ["--services"] : []), ...surfaceArgs(surface), ...whereArgs(machine), "--json"]);
 /** `environment whoami --json`: whether this window's calls count as a person's. */
 export const environmentWhoami = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "whoami", "--json"]);
 /** `environment plan --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --json`. */
 export const environmentPlan = (place: EnvironmentPlace): Promise<EnvironmentAnswer> => runEnvironment(["environment", "plan", ...placeArgs(place), "--json"]);
 /** `environment up --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --for f [--switch=name=on|off …] --json`: the operation id at once,
  *  never the wait. Only the switches the person changed go along, sorted by name. */
-export const environmentUp = (place: EnvironmentPlace, forValue: string, switches: Record<string, "on" | "off"> = {}): Promise<EnvironmentAnswer> =>
+export const environmentUp = (place: EnvironmentPlace, forValue: string, switches: Record<string, "on" | "off"> = {}, machine?: string): Promise<EnvironmentAnswer> =>
   runEnvironment([
     "environment",
     "up",
@@ -310,21 +321,36 @@ export const environmentUp = (place: EnvironmentPlace, forValue: string, switche
     ...Object.keys(switches)
       .sort()
       .map((name) => `--switch=${name}=${switches[name]}`),
+    ...whereArgs(machine),
     "--json",
   ]);
-export const environmentStart = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "start", env, "--json"]);
-export const environmentStop = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "stop", env, "--json"]);
-/** `environment lifetime <env> --extend <duration> --json`: one step longer. */
-export const environmentExtend = (env: string, by: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, "--extend", by, "--json"]);
-/** `environment lifetime <env> --for|--keep <value> --json`: a new end time, or the retention after stop. */
-export const environmentSetLifetime = (env: string, which: "for" | "keep", value: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, `--${which}`, value, "--json"]);
-export const environmentUrl = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "url", env, "--json"]);
-/** `environment logs <env> [<service>] --tail <n> --json`. */
-export const environmentLogs = (env: string, tail: number, service?: string): Promise<EnvironmentAnswer> =>
-  runEnvironment(["environment", "logs", env, ...(service ? [service] : []), "--tail", String(Math.max(0, Math.trunc(tail))), "--json"]);
-/** `environment remove <env> --json`: parks it; its data stays (remove --data is not the window's). */
-export const environmentPark = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, "--json"]);
-export const environmentUnshare = (env: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, "--json"]);
+export const environmentStart = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "start", env, ...whereArgs(machine), "--json"]);
+export const environmentStop = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "stop", env, ...whereArgs(machine), "--json"]);
+/** `environment lifetime <env> --extend <duration> --machine m --json`: one step longer. */
+export const environmentExtend = (env: string, by: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "lifetime", env, "--extend", by, ...whereArgs(machine), "--json"]);
+/** `environment lifetime <env> --for|--keep <value> --machine m --json`: a new end time, or the retention after stop. */
+export const environmentSetLifetime = (env: string, which: "for" | "keep", value: string, machine?: string): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "lifetime", env, `--${which}`, value, ...whereArgs(machine), "--json"]);
+export const environmentUrl = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "url", env, ...whereArgs(machine), "--json"]);
+/** `environment logs <env> [<service>] --tail <n> --machine m --json`. */
+export const environmentLogs = (env: string, tail: number, service?: string, machine?: string): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "logs", env, ...(service ? [service] : []), "--tail", String(Math.max(0, Math.trunc(tail))), ...whereArgs(machine), "--json"]);
+/** `environment remove <env> --machine m --json`: parks it; its data stays (remove --data is not the window's). */
+export const environmentPark = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, ...whereArgs(machine), "--json"]);
+export const environmentUnshare = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, ...whereArgs(machine), "--json"]);
+/** `environment machine list [--reach] --json`: the product's machines (wherever-they-run 3.3). */
+export const environmentMachines = (reach = false): Promise<EnvironmentAnswer> => runEnvironment(["environment", "machine", "list", ...(reach ? ["--reach"] : []), "--json"]);
+export const environmentMachineAdd = (r: EnvironmentMachineAdd): Promise<EnvironmentAnswer> =>
+  runEnvironment(
+    r.kind === "ssh"
+      ? ["environment", "machine", "add", r.name, "--ssh", r.ssh, "--tier", r.tier, "--json"]
+      : ["environment", "machine", "add", r.name, "--on", r.on, "--simulated", "--tier", r.tier, ...(r.memory ? ["--memory", r.memory] : []), ...(r.cpus ? ["--cpus", r.cpus] : []), "--json"],
+  );
+export const environmentMachineInstall = (name: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "machine", "install", name, "--json"]);
+/** Never with --data: deleting environments' data is a person's act at a terminal. */
+export const environmentMachineUninstall = (name: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "machine", "uninstall", name, "--json"]);
+export const environmentMachineRemove = (name: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "machine", "remove", name, "--json"]);
+export const environmentSetDefaultMachine = (machine: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "set", "machine.default", machine, "--json"]);
 /** What a native-confirmed environment call gave back, as an answer: the person did not confirm (`reason: "cancelled"`),
  *  the app refused before anything ran (`reason: "refused"`, its text already in the window's language), or the
  *  CLI ran and answered like any other `environment` call. */
@@ -348,7 +374,8 @@ export const environmentShare = (id: string, operation: "share" | "share-for", m
   nativeEnvironment("environment_share", { id, operation, minutes, iface: iface ?? null });
 /** Keeps an environment running with no end, after the app's own dialog (`environment_keep_forever`). */
 export const environmentKeepForever = (id: string): Promise<EnvironmentAnswer> => nativeEnvironment("environment_keep_forever", { id });
-export const environmentSwitch = (env: string, name: string, state: EnvironmentSwitchState): Promise<EnvironmentAnswer> => runEnvironment(["environment", "switch", env, name, state, "--json"]);
+export const environmentSwitch = (env: string, name: string, state: EnvironmentSwitchState, machine?: string): Promise<EnvironmentAnswer> =>
+  runEnvironment(["environment", "switch", env, name, state, ...whereArgs(machine), "--json"]);
 export const environmentSettings = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "--json"]);
 export const environmentSetSetting = (key: EnvironmentSetting, duration: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "set", key, duration, "--json"]);
 export const environmentUnsetSetting = (key: EnvironmentSetting): Promise<EnvironmentAnswer> => runEnvironment(["environment", "settings", "unset", key, "--json"]);

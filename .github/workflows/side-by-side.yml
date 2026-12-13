@@ -1,13 +1,17 @@
 name: Side by side
 
 # Agent Switch and Agent Nexus installed together, in every order, on fresh
-# GitHub runners (road-to-nexus-beside-switch.md, Phase 1). Each job installs
-# both products globally and registers background services, so this runs on
-# demand only, never on push. The logic is in scripts/side-by-side.mjs, pinned
-# by tests/side-by-side-run.test.mjs; each job's protocol goes to its step
-# summary and to an artifact.
+# GitHub runners (road-to-nexus-beside-switch.md, Phase 1). Runs on demand, or
+# on a pull request that changes the run's own files; logic and checks are in
+# scripts/side-by-side*.mjs. macOS runs but does not gate (no launchd GUI session).
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/side-by-side.yml
+      - scripts/side-by-side.mjs
+      - scripts/side-by-side-checks.mjs
+      - tests/side-by-side-run.test.mjs
 
 permissions:
   contents: read
@@ -43,6 +47,7 @@ jobs:
     name: ${{ matrix.scenario }} · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:

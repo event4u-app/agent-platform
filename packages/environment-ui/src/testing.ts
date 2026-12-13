@@ -92,8 +92,15 @@ export function fakeProduct(records: EnvironmentRecord[] = machineRecords()): { 
   const state = structuredClone(records);
   return {
     records: state,
-    run(args) {
+    run(given) {
+      // `--machine local` names this machine (road-to-environments-wherever-they-run 1.3): the same call as without it.
+      const at = given.indexOf("--machine");
+      if (at >= 0 && given[at + 1] !== "local") return refusal(2, `the stand-in is one machine; --machine ${given[at + 1]} is not it`);
+      const args = at >= 0 ? [...given.slice(0, at), ...given.slice(at + 2)] : given;
       if (args.length === 2 && args[0] === "status" && args[1] === "--json") return answer(0, { environments: state, warnings: [] });
+      // status --all-machines: this machine's environments, each labelled local, and this machine as the one read (1.4).
+      if (args.length === 3 && args[0] === "status" && args[1] === "--all-machines" && args[2] === "--json")
+        return answer(0, { environments: state.map((e) => ({ ...e, machine: "local" })), warnings: [], machines: [{ machine: "local", tier: "local", answered: true, reason: null }] });
       if (args.length === 5 && args[0] === "lifetime" && args[2] === "--extend" && args[4] === "--json") {
         const env = state.find((e) => e.id === args[1]);
         if (!env) return refusal(1, `no environment ${args[1]}`);
@@ -104,7 +111,7 @@ export function fakeProduct(records: EnvironmentRecord[] = machineRecords()): { 
         env.clocks.lifetime.deadline = new Date(Date.parse(deadline) + by).toISOString().replace(/\.000Z$/, "Z");
         return answer(0, { environment: env });
       }
-      return refusal(2, `the stand-in answers status and lifetime --extend only, not ${args.join(" ")}`);
+      return refusal(2, `the stand-in answers status and lifetime --extend only, not ${given.join(" ")}`);
     },
   };
 }

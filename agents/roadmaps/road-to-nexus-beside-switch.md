@@ -38,7 +38,7 @@ desktop apps) behave the same in all three:
 | F4 | Both apps stay usable side by side. Switch's app opens its window, which works through Nexus and starts no engine, with a bar pointing to Nexus; Nexus' app shows a bar while Switch is installed (`agent-nexus beside-switch`). Each bar says one of the two is enough and closes. Launch at login is left as the user set it. | `gate.test.tsx` in both apps; `apps/agent-nexus/tests/other-product.test.ts` |
 | F5 | Nexus accepts a Switch package that carries `dist/nexus-bridge.js` and refuses an older one with the way to update it. | `apps/agent-nexus/tests/other-product.test.ts` |
 | F6 | Hooks are found by their marker and the status line by the recorded command, both shared, so a reinstall from either side replaces the other's entry. A shell line that calls `agent-switch` is noted by Nexus' doctor (it works only while Switch is installed), and `agent-nexus shellenv install` adds Nexus's own. | `src/hooks.ts`, `src/statusline.ts` `ownershipFor`, `src/doctor.ts` in Nexus |
-| F7 | Not run anywhere yet: a real global install of both, on any platform. | — |
+| F7 | Run on GitHub-hosted runners, Linux and Windows (2026-12-13): every order of Phase 1 installed globally from packed tarballs, CLI and service state checked. Not run on macOS or on the owner's machines. | `docs/evidence/side-by-side-2026-12-13.md`; `.github/workflows/side-by-side.yml` |
 | F8 | Where Nexus cannot read which product holds the daemon lock (Windows has no `ps`), it waits when a Switch with the bridge is installed; on macOS and Linux the holder's script is read from its command line, also from a path with spaces. | `apps/agent-nexus/src/service.ts` `holderIsSwitch`, `scriptInArgs`; `tests/service.test.ts` |
 
 ## Phase 1 — Every order on real machines
@@ -50,15 +50,18 @@ desktop apps) behave the same in all three:
       verify: `agents/evidence/side-by-side-<date>.md` per platform (macOS,
       Linux, Windows) with the commands and their output; accounts, pool, rule and
       history unchanged.
+      progress (2026-12-13): CI (Linux with systemd --user, Windows with Task Scheduler; `docs/evidence/side-by-side-2026-12-13.md`, run 49108783722) showed with seeded profiles, pool, folder rule and history: installing Nexus removes Switch's registration and its daemon steps down, Nexus' service registers and its daemon runs; `agent-switch list`, `agent-switch dir --guard` from a shell line and a Claude hook event (`__hook-event`) are answered by Nexus' CLI (traced); data unchanged; the CLI state behind both info bars (`agent-nexus beside-switch --json`, `agent-switch nexus-bridge --json`). Left: the info bars drawn in both apps, macOS, a real profile with history on the owner's machines. The evidence file is `docs/evidence/` (tracked), not the ignored `agents/evidence/`.
 - [ ] **1.2 Nexus, then Switch.** Install Switch beside a running Nexus; Switch
       never registers a service; its app shows the info bar from the first start.
       verify: same file, same three platforms.
+      progress (2026-12-13): CI (Linux, Windows; `docs/evidence/side-by-side-2026-12-13.md`) showed Switch installed beside a running Nexus registers no service, also on `agent-switch service install` (passed on), Nexus' daemon keeps its pid, the bridge checks pass and data is unchanged. Left: Switch's app and its info bar at first start, macOS.
 - [ ] **1.3 Remove Nexus, keep Switch.** After `npm uninstall -g
       @event4u/agent-nexus`, `agent-switch` runs alone again. Its service was
       removed when it stepped down, and `activate` leaves a service that is not
       installed alone, so today only `agent-switch service install` brings it
       back. Decide whether the app's next start offers it, test first.
       verify: same file; the service runs again and usage updates.
+      progress (2026-12-13): CI (Linux, Windows; `docs/evidence/side-by-side-2026-12-13.md`) showed after `npm uninstall -g @event4u/agent-nexus`: `agent-switch` answers by itself (`nexus-bridge` inactive), `agent-switch service install` registers Switch's service and its daemon runs and polls (`daemon-state.json` `lastPoll`). Found on the way: Nexus' daemon kept running from memory and its registration stayed, so Switch's daemon could not take the lock; fixed in this change (Nexus' registered daemon removes its own registration and exits once its CLI file is gone for a minute, `retireOrphanService`; tests `apps/agent-nexus/tests/service.test.ts`, `daemon.test.ts`). Left: usage that really updates (needs signed-in accounts), macOS, the owner's machines.
       progress (2026-12-11): decided by a two-seat fan-out (both seats: offer once, default ON; the council was unreachable).
       - `serviceStepDown` writes `<root>/service-stepped-down` only when it really removed Switch's registration. On Windows that means only when `schtasks /delete` succeeded.
       - `agent-switch service return [status|on|off|dismiss]` (setting `serviceReturnOffer`, default on; Settings › Advanced): the offer is `due` when the record is present, no Nexus is found, and Switch's own service is not installed (a leftover Nexus manifest does not hide it). `service return` runs locally even beside Nexus.
@@ -72,14 +75,17 @@ desktop apps) behave the same in all three:
       `agent-nexus doctor` with the line to replace them.
       verify: same file; doctor's note on a shell line that calls
       `agent-switch` (built 2026-11-30, F6) appears with its fix.
+      progress (2026-12-13): CI (Linux, Windows; `docs/evidence/side-by-side-2026-12-13.md`) showed after `npm uninstall -g @event4u/agent-switch`: the command is gone, Nexus' daemon keeps its pid and its registration, `agent-nexus list` lists the data, and `agent-nexus doctor --json` notes the shell line through Agent Switch with the fix `agent-nexus shellenv install`. Left: macOS.
 - [ ] **1.5 Old Switch beside Nexus** (2.14.3): Nexus' setup commands and app
       refuse with the update line; after the update the bridge takes over.
       verify: same file.
-- [ ] **1.6 Windows hand-over of the daemon lock** (F8): the logon task of
+      progress (2026-12-13): CI (Linux, Windows; `docs/evidence/side-by-side-2026-12-13.md`) with Switch 2.14.3 from npm (no `dist/nexus-bridge.js`) beside Nexus: `agent-nexus service install` and `agent-nexus activate` exit 1 with `npm install -g @event4u/agent-switch@latest`; after installing the tree's Switch, `agent-switch list` is answered by Nexus and `agent-nexus service install` starts Nexus' daemon; data unchanged. Left: the app's refusal, macOS.
+- [x] **1.6 Windows hand-over of the daemon lock** (F8): the logon task of
       Nexus starts while Switch's daemon still runs.
       verify: Nexus' daemon runs within a minute of Switch stepping down. The
       wait is built for Windows since 2026-12-01 (F8: an unreadable holder beside
       an installed bridged Switch); open is the run on a real Windows machine.
+      done (2026-12-13): on a GitHub-hosted windows-latest runner (`docs/evidence/side-by-side-2026-12-13.md`, run 49108783722, check "1.6 Windows: …"): Nexus' logon task, started with `schtasks /run` while Switch's daemon ran (a runner never logs on again), ran Nexus' daemon 1 s after Switch stepped down; the same in runs 49104884619 and 49106472781. Logic and check: `scripts/side-by-side.mjs`, `tests/side-by-side-run.test.mjs`.
 
 ## Phase 2 — Release order
 
@@ -189,6 +195,7 @@ review.
       - Tests: `tests/active-cli-repair.test.ts`, `tests/foundations.test.ts` (doctor), Switch `tests/nexus-bridge.test.ts`.
       - Residual: `activate` can still write between that last read and the rename; with the default off this is accepted.
       blocked: the owner's machine — whether a real install or upgrade ever leaves `active-cli` naming Switch's CLI (the council's "observe it first"), and the repair's effect on the measured +55 ms, need a run on a real install (temp-HOME checkouts are source checkouts, which the repair skips by design).
+      progress (2026-12-13): observed on a real global install (CI, Linux and Windows; `docs/evidence/side-by-side-2026-12-13.md`): after Switch's `activate --auto` (what its app runs at start), `npm install -g` of Nexus and `agent-nexus service install` leave `active-cli` naming Switch's installed CLI; `agent-nexus doctor` warns about it; with `active-cli-repair on`, one command passed on by Switch rewrites it to Nexus' installed CLI. Hot path on the runners, n=10 after 3 warm-ups: bridged `agent-switch dir --guard` 196 ms vs `agent-nexus dir --guard` 120 ms mean on Linux (+76 ms), 436 vs 263 ms on Windows (+173 ms). So the "observe it first" half is answered: yes, until Nexus' app starts or `activate` runs. Left: the owner's judgement whether that cost justifies turning the repair on by default (it stays off), and the cost through the shell wrapper on the owner's machine.
 - [ ] **5.2 The Nexus launcher folder** is still `~/Applications/Agent Switch`
       (shared with Switch). Moving Nexus' launchers to `~/Applications/Agent
       Nexus` needs a migration of existing launchers.

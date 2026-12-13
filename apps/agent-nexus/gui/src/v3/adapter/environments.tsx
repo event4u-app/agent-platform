@@ -11,7 +11,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { shareCredentialOf, type ShareCredential } from "@event4u/environment-ui";
+import { envKey, shareCredentialOf, type ShareCredential } from "@event4u/environment-ui";
 
 import * as ipc from "../../ipc.js";
 import { t, type TKey } from "../../i18n/index.js";
@@ -54,19 +54,29 @@ export interface EnvironmentsIo {
   up?: EnvironmentStartIo["up"];
 }
 
+/**
+ * An environment's key (`envKey`: the id, or `<machine>/<id>` on another machine; road-to-environments-wherever-they-run
+ * 3.2) back into its id and machine. The window keys busy, credentials and acts by it, since one id may run on two machines.
+ */
+export function splitKey(key: string): { id: string; machine?: string } {
+  const i = key.indexOf("/");
+  return i < 0 ? { id: key } : { machine: key.slice(0, i), id: key.slice(i + 1) };
+}
+
 export const ENVIRONMENTS_IO: EnvironmentsIo = {
-  status: (o) => ipc.environmentStatus(o),
-  start: ipc.environmentStart,
-  stop: ipc.environmentStop,
-  extend: ipc.environmentExtend,
-  park: ipc.environmentPark,
-  setLifetime: ipc.environmentSetLifetime,
+  status: (o) => ipc.environmentStatusAll(o),
+  start: (k) => ipc.environmentStart(splitKey(k).id, splitKey(k).machine),
+  stop: (k) => ipc.environmentStop(splitKey(k).id, splitKey(k).machine),
+  extend: (k, by) => ipc.environmentExtend(splitKey(k).id, by, splitKey(k).machine),
+  park: (k) => ipc.environmentPark(splitKey(k).id, splitKey(k).machine),
+  setLifetime: (k, which, value) => ipc.environmentSetLifetime(splitKey(k).id, which, value, splitKey(k).machine),
+  // The app's own dialogs act on this machine's environments only: the cards offer them for those (environment-cards.tsx).
   keepForever: ipc.environmentKeepForever,
   share: (id, operation, minutes) => ipc.environmentShare(id, operation, minutes),
-  unshare: ipc.environmentUnshare,
-  statusOne: (id) => ipc.environmentStatusOne(id, undefined, true),
-  switch: (id, name, value) => ipc.environmentSwitch(id, name, value as ipc.EnvironmentSwitchState),
-  logs: ipc.environmentLogs,
+  unshare: (k) => ipc.environmentUnshare(splitKey(k).id, splitKey(k).machine),
+  statusOne: (k) => ipc.environmentStatusOne(splitKey(k).id, undefined, true, splitKey(k).machine),
+  switch: (k, name, value) => ipc.environmentSwitch(splitKey(k).id, name, value as ipc.EnvironmentSwitchState, splitKey(k).machine),
+  logs: (k, tail, service) => ipc.environmentLogs(splitKey(k).id, tail, service, splitKey(k).machine),
   plan: START_IO.plan,
   up: START_IO.up,
 };
@@ -234,7 +244,7 @@ export function EnvironmentsProvider({
     setNow(new Date());
     // A credential outlives nothing: once the reading says an environment is not shared (or is gone), it goes.
     if (next.kind === "ok") {
-      const shared = new Set(next.environments.filter((e) => e.bind.shared).map((e) => e.id));
+      const shared = new Set(next.environments.filter((e) => e.bind.shared).map((e) => envKey(e)));
       setCredentials((c) => (Object.keys(c).every((id) => shared.has(id)) ? c : Object.fromEntries(Object.entries(c).filter(([id]) => shared.has(id)))));
     }
     // Shown when the product counted the window as open for this reading: it named itself now, or within
@@ -246,7 +256,7 @@ export function EnvironmentsProvider({
       say({
         tone: "warn",
         text: t(NOTICE_KEYS[w.clock], { env: w.env, minutes: w.minutes }),
-        ...(w.clock === "lifetime" ? { action: { label: t("environments.notice.extend"), run: () => void extendRef.current(w.env) } } : {}),
+        ...(w.clock === "lifetime" ? { action: { label: t("environments.notice.extend"), run: () => void extendRef.current(envKey({ id: w.env, machine: w.machine })) } } : {}),
       });
     }
   }, [io, say]);

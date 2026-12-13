@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   EnvironmentCard,
+  envKey,
+  LOCAL_MACHINE,
+  MachinesPage,
   Overview,
   SettingsPage,
   StartDialog,
+  type AddMachineRequest,
   type ClockSource,
   type EnvironmentRecord,
   type EnvironmentSettings,
+  type MachineRecord,
   type SettingKey,
+  type StartMachine,
 } from "@event4u/environment-ui";
 import { t, useLang } from "./i18n/index.js";
 import * as ipc from "./ipc.js";
 
-type Tab = "environments" | "start" | "settings";
+type Tab = "environments" | "start" | "machines" | "settings";
 
 /** How often the window reads `status --json` again while it is open. */
 export const POLL_MS = 15_000;
@@ -54,7 +60,7 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
       setEnvs(list);
       setError(null);
       setClock(now());
-      setSelected((s) => (s && list.some((e) => e.id === s) ? s : (list[0]?.id ?? null)));
+      setSelected((s) => (s && list.some((e) => envKey(e) === s) ? s : (list[0] ? envKey(list[0]) : null)));
     } catch (e) {
       setError(t("app.error.cli", { message: message(e) }));
     }
@@ -79,13 +85,15 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
     }
   };
 
-  const current = envs?.find((e) => e.id === selected) ?? null;
+  const current = envs?.find((e) => envKey(e) === selected) ?? null;
+  // Every act on an environment names its machine, so a default machine never redirects it.
+  const where = current?.machine ?? LOCAL_MACHINE;
   return (
     <div className="flex h-screen flex-col gap-3 p-4">
       <header className="flex items-center justify-between">
         <h1 className="text-lg font-semibold">{t("app.title")}</h1>
         <nav className="flex gap-1" aria-label={t("app.tabs")}>
-          {(["environments", "start", "settings"] as const).map((k) => (
+          {(["environments", "start", "machines", "settings"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={tab === k} className={`rounded px-2 py-1 text-sm ${tab === k ? "bg-accent" : ""}`} onClick={() => setTab(k)}>
               {t(`app.tab.${k}`)}
             </button>
@@ -119,9 +127,9 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
                   busy={busy}
                   onOpen={(url) => void act(() => ipc.openAddress(url))}
                   onCopy={(url) => void ipc.copyText(url).then(() => setNotice(t("app.copied")))}
-                  onStart={(id) => void act(() => ipc.startAgain(id))}
-                  onStop={(id) => void act(() => ipc.stop(id))}
-                  onExtend={(id) => void act(() => ipc.extend(id))}
+                  onStart={(id) => void act(() => ipc.startAgain(id, where))}
+                  onStop={(id) => void act(() => ipc.stop(id, where))}
+                  onExtend={(id) => void act(() => ipc.extend(id, where))}
                 />
               )}
             </div>
@@ -138,6 +146,7 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
             }}
           />
         )}
+        {tab === "machines" && <MachinesTab person={person} />}
         {tab === "settings" && <SettingsTab />}
       </main>
     </div>
@@ -148,6 +157,23 @@ function StartTab({ now, person, busy, onStarted }: { now: Date; person: boolean
   const [manifest, setManifest] = useState("");
   const [tree, setTree] = useState("main");
   const [defaults, setDefaults] = useState<{ value: string; source: ClockSource } | null>(null);
+  // The machines it may start on (installed ones) and the default one; on any error: this machine only.
+  const [machines, setMachines] = useState<StartMachine[]>([]);
+  const [preselect, setPreselect] = useState<string>(LOCAL_MACHINE);
+  useEffect(() => {
+    let live = true;
+    Promise.all([ipc.listMachines(), ipc.defaultMachine()]).then(
+      ([list, d]) => {
+        if (!live) return;
+        setMachines(list.map((m) => ({ name: m.name, tier: m.tier, ready: m.installed !== null })));
+        setPreselect(d);
+      },
+      () => live && setMachines([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const valid = MANIFEST_PATH.test(manifest.trim()) && TREE_NAME.test(tree.trim());
@@ -158,6 +184,8 @@ function StartTab({ now, person, busy, onStarted }: { now: Date; person: boolean
         target={`${tree.trim()} · ${manifest.trim()}`}
         defaultLifetime={defaults}
         person={person}
+        machines={machines}
+        machine={preselect}
         now={now}
         busy={busy || starting}
         error={error}
@@ -165,7 +193,7 @@ function StartTab({ now, person, busy, onStarted }: { now: Date; person: boolean
         onStart={(req) => {
           setStarting(true);
           ipc
-            .startNew(manifest.trim(), tree.trim(), req.for)
+            .startNew(manifest.trim(), tree.trim(), req.for, req.machine ?? LOCAL_MACHINE)
             .then(onStarted, (e) => setError(t("app.error.cli", { message: message(e) })))
             .finally(() => setStarting(false));
         }}
@@ -205,6 +233,55 @@ function StartTab({ now, person, busy, onStarted }: { now: Date; person: boolean
         {t("app.start.continue")}
       </button>
     </form>
+  );
+}
+
+function MachinesTab({ person }: { person: boolean }) {
+  const [machines, setMachines] = useState<MachineRecord[] | null>(null);
+  const [def, setDef] = useState<string>(LOCAL_MACHINE);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async (reach = false) => {
+    try {
+      const [list, d] = await Promise.all([ipc.listMachines(reach), ipc.defaultMachine()]);
+      setMachines(list);
+      setDef(d);
+      setError(null);
+    } catch (e) {
+      setError(t("app.error.cli", { message: message(e) }));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = (fn: () => Promise<void>, reach = false) => {
+    setBusy(true);
+    fn()
+      .then(() => load(reach), (e) => setError(t("app.error.cli", { message: message(e) })))
+      .finally(() => setBusy(false));
+  };
+  if (!machines)
+    return error ? (
+      <p role="alert" className="text-sm text-destructive">
+        {error}
+      </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">{t("app.loading")}</p>
+    );
+  return (
+    <MachinesPage
+      machines={machines}
+      defaultMachine={def}
+      person={person}
+      busy={busy}
+      error={error}
+      onReach={() => act(async () => {}, true)}
+      onAdd={(r: AddMachineRequest) => act(() => ipc.addMachine(r))}
+      onInstall={(n) => act(() => ipc.installMachine(n))}
+      onUninstall={(n) => act(() => ipc.uninstallMachine(n))}
+      onRemove={(n) => act(() => ipc.removeMachine(n))}
+      onSetDefault={(n) => act(() => ipc.setDefaultMachine(n))}
+    />
   );
 }
 

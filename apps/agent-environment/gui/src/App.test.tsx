@@ -12,6 +12,8 @@ let settings: Record<string, string> = {};
 /** What `whoami` answers: the CLI's caller rule, decided outside the window. */
 let caller: "person" | "agent" = "agent";
 let statusError: string | null = null;
+/** What `machine list --json` answers. */
+let machines: Record<string, unknown>[] = [];
 
 function record(over: Partial<EnvironmentRecord>): EnvironmentRecord {
   return {
@@ -52,7 +54,14 @@ function fakeCli(args: string[]) {
   const [cmd, a1, a2, a3] = args;
   switch (cmd) {
     case "status":
-      return statusError ? out({ error: { exit: 5, message: statusError } }, 5) : out({ environments: envs });
+      return statusError ? out({ error: { exit: 5, message: statusError } }, 5) : out({ environments: envs, warnings: [], machines: [{ machine: "local", tier: "local", answered: true, reason: null }] });
+    case "machine":
+      if (a1 === "list") return out({ machines });
+      if (a1 === "add") machines = [...machines, { name: a2, ssh: args[args.indexOf("--ssh") + 1] ?? "big-host", tier: args[args.indexOf("--tier") + 1], installed: null }];
+      if (a1 === "install") machines = machines.map((m) => (m.name === a2 ? { ...m, installed: { version: "0.1.0", home: "/h" } } : m));
+      if (a1 === "uninstall") machines = machines.map((m) => (m.name === a2 ? { ...m, installed: null } : m));
+      if (a1 === "remove") machines = machines.filter((m) => m.name !== a2);
+      return out({ machine: a2 });
     case "whoami":
       return out({ caller, reason: caller === "person" ? "no agent marker and no agent program among its parents" : "an agent program (claude) is among this process's parents" });
     case "plan":
@@ -72,7 +81,7 @@ function fakeCli(args: string[]) {
     case "settings":
       if (a1 === "set") settings[a2!] = a3!;
       // The CLI's shape: a row per key, with its source (contract § Settings).
-      return out({ settings: ["clock.lifetime", "clock.retention", "clock.share", "clock.warning"].map((key) => ({ key, value: settings[key] ?? { "clock.lifetime": "8h", "clock.retention": "7d", "clock.share": "2h", "clock.warning": "15m" }[key], source: key in settings ? "setting" : "built-in", describe: "" })) });
+      return out({ settings: ["clock.lifetime", "clock.retention", "clock.share", "clock.warning", "machine.default"].map((key) => ({ key, value: settings[key] ?? { "clock.lifetime": "8h", "clock.retention": "7d", "clock.share": "2h", "clock.warning": "15m", "machine.default": "local" }[key], source: key in settings ? "setting" : "built-in", describe: "" })) });
     default:
       return out({ error: { exit: 2, message: `unknown command ${cmd}` } }, 2);
   }
@@ -95,15 +104,16 @@ beforeEach(() => {
   settings = {};
   caller = "agent";
   statusError = null;
+  machines = [];
   envs = [record({}), record({ id: "shop.feature-x", tree: "feature-x", slot: 1, port: 47101, url: "http://127.0.0.1:47101/", state: "stopped" })];
 });
 afterEach(cleanup);
 
 describe("the window", () => {
-  it("lists the environments the CLI reports, read with status --json", async () => {
+  it("lists the environments the CLI reports, read with status --all-machines --json", async () => {
     render(<App now={NOW} />);
     await waitFor(() => expect(screen.getAllByTestId("env-row")).toHaveLength(2));
-    expect(calls.find((c) => c.args[0] === "status")).toEqual({ window: "main", args: ["status", "--json"] });
+    expect(calls.find((c) => c.args[0] === "status")).toEqual({ window: "main", args: ["status", "--all-machines", "--json"] });
     expect(screen.getByRole("button", { name: "shop.main" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "shop.feature-x" })).toBeTruthy();
     expect(screen.getByText("http://127.0.0.1:47100/")).toBeTruthy();
@@ -113,14 +123,14 @@ describe("the window", () => {
     render(<App now={NOW} />);
     const card = await screen.findByRole("region", { name: "Environment shop.main" });
     fireEvent.click(within(card).getByRole("button", { name: "Extend" }));
-    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["lifetime", "shop.main", "--extend", "1h", "--json"]));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["lifetime", "shop.main", "--extend", "1h", "--machine", "local", "--json"]));
     await waitFor(() => expect(screen.getByTestId("env-clock").textContent).toBe("Stops in 10 h 0 min"));
     fireEvent.click(within(screen.getByRole("region", { name: "Environment shop.main" })).getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["stop", "shop.main", "--json"]));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["stop", "shop.main", "--machine", "local", "--json"]));
     const stopped = await screen.findByRole("button", { name: "Start" });
     fireEvent.click(stopped);
-    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["start", "shop.main", "--detach", "--json"]));
-    expect(calls.at(-1)?.args).toEqual(["status", "--json"]);
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["start", "shop.main", "--detach", "--machine", "local", "--json"]));
+    expect(calls.at(-1)?.args).toEqual(["status", "--all-machines", "--json"]);
   });
 
   it("starts a new environment with the lifetime the person picked, preset from the CLI's plan", async () => {
@@ -131,13 +141,13 @@ describe("the window", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Tree" }), { target: { value: "feature-y" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     const dialog = await screen.findByRole("dialog");
-    expect(calls.map((c) => c.args)).toContainEqual(["plan", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-y", "--json"]);
+    expect(calls.map((c) => c.args)).toContainEqual(["plan", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-y", "--machine", "local", "--json"]);
     expect(within(dialog).getByTestId("env-start-default").textContent).toBe("Default (project): 4h");
     expect(within(dialog).queryByRole("radio", { name: "Until I stop it" })).toBeNull();
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Duration" }), { target: { value: "2h" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start" }));
     await waitFor(() => expect(screen.getAllByTestId("env-row")).toHaveLength(3));
-    expect(calls.map((c) => c.args)).toContainEqual(["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-y", "--for", "2h", "--detach", "--json"]);
+    expect(calls.map((c) => c.args)).toContainEqual(["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-y", "--for", "2h", "--detach", "--machine", "local", "--json"]);
     expect(screen.getByRole("button", { name: "shop.feature-y" })).toBeTruthy();
   });
 
@@ -153,7 +163,7 @@ describe("the window", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Until I stop it" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Start" }));
-    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-z", "--for", "never", "--detach", "--json"]));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-z", "--for", "never", "--detach", "--machine", "local", "--json"]));
   });
 
   it("writes a changed default through settings set", async () => {
@@ -183,7 +193,73 @@ describe("the tray", () => {
     const card = await screen.findByRole("region", { name: "Environment shop.main" });
     expect(screen.queryByRole("region", { name: "Environment shop.feature-x" })).toBeNull();
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Stop" })));
-    await waitFor(() => expect(calls).toContainEqual({ window: "tray", args: ["stop", "shop.main", "--json"] }));
+    await waitFor(() => expect(calls).toContainEqual({ window: "tray", args: ["stop", "shop.main", "--machine", "local", "--json"] }));
     await screen.findByText("No environment is running.");
+  });
+});
+
+// road-to-environments-wherever-they-run Phase 3: the window chooses and shows where.
+describe("machines in the window", () => {
+  it("an environment on another machine is acted on there, named on its card, and offers no Open", async () => {
+    envs = [record({ machine: "local" }), record({ machine: "s1", url: "http://127.0.0.1:47100/" })];
+    render(<App now={NOW} />);
+    await waitFor(() => expect(screen.getAllByTestId("env-row")).toHaveLength(2));
+    const rows = screen.getAllByTestId("env-row");
+    fireEvent.click(within(rows[1] as HTMLElement).getByRole("button", { name: "shop.main" }));
+    await waitFor(() => expect(screen.getByTestId("env-machine").textContent).toContain("s1"));
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["stop", "shop.main", "--machine", "s1", "--json"]));
+  });
+
+  it("the start dialog offers the installed machines, preselects the default, and starts there", async () => {
+    machines = [
+      { name: "box", ssh: "box", tier: "rented", installed: { version: "0.1.0", home: "/h" } },
+      { name: "new", ssh: "new", tier: "own-site", installed: null },
+    ];
+    settings = { "machine.default": "box" };
+    render(<App now={NOW} />);
+    await screen.findAllByTestId("env-row");
+    fireEvent.click(screen.getByRole("button", { name: "Start new" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /^Manifest/ }), { target: { value: "/work/shop-environment/agent-environment.yml" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Tree" }), { target: { value: "feature-m" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const select = (await screen.findByLabelText("Machine")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("box"));
+    expect((within(select).getByRole("option", { name: /new/ }) as HTMLOptionElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-m", "--for", "4h", "--detach", "--machine", "box", "--json"]));
+    expect(calls.some((c) => c.args[0] === "plan" && c.args.includes("box")), "the default lifetime is read here, so no tree is sent just to show it").toBe(false);
+  });
+
+  it("the machines page: a person adds, installs and makes a machine the default; uninstall never sends --data", async () => {
+    caller = "person";
+    render(<App now={NOW} />);
+    fireEvent.click(screen.getByRole("button", { name: "Machines" }));
+    const form = await screen.findByRole("form", { name: "Add a machine" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "office" } });
+    fireEvent.change(within(form).getByLabelText("SSH host"), { target: { value: "office-host" } });
+    fireEvent.change(within(form).getByLabelText("Where it stands"), { target: { value: "own-site" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["machine", "add", "office", "--ssh", "office-host", "--tier", "own-site", "--json"]));
+    const row = await screen.findByRole("listitem", { name: "Machine office" });
+    fireEvent.click(within(row).getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["machine", "install", "office", "--json"]));
+    const installed = await screen.findByRole("listitem", { name: "Machine office" });
+    fireEvent.click(await within(installed).findByRole("button", { name: "Make default" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["settings", "set", "machine.default", "office", "--json"]));
+    fireEvent.click(within(await screen.findByRole("listitem", { name: "Machine office" })).getByRole("button", { name: "Uninstall …" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Uninstall office" })).getByRole("button", { name: "Uninstall" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["machine", "uninstall", "office", "--json"]));
+    expect(calls.every((c) => !c.args.includes("--data"))).toBe(true);
+  });
+
+  it("for an agent the machines page only shows", async () => {
+    machines = [{ name: "box", ssh: "box", tier: "rented", installed: null }];
+    render(<App now={NOW} />);
+    fireEvent.click(screen.getByRole("button", { name: "Machines" }));
+    await screen.findByRole("listitem", { name: "Machine box" });
+    expect(screen.queryByRole("form", { name: "Add a machine" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
   });
 });

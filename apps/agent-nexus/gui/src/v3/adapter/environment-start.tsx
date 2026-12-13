@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { StartDialog, type ClockSource, type StartRequest } from "@event4u/environment-ui";
+import { StartDialog, type ClockSource, type StartMachine, type StartRequest } from "@event4u/environment-ui";
 
 import * as ipc from "../../ipc.js";
 import { t } from "../../i18n/index.js";
@@ -16,10 +16,21 @@ import { heldStartOf, refusedCapacityOf } from "../../environment-capacity.js";
 
 export interface EnvironmentStartIo {
   plan(place: ipc.EnvironmentPlace): Promise<ipc.EnvironmentAnswer>;
-  up(place: ipc.EnvironmentPlace, forValue: string, switches: Record<string, "on" | "off">): Promise<ipc.EnvironmentAnswer>;
+  up(place: ipc.EnvironmentPlace, forValue: string, switches: Record<string, "on" | "off">, machine?: string): Promise<ipc.EnvironmentAnswer>;
+  /** The machines a start may go to and the default one (road-to-environments-wherever-they-run 3.1); absent: this machine only. */
+  machines?(): Promise<{ machines: StartMachine[]; defaultMachine: string }>;
 }
 
-export const START_IO: EnvironmentStartIo = { plan: ipc.environmentPlan, up: ipc.environmentUp };
+/** The installed machines of `machine list` and `machine.default` of `settings`; on any error: none, this machine. */
+export async function startMachines(): Promise<{ machines: StartMachine[]; defaultMachine: string }> {
+  const [list, settings] = await Promise.all([ipc.environmentMachines(), ipc.environmentSettings()]);
+  const rows = list.ok && Array.isArray(list.value.machines) ? (list.value.machines as { name?: unknown; tier?: unknown; installed?: unknown }[]) : [];
+  const machines = rows.filter((m) => typeof m.name === "string").map((m) => ({ name: m.name as string, tier: typeof m.tier === "string" ? m.tier : "rented", ready: !!m.installed }));
+  const row = settings.ok && Array.isArray(settings.value.settings) ? (settings.value.settings as { key?: unknown; value?: unknown }[]).find((r) => r?.key === "machine.default") : undefined;
+  return { machines, defaultMachine: typeof row?.value === "string" && row.value ? row.value : "local" };
+}
+
+export const START_IO: EnvironmentStartIo = { plan: ipc.environmentPlan, up: ipc.environmentUp, machines: startMachines };
 
 export type StartPlan =
   | { ok: true; id?: string; defaultLifetime: { value: string; source: ClockSource }; switches: Record<string, "on" | "off">; weightMiB?: number }
@@ -131,6 +142,18 @@ export function StartEnvironmentDialog({
     };
   }, []);
   const placeKey = JSON.stringify(place);
+  const [where, setWhere] = useState<{ machines: StartMachine[]; defaultMachine: string }>({ machines: [], defaultMachine: "local" });
+  useEffect(() => {
+    if (!io.machines) return;
+    let live = true;
+    io.machines().then(
+      (m) => live && setWhere(m),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [io]);
 
   useEffect(() => {
     let live = true;
@@ -165,7 +188,7 @@ export function StartEnvironmentDialog({
     setBusy(true);
     setError(null);
     try {
-      const a = await io.up(resolved.place, req.for, changedSwitches(plan.switches, req.switches));
+      const a = await io.up(resolved.place, req.for, changedSwitches(plan.switches, req.switches), req.machine);
       if (!a.ok) {
         if (open.current) setError(refusedCapacityOf(a) ?? t("environments.error.action", { message: a.message || a.reason }));
         return;
@@ -190,6 +213,8 @@ export function StartEnvironmentDialog({
       person={false}
       switches={plan.switches}
       weightMiB={plan.weightMiB}
+      machines={where.machines}
+      machine={where.defaultMachine}
       now={now}
       busy={busy}
       error={error}
