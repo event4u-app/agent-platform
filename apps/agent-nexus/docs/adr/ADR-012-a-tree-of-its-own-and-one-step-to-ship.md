@@ -132,6 +132,18 @@ detection misses a build-relevant reference in a real project, which argues for 
 agent-config repository, like the rest of its side); whether a task folder may sit somewhere
 other than the members' common parent.
 
+**Registration as built (environment-repository 5.3, Nexus half, 2026-12-13).** The task folder is
+not written to a Nexus store: it is read from the tree itself, as every other maker is (Context),
+so there is no new store, writer or way out. A tree of a member's repository at
+`<root>/.worktrees/<task>/<member path>` on `worktree-<task>`, outside the member's checkout (and,
+when the member's checkout lies below that root, at that member's own path), is the maker
+`task-folder` (`src/worktrees.ts` `taskFolderOf`). The Worktrees view and `worktrees` group such
+trees by task folder; removal stays decision 9 for one member's tree (claim, environment check, never
+forced), and the last removal also takes the folders it emptied up to the task folder through the
+confined removes; ship is per member as decisions 7 and 8 already are, each member's tree being its
+own repository. agent-config's cleanup root (W-H1) is still open: with agent-config installed its
+`apply` still decides for a task-folder tree.
+
 ## The root's identity (environment-repository 5.5a, 2026-12-13)
 
 Every write around a tree is confined below a root folder whose real path is read from a path

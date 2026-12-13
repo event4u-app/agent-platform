@@ -377,9 +377,19 @@ reaches every member's sessions.
       except the one mkdir window 5.5 names, pinned exactly).
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
-      blocked (2026-12-13): 5.2 is built and #169 is merged; still waits on agent-config's cleanup root for a task folder
-      (W-H1, writer freeze 6.2). Today a task-folder tree lists as `other` in the Worktrees view and is removed with
-      `git -C <member> worktree remove <dir>`.
+      Nexus half built (2026-12-13): a tree at `<root>/.worktrees/<task>/<member path>` on `worktree-<task>` is the maker
+      `task-folder`, read from the tree as every other maker is, no new store (`NX:src/worktrees.ts` `taskFolderOf`;
+      ADR-012 § Registration as built). `worktrees` lists it under its member's repository with task and member and once
+      more grouped by task folder; `--json` adds `taskFolder: {root, task, member}`; the Worktrees view shows one section
+      per task folder (en + de) and a start from it names the environment's tree by the task. Removal is one member's
+      tree through the one removal (claim 4.7, environment check 4.6, never forced); the last one also takes the folders
+      it emptied up to the task folder (`pruneTaskFolder`, confined). Ship is per member: each member's tree is its own
+      repository, plan, push and PR. Tests: `NX:tests/task-folder-registration.test.ts` (shape, Windows paths, rows,
+      grouping, label-rebuilt environment, per-member removal with and without agent-config, a kept member, a folder
+      with other content), `NX:tests/ship-set.test.ts` (task folder per member), `NX:gui/src/v3/worktrees.test.tsx`
+      (task-folder section, en + de), `NX:gui/src/v3/adapter/environment-start.test.tsx` (task name), CLI help snapshots.
+      remaining: agent-config half (W-H1): agent-config's cleanup root for a task folder (writer freeze 6.2); until it
+      lands, with agent-config installed its `worktree:cleanup apply` still decides for a task-folder tree.
 - [x] **5.4 ADR-012** records the owner's answer to its proposed amendment (B, parent =
       environment repository).
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
