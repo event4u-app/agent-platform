@@ -45,6 +45,7 @@ export const worktrees = {
   "worktrees.confirm.ok": "Entfernen",
   "worktrees.toast.removed": "{path} entfernt; sein Branch bleibt.",
   "worktrees.toast.kept": "{path} bleibt: {reason}",
+  "worktrees.toast.registrationLeft": "{path} entfernt, aber sein Eintrag im Git-Verzeichnis ist geblieben ({reason}).",
   "worktrees.env.lead": "Bleibt · eine Umgebung nutzt ihn",
   "worktrees.env.item": "{id} ({state})",
   "worktrees.env.noAnswer": "Agent Environment hat nicht geantwortet",

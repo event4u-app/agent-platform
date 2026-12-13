@@ -112,6 +112,22 @@ describe("Worktrees view (road-to-a-tree-of-its-own-and-one-step-to-ship 4.4)", 
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ tone: "alert", text: expect.stringContaining("contains modified or untracked files, use --force to delete it") }));
   });
 
+  it("a removal whose registration stayed (environment-repository 5.5d) says so as an alert, in English and German", async () => {
+    const left = "its registration /code/app/.git/worktrees/event-store-k3x9 stayed (EACCES); git worktree prune removes it";
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      const remove = vi.fn(async () => ({ path: "/code/app/.worktrees/event-store-k3x9", branch: "x", removed: true, by: "git" as const, registrationLeft: left }));
+      const toast = vi.fn();
+      render(<WorktreesSlot open={vi.fn()} openUrl={vi.fn()} toast={toast} confirm={vi.fn(async () => true)} read={vi.fn(async () => FIXTURE)} remove={remove} openIn={vi.fn(async () => {})} readOffer={vi.fn(async () => false)} />);
+      await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(5));
+      fireEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: /^(Remove tree|Worktree entfernen)$/ }));
+      await waitFor(() => expect(toast).toHaveBeenCalledWith({ tone: "alert", text: t("worktrees.toast.registrationLeft", { path: "/code/app/.worktrees/event-store-k3x9", reason: left }) }));
+      expect(t("worktrees.toast.registrationLeft", { path: "p", reason: "r" })).toMatch(lang === "de" ? /entfernt/ : /^Removed p, but r\.$/);
+      cleanup();
+    }
+    setLangForTests("en");
+  });
+
   describe("the merged branch, as its own second question (second pass 3.4)", () => {
     const TREE = "/code/app/.worktrees/event-store-k3x9";
     const BRANCH = "worktree-event-store-k3x9";

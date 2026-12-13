@@ -112,7 +112,7 @@ export function WorktreesSlot({ open, openUrl, toast, confirm, read = ipc.listWo
           try {
             const r = await remove(path);
             if (!r.removed && r.environments) return await environmentFlow(path, r.environments);
-            toast(r.removed ? { tone: "info", text: t("worktrees.toast.removed", { path: r.path }) } : { tone: "alert", text: t("worktrees.toast.kept", { path: r.path, reason: r.refused ?? "" }) });
+            toast(r.removed && r.registrationLeft ? { tone: "alert", text: t("worktrees.toast.registrationLeft", { path: r.path, reason: r.registrationLeft }) } : r.removed ? { tone: "info", text: t("worktrees.toast.removed", { path: r.path }) } : { tone: "alert", text: t("worktrees.toast.kept", { path: r.path, reason: r.refused ?? "" }) });
             if (r.removed && r.nexusBranch && r.main && r.branch && r.head) left = { main: r.main, branch: r.branch, head: r.head };
           } catch (e) {
             toast({ tone: "alert", text: `${t("worktrees.toast.failed")}: ${message(e)}` });
