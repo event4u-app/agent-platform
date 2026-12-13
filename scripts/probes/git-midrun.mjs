@@ -33,6 +33,11 @@ export const CASES = [
   { id: "fetch-dash-C", call: "fetch", form: "git -C <main>", swapped: "<main>/.git" },
   { id: "update-ref-held", call: "update-ref -d", form: "held <main>/.git, GIT_DIR=.", swapped: "<main>/.git" },
   { id: "update-ref-dash-C", call: "update-ref -d", form: "git -C <main>", swapped: "<main>/.git" },
+  // Nexus' tree add since env-repository 5.5e, in two held phases: the branch and the entry in the held git directory,
+  // then the checkout in the held entry folder (the tree itself made, linked and moved in by Nexus' confined writes).
+  { id: "worktree-add-5.5e-entry", call: "worktree add", form: "held <main>/.git, GIT_DIR=., --no-checkout (5.5e phase 1)", swapped: "<main>/.git" },
+  // The checkout writes no ref, so no reference-transaction hook runs: a smudge filter on a.txt swaps instead, mid-checkout.
+  { id: "worktree-add-5.5e-checkout", call: "worktree add", form: "held <main>/.git/worktrees/<id>, GIT_DIR=., GIT_WORK_TREE=<tree>, read-tree --reset -u (5.5e checkout)", swapped: "<main>/.git", trigger: "smudge" },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -225,8 +230,12 @@ function setup(t) {
   return { main, hooks };
 }
 
-/** The hook: on the first "prepared", rename `swap` aside and put a link to `victim` there (a junction on Windows). */
-function armHook(t, hooks, swap, victim) {
+/**
+ * The hook: on the first "prepared", rename `swap` aside and put a link to `victim` there (a junction on Windows).
+ * With `smudgeIn` (a main checkout) the same swap runs from a smudge filter on a.txt instead, configured in that
+ * repository's git directory, so it fires while git checks the file out.
+ */
+function armHook(t, hooks, swap, victim, smudgeIn) {
   const flag = path.join(t, "swap-result");
   const script = path.join(t, "swap.mjs");
   fs.writeFileSync(
@@ -247,7 +256,15 @@ function armHook(t, hooks, swap, victim) {
     ].join("\n"),
   );
   const q = (p) => `'${slash(p)}'`;
-  fs.writeFileSync(path.join(hooks, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n${q(process.execPath)} ${q(script)} ${q(flag)} ${q(swap)} ${q(victim)}\nexit 0\n`, { mode: 0o755 });
+  const run = `${q(process.execPath)} ${q(script)} ${q(flag)} ${q(swap)} ${q(victim)}`;
+  if (smudgeIn) {
+    const common = path.join(smudgeIn, ".git");
+    fs.mkdirSync(path.join(common, "info"), { recursive: true });
+    fs.writeFileSync(path.join(common, "info", "attributes"), "a.txt filter=swap\n");
+    must(git(["-C", smudgeIn, "config", "filter.swap.smudge", `${run} >/dev/null 2>&1; cat`]), "smudge filter");
+    return flag;
+  }
+  fs.writeFileSync(path.join(hooks, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n${run}\nexit 0\n`, { mode: 0o755 });
   return flag;
 }
 
@@ -259,11 +276,21 @@ function runCase(c, { strace, keep, traceDir }) {
     const trees = path.join(main, ".worktrees");
     const swap = c.swapped === "<main>/.git" ? common : trees;
     const victim = path.join(t, "victim");
+    // The checkout case starts where Nexus' first phase ends: the branch, the entry and the tree folder linked to it.
+    const tree = path.join(trees, "mk-rand");
+    const entry = path.join(common, "worktrees", "mk-rand");
+    if (c.id === "worktree-add-5.5e-checkout") {
+      must(git(["worktree", "add", "-q", "--no-checkout", "--no-track", "-b", "wt-x", "mk-rand", "HEAD"], { cwd: common, env: { GIT_DIR: "." } }), "phase 1");
+      fs.rmSync(path.join(common, "mk-rand"), { recursive: true });
+      fs.mkdirSync(tree);
+      fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${slash(entry)}\n`);
+      fs.writeFileSync(path.join(entry, "gitdir"), `${slash(path.join(tree, ".git"))}\n`);
+    }
     if (swap === common) fs.cpSync(common, victim, { recursive: true });
     else fs.mkdirSync(victim);
     fs.writeFileSync(path.join(victim, "theirs"), "theirs");
     const commit = must(git(["-C", main, "rev-parse", "b1"]), "rev-parse").trim();
-    const flag = armHook(t, hooks, swap, victim);
+    const flag = armHook(t, hooks, swap, victim, c.trigger === "smudge" ? main : undefined);
     const victimBefore = snapshot(victim);
     const swapBefore = snapshot(swap);
     const traceFile = strace ? path.join(t, `${c.id}.trace`) : undefined;
@@ -278,6 +305,8 @@ function runCase(c, { strace, keep, traceDir }) {
       "fetch-dash-C": { args: ["-C", main, ...fetchArgs] },
       "update-ref-held": { cwd: common, env: { GIT_DIR: "." }, args: ["update-ref", "-d", "refs/heads/b1", commit] },
       "update-ref-dash-C": { args: ["-C", main, "update-ref", "-d", "refs/heads/b1", commit] },
+      "worktree-add-5.5e-entry": { cwd: common, env: { GIT_DIR: "." }, args: ["worktree", "add", "-q", "--no-checkout", "--no-track", "-b", "wt-x", "mk-rand", "HEAD"] },
+      "worktree-add-5.5e-checkout": { cwd: entry, env: { GIT_DIR: ".", GIT_WORK_TREE: tree }, args: ["read-tree", "--reset", "-u", "--no-recurse-submodules", "HEAD"] },
     }[c.id];
 
     // Held like Nexus' inConfined: this process's own working directory is the folder while git runs.

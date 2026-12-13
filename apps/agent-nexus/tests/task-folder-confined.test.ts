@@ -10,9 +10,9 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 
-import { confinedAt, confineTaskFolders, copyIncluded, excludeTrees, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, resolveBase, treesRootConfined, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
+import { confinedAt, confineTaskFolders, copyIncluded, excludeTrees, hookDirect, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, resolveBase, treesRootConfined, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
 import { reserveTaskFolder } from "../src/tree-set.js";
-import { nodeCp, nodeFs, openHandleSkip, realTmp, seedEmpty, snapshot, sweep, WIN } from "./step-sweep.js";
+import { nodeCp, nodeFs, openHandleSkip, realTmp, seedEmpty, snapshot, swapDuringGit, sweep, WIN } from "./step-sweep.js";
 
 function gitInit(dir: string): void {
   const r = spawnSync("git", ["init", "-q", dir], { encoding: "utf8" });
@@ -297,6 +297,39 @@ test("newWorktree: the repository folder swapped for a link before or after any 
   assert.deepEqual(r.changes, []);
 });
 
+/**
+ * The add's git-directory writes (environment-repository 5.5e): `<root>/app/.git` swapped for a link to a working copy
+ * of itself before or after any step, so git behind the link would find a repository to write the branch, its reflog
+ * and the `worktrees/<id>` entry into.
+ */
+function gitDirSweep(op: (root: string) => void, setup: (root: string) => void = appRepo) {
+  let lastGit = "";
+  return sweep(
+    (root) => {
+      setup(root);
+      lastGit = path.join(root, "app", ".git");
+    },
+    (root) => path.join(root, "app", ".git"),
+    op,
+    (victim) => fs.cpSync(lastGit, victim, { recursive: true }),
+  );
+}
+
+test("newWorktree: the git directory swapped for a link before or after any step gets no branch, reflog or tree entry behind it", openHandleSkip, () => {
+  const r = gitDirSweep((root) => {
+    newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
+  });
+  assert.ok(r.steps >= 10, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("a task folder tree: the member's git directory swapped for a link before or after any step gets no branch, reflog or tree entry behind it", openHandleSkip, () => {
+  const r = gitDirSweep((root) => {
+    taskTree(root);
+  }, envWithMember);
+  assert.deepEqual(r.changes, []);
+});
+
 test("copyIncluded: the new tree swapped for a link before or after any step gets no included file behind it", () => {
   const made = new Map<string, string>();
   const r = sweep(
@@ -514,4 +547,221 @@ test("newWorktree: .worktrees swapped for a link DURING git's own run (by its re
   // Whatever git made stays in the repository's own (moved) folder, never behind the link.
   const listed = spawnSync("git", ["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout;
   assert.ok(!listed.includes(victim), listed);
+});
+
+test("newWorktree: the git directory swapped for a link DURING git's own run (by its reference-transaction hook) gets no branch, reflog or tree entry behind it", { skip: WIN ? "the swap renames a folder git holds open, which Windows refuses" : false }, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const common = path.join(repo, ".git");
+  // A working copy of the git directory: git behind the link finds a repository to write into.
+  const victim = path.join(realTmp("nx-tfc-victim-"), "git");
+  fs.cpSync(common, victim, { recursive: true });
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  const flag = path.join(root, "swapped");
+  // Outside the git directory, so the swap does not take the hook away; the first `prepared` is the branch's creation.
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  fs.writeFileSync(path.join(hooks, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n[ -e '${flag}' ] && exit 0\n: > '${flag}'\nmv '${common}' '${common}.moved' && ln -s '${victim}' '${common}'\nexit 0\n`, { mode: 0o755 });
+  const before = snapshot(victim);
+  let made: MadeWorktree | null = null;
+  let why = "";
+  try {
+    made = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  } catch (e) {
+    why = (e as Error).message;
+  }
+  assert.ok(fs.existsSync(flag), "the hook swapped the git directory");
+  assert.equal(made, null, "a tree whose git directory changed while it was made is refused");
+  assert.match(why, /changed while git made the branch; git names its lock files by their full path.*; what git made stays in the moved git directory/);
+  assert.equal(snapshot(victim), before);
+});
+
+test("newWorktree: the post-checkout hook runs once, in the new tree, as git worktree add runs it", () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  const log = path.join(root, "hook.log");
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  fs.writeFileSync(path.join(hooks, "post-checkout"), `#!/bin/sh\necho "$1 $2 $3 $(pwd -W 2>/dev/null || pwd -P) $(git rev-parse --abbrev-ref HEAD)" >> '${log}'\n`, { mode: 0o755 });
+  const m = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  const head = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  const lines = fs.readFileSync(log, "utf8").trim().split(/\r?\n/);
+  assert.equal(lines.length, 1, lines.join("\n"));
+  const [oldHead, newHead, flagArg, ...rest] = lines[0]!.split(" ");
+  assert.match(oldHead!, /^0+$/);
+  assert.equal(newHead, head);
+  assert.equal(flagArg, "1");
+  assert.equal(rest.at(-1), "worktree-t1");
+  assert.equal(fs.realpathSync.native(rest.slice(0, -1).join(" ")), fs.realpathSync.native(m.dir));
+  // The tree's entry is no longer locked once it is made, and git sees it at its place.
+  assert.equal(spawnSync("git", ["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout.includes("locked"), false);
+});
+
+test("newWorktree: a failing post-checkout hook takes the new tree, its entry and its branch back", { skip: WIN ? "a shell hook" : false }, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  fs.writeFileSync(path.join(hooks, "post-checkout"), "#!/bin/sh\necho nope >&2\nexit 3\n", { mode: 0o755 });
+  assert.throws(() => newWorktree(repo, "claude", { name: "t1", base: "here" }), /post-checkout hook failed: nope/);
+  assert.deepEqual(fs.readdirSync(path.join(repo, TREES_DIR)), []);
+  const entries = path.join(repo, ".git", "worktrees");
+  assert.deepEqual(fs.existsSync(entries) ? fs.readdirSync(entries) : [], []);
+  assert.notEqual(spawnSync("git", ["-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/worktree-t1"]).status, 0);
+});
+
+const posixHook = { skip: WIN ? "the swap renames a folder git holds open, which Windows refuses" : false };
+
+test("removeWorktree: the git directory swapped DURING git's branch delete is reported, not taken as a clean removal", posixHook, () => {
+  const made = new Map<string, MadeWorktree>();
+  const root = realTmp("nx-tfc-root-");
+  withTree(made)(root);
+  const m = made.get(root)!;
+  const common = path.join(root, "app", ".git");
+  const victim = path.join(realTmp("nx-tfc-victim-"), "git");
+  fs.cpSync(common, victim, { recursive: true });
+  const flag = swapDuringGit(path.join(root, "app"), common, victim, path.join(root, "hooks"));
+  const before = snapshot(victim);
+  const r = removeWorktree(m);
+  assert.ok(fs.existsSync(flag), "the hook swapped the git directory");
+  assert.equal(r.removed, false);
+  assert.match((r as { why: string }).why, /changed while git deleted worktree-t1; git names its lock files by their full path/);
+  // The branch's ref and its reflog were deleted in the held (moved) git directory, never behind the link.
+  assert.equal(snapshot(victim), before);
+});
+
+test("resolveBase: the git directory swapped DURING git's fetch refuses the start instead of reading refs through the link", posixHook, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const bare = path.join(root, "origin.git");
+  assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", bare]).status, 0);
+  for (const a of [["remote", "add", "origin", bare], ["push", "-q", "origin", "main"], ["remote", "set-head", "origin", "main"]]) assert.equal(spawnSync("git", ["-C", repo, ...a]).status, 0);
+  // origin one commit ahead, so the fetch writes a ref.
+  const other = path.join(root, "other");
+  assert.equal(spawnSync("git", ["clone", "-q", bare, other]).status, 0);
+  fs.writeFileSync(path.join(other, "b.txt"), "b");
+  for (const a of [["add", "."], ["commit", "-qm", "two"], ["push", "-q", "origin", "main"]]) assert.equal(spawnSync("git", ["-C", other, ...GIT_ID, ...a]).status, 0);
+  const common = path.join(repo, ".git");
+  const victim = path.join(realTmp("nx-tfc-victim-"), "git");
+  fs.cpSync(common, victim, { recursive: true });
+  const flag = swapDuringGit(repo, common, victim, path.join(root, "hooks"));
+  assert.throws(() => resolveBase(repo, "fresh"), /refused: .* changed while git fetched; git names its lock files by their full path/);
+  assert.ok(fs.existsSync(flag), "the hook swapped the git directory");
+});
+
+/**
+ * `<root>/app` whose a.txt checkout runs a smudge filter that, once, copies the git directory twice (the victim and its
+ * reference, the tree's new entry included; `keepLocks` keeps git's lock files in the copies) and then swaps the git
+ * directory for a link to the victim: a swap DURING the add's checkout, which writes no ref and so runs no
+ * reference-transaction hook. Returns what the start made (null when refused) and what differs behind the link.
+ */
+function swapDuringCheckout(keepLocks: boolean): { flag: boolean; entries: number; made: MadeWorktree | null; diff: string[] } {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const common = path.join(repo, ".git");
+  const flag = path.join(root, "swapped");
+  fs.mkdirSync(path.join(common, "info"), { recursive: true });
+  fs.writeFileSync(path.join(common, "info", "attributes"), "a.txt filter=swap\n");
+  const victims = realTmp("nx-tfc-victim-");
+  const victim = path.join(victims, "git");
+  const reference = path.join(victims, "reference");
+  const drop = keepLocks ? "" : ` && find '${victim}' '${reference}' -name '*.lock' -exec rm {} +`;
+  const swap = `[ -e '${flag}' ] || { : > '${flag}'; cp -R '${common}' '${victim}' && cp -R '${common}' '${reference}'${drop} && mv '${common}' '${common}.moved' && ln -s '${victim}' '${common}'; }; cat`;
+  assert.equal(spawnSync("git", ["-C", repo, "config", "filter.swap.smudge", swap]).status, 0);
+  let made: MadeWorktree | null = null;
+  try {
+    made = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  } catch {
+    /* refused: the git directory changed while git checked the tree out */
+  }
+  const was = new Set(snapshot(reference).split("|"));
+  const is = new Set(snapshot(victim).split("|"));
+  const diff = [...[...was].filter((e) => !is.has(e)).map((e) => `-${e.slice(0, 160)}`), ...[...is].filter((e) => !was.has(e)).map((e) => `+${e.slice(0, 160)}`)];
+  return { flag: fs.existsSync(flag), entries: fs.existsSync(path.join(reference, "worktrees")) ? fs.readdirSync(path.join(reference, "worktrees")).length : 0, made, diff };
+}
+
+test("newWorktree: the git directory swapped DURING the checkout (by a smudge filter) gets no index, HEAD or reflog behind it", posixHook, () => {
+  const r = swapDuringCheckout(false);
+  assert.ok(r.flag, "the filter swapped the git directory");
+  assert.equal(r.entries, 1, "the copy has the tree's entry");
+  assert.equal(r.made, null, "a tree whose git directory changed while it was checked out is refused");
+  assert.deepEqual(r.diff, []);
+});
+
+test("newWorktree: git's lock file of the same name behind the link is committed there (ADR-012, Git's lock files), and the start is refused", posixHook, () => {
+  // What stays trusted (5.5e): git names its lock files by their full path, so its commit of the index renames the
+  // lock behind the link onto the index there. Nexus cannot stop that one rename; it refuses the start after it.
+  const r = swapDuringCheckout(true);
+  assert.ok(r.flag);
+  assert.equal(r.made, null);
+  assert.deepEqual(r.diff.map((e) => e.replace(/-mk-[0-9]+-[0-9a-f]+/, "<id>").replace(/=.*/, "")), ["-worktrees/<id>/index.lock", "+worktrees/<id>/index"]);
+});
+
+test("newWorktree: the add's checkout writes no ref, so no swap can follow its index (a reference-transaction hook armed for it never runs)", posixHook, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const common = path.join(repo, ".git");
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  const flag = path.join(root, "swapped");
+  const victims = realTmp("nx-tfc-victim-");
+  const victim = path.join(victims, "git");
+  const reference = path.join(victims, "reference");
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  // Only in the checkout (the one call given a work tree): `reset --hard` would move HEAD and ORIG_HEAD here, after the
+  // index, and a swap then would reach the entry behind the link (the probe's 5.5e rows).
+  fs.writeFileSync(path.join(hooks, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n[ -n "$GIT_WORK_TREE" ] || exit 0\n[ -e '${flag}' ] && exit 0\n: > '${flag}'\ncp -R '${common}' '${victim}' && cp -R '${common}' '${reference}' && find '${victim}' '${reference}' -name '*.lock' -exec rm {} + && mv '${common}' '${common}.moved' && ln -s '${victim}' '${common}'\nexit 0\n`, { mode: 0o755 });
+  const m = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  assert.equal(fs.existsSync(flag), false, "no ref transaction ran in the checkout");
+  assert.ok(fs.existsSync(path.join(m.dir, "a.txt")));
+  assert.equal(spawnSync("git", ["-C", m.dir, "status", "--porcelain"], { encoding: "utf8" }).stdout, "");
+});
+
+test("hookDirect (git before 2.36): runs the hook file core.hooksPath names, in the tree, with no GIT_DIR, and reports a failure", { skip: WIN ? "a shell hook" : false }, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  const m = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  const tree = confinedAt(m.dir, "link");
+  const log = path.join(root, "direct.log");
+  // No hook file: nothing runs.
+  assert.equal(hookDirect(tree, "post-checkout", ["a", "b", "1"]), null);
+  const hook = path.join(hooks, "post-checkout");
+  fs.writeFileSync(hook, `#!/bin/sh\necho "$1 $2 $3 $(pwd -P) [\${GIT_DIR-unset}] $(git rev-parse --abbrev-ref HEAD)" >> '${log}'\n`, { mode: 0o644 });
+  // Not executable: git would not run it either.
+  assert.equal(hookDirect(tree, "post-checkout", ["a", "b", "1"]), null);
+  assert.equal(fs.existsSync(log), false);
+  fs.chmodSync(hook, 0o755);
+  assert.equal(hookDirect(tree, "post-checkout", ["a", "b", "1"]), null);
+  assert.equal(fs.readFileSync(log, "utf8").trim(), `a b 1 ${fs.realpathSync.native(m.dir)} [unset] worktree-t1`);
+  fs.writeFileSync(hook, "#!/bin/sh\necho broken >&2\nexit 4\n", { mode: 0o755 });
+  assert.equal(hookDirect(tree, "post-checkout", ["a", "b", "1"]), "broken");
+});
+
+test("newWorktree: a post-checkout hook that swaps the new tree for a link refuses the start, never returns a path through the link", posixHook, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  const victim = realTmp("nx-tfc-victim-");
+  fs.writeFileSync(path.join(victim, "theirs"), "theirs");
+  const before = snapshot(victim);
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  // The hook runs in the new tree: it moves the tree aside and puts a link to the victim at its place.
+  fs.writeFileSync(path.join(hooks, "post-checkout"), `#!/bin/sh\nt="$(pwd -P)"\nmv "$t" "$t.moved" && ln -s '${victim}' "$t"\n`, { mode: 0o755 });
+  let made: MadeWorktree | null = null;
+  let why = "";
+  try {
+    made = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  } catch (e) {
+    why = (e as Error).message;
+  }
+  assert.ok(fs.existsSync(path.join(repo, TREES_DIR, "t1.moved")), "the hook swapped the tree");
+  assert.equal(made, null, "a tree swapped while its hook ran is refused");
+  assert.match(why, /changed while the post-checkout hook ran/);
+  assert.equal(snapshot(victim), before);
 });

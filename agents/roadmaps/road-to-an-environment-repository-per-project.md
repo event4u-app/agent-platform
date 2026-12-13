@@ -494,7 +494,7 @@ reaches every member's sessions.
       after a swap the lock's commit or unlink reaches the path behind the link (finds nothing there: `fetch` exits 255, `update-ref -d` leaves `b1.lock` and
       `packed-refs.lock` in the held folder); Windows refuses to rename a held folder (EBUSY), so the held forms have no
       window there. What stays: the lock paths (5.5e), the add's absolute `GIT_DIR` (5.5e).
-- [ ] **5.5e The tree add's git directory and git's absolute lock paths** (from 5.5b's measurement,
+- [x] **5.5e The tree add's git directory and git's absolute lock paths** (from 5.5b's measurement,
       `docs/evidence/git-midrun-2026-12-13.md`): (1) `addTreeHeld` (`NX:src/start-choice.ts:531`) holds the tree's
       parent but passes the git directory as an absolute `GIT_DIR`, so a git directory swapped during the add gets the
       add's writes there: measured on Linux, Windows and macOS, the branch's reflog `logs/refs/heads/<branch>` is
@@ -505,6 +505,32 @@ reaches every member's sessions.
       its lock in the held folder (a later change of that ref is refused until it goes). Closes when the
       add's git-directory writes are held (or the swap is shown to have no window) and the lock class is either closed
       or recorded in ADR-012 with what is trusted, each with a step sweep or a probe row.
+      done (2026-12-13): (1) `addTreeHeld` makes the add in two held phases: `git worktree add --no-checkout` in the
+      held git directory (`GIT_DIR=.`, git's placeholder under a random name there, removed), the tree folder under a
+      random name in the held parent with its `.git` and the entry's `gitdir` written by the confined write, the
+      checkout as `read-tree --reset -u HEAD` in the held entry (`GIT_DIR=.`; no ref update, where `reset --hard` moved
+      HEAD/ORIG_HEAD behind a link swapped in after the index), the rename into place, `post-checkout` in the tree
+      (`git hook run`, on git before 2.36 the hook file, `hookDirect`); a git directory that is a link is refused.
+      Probe rows `worktree-add-5.5e-entry` and `-checkout` (run 49081280124 of PR #186): stayed on Linux and macOS,
+      no swap on Windows (EBUSY/EPERM); Linux strace: after the swap only the lock calls are absolute
+      (`docs/evidence/git-midrun-2026-12-13.md` § The tree add of 5.5e). (2) Recorded in ADR-012 § The tree add's git
+      directory and git's lock files: what is trusted (no swap of the git directory while git holds a lock, no lock of
+      the same name behind such a link); every held git call that writes a ref looks again when git returns
+      (`gitHeld(...).changed`) and refuses or reports: the add, the `fresh` fetch, the removal's branch delete,
+      `project git --fetch`, Agent Environment's `setup` member fetch. What stays open: 5.5f. Tests:
+      `NX:tests/task-folder-confined.test.ts` (the git directory swept before/after every step of a plain and a task
+      tree add, red first; swapped during the branch's transaction, during the checkout by a smudge filter, a
+      checkout hook that must never run (red under `reset --hard`); the lock class pinned; post-checkout once / failing
+      / `hookDirect`; the removal's and the `fresh` fetch's mid-run swaps), `NX:tests/held-writes-elsewhere.test.ts`
+      (member fetch), `AE:tests/setup.test.ts` (5.5e), `tests/git-midrun-probe.test.mjs`. Codex read-only review:
+      two medium findings (hook on git before 2.36; a phase-1 swap's leftovers unnamed), both fixed with tests.
+- [ ] **5.5f Git's lock files by their full path** (from 5.5e, ADR-012 § The tree add's git directory and git's lock
+      files): git takes, commits and rolls back a lock file by an absolute path even in a held folder, so a folder
+      swapped for a link while git holds a lock in it has a lock of the same name behind the link renamed onto its ref
+      or index, or deleted; Nexus and Agent Environment detect the swap after git returns and refuse or report, they
+      cannot stop that one rename or unlink. Closes when git can name its lock files relative to its working directory
+      or a descriptor (a git option or release, measured by `scripts/probes/git-midrun.mjs` with no absolute lock call
+      after the swap), or when these writes no longer go through git.
 - [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
