@@ -4,7 +4,7 @@ status: open
 tree_pin: 2d89878f53
 origin: analyze:inbox
 relates:
-  - slug: road-to-two-galawork-environments-side-by-side
+  - slug: road-to-two-consumer-environments-side-by-side
     relation: depends-on
     note: "Every gate here reads that file's results: the concurrent-login row of its matrix (2.2) decides host routing, its named actions (2.4) come before shims, its control group (2.1) decides what happens with GS."
   - slug: road-to-an-environment-every-tree-can-start
@@ -21,7 +21,7 @@ relates:
 # Road to an environment with its own room and name
 
 > **Source:** `agents/tmp.old/inbox-2026-12-j/` (round `inbox-2026-12-j`, 2026-12-13). Both
-> revision chains of the round started from the colleague's Galawork instance manager (GS,
+> revision chains of the round started from the colleague's Consumer instance manager (GS,
 > origin in the encrypted intake note): **a name** per instance (host names through a proxy and
 > a resolver), **a hand** (wrappers that send `make` and `docker compose` typed in a tree to the
 > instance), **a room** (an own container engine per instance), and **an occupancy** (claim,
@@ -72,13 +72,13 @@ a measurement can open and a way back that removes it.
 ## Phase 1 — A name per environment (gated)
 
 Gate **G-name:** the concurrent-login row or another row of
-`road-to-two-galawork-environments-side-by-side` 2.2 fails on the path profile, or a named
+`road-to-two-consumer-environments-side-by-side` 2.2 fails on the path profile, or a named
 workflow needs a secure context. <!-- blocked-by: gate-name -->
 
 - [ ] **1.1 `gateway.mode: host | path`.** In `host` mode every route gets its own name
       (`<env>.localhost`, `api.<env>.localhost`) on the same gateway; `path` stays the default.
 - [ ] **1.2 The tenant follows the name.** A manifest variable for the environment's host name is
-      passed to the seed (`--fqdn` for Galawork); the matrix checks the tenant per environment.
+      passed to the seed (`--fqdn` for Consumer); the matrix checks the tenant per environment.
       Server-side use of the name is checked from inside a container, where `<env>.localhost`
       means the container itself.
 - [ ] **1.3 Cookie test.** Two logins in one browser context stay apart in `host` mode, and a
@@ -87,7 +87,7 @@ workflow needs a secure context. <!-- blocked-by: gate-name -->
 
 ## Phase 2 — The hand (gated)
 
-Gate **G-hand:** after named actions (`road-to-two-galawork-environments-side-by-side` 2.4) a
+Gate **G-hand:** after named actions (`road-to-two-consumer-environments-side-by-side` 2.4) a
 counted share of terminal commands in environment trees still bypasses them, measured over two
 weeks of use; or the owner asks for it on ergonomics. Timeboxed: decided at the end of those two
 weeks either way. <!-- blocked-by: gate-hand -->
@@ -102,7 +102,7 @@ weeks either way. <!-- blocked-by: gate-hand -->
 - [ ] **2.3 Env values per key.** Only for projects that need the tree's `.env`: per key, the
       value Agent Environment wants, the value in the file and the last value it wrote (the
       seven states of N7); a person's edit is kept; no value in a diagnosis. Trigger: hash
-      protection (`AE:src/render.ts`) blocks a legitimate local edit in 1.2 of the Galawork file.
+      protection (`AE:src/render.ts`) blocks a legitimate local edit in 1.2 of the Consumer file.
 
 ## Phase 3 — Own images per tree (gated)
 
@@ -115,7 +115,7 @@ image, or `road-to-an-environment-that-says-what-it-runs` 1.3 shows a stale imag
 
 ## Phase 4 — The room: an engine per environment (gated)
 
-Gate **G-room:** the reference or 0.1 of the Galawork file shows a gap the guard, the forbidden
+Gate **G-room:** the reference or 0.1 of the Consumer file shows a gap the guard, the forbidden
 hosts and the named actions do not close, or a project needs its network names unchanged. <!-- blocked-by: gate-room -->
 
 - [ ] **4.1 Measure first.** Memory, disk and start time for 1, 2 and 4 environments as simulated
@@ -144,7 +144,7 @@ starts for one slot, or a stale return changing a newer reservation). <!-- block
 - [ ] **6.2 One writer, written down.** Agent Environment's README and `doctor` name the rule:
       an environment has one writing tool; `doctor` reports a Compose project with the tree as
       its working folder that Agent Environment did not start, and refuses to touch it.
-- [ ] **6.3 Keep, replace or adopt — decided.** After `road-to-two-galawork-environments-side-by-side`
+- [ ] **6.3 Keep, replace or adopt — decided.** After `road-to-two-consumer-environments-side-by-side`
       2.1, with GS's author: the decision and its reasons on the reading page. Until then nothing
       changes for GS users. <!-- blocked-by: oq-j2 -->
 
@@ -166,7 +166,7 @@ starts for one slot, or a stale return changing a newer reservation). <!-- block
 - **Status:** open
 - **Owner:** agent
 - **Blocks:** 1.1–1.4
-- **What to do:** run the reference matrix (`road-to-two-galawork-environments-side-by-side` 2.2) on the path profile and record the concurrent-login row and any workflow that needs a secure context.
+- **What to do:** run the reference matrix (`road-to-two-consumer-environments-side-by-side` 2.2) on the path profile and record the concurrent-login row and any workflow that needs a secure context.
 - **Resolved when:** the matrix result is on the reading page: a failing row opens this phase, all rows green closes it as not needed.
 
 ### blocker: gate-hand
@@ -174,7 +174,7 @@ starts for one slot, or a stale return changing a newer reservation). <!-- block
 - **Status:** open
 - **Owner:** agent
 - **Blocks:** 2.1–2.3
-- **What to do:** after the named actions (Galawork file 2.4) ship, count for two weeks how many terminal commands in environment trees bypass them; or record the owner's ergonomics ask.
+- **What to do:** after the named actions (Consumer file 2.4) ship, count for two weeks how many terminal commands in environment trees bypass them; or record the owner's ergonomics ask.
 - **Resolved when:** the count and the decision are on the reading page at the end of the two weeks, either way.
 
 ### blocker: gate-image
@@ -190,7 +190,7 @@ starts for one slot, or a stale return changing a newer reservation). <!-- block
 - **Status:** open
 - **Owner:** agent
 - **Blocks:** 4.1–4.2
-- **What to do:** read the Galawork file's 0.1 and 2.2 results for a gap the guard, the forbidden hosts and the named actions leave open.
+- **What to do:** read the Consumer file's 0.1 and 2.2 results for a gap the guard, the forbidden hosts and the named actions leave open.
 - **Resolved when:** a named gap is recorded (phase opens) or the results show none (phase not needed).
 
 ### blocker: gate-lease

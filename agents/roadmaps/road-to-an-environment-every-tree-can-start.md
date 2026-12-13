@@ -31,7 +31,7 @@ relates:
   - slug: road-to-an-environment-that-says-what-it-runs
     relation: informs
     note: "Round inbox-2026-12-j: `ready` (2.8), the capacity reading and the tree fallback say less than a reader assumes; that file makes them say what runs (sources / reachable / verified, unknown on an incomplete reading)."
-  - slug: road-to-two-galawork-environments-side-by-side
+  - slug: road-to-two-consumer-environments-side-by-side
     relation: informs
     note: "Round inbox-2026-12-j: Phase 0 here measured one environment; that file runs two against a control group and the second-checkout data-loss chain."
   - slug: road-to-an-environment-with-its-own-room-and-name
@@ -68,7 +68,7 @@ relates:
 >
 > **Arrivals:** 2 — latest `inbox-2026-12-j` (2026-12-13); earlier: `inbox-2026-12-i`
 > (codenames only). The second round did not repeat a demand; it compared this product with a
-> colleague's Galawork instance manager and found what `ready` and capacity do not yet say
+> colleague's Consumer instance manager and found what `ready` and capacity do not yet say
 > (§ What round `-j` found).
 
 ## Goal
@@ -90,7 +90,7 @@ are installed.
 - **Parts can be switched; gps is off by default** (owner, turn 2) — AC-3.
 - **A browser reaches it; better, a colleague in the company network by address and port**
   (owner, turn 2) — AC-5.
-- **Fits Galawork, variable for other projects, little setup** (owner, turn 2) — AC-9, AC-10.
+- **Fits Consumer, variable for other projects, little setup** (owner, turn 2) — AC-9, AC-10.
 - **Local first, quickly; the cloud later** (owner, turn 2) — Phase 10 deferred with a trigger.
 - Every way in has a way out (AGENTS.md § Every surface).
 - Opening more is a person's act, never an agent's (the rule Nexus already applies to remote
@@ -146,7 +146,7 @@ are installed.
 
 ## What round `-j` found (verified at `2d89878f53`)
 
-The product exists now; round `inbox-2026-12-j` read it against a colleague's Galawork instance
+The product exists now; round `inbox-2026-12-j` read it against a colleague's Consumer instance
 manager and two independent final drafts. The defects stay in this product, the work went to
 three new files so this one can close:
 
@@ -155,7 +155,7 @@ three new files so this one can close:
 | `ready` counts a 404 as answered | `AE:src/probe.ts:21` | `road-to-an-environment-that-says-what-it-runs` Phase 2 |
 | A missing tree silently runs the main checkout | `AE:src/trees.ts:26` | same file, 1.1 |
 | Capacity sees only own containers, halves on a missing stats line, `switch` is unchecked | `AE:src/capacity.ts:119-131`, `AE:src/commands/switch.ts:10` | same file, Phase 3 |
-| A second Galawork checkout started by hand may reach the main stack's customer DB (`--fresh`) — derived, not run | galawork-api's `AGENTS.md`, `Makefile`, `.env.example` (read by the drafts) | `road-to-two-galawork-environments-side-by-side` Phase 0 |
+| A second Consumer checkout started by hand may reach the main stack's customer DB (`--fresh`) — derived, not run | consumer-api's `AGENTS.md`, `Makefile`, `.env.example` (read by the drafts) | `road-to-two-consumer-environments-side-by-side` Phase 0 |
 | Path routing shares cookies between environments; the handover G2's cookie and `/api/` items exist only because of it | `AE:src/gateway.ts:2`, reading page § G1/G2 | `road-to-an-environment-with-its-own-room-and-name` Phase 1 (gated); G2 stays until host mode is proven |
 | Already fixed before the round closed: Nexus's native share and keep-forever dialogs named no machine | PR #196 | — |
 
@@ -594,7 +594,7 @@ once and are moved, not drawn twice.
 
 ## Handovers
 
-**To the project's repositories (Galawork), small and once:**
+**To the project's repositories (Consumer), small and once:**
 
 | # | Change | Needed by |
 |---|---|---|
@@ -670,7 +670,7 @@ and `agent-env` with the classes harness step 1.13 assigns.
 | The engine restarts containers by their own restart policy after a reboot | an expired environment is up again | the overlay sets the restart policy; 3.6 |
 | Env values are readable through the engine | a secret reaches an agent | development credentials only; forbidden-host guard; stated limit (X7) |
 | A shared environment shows real customer data | a data-protection incident | data class; a person's act with a confirmation per share; 30 min share clock; access protection; never an agent (OQ-3) |
-| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3; the concurrent-login row of `road-to-two-galawork-environments-side-by-side` 2.2 decides whether host names follow |
+| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3; the concurrent-login row of `road-to-two-consumer-environments-side-by-side` 2.2 decides whether host names follow |
 | The state file and the engine disagree | wrong status, wrong cleanup | labels decide what runs, the file decides what is reserved; `doctor` shows both |
 | Copy at volume level does not exist on this engine | 7.2 has no fast path | 0.5 decides before anything is planned on it |
 | The product grows a service | breaks "no permanent service" | the supervisor ends with the last environment; a test holds it |

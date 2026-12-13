@@ -13,10 +13,10 @@
   <text x="220" y="88" text-anchor="middle" font-weight="600" fill="#1f2937">Today</text>
   <rect x="40" y="100" width="360" height="320" rx="10" fill="#ffffff" stroke="#9ca3af"/>
   <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#374151">
-    <text x="60" y="130">projects/galawork/</text>
-    <text x="80" y="156">galawork-api/  <tspan fill="#dc2626">agents/ + 11 module agents/</tspan></text>
-    <text x="80" y="180">galawork-web/  <tspan fill="#dc2626">agents/</tspan></text>
-    <text x="80" y="204">galawork-gps/  <tspan fill="#dc2626">agents/</tspan></text>
+    <text x="60" y="130">projects/consumer/</text>
+    <text x="80" y="156">consumer-api/  <tspan fill="#dc2626">agents/ + 11 module agents/</tspan></text>
+    <text x="80" y="180">consumer-web/  <tspan fill="#dc2626">agents/</tspan></text>
+    <text x="80" y="204">consumer-gps/  <tspan fill="#dc2626">agents/</tspan></text>
     <text x="80" y="228">javascript/    <tspan fill="#dc2626">agents/</tspan></text>
     <text x="80" y="252" fill="#dc2626">.tmp/…/agents/  (13 copies)</text>
     <text x="80" y="276" fill="#9ca3af">~80 sibling checkouts</text>
@@ -32,16 +32,16 @@
   <text x="740" y="88" text-anchor="middle" font-weight="600" fill="#1f2937">With an environment repository</text>
   <rect x="550" y="100" width="370" height="320" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
   <g font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#374151">
-    <text x="570" y="130" font-weight="700" fill="#166534">galawork-environment/   (git)</text>
+    <text x="570" y="130" font-weight="700" fill="#166534">consumer-environment/   (git)</text>
     <text x="590" y="154">agent-environment.yml  (project + env)</text>
     <text x="590" y="174">env/</text>
     <text x="590" y="194" fill="#3b6fd8">agents/  settings/  (with agent-config)</text>
-    <text x="606" y="212" font-size="11" fill="#3b6fd8">agents/galawork-api/app/Modules/…/</text>
+    <text x="606" y="212" font-size="11" fill="#3b6fd8">agents/consumer-api/app/Modules/…/</text>
     <text x="590" y="240" fill="#6b7280"># members, cloned by setup</text>
-    <text x="590" y="262">galawork-api/   code, CLAUDE.md, AGENTS.md</text>
-    <text x="590" y="284">galawork-web/   code, CLAUDE.md, AGENTS.md</text>
+    <text x="590" y="262">consumer-api/   code, CLAUDE.md, AGENTS.md</text>
+    <text x="590" y="284">consumer-web/   code, CLAUDE.md, AGENTS.md</text>
     <text x="590" y="306">javascript/     code, CLAUDE.md, AGENTS.md</text>
-    <text x="590" y="328" fill="#9ca3af">galawork-gps/   (optional, off)</text>
+    <text x="590" y="328" fill="#9ca3af">consumer-gps/   (optional, off)</text>
     <text x="590" y="358" fill="#6b7280">.worktrees/&lt;task&gt;/…  only where members</text>
     <text x="590" y="376" fill="#6b7280">point at each other (ADR-012 B)</text>
   </g>

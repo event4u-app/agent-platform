@@ -7,7 +7,7 @@ relates:
   - slug: road-to-an-environment-every-tree-can-start
     relation: amends
     note: "Its `ready` (2.8), capacity (Phase 6 notes, `capacity.ts`) and tree resolution (`trees.ts`) say less than a person reads into them. This file makes them say what runs; it adds no new product surface."
-  - slug: road-to-two-galawork-environments-side-by-side
+  - slug: road-to-two-consumer-environments-side-by-side
     relation: informs
     note: "That file's reference matrix (its 2.2) is only evidence once `verified`, the source record and honest capacity exist; its gate G2 waits on Phases 1–3 here."
   - slug: road-to-environments-wherever-they-run
@@ -125,7 +125,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 - [ ] **3.4 Weight from the selection.** The estimate adds the selected services' measured
       weights (reading page) instead of one flat number; the flat number stays the fallback.
 - [ ] **3.5 Shadow, then decide.** Old and new verdict are logged side by side for every start;
-      after the pilot (`road-to-two-galawork-environments-side-by-side` G2) the new verdict
+      after the pilot (`road-to-two-consumer-environments-side-by-side` G2) the new verdict
       becomes the one agents obey. A person still sees it and still decides.
 
 ## Phase 4 — Data and deadlines in sight

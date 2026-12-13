@@ -270,20 +270,20 @@ in the round's intake note.
 |---|---|---|
 | `chat.txt` | transcript | 2 owner turns (deep analysis of the platform and of GS, learn/use/adapt, three loops; then a deep loop ×3 to a final roadmap) and the two assistants' summaries |
 | chain one, v4 | supplied plan | risk first: name, hand, room taken from GS; replace GS after parity |
-| chain one, master v7 | supplied plan, declares lineage (v4 + chain two's v1 and v2) | 18 claims checked; galawork-api guard first; daemon conditional |
+| chain one, master v7 | supplied plan, declares lineage (v4 + chain two's v1 and v2) | 18 claims checked; consumer-api guard first; daemon conditional |
 | chain two, v1 → v2 | supplied plans (revision set) | v1 without access to GS, v2 with it: truth before comfort, one writer |
 | chain two, final v5 | supplied plan, declares lineage (v1, v2, v4, the chat) | packages A/B/C (20–35 person-days); partial stats reproduced; three upstream fixes judged one by one |
 
 Revision-set diff: the earlier revisions (v4, v1, v2) were read by their headings; every heading
 maps to a row of a final draft's own provenance table (master Appendix B, v5's consolidation
-note), except v1's "decision tree for GS" (→ Galawork 2.1) and v2's "automatic return across tools"
+note), except v1's "decision tree for GS" (→ Consumer 2.1) and v2's "automatic return across tools"
 (I3, **declined**: one writer per environment).
 
 | Bucket | Extracted | Disposition |
 |---|---:|---|
 | owner demands | 7 (+4 in the invocation: new roadmaps, adjust the old one, a plan with diagrams, ship in a worktree) | deep analysis, learn/use/adapt, roadmap, invocation items: adopted · the loops: already satisfied by the drafts · "as a download": no-demand (a chat delivery) |
-| claims | 30 (master B1–B18, v5's 12) | 13 checked here: 11 hold, 1 never true (`render.ts` writes tree files), 1 already fixed (Nexus native dialogs, PR #196) · 17 about galawork-api, galawork-web and GS: derived, marked as such, settled by Galawork Phase 0–1 |
-| draft items | master 33 steps · v5 9 packages, 6 options, 3 first PRs | all mapped onto 17 truth steps, 12 Galawork steps, 15 room steps and 7 deferred rows · declined: generated `GNUmakefile`, three blanket upstream PRs, a pool that keeps data, an importer, cross-tool automatic return |
+| claims | 30 (master B1–B18, v5's 12) | 13 checked here: 11 hold, 1 never true (`render.ts` writes tree files), 1 already fixed (Nexus native dialogs, PR #196) · 17 about consumer-api, consumer-web and GS: derived, marked as such, settled by Consumer Phase 0–1 |
+| draft items | master 33 steps · v5 9 packages, 6 options, 3 first PRs | all mapped onto 17 truth steps, 12 Consumer steps, 15 room steps and 7 deferred rows · declined: generated `GNUmakefile`, three blanket upstream PRs, a pool that keeps data, an importer, cross-tool automatic return |
 | owner questions | master OQ-M-1…7 · v5 6 | consolidated to OQ-J1…5; OQ-M-5 (real data in the LAN) already answered 2026-12-11 |
 
 Conflicts: four, put to the council (2 of 2 seats, nothing billed): D1 measure the chain
@@ -294,7 +294,7 @@ Passes: pass 2 against the open finals added 3 rows (the never-true tree-write c
 fixed, OQ-M-5 already answered) and the council added 2 (the `@@server_uuid` read-only check, the
 one-line `AGENTS.md` note) · pass 3: 0 adopted-not-found · anchors unaccounted: 0.
 
-Landed: `road-to-an-environment-that-says-what-it-runs`, `road-to-two-galawork-environments-side-by-side`,
+Landed: `road-to-an-environment-that-says-what-it-runs`, `road-to-two-consumer-environments-side-by-side`,
 `road-to-an-environment-with-its-own-room-and-name` (all new, platform root) · the product roadmap
 amended (relates, arrivals, a findings section, its host-gateway Deferred row moved, a risk row) ·
 plan [27](27-an-environment-with-its-own-room-and-name.md), two graphics.

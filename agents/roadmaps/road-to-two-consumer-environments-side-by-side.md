@@ -6,7 +6,7 @@ origin: analyze:inbox
 relates:
   - slug: road-to-an-environment-every-tree-can-start
     relation: amends
-    note: "Its Phase 0 measured one Galawork environment by hand; this file runs two side by side against a control group and the second-checkout data-loss chain. Its handovers G1–G4 stay there; this file adds no second handover list."
+    note: "Its Phase 0 measured one Consumer environment by hand; this file runs two side by side against a control group and the second-checkout data-loss chain. Its handovers G1–G4 stay there; this file adds no second handover list."
   - slug: road-to-an-environment-that-says-what-it-runs
     relation: depends-on
     note: "Gate G2 counts only once `verified`, the source record and the capacity reading of that file exist (its Phases 1–3)."
@@ -15,18 +15,18 @@ relates:
     note: "The matrix here (2.2) is the deciding test for that file's host routing and shims; its phases stay gated until this file's results are on the reading page."
   - slug: road-to-an-environment-repository-per-project
     relation: consumes
-    note: "The Galawork manifest lives in the project's environment repository; changes to it (forbidden hosts, checks, roles) land there."
+    note: "The Consumer manifest lives in the project's environment repository; changes to it (forbidden hosts, checks, roles) land there."
 ---
 
-# Road to two Galawork environments side by side
+# Road to two Consumer environments side by side
 
 > **Source:** `agents/tmp.old/inbox-2026-12-j/` (round `inbox-2026-12-j`, 2026-12-13). The owner
-> asked for a deep analysis of Agent Platform and of a colleague's Galawork instance manager
-> (`galawork-stacks`, origin in the round's encrypted intake note), "what can we learn, use and
+> asked for a deep analysis of Agent Platform and of a colleague's Consumer instance manager
+> (`consumer-stacks`, origin in the round's encrypted intake note), "what can we learn, use and
 > adapt", three loops, then three more. Plan: [`27`](../plan/27-an-environment-with-its-own-room-and-name.md).
 >
-> **Pins:** `main@2d89878f53`; `AE:` = `apps/agent-environment/`, `PL:` = repository root. The Galawork claims (`API:` = galawork-api) were read by the drafts
-> at galawork-api `7539b3cdaf`; this repository cannot re-read them, so every one of them is
+> **Pins:** `main@2d89878f53`; `AE:` = `apps/agent-environment/`, `PL:` = repository root. The Consumer claims (`API:` = consumer-api) were read by the drafts
+> at consumer-api `7539b3cdaf`; this repository cannot re-read them, so every one of them is
 > **derived, not executed** and Phase 0 exists to settle that.
 >
 > **Council (2026-12-13, 2 of 2 seats, `agents/runtime/council/responses/envroom-conflicts.md`,
@@ -44,7 +44,7 @@ control group — and **no second checkout can reach the main stack's customer d
 
 - Tests use throwaway, synthetic data only. No step runs `--fresh`, `migrate`, or a seed against
   a database it has not proven to be its own.
-- No change in a Galawork repository without the owner's answer (OQ-J1); this file proposes,
+- No change in a Consumer repository without the owner's answer (OQ-J1); this file proposes,
   never pushes there.
 - The colleague's tool (GS) is the reference, not a target: nothing here imports, stops or
   changes a GS instance.
@@ -60,43 +60,43 @@ control group — and **no second checkout can reach the main stack's customer d
 
 | # | Claim | Status | Evidence |
 |---|---|---|---|
-| G1 | galawork-api's `AGENTS.md` tells agents `make start` then `make migrate-and-seed`; that target runs `migrate:customers --fresh` against `CUSTOMER_DB_HOST=galawork-db` on the external network `galawork`, where the main stack's customer DB answers | **derived** at galawork-api `7539b3cdaf` (`API:AGENTS.md:46-56`, `API:Makefile:325, 335-336`, `API:.env.example:129`, `API:docker-compose.yml:244-247`); never executed | Phase 0 |
+| G1 | consumer-api's `AGENTS.md` tells agents `make start` then `make migrate-and-seed`; that target runs `migrate:customers --fresh` against `CUSTOMER_DB_HOST=consumer-db` on the external network `consumer`, where the main stack's customer DB answers | **derived** at consumer-api `7539b3cdaf` (`API:AGENTS.md:46-56`, `API:Makefile:325, 335-336`, `API:.env.example:129`, `API:docker-compose.yml:244-247`); never executed | Phase 0 |
 | G2 | An environment started by Agent Environment drops external networks and refuses forbidden hosts | **holds** in this tree | `AE:src/compose.ts:129-155`, `AE:src/render.ts:118, 165` |
-| G3 | galawork-api gives services fixed `hostname`s on the shared network | **derived** (`API:docker-compose.yml:19, 28, 51`) | 0.2 |
+| G3 | consumer-api gives services fixed `hostname`s on the shared network | **derived** (`API:docker-compose.yml:19, 28, 51`) | 0.2 |
 | G4 | Three setup faults GS works around: empty DB fails anonymisation; missing `MARIADB_USER`; customer DB missing on first start | **derived**; `MARIADB_USER`'s omission is documented as deliberate in the compose file | 1.1 |
-| G5 | Tenant is found by host name; the seed sets `--fqdn=local.galawork.de` | **derived** (`API:Makefile:326`) | 2.2, room file 1.2 |
+| G5 | Tenant is found by host name; the seed sets `--fqdn=local.consumer.test` | **derived** (`API:Makefile:326`) | 2.2, room file 1.2 |
 | G6 | Path profile: `/` and web's `/api/` to web, `/_api/` (prefix stripped) and `/up` to the API, measured working | **holds** on the reading page | `PL:docs/evidence/environment-baseline-reading.md:119-169` |
 
 ## Decisions
 
 | ID | Decision | By | Why | Revisit if |
 |---|---|---|---|---|
-| R1 | Measure the chain read-only first; propose the galawork-api guard only if it reproduces; meanwhile warn | council D1 (c) | the chain is unexecuted, the fix lives in a repository this one does not own, reproduction is cheap | 0.1 cannot be run read-only |
+| R1 | Measure the chain read-only first; propose the consumer-api guard only if it reproduces; meanwhile warn | council D1 (c) | the chain is unexecuted, the fix lives in a repository this one does not own, reproduction is cheap | 0.1 cannot be run read-only |
 | R2 | Each of the three setup faults is tested on its own; only a reproduced one becomes an upstream ticket; no blanket `MARIADB_USER` fix | council D4 (b) | the faults come from GS's topology; one may share G1's root cause | — |
 | R3 | Named actions and a managed terminal before any file in a tree | council D2 (c) | shims share `.git/info/exclude` across worktrees and do not catch a hand-typed `docker compose` | the room file's gate fires |
 
 ## Phase 0 — Protect first
 
-- [ ] **0.1 Read-only chain check.** From a container of a second Galawork checkout started by
-      hand (not by Agent Environment) on the same engine, resolve `galawork-db` and compare the
+- [ ] **0.1 Read-only chain check.** From a container of a second Consumer checkout started by
+      hand (not by Agent Environment) on the same engine, resolve `consumer-db` and compare the
       server identity (`SELECT @@server_uuid`) with the main stack's. Pass/fail written down
       before the run: same UUID = chain confirmed. Nothing is migrated, seeded or dropped.
       Result with commands and output on the reading page.
-- [ ] **0.2 Agent Environment's own path is closed.** For the Galawork manifest: `forbidden_hosts`
-      lists `galawork-db` and the main stack's other fixed names; the rendered Compose config
-      shows no external `galawork` network and `CUSTOMER_DB_HOST` resolving inside the
+- [ ] **0.2 Agent Environment's own path is closed.** For the Consumer manifest: `forbidden_hosts`
+      lists `consumer-db` and the main stack's other fixed names; the rendered Compose config
+      shows no external `consumer` network and `CUSTOMER_DB_HOST` resolving inside the
       environment's project; `up` refuses when a forbidden host resolves outside it. Test with a
       decoy main stack.
 - [ ] **0.3 Warn where nothing protects.** If 0.1 confirms: Agent Environment's `doctor` and
-      Nexus's session card for a galawork-api tree that is not an environment show one warning
+      Nexus's session card for a consumer-api tree that is not an environment show one warning
       naming the chain and the safe action; off per project.
-- [ ] **0.4 The upstream guard, proposed.** A ready patch for galawork-api: `migrate:customers
+- [ ] **0.4 The upstream guard, proposed.** A ready patch for consumer-api: `migrate:customers
       --fresh` refuses when the customer DB host is not a service of its own Compose project,
       unless an explicit switch is given; plus one line in its `AGENTS.md` ("in an Agent
       Environment tree use its actions, not `make start`"). Delivered as a patch file and a PR
       text; opened only on OQ-J1. <!-- blocked-by: oq-j1 -->
 
-## Phase 1 — A first start Galawork survives
+## Phase 1 — A first start Consumer survives
 
 - [ ] **1.1 Synthetic first start.** Empty volume, test profile: setup runs once; a second start
       on the existing volume works too. Each GS fault (G4) tested on its own with two user
@@ -149,7 +149,7 @@ control group — and **no second checkout can reach the main stack's customer d
 1. Wrong revision, foreign test data, a job in the wrong environment, lost work or a falsely
    green required check → the stage stops for new starts at once.
 2. 0.1 confirms the chain and OQ-J1 is not answered → Agent Environment is not offered for
-   Galawork beyond the owner's own machine, and 0.3's warning stays on.
+   Consumer beyond the owner's own machine, and 0.3's warning stays on.
 3. Nothing here touches a main checkout or a GS stack's data; `remove` removes only what the run
    created.
 
@@ -158,7 +158,7 @@ control group — and **no second checkout can reach the main stack's customer d
 ### blocker: oq-j1
 
 - **Status:** open
-- **Owner:** the owner — a change in galawork-api, another product's repository
+- **Owner:** the owner — a change in consumer-api, another product's repository
 - **Blocks:** 0.4
 - **What to do:** answer OQ-J1 once 0.1's result is on the reading page.
 - **Resolved when:** the owner answered; the patch is opened as a PR or dropped with the answer recorded.
@@ -197,7 +197,7 @@ reading page is evidence, nothing to remove.
 
 | ID | Question | Options | Recommendation |
 |---|---|---|---|
-| OQ-J1 | May a guard go into galawork-api (`--fresh` refused outside its own Compose project, one `AGENTS.md` line)? | 1 yes, as proposed · 2 only the `AGENTS.md` line · 3 no | 1, once 0.1 confirms |
+| OQ-J1 | May a guard go into consumer-api (`--fresh` refused outside its own Compose project, one `AGENTS.md` line)? | 1 yes, as proposed · 2 only the `AGENTS.md` line · 3 no | 1, once 0.1 confirms |
 | OQ-J2 | Ask GS's author to join the comparison and a small PR to GS? | 1 yes · 2 observe only | 1 |
 | OQ-J5 | "Eight": eight previews, or eight fully active development stacks? | 1 two in `watch` + six on built assets · 2 eight in `watch` · 3 decide after 3.1 | 3 |
 
@@ -205,6 +205,6 @@ reading page is evidence, nothing to remove.
 
 - Amends `road-to-an-environment-every-tree-can-start`: its Phase 0 measured one environment;
   this is two, with a control group. Its handovers G1–G4 are not duplicated.
-- Searched before writing: `grep -rlF -e "migrate-and-seed" -e "server_uuid" -e "galawork-stacks"
+- Searched before writing: `grep -rlF -e "migrate-and-seed" -e "server_uuid" -e "consumer-stacks"
   -- agents/roadmaps` — no owner for the chain, the control group or the matrix.
 - Not created: an importer for GS configuration, a second manifest format.

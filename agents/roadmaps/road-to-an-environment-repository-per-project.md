@@ -35,12 +35,12 @@ relates:
 > On what moves (WQ-2): "Die anderen Dateien gehören in das Repo (CLAUDE.md, AGENTS.md). - Und
 > dabei sollten wir für agent config auch gleich noch einmal optimieren welche Ordner ins agents
 > folder gehören. […] Wir können auch tmp und tmp.ols umbenennen in inbox und inbox.old und eine
-> tmp Ordner für alles andere, temporäre machen […] galawork api hat modul ordner mit agent
+> tmp Ordner für alles andere, temporäre machen […] consumer api hat modul ordner mit agent
 > folders. Das müssen wir strukturel im wrapper repo abbilden können. was gehört zu welchem repo,
 > zu welchem modul ggf. oder package, etc." <!-- md-language-check: ignore -->
 >
 > `NX:` = `apps/agent-nexus/`, `AC:` = `apps/agent-config/`, `AE:` = `apps/agent-environment/`
-> (does not exist yet), `GW:` = the owner's Galawork checkouts (local, read by name only).
+> (does not exist yet), `GW:` = the owner's Consumer checkouts (local, read by name only).
 > Tree facts verified at `e8ed621ff`.
 
 ## Goal
@@ -94,14 +94,14 @@ code and their own `CLAUDE.md` / `AGENTS.md`.
 - **T5 The `agents/` layout is a contract** (`AC:docs/contracts/agents-layout.md` § Directory
   table): 24 rows, `tmp/` = user inbox, `tmp.old/` = processed inbox, `runtime/` holds "tmp
   scratch". It has no row for `plan/` or `docs/`.
-- **T6 Galawork's checkouts, by name only** (2026-12-11):
-  - `GW:galawork-api/app/Modules/*/agents` — 11 module agents folders.
+- **T6 Consumer's checkouts, by name only** (2026-12-11):
+  - `GW:consumer-api/app/Modules/*/agents` — 11 module agents folders.
   - `GW:javascript` has two folders named `agents` inside packages; both hold code (an agent
     implementation, tests), not agent material — 0.1 must tell the two kinds apart by content
     marker, never by folder name.
-  - Copies of whole `agents/` trees under `.tmp/` in `galawork-api` (8) and `galawork-web` (5).
+  - Copies of whole `agents/` trees under `.tmp/` in `consumer-api` (8) and `consumer-web` (5).
   - Folders outside the contract at the agents root: `plan/` (api), `docs/` (web).
-  - About 80 sibling checkouts next to the four repositories (`galawork-web-kudos`,
+  - About 80 sibling checkouts next to the four repositories (`consumer-web-kudos`,
     `javascript-jwt`, …) — the hand-made layout T2 depends on.
   - `GW:../fleet.yaml` already lists repositories by absolute path for another tool; prior art
     for the inventory, not a format to adopt.
@@ -125,9 +125,9 @@ only when switched on. Idempotent. It records what it cloned; `setup --undo` rem
 names the rest. Nexus calls the same command through its bridge (WQ-6).
 
 **Mapping agent material.** Each agents folder in a member is addressed by `(member, path)`:
-`galawork-api` + `app/Modules/DailyReport` lands in `agents/galawork-api/app/Modules/DailyReport/`
+`consumer-api` + `app/Modules/DailyReport` lands in `agents/consumer-api/app/Modules/DailyReport/`
 — the member's own path below the member's name, so nothing has to be renamed and the way back
-is mechanical. A member's root `agents/` lands in `agents/galawork-api/`. The shared, cross-member
+is mechanical. A member's root `agents/` lands in `agents/consumer-api/`. The shared, cross-member
 part (the project's own roadmaps and plans) lives at the top of `agents/`.
 
 **Settings cascade (WQ-5).** user-global → environment repository (`settings/`, shared) → member
@@ -272,7 +272,7 @@ reaches every member's sessions.
       name out there); a folder made at a name between the free-name check and the put-back is replaced (an
       empty one only); a created parent that gains a file and loses its name meanwhile stays aside unreported;
       a write through a handle opened before the move lands in the folder removed.
-- [ ] **2.4 A second person**: a clean machine clones `galawork-environment` and gets every
+- [ ] **2.4 A second person**: a clean machine clones `consumer-environment` and gets every
       member at its place with one command. verify: the acceptance run EA-4, recorded.
       blocked (2026-12-12): needs 2.1–2.3 and a clean second machine (the owner's acceptance run EA-4).
 
@@ -285,7 +285,7 @@ reaches every member's sessions.
 - [ ] **3.2 History**: moved files keep their history in the member; the environment repository's
       first commit names the source commit of each member. No cross-repository history rewrite.
       blocked (2026-12-12): needs 3.1 (owner-approved move plan).
-- [ ] **3.3 One project first** (Galawork); each member's PR removes its agents folders only after
+- [ ] **3.3 One project first** (Consumer); each member's PR removes its agents folders only after
       the environment repository's copy is merged and agent-config reads it (W-H1).
       blocked (2026-12-12): needs 3.1 and handover W-H1 (an agent-config change; writer freeze 6.2).
 
@@ -757,7 +757,7 @@ agent-config's contract (T5) and lands there; this file names what to change.
 | W-H1 | agent-config | root walk past a member's `.git` to the environment repository; `agents/<member>/<path>/` mapping; cleanup root for task folders (T3, 4.3, 5.3) |
 | W-H2 | agent-config | settings layer between user-global and the member (WQ-5, 4.4) |
 | W-H3 | agent-config | `inbox/`, `inbox.old/`, `tmp/`; the directory table audit; module agents folders in the contract (Phase 6) |
-| W-G1 | the Galawork repositories | each member's PR removing its agents folders after 3.3's conditions |
+| W-G1 | the Consumer repositories | each member's PR removing its agents folders after 3.3's conditions |
 
 ## Risk register
 
