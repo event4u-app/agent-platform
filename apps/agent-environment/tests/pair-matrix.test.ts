@@ -141,10 +141,14 @@ test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal 
   await t.test("a hand-started copy of B's API beside it is reported by the collision check", { todo: "road-to-environments-that-leave-the-project-untouched 3.3: doctor reports an alias present from more than one Compose project" }, async () => {
     const net = (await listResources(ae.engine, { owned: true, id: ids.b })).find((r) => r.kind === "network")?.name as string;
     const copy = `pairhand-${suffix}`;
-    t.after(() => ae.engine.run(["rm", "-f", copy]));
-    assert.equal((await ae.engine.run(["run", "-d", "--name", copy, "--network", net, "--network-alias", "api", "nginx:1.27-alpine"])).code, 0);
-    const doctor = await ae.run(["doctor", "--json"], trees.b);
-    assert.match(doctor.out, /collision/i, "doctor names no collision");
+    // Removed here, not after the test: attached to B's network it would keep that network from being removed.
+    try {
+      assert.equal((await ae.engine.run(["run", "-d", "--name", copy, "--network", net, "--network-alias", "api", "nginx:1.27-alpine"])).code, 0);
+      const doctor = await ae.run(["doctor", "--json"], trees.b);
+      assert.match(doctor.out, /collision/i, "doctor names no collision");
+    } finally {
+      await ae.engine.run(["rm", "-f", copy]);
+    }
   });
 
   await t.test("one deliberately wrong connection fails `verified`", { todo: "road-to-an-environment-that-says-what-it-runs 2.2: no `verified` yet; project A's variants are the wrong connections (pair-project-a.test.ts)" }, () => {

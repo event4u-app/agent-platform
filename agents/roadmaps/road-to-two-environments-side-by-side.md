@@ -99,6 +99,7 @@ against a real engine, then on two machines, then on a real project **left uncha
       reason. After an abort between reservation and start, during setup, and after setup, a
       reopen continues from its own state; an unclear data initialisation is checked, never run
       blindly a second time.
+      open (2026-12-13): what holds is measured — a second `up`/`start` repeats no setup and keeps the data (1.1's test). What is missing is product work in the `up` pipeline (`AE:src/environment.ts` `runUp`): repair of one service by name, and resume after an abort at reservation, data or start, with fault-injection tests at each step. It changes the module lanes A and B are editing now, so it waits for them to land.
 
 ## Phase 2 — Two side by side
 

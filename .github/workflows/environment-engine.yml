@@ -63,7 +63,7 @@ jobs:
         run: |
           left="$(docker ps -a -q --filter label=dev.event4u.environment.id; docker volume ls -q --filter label=dev.event4u.environment.id; docker network ls -q --filter label=dev.event4u.environment.id)"
           if [ -n "$left" ]; then
-            docker ps -a --filter label=dev.event4u.environment.id
+            docker ps -a --filter label=dev.event4u.environment.id; docker volume ls --filter label=dev.event4u.environment.id; docker network ls --filter label=dev.event4u.environment.id
             echo "::error::labelled resources left after the run"
             exit 1
           fi
