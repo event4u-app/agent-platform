@@ -364,17 +364,23 @@ reaches every member's sessions.
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
       amendment carries the owner answer above its status line; the status flips to Accepted
       when 5.2 is built.
-- [ ] **5.5 The writes Node cannot confine around a tree** (no `mkdirat`, `openat` or `renameat` in Node; Codex
-      review of the confined-writes change, 2026-12-13). Each is a path-based step after the last check of its folder,
-      so a folder swapped for a link in that moment gets the effect behind the link:
-      - `git worktree add` (git's own mkdir and checkout): `NX:src/start-choice.ts:448` (plain tree,
-        `<repo>/.worktrees/<name>`, ADR-012 decision 1, which no roadmap tracked) and `:509` (task folder). Git is
-        given the checked real path, so a link swapped in above it no longer redirects it; one swapped in at the
-        checked folder itself still does.
-      - `copyIncluded` (`NX:src/start-choice.ts:597`): copies `.worktreeinclude` files into the new tree by path.
+- [ ] **5.5 The writes Node cannot confine around a tree** (no `mkdirat`, `openat` or `renameat` in Node; two Codex
+      review passes of the confined-writes change, 2026-12-13). Each is a path-based step after the last check of its
+      folder, so a folder (or an ancestor) swapped for a link in that moment gets the effect behind the link:
+      - `git worktree add` (git's own mkdir and checkout): `NX:src/start-choice.ts:485` (plain tree,
+        `<repo>/.worktrees/<name>`, ADR-012 decision 1, which no roadmap tracked) and `:549` (task folder). Git is
+        given the checked real path, which strips links that exist when it is read, not one installed afterwards at
+        the folder or any ancestor.
+      - `git worktree remove` and the `update-ref -d` after it (`NX:src/start-choice.ts:710`, `:713`, pre-existing):
+        git deletes by the registered path and updates refs in whatever checkout the path reaches then; the `fresh`
+        fetch (`:224`, pre-existing) the same for objects and refs.
+      - `copyIncluded` (`NX:src/start-choice.ts:637`): copies `.worktreeinclude` files into the new tree by path.
       - The exclusive mkdir that reserves a task folder (`NX:src/start-choice.ts:321`, from `NX:src/tree-set.ts:147`):
-        one empty folder behind the link (pinned exactly by `NX:tests/task-folder-confined.test.ts`). Non-exclusive
-        folders are made under a random name and renamed in, so they leave nothing.
+        one empty folder behind the link (pinned exactly by `NX:tests/task-folder-confined.test.ts`).
+      - Transient effects the final-state sweeps cannot see: a non-exclusive folder's random-named temp folder made
+        behind a link swapped in right before its mkdir (taken back by its random name), and the vendored aside
+        rename of an empty folder that moves the link target's same-named entry to a random name and back
+        (`NX:src/vendor/app-support/plain-dir.ts:349`, `asideConfined`); the entry is missing from its name meanwhile.
       - The vendored confined append (`NX:src/vendor/app-support/plain-dir.ts:266` create, `:312` take-back by path):
         an `exclude` file created behind a link swapped in right before the open exists until the take-back.
       - The root itself (`confinedAt`, `NX:src/start-choice.ts:282`): a parent of the repository or environment root
