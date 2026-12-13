@@ -18,7 +18,7 @@ import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
 import { treeDefaultFor } from "./worktree-default.js";
 import { fetched } from "./provenance.js";
 import { PLAIN_CHOICE } from "./choice-token.js";
-import { appendConfined, stillConfined, type ConfinedDir } from "./plain-dir.js";
+import { appendConfined, asideConfined, stillConfined, type ConfinedDir } from "./plain-dir.js";
 
 /** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
 export const FETCHED = fetched("git remote: the base branch a new worktree starts from");
@@ -279,7 +279,7 @@ export function excludeTrees(main: string): void {
 }
 
 /** `dir` itself as a checked folder (its real path, device and inode), without making anything; a link at `dir` is refused. */
-function confinedAt(dir: string, message: string): ConfinedDir {
+export function confinedAt(dir: string, message: string): ConfinedDir {
   // The real path first: a link swapped in after it is seen by the lstat of the name, or of the real path.
   const real = fs.realpathSync.native(dir);
   if (fs.lstatSync(dir).isSymbolicLink()) throw new Error(message);
@@ -289,49 +289,119 @@ function confinedAt(dir: string, message: string): ConfinedDir {
 }
 
 /**
- * `<c.dir>/<name>` as a plain folder, made when missing (`exclusive`: it must not exist). `c` is checked before and
- * after the mkdir; when it moved meanwhile, the folder this call made is removed again (only when it is still the
- * same empty folder) and it throws. Remaining window, as Node has no mkdirat: `c` swapped for a link right after the
- * mkdir and before the folder is looked at, to a place that already holds an empty folder of this name, has that
- * empty folder removed.
+ * `<c.dir>/<name>` as a plain folder: made when missing (`make`, the default), made and required new (`exclusive`),
+ * or only an existing one (`existing`). `c` is checked before and after; a link, a non-folder or a moved `c` is
+ * refused. The returned path is the folder's real path (its spelling on disk).
+ *
+ * `make` creates the folder under a random name and renames it in, so a folder swapped for a link meanwhile never
+ * gets a folder of this call behind it, and the take-back acts only on the random name (which the link's target does
+ * not have). When another start made the same folder in the same moment, the rename may replace it while it is still
+ * empty: that start then sees its folder changed and refuses, it never loses anything.
+ *
+ * `exclusive` is one mkdir (a rename cannot refuse an existing empty folder): a folder swapped for a link between the
+ * last check and that mkdir gets one empty folder behind the link, the window Node leaves without mkdirat
+ * (environment-repository 5.5). Nothing is ever removed that this call did not make under its random name.
  */
-export function plainFolderIn(c: ConfinedDir, name: string, message: string, o: { exclusive?: boolean } = {}): ConfinedDir {
+export function plainFolderIn(c: ConfinedDir, name: string, message: string, o: { mode?: "make" | "exclusive" | "existing" } = {}): ConfinedDir {
   if (!name || name !== path.basename(name) || name === "." || name === "..") throw new Error(`${JSON.stringify(name)} is not a plain folder name`);
+  const mode = o.mode ?? "make";
   const dir = path.join(c.dir, name);
-  const moved = () => new Error(`${c.message} (the folder changed while a folder was made in it; nothing was left there)`);
+  const moved = () => new Error(`${c.message} (the folder changed while a folder was made or read in it)`);
   if (!stillConfined(c)) throw moved();
-  let made = false;
-  try {
-    fs.mkdirSync(dir);
-    made = true;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    if (!stillConfined(c)) throw moved();
-    if (o.exclusive) throw e;
+  const look = (): fs.BigIntStats | null => {
+    try {
+      return fs.lstatSync(dir, { bigint: true });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
+  };
+  if (mode === "exclusive") {
+    try {
+      fs.mkdirSync(dir);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST" && !stillConfined(c)) throw moved();
+      throw e;
+    }
+  } else if (look() === null) {
+    if (mode === "existing") {
+      if (!stillConfined(c)) throw moved();
+      const missing = new Error(`${dir} does not exist`) as NodeJS.ErrnoException;
+      missing.code = "ENOENT";
+      throw missing;
+    }
+    makeByRename(c, name, moved);
   }
-  let st: fs.BigIntStats | undefined;
-  try {
-    st = fs.lstatSync(dir, { bigint: true });
-  } catch {
-    /* gone, or the parent moved: decided below */
-  }
-  if (!stillConfined(c)) {
-    if (made && st?.isDirectory()) takeBackFolder(dir, st);
-    throw moved();
-  }
-  if (!st) throw new Error(`refused: ${dir} vanished while it was made`);
+  const st = look();
+  if (!stillConfined(c)) throw moved();
+  if (!st) throw new Error(`refused: ${dir} went away while it was made`);
   if (st.isSymbolicLink()) throw new Error(message);
   if (!st.isDirectory()) throw new Error(`refused: ${dir} is not a folder`);
-  return { dir, message, dev: st.dev, ino: st.ino };
+  // The spelling on disk: a case-insensitive volume returns it, and stillConfined compares against it.
+  const real = fs.realpathSync.native(dir);
+  if (path.dirname(real) !== c.dir) throw moved();
+  const again = fs.lstatSync(real, { bigint: true });
+  if (again.dev !== st.dev || again.ino !== st.ino) throw moved();
+  return { dir: real, message, dev: st.dev, ino: st.ino };
 }
 
-/** Removes the folder at `dir` when it is still the one `mine` saw and empty; never anything else. */
-function takeBackFolder(dir: string, mine: fs.BigIntStats): void {
+/** Makes `<c.dir>/<name>` under a random name first and renames it in; see `plainFolderIn`. */
+function makeByRename(c: ConfinedDir, name: string, moved: () => Error): void {
+  const tmp = path.join(c.dir, `.${name}.${process.pid}-${crypto.randomBytes(6).toString("hex")}.mk`);
+  fs.mkdirSync(tmp);
+  let mine: fs.BigIntStats | null = null;
   try {
-    const now = fs.lstatSync(dir, { bigint: true });
-    if (now.isDirectory() && now.dev === mine.dev && now.ino === mine.ino) fs.rmdirSync(dir);
+    mine = fs.lstatSync(tmp, { bigint: true });
   } catch {
-    /* nothing more can be taken back; the move is reported */
+    /* the folder moved between the two calls: the random name is not behind the link, nothing to take back there */
+  }
+  const takeBack = () => {
+    try {
+      const now = fs.lstatSync(tmp, { bigint: true });
+      if (mine && now.isDirectory() && now.dev === mine.dev && now.ino === mine.ino) fs.rmdirSync(tmp);
+    } catch {
+      /* gone, or the folder moved: the random name is not in the link's target */
+    }
+  };
+  if (!mine || !stillConfined(c)) {
+    takeBack();
+    throw moved();
+  }
+  try {
+    fs.renameSync(tmp, path.join(c.dir, name));
+  } catch (e) {
+    takeBack();
+    const code = (e as NodeJS.ErrnoException).code;
+    // Made by someone else meanwhile (with something in it, or Windows refusing to replace): theirs is used.
+    if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EPERM" && code !== "ENOENT") throw e;
+    if (code === "ENOENT") throw moved();
+  }
+}
+
+/**
+ * Removes `<c.dir>/<name>` when it is an empty folder, through the vendored aside rename: a folder swapped for a link
+ * meanwhile has nothing removed behind it. False when it is not empty, not a folder, missing, or `c` moved.
+ */
+export function removeEmptyConfined(c: ConfinedDir, name: string): boolean {
+  let aside: string | null;
+  try {
+    aside = asideConfined(c, name, "unlinking");
+  } catch {
+    return false;
+  }
+  if (aside === null) return false;
+  try {
+    const st = fs.lstatSync(aside);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error("not a folder");
+    fs.rmdirSync(aside);
+    return true;
+  } catch {
+    try {
+      fs.renameSync(aside, path.join(c.dir, name));
+    } catch {
+      /* the folder moved meanwhile; the entry stays under the aside name, for recoverAsides */
+    }
+    return false;
   }
 }
 
@@ -374,7 +444,8 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before.
     if (!stillConfined(trees)) throw new Error(`${trees.message} (the folder changed before the tree was made)`);
     // --no-track: a tree's branch never pushes to the trunk it started from by itself.
-    const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.commit || from.ref);
+    // The checked folder's real path: a link swapped in above it since does not redirect git's path.
+    const add = git("worktree", "add", "-q", "--no-track", "-b", branch, path.join(trees.dir, name), from.commit || from.ref);
     if (add.status === 0) return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...copyIncluded(top, dir) };
     // Another start took this name between the check and the add: try the next one.
     if (lexists(dir) || git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) continue;
@@ -435,27 +506,34 @@ function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath
   excludeTaskFolders(at.root);
   // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before.
   if (!stillConfined(folder)) throw new Error(`${folder.message} (the folder changed before the tree was made)`);
-  const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.commit || from.ref);
+  const add = git("worktree", "add", "-q", "--no-track", "-b", branch, path.join(folder.dir, path.basename(dir)), from.commit || from.ref);
   if (add.status !== 0) throw new Error(`could not make a worktree: ${(add.stderr || add.stdout).trim()}`);
   return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...copyIncluded(top, dir), taskFolder: { root: at.root, dir: path.join(at.root, TREES_DIR, name) } };
 }
 
-/** Removes the folders a task tree's removal emptied, up to and with the task's folder; never `.worktrees` itself, never a folder with anything in it. */
+/**
+ * Removes the folders a task tree's removal emptied, up to and with the task's folder; never `.worktrees` itself, never
+ * a folder with anything in it. Each folder is opened from the environment repository down and removed through the
+ * confined remove, so a folder swapped for a link meanwhile has nothing removed behind it.
+ */
 function pruneTaskFolder(w: MadeWorktree): void {
   if (!w.taskFolder) return;
-  const stop = w.taskFolder.dir;
-  for (let d = path.dirname(w.dir); ; d = path.dirname(d)) {
-    const rel = path.relative(stop, d);
-    if (rel.startsWith("..") || path.isAbsolute(rel)) return;
-    try {
-      const st = fs.lstatSync(d);
-      if (st.isSymbolicLink() || !st.isDirectory() || fs.readdirSync(d).length) return;
-      fs.rmdirSync(d);
-    } catch {
-      return;
+  const rel = path.relative(w.taskFolder.root, path.dirname(w.dir));
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return;
+  const parts = rel.split(path.sep);
+  // parts[0] is `.worktrees`, parts[1] the task's name: the chain stops at the task folder.
+  if (parts.length < 2 || parts[0] !== TREES_DIR) return;
+  const chain: ConfinedDir[] = [];
+  try {
+    let c = confinedAt(w.taskFolder.root, `refused: ${w.taskFolder.root} is a symbolic link`);
+    for (const part of parts) {
+      chain.push(c);
+      c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link`, { mode: "existing" });
     }
-    if (rel === "") return;
+  } catch {
+    return;
   }
+  for (let i = parts.length - 1; i >= 1; i--) if (!removeEmptyConfined(chain[i]!, parts[i]!)) return;
 }
 
 /** One line for the person about a tree a start made: where, which branch, from what, and the names of copied files. */

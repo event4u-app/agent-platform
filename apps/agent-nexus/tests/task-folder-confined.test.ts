@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
-import { confineTaskFolders, excludeTrees, treesRootConfined, TREES_DIR } from "../src/start-choice.js";
+import { confinedAt, confineTaskFolders, excludeTrees, plainFolderIn, removeEmptyConfined, treesRootConfined, TREES_DIR } from "../src/start-choice.js";
 import { reserveTaskFolder } from "../src/tree-set.js";
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
@@ -77,13 +77,15 @@ function swapForLink(folder: string, elsewhere: string): void {
 
 /**
  * Runs `op` once plainly to count its steps, then once per step k with `swapped(root)` replaced by a link to a
- * victim folder right after step k. Returns the steps after which the victim was left changed.
+ * victim folder right after step k. Returns the steps after which the victim was left changed, with what changed.
+ * Every swap must really have happened: a swap that failed would pass as a refusal.
  */
-function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}): { steps: number; acted: number[] } {
+function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}): { steps: number; acted: number[]; changes: string[] } {
   const plainRoot = realTmp("nx-tfc-root-");
   setup(plainRoot);
   const steps = stepped(() => {}, () => op(plainRoot));
   const acted: number[] = [];
+  const changes: string[] = [];
   for (let k = 1; k <= steps; k++) {
     const root = realTmp("nx-tfc-root-");
     const victim = realTmp("nx-tfc-victim-");
@@ -91,8 +93,12 @@ function sweep(setup: (root: string) => void, swapped: (root: string) => string,
     fs.writeFileSync(path.join(victim, "theirs"), "theirs");
     victimSeed(victim);
     const before = snapshot(victim);
+    let swappedAt = 0;
     stepped((i) => {
-      if (i === k) swapForLink(swapped(root), victim);
+      if (i === k) {
+        swapForLink(swapped(root), victim);
+        swappedAt = i;
+      }
     }, () => {
       try {
         op(root);
@@ -100,9 +106,21 @@ function sweep(setup: (root: string) => void, swapped: (root: string) => string,
         /* a refusal is a fine outcome; the victim folder decides */
       }
     });
-    if (snapshot(victim) !== before) acted.push(k);
+    if (swappedAt !== k) continue; // this run took fewer steps (it refused earlier): nothing was swapped, nothing to judge
+    const after = snapshot(victim);
+    if (after !== before) {
+      acted.push(k);
+      changes.push(`${k}: ${before} -> ${after}`);
+    }
   }
-  return { steps, acted };
+  return { steps, acted, changes };
+}
+
+/** Empty folders named like what the operations make, so a take-back that removes by name would show. */
+function seedEmpty(...names: string[]): (victim: string) => void {
+  return (victim) => {
+    for (const n of names) fs.mkdirSync(path.join(victim, n), { recursive: true });
+  };
 }
 
 const openHandleSkip = { skip: process.platform === "win32" ? "Windows refuses to rename a folder while a file in it is open, so this swap cannot happen there" : false };
@@ -126,7 +144,18 @@ test("excludeTrees: writes /.worktrees/ once into the repository's own exclude f
 test("excludeTrees: info/ swapped for a link after any step leaves the link's target as it was", openHandleSkip, () => {
   const r = sweep(gitInit, (root) => path.join(root, ".git", "info"), (root) => excludeTrees(root), (victim) => fs.writeFileSync(path.join(victim, "exclude"), "# theirs\n"));
   assert.ok(r.steps >= 4, `${r.steps} steps`);
-  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("excludeTrees: info/ swapped for a link to a folder without an exclude file gets none made there", openHandleSkip, () => {
+  const r = sweep(gitInit, (root) => path.join(root, ".git", "info"), (root) => excludeTrees(root));
+  assert.ok(r.steps >= 4, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("excludeTrees: the git directory swapped for a link after any step leaves the link's target as it was", openHandleSkip, () => {
+  const r = sweep(gitInit, (root) => path.join(root, ".git"), (root) => excludeTrees(root), seedEmpty("info"));
+  assert.deepEqual(r.changes, []);
 });
 
 test("excludeTrees: a link at info/exclude is never written through", () => {
@@ -153,8 +182,9 @@ test("treesRootConfined: makes <main>/.worktrees as a plain folder and refuses a
 });
 
 test("treesRootConfined: the repository folder swapped for a link after any step leaves nothing behind the link", () => {
-  const r = sweep((root) => fs.mkdirSync(path.join(root, "main")), (root) => path.join(root, "main"), (root) => treesRootConfined(path.join(root, "main")));
-  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  const r = sweep((root) => fs.mkdirSync(path.join(root, "main")), (root) => path.join(root, "main"), (root) => treesRootConfined(path.join(root, "main")), seedEmpty(TREES_DIR));
+  assert.ok(r.steps >= 6, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
 });
 
 // ---- the folders down to a member's place in a task folder ----
@@ -174,9 +204,10 @@ test("confineTaskFolders: .worktrees swapped for a link after any step leaves no
     (root) => fs.mkdirSync(path.join(root, TREES_DIR)),
     (root) => path.join(root, TREES_DIR),
     (root) => confineTaskFolders(root, path.join(root, TREES_DIR, "task", "apps", "web")),
+    seedEmpty("task"),
   );
   assert.ok(r.steps >= 6, `${r.steps} steps`);
-  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  assert.deepEqual(r.changes, []);
 });
 
 test("confineTaskFolders: the task's folder swapped for a link after any step leaves nothing behind the link", () => {
@@ -184,8 +215,9 @@ test("confineTaskFolders: the task's folder swapped for a link after any step le
     (root) => fs.mkdirSync(path.join(root, TREES_DIR, "task"), { recursive: true }),
     (root) => path.join(root, TREES_DIR, "task"),
     (root) => confineTaskFolders(root, path.join(root, TREES_DIR, "task", "apps", "web")),
+    seedEmpty("apps"),
   );
-  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  assert.deepEqual(r.changes, []);
 });
 
 // ---- reserving a task folder ----
@@ -201,7 +233,20 @@ test("reserveTaskFolder: the first start owns the name, the second is told it ex
   assert.match(reserveTaskFolder(linked, path.join(linked, TREES_DIR, "task")) ?? "", /symbolic link/);
 });
 
-test("reserveTaskFolder: .worktrees swapped for a link after any step leaves nothing behind the link", () => {
+/**
+ * The exclusive mkdir is one call Node cannot confine (no mkdirat): a swap between its last check and the mkdir gets
+ * one empty folder behind the link, never anything else and never a removal (environment-repository 5.5). Each
+ * changed step must be exactly that.
+ */
+function onlyTheMkdirWindow(r: { changes: string[] }, name: string): void {
+  assert.ok(r.changes.length <= 1, r.changes.join("\n"));
+  for (const c of r.changes) {
+    const [, before, after] = /^\d+: (.*) -> (.*)$/.exec(c)!;
+    assert.deepEqual(after!.split("|").sort(), [...before!.split("|"), `${name}/`].sort(), c);
+  }
+}
+
+test("reserveTaskFolder: .worktrees swapped for a link after any step changes nothing behind it but the one mkdir window", () => {
   const r = sweep(
     (root) => fs.mkdirSync(path.join(root, TREES_DIR)),
     (root) => path.join(root, TREES_DIR),
@@ -210,16 +255,63 @@ test("reserveTaskFolder: .worktrees swapped for a link after any step leaves not
     },
   );
   assert.ok(r.steps >= 3, `${r.steps} steps`);
-  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  onlyTheMkdirWindow(r, "task");
 });
 
-test("reserveTaskFolder: the environment repository swapped for a link after any step leaves nothing behind the link", () => {
+test("reserveTaskFolder: the environment repository swapped for a link after any step changes nothing behind it but the one mkdir window", () => {
   const r = sweep(
     (root) => fs.mkdirSync(path.join(root, "env")),
     (root) => path.join(root, "env"),
     (root) => {
       reserveTaskFolder(path.join(root, "env"), path.join(root, "env", TREES_DIR, "task"));
     },
+    seedEmpty(TREES_DIR),
   );
-  assert.deepEqual(r.acted, [], `steps that changed the victim folder: ${r.acted.join(", ")} of ${r.steps}`);
+  onlyTheMkdirWindow(r, `${TREES_DIR}/task`);
+});
+
+// ---- removing an empty folder ----
+
+test("removeEmptyConfined: removes an empty folder, keeps one with anything in it and a file", () => {
+  const root = realTmp("nx-tfc-env-");
+  const c = confinedAt(root, "linked");
+  fs.mkdirSync(path.join(root, "empty"));
+  fs.mkdirSync(path.join(root, "full"));
+  fs.writeFileSync(path.join(root, "full", "f"), "x");
+  fs.writeFileSync(path.join(root, "file"), "x");
+  assert.equal(removeEmptyConfined(c, "empty"), true);
+  assert.equal(removeEmptyConfined(c, "full"), false);
+  assert.equal(removeEmptyConfined(c, "file"), false);
+  assert.deepEqual(fs.readdirSync(root).sort(), ["file", "full"]);
+  assert.equal(fs.readFileSync(path.join(root, "full", "f"), "utf8"), "x");
+});
+
+test("removeEmptyConfined: the folder swapped for a link after any step keeps the link target's empty folder", () => {
+  const r = sweep(
+    (root) => fs.mkdirSync(path.join(root, "s", "task"), { recursive: true }),
+    (root) => path.join(root, "s"),
+    (root) => {
+      const c = plainFolderIn(confinedAt(root, "linked"), "s", "linked", { mode: "existing" });
+      removeEmptyConfined(c, "task");
+    },
+    seedEmpty("task"),
+  );
+  assert.ok(r.steps >= 4, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("plainFolderIn: an existing folder is returned in its spelling on disk", () => {
+  const root = realTmp("nx-tfc-env-");
+  fs.mkdirSync(path.join(root, "Apps"));
+  const c = confinedAt(root, "linked");
+  let insensitive = true;
+  try {
+    fs.lstatSync(path.join(root, "apps"));
+  } catch {
+    insensitive = false;
+  }
+  if (!insensitive) return;
+  const sub = plainFolderIn(c, "apps", "linked");
+  assert.equal(sub.dir, path.join(root, "Apps"));
+  assert.ok(plainFolderIn(sub, "web", "linked").dir.endsWith(path.join("Apps", "web")));
 });

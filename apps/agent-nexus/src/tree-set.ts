@@ -23,7 +23,8 @@ import * as path from "node:path";
 
 import { canonical, pathKey } from "./git-facts.js";
 import type { ProviderId } from "./providers.js";
-import { checkTreeName, confineTaskFolders, gitToplevel, mainCheckout, madeLine, newWorktree, plainFolderIn, removeWorktree, taskTreeDir, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type TreeBase } from "./start-choice.js";
+import { checkTreeName, confinedAt, confineTaskFolders, gitToplevel, mainCheckout, madeLine, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, taskTreeDir, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type TreeBase } from "./start-choice.js";
+import type { ConfinedDir } from "./plain-dir.js";
 import { taskFolderLine, type TaskFolder, type TaskFolderResolver } from "./task-folder.js";
 
 export interface TreeSetOptions {
@@ -132,7 +133,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
     }
   }
   // Nothing made in the task folder: the reservation goes, so the name can be used again.
-  if (taskDir !== null && !folderTaken && !made.some((m) => m.taskFolder)) removeEmptyFolders(taskDir);
+  if (taskDir !== null && !folderTaken && !made.some((m) => m.taskFolder)) removeReservation(deps.taskFolder!.root, taskDir);
   return { name, made, missing };
 }
 
@@ -143,7 +144,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
 export function reserveTaskFolder(root: string, taskDir: string): string | null {
   try {
     const trees = confineTaskFolders(root, path.dirname(taskDir));
-    plainFolderIn(trees, path.basename(taskDir), `refused: ${taskDir} is a symbolic link; a task folder is made only of real folders`, { exclusive: true });
+    plainFolderIn(trees, path.basename(taskDir), `refused: ${taskDir} is a symbolic link; a task folder is made only of real folders`, { mode: "exclusive" });
     return null;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EEXIST") return `the task folder ${taskDir} exists already`;
@@ -152,18 +153,33 @@ export function reserveTaskFolder(root: string, taskDir: string): string | null 
   }
 }
 
-/** Removes `dir` and the folders below it when they hold nothing else; never follows a link, never removes a file. */
-function removeEmptyFolders(dir: string): boolean {
+/** Removes an unused reservation `<root>/.worktrees/<name>` and the empty folders below it, through the confined remove. */
+function removeReservation(root: string, taskDir: string): void {
   try {
-    const st = fs.lstatSync(dir);
-    if (st.isSymbolicLink() || !st.isDirectory()) return false;
-    const empty = fs.readdirSync(dir).every((n) => removeEmptyFolders(path.join(dir, n)));
-    if (!empty) return false;
-    fs.rmdirSync(dir);
-    return true;
+    const at = confinedAt(root, `refused: ${root} is a symbolic link`);
+    const trees = plainFolderIn(at, TREES_DIR, `refused: ${path.join(root, TREES_DIR)} is a symbolic link`, { mode: "existing" });
+    removeEmptyTree(trees, path.basename(taskDir));
+  } catch {
+    /* left as it is: a later start with this name is told the folder exists */
+  }
+}
+
+/** Removes `<c.dir>/<name>` and the folders below it when they hold nothing else; never a file, never through a link. */
+function removeEmptyTree(c: ConfinedDir, name: string): boolean {
+  let sub: ConfinedDir;
+  try {
+    sub = plainFolderIn(c, name, `refused: ${path.join(c.dir, name)} is a symbolic link`, { mode: "existing" });
   } catch {
     return false;
   }
+  let names: string[];
+  try {
+    names = fs.readdirSync(sub.dir);
+  } catch {
+    return false;
+  }
+  if (!names.every((n) => removeEmptyTree(sub, n))) return false;
+  return removeEmptyConfined(c, path.basename(sub.dir));
 }
 
 function lexists(p: string): boolean {
