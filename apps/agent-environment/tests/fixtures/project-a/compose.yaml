@@ -1,0 +1,50 @@
+# A small notes app: a static frontend, an HTTP API over the database, the
+# database and a worker that takes queued jobs. Written for one copy on one
+# machine, the way most projects start: fixed container names and host ports.
+# The database sets itself up once, on an empty volume (db/init).
+services:
+  web:
+    image: nginx:1.27-alpine
+    container_name: notes-web
+    ports:
+      - "8080:80"
+    volumes:
+      - ./web/site:/usr/share/nginx/html:ro
+  api:
+    image: postgrest/postgrest:v12.2.3
+    container_name: notes-api
+    environment:
+      PGRST_DB_URI: postgres://authenticator:authenticator@db:5432/notes
+      PGRST_DB_SCHEMAS: api
+      PGRST_DB_ANON_ROLE: web_anon
+      PGRST_SERVER_PORT: "3000"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+  db:
+    image: postgres:16-alpine
+    container_name: notes-db
+    environment:
+      POSTGRES_DB: notes
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+  worker:
+    image: postgres:16-alpine
+    container_name: notes-worker
+    command: ["sh", "/worker/run.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: worker
+      PGPASSWORD: worker
+      PGDATABASE: notes
+    volumes:
+      - ./worker:/worker:ro
+    depends_on:
+      - db
+volumes:
+  db-data:
