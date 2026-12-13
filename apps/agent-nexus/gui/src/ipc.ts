@@ -3368,6 +3368,8 @@ export interface WorktreeJson {
   reasons: string[];
   sessions: string[];
   pr: { number: number; url: string; lifecycle: string; ci: string } | null;
+  /** The environments that use this tree (`environments` empty: Agent Environment did not answer); null/absent: none does. */
+  environment?: { reason: string; environments: { id: string; state: string }[] } | null;
 }
 
 export type WorktreesJson = { repository: string; verdicts: "agent-config" | "unknown"; worktrees: WorktreeJson[] }[];
@@ -3383,6 +3385,8 @@ export interface WorktreeRemoval {
   removed: boolean;
   by: "git" | "agent-config";
   refused?: string;
+  /** When refused because an environment uses the tree: which ones (absent when Agent Environment did not answer). */
+  environments?: { id: string; state: string }[];
   /** When removed: the main checkout its branch lives in. */
   main?: string;
   /** When removed: whether Agent Nexus made the tree (by its location) and its branch, so it may be offered. */
@@ -3431,6 +3435,17 @@ export async function getEnvironmentNotices(): Promise<boolean> {
 
 export async function setEnvironmentNotices(on: boolean): Promise<void> {
   await runCli(["environment-notices", on ? "on" : "off"]);
+}
+
+/** Whether a session Agent Nexus starts gets its environment in its own variables (`environment session`, roadmap 5.1;
+ *  off unless turned on). */
+export async function getEnvironmentSession(): Promise<boolean> {
+  const { session } = JSON.parse(await runCli(["environment", "session", "status", "--json"]));
+  return session?.enabled === true;
+}
+
+export async function setEnvironmentSession(on: boolean): Promise<void> {
+  await runCli(["environment", "session", on ? "on" : "off", "--json"]);
 }
 
 /** "Sweep from the Agent Nexus service" (`environment autosweep`): the service runs `agent-environment sweep` every five

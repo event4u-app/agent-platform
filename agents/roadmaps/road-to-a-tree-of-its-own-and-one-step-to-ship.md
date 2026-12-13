@@ -246,7 +246,7 @@ the platform already has.
       first appears in the item; nothing is removed without 4.3.
       Done 2026-12-07: one rule in `NX:src/worktrees.ts` (`treeStays`, `archivedTree`), which 4.2's `treeCandidates` uses too; `sessions archive` prints one line about the session's own tree (offered under Needs you › System, or why it stays) and `--json` gains `tree`; `libraryRound` returns `trees: {offered, named}` and the daemon logs it; nothing calls `removeTree` there. A tree whose session is past Needs you's own scan is named with its `worktrees remove` command, never reported as offered; one inventory call per repository in the round. `NX:tests/archive-tree.test.ts` (6 cases). The round archives only 24 h after a merged PR, so "unmerged → named" is proven by the pure and by-hand cases, not by the round case. Not built: the app's archive buttons do not show the "stays because" line (CLI and daemon log only), and a "Later" on the item before the archive keeps it hidden until the set of trees changes.
 
-- [ ] **4.6 A tree whose environment still exists stays** (round `inbox-2026-12-i`,
+- [x] **4.6 A tree whose environment still exists stays** (round `inbox-2026-12-i`,
       `road-to-an-environment-every-tree-can-start`). `treeStays` gains one reason: when
       `agent-environment status --tree <name> --json` reports an environment for this tree
       (running or stopped with data), the tree is named with that reason, never offered, and
@@ -254,7 +254,33 @@ the platform already has.
       installed, nothing changes. No second removal rule: the environment is never removed by
       a tree removal. verify: a pure case per state (none, running, stopped with data, product
       absent) in `NX:tests/archive-tree.test.ts`; the round case still offers a tree without one.
-      blocked (rescreen 2026-12-12): agent-environment Phase 1 is on main (#136), but it has no `status` command (`apps/agent-environment/src/cli.ts` knows `home`, `init`, `plan`, `doctor`, `project`, `setup`); `status --tree <name> --json` comes with Phase 2 (PR #138, open).
+      done (2026-12-12): `NX:src/worktrees.ts` `environmentKeeps` is the reason `treeStays` gains, asked last (only for a tree git would let go) and once per pass (`onceEnvironments`); `removeTree` refuses such a tree before agent-config or git is asked (`--json` adds `environments: [{id, state}]`), and `worktrees --json` names it per tree (`environment`). Any environment whose record names the folder keeps it — running (`agent-environment stop <env>` stops it, `… remove <env> --data` removes it), stopped, parked or failed (`… remove <env> --data`): a stopped or parked one keeps its data and starts again from that folder. Product absent: nothing changes. Installed but not answering (timeout, failed, not its JSON): the tree stays too, with that reason — a tree removed under a running environment cannot be put back (a technical call, the conservative side). The environment is never removed by a tree removal. A record keeps the tree when one of its folders is the tree or below it (a `--tree <repo>=<dir>` may point inside; the main checkout above never counts), or, as for a record rebuilt from the engine's labels (which names main checkouts only), when its tree name is the folder's name in the tree's repository. `worktrees --json` lists such a tree `removable: false`. Known limit: a start the product begins between Nexus's read and the removal is not seen — no lock spans the two products (Codex review); open as 4.7. The reader is the bridge's `treeEnvironments` (`NX:src/environment.ts`): one `status --json --read-only` call (it never sweeps or rewrites a record), the list form rather than `--tree <name>` because tree names repeat across repositories and a `--tree <repo>=<dir>` environment carries another name, while each record names its folders exactly (matched through `canonical`/`pathKey`). Pinned by `NX:tests/archive-tree.test.ts` (none, running, stopped, parked, product absent, not answering, git's reason asks nothing; archivedTree and 4.2's item, the round case still offers a tree without one), `NX:tests/worktrees.test.ts` (removeTree refused before agent-config, product absent removes; listTrees one read, main checkout never asked), `NX:tests/environment-bridge.test.ts` (`treeEnvironments`), all seen red first (missing API).
+
+- [ ] **4.7 A start between the read and the removal** (Codex review of 4.6, high). `removeTree`
+      reads Agent Environment once (`NX:src/worktrees.ts:431`, `environmentKeeps`) and then removes
+      the tree through agent-config (`:439`, `worktree:cleanup apply`) or git (`:464`,
+      `git worktree remove`). An `agent-environment up`/`start` (`AE:src/commands/up.ts`
+      `upCommand`) that begins between the two is not seen: no lock spans the two products, and
+      the product's locks are per environment (`environments/<id>.lock`), so a new start in the
+      folder takes an id Nexus does not know. Re-reading after the removal is no fix (the folder is
+      already gone).
+      Options: (a) a removal claim both sides honour, each writing before it reads — Nexus writes
+      the claim in the tree's git admin folder (`.git/worktrees/<name>/`, which `git worktree remove`
+      deletes with the tree, so a claim never outlives it, and which, unlike a file in the tree, does
+      not make git refuse the removal), then reads `status`, removes, and drops the claim on every
+      refusal; Agent Environment writes its record (`starting`) first, then refuses with exit 3 and
+      the reason while a claim names one of its folders. (b) `git worktree lock` as the claim —
+      rejected: agent-config's `apply` and Nexus's own rule refuse a locked tree, so the lock would
+      have to go before the removal and the window opens again. (c) Nexus taking the product's
+      environment lock — rejected: it needs a `plan` per project to learn the id and couples Nexus
+      to the product's private lock files. (d) Keep it as a known limit — the window is the time
+      between two local calls, and a tree removal is a person's act or the round's offer.
+      Closes when: the claim's place and the refusal are a line in `AE:docs/contracts/environment.md`;
+      both sides write before they read; a test per order (claim first → the start is refused, exit 3;
+      record first → the removal is refused with 4.6's reason), each seen red first.
+      ready (2026-12-12): both sides are in this repository; option (a) is the proposal, a
+      technical call that is taken when the step starts. Not in 4.6's change because it reaches into
+      Agent Environment's start path and its contract.
 
 ## Phase 5 — Written down
 

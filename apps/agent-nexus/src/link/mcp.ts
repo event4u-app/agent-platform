@@ -30,6 +30,7 @@ import type { McpAuditLine, RefusedBy } from "./audit.js";
 import { readTools, type ReadDeps } from "./read.js";
 import { obj, READ, str, type Json, type Tool } from "./tool.js";
 import { catalogTools } from "./catalog.js";
+import type { FolderEnvironment } from "../environment-session.js";
 import { stripUrlSecretsIn } from "./urls.js";
 import { FIELD_FOREIGN_CHARS, maskSecrets } from "./foreign.js";
 import type { ProposalStore } from "./proposals.js";
@@ -54,6 +55,8 @@ export interface McpDeps {
   shipPlan?: (session: string, opts: { noPr?: boolean }) => unknown;
   /** The machine-capacity readout (`capacity status --json`, spawn roadmap 3.8), behind the catalog; absent: `capacity_status` is not offered. */
   capacity?: () => Promise<unknown>;
+  /** The environment of a session's folder (environment roadmap 5.2: one read-only `status --json`), behind the catalog; absent: `environment_get` is not offered. */
+  environment?: (cwd: string) => FolderEnvironment;
   /** The folder `shipPlan` plans a session in, or null when unknown; under `--scope` absent or null refuses the plan (fail closed). */
   sessionCwd?: (session: string) => string | null;
   /** A session's own folder, for the switch tools under `--scope`; absent: the read group's lookup, else unknown (refused under a scope). */
@@ -330,7 +333,7 @@ function tools(d: McpDeps): Tool[] {
   const act = d.act ? actTools({ ...d.act, door, whoami: d.whoami, ...(d.read ? { session: d.read.session } : {}), ...(d.now ? { now: d.now } : {}) }) : [];
   const clips = clipTools(d.clips ?? { dir: clipsDir, open: () => openClips({ create: false }) });
   const shot = shotTools({ store: d.shots ?? (() => new ShotStore()), whoami: d.whoami, ...(d.composer ? { composer: d.composer } : {}), ...(d.ancestry ? { ancestry: d.ancestry } : {}) });
-  return [...main, ...catalogTools(main, { door, proposals: d.proposals, mcpStatus: d.mcpStatus, read: d.read, capacity: d.capacity }), ...act, ...clips, ...shot];
+  return [...main, ...catalogTools(main, { door, proposals: d.proposals, mcpStatus: d.mcpStatus, read: d.read, capacity: d.capacity, environment: d.environment, whoami: d.whoami }), ...act, ...clips, ...shot];
 }
 
 export interface Rpc {

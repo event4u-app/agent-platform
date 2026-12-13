@@ -459,6 +459,25 @@ test("up --wait: a failed end state exits 1; human output has the accepted line 
   assert.match(r.stdout, /failed/);
 });
 
+// road-to-environments-started-from-nexus 5.1: whether a session Nexus starts gets its environment in its variables.
+test("environment session: ships off, on and off again, never calls agent-environment; a wrong word is a usage error", gate, () => {
+  const home = tmp("env-home-");
+  const s = stub();
+  const show = run(home, s.bin, ["environment", "session", "--json"], { log: s.log });
+  assert.equal(show.status, 0, show.stderr);
+  assert.deepEqual(JSON.parse(show.stdout), { contract: 1, session: { enabled: false, variables: ["AGENT_NEXUS_ENVIRONMENT", "AGENT_NEXUS_ENVIRONMENT_URL", "AGENT_NEXUS_ENVIRONMENT_STATUS"] } });
+  const on = run(home, s.bin, ["environment", "session", "on", "--json"], { log: s.log });
+  assert.equal(on.status, 0, on.stderr);
+  assert.equal(JSON.parse(on.stdout).session.enabled, true);
+  assert.match(run(home, s.bin, ["environment", "session"], { log: s.log }).stdout, /on/i);
+  const off = run(home, s.bin, ["environment", "session", "off", "--json"], { log: s.log });
+  assert.equal(JSON.parse(off.stdout).session.enabled, false);
+  assert.deepEqual(calls(s), []);
+  const bad = run(home, s.bin, ["environment", "session", "maybe", "--json"], { log: s.log });
+  assert.equal(bad.status, 2);
+  assert.equal(JSON.parse(bad.stdout).error.reason, "usage");
+});
+
 test("environment autosweep: off by default, on, status on, off; works without agent-environment; the service setting only", gate, () => {
   const home = tmp("env-home-");
   const none = tmp("env-empty-");

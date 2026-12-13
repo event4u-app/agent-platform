@@ -63,6 +63,7 @@ import { findApp, guiDataDir } from "../apps.js";
 import { scanDesktop, type DesktopInstance } from "../desktop-sessions.js";
 import { ensureAgyKeychain } from "../agy-keychain.js";
 import { effectiveAccount } from "../lease.js";
+import { sessionEnvironmentOverlay } from "../environment-session.js";
 
 // Per-OS credential store (keychain-then-file on darwin, file-only elsewhere).
 export const credentials = credentialStore();
@@ -160,7 +161,8 @@ export function syncClaudeProfile(dir: string): void {
 /** `admit` runs after the profile is prepared and right before the spawn; a
  *  reason it returns refuses the start with {@link GUARD_REFUSED_EXIT}. */
 export function launch(p: Provider, name: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}, admit?: () => string | null): number {
-  return launchIn(p, configDir(p.id, name), args, { ...sessionAgentConfigEnv(p.id, name), ...extraEnv }, admit);
+  // The session runs in this folder: its environment, when the setting is on (road-to-environments-started-from-nexus 5.1).
+  return launchIn(p, configDir(p.id, name), args, { ...sessionAgentConfigEnv(p.id, name), ...sessionEnvironmentOverlay(process.cwd()), ...extraEnv }, admit);
 }
 
 /** `launch` with an explicit config dir — a staged sign-in runs outside the profile. */

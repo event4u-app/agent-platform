@@ -274,3 +274,41 @@ export function watchOperation(envId: string, deps: WatchDeps = {}, onReading: (
     sleep(interval);
   }
 }
+
+/** One environment as a tree's removal reads it: its id, state and every repository folder it runs from. */
+export interface EnvironmentOfTrees {
+  id: string;
+  state: string;
+  dirs: string[];
+  /** The tree name of its key; a record rebuilt from the engine's labels names only main checkouts in `dirs`. */
+  tree?: string;
+}
+
+export type TreeEnvironments =
+  | { kind: "absent" }
+  | { kind: "unavailable"; reason: Unavailable }
+  | { kind: "known"; list: EnvironmentOfTrees[] };
+
+/**
+ * Every environment of the machine with the folders it runs from, for the tree removal rule
+ * (road-to-a-tree-of-its-own-and-one-step-to-ship 4.6). One `status --json --read-only` call:
+ * a reading here never sweeps or rewrites a record. The list form, not `--tree <name>`: tree
+ * names repeat across repositories and a `--tree <repo>=<dir>` environment carries another
+ * name, while each record names its folders exactly. A non-zero exit or an answer without the
+ * list is `unavailable`, never an empty list.
+ */
+export function treeEnvironments(deps: EnvironmentDeps = {}): TreeEnvironments {
+  const r = callEnvironment(["status", "--json", "--read-only"], deps);
+  if (r.kind !== "json") return r;
+  if (r.exit !== 0) return { kind: "unavailable", reason: "failed" };
+  if (!Array.isArray(r.json.environments)) return { kind: "unavailable", reason: "not-json" };
+  const list: EnvironmentOfTrees[] = [];
+  for (const e of r.json.environments as unknown[]) {
+    if (typeof e !== "object" || e === null) continue;
+    const { id, state, trees, tree } = e as { id?: unknown; state?: unknown; trees?: unknown; tree?: unknown };
+    if (typeof id !== "string" || typeof state !== "string") continue;
+    const dirs = typeof trees === "object" && trees !== null ? Object.values(trees as Record<string, unknown>).flatMap((t) => (typeof t === "object" && t !== null && typeof (t as { dir?: unknown }).dir === "string" ? [(t as { dir: string }).dir] : [])) : [];
+    list.push({ id, state, dirs, ...(typeof tree === "string" ? { tree } : {}) });
+  }
+  return { kind: "known", list };
+}
