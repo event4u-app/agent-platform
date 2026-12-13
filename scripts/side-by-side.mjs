@@ -470,7 +470,16 @@ class Run {
     // 1.3
     this.npmUninstall(NX.npm);
     const left = this.daemon();
-    this.observe(`after npm uninstall of Nexus: its registration is ${this.registration(NX).detail}; the daemon holding the pid file is ${left ? `pid ${left.pid} (${left.product ?? "unknown"})` : "none"}`);
+    this.observe(`right after npm uninstall of Nexus: its registration is ${this.registration(NX).detail}; the daemon holding the pid file is ${left ? `pid ${left.pid} (${left.product ?? "unknown"})` : "none"}`);
+    // npm runs no script of Nexus' on uninstall: its daemon retires itself after a minute of its CLI file being gone.
+    const retired = await this.until("Nexus' daemon retires", () => {
+      const d = this.daemon();
+      return d && d.product !== SW.bin ? null : { daemon: d ? `pid ${d.pid} (${d.product})` : "none" };
+    }, 150_000);
+    this.serviceCheck("nexus-retired", () => {
+      const reg = this.registration(NX);
+      this.check("nexus-retired", !!retired && !reg.registered, `${reg.detail}; daemon ${retired ? `gone (now ${retired.daemon})` : `pid ${left?.pid} still running`}`);
+    });
     const bridge = bridgeStatus(this.sh("agent-switch nexus-bridge --json", "agent-switch", ["nexus-bridge", "--json"]).stdout);
     const alone = this.traced("agent-switch list (traced)", "agent-switch", ["list"]);
     this.check("switch-alone", bridge?.active === false && alone.status === 0 && this.listed(alone.stdout) && alone.by === "agent-switch", `nexus-bridge ${JSON.stringify(bridge)}; list exit ${alone.status}, answered by ${alone.by ?? "nothing traced"}`);

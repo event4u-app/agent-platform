@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import {
   PRODUCTS,
   SCENARIOS,
+  TRACER_SOURCE,
   answeredBy,
   bridgeStatus,
   childEnv,
@@ -129,6 +130,23 @@ test("the trace names the CLI that answered", () => {
   assert.equal(answeredBy([sw]), "agent-switch");
   assert.equal(answeredBy(["/x/npm-cli.js"]), null);
   assert.equal(answeredBy([]), null);
+});
+
+test("the tracer records the real file a command started through npm's bin link, not the link", { skip: process.platform === "win32" ? "npm links bins with .cmd shims on Windows, which start node on the real file" : false }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = fs.realpathSync(tmp());
+  const real = path.join(dir, "node_modules", "@event4u", "agent-switch", "dist", "index.js");
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, "");
+  fs.mkdirSync(path.join(dir, "bin"));
+  fs.symlinkSync(real, path.join(dir, "bin", "agent-switch"));
+  fs.writeFileSync(path.join(dir, "trace.cjs"), TRACER_SOURCE);
+  const trace = path.join(dir, "trace.jsonl");
+  const r = spawnSync(process.execPath, ["--require", path.join(dir, "trace.cjs"), path.join(dir, "bin", "agent-switch")], { encoding: "utf8", env: { ...process.env, SBS_TRACE: trace } });
+  assert.equal(r.status, 0, r.stderr);
+  const scripts = tracedScripts(fs.readFileSync(trace, "utf8"));
+  assert.deepEqual(scripts, [real]);
+  assert.equal(answeredBy(scripts), "agent-switch");
 });
 
 test("the bridge's own status is read from its JSON line", () => {
@@ -296,6 +314,17 @@ test("the workflow runs on demand or on a pull request that changes the run itse
   assert.match(yml, /GITHUB_STEP_SUMMARY|step summary/i);
   // Every run step is short: the logic lives in the script.
   for (const block of yml.split(/\n\s+- (?:name|run|uses):/)) assert.ok(block.split("\n").length < 25, block.slice(0, 80));
+});
+
+test("nexus-first waits for the uninstalled Nexus' daemon to retire before Switch takes the service back", () => {
+  for (const platform of ["linux", "darwin", "win32"]) {
+    const p = plan("nexus-first", platform);
+    const ids = p.map((c) => c.id);
+    assert.ok(ids.includes("nexus-retired"), platform);
+    assert.ok(ids.indexOf("nexus-retired") < ids.indexOf("switch-alone"));
+    assert.equal(p.find((c) => c.id === "nexus-retired").service, true);
+    assert.match(p.find((c) => c.id === "nexus-retired").name, /^1\.3 .*daemon .*registration/);
+  }
 });
 
 test("doctor's active-cli check is read with the product the record names", () => {

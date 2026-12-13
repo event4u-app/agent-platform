@@ -140,8 +140,9 @@ export function diffData(before, after) {
   return out;
 }
 
-/** The tracer (`NODE_OPTIONS=--require trace.cjs`) writes one JSON line per Node process. */
-export const TRACER_SOURCE = `try { require("node:fs").appendFileSync(process.env.SBS_TRACE, JSON.stringify({ pid: process.pid, script: process.argv[1] || "" }) + "\\n"); } catch {}\n`;
+/** The tracer (`NODE_OPTIONS=--require trace.cjs`) writes one JSON line per Node process, with the
+ *  script's real path: on Linux and macOS npm starts a global command through a link in its bin folder. */
+export const TRACER_SOURCE = `try { const fs = require("node:fs"); let s = process.argv[1] || ""; try { s = fs.realpathSync(s); } catch {} fs.appendFileSync(process.env.SBS_TRACE, JSON.stringify({ pid: process.pid, script: s }) + "\\n"); } catch {}\n`;
 
 export function tracedScripts(text) {
   const out = [];
@@ -299,6 +300,7 @@ export function plan(scenario, platform) {
       c("nexus-keeps", "1.2 Switch installed: Nexus' daemon keeps running", true),
       ...bridgeChecks("1.2"),
       c("data", "1.2 data unchanged"),
+      c("nexus-retired", "1.3 Nexus removed: its daemon notices its code is gone, removes its registration and exits", true),
       c("switch-alone", "1.3 Nexus removed: agent-switch runs alone again"),
       c("switch-service-back", "1.3 Nexus removed: agent-switch service install brings Switch's service back and its daemon polls", true),
       c("data-after", "1.3 data unchanged"),
