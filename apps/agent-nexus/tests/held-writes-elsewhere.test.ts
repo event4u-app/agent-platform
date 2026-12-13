@@ -485,3 +485,80 @@ test("removeWorktree (5.5d review 8): a branch delete git refuses (a lock on the
   assert.equal(r.removed, true, r.removed ? "" : r.why);
   assert.match(r.removed ? r.left ?? "" : "", new RegExp(`branch ${m.branch} stayed`));
 });
+
+// 5.5d second review: the repository git names, the commondir git reads, the repair's own tree, a registration
+// checked as missing.
+
+test("newWorktree (5.5d review H1): a checkout whose .git holds a commondir naming another repository makes no tree there", () => {
+  const root = realTmp("nx-held-");
+  const repo = appWithOrigin(root);
+  const other = path.join(root, "other");
+  ok(root, "clone", "-q", path.join(root, "origin.git"), other);
+  const before = shot(path.join(other, ".git"));
+  fs.writeFileSync(path.join(repo, ".git", "commondir"), path.join(other, ".git"));
+  assert.throws(() => newWorktree(repo, "claude", { name: "t1", base: "here" }));
+  assert.equal(shot(path.join(other, ".git")), before, "the other repository changed");
+});
+
+test("fetchMember (5.5d review H2): a linked tree's commondir with a trailing space names a different folder, and is refused", { skip: process.platform === "win32" ? "Windows names cannot end in a space" : false }, () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const common = path.join(root, "member", ".git");
+  // The folder git would use: the name with its space, a copy of the common directory.
+  fs.cpSync(common, `${common} `, { recursive: true });
+  const before = shot(`${common} `);
+  const admin = /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(tree, ".git"), "utf8"))![1]!;
+  fs.writeFileSync(path.join(admin, "commondir"), `${common} \n`);
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /commondir/);
+  assert.equal(shot(`${common} `), before);
+});
+
+test("newWorktree (5.5d review H3): the new tree's .git swapped for a link before git records it is refused, and the link's target is not rewritten", () => {
+  const root = realTmp("nx-held-");
+  const repo = appWithOrigin(root);
+  const decoy = path.join(realTmp("nx-held-victim-"), "gitfile");
+  fs.writeFileSync(decoy, "gitdir: /nowhere\n");
+  const at = path.join(repo, TREES_DIR, "t1", ".git");
+  let did = false;
+  stepped(() => {
+    if (did) return;
+    try {
+      if (!fs.lstatSync(at).isFile()) return;
+    } catch {
+      return;
+    }
+    fs.rmSync(at);
+    fs.symlinkSync(decoy, at, "file");
+    did = true;
+  }, () => {
+    try {
+      newWorktree(repo, "claude", { name: "t1", base: "here" });
+    } catch {
+      /* a refusal is the outcome asked for */
+    }
+  });
+  assert.ok(did, "the tree's .git never appeared");
+  assert.equal(fs.readFileSync(decoy, "utf8"), "gitdir: /nowhere\n");
+});
+
+test("removeWorktree (5.5d review H5): another folder put at the registration after removeWorktree checked it is never removed", () => {
+  const root = realTmp("nx-held-");
+  const m = newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" });
+  const admin = adminOf(m);
+  let did = false;
+  stepped(() => {
+    if (did || !new Error().stack?.includes("dropTree")) return;
+    fs.renameSync(admin, `${admin}.moved`);
+    fs.mkdirSync(admin);
+    fs.writeFileSync(path.join(admin, "theirs"), "theirs");
+    did = true;
+  }, () => {
+    removeWorktree(m);
+  });
+  assert.ok(did);
+  assert.equal(fs.readFileSync(path.join(admin, "theirs"), "utf8"), "theirs");
+});

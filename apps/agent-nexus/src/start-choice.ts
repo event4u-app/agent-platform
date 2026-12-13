@@ -243,7 +243,58 @@ export function resolveBase(cwd: string, asked: TreeBase, timeoutMs = FETCH_TIME
  */
 function commonDir(cwd: string): string {
   const out = spawnSync("git", ["-C", cwd, "rev-parse", "--git-common-dir"], { encoding: "utf8", timeout: 30_000 }).stdout.trim();
-  return out ? path.resolve(cwd, out) : "";
+  if (!out) return "";
+  const named = path.resolve(cwd, out);
+  return ownCommonDir(cwd, named) ? named : "";
+}
+
+/** A value git reads from `.git`, `gitdir` or `commondir`: trailing CR and LF go, nothing else (git's own rule). */
+const gitFileValue = (text: string): string => text.replace(/[\r\n]+$/, "");
+
+/** The real path `rel` reaches from `base` as git joins them (no lexical `..` folding); null when it does not resolve. */
+function gitJoinReal(base: string, rel: string): string | null {
+  try {
+    return fs.realpathSync.native(path.isAbsolute(rel) ? rel : `${base}${path.sep}${rel}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The common directory git named for `cwd` is the checkout's own (5.5d review): `<top>/.git` with no `commondir` file of
+ * its own, or for a linked tree the folder its entry's `commondir` names (or the entry itself without one). Git follows
+ * a `commondir` file in a plain `.git` too, which would send every write of this repository to another one.
+ */
+function ownCommonDir(cwd: string, named: string): boolean {
+  const realNamed = gitJoinReal(named, ".");
+  if (realNamed === null) return false;
+  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 30_000 }).stdout.trim();
+  // A bare repository: its own directory, with no commondir.
+  if (!top) return !lexists(path.join(named, "commondir"));
+  const dotGit = path.join(top, ".git");
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(dotGit);
+  } catch {
+    return false;
+  }
+  if (st.isDirectory()) return !lexists(path.join(dotGit, "commondir")) && gitJoinReal(dotGit, ".") === realNamed;
+  if (!st.isFile()) return false;
+  let entry: string;
+  try {
+    const m = /^gitdir: (.*)$/.exec(gitFileValue(fs.readFileSync(dotGit, "utf8")).split("\n")[0]!);
+    if (!m) return false;
+    entry = path.isAbsolute(m[1]!) ? m[1]! : `${top}${path.sep}${m[1]!}`;
+  } catch {
+    return false;
+  }
+  let cd: string | null = null;
+  try {
+    cd = gitFileValue(fs.readFileSync(path.join(entry, "commondir"), "utf8"));
+  } catch {
+    /* no commondir: the entry is its own common directory */
+  }
+  return (cd === null ? gitJoinReal(entry, ".") : gitJoinReal(entry, cd)) === realNamed;
 }
 
 /** Git's environment for a call in a held folder: only the `GIT_DIR` given says which repository, nothing inherited. */
@@ -261,8 +312,13 @@ export function gitHeld(c: ConfinedDir, args: string[], gitDir: string, timeout 
   const env = heldGitEnv(gitDir);
   if (workTree !== undefined) env.GIT_WORK_TREE = workTree;
   return inConfined(c, () => {
-    // Checked in the same hold that starts git, right before it starts (5.5d): a refusal starts nothing.
-    const refused = guard?.() ?? null;
+    // Checked in the same hold that starts git, right before it starts (5.5d): a refusal starts nothing; after the check
+    // the working directory must still be the held folder (a hold inside it came back to it).
+    let refused = guard?.() ?? null;
+    if (refused === null && guard) {
+      const here = fs.lstatSync(".", { bigint: true });
+      if (here.dev !== c.dev || here.ino !== c.ino) refused = `refused: ${c.dir} changed before git started`;
+    }
     if (refused !== null) return { pid: 0, output: [], stdout: "", stderr: refused, status: 1, signal: null, refused } as ReturnType<typeof spawnSync> & { stdout: string; stderr: string; refused: string };
     // A large buffer: a clean tree's index listing must not be refused for its size.
     return spawnSync("git", args, { encoding: "utf8", timeout, env, maxBuffer: 1024 * 1024 * 1024 });
@@ -308,16 +364,11 @@ export function gitDirLink(c: ConfinedDir, below: readonly string[] = GIT_WRITES
         return null;
       }
       if (!st.isFile()) return "";
-      return fs.readFileSync("commondir", "utf8").trim();
+      return gitFileValue(fs.readFileSync("commondir", "utf8"));
     });
     if (named === null) return common ? `refused: ${c.dir} has no commondir naming ${common.dir}` : null;
     if (!common) return `refused: ${path.join(c.dir, "commondir")} names another git directory, which git would write in`;
-    let real = "";
-    try {
-      real = fs.realpathSync.native(path.resolve(c.dir, named));
-    } catch {
-      /* refused below */
-    }
+    const real = named ? gitJoinReal(c.dir, named) : null;
     if (real !== common.dir || !stillConfined(common)) return `refused: ${path.join(c.dir, "commondir")} names ${named || "nothing"}, not ${common.dir}`;
     return null;
   } catch {
@@ -533,6 +584,9 @@ export function treesRootConfined(main: string): ConfinedDir {
  * Throws with git's reason when it cannot be made.
  */
 export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions = {}): MadeWorktree {
+  // The start's own repository first: a commondir file in its .git makes git (and `worktree list`) name another
+  // repository, whose checkout would get the tree (5.5d review).
+  if (!commonDir(cwd)) throw new Error(`could not make a worktree: ${cwd} has no git directory of its own (a commondir file there names another one)`);
   if (o.at) return newTaskTree(cwd, o, o.at);
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
   const top = gitToplevel(cwd);
@@ -553,10 +607,14 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     // Looked up again once: another start may have made the folder at the same moment.
     if (!stillConfined(trees)) trees = treesRootConfined(main);
     // `.worktrees` sits next to the git directory of a main checkout: git reaches it from the held folder by `..`.
-    const gitDir = commonDir(main) === path.join(path.dirname(trees.dir), ".git") ? path.join("..", ".git") : commonDir(main);
+    const common = commonDir(main);
+    if (!common) throw new Error(`could not make a worktree: ${main} has no git directory of its own (a commondir file there names another one)`);
+    const gitDir = common === path.join(path.dirname(trees.dir), ".git") ? path.join("..", ".git") : common;
     const add = addTreeHeld(trees, name, branch, from.commit || from.ref, gitDir);
     if (add.ok) return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...withPin(commonDir(main)), ...copyIncluded(top, add.tree) };
     // Another start took this name between the check and the add: try the next one.
+    // A lost race whose half-made tree could not be taken back stops here, named, rather than being left behind unsaid.
+    if (!add.ok && add.leftover) throw new Error(`could not make a worktree: ${add.why}`);
     if (add.taken || lexists(dir) || git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) continue;
     throw new Error(`could not make a worktree: ${add.why}`);
   }
@@ -576,7 +634,7 @@ const windowsBusy = (e: unknown) => process.platform === "win32" && ["EPERM", "E
  * replaced: the staged tree and its branch are taken back (`taken`). `gitDir` is the repository's git directory,
  * relative to `parent` or absolute.
  */
-function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: string, gitDir: string): { ok: true; tree: ConfinedDir } | { ok: false; taken: boolean; why: string } {
+function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: string, gitDir: string): { ok: true; tree: ConfinedDir } | { ok: false; taken: boolean; why: string; leftover?: string } {
   const tmp = `.mk-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   // git makes the branch, the tree's entry and objects by name in the git directory: a link there is refused (5.5d).
   const held = gitDirAt(parent, gitDir);
@@ -607,9 +665,12 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
   }
   if (!placed) {
     const back = dropTree(parent, tmp, gitDirAt(parent, gitDir), branch, commit);
-    return { ok: false, taken: true, why: `${path.join(parent.dir, name)} exists already${dropNote(back)}` };
+    const note = dropNote(back);
+    return { ok: false, taken: true, why: `${path.join(parent.dir, name)} exists already${note}`, ...(note ? { leftover: note.slice(2) } : {}) };
   }
-  const repair = gitHeld(parent, ["worktree", "repair", name], gitDir, 30_000, undefined, guard);
+  // Repair reads the new tree's .git by name: it must still be the plain file this add made, in a plain folder.
+  const repairGuard = () => guard() ?? (plainTreeGitFile(name) ? null : `refused: ${path.join(parent.dir, name)} or its .git changed before git recorded it`);
+  const repair = gitHeld(parent, ["worktree", "repair", name], gitDir, 30_000, undefined, repairGuard);
   let tree: ConfinedDir;
   try {
     tree = plainFolderIn(parent, name, `refused: ${path.join(parent.dir, name)} is a symbolic link`, { mode: "existing" });
@@ -637,6 +698,18 @@ function lexistsHere(name: string): boolean {
   }
 }
 
+/** In the held folder: `name` is a plain folder (no link) and its `.git` a plain file (no link). */
+function plainTreeGitFile(name: string): boolean {
+  try {
+    const d = fs.lstatSync(name);
+    if (d.isSymbolicLink() || !d.isDirectory()) return false;
+    const f = fs.lstatSync(`${name}${path.sep}.git`);
+    return f.isFile() && !f.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /** The id of a tree's entry in `<git directory>/worktrees/`, read from the tree's own `.git` file; null when it has none. */
 function adminId(tree: ConfinedDir): { id: string; admin: string } | null {
   let text: string;
@@ -659,6 +732,8 @@ function adminId(tree: ConfinedDir): { id: string; admin: string } | null {
 
 /** The git directory `gitDir` (relative to `parent` or absolute) checked now; null when it is a link or missing. */
 function gitDirAt(parent: ConfinedDir, gitDir: string): ConfinedDir | null {
+  // No git directory of its own (commonDir refused the one git named): never the folder itself.
+  if (!gitDir) return null;
   const dir = path.resolve(parent.dir, gitDir);
   try {
     return confinedAt(dir, `refused: ${dir} is a symbolic link`);
@@ -723,6 +798,8 @@ function dropTree(parent: ConfinedDir, entry: string, git: ConfinedDir | null, b
     }
     if (real !== null && worktrees && path.dirname(real) !== worktrees.dir) return { kept: `the tree's .git file points outside ${worktrees.dir}` };
     there = real !== null || unread;
+    // A caller that checked the registration and found none means none: an entry seen only now is not removed.
+    if (expect && "entry" in expect && !expect.entry) there = false;
     if (there && worktrees) registered = expect?.entry ?? folderIdentity(path.join(worktrees.dir, at.id));
   }
   try {
@@ -746,7 +823,12 @@ function dropTree(parent: ConfinedDir, entry: string, git: ConfinedDir | null, b
   if (git && commit) {
     // update-ref finds the branch by name below refs/ and logs/: a link there is never deleted behind (5.5d), checked in
     // the hold that starts git. A refusal or git's own failure leaves the branch, and says so.
-    const r = gitHeld(git, ["update-ref", "-d", `refs/heads/${branch}`, commit], ".", 30_000, undefined, () => gitDirLink(git));
+    let r: { status: number | null; stdout: string; stderr: string; refused?: string };
+    try {
+      r = gitHeld(git, ["update-ref", "-d", `refs/heads/${branch}`, commit], ".", 30_000, undefined, () => gitDirLink(git));
+    } catch (e) {
+      r = { status: 1, stdout: "", stderr: "", refused: `${git.dir} changed before git started (${(e as Error).message})` };
+    }
     if (r.status !== 0) left = [left, `its branch ${branch} stayed (${(r.refused ?? (r.stderr || r.stdout || `git exited ${r.status}`)).trim()})`].filter(Boolean).join("; ");
   }
   return left === undefined ? { kept: null } : { kept: null, left };
@@ -780,7 +862,8 @@ export function removeLinkedTree(dir: string, main: string, onLeft?: (why: strin
   const registered = folderIdentity(path.join(gitDir.dir, "worktrees", at.id));
   try {
     if (!registered) throw new Error("no entry");
-    if (path.dirname(fs.realpathSync.native(at.admin)) !== path.join(gitDir.dir, "worktrees")) return `the tree's .git file points outside ${path.join(gitDir.dir, "worktrees")}`;
+    // Exactly `worktrees/<id>`, not another entry an alias at that name reaches.
+    if (fs.realpathSync.native(at.admin) !== path.join(gitDir.dir, "worktrees", at.id)) return `the tree's .git file points outside ${path.join(gitDir.dir, "worktrees")}, or not to its own entry`;
     const back = fs.readFileSync(path.join(at.admin, "gitdir"), "utf8").trim();
     if (fs.realpathSync.native(path.resolve(at.admin, back)) !== path.join(tree.dir, ".git")) return "its registration in the git directory names another tree";
     const after = folderIdentity(path.join(gitDir.dir, "worktrees", at.id));
