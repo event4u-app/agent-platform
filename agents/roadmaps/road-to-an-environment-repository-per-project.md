@@ -350,7 +350,6 @@ reaches every member's sessions.
 - [x] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
       path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
       the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
-      ready (rescreen 2026-12-12): 1.2 and the bridge (`NX:src/environment.ts:188`, #158) are on main; the task's trees are made in `NX:src/start-choice.ts:285` (`git worktree add`) and `NX:src/tree-set.ts`, which no open PR edits; projects 0.1 named the reference kinds (Composer `path`, compose files, npm `file:`). Built with 5.1; ADR-012 is updated in the same change. 5.3's registration touches `NX:src/worktrees.ts`, which open PR #169 edits.
       done (2026-12-13): behind `agent-nexus worktree-default task-folders on|off` (off unless turned on; also a
       switch in Settings › Environments, en + de). `NX:src/tree-set.ts` + `NX:src/start-choice.ts` (`at`) make each
       reached member's tree at `<root>/.worktrees/<task>/<member path>`, branch `worktree-<task>`, refusing a link on
@@ -390,6 +389,9 @@ reaches every member's sessions.
       (task-folder section, en + de), `NX:gui/src/v3/adapter/environment-start.test.tsx` (task name), CLI help snapshots.
       remaining: agent-config half (W-H1): agent-config's cleanup root for a task folder (writer freeze 6.2); until it
       lands, with agent-config installed its `worktree:cleanup apply` still decides for a task-folder tree.
+      blocked (2026-12-13): the Nexus half is built (#187, `NX:src/worktrees.ts` `taskFolderOf`); what remains is
+      agent-config's cleanup root for a task folder (handover W-H1, 4.3), an agent-config change; `AC:` is writer-frozen
+      here until cutover 6.2.
 - [x] **5.4 ADR-012** records the owner's answer to its proposed amendment (B, parent =
       environment repository).
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
@@ -455,6 +457,10 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
+      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5j are done; 5.5k and 5.5l (found by 5.5j's review) are open; after
+      them what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
+      needs a git change upstream) and 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
+      change).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
@@ -702,13 +708,56 @@ reaches every member's sessions.
       (prompt and verdict recorded): `vaultClear` reported success with a stuck aside entry left, fixed with `left` and
       a test seen red; a journal test said to not prove "the next begin finishes it", rejected (lifting the permission
       removes nothing; only `begin`'s `recoverAsides` does). Found on the way: 5.5j.
-- [ ] **5.5j The vault's deletes walk by path** (found by 5.5i): `vaultDelete` (retention, `NX:src/library.ts`) and
+- [x] **5.5j The vault's deletes walk by path** (found by 5.5i): `vaultDelete` (retention, `NX:src/library.ts`) and
       `vaultClear` remove a copy folder with `fs.rmSync(…, { recursive: true })` by its path after `vaultTarget` checked
       each folder on the way by `lstat` and `realpath`, so a folder of the vault or of the copy swapped for a link
       between the check and the walk (or during it) has files deleted behind the link: the defect 5.5d (1) fixed for
       `removeConfined`. Closes when both remove through the account folder held (`confineDir`/`existingConfined` and a
       recursive `removeConfined`, its `RemovedInPart` finished by the next copy as 5.5i does), with a step sweep that
       swaps the account folder and a folder inside the copy for a link after every step.
+      done (2026-12-13): `NX:src/library.ts`: retention's `vaultDelete` and `vaultClear` remove a copy (and an interrupted
+      copy) by its plain name through the account folder held as it was checked (`existingConfined`, recursive
+      `removeConfined` bound to the folder's device and inode as it was chosen), and an emptied account, provider or vault
+      folder through its held parent (`emptyFolder`, bound to the folder seen empty); `vaultClear` lists, looks at and
+      reads the account folder inside the hold and refuses a plan whose account folder changed (gone, renamed, swapped or
+      appeared after it was taken); a copy refused at removal keeps its row, its pin and its auto-keep setting, is left
+      out of `removed`, `released` and `bytes`, and is named in `left`; a remove stopped part-way frees the name and its
+      rest is finished by the next copy into the account (`vaultCopy`'s `recoverAsides`) or the next `vaultClear`, which
+      names it in `left` until then; retention deletes a row only while it is the row chosen (`copied_at`). CLI text,
+      `--json` and the window keep their shape (`left` existed since 5.5i; no new outcome text); MCP has no vault tool.
+      `NX:tests/step-sweep.ts` may also step after Node's JavaScript `realpathSync` (opt-in; the sweeps written before
+      keep their counts), which `vaultTarget`'s check ends with. Seen red first: the account-folder sweeps of retention,
+      the account clear and the full clear (copies and an interrupted copy deleted behind the link); the inner-folder
+      sweeps were green on the old code because Node 26's `rmSync` walk is native and one step, and go red against a
+      by-path walk (also one that renames aside first); every sweep red with the fix neutralised. Recorded in ADR-012
+      § The confined removal and the hold. Tests: `NX:tests/vault-delete-held.test.ts` (account folder and a folder of
+      the copy swapped after every step for retention, account clear and full clear, the inner one also while the copy
+      is walked under its aside name; a copy that stayed after the account folder was swapped, renamed or swapped and
+      put back after any step from the clear's hold on; another copy put at the name right before the removal, for
+      retention and clear; a pinned copy refused keeps pin, row and auto-keep), `NX:tests/library.test.ts` (5.5j:
+      retention and clear stopped part-way). Codex read-only review, two passes (prompts and answers in the lane
+      scratchpad `vaultdel-codex-*`): first pass, all five fixed with a test seen red (a replacement copy removed on the
+      first copy's checks; pins released for a copy that stayed; the account renamed or swapped-and-back around the
+      listing; cleanup able to throw after removal, wrapped, untested since no reachable throw was found; the inner
+      sweep never landing during the walk). Second pass: the opt-out kept for a refused copy, fixed with a test; the
+      pinned test's Windows refusal, skipped there with the reason; the account renamed before the clear takes it
+      rejected (an account gone before the clear looked is a missing copy to it, as before, and its rows are stale);
+      two new steps below.
+- [ ] **5.5k The vault's copy, retention and clear serialised per account** (from 5.5j's second Codex review): a
+      `vaultCopy` in another process (the background round and the CLI) that publishes a new copy and writes its row
+      between retention's read of the rows and its identity check has the new folder removed on the old row's decision
+      (the new row stays, pointing at nothing); one that publishes between `vaultClear`'s removal and its row delete
+      keeps the new folder while the clear deletes its row and releases its pin. Both predate 5.5j (the old code removed
+      whatever was at the name). Closes when copy, restore, retention and clear of one account run under one lock (the
+      vendored `withConfinedLock` in the held account folder, or a store transaction both sides take), with a test that
+      publishes a copy at each step of a prune and of a clear and checks folder and row agree after.
+- [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
+      `putBack`, reached from `vaultCopy`, `vaultClear`, the profiles, the shared profile and the held store): a
+      stopped remove is finished in the hold (5.5d), but a stopped rename's entry goes back by `link`/`rename`/`unlink`
+      on absolute paths after a separate `stillConfined`, so a folder swapped for a link in between has an entry there
+      carrying the same random aside name renamed, linked or unlinked (recorded as trusted in `recoverAsides`' own
+      comment). Closes when `putBack` acts by plain names inside the hold with the entry's identity checked, re-vendored,
+      with a sweep that seeds a stopped rename and swaps the folder after every step.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
