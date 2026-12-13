@@ -7,6 +7,8 @@ import * as path from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import { EnvError, refused, usage } from "./errors.js";
+import type { Env } from "./home.js";
+import { profileFor } from "./profile.js";
 import { isProjectFileData, type ManifestError, type Project, readProjectSections, SCHEMA } from "./project-file.js";
 
 export { type ManifestError, type Member, type ModuleRef, portableSegment, type Project, remoteProblem, WINDOWS_DEVICE } from "./project-file.js";
@@ -598,7 +600,15 @@ export const mainRepo = (m: Manifest): string => Object.entries(m.repositories).
  * The manifest for `cwd`: `--manifest`, else agent-environment.yml in `cwd` or a
  * folder above it, else in `<repo>-environment/` beside the checkout `cwd` is in.
  */
-export function findManifest(cwd: string, explicit?: string): string {
+/**
+ * The manifest for `cwd`, in this order: `--manifest`; an agent-environment.yml in `cwd` or above;
+ * the profile the home maps the folder to (profile.ts; only when `home` is given); an environment
+ * repository beside the checkout. A file in the folder walk wins over a profile: it is what a person
+ * sees in the folder, and a profile that silently shadowed it would run something else than the
+ * project states. A profile wins over the environment repository beside it: it is this machine's
+ * own deliberate choice, the neighbour folder only a convention.
+ */
+export function findManifest(cwd: string, explicit?: string, home?: Env): string {
   if (explicit) return path.resolve(cwd, explicit);
   let dir = path.resolve(cwd);
   let checkout: string | null = null;
@@ -610,12 +620,17 @@ export function findManifest(cwd: string, explicit?: string): string {
     if (up === dir) break;
     dir = up;
   }
+  const profile = home ? profileFor(home, cwd) : null;
+  if (profile) {
+    if (!fs.existsSync(profile.manifest)) throw usage(`the profile of ${profile.folder} names ${profile.manifest}, which is gone; agent-environment profile set <manifest> --folder ${profile.folder} points it at another, profile unset --folder ${profile.folder} removes it`);
+    return profile.manifest;
+  }
   if (checkout) {
     const main = mainCheckoutOf(checkout);
     const beside = path.join(path.dirname(main), `${path.basename(main)}-environment`, MANIFEST_NAME);
     if (fs.existsSync(beside)) return beside;
   }
-  throw usage(`no ${MANIFEST_NAME} in ${cwd} or above, and none in an environment repository beside it; agent-environment init proposes one (or give --manifest <file>)`);
+  throw usage(`no ${MANIFEST_NAME} in ${cwd} or above, and none in an environment repository beside it, and no profile for it; agent-environment init proposes one (or give --manifest <file>, or map the folder with agent-environment profile set <manifest>)`);
 }
 
 /** A tree at `<main>/.worktrees/<name>` belongs to `<main>`. */

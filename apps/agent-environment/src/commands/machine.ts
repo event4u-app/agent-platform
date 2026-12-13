@@ -359,7 +359,7 @@ export async function forwardCommand(c: Ctx, command: string, argv: readonly str
   const manifestFile = c.a.one.get("manifest");
   let hasManifest = false;
   try {
-    hasManifest = fs.existsSync(findManifest(c.deps.cwd, manifestFile));
+    hasManifest = fs.existsSync(findManifest(c.deps.cwd, manifestFile, c.env));
   } catch {
     hasManifest = false;
   }
@@ -435,12 +435,16 @@ async function send(c: Ctx, m: Machine, inst: Installed, vars: Readonly<Record<s
     if (push.status !== 0) throw failed(`sending ${tree.rel} to machine ${m.name}: ${firstLine(push.stderr)}`);
     trees.push({ rel: tree.rel, store: key, commit: snap.commit });
   }
-  const done = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "checkout", "--json"], { vars }), "checking out the trees", { input: JSON.stringify({ project, trees, secrets: plan.secrets } satisfies CheckoutInput) })) as { root: string };
+  const input: CheckoutInput = { project, trees, secrets: plan.secrets, ...(plan.profile ? { profile: plan.profile } : {}) };
+  const done = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "checkout", "--json"], { vars }), "checking out the trees", { input: JSON.stringify(input) })) as { root: string; manifest?: string };
   const root = done.root;
+  // A profile outside Git lies beside the trees there (4.2); a host that wrote none is an older one.
+  if (plan.profile && typeof done.manifest !== "string") throw failed(`machine ${m.name} did not write the profile; agent-environment machine install ${m.name} brings it to this version`);
+  const manifestThere = plan.profile ? (done.manifest as string) : path.posix.join(root, plan.manifest);
   const sentKeys = plan.secrets.reduce((n, s) => n + Object.keys(s.values).length, 0);
   if (!c.json) c.io.err(`agent-environment: sent ${plan.trees.length} tree${plan.trees.length === 1 ? "" : "s"} of ${project} to machine ${m.name}${sentKeys ? ` and ${sentKeys} named secret key${sentKeys === 1 ? "" : "s"}` : ""}\n`);
   for (const f of left) c.io.err(`agent-environment: ${f} stays on this laptop (an untracked .env never travels whole; the keys the manifest names go separately)\n`);
-  const cwd = onHost(plan, root, c.deps.cwd) ?? (onHost(plan, root, target.manifest.dir) as string);
+  const cwd = onHost(plan, root, c.deps.cwd) ?? onHost(plan, root, target.manifest.dir) ?? root;
   const map = (local: string): string => {
     const there = onHost(plan, root, path.resolve(c.deps.cwd, local));
     if (!there) throw refused(`${local} is outside the trees sent to machine ${m.name}`);
@@ -468,7 +472,7 @@ async function send(c: Ctx, m: Machine, inst: Installed, vars: Readonly<Record<s
         }
         out.push(a);
       }
-      out.push(`--manifest=${path.posix.join(root, plan.manifest)}`);
+      out.push(`--manifest=${manifestThere}`);
       if (!named) out.push(`--tree=${target.tree}`);
       return out;
     },

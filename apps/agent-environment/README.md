@@ -46,6 +46,9 @@ agent-environment setup                 # clone the missing members, fetch the c
 agent-environment setup --undo          # remove only what setup cloned and holds nothing local
 agent-environment project pin           # pin the repository's folder again after you moved it (setup pins it first)
 agent-environment project unpin         # drop that pin (a person's act)
+agent-environment profile set ~/profiles/shop.yml  # run this folder from a manifest kept outside the project
+agent-environment profile list          # the folders mapped to a profile, and which applies here
+agent-environment profile unset         # remove this folder's mapping (the file stays)
 agent-environment help
 ```
 
@@ -55,7 +58,9 @@ agent-environment help
 
 An environment is the pair (project, tree), named `<project>.<tree>`. The
 manifest, `agent-environment.yml`, sits in the project's environment repository
-(`<main>-environment` beside the main checkout) or in the main checkout, and says
+(`<main>-environment` beside the main checkout), in the main checkout, or outside
+every repository as a profile the home maps the folder to (`profile set
+<manifest> [--folder <dir>]`; [manifest reference](docs/manifest.md)), and says
 what Compose cannot: the repositories, the Compose files, the gateway's routes,
 the values each service gets, the secret keys, the shared database server and the
 links that prove the parts reach each other.

@@ -17,7 +17,7 @@ export async function doctorCommand(c: Ctx): Promise<number> {
   let manifestFile: string | null = null;
   let note = "";
   try {
-    manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"));
+    manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"), c.env);
     checkFolderPin(c.env, path.dirname(manifestFile));
   } catch (e) {
     if (e instanceof EnvError && e.detail.code === "root-pin-mismatch") throw e;
