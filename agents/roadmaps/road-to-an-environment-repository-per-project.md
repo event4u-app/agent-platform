@@ -578,6 +578,19 @@ reaches every member's sessions.
       Windows chmod retry runs only while the name is the plain file seen; the hold's descriptor is closed on every way
       out; `confined-ops`' interrupted-remove test stops the walk itself; snapshots compare bytes. Left as 5.5g:
       `worktrees remove`'s own checks before the identity is taken (`NX:src/worktrees.ts`, changed concurrently).
+      Second pass, fixed with a test each: a start refuses a checkout whose `.git` holds a `commondir` (git and `worktree
+      list` would name the other repository, which got the tree) and `commonDir` checks git's answer against the
+      checkout's own `.git` (`gitDirAt` never takes an empty answer as the folder itself); `commondir` and `gitdir` are
+      read as git reads them (trailing CR/LF only, joined without folding `..`), so a trailing space names a different
+      folder; `worktree repair` runs only while the new tree and its `.git` are the plain folder and file the add made;
+      an aside name's tag records the moved entry's inode, and `recoverAsides` and Environment's undo finish a stopped
+      remove only on that entry (an entry left by an earlier version is kept and reported); a hold inside a hold that
+      cannot get back stops the outer one, and a git call checks its hold again after its guard; `linksBelow` looks at
+      every folder it entered once more when it ends; a file whose name is not UTF-8 is removed by its bytes, a folder so
+      named stops the walk; `removeLinkedTree` requires the `.git` file to name exactly `worktrees/<id>`; a hold failure
+      during the branch delete is said; a lost name race whose half-made tree stayed stops the start, named; Environment's
+      origin and clean checks read the held `.git` and its own parent, and its undo removes a member and a stranded
+      removing entry by the held walk (it used `rmSync` by path, the same defect as (1)).
 - [ ] **5.5f What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
       and Windows the return from a hold is by the earlier folder's path (Node has no `fchdir`; macOS refuses
       `chdir("/dev/fd/N")`): a path swapped meanwhile ends at the file system's root instead of the folder left; (2) the

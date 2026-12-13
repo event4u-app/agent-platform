@@ -180,7 +180,12 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   The removed folder must still be the one the aside rename moved before anything in it goes; a
   remove that stops after part of the folder went leaves the rest under its aside name (cleaned up
   by `recoverAsides`), never a half-removed folder back under its name. On Windows a read-only file
-  (git's objects) is made writable and removed only while its name is the plain file seen.
+  (git's objects) is made writable and removed only while its name is the plain file seen. An
+  aside name's tag records the low 32 bits of the moved entry's inode: a stopped remove is finished
+  (`recoverAsides`, Agent Environment's undo) only on that entry, and one left by an earlier version
+  is kept and reported. A file whose name is not UTF-8 is removed by its bytes; a folder so named
+  stops the walk (`process.chdir` takes only a string). A hold inside a hold that cannot get back to
+  the outer folder stops the outer one.
   Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
   an empty folder put at that name inside the removed, aside-named tree would be removed instead
   (environment-repository 5.5f), and on Windows the instant between that re-check and the `chmod`.
@@ -201,8 +206,10 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   below those folders (`reftable` too) is refused, checked in the hold that starts git
   (`linksBelow` enters each folder held; `gitDirLink`; Nexus's fetches, `worktree add`,
   `update-ref -d`, Agent Environment's member fetch). Git takes the common directory from a
-  `commondir` file: a standalone `.git` with one is refused, and a linked tree's must name the
-  checked common directory. Trusted: the moment between that check and git opening a folder, which
+  `commondir` file: a standalone `.git` with one is refused (a start in such a checkout too, before
+  `worktree list` names the other repository as its main checkout), and a linked tree's must name
+  the checked common directory, read as git reads it (trailing CR/LF only, joined without folding
+  `..`). The scan looks at every folder it entered once more when it ends. Trusted: the moment between that check and git opening a folder, which
   is git's own run (environment-repository 5.5b's measurement, 5.5e); the sweeps observe steps at
   the return of a Node call and cannot step inside git's run. `worktrees remove`'s own checks
   before the identity is taken are environment-repository 5.5g.
