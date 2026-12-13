@@ -235,6 +235,24 @@ test("a command that names an environment by its folder gets the id; one with an
   assert.match(h.calls.at(-1) as string, /'lifetime' 'other\.main' '--extend' '2h'$/);
 });
 
+test("run and actions go to the machine with the folder's environment id; a shell never does (untouched 3.1)", async (t) => {
+  const f = fixture(t);
+  repo(f);
+  const h = host(f);
+  installed(f, h);
+  await cli(f, ["run", "test", "--machine", "box", "--json"], { tty: true, ssh: h.t });
+  assert.match(h.calls.at(-1) as string, /'run' 'shop\.main' 'test' '--json'$/);
+  await cli(f, ["run", "other.main", "logs", "web", "--machine", "box"], { tty: true, ssh: h.t });
+  assert.match(h.calls.at(-1) as string, /'run' 'other\.main' 'logs' 'web'$/);
+  await cli(f, ["actions", "--machine", "box", "--json"], { tty: true, ssh: h.t });
+  assert.match(h.calls.at(-1) as string, /'actions' 'shop\.main' '--json'$/);
+  const calls = h.calls.length;
+  const shell = await cli(f, ["run", "shell", "--machine", "box"], { tty: true, ssh: h.t });
+  assert.equal(shell.code, 2);
+  assert.match(shell.stderr, /a shell needs a terminal, which --machine does not carry/);
+  assert.equal(h.calls.length, calls, "nothing was sent");
+});
+
 test("the host refuses a sent path that would leave the project", async (t) => {
   const f = fixture(t);
   const env = { EVENT4U_ENVIRONMENT_HOME: path.join(f.root, "h") };

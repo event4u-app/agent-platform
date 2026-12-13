@@ -335,6 +335,10 @@ export const environmentUrl = (env: string, machine?: string): Promise<Environme
 /** `environment logs <env> [<service>] --tail <n> --machine m --json`. */
 export const environmentLogs = (env: string, tail: number, service?: string, machine?: string): Promise<EnvironmentAnswer> =>
   runEnvironment(["environment", "logs", env, ...(service ? [service] : []), "--tail", String(Math.max(0, Math.trunc(tail))), ...whereArgs(machine), "--json"]);
+/** `environment actions <env> --machine m --json`: the named actions of an environment and its addresses (untouched 3.1). */
+export const environmentActions = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "actions", env, ...whereArgs(machine), "--json"]);
+/** `environment run <env> <action> --machine m --json`: one named action, never shell; the answer carries its own `exit`. */
+export const environmentRun = (env: string, action: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "run", env, action, ...whereArgs(machine), "--json"]);
 /** `environment remove <env> --machine m --json`: parks it; its data stays (remove --data is not the window's). */
 export const environmentPark = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, ...whereArgs(machine), "--json"]);
 export const environmentUnshare = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, ...whereArgs(machine), "--json"]);

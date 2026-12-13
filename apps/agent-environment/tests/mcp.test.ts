@@ -20,7 +20,7 @@ function server(f: Fixture, o: RunOpts & { readOnly?: boolean } = {}) {
 
 const text = (r: any): string => r.content[0].text;
 
-test("initialize and tools/list: eight tools, every hint set, the server's name", async (t) => {
+test("initialize and tools/list: ten tools, every hint set, the server's name", async (t) => {
   const f = fixture(t);
   const s = server(f);
   const hello = (await s.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "1999-01-01" } }))?.result as any;
@@ -30,7 +30,7 @@ test("initialize and tools/list: eight tools, every hint set, the server's name"
   const tools = ((await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }))?.result as any).tools;
   assert.deepEqual(
     tools.map((x: any) => x.name),
-    ["environment_plan", "environment_status", "url_get", "logs_read", "environment_start", "environment_stop", "environment_toggle", "lifetime_extend"],
+    ["environment_plan", "environment_status", "url_get", "logs_read", "environment_howto", "environment_start", "environment_stop", "environment_toggle", "environment_run", "lifetime_extend"],
   );
   for (const x of tools) for (const h of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"]) assert.equal(typeof x.annotations[h], "boolean", `${x.name} ${h}`);
   assert.ok(!tools.some((x: any) => /share|remove|never|reset/.test(x.name)), "no share, no removal, no never");
@@ -112,13 +112,13 @@ test("logs_read: container output is foreign, masked and capped, newest lines ke
   assert.equal((await server(f).call("logs_read", { tail: 0 })).isError, true);
 });
 
-test("the read-only door (a reviewer): four reads, no acting tool, and a read sweeps nothing", async (t) => {
+test("the read-only door (a reviewer): five reads, no acting tool, and a read sweeps nothing", async (t) => {
   const f = fixture(t);
   const clock = { t: START };
   await cli(f, ["up", "--for", "1h"], { clock });
   clock.t += 2 * 3_600_000;
   const s = server(f, { readOnly: true, clock });
-  assert.deepEqual(await s.list(), ["environment_plan", "environment_status", "url_get", "logs_read"]);
+  assert.deepEqual(await s.list(), ["environment_plan", "environment_status", "url_get", "logs_read", "environment_howto"]);
   const before = f.engine.calls.length;
   const st = await s.call("environment_status");
   assert.equal(st.structuredContent.environments[0].state, "ready", "past its lifetime, yet the read stopped nothing");

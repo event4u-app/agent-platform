@@ -44,6 +44,17 @@ export class FakeEngine implements Engine {
   memTotal: number | undefined;
   /** `docker stats` MemUsage per container name (`512MiB`); a running container without one reads 0B. */
   memUsage = new Map<string, string>();
+  /** What a named action answers (`compose exec -T` past a link probe, `compose run --rm` without -e); default: exit 0, "ok". */
+  actionAnswer: ExecResult = { code: 0, stdout: "ok", stderr: "" };
+  /** Calls made on the terminal (`attach`): a shell, or an action a person follows. */
+  attached: string[][] = [];
+  /** The exit code `attach` answers. */
+  attachCode = 0;
+
+  async attach(args: readonly string[]): Promise<number> {
+    this.attached.push([...args]);
+    return this.attachCode;
+  }
 
   constructor(model: Record<string, any>) {
     this.model = model;
@@ -241,11 +252,14 @@ export class FakeEngine implements Engine {
       case "exec": {
         const i = args.indexOf("-T");
         const from = args[i + 1] as string;
-        return this.probeFails.has(from) ? fail("wget: can't connect to remote host", 1) : ok("ok");
+        if (this.probeFails.has(from)) return fail("wget: can't connect to remote host", 1);
+        // A link probe runs wget; anything else is a named action.
+        return args[i + 2] === "wget" ? ok("ok") : this.actionAnswer;
       }
       case "logs":
         return ok("web-1  | GET / 200\n");
       case "run": {
+        if (!args.includes("-e")) return this.actionAnswer;
         const e = args[args.indexOf("-e") + 1] as string;
         const db = e.slice(e.indexOf("=") + 1);
         this.builds.push(db);

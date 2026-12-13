@@ -164,6 +164,10 @@ const CASES: [string[], string[]][] = [
   [["lifetime", ENV, "--share-for", "30m", "--preview"], ["lifetime", ENV, "--json", "--share-for=30m", "--preview"]],
   [["lifetime", ENV, "--share-for", "2026-12-12T10:30:00.000Z", "--from-window"], ["lifetime", ENV, "--json", "--share-for=2026-12-12T10:30:00.000Z", "--from-window"]],
   [["logs", ENV, "web", "--tail", "50", "--read-only"], ["logs", ENV, "web", "--json", "--tail=50", "--read-only"]],
+  // Named actions (road-to-environments-that-leave-the-project-untouched 3.1).
+  [["actions", ENV, "--read-only"], ["actions", ENV, "--json", "--read-only"]],
+  [["run", ENV, "test"], ["run", ENV, "test", "--json"]],
+  [["run", ENV, "logs", "web", "--tail", "20"], ["run", ENV, "logs", "web", "--json", "--tail=20"]],
   [["lifetime", ENV, "--extend", "1h", "--share-for", "2h"], ["lifetime", ENV, "--json", "--extend=1h", "--share-for=2h"]],
   [["switch", ENV, "db", "own"], ["switch", ENV, "db", "own", "--json"]],
   [["doctor"], ["doctor", "--json"]],
@@ -405,6 +409,11 @@ test("usage errors exit 2 and never call agent-environment", gate, () => {
     ["settings", "get"],
     ["settings", "bogus"],
     ["logs", ENV, "a", "b"],
+    ["run"],
+    ["run", ENV],
+    ["run", ENV, "shell"],
+    ["run", "shell", "web"],
+    ["run", ENV, "logs", "web", "extra"],
     ["whoami", "--dir", "/x"],
     ["up", "--"],
   ];

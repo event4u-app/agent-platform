@@ -38,6 +38,15 @@ Commands
                        --tree (and --project) lists only that tree's
   url [<env>]          the address of an environment
   logs [<env>] [<service>] [--tail <n>]
+  actions [<env>]      the named actions of an environment (the manifest's
+                       actions: and the built-in logs and shell) and its address;
+                       reads only
+  run [<env>] <action> [<service>]
+                       run a named action in the environment's containers
+                       (compose exec, or run --rm for mode: run); exits with the
+                       action's code, --json adds its output; only logs and shell
+                       take a service; shell needs a terminal. Nothing is written
+                       into the tree
   doctor               what in the Compose files keeps environments from running
                        side by side, and what on the engine this product does not
                        own; deletes nothing
@@ -70,7 +79,8 @@ Commands
                        change reaches only environments started afterwards
   mcp serve [--read-only]
                        the MCP server for agents (stdio); --read-only serves
-                       plan, status, url and logs alone and changes nothing
+                       plan, status, url, logs and actions alone and changes
+                       nothing
   switch [<env>] <name> <value>
                        set a switch (on|off), a part with its own stack
                        (off|shared|own) or a dev server (built|watch); on a
@@ -149,7 +159,7 @@ Options
   --tree <repo>=<dir>  run one repository from <dir> (repeatable); else the tree of
                        that name under <repo>/.worktrees/, else its main checkout
   --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
-  --read-only          plan, status, url, logs: change nothing, not even what
+  --read-only          plan, status, url, logs, actions: change nothing, not even what
                        sweep would enforce (for a reviewer)
   --all-machines       status: this machine's environments and every installed
                        machine's, each labelled with its machine; a machine
@@ -163,9 +173,10 @@ Options
   --machine <name>     run the command on that machine instead: plan, up, start,
                        stop, remove, status, url, logs, lifetime, settings,
                        doctor, sweep, unshare, switch, reset, caches, whoami,
-                       home. From a project folder its trees go first, by Git
-                       (one snapshot commit each, no history, uncommitted and
-                       untracked work included, a .env never), with the secret
+                       home, actions, run (never shell). From a project folder
+                       its trees go first, by Git (one snapshot commit each, no
+                       history, uncommitted and untracked work included, a .env
+                       never), with the secret
                        keys the manifest names on standard input. share runs
                        only on an own-site machine (an own-remote or rented
                        host's network is the internet). --machine local is

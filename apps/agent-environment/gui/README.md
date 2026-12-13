@@ -18,7 +18,7 @@ and the arguments match a shape in `src-tauri/cli-allowlist.json`:
 
 | Window | Calls |
 |---|---|
-| main | `status`, `whoami`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d|never> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>` (each with `--json`) |
+| main | `status`, `whoami`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d|never> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>`, `actions <env>`, `run <env> <action>` (never `shell`) (each with `--json`) |
 | tray | `status`, `stop <env>`, `lifetime <env> --extend 1h` |
 
 A lifetime of `never`, `remove --data` and `share` are a person's act (contract

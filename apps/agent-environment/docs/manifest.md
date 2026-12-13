@@ -27,6 +27,7 @@ init` proposes one.
 | `lifetime` | no | the global setting, else 8h / 7d / 2h | `{ lifetime, retention, share }`: each a duration (`30m`, `8h`, `7d`), an ISO time, or `never` (`never` is refused for `share`). |
 | `forbidden_hosts` | no | none | Hosts no rendered value may point at (the main stack's domain, production). |
 | `debug_keys` | no | none | Keys that turn debug pages on (`APP_DEBUG`). A share warns while one is on. |
+| `actions` | no | `logs` and `shell` built in | Named actions run in the environment's containers: `agent-environment run <env> <name>` (below). |
 
 ## `repositories`
 
@@ -123,6 +124,49 @@ links:
 `ready` only after every probe exited 0 from inside its `from` service (and the
 gateway answered). A broken link is named in `status` and makes the environment
 `degraded`.
+
+## `actions` — named actions
+
+```yaml
+actions:
+  test:    { service: app, command: [vendor/bin/phpunit], description: The test suite }
+  migrate: { service: app, command: "php artisan migrate --force", mode: run }
+```
+
+`agent-environment run <env> test` runs the command in the environment's own
+containers (`docker compose … exec -T app vendor/bin/phpunit`) and exits with its
+code; `--json` gives the code and the output. An agent reaches the same through
+MCP (`environment_howto`, `environment_run`), so it never needs the project's own
+`make test` or `npm test`, which would reach the main stack instead. Nothing is
+written into the project's tree for this.
+
+| Key | Required | Default | Meaning |
+|---|---|---|---|
+| `service` | yes (not for `shell`) | — | The Compose service the command runs in. |
+| `command` | yes (not for `shell`) | `sh` for `shell` | A list, or one line split at spaces (no shell quoting). |
+| `mode` | no | `exec` | `exec`: in the running container. `run`: a new one-off container of the service (`compose run --rm --no-deps`), for a step that must not share the running one. |
+| `description` | no | none | One line, at most 200 characters, shown in `actions`, the window and to agents. |
+
+A name is lowercase letters, digits, `-` and `_`, starting with a letter. Two
+actions are built in and may be declared to replace them: `logs [<service>]`
+(the containers' logs) and `shell [<service>]` (an interactive shell on your
+terminal, by default in the first gateway route's service; never over MCP or in
+the window). Only `logs` and `shell` take a service on the command line.
+
+The same idea in other stacks (the command is the project's own, unchanged):
+
+```yaml
+actions:                                   # Node
+  test:    { service: web, command: [npm, test] }
+  migrate: { service: web, command: [npx, prisma, migrate, deploy] }
+---
+actions:                                   # Python
+  test:    { service: api, command: [pytest, -q] }
+  migrate: { service: api, command: [python, manage.py, migrate], mode: run }
+  shell:   { service: api, command: bash }
+```
+
+To remove an action, remove its key; nothing else holds it.
 
 ## What the product must read from its environment
 

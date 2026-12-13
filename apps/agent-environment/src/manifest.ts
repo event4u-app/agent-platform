@@ -161,7 +161,21 @@ export interface Manifest {
   debugKeys: string[];
   /** The project section when the manifest is an environment repository's file (environment-repository roadmap 1.1), else null. */
   projectSection: Project | null;
+  /** Named actions (`agent-environment run <env> <name>`), by name; logs and shell are built in and may be declared to override them. */
+  actions: Record<string, ActionSpec>;
 }
+
+/** One named action: a command run in one service of the environment's containers. */
+export interface ActionSpec {
+  /** The service it runs in; null only for shell, whose service is chosen at run time. */
+  service: string | null;
+  command: string[];
+  /** exec: in the running container; run: in a new one-off container of the service (`compose run --rm --no-deps`). */
+  mode: "exec" | "run";
+  description: string | null;
+}
+
+export const ACTION_NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
@@ -329,7 +343,7 @@ export function parseProjectFile(text: string, dir: string, file = path.join(dir
 }
 
 function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys", "actions"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -451,7 +465,34 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
+  const actions = parseActions(r, top.actions);
+
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection, actions };
+}
+
+/** `actions:` (road-to-environments-that-leave-the-project-untouched 3.1): `{ <name>: { service, command, mode?, description? } }`. */
+function parseActions(r: Reader, v: unknown): Record<string, ActionSpec> {
+  const out: Record<string, ActionSpec> = {};
+  for (const [name, a] of Object.entries(r.map(v, "actions"))) {
+    if (!ACTION_NAME.test(name)) r.bad("actions", `${JSON.stringify(name)} is no action name (a-z first, then a-z, 0-9, - or _, at most 40)`);
+    const w = `actions.${name}`;
+    const o = r.obj(a, w, ["service", "command", "mode", "description"]);
+    const shell = name === "shell";
+    const service = shell ? r.optStr(o.service, `${w}.service`, NAME) : r.str(o.service, `${w}.service`, NAME);
+    let command: string[];
+    if (o.command === undefined || o.command === null) {
+      if (!shell) r.bad(`${w}.command`, "name the command, as a list or one line");
+      command = ["sh"];
+    } else command = Array.isArray(o.command) ? o.command.map((p, i) => r.str(p, `${w}.command[${i}]`)) : r.str(o.command, `${w}.command`).split(/\s+/).filter(Boolean);
+    if (!command.length) r.bad(`${w}.command`, "name the command, as a list or one line");
+    const mode = r.optStr(o.mode, `${w}.mode`) ?? "exec";
+    if (mode !== "exec" && mode !== "run") r.bad(`${w}.mode`, "exec (the running container) or run (a new one-off container)");
+    if (shell && mode !== "exec") r.bad(`${w}.mode`, "a shell opens in the running container: exec");
+    const description = r.optStr(o.description, `${w}.description`);
+    if (description !== null && (description.length > 200 || /[\r\n]/.test(description))) r.bad(`${w}.description`, "one line, at most 200 characters");
+    out[name] = { service, command, mode, description };
+  }
+  return out;
 }
 
 function relPath(r: Reader, v: unknown, where: string): string {
