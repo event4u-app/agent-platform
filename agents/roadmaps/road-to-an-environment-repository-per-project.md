@@ -457,8 +457,8 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5k are done; 5.5l (found by 5.5j's review) and 5.5n (found by 5.5k's)
-      are open; after them what remains is 5.5f (git names its lock files by their absolute path, measured on released git
+      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5k are done; 5.5l (found by 5.5j's review), 5.5n and 5.5o (found by
+      5.5k's) are open; after them what remains is 5.5f (git names its lock files by their absolute path, measured on released git
       and master; needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a
       Node change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
@@ -765,8 +765,9 @@ reaches every member's sessions.
       clear locks every account in its scope (folders and rows, an account with rows and no folder too), reads what it acts
       on once inside the locks and acts only on what it locked (an account appearing meanwhile is taken on a next pass); an
       account this process already locks is `VaultBusy` at once (no self-wait); another process is waited for 10 s per lock
-      (2 s per copy in a retention round, which leaves it to the next round); retention deletes only while the row is the
-      one chosen (`copied_at`, `bytes`, `sha256`). CLI text, `--json` and the window keep their shape: a busy account is the
+      (2 s per copy in a retention round, which leaves it to the next round); retention deletes only while the row matches
+      the one chosen (`copied_at`, `bytes`, `sha256`; a same-millisecond replacement with the same transcript and size
+      passes, and its folder and row then go together). CLI text, `--json` and the window keep their shape: a busy account is the
       existing error path (`nothing removed: …`, the restore toast's `{reason}`), no new outcome text; MCP has no vault
       tool. New store `vault-locks` in `NX:store-manifest.json`. Recorded in ADR-012 § The confined removal and the hold.
       Seen red first (in-process actor): retention left a row without its folder after step 1, both clears a folder
@@ -789,7 +790,11 @@ reaches every member's sessions.
       fixed with one `rmdir` by plain name in the held parent; the background round's copy and retention now ask "still
       kept / still unkept" under the lock (`onlyIf`, a pin before retention's lock keeps the copy; seen red with the check
       neutralised); the retention test's fresh-copy assertion made strict; the lock held by inode (a lock file renamed
-      while held) folded into 5.5m; reads by path (manifests, listings) stay what ADR-012 records as trusted.
+      while held) folded into 5.5m; reads by path (manifests, listings) stay what ADR-012 records as trusted. Fourth pass
+      (on the third's fixes): the tidy's `rmdir` would remove a Windows junction, now a plain folder only; retention could
+      delete the last copy of a transcript deleted while it waited for the lock, now asked again under the lock (seen red
+      with the check neutralised); the test clock made independent of the date it runs on; keep state written without the
+      lock and restore's destinations chosen before it are 5.5o.
 - [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
       `putBack`, reached from `vaultCopy`, `vaultClear`, the profiles, the shared profile and the held store): a
       stopped remove is finished in the hold (5.5d), but a stopped rename's entry goes back by `link`/`rename`/`unlink`
@@ -811,11 +816,20 @@ reaches every member's sessions.
 - [ ] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
       `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
       written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's
-      hash; restore refuses it ("does not match its hash"), and only a later copy settles it: the background round's
+      hash; restore refuses it (a missing copy, or "does not match its hash"; a replacement whose transcript matches but
+      whose session or history differs restores under the old row), and only a later copy settles it: the background round's
       copy when the transcript changed since the row's `sourceMtime`, else none (a forced copy of an unchanged transcript
       stays broken until the next `sessions vault <session>`). Closes when a copy's
       publication is recoverable (a record written before the swap that the next copy, restore or clear settles), with a
       test that stops a copy at each of those steps and checks folder and row agree after the next operation.
+- [ ] **5.5o Vault decisions taken outside the account's lock** (from 5.5k's fourth Codex review): copy, restore,
+      retention and clear run under the account's lock (5.5k), but what decides them is written or read without it: a pin
+      (`sessions pin`) written after retention's under-lock "still unkept" check and before its removal loses its copy
+      until a later round; a background round that read "no opt-out" before a clear writes `autoKept: true` after it, and
+      its copy then sees the conversation kept; `sessions vault <session> restore` chooses the destinations from the
+      manifest before the lock, so a copy republished from another project folder meanwhile is restored to the old
+      places. Closes when the keep writes (pin, unpin, auto-keep) and restore's destination choice take the account's
+      lock, with a test that writes each at every step of a prune, a clear and a restore in another process.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 

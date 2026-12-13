@@ -280,7 +280,7 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   folder held as it was checked (`existingConfined`, a recursive `removeConfined` bound to the
   copy folder's device and inode as it was chosen, so another copy put at the name since is
   refused), and an emptied account, provider or vault folder through its held parent
-  (`emptyFolder`, bound to the folder seen empty); `vaultClear` lists and reads the account folder
+  (since 5.5k one `rmdir` of a plain folder, below); `vaultClear` lists and reads the account folder
   inside the hold and refuses a plan whose account folder changed, so nothing is decided from a
   listing read through a link. A copy refused at removal keeps its row, its pin and its auto-keep
   setting and is named in `left`; retention deletes a row only while it is the row chosen
@@ -311,11 +311,12 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   retention round, which leaves that copy to its next round). Retention deletes only while the
   row is the one chosen (`copied_at`, `bytes`, `sha256`; a replacement published in the same
   millisecond with the same transcript and size passes, and its folder and row then go together)
-  and only while the session is still unkept; the background round's copy is made only while the
-  conversation is still kept (`onlyIf`), both asked under the lock, so a clear's release or a pin
-  in between is not undone. An emptied account, provider or vault folder is tidied by one `rmdir`
-  of its plain name in the held parent, never moved aside, so a copy another account published
-  into it meanwhile stays. Trusted: the lock is held on the file SQLite opened, so a lock file
+  and only while the session is still unkept and its original still there; the background round's
+  copy is made only while the conversation is still kept (`onlyIf`); each is asked under the lock,
+  which catches a release, a pin or a deleted original that landed before it, not one written
+  during the locked step (keep state is written without the account's lock: 5.5o). An emptied account, provider or vault folder is tidied by one `rmdir`
+  of its plain name in the held parent (a plain folder only: Windows' `rmdir` would remove a
+  junction), never moved aside, so a copy another account published into it meanwhile stays. Trusted: the lock is held on the file SQLite opened, so a lock file
   renamed or removed while held (nothing in Nexus does that; `uninstall --force` does) lets
   another opener make a new one (5.5m). A copy stopped between its swap-in and its row write (a
   crash, or a failed row write) is 5.5n. Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
