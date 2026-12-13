@@ -17,7 +17,7 @@ import { reserveTaskFolder } from "../src/tree-set.js";
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
 const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
-const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "appendFileSync", "rmSync"] as const;
+const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "appendFileSync", "rmSync", "renameSync"] as const;
 
 /** Runs `fn`, calling `after(i)` right after the i-th call to a watched fs function returns or throws. Returns how many there were. */
 function stepped(after: (i: number) => void, fn: () => void): number {
@@ -94,9 +94,16 @@ function sweep(setup: (root: string) => void, swapped: (root: string) => string,
     victimSeed(victim);
     const before = snapshot(victim);
     let swappedAt = 0;
+    let swapFailed: unknown = null;
     stepped((i) => {
       if (i === k) {
-        swapForLink(swapped(root), victim);
+        try {
+          swapForLink(swapped(root), victim);
+        } catch (e) {
+          // Recorded, not thrown: thrown here it would reach the operation, which may catch it as a refusal.
+          swapFailed = e;
+          return;
+        }
         swappedAt = i;
       }
     }, () => {
@@ -106,6 +113,7 @@ function sweep(setup: (root: string) => void, swapped: (root: string) => string,
         /* a refusal is a fine outcome; the victim folder decides */
       }
     });
+    assert.equal(swapFailed, null, `the swap after step ${k} failed: ${String(swapFailed)}`);
     if (swappedAt !== k) continue; // this run took fewer steps (it refused earlier): nothing was swapped, nothing to judge
     const after = snapshot(victim);
     if (after !== before) {
@@ -267,7 +275,7 @@ test("reserveTaskFolder: the environment repository swapped for a link after any
     },
     seedEmpty(TREES_DIR),
   );
-  onlyTheMkdirWindow(r, `${TREES_DIR}/task`);
+  onlyTheMkdirWindow(r, path.join(TREES_DIR, "task"));
 });
 
 // ---- removing an empty folder ----
@@ -314,4 +322,60 @@ test("plainFolderIn: an existing folder is returned in its spelling on disk", ()
   const sub = plainFolderIn(c, "apps", "linked");
   assert.equal(sub.dir, path.join(root, "Apps"));
   assert.ok(plainFolderIn(sub, "web", "linked").dir.endsWith(path.join("Apps", "web")));
+});
+
+test("plainFolderIn: a folder another start made in the same moment is used, never replaced", () => {
+  const root = realTmp("nx-tfc-env-");
+  const c = confinedAt(root, "linked");
+  // The other start's mkdir lands right after this call's temp folder is made.
+  const realMkdir = nodeFs.mkdirSync;
+  let theirs: bigint | null = null;
+  (nodeFs as unknown as Record<string, unknown>).mkdirSync = function (this: unknown, ...a: unknown[]) {
+    const out = (realMkdir as (...x: unknown[]) => unknown).apply(this, a);
+    if (theirs === null) {
+      realMkdir(path.join(root, "shared"));
+      theirs = fs.lstatSync(path.join(root, "shared"), { bigint: true }).ino;
+    }
+    return out;
+  };
+  syncBuiltinESMExports();
+  let sub;
+  try {
+    sub = plainFolderIn(c, "shared", "linked");
+  } finally {
+    (nodeFs as unknown as Record<string, unknown>).mkdirSync = realMkdir;
+    syncBuiltinESMExports();
+  }
+  assert.equal(sub.ino, theirs);
+  assert.deepEqual(fs.readdirSync(root), ["shared"]);
+});
+
+test("plainFolderIn and removeEmptyConfined: a member folder name near the length limit", () => {
+  const root = realTmp("nx-tfc-env-");
+  const c = confinedAt(root, "linked");
+  const long = "m".repeat(240);
+  const sub = plainFolderIn(c, long, "linked");
+  assert.ok(fs.lstatSync(sub.dir).isDirectory());
+  assert.deepEqual(fs.readdirSync(root), [long]);
+});
+
+test("removeEmptyConfined: a folder with anything in it is never moved aside", () => {
+  const root = realTmp("nx-tfc-env-");
+  const c = confinedAt(root, "linked");
+  fs.mkdirSync(path.join(root, "task", "member"), { recursive: true });
+  const realRename = nodeFs.renameSync;
+  let renamed = 0;
+  (nodeFs as unknown as Record<string, unknown>).renameSync = function (this: unknown, ...a: unknown[]) {
+    renamed++;
+    return (realRename as (...x: unknown[]) => unknown).apply(this, a);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(removeEmptyConfined(c, "task"), false);
+  } finally {
+    (nodeFs as unknown as Record<string, unknown>).renameSync = realRename;
+    syncBuiltinESMExports();
+  }
+  assert.equal(renamed, 0);
+  assert.ok(fs.lstatSync(path.join(root, "task", "member")).isDirectory());
 });

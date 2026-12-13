@@ -306,7 +306,7 @@ export function plainFolderIn(c: ConfinedDir, name: string, message: string, o: 
   if (!name || name !== path.basename(name) || name === "." || name === "..") throw new Error(`${JSON.stringify(name)} is not a plain folder name`);
   const mode = o.mode ?? "make";
   const dir = path.join(c.dir, name);
-  const moved = () => new Error(`${c.message} (the folder changed while a folder was made or read in it)`);
+  const moved = () => changedError(`${c.message} (the folder changed while a folder was made or read in it)`);
   if (!stillConfined(c)) throw moved();
   const look = (): fs.BigIntStats | null => {
     try {
@@ -347,7 +347,8 @@ export function plainFolderIn(c: ConfinedDir, name: string, message: string, o: 
 
 /** Makes `<c.dir>/<name>` under a random name first and renames it in; see `plainFolderIn`. */
 function makeByRename(c: ConfinedDir, name: string, moved: () => Error): void {
-  const tmp = path.join(c.dir, `.${name}.${process.pid}-${crypto.randomBytes(6).toString("hex")}.mk`);
+  // Short and independent of `name`: a member folder near the name-length limit still gets its temp name.
+  const tmp = path.join(c.dir, `.mk-${process.pid}-${crypto.randomBytes(6).toString("hex")}`);
   fs.mkdirSync(tmp);
   let mine: fs.BigIntStats | null = null;
   try {
@@ -367,14 +368,41 @@ function makeByRename(c: ConfinedDir, name: string, moved: () => Error): void {
     takeBack();
     throw moved();
   }
+  const there = () => {
+    try {
+      fs.lstatSync(path.join(c.dir, name));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // Made by another start meanwhile: theirs is used, never replaced (a rename would replace it while it is empty).
+  if (there()) return takeBack();
   try {
     fs.renameSync(tmp, path.join(c.dir, name));
   } catch (e) {
     takeBack();
     const code = (e as NodeJS.ErrnoException).code;
-    // Made by someone else meanwhile (with something in it, or Windows refusing to replace): theirs is used.
-    if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EPERM" && code !== "ENOENT") throw e;
     if (code === "ENOENT") throw moved();
+    // Made by someone else meanwhile (with something in it, or Windows refusing to replace): theirs is used.
+    if ((code === "EEXIST" || code === "ENOTEMPTY" || code === "EPERM") && there()) return;
+    throw e;
+  }
+}
+
+/** An error saying a checked folder changed; a start retries those (another start may have made the same folder). */
+function changedError(message: string): Error {
+  return Object.assign(new Error(message), { folderChanged: true });
+}
+
+/** Runs `fn` again, at most twice more, when a checked folder changed under it: a link swapped in is refused on the next run. */
+function retryChanged<T>(fn: () => T): T {
+  for (let n = 0; ; n++) {
+    try {
+      return fn();
+    } catch (e) {
+      if (n >= 2 || !(e as { folderChanged?: boolean }).folderChanged) throw e;
+    }
   }
 }
 
@@ -383,6 +411,13 @@ function makeByRename(c: ConfinedDir, name: string, moved: () => Error): void {
  * meanwhile has nothing removed behind it. False when it is not empty, not a folder, missing, or `c` moved.
  */
 export function removeEmptyConfined(c: ConfinedDir, name: string): boolean {
+  // Looked at first: a folder with anything in it is never moved aside, so its name is never free meanwhile.
+  try {
+    const sub = plainFolderIn(c, name, `${path.join(c.dir, name)} is a symbolic link`, { mode: "existing" });
+    if (fs.readdirSync(sub.dir).length) return false;
+  } catch {
+    return false;
+  }
   let aside: string | null;
   try {
     aside = asideConfined(c, name, "unlinking");
@@ -408,7 +443,7 @@ export function removeEmptyConfined(c: ConfinedDir, name: string): boolean {
 /** `<main>/.worktrees` as a plain folder of the repository, made when missing; a link there, or a swap meanwhile, is refused. */
 export function treesRootConfined(main: string): ConfinedDir {
   const message = (d: string) => `refused: ${d} is a symbolic link; a tree is made only in a real folder of the repository`;
-  return plainFolderIn(confinedAt(main, message(main)), TREES_DIR, message(path.join(main, TREES_DIR)));
+  return retryChanged(() => plainFolderIn(confinedAt(main, message(main)), TREES_DIR, message(path.join(main, TREES_DIR))));
 }
 
 /**
@@ -439,9 +474,11 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     const branch = `${TREE_BRANCH_PREFIX}${name}`;
     if (lexists(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`refused: ${dir} is a symbolic link; a tree is made only in a real folder of the repository`);
     if (lexists(dir) || git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) continue;
-    const trees = treesRootConfined(main);
+    let trees = treesRootConfined(main);
     excludeTrees(main);
-    // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before.
+    // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before
+    // (and looked up again once, as another start may have made it at the same moment).
+    if (!stillConfined(trees)) trees = treesRootConfined(main);
     if (!stillConfined(trees)) throw new Error(`${trees.message} (the folder changed before the tree was made)`);
     // --no-track: a tree's branch never pushes to the trunk it started from by itself.
     // The checked folder's real path: a link swapped in above it since does not redirect git's path.
@@ -478,9 +515,11 @@ export function taskTreeDir(root: string, name: string, memberPath: string): str
 export function confineTaskFolders(root: string, dir: string): ConfinedDir {
   const rel = path.relative(root, dir);
   if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`refused: ${dir} is not below ${root}`);
-  let c = confinedAt(root, `refused: ${root} is a symbolic link`);
-  for (const part of rel.split(path.sep)) c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link; a task folder is made only of real folders`);
-  return c;
+  return retryChanged(() => {
+    let c = confinedAt(root, `refused: ${root} is a symbolic link`);
+    for (const part of rel.split(path.sep)) c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link; a task folder is made only of real folders`);
+    return c;
+  });
 }
 
 /** Keeps `.worktrees/` out of the environment repository's own status, when it is a git repository of its own. */
@@ -502,8 +541,9 @@ function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath
   if (git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) throw new Error(`the branch ${branch} exists already`);
   const prefix = git("rev-parse", "--show-prefix").stdout.trim();
   const from = resolveBase(cwd, o.base ?? "fresh", o.fetchTimeoutMs);
-  const folder = confineTaskFolders(at.root, path.dirname(dir));
+  let folder = confineTaskFolders(at.root, path.dirname(dir));
   excludeTaskFolders(at.root);
+  if (!stillConfined(folder)) folder = confineTaskFolders(at.root, path.dirname(dir));
   // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before.
   if (!stillConfined(folder)) throw new Error(`${folder.message} (the folder changed before the tree was made)`);
   const add = git("worktree", "add", "-q", "--no-track", "-b", branch, path.join(folder.dir, path.basename(dir)), from.commit || from.ref);
