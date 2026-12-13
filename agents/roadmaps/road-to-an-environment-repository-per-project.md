@@ -188,7 +188,7 @@ reaches every member's sessions.
       optional only with `--with`, fetch without touching the tree, dirty and not-a-repository untouched,
       outside skipped, idempotent, CLI exit 1 on a failed member). The Nexus pass-through is 2.1b.
 - [ ] **2.1b `agent-nexus project setup`** passes `setup` through Nexus's bridge to Agent Environment.
-      blocked (2026-12-12): the bridge is `NX:agents/roadmaps/road-to-environments-started-from-nexus.md` 1.1–1.3, not built; Nexus reads Agent Environment only through its CLI (D3).
+      ready (rescreen 2026-12-12): the bridge is built (`NX:src/environment.ts:188` `callEnvironment`, env-from-nexus 1.1–1.3, #158); `NX:src/commands/environment.ts` passes every product command but `mcp`, `init`, `project`, `setup`, `caches` through, and `NX:src/commands/project.ts` has no `setup`. The bridge needs a change too: `setup` is not in `ACTS` (`NX:src/environment.ts:63`), so it gets the 10 s read timeout; output is buffered and the folder must be passed as `cwd`. `AE:src/commands/project.ts:57` `setupCommand` prints its result only at the end (no `--detach`). Open PRs #169 and #170 edit `NX:src/environment.ts` and `help.ts`: start after them or expect a merge.
 - [x] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
       never removed.
       done: 2026-12-12, store `setups` (`AE:src/stores.ts`, `AE:store-manifest.json`), `setup --undo`;
@@ -272,9 +272,21 @@ reaches every member's sessions.
 
 ## Phase 4 — Readers
 
-- [ ] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
+- [x] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
       there (as a change to commit), personal parts stay in `projects.json`.
-      blocked (2026-12-12, rescreened): the reader it calls is built (`agent-environment project --json`, 1.2); Nexus calls it only through its bridge, `NX:agents/roadmaps/road-to-environments-started-from-nexus.md` 1.1–1.3, not built.
+      done: 2026-12-13. Agent Environment: `project init --update [--write --expect V]` appends the members an
+      existing file lacks to `project.members` as text (comments, order, quoting and the block's line ends stay;
+      `main`, modules and the environment section untouched), reports a differing remote or branch without
+      rewriting it, and writes only at the version shown — the file is moved aside, re-checked and published where
+      no file is, so an edit landing at any point stays (`AE:tests/project-update.test.ts`, each seen red first).
+      Nexus: `project import-environment [<dir>] [--project P] [--name N] [--expect V]` reads the members through
+      the bridge (`agent-environment project --json`), takes the checked-out ones, names the rest, and records the
+      link as `environment` in projects.json; `project share-environment <project> [--write --expect V]` hands the
+      members the file lacks to `project init --update`, leaving the change to commit there; a Needs-you offer
+      (`project-environment:<id>`, version = the file's hash) imports at the version shown from the window
+      (allowlist + cases, en/de toast); `project remove` is the way back (`NX:tests/environment-import.test.ts`,
+      `NX:tests/environment-import-cli.test.ts`, `gui/src/v3/adapter/actions.test.ts`, `gui/src/cli-allowlist.test.ts`).
+      No setting: both are acts a person starts; nothing runs unasked.
 - [x] **4.2 Agent Environment** reads its manifest from the same file (environment 1.5).
       done: 2026-12-12, `plan` and `doctor` without `--manifest` read the environment repository's file when the
       folder has none; `init` without `--into` writes into it and adds the environment section to a file with
@@ -309,7 +321,7 @@ reaches every member's sessions.
 - [ ] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
       path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
       the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
-      blocked (2026-12-12, rescreened): 1.2 is built (`agent-environment project --json` names the repository), but Nexus places trees and reads Agent Environment only through its bridge (`NX:agents/roadmaps/road-to-environments-started-from-nexus.md` 1.1–1.3, not built).
+      ready (rescreen 2026-12-12): 1.2 and the bridge (`NX:src/environment.ts:188`, #158) are on main; the task's trees are made in `NX:src/start-choice.ts:285` (`git worktree add`) and `NX:src/tree-set.ts`, which no open PR edits; projects 0.1 named the reference kinds (Composer `path`, compose files, npm `file:`). Built with 5.1; ADR-012 is updated in the same change. 5.3's registration touches `NX:src/worktrees.ts`, which open PR #169 edits.
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
       blocked (2026-12-12): needs 5.2, and agent-config's cleanup root is part of W-H1 (writer freeze 6.2).

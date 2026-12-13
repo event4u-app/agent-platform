@@ -494,6 +494,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.setTreeDefaultAll(false),
   () => ipc.relinkProject("p-1a2b3c4d", "0123456789abcdef"),
   () => ipc.importProjectIde("p-1a2b3c4d", "fedcba9876543210"),
+  () => ipc.importProjectEnvironment("p-1a2b3c4d", "00ff00ff00ff00ff"),
   () => ipc.listProjects(),
   () => ipc.showProject("p-1a2b3c4d"),
   () => ipc.resolveProjectStart("p-1a2b3c4d"),

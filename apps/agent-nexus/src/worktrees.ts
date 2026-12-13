@@ -45,7 +45,8 @@ import { resolveBinary } from "./providers.js";
 import { TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
 import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
-import { canonical } from "./git-facts.js";
+import { canonical, pathKey } from "./git-facts.js";
+import { treeEnvironments, type TreeEnvironments } from "./environment.js";
 
 export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
 export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "other"];
@@ -145,13 +146,17 @@ export interface TreeJson extends TreeRow {
   removable: boolean | "unknown";
   reasons: string[];
   sessions: string[];
+  /** Why an environment keeps the tree (4.6); null when none does, Agent Environment is absent, or it is the main checkout. */
+  environment: EnvironmentKeep | null;
 }
 
-/** The rows with maker and verdict. Without agent-config's answer every verdict is `unknown`. Pure. */
-export function treeRows(rows: readonly TreeRow[], main: string, verdicts: ReadonlyMap<string, Verdict> | null, sessionsAt: (p: string) => string[] = () => []): TreeJson[] {
+/** The rows with maker, verdict and the environment that keeps a tree. Without agent-config's answer every verdict is `unknown`. */
+export function treeRows(rows: readonly TreeRow[], main: string, verdicts: ReadonlyMap<string, Verdict> | null, sessionsAt: (p: string) => string[] = () => [], environments: EnvironmentsReader = () => ({ kind: "absent" })): TreeJson[] {
   return rows.map((r) => {
     const v = verdicts?.get(norm(r.path));
-    return { ...r, maker: treeMaker(r, main), removable: r.main ? false : v ? v.removable : "unknown", reasons: r.main ? ["main checkout"] : (v?.reasons ?? []), sessions: sessionsAt(r.path) };
+    const environment = r.main ? null : environmentKeeps(r.path, environments, main);
+    // A tree the removal refuses is never listed as removable, whatever agent-config says.
+    return { ...r, maker: treeMaker(r, main), removable: r.main || environment ? false : v ? v.removable : "unknown", reasons: r.main ? ["main checkout"] : (v?.reasons ?? []), sessions: sessionsAt(r.path), environment };
   });
 }
 
@@ -181,13 +186,69 @@ export function treesCanGo(trees: readonly { path: string }[]): Candidate | null
 /** A tree path as agent-config's verdicts are keyed (`inventoryVerdicts`). */
 export const treeKey = norm;
 
-/** Why a session's linked tree is not one 4.2 offers, from git and the PR cache alone; null when it is. Pure. */
-export function treeStays(r: SessionGitRow, rows: readonly SessionGitRow[], cache: PrCache): string | null {
+// ---------- a tree an environment still uses (4.6) ----------
+
+/** How the removal rule reads Agent Environment: injected in tests, `onceEnvironments()` otherwise. */
+export type EnvironmentsReader = () => TreeEnvironments;
+
+/** One `status --json --read-only` call however often it is asked, so a pass over many trees asks once. */
+export function onceEnvironments(read: EnvironmentsReader = () => treeEnvironments()): EnvironmentsReader {
+  let got: TreeEnvironments | null = null;
+  return () => (got ??= read());
+}
+
+/** The states in which an environment's containers run (the product's RUNNING). */
+const ENV_RUNNING: ReadonlySet<string> = new Set(["starting", "ready", "degraded"]);
+
+/** Why a tree stays for Agent Environment, and which environments use it. */
+export interface EnvironmentKeep {
+  reason: string;
+  /** Empty when Agent Environment did not answer. */
+  environments: { id: string; state: string }[];
+}
+
+/**
+ * Whether an environment still uses `dir` (4.6): any environment whose record names the folder or
+ * one below it (a `--tree <repo>=<dir>` may point inside a tree; a folder above, such as the main
+ * checkout, never counts), or, given the tree's main checkout, a record of that repository whose tree
+ * name is the folder's name (a record rebuilt from labels names only main checkouts) — running or not — a stopped, parked or failed one keeps its slot and data and starts again from
+ * that folder. The reason names the command that stops or removes it; the environment itself is
+ * never removed here. Agent Environment not installed: null, nothing changes. Installed but not
+ * answering: the tree stays too, because a tree removed under a running environment cannot be
+ * put back.
+ */
+export function environmentKeeps(dir: string, read: EnvironmentsReader, main?: string): EnvironmentKeep | null {
+  const envs = read();
+  if (envs.kind === "absent") return null;
+  if (envs.kind === "unavailable") return { reason: `Agent Environment did not answer (${envs.reason}), so whether an environment uses it is unknown: \`agent-environment status\` shows it`, environments: [] };
+  const key = pathKey(canonical(dir));
+  const below = (d: string) => {
+    const k = pathKey(canonical(d));
+    return k === key || k.startsWith(key.endsWith(path.sep) ? key : key + path.sep);
+  };
+  // A record rebuilt from the engine's labels names the main checkouts only; its tree name still says which tree.
+  const mainKey = main === undefined ? null : pathKey(canonical(main));
+  const named = (e: { tree?: string; dirs: string[] }) => mainKey !== null && e.tree === path.basename(dir) && e.dirs.some((d) => pathKey(canonical(d)) === mainKey);
+  const using = envs.list.filter((e) => e.dirs.some(below) || named(e));
+  if (!using.length) return null;
+  const said = using.map((e) =>
+    ENV_RUNNING.has(e.state)
+      ? `environment ${e.id} runs in it: \`agent-environment stop ${e.id}\` stops it, \`agent-environment remove ${e.id} --data\` removes it`
+      : `environment ${e.id} is ${e.state} and keeps its data: \`agent-environment remove ${e.id} --data\` removes it`,
+  );
+  return { reason: said.join("; "), environments: using.map((e) => ({ id: e.id, state: e.state })) };
+}
+
+/**
+ * Why a session's linked tree is not one 4.2 offers, from git, the PR cache and Agent Environment;
+ * null when it is. Agent Environment is asked only for a tree git would let go.
+ */
+export function treeStays(r: SessionGitRow, rows: readonly SessionGitRow[], cache: PrCache, environments: EnvironmentsReader = onceEnvironments()): string | null {
   if (r.git!.dirty) return "uncommitted changes";
   const repo = githubRepo(r.git!.remote ?? null);
   if (!repo || !prsForHead(cache, repo, r.git!.headSha ?? null).some((p) => p.lifecycle === "MERGED")) return "branch not merged";
   if (rows.some((o) => o.row.live && o.git?.toplevel === r.git!.toplevel)) return "a live session works in it";
-  return null;
+  return environmentKeeps(r.git!.toplevel, environments, r.git!.repoRoot || undefined)?.reason ?? null;
 }
 
 /** An archived session's own linked tree: offered (it is in 4.2's item) or named with why it stays. */
@@ -210,12 +271,12 @@ export function archivedTree(
   rows: readonly SessionGitRow[],
   cache: PrCache,
   ac: AcRunner | null = agentConfig,
-  o: { watched?: ReadonlySet<string>; verdicts?: Map<string, ReturnType<typeof acVerdicts>> } = {},
+  o: { watched?: ReadonlySet<string>; verdicts?: Map<string, ReturnType<typeof acVerdicts>>; environments?: EnvironmentsReader } = {},
 ): ArchivedTree | null {
   const r = rows.find((x) => x.key === key);
   if (!r?.git?.worktree) return null;
   const dir = r.git.toplevel;
-  const stays = treeStays(r, rows, cache);
+  const stays = treeStays(r, rows, cache, o.environments);
   if (stays) return { path: dir, offered: false, reason: stays };
   const main = r.git.repoRoot;
   if (o.verdicts && !o.verdicts.has(main)) o.verdicts.set(main, acVerdicts(main, ac, true));
@@ -243,6 +304,8 @@ export interface RemoveDeps {
   mergedHead?: (sha: string) => boolean;
   /** The journal (the activity log). */
   record?: (e: { path: string; branch: string | null; action: string; reason: string; ok: boolean }) => void;
+  /** Agent Environment's environments (4.6); read once per removal otherwise. */
+  environments?: EnvironmentsReader;
 }
 
 export interface RemoveResult {
@@ -260,6 +323,8 @@ export interface RemoveResult {
   nexusBranch?: boolean;
   /** When removed: the tree's head, the tip the app passes to `delete-branch --tip`. */
   head?: string;
+  /** Refused because environments use the tree (4.6): which, so the app can offer to stop them first; empty when Agent Environment did not answer. */
+  environments?: { id: string; state: string }[];
 }
 
 /** The main checkout of the repository `dir` is in. */
@@ -361,6 +426,10 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const at = { ...base, path: native, branch: row.branch };
   if (row.main) return { ...at, refused: "the main checkout is never removed" };
   if (row.locked) return { ...at, refused: "it is locked (git worktree lock); a locked tree is never removed" };
+  // An environment that still uses the tree keeps it, before agent-config or git is asked (4.6); the environment is never removed here.
+  // Read right before the removal; a start the product begins after this read is not seen (no lock spans the two products).
+  const env = environmentKeeps(native, deps.environments ?? onceEnvironments(), main);
+  if (env) return { ...at, refused: env.reason, environments: env.environments };
   const plan = `would remove ${row.path}; its branch ${row.branch ?? "(detached)"} stays`;
   // Who made the tree, by where it is, read before it goes.
   const madeHere = nexusMadeHere(row, main);

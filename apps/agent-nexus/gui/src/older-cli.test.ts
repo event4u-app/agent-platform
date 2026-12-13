@@ -776,6 +776,7 @@ const LACKS: Record<string, () => Promise<void>> = {
   "project set-default": async () => projectOnlyList(),
   "project relink": async () => projectOnlyList(),
   "project import-ide": async () => projectOnlyList(),
+  "project import-environment": async () => projectOnlyList(),
   "swarm take": async () => {
     const m = { tool: "claude" as const, model: "opus", effort: "high", account: "work", state: "started" as const, key: "claude/work/1" };
     const swarm = { id: "sw-20261207-abc123", createdAt: "2026-12-07T10:00:00.000Z", folder: "/repo", worktree: true, members: [m], evaluations: [] } as ipc.SwarmJson;

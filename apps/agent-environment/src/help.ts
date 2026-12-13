@@ -81,6 +81,11 @@ Commands
                        propose a project section from a folder of checkouts,
                        their remotes and branches; runs nothing; --write writes
                        it, never over an existing file
+  project init --update [--repo [<name>=]<dir>]... [--into <dir>]
+               [--write --expect <version>] [--false-positive <line>]...
+                       show the members an existing file does not list and
+                       what differs on disk; --write adds them at the version
+                       shown, keeping the rest of the file as written
   setup [--dir <dir>] [--with <member>]...
                        clone every missing member at its place, fetch clean
                        present ones; never touches a member with changes; an

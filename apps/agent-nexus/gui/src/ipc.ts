@@ -1126,6 +1126,11 @@ export async function importProjectIde(id: string, version: string): Promise<voi
   await runCli(["project", "import-ide", id, "--expect", version, "--json"]);
 }
 
+/** `project import-environment --project <id> --expect V`: the members of the environment repository the project lies in, added at the version shown (environment-repository 4.1). */
+export async function importProjectEnvironment(id: string, version: string): Promise<void> {
+  await runCli(["project", "import-environment", "--project", id, "--expect", version, "--json"]);
+}
+
 /** One member of a stored project as `project list|show --json` names it (docs/contracts/project.md). */
 export interface ProjectMemberJson {
   kind: "repo" | "folder";
@@ -3345,6 +3350,8 @@ export interface WorktreeJson {
   reasons: string[];
   sessions: string[];
   pr: { number: number; url: string; lifecycle: string; ci: string } | null;
+  /** The environments that use this tree (`environments` empty: Agent Environment did not answer); null/absent: none does. */
+  environment?: { reason: string; environments: { id: string; state: string }[] } | null;
 }
 
 export type WorktreesJson = { repository: string; verdicts: "agent-config" | "unknown"; worktrees: WorktreeJson[] }[];
@@ -3360,6 +3367,8 @@ export interface WorktreeRemoval {
   removed: boolean;
   by: "git" | "agent-config";
   refused?: string;
+  /** When refused because an environment uses the tree: which ones (absent when Agent Environment did not answer). */
+  environments?: { id: string; state: string }[];
   /** When removed: the main checkout its branch lives in. */
   main?: string;
   /** When removed: whether Agent Nexus made the tree (by its location) and its branch, so it may be offered. */

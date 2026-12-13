@@ -173,10 +173,10 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
 - [ ] **3.2 One generator per target:** a ramp refuses a target unless this machine is the
       generator CP1 names for it (a local setting); the card says the claim is this
       machine's only (T3). verify: test; a second machine's ramp is refused by its own setting.
-      blocked: needs 0.1 (CP1) and 3.1.
+      blocked: needs 0.1 (CP1); 3.1 is done (rescreen 2026-12-12).
 - [ ] **3.3 A first ramp on the owner's staging** from a second machine.
       verify: the ramp's records in `agents/evidence/capacity-runs/` (local), with CA8 separation proven.
-      blocked: needs 0.1, 0.2 and 3.1; the owner's machines and staging.
+      blocked: needs 0.1 and 0.2; the owner's machines and staging (3.1 is done, rescreen 2026-12-12).
 
 ## Phase 4 — The statement
 
@@ -188,7 +188,7 @@ confirmation, CD10 spread rule and CD14 hash; the machine verdict and its contra
       done: `PL:packages/harness/src/capacity.ts` (`buildCapacityStatement` over a ramp record and its child run records — Nexus' `CrowdRamp` / `CrowdRun` type-check as its inputs — returning `held-up-to`, `first-failed-at` (stop condition, step, route) or `none` with reasons; `capacityStatementText`, `capacitySeparation`, `compareCapacity`), vendored to `NX:src/vendor/harness/`. Records only: the ramp's `result` is never read, each child's outcome comes from its run record and the ramp's recorded outcome can only make it stricter; a step with fewer than two runs is not measured and the text names no size above the last measured one. The claim ends below the first void (incl. a generator `hold` sample and a commit that differs from the first run's), unsettled, failed or not-run step. No statement of either form for a target that is not local/development/staging, an open ramp, records that disagree (hashes, sizes, host, route, one generator machine, one model), same machine, or unproven separation — CA8 is read strictly over every started child (no generator record, no resolution, cut or empty own addresses, or a target address set that differs between runs is unproven); the 1.1 limit (the gate proxy resolves the name again on connect) is a line on every statement. Not-seen lines per counted step for the generator's room and the target machine; spread per step; `heldTimings` honoured (default off). New harness setting `capacity.spreadFloor` (default 1.0, crowd 0.4's floor): `compareCapacity` refuses across ramp hashes, targets and statement-less sides and counts a timing difference only above the floor and both steps' spread. Review (Codex, read-only, 8 findings, all fixed with a test seen red): a ramp ended void at a step (ramps off) voids that step; a child record that is gone but may have run leaves separation unproven; addresses compared in one spelling (`canonicalAddress`, v4-mapped hex form included); one run never stands for two repetitions, and a run's length and visit sha are bound to the ramp (CD14's hash itself is not recomputed: its pass conditions are the host's); a ramp cut short compares `inconclusive`, never lower; a step is measured only when one of its runs started; every generator `hold` sample is listed (`generatorHolds`, also on a statement with no number) and every distinct not-seen reason kept; spreads compared unrounded. Tests: `packages/harness/test/capacity.test.mjs` (35; each of 33 guards seen red by a mutation run that neutralises it), `test/settings.test.mjs` (defaults pinned), `tests/harness-vendor.test.mjs` (drift). Nothing in the apps calls it yet (4.2).
 - [ ] **4.2 The statement of 3.3's ramp,** built by 4.1 from its records.
       verify: statement in `agents/evidence/capacity-runs/` (local) next to the records; re-built from them gives the same text.
-      blocked: needs 3.3 and 4.1.
+      blocked: needs 3.3 (4.1 is done, rescreen 2026-12-12).
 - [ ] **4.3 Report in AC** (handover after 6.2): the statement beside the crowd report,
       with every verdict series and "not seen" line. verify: AC's report test renders 4.2's
       records with the same statement.

@@ -33,8 +33,16 @@ const makerLabel = (m: WorktreeJson["maker"]) => t(`worktrees.maker.${m}` as TKe
 const prState = (s: string) => t(`worktrees.prState.${s}` as TKey);
 const ciLabel = (s: string) => t(`worktrees.ci.${s}` as TKey);
 
+/** A running state of an environment is "running"; the others keep their word. Pure. */
+export const isRunningEnv = (state: string) => state === "starting" || state === "ready" || state === "degraded";
+const envStateWord = (state: string) => (isRunningEnv(state) ? t("worktrees.env.state.running") : state === "stopped" || state === "parked" || state === "failed" ? t(`worktrees.env.state.${state}` as TKey) : state);
+
 /** What a tree's verdict says: can go, stays (with agent-config's reasons), or unknown. Pure. */
-export function verdictText(w: Pick<WorktreeJson, "removable" | "reasons">): string {
+export function verdictText(w: Pick<WorktreeJson, "removable" | "reasons"> & { environment?: WorktreeJson["environment"] }): string {
+  if (w.environment) {
+    const list = w.environment.environments.map((e) => t("worktrees.env.item", { id: e.id, state: envStateWord(e.state) })).join(", ");
+    return `${t("worktrees.env.lead")} · ${list || t("worktrees.env.noAnswer")}`;
+  }
   if (w.removable === true) return t("worktrees.canGo");
   if (w.removable === false) return w.reasons.length ? `${t("worktrees.stays")} · ${w.reasons.join(", ")}` : t("worktrees.stays");
   return t("worktrees.unknown");
@@ -176,7 +184,8 @@ function TreeRow({ w, main, on }: { w: WorktreeJson; main: string; on: Worktrees
         </IconButton>
       )}
       {/* Unknown (no agent-config): offered too — Nexus's own rule decides at removal and says why it keeps one. */}
-      {w.removable !== false && !w.locked && (
+      {/* A tree an environment keeps is listed as not removable; Remove stays, because its click offers to stop the environment. */}
+      {(w.removable !== false || w.environment) && !w.locked && (
         <IconButton label={t("worktrees.action.remove")} onClick={() => on.remove(w.path)}>
           <Trash2 />
         </IconButton>

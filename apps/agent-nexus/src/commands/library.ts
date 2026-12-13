@@ -46,7 +46,7 @@ import { codexSessionMeta, readSessionHeader } from "../sessions.js";
 import { codexResumeCommand, preflight, shellLine, type How, type Preflight, type Target } from "../resume.js";
 import { cachedUsage } from "./shared.js";
 import { removeDeps } from "./worktrees.js";
-import { acVerdicts, agentConfig, archivedTree, removeTree, type AcRunner, type ArchivedTree } from "../worktrees.js";
+import { acVerdicts, agentConfig, archivedTree, onceEnvironments, removeTree, type AcRunner, type ArchivedTree, type EnvironmentsReader } from "../worktrees.js";
 import { readClearedEdges } from "../conversation-edges.js";
 import { conversationIndex, conversationOf, type Conversation } from "../vendor/agent-core/index.js";
 
@@ -365,6 +365,8 @@ export interface RoundDeps {
   ac?: AcRunner | null;
   /** The session keys Needs you watches (its own scan); tests pass rows alone and every key counts as watched. */
   watched?: ReadonlySet<string>;
+  /** Agent Environment's environments (tree roadmap 4.6); read at most once per round otherwise. */
+  environments?: EnvironmentsReader;
 }
 /** The trees of the sessions a round archived (4.5): offered through 4.2's item, or named with why they stay. */
 export interface RoundTrees {
@@ -416,12 +418,13 @@ export async function libraryRound(nowMs = Date.now(), deps: RoundDeps = {}): Pr
     // One tree once and one inventory per repository, however many archived sessions share them.
     const seen = new Set<string>();
     const verdicts = new Map<string, ReturnType<typeof acVerdicts>>();
+    const environments = deps.environments ?? onceEnvironments();
     const watched = deps.watched ?? (deps.rows ? undefined : archivedNow.length ? new Set(sessionsWithGit().map((r) => r.key)) : undefined);
     for (const key of archivedNow) {
       const top = rows.find((r) => r.key === key)?.git?.toplevel;
       if (!top || seen.has(top)) continue;
       seen.add(top);
-      const t = archivedTree(key, rows, cache, deps.ac === undefined ? agentConfig : deps.ac, { watched, verdicts });
+      const t = archivedTree(key, rows, cache, deps.ac === undefined ? agentConfig : deps.ac, { watched, verdicts, environments });
       if (!t) continue;
       if (t.offered) out.trees.offered.push({ key, path: t.path });
       else out.trees.named.push({ key, path: t.path, reason: t.reason ?? "" });

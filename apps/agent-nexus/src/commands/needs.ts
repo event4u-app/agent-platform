@@ -38,9 +38,10 @@ import { authStatusFor, cachedUsage } from "./shared.js";
 import { EXPIRING_MS, type AuthStatus } from "../auth-status.js";
 import { restoreCommand } from "../lease.js";
 import { sessionsWithGit, type SessionGitRow } from "./pr.js";
-import { acVerdicts, agentConfig, treeKey, treesCanGo, treeStays, type AcRunner } from "../worktrees.js";
+import { acVerdicts, agentConfig, onceEnvironments, treeKey, treesCanGo, treeStays, type AcRunner, type EnvironmentsReader } from "../worktrees.js";
 import { offerCandidate, readTreeDefaults } from "../worktree-default.js";
 import { driftCandidates } from "../ide-links.js";
+import { environmentCandidates } from "../environment-import.js";
 import { loadProjects, relinkCandidates, type Project } from "../projects.js";
 import { githubRepo, prCacheFile, prsForHead, readPrCache } from "../pr-facts.js";
 import { TmuxHost } from "../host/tmux-host.js";
@@ -457,10 +458,10 @@ export function ciCandidates(rows = sessionsWithGit(), cache = readPrCache(prCac
  * is installed its inventory (offline: no forge call on a poll) has the last
  * word; it is asked only when there is a candidate at all.
  */
-export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(), cache = readPrCache(prCacheFile(ROOT)), ac: AcRunner | null = agentConfig): Candidate[] {
+export function treeCandidates(rows: readonly SessionGitRow[] = sessionsWithGit(), cache = readPrCache(prCacheFile(ROOT)), ac: AcRunner | null = agentConfig, environments: EnvironmentsReader = onceEnvironments()): Candidate[] {
   const trees = new Map<string, string>();
   for (const r of rows) {
-    if (!r.git?.worktree || treeStays(r, rows, cache)) continue;
+    if (!r.git?.worktree || treeStays(r, rows, cache, environments)) continue;
     trees.set(r.git.toplevel, r.git.repoRoot);
   }
   if (!trees.size) return [];
@@ -490,15 +491,15 @@ export function treeDefaultCandidates(read: () => ReturnType<typeof readTreeDefa
 /**
  * The stored projects' offers under Needs you › System
  * (road-to-projects-that-know-their-repositories 1.4, 1.5): a moved member found
- * again by its remote, and IDE files that link folders the project does not
- * hold. Each is acted on only at the version shown; "Later" hides it until the
+ * again by its remote, IDE files that link folders the project does not
+ * hold, and an environment repository the project lies in (environment-repository 4.1). Each is acted on only at the version shown; "Later" hides it until the
  * set changes. No project stored, no item and no read beyond the absent file.
  */
 export function projectCandidates(read: () => Project[] = () => loadProjects()): Candidate[] {
   try {
     const projects = read();
     if (!projects.length) return [];
-    return [...relinkCandidates(projects), ...driftCandidates(projects)];
+    return [...relinkCandidates(projects), ...driftCandidates(projects), ...environmentCandidates(projects)];
   } catch {
     return [];
   }

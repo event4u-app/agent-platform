@@ -13,7 +13,7 @@ import { allNeeds } from "../tools.js";
 import { heldUpdates, resetHeldUpdates } from "../update-later.js";
 import { signInQueue } from "../../sign-in-queue.js";
 import { termOp } from "../../term-op.js";
-import { setLangForTests } from "../../i18n/index.js";
+import { setLangForTests, t } from "../../i18n/index.js";
 
 const plan = (over: Partial<PrPlanJson> = {}): PrPlanJson => ({ branch: "feat/x", head: "aaaaaaa1", base: "main", baseRemote: "origin", bases: ["dev/v3", "main"], remote: "origin", ref: "refs/heads/feat/x", pushUrl: "git@github.com:o/r.git", repo: "o/r", upstream: null, setsUpstream: true, ahead: 2, title: "feat: the change", uncommitted: 1, existing: null, problem: null, ...over });
 const PR = { number: 9, url: "https://github.com/o/r/pull/9", lifecycle: "OPEN", mergeable: "MERGEABLE", review: "NONE", ci: "FAILURE", failingChecks: ["lint"] };
@@ -60,6 +60,7 @@ function deps(needs: NeedItem[] = [need({ id: "n1" }), need({ id: "n2", kind: "l
     setTreeDefaultAll: vi.fn(async (_on: boolean) => {}),
     relinkProject: vi.fn(async (_id: string, _v: string) => {}),
     importProjectIde: vi.fn(async (_id: string, _v: string) => {}),
+    importProjectEnvironment: vi.fn(async (_id: string, _v: string) => {}),
     endLease: vi.fn(async () => {}),
     browserOpen: vi.fn(async () => {}),
   };
@@ -261,6 +262,14 @@ describe("dispatchV3", () => {
     expect(d.ipc.relinkProject).toHaveBeenCalledWith("p-1a2b3c4d", "0123456789abcdef");
     await dispatchV3({ type: "need", item: need({ id: "i", kind: "update", subject: "project-drift:p-1a2b3c4d", who: "Shop", verb: "Import", version: "fedcba9876543210" }) }, d);
     expect(d.ipc.importProjectIde).toHaveBeenCalledWith("p-1a2b3c4d", "fedcba9876543210");
+    await waitFor(() => expect(d.refresh).toHaveBeenCalled());
+  });
+
+  it("a project in an environment repository is imported at the version shown (environment-repository 4.1)", async () => {
+    const d = deps();
+    await dispatchV3({ type: "need", item: need({ id: "e", kind: "update", subject: "project-environment:p-1a2b3c4d", who: "Shop", verb: "Import", version: "00ff00ff00ff00ff" }) }, d);
+    expect(d.ipc.importProjectEnvironment).toHaveBeenCalledWith("p-1a2b3c4d", "00ff00ff00ff00ff");
+    await waitFor(() => expect(d.toast).toHaveBeenCalledWith({ tone: "ok", text: t("needs.project.environmentImported", { project: "Shop" }) }));
     await waitFor(() => expect(d.refresh).toHaveBeenCalled());
   });
 

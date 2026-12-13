@@ -18,11 +18,13 @@ never a runtime dependency (R5) — Agent Switch keeps zero runtime
 | `src/agy-keychain.ts` | the per-profile macOS keychain for the Antigravity CLI (`agy`), its password kept in the login keychain, and its state | 6.3 |
 | `src/credentials.ts` | the read-only credential store per OS (Keychain then file on darwin, file elsewhere); it has no `write()` | 6.3 |
 | `src/locks.ts` | Claude Code's proper-lockfile-compatible lock (`withProperLock`) and its synchronous twin for the products' own stores (`withFileLockSync`) | 6.3 |
+| `src/session-pin.ts` | which profile holds a session a start names (Claude's `--resume` / `--continue`, Codex's `resume <id>`), for routing to prefer that account (or to report the holder as unusable); pure, declares its own `ProviderId` so it imports nothing outside the package | 6.3 |
 | `src/index.ts` | the package entry | 6.3 |
 | `bin/vendor.mjs` | writes the copy each product bundles (`apps/<product>/src/vendor/accounts`) | 6.3 |
 
-Each product's `src/keychain.ts`, `src/agy-keychain.ts`, `src/credentials.ts`
-and `src/locks.ts` re-export the copy, so their callers did not change.
+Each product's `src/keychain.ts`, `src/agy-keychain.ts`, `src/credentials.ts`,
+`src/locks.ts` and `src/session-pin.ts` re-export the copy, so their callers did
+not change.
 
 ## A change here reaches both products
 

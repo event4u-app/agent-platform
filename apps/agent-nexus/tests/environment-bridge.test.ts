@@ -187,3 +187,23 @@ test("Nexus stores nothing about environments: no store table, no file write in 
   const text = fs.readFileSync(path.join(SRC, "environment.ts"), "utf8");
   assert.doesNotMatch(text, /writeFile|appendFile|mkdir|createWriteStream|rmSync|renameSync|copyFile|from "\.\.?\/store\//);
 });
+
+test("treeEnvironments (tree roadmap 4.6): one read-only status call; each environment with its state and its folders; absent, a failed answer and a wrong shape are told apart", async () => {
+  const { treeEnvironments } = await import("../src/environment.js");
+  const body = { contract: ENVIRONMENT_CONTRACT, environments: [
+    { id: "app.a", state: "ready", tree: "a", trees: { app: { dir: "/r/.worktrees/a", source: "tree" }, api: { dir: "/api/.worktrees/a", source: "tree" } } },
+    { id: "app.b", state: "parked", tree: "b", trees: { app: { dir: "/r", source: "main" } } },
+    { id: 7, state: "ready" },
+  ], warnings: [] };
+  const d = deps(() => ({ status: 0, stdout: JSON.stringify(body) }));
+  assert.deepEqual(treeEnvironments(d.deps), { kind: "known", list: [
+    { id: "app.a", state: "ready", dirs: ["/r/.worktrees/a", "/api/.worktrees/a"], tree: "a" },
+    { id: "app.b", state: "parked", dirs: ["/r"], tree: "b" },
+  ] });
+  assert.deepEqual(d.calls.map((c) => c.args), [["status", "--json", "--read-only"]], "reading never sweeps or rewrites a record");
+  assert.equal(d.calls[0]!.timeoutMs, 10_000);
+  assert.deepEqual(treeEnvironments({ find: () => null }), { kind: "absent" });
+  assert.deepEqual(treeEnvironments(deps(() => ({ status: 1, stdout: JSON.stringify({ contract: ENVIRONMENT_CONTRACT, error: "x" }) })).deps), { kind: "unavailable", reason: "failed" });
+  assert.deepEqual(treeEnvironments(deps(() => ({ status: 0, stdout: JSON.stringify({ contract: ENVIRONMENT_CONTRACT }) })).deps), { kind: "unavailable", reason: "not-json" });
+  assert.deepEqual(treeEnvironments(deps(() => ({ status: null, stdout: "", timedOut: true })).deps), { kind: "unavailable", reason: "timeout" });
+});

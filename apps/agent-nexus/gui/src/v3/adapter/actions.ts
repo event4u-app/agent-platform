@@ -14,7 +14,7 @@ import { offerBranchDelete } from "./branch-offer.js";
 import { requestKind, requestsForMoves } from "../../vm/switch-requests.js";
 import type { Overlay, TerminalRun, Toast } from "../../vm/store.js";
 import type { ProviderId } from "../../transforms.js";
-import { answeredThere, PROJECT_DRIFT, PROJECT_RELINK, type NeedItem } from "../needs.js";
+import { answeredThere, PROJECT_DRIFT, PROJECT_ENVIRONMENT, PROJECT_RELINK, type NeedItem } from "../needs.js";
 import { holdUpdates, isUpdateItem } from "../update-later.js";
 import type { Appearance } from "../themes/resolve.js";
 import type { SessionMenuItem, V3Action } from "../window.js";
@@ -44,6 +44,8 @@ export interface DispatchIpc {
   relinkProject?(id: string, version: string): Promise<void>;
   /** `project import-ide <id> --expect V` (projects 1.5); absent: the offer is not answered here. */
   importProjectIde?(id: string, version: string): Promise<void>;
+  /** `project import-environment --project <id> --expect V` (environment-repository 4.1); absent: the offer is not answered here. */
+  importProjectEnvironment?(id: string, version: string): Promise<void>;
   /** `project set-default <id> --revision N …` (projects 2.1): the dialog's "Set as default"; absent: not offered to act. */
   setProjectDefault?(id: string, revision: number, c: ProjectDefaultChoice): Promise<unknown>;
   /** `project resolve [<dir>] --project <id>` (projects J4, J14): where a start in a stored project lands; absent: such a start does not run. */
@@ -581,6 +583,10 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
   if (n.kind === "update" && n.subject.startsWith(PROJECT_DRIFT) && deps.ipc.importProjectIde) {
     const id = n.subject.slice(PROJECT_DRIFT.length);
     return run(deps, t("actions.what.import"), deps.ipc.importProjectIde(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.imported", { project: n.who }) }), deps.refresh())));
+  }
+  if (n.kind === "update" && n.subject.startsWith(PROJECT_ENVIRONMENT) && deps.ipc.importProjectEnvironment) {
+    const id = n.subject.slice(PROJECT_ENVIRONMENT.length);
+    return run(deps, t("actions.what.import"), deps.ipc.importProjectEnvironment(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.environmentImported", { project: n.who }) }), deps.refresh())));
   }
   if (n.kind === "update" && n.subject === "worktree-default" && deps.ipc.setTreeDefaultAll) {
     // The one-time offer (ADR-012 3 as amended): Turn on is the default for every repository; it is not offered again.
