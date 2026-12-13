@@ -453,10 +453,28 @@ reaches every member's sessions.
       `fetch` and `update-ref` write by absolute path during their run, and whether `GIT_DIR=.` from a held folder
       keeps them relative; record what stays. Closes when each git call 5.5 lists has a measured row (macOS rows in
       5.5's panel record).
-- [ ] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
+- [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
       when each runs through the held form (or records why not) with a step sweep.
+      done (2026-12-13): all three run through the held form, each sweep seen red against main first.
+      `worktrees remove` no longer runs `git worktree remove` (it deletes by the registered path, so holding git's
+      working directory would not help): `NX:src/start-choice.ts` `removeLinkedTree` keeps git's refusals (locked, a
+      submodule by `worktrees/<id>/modules` or a gitlink in the index, modified or untracked files, read in the held tree
+      with `GIT_DIR=.git`), then removes the tree and its entry through `dropTree`'s confined removes; the branch stays.
+      `fetchMember` (`NX:src/project-git.ts`) holds the member's own git directory, reached by plain names from the held
+      member (a linked tree's entry from its repository's git directory, read from the `.git` file, since git names it by
+      its target), and fetches there with `GIT_DIR=.` and `--no-recurse-submodules` (a recursion would reach each
+      submodule by path). Agent Environment's `fetch` (`apps/agent-environment/src/setup.ts`) holds `<member>/.git`
+      reached from the pinned repository (`confinedFolder`) through `runGit({ held })`; its read checks now pass
+      `--no-optional-locks`, which stops `git status` refreshing the index by path. Tests: `NX:tests/held-writes-elsewhere.test.ts`
+      (removal with `.worktrees`, the tree or the git directory swapped before or after any step, git calls included;
+      fetch with the member or its git directory swapped; a linked-tree member and its swapped entry; submodule kept),
+      `NX:tests/worktrees.test.ts` (no `git worktree remove` call, untracked file keeps the tree),
+      `apps/agent-environment/tests/setup.test.ts` 5.5c sweeps (member and its `.git` swapped before or after any step;
+      neutralising the hold turns the `.git` sweep red). The step sweep moved to `NX:tests/step-sweep.ts`, shared with
+      `NX:tests/task-folder-confined.test.ts`. What stays: the root class of 5.5a (a member or repository ancestor swapped
+      before its first real-path read is trusted) and git's own run (5.5b).
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
