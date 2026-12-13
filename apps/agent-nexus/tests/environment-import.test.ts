@@ -135,7 +135,7 @@ test("import refuses: agent-environment absent, its refusal passed on, no member
   const refusing = fake(() => ({ status: 1, json: { contract: 1, error: { exit: 1, message: "no environment repository above /x" } } }));
   assert.throws(() => importEnvironment({ dir: repo }, { file, deps: refusing.deps }), (e: unknown) => e instanceof ProjectError && e.code === "environment-refused" && /no environment repository above/.test(e.message));
   const none = fake(() => ({ status: 0, json: { ...view(repo), members: view(repo).members.map((m) => ({ ...m, state: "missing" })) } }));
-  assert.throws(() => importEnvironment({ dir: repo }, { file, deps: none.deps }), (e: unknown) => e instanceof ProjectError && e.code === "no-member" && /agent-environment setup/.test(e.message));
+  assert.throws(() => importEnvironment({ dir: repo }, { file, deps: none.deps }), (e: unknown) => e instanceof ProjectError && e.code === "no-member" && /agent-nexus project setup /.test(e.message));
   const lonely = createProject("Lonely", [gitRepo(path.join(tmp(), "lonely"))], { file });
   assert.throws(() => importEnvironment({ project: lonely.id }, { file, deps: refusing.deps }), (e: unknown) => e instanceof ProjectError && e.code === "no-environment");
   assert.equal(readProjects(file).projects.length, 1, "nothing written by any refusal");

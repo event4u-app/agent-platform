@@ -187,8 +187,27 @@ reaches every member's sessions.
       reaches the parent repository); `AE:tests/setup.test.ts` (clone at a nested path on the named branch,
       optional only with `--with`, fetch without touching the tree, dirty and not-a-repository untouched,
       outside skipped, idempotent, CLI exit 1 on a failed member). The Nexus pass-through is 2.1b.
-- [ ] **2.1b `agent-nexus project setup`** passes `setup` through Nexus's bridge to Agent Environment.
-      ready (rescreen 2026-12-12): the bridge is built (`NX:src/environment.ts:188` `callEnvironment`, env-from-nexus 1.1–1.3, #158); `NX:src/commands/environment.ts` passes every product command but `mcp`, `init`, `project`, `setup`, `caches` through, and `NX:src/commands/project.ts` has no `setup`. The bridge needs a change too: `setup` is not in `ACTS` (`NX:src/environment.ts:63`), so it gets the 10 s read timeout; output is buffered and the folder must be passed as `cwd`. `AE:src/commands/project.ts:57` `setupCommand` prints its result only at the end (no `--detach`). Open PRs #169 and #170 edit `NX:src/environment.ts` and `help.ts`: start after them or expect a merge.
+- [x] **2.1b `agent-nexus project setup`** passes `setup` through Nexus's bridge to Agent Environment.
+      done: 2026-12-13, `NX:src/environment-setup.ts` (`setupEnvironment`: one `agent-environment setup --json
+      --dir=<dir> [--with=<m>]… [--undo]` call run in the repository's folder — `<dir>`, or with `--project` the
+      repository the project was imported from, else the one above its main member; stdin never handed over; a
+      failed member is exit 1 with every outcome, a refusal or no answer an error), `NX:src/environment.ts`
+      (`SETUP_TIMEOUT_MS`, 30 min: `setup` had the 10 s read timeout), `NX:src/commands/project.ts` (`project
+      setup [<dir> | --project P] [--with M,… | --undo] [--json]`, a "Cloning the missing members…" line on stderr
+      before the wait, since the product answers only at the end; the way out `--undo` is named after a clone),
+      help + snapshots, `NX:docs/contracts/project.md` § Setting up an environment repository, the CLI reference
+      page. `project import-environment`'s "not checked out" hint and its `no-member` error now name
+      `agent-nexus project setup <repo>`. Who may: the product's rule (the caller's environment travels with the
+      call); no `remote rpc` method, MCP tool or window action runs it (pinned in `NX:tests/environment-setup.test.ts`
+      and two refused cases in `NX:gui/src-tauri/cli-allowlist.cases.json`). Tests: `NX:tests/environment-setup.test.ts`
+      (injected spawn: timeout, args, cwd, `--project` resolution, refusals; the timeout and call tests seen red by
+      neutralising the `setup` timeout), `NX:tests/environment-setup-cli.test.ts` (a stand-in agent-environment on
+      PATH: text and `--json`, a failed member, `--undo` with `--project`, usage and refusal), the import tests'
+      new hint (seen red). Nothing is cloned in any test. Codex review: the text form printed the product's strings
+      raw, so a Git message in a reason could carry terminal controls — now made inert with `printable`, the
+      refusal message too (both tests seen red); `--undo` with `--with` is refused before any call (`bad-value`,
+      seen red) and the usage says `[--with M,… | --undo]`; the access test's name narrowed to what it checks. Second Codex pass: a folder and `--project` together
+      ran in the folder and ignored the project; now refused (`bad-value`, test seen red).
 - [x] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
       never removed.
       done: 2026-12-12, store `setups` (`AE:src/stores.ts`, `AE:store-manifest.json`), `setup --undo`;
@@ -201,8 +220,8 @@ reaches every member's sessions.
       done: 2026-12-12, `AE:src/project-init.ts` (`project init [--repo [<name>=]<dir>]… [--write [--into]]`:
       members from a folder of checkouts or `--repo`, remote and branch read from `.git` files, no process; a
       remote with a credential is left out and named); `AE:tests/project-init.test.ts`. From a Nexus project:
-      Nexus passes its project's folders as `--repo` through its bridge (2.1b's blocker); nothing reads
-      `projects.json` from here.
+      Nexus passes its project's folders as `--repo` through its bridge (`project share-environment`, #173,
+      via `project init --update`; the bridge itself is #158); nothing reads `projects.json` from here.
 - [x] **2.2b Review residue of `setup` / `setup --undo`** (Codex review during the merge of main into #138,
       2026-12-12; code as on main since #139, not changed by that merge). Each with a failing test first:
       (a) undo trusts `submodule.<name>.ignore=all`, so an edited file inside an initialised submodule is
@@ -312,6 +331,8 @@ reaches every member's sessions.
       English output only, no GUI text; platforms: forward-slash member paths, backslash and drive letters
       refused, symlink cases skip only where Windows lacks the privilege. What the app may run (Nexus's
       allowlist), Nexus's languages and tray arrive with the bridge (2.1b's blocker).
+      2.1b (2026-12-13): Nexus's `project setup` is a CLI command only; no window action, so the allowlist
+      refuses it (two cases) and adds no text in either language, and the tray shows nothing of it.
 
 ## Phase 5 — Task folders (WQ-4: ADR-012 option B, below the environment repository)
 

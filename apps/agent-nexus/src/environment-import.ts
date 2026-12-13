@@ -138,7 +138,7 @@ export interface ImportResult {
   project: Project;
   /** Member paths added to the project. */
   added: string[];
-  /** Members the file lists that are not checked out (agent-environment setup clones them). */
+  /** Members the file lists that are not checked out (`agent-nexus project setup` clones them). */
   missing: { name: string; path: string; state: string }[];
 }
 
@@ -164,7 +164,7 @@ export function importEnvironment(input: { dir?: string; project?: string; expec
   const present = v.members.filter((m) => m.state === "present");
   const missing = v.members.filter((m) => m.state !== "present").map((m) => ({ name: m.name, path: m.path, state: m.state }));
   const target = into ?? projects.find((p) => p.environment === repository) ?? null;
-  if (!present.length && !target) throw new ProjectError("no-member", `no member of ${repository} is checked out; run agent-environment setup there first`);
+  if (!present.length && !target) throw new ProjectError("no-member", `no member of ${repository} is checked out; clone them first: agent-nexus project setup ${repository}`);
 
   if (target) {
     const have = new Set(target.members.map((m) => m.path));
