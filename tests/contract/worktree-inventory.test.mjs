@@ -66,9 +66,10 @@ test("agent-nexus: reads exactly those fields of that shape", { skip }, async ()
   const built = path.join(ROOT, "apps", "agent-nexus", "dist", "worktrees.js");
   assert.ok(fs.existsSync(built), "build agent-nexus first");
   process.env.AGENT_SWITCH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "contract-wt-"));
-  const { inventoryVerdicts } = await import(pathToFileURL(built).href);
+  const { inventoryVerdicts, treeKey } = await import(pathToFileURL(built).href);
   const doc = { trunk: "refs/remotes/origin/main", rows: [{ path: "/r", classification: "review", reasons: ["main"] }, { path: "/r/.worktrees/a", classification: "safe", reasons: [] }, { path: "/r/.claude/worktrees/b", classification: "live", reasons: ["live session"] }], counts: {} };
   const v = inventoryVerdicts(JSON.stringify(doc));
-  assert.deepEqual(v.get("/r/.worktrees/a"), { removable: true, reasons: [] });
-  assert.deepEqual(v.get("/r/.claude/worktrees/b"), { removable: false, reasons: ["live session"] });
+  // Keyed for comparison (`treeKey`): on Windows the key has backslashes and no case, so a raw spelling finds nothing.
+  assert.deepEqual(v.get(treeKey("/r/.worktrees/a")), { removable: true, reasons: [] });
+  assert.deepEqual(v.get(treeKey("/r/.claude/worktrees/b")), { removable: false, reasons: ["live session"] });
 });
