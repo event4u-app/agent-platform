@@ -586,7 +586,11 @@ export function treesRootConfined(main: string): ConfinedDir {
 export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions = {}): MadeWorktree {
   // The start's own repository first: a commondir file in its .git makes git (and `worktree list`) name another
   // repository, whose checkout would get the tree (5.5d review).
-  if (!commonDir(cwd)) throw new Error(`could not make a worktree: ${cwd} has no git directory of its own (a commondir file there names another one)`);
+  if (!commonDir(cwd)) {
+    // Outside any repository this says so (gitToplevel throws); inside one, the git directory is not its own.
+    gitToplevel(cwd);
+    throw new Error(`could not make a worktree: ${cwd} has no git directory of its own (a commondir file there names another one)`);
+  }
   if (o.at) return newTaskTree(cwd, o, o.at);
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
   const top = gitToplevel(cwd);
