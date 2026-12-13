@@ -46,6 +46,7 @@ environments/<id>/env/compose.env     values for the model's own ${VAR}
 ops/<op>.json, ops/<op>.events.jsonl  operation records and their events
 templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
 setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
+roots/<16 hex>.json                   the pinned device and inode of one environment repository's folder (§ Environment repository)
 share-confirm/<id>.json               a window's one-time confirmation of a share, consumed by it (§ Sharing)
 ```
 
@@ -226,6 +227,49 @@ project section. An `agent-environment.yml` without one (a flat manifest) is pas
 one that does not parse stops the walk (exit 2). An environment repository inside
 another is refused (exit 2). None above: `project` and `setup` exit 1; `init` writes as
 without one.
+
+**The root's identity** (roadmap 5.5a). The walk reads a path; a folder above the
+repository swapped for a link before that read sends it, and everything acting on its
+answer, to the link's target, which no path check can tell from a real folder. So the
+repository's folder is **pinned** where it is registered on this machine: its device and
+inode (`fs.statSync(…, {bigint: true})`; on Windows the volume serial number and the
+64-bit file index Windows reports) go into `roots/<16 hex>.json` of the home, written by `setup`'s
+first run in the repository and by `project pin`; a repository reached through a link
+(or junction) above it also keeps that path (`via`). Every read (`project`, `setup`,
+`setup --undo`, `init`, `project init`, and the manifest `plan`, `up` and `doctor` read,
+also given by `--manifest`, `--into` or `--out`) then refuses with exit 2 and
+`{"error": {"code": "root-pin-mismatch", "kind": "replaced" | "moved", "repository", "pinned": {dir, via?, dev, ino, at}, "repin", "unpin", "repin_dir", "unpin_dir", …}}`
+before any file there is read, when a pinned path (or its `via`) on the way to the
+starting folder holds another folder now, when the folder found is not the one pinned at
+its path (`replaced`), or when the pinned folder is found at another path (`moved`).
+`repin` and `unpin` are the commands that resolve it (a path with a space quoted for the
+platform's shell), `repin_dir` and `unpin_dir` their paths:
+
+- `project pin [--dir <dir>]` pins the repository above `<dir>` as it is now
+  (`{repository, pin: {dir, via?, dev, ino, at}, changed: "new" | "same" | "replaced", dropped}`).
+  A first pin is open to every caller (the first registration is trusted) and is published
+  only when no pin of that path exists (setup's first pin likewise, and only for the
+  folder it read); replacing a pin — after a real move, or of a folder replaced at its
+  path — is a person's act, and the new pin is written before an old one is removed.
+- `project unpin [--dir <dir>]` removes the pin of that path (also when the folder is
+  gone): a person's act (`{dir, removed}`). `setup --undo` leaves the pin.
+
+`project --json` carries `pin` (null when the repository was never pinned), so a caller
+acting on the folder later (Agent Nexus's task folders) checks the folder again against
+it. A repository never pinned is read as before. A file system without a stable index
+(`ino` 0, as FAT/exFAT may give) has nothing to pin: `project pin` refuses and `setup`
+pins nothing. A pin store or identity that cannot be read is refused, never taken for
+"no pin".
+
+Stated limits: the pins live in the home like every store here, so a process of the same
+user that writes the home (or points `EVENT4U_ENVIRONMENT_HOME` elsewhere) can change
+them; the pin closes the swap of a folder above the repository between registration and a
+read, not a writer of the home. A process started inside the swapped folder gets its real
+path from the system, so the spelled path is not seen there; the original folder, when a
+shell still holds it, is found at its new place and refused as `moved`. On Windows the
+caller check reads no process table and so counts every caller as an agent (as for every
+person's act): there the way out is deleting the pin file (`agent-environment home` names
+it).
 
 **`init`** without `--out` writes into that environment repository. When its file has
 only a project section, the proposal is appended as the environment section (the file's

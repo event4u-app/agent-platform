@@ -117,7 +117,7 @@ test("1.2: the walk goes up past a member's .git to the environment repository",
   const module = path.join(repo, "shop-api", "app", "Modules", "DailyReport");
   fs.mkdirSync(module, { recursive: true });
   gitDir(path.join(repo, "shop-api"));
-  const found = findEnvironmentRepository(module);
+  const found = findEnvironmentRepository(module, null);
   assert.ok(found);
   assert.equal(found.dir, fs.realpathSync.native(repo));
   assert.equal(found.file, path.join(fs.realpathSync.native(repo), MANIFEST_FILE));
@@ -130,16 +130,16 @@ test("1.2: a main repository's manifest without a project section is passed over
   fs.mkdirSync(api);
   gitDir(api);
   fs.writeFileSync(path.join(api, MANIFEST_FILE), "schema: 1\nname: shop\nenvironment:\n  compose: { files: [compose.yml] }\n  gateway: { routes: [ { path: /, service: api, port: 80 } ] }\n");
-  assert.equal(findEnvironmentRepository(api)?.dir, fs.realpathSync.native(repo));
+  assert.equal(findEnvironmentRepository(api, null)?.dir, fs.realpathSync.native(repo));
   // This product's flat manifest names its project with `project: <id>`: a name, not a section.
   fs.writeFileSync(path.join(api, MANIFEST_FILE), "version: 1\nproject: shop\ncompose: { files: [compose.yml] }\ngateway: { routes: [ { path: /, service: api, port: 80 } ] }\n");
-  assert.equal(findEnvironmentRepository(api)?.dir, fs.realpathSync.native(repo));
+  assert.equal(findEnvironmentRepository(api, null)?.dir, fs.realpathSync.native(repo));
 });
 
 test("1.2: no environment repository above is null, not an error", (t) => {
   const dir = tempDir(t);
   fs.mkdirSync(path.join(dir, "plain"));
-  assert.equal(findEnvironmentRepository(path.join(dir, "plain")), null);
+  assert.equal(findEnvironmentRepository(path.join(dir, "plain"), null), null);
 });
 
 test("1.2: an environment repository inside another one is refused", (t) => {
@@ -147,19 +147,19 @@ test("1.2: an environment repository inside another one is refused", (t) => {
   const inner = path.join(outer, "shop-api");
   fs.mkdirSync(inner);
   fs.writeFileSync(path.join(inner, MANIFEST_FILE), PROJECT.replace("name: shop", "name: inner"));
-  assert.throws(() => findEnvironmentRepository(inner), (e: { exit?: number; message: string }) => e.exit === 2 && /inside/.test(e.message));
+  assert.throws(() => findEnvironmentRepository(inner, null), (e: { exit?: number; message: string }) => e.exit === 2 && /inside/.test(e.message));
 });
 
 test("1.2: a broken file on the walk stops it with a refusal that names the file", (t) => {
   const repo = envRepo(t, "schema: 1\nname: [unclosed\n");
   const below = path.join(repo, "x");
   fs.mkdirSync(below);
-  assert.throws(() => findEnvironmentRepository(below), (e: { exit?: number; message: string }) => e.exit === 2 && e.message.includes(MANIFEST_FILE));
+  assert.throws(() => findEnvironmentRepository(below, null), (e: { exit?: number; message: string }) => e.exit === 2 && e.message.includes(MANIFEST_FILE));
 });
 
 test("1.2: an invalid project section is refused with every error", (t) => {
   const repo = envRepo(t, PROJECT.replace("main: api", "main: db"));
-  assert.throws(() => readProject(repo), (e: { exit?: number; message: string }) => e.exit === 2 && /project\.main/.test(e.message));
+  assert.throws(() => readProject(repo, null), (e: { exit?: number; message: string }) => e.exit === 2 && /project\.main/.test(e.message));
 });
 
 test("1.2: members with their state: present, missing, not a repository, outside; modules with their agents folder", (t) => {
@@ -179,7 +179,7 @@ project:
   fs.mkdirSync(path.join(repo, "shop-api", "app", "Modules", "DailyReport"), { recursive: true });
   gitDir(path.join(repo, "shop-api"));
   fs.mkdirSync(path.join(repo, "docs"));
-  const view = readProject(path.join(repo, "shop-api", "app"));
+  const view = readProject(path.join(repo, "shop-api", "app"), null);
   const state = Object.fromEntries(view.members.map((m) => [m.name, m.state]));
   assert.deepEqual(state, { api: "present", web: "missing", docs: "not-a-repository", lib: "outside" });
   assert.equal(view.here, "api");
@@ -196,14 +196,14 @@ test("1.2: a member folder that is a symlink out of the repository is outside", 
     t.skip("symlinks need a privilege here (Windows without developer mode)");
     return;
   }
-  assert.equal(readProject(repo).members[0]?.state, "outside");
+  assert.equal(readProject(repo, null).members[0]?.state, "outside");
 });
 
 test("1.2: a Windows-style relative member path with backslashes is refused, forward slashes work on every platform", (t) => {
   const repo = envRepo(t, "schema: 1\nname: shop\nproject:\n  members:\n    api: { path: group/shop-api }\n");
   fs.mkdirSync(path.join(repo, "group", "shop-api"), { recursive: true });
   gitDir(path.join(repo, "group", "shop-api"));
-  const view = readProject(repo);
+  const view = readProject(repo, null);
   assert.equal(view.members[0]?.dir, path.join(view.repository, "group", "shop-api"));
   assert.equal(view.members[0]?.state, "present");
 });
@@ -255,7 +255,7 @@ test("review 2: a .git segment in a member or module path is refused, in any cas
 test("review 2: a member that is the environment repository's own folder is outside", (t) => {
   const repo = envRepo(t, "schema: 1\nname: shop\nproject:\n  members:\n    self: { path: ../shop-environment }\n");
   gitDir(repo);
-  const view = readProject(repo);
+  const view = readProject(repo, null);
   assert.equal(view.members[0]?.state, "outside");
   assert.equal(view.here, null);
 });
@@ -292,7 +292,7 @@ test("review 8: a member reached through an in-repository symlink is still here"
     t.skip("symlinks need a privilege here (Windows without developer mode)");
     return;
   }
-  const view = readProject(path.join(real, "sub"));
+  const view = readProject(path.join(real, "sub"), null);
   assert.equal(view.members[0]?.state, "present");
   assert.equal(view.here, "api");
 });

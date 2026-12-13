@@ -6,8 +6,9 @@ import * as path from "node:path";
 import { isMap, isScalar, parseDocument } from "yaml";
 
 import { notFound, refused } from "./errors.js";
-import { exists, realOrPlanned } from "./home.js";
+import { type Env, exists, realOrPlanned } from "./home.js";
 import { MANIFEST_FILE, type ManifestError, parseProjectFile, type Project, type ProjectFile } from "./manifest.js";
+import { identityAt, type Identity, pinCheck, type RootPin } from "./root-pin.js";
 
 export interface EnvironmentRepository {
   /** The repository's real folder. */
@@ -16,6 +17,10 @@ export interface EnvironmentRepository {
   readonly name: string;
   readonly project: Project;
   readonly parsed: ProjectFile;
+  /** Its pin on this machine (roadmap 5.5a), or null: never pinned, or read without the home's pins. */
+  readonly pin: RootPin | null;
+  /** The folder's device and inode when it was read (null: no stable identity), so a registration pins what was read. */
+  readonly identity: Identity | null;
 }
 
 /** What is on disk at a member's path; the reader starts no process, so a dirty tree is setup's to find. */
@@ -52,6 +57,8 @@ export interface ProjectView {
   readonly here: string | null;
   readonly members: readonly MemberView[];
   readonly modules: readonly ModuleView[];
+  /** The repository's pin (device and inode, roadmap 5.5a), or null; a caller acting on the folder later checks it again. */
+  readonly pin: { dir: string; dev: string; ino: string; at: string } | null;
 }
 
 /** `b` is `a` or below it. */
@@ -80,16 +87,22 @@ function errorList(file: string, errors: readonly ManifestError[]): string {
  * The environment repository `start` lies in: the nearest folder upward whose
  * agent-environment.yml has a project section, past any member's `.git`. Null
  * when there is none. Refused (exit 2) when that repository lies inside another
- * one, or when its file is invalid.
+ * one, or when its file is invalid. With `pins` (the home's environment), a repository pinned on this
+ * machine whose folder is not the pinned one any more is refused before its file is read (root-pin.ts);
+ * null reads without the pins (tests of the walk, and `project pin` itself).
  */
-export function findEnvironmentRepository(start: string): EnvironmentRepository | null {
+export function findEnvironmentRepository(start: string, pins: Env | null): EnvironmentRepository | null {
   const abs = path.resolve(start);
+  // Pinned paths on the way, as spelled, before anything is read there (also before a missing start is reported).
+  const check = pins === null ? null : pinCheck(pins);
+  check?.spelled(abs);
   if (!exists(abs)) throw notFound(`${abs} does not exist`);
   let dir = fs.realpathSync.native(abs);
   if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir);
   let found: string | null = null;
   for (let d = dir; ; d = path.dirname(d)) {
     const f = path.join(d, MANIFEST_FILE);
+    check?.candidate(d);
     if (exists(f) && fs.statSync(f).isFile() && hasProjectSection(f)) {
       if (found !== null) throw refused(`the environment repository ${found} lies inside another one, ${d}; one project has one environment repository, so neither is read`, { file: path.join(found, MANIFEST_FILE), outer: f });
       found = d;
@@ -97,10 +110,12 @@ export function findEnvironmentRepository(start: string): EnvironmentRepository 
     if (path.dirname(d) === d) break;
   }
   if (found === null) return null;
+  const pin = check === null ? null : check.found(found);
+  const identity = identityAt(found);
   const file = path.join(found, MANIFEST_FILE);
   const { file: parsed, errors } = parseProjectFile(fs.readFileSync(file, "utf8"), found);
   if (!parsed || !parsed.project) throw refused(`${file} is no valid project file:\n${errorList(file, errors)}`, { file, errors });
-  return { dir: found, file, name: parsed.name, project: parsed.project, parsed };
+  return { dir: found, file, name: parsed.name, project: parsed.project, parsed, pin, identity };
 }
 
 function memberState(repo: string, dir: string): MemberState {
@@ -137,12 +152,12 @@ export function projectView(repo: EnvironmentRepository, start: string): Project
     dir: path.join(repo.dir, ...(p.members[mod.member] as { path: string }).path.split("/"), ...mod.path.split("/")),
     agents: `agents/${mod.member}/${mod.path}`,
   }));
-  return { repository: repo.dir, file: repo.file, name: repo.name, environment: repo.parsed.environment !== undefined, main: p.main ?? null, here, members, modules };
+  return { repository: repo.dir, file: repo.file, name: repo.name, environment: repo.parsed.environment !== undefined, main: p.main ?? null, here, members, modules, pin: repo.pin ? { ...repo.pin } : null };
 }
 
 /** The environment repository of `start` and its view; not found is exit 1. */
-export function readProject(start: string): ProjectView {
-  const repo = findEnvironmentRepository(start);
+export function readProject(start: string, env: Env | null): ProjectView {
+  const repo = findEnvironmentRepository(start, env);
   if (repo === null) throw notFound(`no environment repository above ${path.resolve(start)}: no ${MANIFEST_FILE} with a project section in it or any folder above`);
   return projectView(repo, start);
 }
@@ -159,5 +174,6 @@ export function projectText(v: ProjectView): string {
     out.push("modules");
     for (const mod of v.modules) out.push(`  ${mod.member}:${mod.path} -> ${mod.agents}`);
   }
+  out.push(v.pin ? `pinned: device ${v.pin.dev}, inode ${v.pin.ino}, since ${v.pin.at}` : "not pinned on this machine (setup or project pin pins it)");
   return `${out.join("\n")}\n`;
 }

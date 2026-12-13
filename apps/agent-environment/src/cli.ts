@@ -65,6 +65,7 @@ export function realDeps(io: Io): Deps {
     http: fetchProbe,
     caller: lazyCaller(() => callerFrom(io.env, readAncestry())),
     cwd: process.cwd(),
+    pins: io.env,
     notifier: osNotifier(),
     spawnDetached(args) {
       const child = spawn(process.execPath, [fileURLToPath(new URL("./index.js", import.meta.url)), ...args], { detached: true, stdio: "ignore", env: { ...process.env, ...io.env }, windowsHide: true });

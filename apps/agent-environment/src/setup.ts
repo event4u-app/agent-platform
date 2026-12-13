@@ -12,6 +12,7 @@ import type { GuardInput } from "./guard.js";
 import { type Env, exists, homePath, openHome, realOrPlanned, writeGuarded } from "./home.js";
 import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
 import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
+import { pinOnFirstSetup, type RootPin } from "./root-pin.js";
 import { asideConfined, type ConfinedDir, stillConfined } from "./vendor/app-support/plain-dir.js";
 
 const STORE = "setups";
@@ -38,6 +39,10 @@ export interface SetupResult {
   readonly ok: boolean;
   /** Paths of members present inside the environment repository that its own Git does not ignore. */
   readonly unignored: readonly string[];
+  /** The repository's pin (roadmap 5.5a), or null. */
+  readonly pin: RootPin | null;
+  /** This run made the pin (the repository's first registration). */
+  readonly pinned: boolean;
 }
 
 export interface UndoResult {
@@ -78,8 +83,8 @@ export function setupName(repo: EnvironmentRepository): string {
   return `${repo.name}-${createHash("sha256").update(repo.dir).digest("hex").slice(0, 12)}`;
 }
 
-function openRepository(start: string): EnvironmentRepository {
-  const repo = findEnvironmentRepository(start);
+function openRepository(start: string, env: Env): EnvironmentRepository {
+  const repo = findEnvironmentRepository(start, env);
   if (repo === null) throw notFound(`no environment repository above ${path.resolve(start)}: no ${MANIFEST_FILE} with a project section in it or any folder above`);
   return repo;
 }
@@ -348,11 +353,16 @@ function unignoredMembers(env: Env, repo: EnvironmentRepository, members: readon
 
 /** Clones missing members, fetches clean present ones, skips everything else and says why; records what it cloned. */
 export function setup(input: { env: Env; start: string; with: readonly string[]; guard: GuardInput }): SetupResult {
-  const repo = openRepository(input.start);
+  const repo = openRepository(input.start, input.env);
   const view = projectView(repo, input.start);
   const names = view.members.map((m) => m.name);
   const unknown = input.with.filter((w) => !names.includes(w));
   if (unknown.length) throw usage(`no member ${unknown.map((u) => JSON.stringify(u)).join(", ")} in ${repo.file}; members: ${names.join(", ")}`);
+  // The repository's registration on this machine (roadmap 5.5a): its first setup pins its folder, so a later
+  // read refuses a folder swapped in at its path; never re-pins (that is project pin, a person's act).
+  const first = repo.pin === null ? pinOnFirstSetup(input.env, input.guard, input.start, repo.dir, repo.identity) : null;
+  const pin = repo.pin ?? first?.pin ?? null;
+  const pinned = first?.made === true;
   const name = setupName(repo);
   const decide = (m: MemberView): Outcome | "clone" | "fetch" => {
     if (m.state === "outside") return { result: "skipped", reason: "outside the environment repository; setup only places members below it" };
@@ -385,7 +395,7 @@ export function setup(input: { env: Env; start: string; with: readonly string[];
   });
   const record = updateRecord(input.env, input.guard, repo, name, (cur) => [...cur.filter((e) => !planned.has(e.member) && (e.pending || exists(e.dir))), ...cloned]);
   const unignored = unignoredMembers(input.env, repo, view.members);
-  return { repository: repo.dir, file: repo.file, name: repo.name, members, record, ok: members.every((m) => m.result !== "failed"), unignored };
+  return { repository: repo.dir, file: repo.file, name: repo.name, members, record, ok: members.every((m) => m.result !== "failed"), unignored, pin, pinned };
 }
 
 /** What in a checkout is the person's, or null when it holds nothing but what setup cloned. */
@@ -731,7 +741,7 @@ function carryParents(repoDir: string, gone: readonly Entry[], left: readonly En
 /** Removes the members setup cloned that hold nothing of the person's; names every other one and why it stays. */
 export function undoSetup(input: { env: Env; start: string; guard: GuardInput }): UndoResult {
   const env = pinHome(input.env);
-  const repo = openRepository(input.start);
+  const repo = openRepository(input.start, input.env);
   const view = projectView(repo, input.start);
   const name = setupName(repo);
   const entries = readRecord(env, name);
@@ -770,6 +780,7 @@ export function setupText(r: SetupResult): string {
   for (const m of r.members) out.push(`  ${m.name.padEnd(w1)} ${m.path.padEnd(w2)} ${m.result}${m.reason ? `  (${m.reason})` : ""}`);
   if (r.unignored.length) out.push(`not ignored by ${path.basename(r.repository)}'s Git: add these to its .gitignore: ${r.unignored.join(", ")}`);
   out.push(r.record ? `record: ${r.record}` : "record: none (setup cloned nothing)");
+  if (r.pinned && r.pin) out.push(`pinned: ${r.repository} (device ${r.pin.dev}, inode ${r.pin.ino}); after a move: agent-environment project pin`);
   return ascii(`${out.join("\n").replace(/ +$/gm, "")}\n`);
 }
 

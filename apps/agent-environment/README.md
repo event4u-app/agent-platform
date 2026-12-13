@@ -44,6 +44,8 @@ agent-environment project               # the environment repository above this 
 agent-environment project init --write  # propose its project section from a folder of checkouts
 agent-environment setup                 # clone the missing members, fetch the clean present ones
 agent-environment setup --undo          # remove only what setup cloned and holds nothing local
+agent-environment project pin           # pin the repository's folder again after you moved it (setup pins it first)
+agent-environment project unpin         # drop that pin (a person's act)
 agent-environment help
 ```
 
@@ -73,6 +75,8 @@ section is the manifest above without `version` and `project`. Planned in
 | `project init --update [--write --expect <version>]` | shows the members an existing file does not list and what differs on disk; `--write` adds them at the version shown, the rest of the file stays as written (the change is yours to commit) |
 | `setup [--with <member>]…` | clones every missing member at its place, fetches clean present ones, never touches one with changes |
 | `setup --undo` | removes only what `setup` cloned, and only members with nothing local; names every member it keeps |
+| `project pin [--dir <dir>]` | pins the environment repository's folder (device and inode); every read then refuses another folder at its path, or the folder found elsewhere; `setup` pins on its first run; replacing a pin is a person's act |
+| `project unpin [--dir <dir>]` | removes that pin, also when the folder is gone (a person's act); `setup --undo` leaves it |
 
 Every command finds the manifest in an environment repository above the folder;
 `init` writes into it, and appends the environment section to a file that has

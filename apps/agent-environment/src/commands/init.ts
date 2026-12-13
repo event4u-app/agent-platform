@@ -2,7 +2,7 @@ import { propose, writeProposal } from "../init.js";
 import type { Ctx } from "./context.js";
 
 export function initCommand(c: Ctx): number {
-  const p = propose(c.deps.cwd, c.a.one.get("out"));
+  const p = propose(c.deps.cwd, c.a.one.get("out"), c.env);
   const print = c.a.flags.has("print");
   const w = print ? null : writeProposal(p, c.a.flags.has("force"), c.deps.guard);
   const human = print

@@ -12,6 +12,7 @@ import { busy, EnvError, failed, refused } from "./errors.js";
 import { GATEWAY_SERVICE, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
+import { checkFolderPin } from "./root-pin.js";
 import { BUILT_IN, checkClockValue, checkDuration, type Clock, type Clocks, deadlineOf, endShare, parseDuration, judgeLifetime, type LifetimeRules, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
 import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./manifest.js";
 import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
@@ -53,6 +54,8 @@ export interface Deps {
   changes?: ChangeReader;
   /** How another machine is reached (machine.ts); default: ssh. */
   ssh?: SshTransport;
+  /** The home whose pins a manifest's folder is checked against (roadmap 5.5a); absent: not checked (tests). */
+  pins?: Env;
   /** The folder of this package (machine install sends it). */
   packageDir?: () => string | null;
 }
@@ -65,7 +68,10 @@ export interface Target {
 }
 
 export function resolveTarget(deps: Deps, opts: { manifest?: string; tree?: string | null; treeDirs?: Record<string, string> }): Target {
-  const manifest = loadManifest(findManifest(deps.cwd, opts.manifest));
+  const file = findManifest(deps.cwd, opts.manifest);
+  // A manifest in a pinned environment repository whose folder is another one now is never read (roadmap 5.5a).
+  if (deps.pins) checkFolderPin(deps.pins, path.dirname(file));
+  const manifest = loadManifest(file);
   const tree = opts.tree ?? treeOf(deps.cwd);
   return { manifest, tree, id: envId(manifest.project, tree), treeDirs: opts.treeDirs ?? {} };
 }

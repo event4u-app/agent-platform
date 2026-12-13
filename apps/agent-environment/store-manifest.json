@@ -381,6 +381,30 @@
       "note": "Written by setup (environment-repository roadmap 2.1, 2.2) through writeGuarded (store environment.setups); setup --undo shrinks it to the members it kept and deletes it when none is left."
     },
     {
+      "name": "environment-roots",
+      "path": ".event4u/environment/roots/<16 hex>.json",
+      "root": "home",
+      "format": "json: {schema: 1, dir, dev, ino, at}, the device and inode of one environment repository's folder, pinned where it was registered on this machine (environment.md § Environment repository, the root's identity)",
+      "writer": [
+        "src/root-pin.ts"
+      ],
+      "readers": [
+        "src/root-pin.ts",
+        "src/project.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment project unpin --dir <repository> (a person's act); else delete the file; everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "environment.roots"
+      ],
+      "session_text": false,
+      "note": "Written by setup's first run in a repository and by project pin (environment-repository roadmap 5.5a) through writeGuarded (store environment.roots); every read of the repository compares its folder with the pin and refuses a mismatch; project pin replaces it after a real move (a person's act), project unpin removes it (a person's act). setup --undo leaves it."
+    },
+    {
       "name": "environment-engine",
       "path": "the container engine: containers, networks and volumes of Compose project ae-<project>-<slot>, labelled dev.event4u.environment.*; databases ae_<project>_<slot>_<name> in the manifest's shared server; shared download caches ae-cache-<manager> labelled dev.event4u.environment.cache; template databases <template>_<key> in the shared server",
       "root": "none",
