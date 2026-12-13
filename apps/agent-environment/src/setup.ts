@@ -350,16 +350,39 @@ function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcom
   const held = root ? confinedFolder(root, path.join(m.dir, ".git")) : null;
   // At the member's own place: a .git that is a link to another repository's .git below the root resolves to a plain
   // folder too, and is refused here.
-  if (!held || !root || held.dir !== path.join(root.dir, ...m.path.split("/"), ".git")) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
+  if (!held || !root || !atOwnPlace(root, m.path, held)) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
   // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
   let r;
   try {
+    // As git uses it (after url.<base>.insteadOf): a relative folder would resolve from the held .git, not the member.
+    const url = runGit(["-c", "core.fsmonitor=false", "ls-remote", "--get-url", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." } }).stdout.trim();
+    if (!path.isAbsolute(url) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url) && !/^[^/]+:/.test(url)) return { result: "skipped", reason: "its origin is a relative folder; setup leaves it" };
     r = runGit(["-c", "core.fsmonitor=false", "fetch", "--no-recurse-submodules", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." } });
   } catch (e) {
     if (e instanceof EnvError) throw e;
     return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
   }
   return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
+}
+
+/**
+ * `held` is the `.git` at the member's own place: every folder from the pinned root down the member's path, and the
+ * `.git` itself, is a plain folder by its name (no link), and that `.git` is the held folder (device and inode, so a
+ * name spelled in another case on a case-insensitive file system still matches).
+ */
+function atOwnPlace(root: ConfinedDir, memberPath: string, held: ConfinedDir): boolean {
+  try {
+    let d = root.dir;
+    for (const seg of [...memberPath.split("/"), ".git"]) {
+      d = path.join(d, seg);
+      const st = fs.lstatSync(d, { bigint: true });
+      if (st.isSymbolicLink() || !st.isDirectory()) return false;
+      if (seg === ".git") return st.dev === held.dev && st.ino === held.ino;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 /** Paths of present members inside the repository that the repository's own Git does not ignore. */

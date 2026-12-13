@@ -1006,3 +1006,30 @@ test("5.5c review: a member whose .git is a link to another repository's .git be
   assert.equal(r.api?.result, "skipped", r.api?.reason ?? "");
   assert.equal(git(b, other, "rev-parse", "origin/main"), before, "nothing fetched into the other repository");
 });
+
+test("5.5c review: an origin rewritten by url.<base>.insteadOf into a relative folder is not fetched", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+  const dir = path.join(repo, "api");
+  git(b, dir, "config", `url.../elsewhere.git.insteadOf`, api.url);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+  assert.equal(r?.result, "skipped", r?.reason ?? "");
+  assert.match(r?.reason ?? "", /relative folder/);
+});
+
+test("5.5c review: a member whose folder is spelled in another case on a case-insensitive file system is still fetched", (t) => {
+  const b = box(t);
+  const probe = path.join(b.root, "CaseProbe");
+  fs.mkdirSync(probe);
+  if (!fs.existsSync(path.join(b.root, "caseprobe"))) return t.skip("this file system tells cases apart");
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+  fs.renameSync(path.join(repo, "api"), path.join(repo, "API"));
+  const newer = pushCommit(b, api);
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+  assert.equal(r?.result, "fetched", r?.reason ?? "");
+  assert.equal(git(b, path.join(repo, "API"), "rev-parse", "origin/main"), newer);
+});
