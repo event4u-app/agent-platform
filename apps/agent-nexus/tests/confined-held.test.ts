@@ -235,3 +235,110 @@ test("asideConfined: still returns the aside path in a plain folder, and nothing
   assert.ok(aside && path.dirname(aside) === c.dir);
   assert.deepEqual(fs.readdirSync(c.dir), [path.basename(aside!)]);
 });
+
+// environment-repository 5.5d (1): a recursive remove walks the entries below the removed folder one folder at a time,
+// each held as the working directory, instead of Node's rmSync walking them by path. A sweep can therefore step inside
+// the walk: a descendant folder swapped for a link while the walk is in it, or before it reaches it, gets nothing
+// removed behind the link.
+
+/** The removed folder as it stands right now: `task`, or its aside name while the remove runs; null when gone. */
+function removedNow(s: string): string | null {
+  const n = fs.readdirSync(s).find((e) => e === "task" || /^\.task\.\d+-[0-9a-f]{16}\.removing$/.test(e));
+  return n === undefined ? null : path.join(s, n);
+}
+
+function filesBelow(d: string): number {
+  let n = 0;
+  for (const e of fs.readdirSync(d, { withFileTypes: true })) n += e.isDirectory() ? filesBelow(path.join(d, e.name)) : 1;
+  return n;
+}
+
+test("removeConfined recursive (5.5d): a descendant swapped for a link after any step of the walk, also inside it, has nothing removed behind it", () => {
+  const layout = (t: string) => {
+    fs.mkdirSync(path.join(t, "a", "deep"), { recursive: true });
+    fs.mkdirSync(path.join(t, "b"));
+    fs.writeFileSync(path.join(t, "a", "f1"), "ours");
+    fs.writeFileSync(path.join(t, "a", "f2"), "ours");
+    fs.writeFileSync(path.join(t, "a", "deep", "g"), "ours");
+    fs.writeFileSync(path.join(t, "b", "h"), "ours");
+  };
+  const plainRoot = realTmp("nx-held-root-");
+  const plain = confineDir(plainRoot, ["s"], msg);
+  layout(path.join(plain.dir, "task"));
+  const steps = stepped(() => {}, () => removeConfined(plain, "task", { recursive: true }));
+  assert.deepEqual(fs.readdirSync(plain.dir), [], "without a swap the tree goes whole");
+  const seen: string[] = [];
+  let inside = 0;
+  let swapped = 0;
+  for (let k = 0; k <= steps; k++) {
+    const root = realTmp("nx-held-root-");
+    const victim = realTmp("nx-held-victim-");
+    const c = confineDir(root, ["s"], msg);
+    fs.mkdirSync(path.join(c.dir, "task"));
+    layout(path.join(c.dir, "task"));
+    fs.mkdirSync(path.join(victim, "deep"));
+    fs.writeFileSync(path.join(victim, "f1"), "theirs");
+    fs.writeFileSync(path.join(victim, "f2"), "theirs");
+    fs.writeFileSync(path.join(victim, "deep", "g"), "theirs");
+    const before = snapshot(victim);
+    let did = false;
+    const swap = () => {
+      const t = removedNow(c.dir);
+      if (!t || !fs.existsSync(path.join(t, "a")) || fs.lstatSync(path.join(t, "a")).isSymbolicLink()) return;
+      // Inside the walk: the removed folder is there and some of its files are gone already.
+      if (filesBelow(t) < 4) inside++;
+      try {
+        fs.renameSync(path.join(t, "a"), path.join(t, "a.moved"));
+        fs.symlinkSync(victim, path.join(t, "a"), "junction");
+        did = true;
+      } catch (e) {
+        if (!refusedOnWindows(e)) throw e;
+      }
+    };
+    stepped((i) => {
+      if (i === k && !did) swap();
+      if (did) {
+        const now = snapshot(victim);
+        if (now !== before) seen.push(`swap after ${k}, step ${i}: ${now}`);
+      }
+    }, () => {
+      try {
+        removeConfined(c, "task", { recursive: true });
+      } catch {
+        /* a refusal is a fine outcome */
+      }
+    });
+    if (did) swapped++;
+    const now = snapshot(victim);
+    if (now !== before) seen.push(`swap after ${k}, the end: ${now}`);
+  }
+  assert.ok(inside > 0, `no step of the ${steps} falls inside the walk below the removed folder`);
+  assert.ok(WIN || swapped > 0, "no swap happened");
+  assert.deepEqual(seen, []);
+});
+
+test("inConfined (5.5d 3): the earlier working directory swapped for a link while the hold ran is never returned to behind the link", () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  const victim = realTmp("nx-held-victim-");
+  const home = path.join(realTmp("nx-held-home-"), "cwd");
+  fs.mkdirSync(home);
+  const original = fs.statSync(home, { bigint: true });
+  const saved = process.cwd();
+  process.chdir(home);
+  try {
+    inConfined(c, () => {
+      fs.renameSync(home, `${home}.moved`);
+      fs.symlinkSync(victim, home, "junction");
+    });
+    const here = fs.statSync(".", { bigint: true });
+    const v = fs.statSync(victim, { bigint: true });
+    assert.ok(!(here.dev === v.dev && here.ino === v.ino), "the working directory is the link's target");
+    // Linux returns by the held folder (/proc/self/fd); elsewhere Node has no way back to a held folder, and the
+    // working directory becomes the file system's root instead of whatever the path reaches now.
+    if (process.platform === "linux") assert.ok(here.dev === original.dev && here.ino === original.ino, "Linux returns to the folder it left");
+    else assert.equal(process.cwd(), path.parse(home).root);
+  } finally {
+    process.chdir(saved);
+  }
+});
