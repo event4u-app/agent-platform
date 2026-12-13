@@ -50,7 +50,8 @@ const TREE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 const pathKey = (p: string) => {
   const n = p.replace(/\\/g, "/").replace(/\/+$/, "");
-  return /^[a-z]:/i.test(n) ? n.toLowerCase() : n;
+  // A drive (`C:`) or a network share (`\\server\share`) is a Windows path, compared without case.
+  return /^([a-z]:|\/\/[^/])/i.test(n) ? n.toLowerCase() : n;
 };
 
 /**
