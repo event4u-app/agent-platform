@@ -710,21 +710,21 @@ mod tests {
     #[test]
     fn env_share_calls_carry_the_token_only_in_the_act_and_only_from_the_preview() {
         let pv = preview_call(&Request { id: ID.into(), operation: Operation::Share, minutes: 15, iface: Some("en0".into()) }).unwrap();
-        assert_eq!(pv.args(), &s(&["environment", "share", ID, "--preview", "--for", "15m", "--interface", "en0", "--json"])[..]);
+        assert_eq!(pv.args(), &s(&["environment", "share", ID, "--preview", "--for", "15m", "--interface", "en0", "--machine", "local", "--json"])[..]);
         assert_eq!(pv.env(), None);
         let plain = preview_call(&Request { id: ID.into(), operation: Operation::Share, minutes: 30, iface: None }).unwrap();
-        assert_eq!(plain.args(), &s(&["environment", "share", ID, "--preview", "--for", "30m", "--json"])[..]);
+        assert_eq!(plain.args(), &s(&["environment", "share", ID, "--preview", "--for", "30m", "--machine", "local", "--json"])[..]);
         let longer = preview_call(&req(Operation::ShareFor)).unwrap();
-        assert_eq!(longer.args(), &s(&["environment", "lifetime", ID, "--share-for", "30m", "--preview", "--json"])[..]);
+        assert_eq!(longer.args(), &s(&["environment", "lifetime", ID, "--share-for", "30m", "--preview", "--machine", "local", "--json"])[..]);
         assert_eq!(longer.env(), None);
 
         let token = "ab".repeat(32);
         // The page asked for en0; the act binds the address the preview resolved, nothing else.
         let act = act_call(&preview("share"), token.clone()).unwrap();
-        assert_eq!(act.args(), &s(&["environment", "share", ID, "--for", UNTIL, "--interface", "192.168.1.5", "--from-window", "--json"])[..]);
+        assert_eq!(act.args(), &s(&["environment", "share", ID, "--for", UNTIL, "--interface", "192.168.1.5", "--from-window", "--machine", "local", "--json"])[..]);
         assert_eq!(act.env(), Some((CONFIRM_ENV, token.as_str())));
         let act = act_call(&preview("share-for"), token.clone()).unwrap();
-        assert_eq!(act.args(), &s(&["environment", "lifetime", ID, "--share-for", UNTIL, "--from-window", "--json"])[..]);
+        assert_eq!(act.args(), &s(&["environment", "lifetime", ID, "--share-for", UNTIL, "--from-window", "--machine", "local", "--json"])[..]);
         assert_eq!(act.env(), Some((CONFIRM_ENV, token.as_str())));
         assert!(!act.args().iter().any(|a| a.contains(&token)), "the token is never an argument");
         assert!(act_call(&preview("share"), "short".into()).is_err());

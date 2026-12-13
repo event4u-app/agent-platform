@@ -61,7 +61,7 @@ const SUBS: Readonly<Record<string, Spec>> = {
   remove: spec([0, 1], [...FOLDER, WHERE], ["data"]),
   // --preview (a read) and --from-window (the window's confirmed act, its token in AGENT_ENVIRONMENT_SHARE_CONFIRM,
   // which reaches agent-environment through the inherited environment and is never read here) pass through unchanged.
-  share: spec([0, 1], [...FOLDER, "for", "interface"], ["preview", "from-window"]),
+  share: spec([0, 1], [...FOLDER, "for", "interface", WHERE], ["preview", "from-window"]),
   logs: spec([0, 2], [...FOLDER, "tail", WHERE], ["read-only"]),
   lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for", WHERE], ["preview", "from-window"]),
   switch: spec([2, 3], [...FOLDER, WHERE], [], false),

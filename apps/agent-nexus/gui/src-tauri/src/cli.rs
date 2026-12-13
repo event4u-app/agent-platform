@@ -289,7 +289,8 @@ mod gate {
             }
             args.extend(["--interface", i]);
         }
-        args.push("--json");
+        // This machine's environment, always (road-to-environments-wherever-they-run 3.5): a default machine never redirects it.
+        args.extend(["--machine", "local", "--json"]);
         Ok(native(&args))
     }
 
@@ -297,7 +298,7 @@ mod gate {
     pub fn native_env_share_for_preview(id: &str, minutes: u32) -> Result<Admitted, String> {
         env_checked(id)?;
         let span = minutes_checked(minutes)?;
-        Ok(native(&["environment", "lifetime", id, "--share-for", &span, "--preview", "--json"]))
+        Ok(native(&["environment", "lifetime", id, "--share-for", &span, "--preview", "--machine", "local", "--json"]))
     }
 
     /// The confirmed share's environment: the token in agent-environment's variable, nowhere else.
@@ -325,21 +326,21 @@ mod gate {
         if !crate::env_share_confirm::valid_iface(address) {
             return Err("refused: not an address".into());
         }
-        env_confirmed(native(&["environment", "share", id, "--for", until, "--interface", address, "--from-window", "--json"]), token)
+        env_confirmed(native(&["environment", "share", id, "--for", until, "--interface", address, "--from-window", "--machine", "local", "--json"]), token)
     }
 
     /// `agent-nexus environment lifetime <id> --share-for <until> --from-window --json` with the token.
     pub fn native_env_share_for(id: &str, until: &str, token: String) -> Result<Admitted, String> {
         env_checked(id)?;
         until_checked(until)?;
-        env_confirmed(native(&["environment", "lifetime", id, "--share-for", until, "--from-window", "--json"]), token)
+        env_confirmed(native(&["environment", "lifetime", id, "--share-for", until, "--from-window", "--machine", "local", "--json"]), token)
     }
 
     /// `agent-nexus environment lifetime <id> --for never --json`, only after the native dialog's act
     /// button (env_share_confirm.rs): the generic allowlist never carries `never`.
     pub fn native_env_keep_forever(id: &str) -> Result<Admitted, String> {
         env_checked(id)?;
-        Ok(native(&["environment", "lifetime", id, "--for", "never", "--json"]))
+        Ok(native(&["environment", "lifetime", id, "--for", "never", "--machine", "local", "--json"]))
     }
 
     impl Admitted {
@@ -607,7 +608,18 @@ mod tests {
             assert_eq!(a.env(), None, "{:?}", a.args());
             assert!(a.args().iter().all(|x| x != "--from-window"));
         }
-        assert_eq!(gate::native_env_keep_forever(id).unwrap().args(), &s(&["environment", "lifetime", id, "--for", "never", "--json"])[..]);
+        assert_eq!(gate::native_env_keep_forever(id).unwrap().args(), &s(&["environment", "lifetime", id, "--for", "never", "--machine", "local", "--json"])[..]);
+        // Every native environment call names this machine (road-to-environments-wherever-they-run 3.5).
+        for a in [
+            gate::native_env_share_preview(id, 15, None).unwrap(),
+            gate::native_env_share_for_preview(id, 30).unwrap(),
+            gate::native_env_share(id, until, "192.168.1.5", token.clone()).unwrap(),
+            gate::native_env_share_for(id, until, token.clone()).unwrap(),
+            gate::native_env_keep_forever(id).unwrap(),
+        ] {
+            let n = a.args().len();
+            assert_eq!(&a.args()[n - 3..], &s(&["--machine", "local", "--json"])[..], "{:?}", a.args());
+        }
         let share = gate::native_env_share(id, until, "192.168.1.5", token.clone()).unwrap();
         assert_eq!(share.env(), Some(("AGENT_ENVIRONMENT_SHARE_CONFIRM", token.as_str())));
         let longer = gate::native_env_share_for(id, until, token.clone()).unwrap();
