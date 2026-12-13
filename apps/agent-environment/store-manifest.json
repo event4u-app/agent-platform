@@ -172,18 +172,18 @@
     },
     {
       "name": "environment-tree-files",
-      "path": "<repository tree>/<env.<service>.deliver.file>",
+      "path": "<repository tree>/<env.<service>.deliver.file> (host-tool file, only where git ignores it) and empty mount points below a bind-mounted tree",
       "root": "workspace",
-      "format": "env file with a first line naming the environment",
+      "format": "env file with a first line naming the environment; mount points are empty files or folders",
       "writer": [
-        "src/render.ts"
+        "src/tree-writes.ts"
       ],
       "readers": [
         "src/render.ts"
       ],
       "privacy": "project",
       "owner": "user",
-      "delete_path": "agent-environment remove <env> deletes it while it is unchanged; an edited one is reported and left",
+      "delete_path": "agent-environment remove <env> deletes each while it is unchanged (a mount point while empty); an edited one is reported and left",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
