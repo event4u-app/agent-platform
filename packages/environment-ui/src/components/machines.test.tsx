@@ -114,7 +114,7 @@ describe("the machines page (3.3)", () => {
 
   it("names what uninstall deletes before it runs, and passes whether data goes too", () => {
     const h = handlers();
-    render(<MachinesPage machines={[machine({ simulated: { on: "big", memory: "2g", cpus: null } })]} defaultMachine="local" person {...h} />);
+    render(<MachinesPage machines={[machine({ simulated: { on: "big", memory: "2g", cpus: null } })]} defaultMachine="local" person allowData {...h} />);
     fireEvent.click(screen.getByRole("button", { name: "Uninstall …" }));
     const group = screen.getByRole("group", { name: "Uninstall box" });
     expect(within(group).getByText(/runtime, its sweep and its home/)).toBeTruthy();
@@ -123,6 +123,17 @@ describe("the machines page (3.3)", () => {
     fireEvent.click(within(group).getByRole("checkbox"));
     fireEvent.click(within(group).getByRole("button", { name: "Uninstall" }));
     expect(h.onUninstall).toHaveBeenCalledWith("box", true);
+  });
+
+  it("a window that never deletes data offers no data checkbox and names the terminal command", () => {
+    const h = handlers();
+    render(<MachinesPage machines={[machine()]} defaultMachine="local" person {...h} />);
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall …" }));
+    const group = screen.getByRole("group", { name: "Uninstall box" });
+    expect(within(group).queryByRole("checkbox")).toBeNull();
+    expect(within(group).getByText(/machine uninstall box --data/)).toBeTruthy();
+    fireEvent.click(within(group).getByRole("button", { name: "Uninstall" }));
+    expect(h.onUninstall).toHaveBeenCalledWith("box", false);
   });
 
   it("sets the default, this machine included", () => {

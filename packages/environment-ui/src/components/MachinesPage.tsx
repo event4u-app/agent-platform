@@ -14,6 +14,11 @@ export interface MachinesPageProps {
   defaultMachine: string;
   /** Adding, installing and removing a machine is a person's act; for an agent the page only shows. */
   person: boolean;
+  /**
+   * Whether the page may offer removing a machine's environments with their data. A window that never
+   * deletes data (Agent Environment's, Agent Nexus's) leaves it off and names the terminal command.
+   */
+  allowData?: boolean;
   busy?: boolean;
   error?: string | null;
   /** Ask every machine whether it answers (`machine list --reach`). */
@@ -37,7 +42,7 @@ function reachText(m: MachineRecord): string | null {
 }
 
 /** Every machine of `machine list`, its ways in and out, and the default machine (wherever-they-run 3.3). */
-export function MachinesPage({ machines, defaultMachine, person, busy, error, onReach, onAdd, onInstall, onUninstall, onRemove, onSetDefault }: MachinesPageProps) {
+export function MachinesPage({ machines, defaultMachine, person, allowData = false, busy, error, onReach, onAdd, onInstall, onUninstall, onRemove, onSetDefault }: MachinesPageProps) {
   useLang();
   const [leaving, setLeaving] = useState<string | null>(null);
   const [withData, setWithData] = useState(false);
@@ -124,10 +129,14 @@ export function MachinesPage({ machines, defaultMachine, person, busy, error, on
                 <div role="group" aria-label={t("env.machine.uninstallOf", { name: m.name })} className="flex flex-col gap-1 rounded bg-destructive/10 p-2 text-xs">
                   <p>{t("env.machine.uninstallWhat", { name: m.name })}</p>
                   {m.simulated && <p>{t("env.machine.uninstallSimulated", { on: m.simulated.on })}</p>}
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
-                    {t("env.machine.withData")}
-                  </label>
+                  {allowData ? (
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
+                      {t("env.machine.withData")}
+                    </label>
+                  ) : (
+                    <p>{t("env.machine.dataAtTerminal", { name: m.name })}</p>
+                  )}
                   <div className="flex gap-2">
                     <button type="button" className="rounded border border-border px-2 py-0.5" onClick={() => setLeaving(null)}>
                       {t("env.start.cancel")}
@@ -138,7 +147,7 @@ export function MachinesPage({ machines, defaultMachine, person, busy, error, on
                       disabled={busy}
                       onClick={() => {
                         setLeaving(null);
-                        onUninstall(m.name, withData);
+                        onUninstall(m.name, allowData && withData);
                       }}
                     >
                       {t("env.machine.uninstallConfirm")}

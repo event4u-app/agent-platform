@@ -156,6 +156,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   "env.machine.uninstallWhat": "Entfernt Agent Environment von {name}: Laufzeit, Sweep und Home. Umgebungen dort laufen danach nicht mehr.",
   "env.machine.uninstallSimulated": "Sein Container, Netz und Volume auf {on} gehen mit.",
   "env.machine.withData": "Zuerst seine Umgebungen samt Daten entfernen",
+  "env.machine.dataAtTerminal": "Umgebungen dort müssen zuerst weg: agent-environment machine uninstall {name} --data, im Terminal. Dieses Fenster löscht nie Daten.",
   "env.machine.uninstallConfirm": "Deinstallieren",
   "env.machine.remove": "Vergessen",
   "env.machine.personOnly": "Einen Rechner hinzufügen, installieren und entfernen darf nur eine Person; dieses Fenster zeigt die Rechner nur an.",

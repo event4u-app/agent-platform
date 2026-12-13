@@ -1,5 +1,5 @@
 {
-  "$comment": "Every agent-environment call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call and the cases file against it). A string is a fixed word; {v: CLASS} is one value matching the class as a whole. Not here on purpose: remove --data and share are a person's act the window does not offer. up --for never is here: the window offers it only when whoami answers person (contract § Who may open), and the CLI decides again on the call.",
+  "$comment": "Every agent-environment call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call and the cases file against it). A string is a fixed word; {v: CLASS} is one value matching the class as a whole. Every call on an environment names its machine (--machine local for this one), so a default machine never redirects a window's act. Not here on purpose: remove --data, machine uninstall --data and share are a person's act at a terminal the window does not offer. up --for never is here: the window offers it only when whoami answers person (contract § Who may open), and the CLI decides again on the call. Adding, installing and removing a machine is a person's act the CLI decides on each call too; MACHINE matches local as well, which the CLI refuses as a record name (the Rust regex has no lookahead). timeout_secs on a shape overrides the file's for a call that takes minutes.",
   "program": "agent-environment",
   "timeout_secs": 60,
   "classes": {
@@ -8,17 +8,34 @@
     "TREE": "[A-Za-z0-9][A-Za-z0-9._/-]{0,119}",
     "FOR": "[1-9][0-9]{0,4}[mhd]|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?Z|never",
     "SETTING": "clock\\.(?:lifetime|retention|share|warning)",
-    "DURATION": "[1-9][0-9]{0,4}[mhd]"
+    "DURATION": "[1-9][0-9]{0,4}[mhd]",
+    "WHERE": "local|[a-z0-9][a-z0-9-]{0,39}",
+    "MACHINE": "[a-z0-9][a-z0-9-]{0,39}",
+    "ALIAS": "[A-Za-z0-9][A-Za-z0-9._-]{0,252}",
+    "TIER": "own-site|own-remote|rented",
+    "MEMORY": "[1-9][0-9]{0,5}[mg]",
+    "CPUS": "[1-9][0-9]{0,2}|0\\.[0-9]{1,2}|[1-9][0-9]{0,2}\\.[0-9]{1,2}"
   },
   "commands": [
-    { "id": "status", "windows": ["main", "tray"], "args": ["status", "--json"] },
+    { "id": "status", "windows": ["main", "tray"], "args": ["status", "--all-machines", "--json"] },
     { "id": "whoami", "windows": ["main"], "args": ["whoami", "--json"] },
-    { "id": "plan", "windows": ["main"], "args": ["plan", "--manifest", { "v": "MANIFEST" }, "--tree", { "v": "TREE" }, "--json"] },
-    { "id": "up", "windows": ["main"], "args": ["up", "--manifest", { "v": "MANIFEST" }, "--tree", { "v": "TREE" }, "--for", { "v": "FOR" }, "--detach", "--json"] },
-    { "id": "start", "windows": ["main"], "args": ["start", { "v": "ENV" }, "--detach", "--json"] },
-    { "id": "stop", "windows": ["main", "tray"], "args": ["stop", { "v": "ENV" }, "--json"] },
-    { "id": "extend", "windows": ["main", "tray"], "args": ["lifetime", { "v": "ENV" }, "--extend", { "v": "DURATION" }, "--json"] },
+    { "id": "plan", "windows": ["main"], "args": ["plan", "--manifest", { "v": "MANIFEST" }, "--tree", { "v": "TREE" }, "--machine", { "v": "WHERE" }, "--json"] },
+    { "id": "up", "windows": ["main"], "args": ["up", "--manifest", { "v": "MANIFEST" }, "--tree", { "v": "TREE" }, "--for", { "v": "FOR" }, "--detach", "--machine", { "v": "WHERE" }, "--json"], "timeout_secs": 600 },
+    { "id": "start", "windows": ["main"], "args": ["start", { "v": "ENV" }, "--detach", "--machine", { "v": "WHERE" }, "--json"] },
+    { "id": "stop", "windows": ["main", "tray"], "args": ["stop", { "v": "ENV" }, "--machine", { "v": "WHERE" }, "--json"], "timeout_secs": 300 },
+    { "id": "extend", "windows": ["main", "tray"], "args": ["lifetime", { "v": "ENV" }, "--extend", { "v": "DURATION" }, "--machine", { "v": "WHERE" }, "--json"] },
     { "id": "settings", "windows": ["main"], "args": ["settings", "--json"] },
-    { "id": "settings-set", "windows": ["main"], "args": ["settings", "set", { "v": "SETTING" }, { "v": "DURATION" }, "--json"] }
+    { "id": "settings-set", "windows": ["main"], "args": ["settings", "set", { "v": "SETTING" }, { "v": "DURATION" }, "--json"] },
+    { "id": "settings-set-machine", "windows": ["main"], "args": ["settings", "set", "machine.default", { "v": "WHERE" }, "--json"] },
+    { "id": "machines", "windows": ["main"], "args": ["machine", "list", "--json"] },
+    { "id": "machines-reach", "windows": ["main"], "args": ["machine", "list", "--reach", "--json"] },
+    { "id": "machine-add-ssh", "windows": ["main"], "args": ["machine", "add", { "v": "MACHINE" }, "--ssh", { "v": "ALIAS" }, "--tier", { "v": "TIER" }, "--json"] },
+    { "id": "machine-add-simulated", "windows": ["main"], "args": ["machine", "add", { "v": "MACHINE" }, "--on", { "v": "MACHINE" }, "--simulated", "--tier", { "v": "TIER" }, "--json"], "timeout_secs": 900 },
+    { "id": "machine-add-simulated-memory", "windows": ["main"], "args": ["machine", "add", { "v": "MACHINE" }, "--on", { "v": "MACHINE" }, "--simulated", "--tier", { "v": "TIER" }, "--memory", { "v": "MEMORY" }, "--json"], "timeout_secs": 900 },
+    { "id": "machine-add-simulated-cpus", "windows": ["main"], "args": ["machine", "add", { "v": "MACHINE" }, "--on", { "v": "MACHINE" }, "--simulated", "--tier", { "v": "TIER" }, "--cpus", { "v": "CPUS" }, "--json"], "timeout_secs": 900 },
+    { "id": "machine-add-simulated-memory-cpus", "windows": ["main"], "args": ["machine", "add", { "v": "MACHINE" }, "--on", { "v": "MACHINE" }, "--simulated", "--tier", { "v": "TIER" }, "--memory", { "v": "MEMORY" }, "--cpus", { "v": "CPUS" }, "--json"], "timeout_secs": 900 },
+    { "id": "machine-install", "windows": ["main"], "args": ["machine", "install", { "v": "MACHINE" }, "--json"], "timeout_secs": 900 },
+    { "id": "machine-uninstall", "windows": ["main"], "args": ["machine", "uninstall", { "v": "MACHINE" }, "--json"], "timeout_secs": 900 },
+    { "id": "machine-remove", "windows": ["main"], "args": ["machine", "remove", { "v": "MACHINE" }, "--json"] }
   ]
 }

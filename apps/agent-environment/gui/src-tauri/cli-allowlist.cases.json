@@ -1,41 +1,817 @@
 {
   "$comment": "Conformance cases for cli-allowlist.json: src/cli.rs and src/cli-allowlist.test.ts must both give these answers.",
   "cases": [
-    { "window": "main", "args": ["status", "--json"], "allowed": true },
-    { "window": "tray", "args": ["status", "--json"], "allowed": true },
-    { "window": "main", "args": ["status"], "allowed": false },
-    { "window": "pet", "args": ["status", "--json"], "allowed": false },
-    { "window": "main", "args": ["up", "--manifest", "/work/shop-environment/agent-environment.yml", "--tree", "feature-x", "--for", "4h", "--detach", "--json"], "allowed": true },
-    { "window": "main", "args": ["up", "--manifest", "C:\\work\\shop\\agent-environment.yml", "--tree", "main", "--for", "2026-12-24T18:00:00Z", "--detach", "--json"], "allowed": true },
-    { "window": "main", "args": ["up", "--manifest", "/work/a.yml", "--tree", "main", "--for", "never", "--detach", "--json"], "allowed": true },
-    { "window": "main", "args": ["up", "--manifest", "/work/a.yml", "--tree", "main", "--for", "nevermore", "--detach", "--json"], "allowed": false },
-    { "window": "main", "args": ["whoami", "--json"], "allowed": true },
-    { "window": "tray", "args": ["whoami", "--json"], "allowed": false },
-    { "window": "main", "args": ["up", "--manifest", "relative/agent-environment.yml", "--tree", "main", "--for", "4h", "--detach", "--json"], "allowed": false },
-    { "window": "main", "args": ["up", "--manifest", "/work/a.yml", "--tree", "api=/elsewhere", "--for", "4h", "--detach", "--json"], "allowed": false },
-    { "window": "main", "args": ["up", "--manifest", "/work/a.yml", "--tree", "--json", "--for", "4h", "--detach", "--json"], "allowed": false },
-    { "window": "tray", "args": ["up", "--manifest", "/work/a.yml", "--tree", "main", "--for", "4h", "--detach", "--json"], "allowed": false },
-    { "window": "main", "args": ["start", "shop.main", "--detach", "--json"], "allowed": true },
-    { "window": "tray", "args": ["start", "shop.main", "--detach", "--json"], "allowed": false },
-    { "window": "tray", "args": ["stop", "shop.feature-x", "--json"], "allowed": true },
-    { "window": "main", "args": ["stop", "shop.main; rm -rf /", "--json"], "allowed": false },
-    { "window": "main", "args": ["remove", "shop.main", "--data", "--json"], "allowed": false },
-    { "window": "main", "args": ["remove", "shop.main", "--json"], "allowed": false },
-    { "window": "main", "args": ["share", "shop.main", "--for", "30m", "--json"], "allowed": false },
-    { "window": "main", "args": ["share", "shop.main", "--preview", "--json"], "allowed": false },
-    { "window": "main", "args": ["share", "shop.main", "--for", "2026-12-12T09:30:00.000Z", "--interface", "192.168.1.20", "--from-window", "--json"], "allowed": false },
-    { "window": "tray", "args": ["lifetime", "shop.main", "--share-for", "2026-12-12T10:00:00.000Z", "--from-window", "--json"], "allowed": false },
-    { "window": "main", "args": ["lifetime", "shop.main", "--share-for", "1h", "--preview", "--json"], "allowed": false },
-    { "window": "tray", "args": ["lifetime", "shop.main", "--extend", "1h", "--json"], "allowed": true },
-    { "window": "main", "args": ["lifetime", "shop.main", "--extend", "--json"], "allowed": false },
-    { "window": "main", "args": ["lifetime", "shop.main", "--extend", "never", "--json"], "allowed": false },
-    { "window": "main", "args": ["lifetime", "shop.main", "never", "--json"], "allowed": false },
-    { "window": "main", "args": ["settings", "--json"], "allowed": true },
-    { "window": "main", "args": ["settings", "set", "clock.lifetime", "4h", "--json"], "allowed": true },
-    { "window": "main", "args": ["settings", "set", "lifetime", "4h", "--json"], "allowed": false },
-    { "window": "main", "args": ["settings", "set", "clock.lifetime", "never", "--json"], "allowed": false },
-    { "window": "main", "args": ["settings", "set", "ports.base", "1", "--json"], "allowed": false },
-    { "window": "tray", "args": ["settings", "set", "clock.warning", "15m", "--json"], "allowed": false },
-    { "window": "main", "args": ["logs", "shop.main", "--json"], "allowed": false }
+    {
+      "window": "main",
+      "args": [
+        "status",
+        "--all-machines",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "status",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "every read names all machines now"
+    },
+    {
+      "window": "tray",
+      "args": [
+        "status",
+        "--all-machines",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "status",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "every read names all machines now"
+    },
+    {
+      "window": "main",
+      "args": [
+        "status"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "pet",
+      "args": [
+        "status",
+        "--all-machines",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "pet",
+      "args": [
+        "status",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "every read names all machines now"
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/shop-environment/agent-environment.yml",
+        "--tree",
+        "feature-x",
+        "--for",
+        "4h",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/shop-environment/agent-environment.yml",
+        "--tree",
+        "feature-x",
+        "--for",
+        "4h",
+        "--detach",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "an act on an environment names its machine, so a default machine never redirects it"
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "C:\\work\\shop\\agent-environment.yml",
+        "--tree",
+        "main",
+        "--for",
+        "2026-12-24T18:00:00Z",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "C:\\work\\shop\\agent-environment.yml",
+        "--tree",
+        "main",
+        "--for",
+        "2026-12-24T18:00:00Z",
+        "--detach",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "an act on an environment names its machine, so a default machine never redirects it"
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "main",
+        "--for",
+        "never",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "main",
+        "--for",
+        "never",
+        "--detach",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "an act on an environment names its machine, so a default machine never redirects it"
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "main",
+        "--for",
+        "nevermore",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "whoami",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "whoami",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "relative/agent-environment.yml",
+        "--tree",
+        "main",
+        "--for",
+        "4h",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "api=/elsewhere",
+        "--for",
+        "4h",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "--json",
+        "--for",
+        "4h",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "tray",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "main",
+        "--for",
+        "4h",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "start",
+        "shop.main",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "start",
+        "shop.main",
+        "--detach",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "an act on an environment names its machine, so a default machine never redirects it"
+    },
+    {
+      "window": "tray",
+      "args": [
+        "start",
+        "shop.main",
+        "--detach",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "tray",
+      "args": [
+        "stop",
+        "shop.feature-x",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "stop",
+        "shop.feature-x",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "an act on an environment names its machine, so a default machine never redirects it"
+    },
+    {
+      "window": "main",
+      "args": [
+        "stop",
+        "shop.main; rm -rf /",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "remove",
+        "shop.main",
+        "--data",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "remove",
+        "shop.main",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "share",
+        "shop.main",
+        "--for",
+        "30m",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "share",
+        "shop.main",
+        "--preview",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "share",
+        "shop.main",
+        "--for",
+        "2026-12-12T09:30:00.000Z",
+        "--interface",
+        "192.168.1.20",
+        "--from-window",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "tray",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "--share-for",
+        "2026-12-12T10:00:00.000Z",
+        "--from-window",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "--share-for",
+        "1h",
+        "--preview",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "tray",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "--extend",
+        "1h",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "--extend",
+        "1h",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "an act on an environment names its machine, so a default machine never redirects it"
+    },
+    {
+      "window": "main",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "--extend",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "--extend",
+        "never",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "lifetime",
+        "shop.main",
+        "never",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "set",
+        "clock.lifetime",
+        "4h",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "set",
+        "lifetime",
+        "4h",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "set",
+        "clock.lifetime",
+        "never",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "set",
+        "ports.base",
+        "1",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "tray",
+      "args": [
+        "settings",
+        "set",
+        "clock.warning",
+        "15m",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "logs",
+        "shop.main",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "up",
+        "--manifest",
+        "/work/a.yml",
+        "--tree",
+        "main",
+        "--for",
+        "4h",
+        "--detach",
+        "--machine",
+        "s1",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "stop",
+        "shop.main",
+        "--machine",
+        "box",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "stop",
+        "shop.main",
+        "--machine",
+        "Box!",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "set",
+        "machine.default",
+        "box",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "settings",
+        "set",
+        "machine.default",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "settings",
+        "set",
+        "machine.default",
+        "box",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "list",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "list",
+        "--reach",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "machine",
+        "list",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "add",
+        "office",
+        "--ssh",
+        "office-host",
+        "--tier",
+        "own-site",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "add",
+        "office",
+        "--ssh",
+        "-oProxyCommand=x",
+        "--tier",
+        "own-site",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "add",
+        "office",
+        "--ssh",
+        "office-host",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "add",
+        "s1",
+        "--on",
+        "big",
+        "--simulated",
+        "--tier",
+        "rented",
+        "--memory",
+        "2g",
+        "--cpus",
+        "1.5",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "add",
+        "s1",
+        "--on",
+        "big",
+        "--simulated",
+        "--tier",
+        "rented",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "add",
+        "s1",
+        "--on",
+        "big",
+        "--simulated",
+        "--tier",
+        "rented",
+        "--memory",
+        "lots",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "install",
+        "box",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "machine",
+        "install",
+        "box",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "uninstall",
+        "box",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "uninstall",
+        "box",
+        "--data",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "remove",
+        "box",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "remove",
+        "box",
+        "--force",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "machine",
+        "connect",
+        "box",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "share",
+        "shop.main",
+        "--machine",
+        "office",
+        "--json"
+      ],
+      "allowed": false
+    }
   ]
 }

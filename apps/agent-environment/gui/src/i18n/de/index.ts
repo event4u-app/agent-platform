@@ -6,6 +6,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   "app.tabs": "Ansichten",
   "app.tab.environments": "Umgebungen",
   "app.tab.start": "Neu starten",
+  "app.tab.machines": "Rechner",
   "app.tab.settings": "Einstellungen",
   "app.refresh": "Aktualisieren",
   "app.loading": "Liest von agent-environment …",

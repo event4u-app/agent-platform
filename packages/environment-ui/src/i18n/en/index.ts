@@ -154,6 +154,7 @@ export const en = {
   "env.machine.uninstallWhat": "Removes Agent Environment from {name}: its runtime, its sweep and its home. Environments there stop this.",
   "env.machine.uninstallSimulated": "Its container, network and volume on {on} go with it.",
   "env.machine.withData": "Remove its environments with their data first",
+  "env.machine.dataAtTerminal": "Environments there must go first: agent-environment machine uninstall {name} --data, at a terminal. This window never deletes data.",
   "env.machine.uninstallConfirm": "Uninstall",
   "env.machine.remove": "Forget",
   "env.machine.personOnly": "Adding, installing and removing a machine is a person's act; this window shows the machines only.",
