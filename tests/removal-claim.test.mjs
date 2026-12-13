@@ -27,3 +27,12 @@ test("4.7: Agent Nexus writes the claim Agent Environment reads, under one name 
   assert.ok(contract.includes(`worktrees/<id>/${nexus.name}<token>.json`), "the contract names where the claims lie");
   assert.ok(contract.includes(`${nexus.staleMs / 60_000} minutes`), "the contract names how long a claim holds");
 });
+
+test("4.8 (5): the capability Agent Environment names in status --json is the one Agent Nexus requires, and the contract names it", () => {
+  const cap = (rel) => /export const REMOVAL_CLAIM_CAPABILITY = "([^"]+)";/.exec(read(rel))?.[1];
+  const nexus = cap("apps/agent-nexus/src/environment.ts");
+  const environment = cap("apps/agent-environment/src/removal-claim.ts");
+  assert.ok(nexus, "Agent Nexus declares REMOVAL_CLAIM_CAPABILITY");
+  assert.equal(nexus, environment);
+  assert.ok(read("apps/agent-environment/docs/contracts/environment.md").includes(`"${nexus}"`), "the contract names the capability");
+});
