@@ -27,6 +27,7 @@ import { SwarmsSlot } from "./swarms.js";
 import { BoardPage } from "../board/BoardPage.js";
 import { NOTICE_SLOW_MS, NoticeHub, setNoticeSource, type NoticeTopic } from "./engine-notices.js";
 
+
 const h = vi.hoisted(() => ({ calls: {} as Record<string, number> }));
 const count = (name: string) => void (h.calls[name] = (h.calls[name] ?? 0) + 1);
 
@@ -180,7 +181,16 @@ describe("one idle minute, counted", () => {
     const read = async () => (count("swarms"), { hostable: true, swarms: [sw] }) as never;
     const status = async () => (count("swarm-status"), { id: "sw-1", members: [], gate: { ready: false, waiting: [] }, modes: {} }) as never;
     const timeline = async () => (count("timeline"), { events: [{ t: "message", id: "1", role: "user", text: "x", images: 0 }] }) as never;
-    expect(await idleMinute(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={vi.fn()} read={read} status={status} timeline={timeline} evaluate={vi.fn()} remove={vi.fn()} />)).toEqual({ swarms: 12, "swarm-status": 12, timeline: 2 });
+    // The task match hashes with crypto.subtle, whose answer comes in real time, outside the fake
+    // clock, and the poller folds its ticks into one while a read is in flight. The fake minute
+    // passes in a few ms of real time: a digest 50 ms slow leaves 1 of the 12 ticks counted.
+    // Answered as a microtask the count is the poller's alone; all zeros never matches the sha.
+    const digest = vi.spyOn(crypto.subtle, "digest").mockImplementation(async () => new ArrayBuffer(32));
+    try {
+      expect(await idleMinute(<SwarmsSlot onNew={vi.fn()} open={vi.fn()} exists={() => true} toast={vi.fn()} read={read} status={status} timeline={timeline} evaluate={vi.fn()} remove={vi.fn()} />)).toEqual({ swarms: 12, "swarm-status": 12, timeline: 2 });
+    } finally {
+      digest.mockRestore();
+    }
   });
 
   it("board (BoardPage, only while it is open): every 3 s", async () => {
