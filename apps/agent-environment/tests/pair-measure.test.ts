@@ -17,6 +17,7 @@ const record = (over: Partial<RunRecord>): RunRecord => ({
   images: {},
   dataClass: "synthetic",
   cache: "warm",
+  imagesPresent: true,
   secondsToReady: 10,
   readyMeaning: "ready (verified not yet available)",
   memoryPeakBytes: 100,
@@ -49,6 +50,11 @@ test("two machines are summarized apart, never pooled", () => {
   const s = summarize(rs);
   assert.equal(s.length, 2);
   assert.deepEqual(s.map((x) => x.values.secondsToReady?.max).sort((a, b) => (a as number) - (b as number)), [1, 100]);
+});
+
+test("the same machine with another engine version is summarized apart", () => {
+  const s = summarize([record({}), record({ engine: { version: "28", os: "Ubuntu", cpus: 4, memoryBytes: 16e9 } })]);
+  assert.equal(s.length, 2);
 });
 
 test("leftovers count every kind, so one left image shows", () => {

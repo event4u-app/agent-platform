@@ -18,6 +18,10 @@ on:
       - apps/agent-environment/src/**
       - apps/agent-environment/tests/**
       - apps/agent-environment/package.json
+      - apps/agent-environment/tsconfig*.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .node-version
       - .github/workflows/environment-engine.yml
 
 permissions:
@@ -57,13 +61,26 @@ jobs:
         env:
           AE_DOCKER_TESTS: "1"
         run: node --test --test-concurrency=2 dist-test/tests/tree-fingerprint.test.js dist-test/tests/pair-project-a.test.js dist-test/tests/pair-project-b.test.js dist-test/tests/pair-matrix.test.js
-      # Every test removes what it labelled; anything left is a failure of that promise.
+      # Every test removes what it created: the environments (their id label), the decoy main stack and its
+      # test network, the hand-started copy (label pairtest), and the images Compose built (ae-* tags).
       - name: Nothing left behind
         if: always()
         run: |
-          left="$(docker ps -a -q --filter label=dev.event4u.environment.id; docker volume ls -q --filter label=dev.event4u.environment.id; docker network ls -q --filter label=dev.event4u.environment.id)"
+          set -euo pipefail
+          set -f # the filters are words for docker, never file patterns
+          left=""
+          for q in "ps -a -q --filter label=dev.event4u.environment.id" \
+                   "volume ls -q --filter label=dev.event4u.environment.id" \
+                   "network ls -q --filter label=dev.event4u.environment.id" \
+                   "ps -a -q --filter label=pairtest" \
+                   "network ls -q --filter label=pairtest" \
+                   "ps -a -q --filter name=^shop-php$" \
+                   "image ls -q --filter reference=ae-*" \
+                   "image ls -q --filter reference=pairdecoy-*"; do
+            out="$(docker $q)"
+            if [ -n "$out" ]; then echo "left: docker $q"; echo "$out"; left=1; fi
+          done
           if [ -n "$left" ]; then
-            docker ps -a --filter label=dev.event4u.environment.id; docker volume ls --filter label=dev.event4u.environment.id; docker network ls --filter label=dev.event4u.environment.id
-            echo "::error::labelled resources left after the run"
+            echo "::error::resources left after the run"
             exit 1
           fi

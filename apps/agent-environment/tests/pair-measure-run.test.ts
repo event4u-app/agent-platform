@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { listResources } from "../src/compose.js";
+import { L, listResources } from "../src/compose.js";
 import { dockerRun } from "./helpers.js";
 import { addTree, aeHome, git, materialize, pairTemp } from "./pair.js";
 import { orderOf, type RunRecord, summarize } from "./pair-measure.js";
@@ -61,12 +61,14 @@ test("2.5 paired runs by the measurement rules", { skip: !OUT && "set AE_PAIR_ME
     const engine = { version: String(info.ServerVersion), os: String(info.OperatingSystem), cpus: Number(info.NCPU), memoryBytes: Number(info.MemTotal) };
     const machine = { os: os.platform(), arch: os.arch(), cpus: os.cpus().length, memoryBytes: os.totalmem() };
     const commits = Object.fromEntries(Object.entries(p.repos).map(([k, d]) => [k, git(d, "rev-parse", "--short", "HEAD")]));
+    const projects: Record<"a" | "b", string> = { a: "", b: "" };
     for (let pair = 0; pair < RUNS; pair++) {
       const order = orderOf(pair);
       for (const env of order === "a-first" ? (["a", "b"] as const) : (["b", "a"] as const)) {
         const id = ids[env];
-        // Cold: the profile's first start in this run (images may already be on the engine; the record says so).
+        // Cold: the profile's first start in this run. Whether its images were on the engine already is recorded beside it.
         const cache: "cold" | "warm" = records.some((r) => r.profile === name) ? "warm" : "cold";
+        const imagesPresent = (await ae.engine.run(["image", "ls", "-q", "--filter", `reference=ae-${p.project}-*`])).stdout.trim() !== "";
         const load1 = os.loadavg()[0] as number;
         const containers = (await ae.engine.run(["ps", "-q"])).stdout.split(/\s+/).filter(Boolean).length;
         const df = async (): Promise<number> => (await ae.engine.run(["system", "df", "--format", "{{.Size}}"])).stdout.split("\n").reduce((s, l) => s + bytes(l), 0);
@@ -75,9 +77,11 @@ test("2.5 paired runs by the measurement rules", { skip: !OUT && "set AE_PAIR_ME
         let sampling = true;
         const sampler = (async () => {
           while (sampling) {
-            const r = await ae.engine.run(["stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}"]);
-            const mine = r.stdout.split("\n").filter((l) => l.startsWith(`ae-${p.project}-`));
-            peak = Math.max(peak, mine.reduce((s, l) => s + bytes(l.split(" ")[1] ?? ""), 0));
+            // This environment's containers only, by its id label: the other environment of the pair is not counted.
+            const ids = (await ae.engine.run(["ps", "-q", "--filter", `label=${L.id}=${id}`])).stdout.split(/\s+/).filter(Boolean);
+            if (!ids.length) continue;
+            const r = await ae.engine.run(["stats", "--no-stream", "--format", "{{.MemUsage}}", ...ids]);
+            peak = Math.max(peak, r.stdout.split("\n").reduce((s, l) => s + bytes(l), 0));
           }
         })();
         const started = Date.now();
@@ -89,15 +93,18 @@ test("2.5 paired runs by the measurement rules", { skip: !OUT && "set AE_PAIR_ME
         assert.equal(up.code, 0, up.out);
         const diskDeltaBytes = (await df()) - diskBefore;
         const imageIds: Record<string, string> = {};
+        const composeProject = (await listResources(ae.engine, { owned: true, id })).find((x) => x.kind === "container")?.labels["com.docker.compose.project"] ?? "";
+        projects[env] = composeProject;
         for (const r of (await listResources(ae.engine, { owned: true, id })).filter((x) => x.kind === "container")) {
           imageIds[r.labels["com.docker.compose.service"] ?? r.name] = (await ae.engine.run(["inspect", "-f", "{{.Image}}", r.id])).stdout.trim().slice(7, 19);
         }
-        records.push({ profile: name, pair, order, env, machine, engine, baseLoad: { load1, containers }, commits, images: imageIds, dataClass: "synthetic", cache, secondsToReady, readyMeaning: "ready (verified not yet available)", memoryPeakBytes: peak, diskDeltaBytes, leftoversAfterRemove: { containers: 0, volumes: 0, networks: 0, images: 0 } });
+        records.push({ profile: name, pair, order, env, machine, engine, baseLoad: { load1, containers }, commits, images: imageIds, dataClass: "synthetic", cache, imagesPresent, secondsToReady, readyMeaning: "ready (verified not yet available)", memoryPeakBytes: peak, diskDeltaBytes, leftoversAfterRemove: { containers: 0, volumes: 0, networks: 0, images: 0 } });
       }
       for (const env of ["a", "b"] as const) {
         assert.equal((await ae.run(["remove", ids[env], "--data", "--json"], p.trees[env])).code, 0);
         const left = await listResources(ae.engine, { owned: true, id: ids[env] });
-        const imgs = (await ae.engine.run(["image", "ls", "-q", "--filter", `reference=ae-${p.project}-*`])).stdout.split(/\s+/).filter(Boolean).length;
+        // Images built for this environment's own Compose project (ae-<project>-<slot>-<service>).
+        const imgs = projects[env] ? (await ae.engine.run(["image", "ls", "-q", "--filter", `reference=${projects[env]}-*`])).stdout.split(/\s+/).filter(Boolean).length : 0;
         const rec = [...records].reverse().find((r) => r.profile === name && r.pair === pair && r.env === env) as RunRecord;
         rec.leftoversAfterRemove = { containers: left.filter((r) => r.kind === "container").length, volumes: left.filter((r) => r.kind === "volume").length, networks: left.filter((r) => r.kind === "network").length, images: imgs };
       }

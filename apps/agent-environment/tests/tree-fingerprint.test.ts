@@ -63,9 +63,15 @@ test("a linked worktree outside its checkout: hooks, config, index and info/excl
   const before = fingerprint(outside);
   fs.writeFileSync(path.join(main, ".git", "hooks", "pre-commit"), "#!/bin/sh\n");
   fs.appendFileSync(path.join(main, ".git", "info", "exclude"), "extra\n");
+  git(main, "config", "core.fixturetest", "1");
+  git(main, "add", "notes.md");
+  fs.writeFileSync(path.join(main, ".git", "worktrees", "elsewhere", "fixture-note"), "x\n");
   const d = describe(differences(before, fingerprint(outside)));
   assert.match(d, /added common\/hooks:pre-commit/);
   assert.match(d, /changed common\/info\/exclude/);
+  assert.match(d, /changed common\/config/);
+  assert.match(d, /changed common\/index/);
+  assert.match(d, /added gitdir:fixture-note/);
   // A tree nested in the checkout (.worktrees/a) is left out when asked, so it can be read on its own.
   const withoutNested = fingerprint(main, [tree]);
   assert.ok(![...withoutNested.keys()].some((k) => k.startsWith("tree:.worktrees/a/")));

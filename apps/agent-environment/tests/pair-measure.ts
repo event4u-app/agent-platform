@@ -16,6 +16,8 @@ export interface RunRecord {
   images: Record<string, string>;
   dataClass: string;
   cache: "cold" | "warm";
+  /** Whether the environment's built images were on the engine before this start. */
+  imagesPresent: boolean;
   /** Seconds from `up` to `ready`. The roadmap asks for `verified`, which does not exist yet; named in the record. */
   secondsToReady: number;
   readyMeaning: "ready (verified not yet available)";
@@ -48,7 +50,7 @@ const NUMERIC: readonly (keyof RunRecord)[] = ["secondsToReady", "memoryPeakByte
 export function summarize(records: readonly RunRecord[]): Summary[] {
   const byKey = new Map<string, RunRecord[]>();
   for (const r of records) {
-    const key = `${r.profile}\u0000${r.machine.os}/${r.machine.arch}/${r.machine.cpus}/${r.engine.memoryBytes}`;
+    const key = [r.profile, r.machine.os, r.machine.arch, r.machine.cpus, r.machine.memoryBytes, r.engine.version, r.engine.os, r.engine.cpus, r.engine.memoryBytes].join("\u0000");
     byKey.set(key, [...(byKey.get(key) ?? []), r]);
   }
   return [...byKey.values()].map((rs) => {

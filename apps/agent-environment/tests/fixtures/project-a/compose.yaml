@@ -10,6 +10,9 @@ services:
       - "8080:80"
     volumes:
       - ./web/site:/usr/share/nginx/html:ro
+      - ./web/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
   api:
     image: postgrest/postgrest:v12.2.3
     container_name: notes-api

@@ -103,13 +103,13 @@ against a real engine, then on two machines, then on a real project **left uncha
 
 ## Phase 2 — Two side by side
 
-- [x] **2.1 Inventory first.** After the transform fixes of
+- [ ] **2.1 Inventory first.** After the transform fixes of
       `road-to-environments-that-leave-the-project-untouched` (2.1–2.2), list per fixture and for
       the owner's project (read only) what the shared-engine mode cannot keep as written: engine
       socket mounts, `network_mode: host`, fixed container names a script relies on, volumes
       shared with another stack, networks expected outside the stack, setup steps that start
       containers themselves. One row per feature: kept, kept by the overlay, or a gap.
-      done (2026-12-13): reading page § 2.1 — A 0 gaps, B 3 (all closed by untouched 2.1–2.2), consumer 7 manifest/source gaps + 2 build gaps; taken before the transform fixes (K2 order), each row says what changes after them. Found: the overlay passes `~/.ssh`, secret files and a socket mount through (untouched 1.4).
+      open (2026-12-13): the inventory is taken (reading page § 2.1: A 0 gaps, B 3, consumer 7 manifest/source + 2 build gaps), before untouched 2.1–2.2 on purpose (K2 order); the step's condition "after the transform fixes" is not met yet, so B's three rows are re-read when those land and the step is ticked then. Found: the overlay passes `~/.ssh`, secret files and a socket mount through (untouched 1.4).
 - [ ] **2.2 The engine spike, time-boxed.** Separate main containers were the owner's own
       expectation, so the mode is tried, not left to a gate nobody measures. Declared before it
       runs: a time-box of three working days; the subjects (fixture B and the owner's project,
@@ -125,14 +125,14 @@ against a real engine, then on two machines, then on a real project **left uncha
       `remove`. Equal function → the cheaper mode wins; better compatibility may win for a project
       despite cost; more than twice the disk → only on explicit choice. No per-project mode is
       offered before this verdict.
-- [x] **2.4 The matrix, automated.** Two environments, A and B: routes · test data with its own
+- [ ] **2.4 The matrix, automated.** Two environments, A and B: routes · test data with its own
       markers · two logins in **one** browser context at the same time (the deciding test for host
       names) · logout in A leaves B · a job from A runs once, in A · a change only in A's tree
       shows only in A (also deletes and renames) · a switch off → on → off · restart · `remove A`
       while B runs · a hand-started copy of B beside A is reported by the collision check · the
       frontend connections (browser → web → login, browser → API, dev server → API, API → DB,
       cache, queue, files, mail) · one deliberately wrong connection that must fail `verified`.
-      done (2026-12-13): `AE:tests/pair-matrix.test.ts` in the CI job; every row passes on project A except the collision check (untouched 3.3) and `verified` (truth 2.2), both `todo`; the concurrent-login row on project B fails as the deciding test predicts (`todo`, untouched 3.2 / room file) — reading page § 2.4.
+      open (2026-12-13): automated in `AE:tests/pair-matrix.test.ts`, in the CI job. Pass on project A: routes, data markers, a job once in A, edit/delete/rename, switch, restart, `remove A`, browser → web/API, API/worker → database. `todo`: the collision check (untouched 3.3), the concurrent login on B (fails as predicted; untouched 3.2 / room file), dev server → API (F3, untouched 2.2), the wrong connection failing `verified` (A's variants, truth 2.2). Missing: cache, queue, files and mail rows — neither fixture has those parts yet. Reading page § 2.4.
 - [ ] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
       repository, image IDs, data class, cache cold or warm, time to `verified`, memory peak, disk
       delta, leftovers after `remove`. Ten paired runs per core profile in alternating order;

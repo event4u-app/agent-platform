@@ -23,10 +23,16 @@ export const ON = process.env.AE_DOCKER_TESTS === "1";
 export const SKIP = !ON && "set AE_DOCKER_TESTS=1 to run against the container engine";
 export const FIXTURES = path.join(APP_DIR, "tests", "fixtures");
 
-const GIT_ENV = { GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.com", GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.com", GIT_CONFIG_NOSYSTEM: "1" };
+const GIT_ENV = { GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.com", GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.com", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull };
 
+/**
+ * git in a fixture copy only: every GIT_* variable of the caller is dropped (a run started from a hook
+ * carries GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, which would aim these commands at the caller's own
+ * repository), and no global or system config, hook or signing applies.
+ */
 export function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV }, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  return execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd, encoding: "utf8", env: { ...env, ...GIT_ENV }, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 /**
@@ -125,8 +131,14 @@ export function aeHome(root: string, portBase: number): Ae {
     for (const r of owned.filter((x) => x.kind !== "container")) await engine.run([r.kind, "rm", r.name]);
     // Images Compose built for it are named after its Compose project, ae-<project>-<slot>; remove --data leaves them.
     const project = id.slice(0, id.lastIndexOf("."));
-    const imgs = await engine.run(["image", "ls", "--filter", `reference=ae-${project}-*`, "--format", "{{.ID}}"]);
-    for (const i of new Set(imgs.stdout.split(/\s+/).filter(Boolean))) await engine.run(["image", "rm", "-f", i]);
+    // By tag, never by ID and never forced: another tag on the same image keeps it.
+    const imgs = await engine.run(["image", "ls", "--filter", `reference=ae-${project}-*`, "--format", "{{.Repository}}:{{.Tag}}"]);
+    for (const tag of new Set(imgs.stdout.split(/\s+/).filter((x) => x.startsWith(`ae-${project}-`)))) {
+      const r = await engine.run(["image", "rm", tag]);
+      if (r.code !== 0) process.stderr.write(`purge: ${tag} stays: ${r.stderr.trim()}\n`);
+    }
+    const left = await listResources(engine, { owned: true, id });
+    if (left.length) process.stderr.write(`purge: ${id} still has ${left.map((r) => `${r.kind} ${r.name}`).join(", ")}\n`);
   };
   return { home, engine, run, purge };
 }

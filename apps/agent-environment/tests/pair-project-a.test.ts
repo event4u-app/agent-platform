@@ -159,9 +159,10 @@ for (const variant of [
     assert.equal(health.status, variant.file.includes("404") ? 404 : 200);
 
     // Today the gateway probe takes any answer below 500 (src/probe.ts fetchProbe), so the start counts this
-    // variant as ready. road-to-an-environment-that-says-what-it-runs 2.2–2.3 add `verified`, which must stay off.
-    await t.test("Agent Environment does not report the variant as working", { todo: "road-to-an-environment-that-says-what-it-runs 2.2: a reachable answer is not a verified one" }, () => {
-      assert.notEqual(up.result?.state, "ready", `state ${up.result?.state}`);
+    // variant as ready. road-to-an-environment-that-says-what-it-runs 2.2–2.3 add `verified`: for this variant it
+    // must be present and false (a required check red). Absent, as today, is not false.
+    await t.test("Agent Environment reports the variant as not verified", { todo: "road-to-an-environment-that-says-what-it-runs 2.2: a reachable answer is not a verified one" }, () => {
+      assert.equal(up.result?.verified, false, `state ${up.result?.state}, verified ${JSON.stringify(up.result?.verified)}`);
     });
     await ae.run(["remove", id, "--data", "--json"], tree);
   });

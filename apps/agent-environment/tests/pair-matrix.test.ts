@@ -142,18 +142,21 @@ test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal 
     const net = (await listResources(ae.engine, { owned: true, id: ids.b })).find((r) => r.kind === "network")?.name as string;
     const copy = `pairhand-${suffix}`;
     // Removed here, not after the test: attached to B's network it would keep that network from being removed.
+    const started = await ae.engine.run(["run", "-d", "--name", copy, "--network", net, "--network-alias", "api", "--label", `pairtest=${suffix}`, "nginx:1.27-alpine"]);
+    assert.equal(started.code, 0, `the hand-started copy runs: ${started.stderr}`);
     try {
-      assert.equal((await ae.engine.run(["run", "-d", "--name", copy, "--network", net, "--network-alias", "api", "nginx:1.27-alpine"])).code, 0);
       const doctor = await ae.run(["doctor", "--json"], trees.b);
-      assert.match(doctor.out, /collision/i, "doctor names no collision");
+      const report = JSON.parse(doctor.out.slice(doctor.out.indexOf("{"))) as { findings?: unknown[] };
+      // A finding of its own: the alias `api`, on B's network, from more than one Compose project.
+      const named = (report.findings ?? []).filter((f) => /collision/i.test(JSON.stringify(f)) && JSON.stringify(f).includes('"api"') && JSON.stringify(f).includes(net));
+      assert.equal(named.length, 1, "doctor names the alias api on B's network once");
     } finally {
-      await ae.engine.run(["rm", "-f", copy]);
+      await ae.engine.run(["rm", "-f", started.stdout.trim()]);
     }
   });
 
-  await t.test("one deliberately wrong connection fails `verified`", { todo: "road-to-an-environment-that-says-what-it-runs 2.2: no `verified` yet; project A's variants are the wrong connections (pair-project-a.test.ts)" }, () => {
-    assert.fail("verified does not exist yet");
-  });
+  // The row "one deliberately wrong connection fails `verified`" is project A's two broken variants
+  // (pair-project-a.test.ts), a todo until road-to-an-environment-that-says-what-it-runs 2.2.
 
   await t.test("remove A while B runs: B keeps answering with its data, nothing of A is left", async () => {
     assert.equal((await ae.run(["remove", ids.a, "--data", "--json"], trees.a)).code, 0);
@@ -222,16 +225,19 @@ lifetime: { lifetime: 30m }
     assert.deepEqual({ a: whoA, b: whoB }, { a: "alice", b: "bob" });
   });
   await browser.fetch(`${urls.a}php/logout.php`);
-  const afterLogout = JSON.parse((await browser.fetch(`${urls.b}php/`)).body).user;
+  const afterLogout = { a: JSON.parse((await browser.fetch(`${urls.a}php/`)).body).user, b: JSON.parse((await browser.fetch(`${urls.b}php/`)).body).user };
+  // Only meaningful once both logins held: alice was logged in, her logout ended her session alone.
   await t.test("logout in A leaves B logged in", { todo: "road-to-environments-that-leave-the-project-untouched 3.2 / room file host names" }, () => {
-    assert.equal(afterLogout, "bob");
+    assert.deepEqual({ before: { a: whoA, b: whoB }, after: afterLogout }, { before: { a: "alice", b: "bob" }, after: { a: null, b: "bob" } });
   });
   // Separate browser contexts (one per environment) are the control: each environment's sessions are its own.
   const jarA = new CookieJar();
   const jarB = new CookieJar();
   await jarA.fetch(`${urls.a}php/login.php?user=carol`);
   await jarB.fetch(`${urls.b}php/login.php?user=dave`);
+  assert.equal(JSON.parse((await jarA.fetch(`${urls.a}php/`)).body).user, "carol", "A's own context is logged in");
   await jarA.fetch(`${urls.a}php/logout.php`);
+  assert.equal(JSON.parse((await jarA.fetch(`${urls.a}php/`)).body).user, null, "A's logout ended A's session");
   assert.equal(JSON.parse((await jarB.fetch(`${urls.b}php/`)).body).user, "dave", "with a context each, logout in A leaves B");
   for (const k of ["a", "b"] as const) await ae.run(["remove", ids[k], "--data", "--json"], trees[k]);
 });

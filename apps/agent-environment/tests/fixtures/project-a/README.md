@@ -9,7 +9,7 @@ names and host ports, nothing else.
 docker compose up
 ```
 
-- `http://localhost:8080/` — the frontend
+- `http://localhost:8080/` — the frontend; it passes `/api/` on to the API
 - `http://localhost:3000/health` — the API: `[{"service":"notes-api","setup_runs":1}]`
 - `http://localhost:3000/notes`, `POST /jobs` with `{"payload": "..."}`
 

@@ -9,6 +9,7 @@
 // decoy is out of reach from the environment.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import { test } from "node:test";
 
@@ -46,6 +47,15 @@ function checkout(t: { after: (fn: () => void) => void }, suffix: string): Shop 
   const profile = path.join(root, "profile");
   fs.mkdirSync(profile);
   return { root, shop, shared, treeShop, treeShared, profile };
+}
+
+/** Whether nothing listens on 127.0.0.1:port and 0.0.0.0:port. */
+function portFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once("error", () => resolve(false));
+    srv.listen(port, "0.0.0.0", () => srv.close(() => resolve(true)));
+  });
 }
 
 function manifestB(project: string, s: Shop, network: string, extra = ""): string {
@@ -157,12 +167,21 @@ test("0.4 a value pointing at a decoy main stack is refused; the decoy is out of
     t.skip("a container named shop-php exists on this engine; the decoy needs the project's fixed name");
     return;
   }
+  if (!(await portFree(8081))) {
+    t.skip("port 8081 is taken on this machine; the decoy publishes the project's fixed port");
+    return;
+  }
   // The shared test network and the main stack's backend, started as the project starts itself.
   assert.equal((await ae.engine.run(["network", "create", "--label", `pairtest=${suffix}`, network])).code, 0);
   t.after(async () => {
-    // By project name alone: the temporary checkout may be gone by now.
-    await ae.engine.run(["compose", "-p", decoy, "down", "-v", "--rmi", "local"], { timeoutMs: 300_000 });
+    // Everything of the decoy's Compose project, found by its label (the temporary checkout may be gone by now).
+    const label = `label=com.docker.compose.project=${decoy}`;
+    for (const c of (await ae.engine.run(["ps", "-a", "-q", "--filter", label])).stdout.split(/\s+/).filter(Boolean)) await ae.engine.run(["rm", "-f", "-v", c]);
+    for (const n of (await ae.engine.run(["network", "ls", "-q", "--filter", label])).stdout.split(/\s+/).filter(Boolean)) await ae.engine.run(["network", "rm", n]);
+    await ae.engine.run(["image", "rm", `${decoy}-php`]);
     await ae.engine.run(["network", "rm", network]);
+    const left = `${(await ae.engine.run(["ps", "-a", "-q", "--filter", label])).stdout}${(await ae.engine.run(["network", "ls", "-q", "--filter", `name=^${network}$`])).stdout}`.trim();
+    assert.equal(left, "", "the decoy and its network are gone");
   });
   const started = await ae.engine.run(["compose", "-p", decoy, "-f", path.join(s.shop, "compose.yaml"), "up", "-d", "--build", "--no-deps", "php"], { env: { SHOP_SHARED_NETWORK: network }, timeoutMs: 900_000 });
   assert.equal(started.code, 0, started.stderr);
@@ -187,10 +206,18 @@ test("0.4 a value pointing at a decoy main stack is refused; the decoy is out of
   const node = await containerOf(ae.engine, forbiddenId, "node");
   const decoyIp = (await ae.engine.run(["inspect", "-f", `{{(index .NetworkSettings.Networks "${network}").IPAddress}}`, "shop-php"])).stdout.trim();
   assert.match(decoyIp, /^\d+\.\d+\.\d+\.\d+$/, "the decoy has an address on the shared test network");
-  const byName = await execIn(ae.engine, node, ["wget", "-q", "-T", "3", "-O-", "http://shop-php:8080/"]);
-  assert.notEqual(byName.code, 0, `the decoy answered by name: ${byName.out}`);
-  const byAlias = await execIn(ae.engine, node, ["sh", "-c", "getent hosts backend || true"]);
-  assert.ok(!byAlias.out.includes(decoyIp), `backend resolved to the decoy: ${byAlias.out}`);
+  // The control: from the shared test network the decoy answers by name, alias and address, so a failure from the
+  // environment below is the environment's separation and not a decoy that does not answer at all.
+  const control = await ae.engine.run(["run", "--rm", "--network", network, "busybox:1.36", "sh", "-c", `wget -q -T 5 -O- http://shop-php:8080/ && wget -q -T 5 -O- http://backend:8080/ && wget -q -T 5 -O- http://${decoyIp}:8080/`], { timeoutMs: 120_000 });
+  assert.equal(control.code, 0, `the decoy answers on its own network: ${control.stderr}`);
+  assert.match(control.stdout, /"service":"shop-php"/);
+  // Names: the lookup itself must say "no such name" (node's resolver, present in the frontend's image).
+  const lookup = (name: string): Promise<{ code: number; out: string }> =>
+    execIn(ae.engine, node, ["node", "-e", `require("node:dns").lookup(${JSON.stringify(name)}, (e, a) => { console.log(e ? e.code : a); process.exit(e && e.code === "ENOTFOUND" ? 0 : 1); })`]);
+  for (const name of ["shop-php", "backend"]) {
+    const r = await lookup(name);
+    assert.equal(r.code, 0, `${name} resolves from the environment: ${r.out}`);
+  }
   const byAddress = await execIn(ae.engine, node, ["wget", "-q", "-T", "3", "-O-", `http://${decoyIp}:8080/`]);
   // Separate bridge networks are isolated by the engine on Linux. A desktop engine (measured: OrbStack on macOS)
   // routes between them, so there a network of its own keeps names apart but not addresses: a named limit on the

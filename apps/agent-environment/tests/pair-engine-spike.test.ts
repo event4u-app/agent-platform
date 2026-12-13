@@ -38,6 +38,13 @@ function answers(machine: string, url: string, seconds = 120): { code: number; o
 }
 
 test("2.2 engine spike: project B unmodified in two main containers with their own engines", { skip: !ON && "set AE_ENGINE_SPIKE=1 to run the engine spike (privileged containers)", timeout: 3_600_000 }, async (t) => {
+  // The machine model's teardown removes every ae-sim-base image with the last simulated machine on the engine;
+  // with one already there (the person's own, or an older version) the spike would take what is not its own.
+  const existing = docker(["images", "-q", "--filter", "reference=ae-sim-base"]).out + docker(["ps", "-a", "-q", "--filter", "label=dev.event4u.environment.simulated"]).out;
+  if (existing.trim()) {
+    t.skip("this engine has simulated machines or their base image already; the spike runs only on an engine without them");
+    return;
+  }
   const suffix = Math.random().toString(16).slice(2, 8);
   const root = tempDir(t, "aespike-");
   const shop = materialize("project-b", path.join(root, "shop"));
@@ -46,7 +53,8 @@ test("2.2 engine spike: project B unmodified in two main containers with their o
   const machines = [`pairspike-${suffix}-a`, `pairspike-${suffix}-b`];
   const readings: Record<string, unknown> = {};
   t.after(() => {
-    for (const m of machines) docker(["exec", `ae-sim-${m}`, "true"]).code === 0 && spawnSync("sh", ["-c", SIM_DESTROY_SH, "sh", m], { encoding: "utf8" });
+    // The names carry this run's suffix: whatever exists under them is the spike's, however far creation got.
+    for (const m of machines) spawnSync("sh", ["-c", SIM_DESTROY_SH, "sh", m], { encoding: "utf8" });
   });
 
   for (const m of machines) {
@@ -104,5 +112,6 @@ test("2.2 engine spike: project B unmodified in two main containers with their o
     const left = ["ps -a -q", "volume ls -q", "network ls -q"].map((c) => docker([...c.split(" "), "--filter", `label=dev.event4u.environment.simulated=${m}`]).out).join("");
     assert.equal(left, "", `P6 ${m}: left on the host`);
   }
+  assert.equal(docker(["images", "-q", "--filter", "reference=ae-sim-base"]).out, "", "P6: the base image went with the last machine");
   t.diagnostic(JSON.stringify(readings, null, 2));
 });
