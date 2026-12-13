@@ -103,10 +103,12 @@ test("removeTree: core.worktree set for the tree cannot point the cleanliness ch
   fs.cpSync(m.dir, clean, { recursive: true });
   ok(path.join(root, "app"), "config", "extensions.worktreeConfig", "true");
   ok(m.dir, "config", "--worktree", "core.worktree", clean);
-  fs.writeFileSync(path.join(m.dir, "a.txt"), "changed");
+  // A file only in the tree: the earlier checks read the clean copy core.worktree names, so the tree must be kept.
+  fs.writeFileSync(path.join(m.dir, ".git-local-only"), "mine");
   const r = removeTree(m.dir, { yes: true }, removeDeps());
-  assert.equal(r.removed, false, "an edited tree stays");
-  assert.equal(fs.readFileSync(path.join(m.dir, "a.txt"), "utf8"), "changed");
+  assert.equal(r.removed, false, "the tree stays");
+  assert.match(r.refused ?? "", /core\.worktree/);
+  assert.equal(fs.readFileSync(path.join(m.dir, ".git-local-only"), "utf8"), "mine");
 });
 
 test("removeTree: the tree's folder (.worktrees) swapped for a link before or after any step deletes nothing behind it", () => {
@@ -130,6 +132,7 @@ test("removeTree: the tree itself swapped for a link before or after any step de
     // Only the copy: an untracked marker would give a removal by path a reason to refuse.
     fs.rmSync(path.join(victim, "theirs"));
   });
+  assert.ok(r.swaps > 0, `${r.steps} steps`);
   assert.deepEqual(r.changes, []);
 });
 
@@ -142,6 +145,7 @@ test("removeTree: the git directory swapped for a link before or after any step 
     const m = [...made.values()].at(-1)!;
     fs.cpSync(path.join(path.dirname(path.dirname(m.dir)), ".git"), victim, { recursive: true });
   });
+  assert.ok(r.swaps > 0, `${r.steps} steps`);
   assert.deepEqual(r.changes, []);
 });
 
@@ -221,4 +225,15 @@ test("fetchMember: the member's folder swapped for a link before or after any st
   });
   assert.ok(r.swaps > 0, `${r.steps} steps`);
   assert.deepEqual(r.changes, []);
+});
+
+test("fetchMember: a remote rewritten by url.<base>.insteadOf into a relative folder is refused", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const dir = path.join(root, "member");
+  ok(dir, "remote", "set-url", "origin", "https://example.invalid/app.git");
+  ok(dir, "config", "url.../origin.git.insteadOf", "https://example.invalid/app.git");
+  const r = fetchMember(member(root));
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /relative folder/);
 });

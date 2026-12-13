@@ -683,6 +683,10 @@ export function removeLinkedTree(dir: string, main: string): string | null {
       return null;
     }
   };
+  // A tree that names another folder as its work tree (core.worktree) is kept: the ignored-file check before this one
+  // read that folder, and git worktree remove would remove this one.
+  const elsewhere = read("config", "--get", "core.worktree");
+  if (!elsewhere || elsewhere.stdout.trim()) return "it sets core.worktree to another folder; remove it yourself";
   const staged = read("ls-files", "--stage");
   if (!staged || staged.status !== 0) return "its state could not be read";
   if (lexists(path.join(at.admin, "modules")) || /^160000 /m.test(staged.stdout)) return "working trees containing submodules cannot be moved or removed";

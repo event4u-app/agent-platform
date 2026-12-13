@@ -162,7 +162,9 @@ export function fetchMember(m: Member): { member: string; ok: boolean; error?: s
   try {
     // A remote given as a relative folder is resolved from git's working directory, here the git directory, not the
     // member: it is refused rather than fetched from somewhere else.
-    const urls = gitHeld(held, ["config", "--get-regexp", "^remote\\..*\\.url$"], ".").stdout.split(/\r?\n/).map((l) => l.replace(/^\S+\s+/, "").trim()).filter(Boolean);
+    // As git uses them: each remote's URL after url.<base>.insteadOf.
+    const names = gitHeld(held, ["remote"], ".").stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const urls = names.map((n) => gitHeld(held, ["ls-remote", "--get-url", n], ".").stdout.trim()).filter(Boolean);
     const relative = urls.find((u) => !path.isAbsolute(u) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(u) && !/^[^/]+:/.test(u));
     if (relative) return { member: m.path, ok: false, error: `its remote ${relative} is a relative folder; run git fetch in the member yourself` };
     r = gitHeld(held, ["fetch", "--quiet", "--prune", "--no-recurse-submodules"], ".", FETCH_TIMEOUT_MS);
