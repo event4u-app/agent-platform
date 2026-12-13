@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
-import { appendConfined, asideConfined, confineDir, inConfined, linksBelow, recoverAsides, removeConfined, renameConfined, writeConfined, type ConfinedDir } from "../src/plain-dir.js";
+import { appendConfined, asideConfined, confineDir, inConfined, isAside, linksBelow, recoverAsides, RemovedInPart, removeConfined, renameConfined, writeConfined, type ConfinedDir } from "../src/plain-dir.js";
 import { spawnSync } from "node:child_process";
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
@@ -462,11 +462,27 @@ test("removeConfined recursive (5.5d review 7): a removal stopped part-way leave
   // `a` goes first (readdir order is not promised: both are tried), `z` cannot be emptied.
   fs.chmodSync(path.join(c.dir, "task", "z"), 0o500);
   try {
-    assert.throws(() => removeConfined(c, "task", { recursive: true }), /removed in part/);
+    let thrown: unknown;
+    assert.throws(() => {
+      try {
+        removeConfined(c, "task", { recursive: true });
+      } catch (e) {
+        thrown = e;
+        throw e;
+      }
+    }, /removed in part/);
     assert.equal(fs.existsSync(path.join(c.dir, "task")), false, "a half-removed folder is back under its name");
     const aside = fs.readdirSync(c.dir).find((n) => n.endsWith(".removing"));
     assert.ok(aside, fs.readdirSync(c.dir).join(", "));
+    // 5.5i: the caller is told where the rest is, typed, so it can finish it or name it in its result.
+    assert.ok(thrown instanceof RemovedInPart);
+    assert.equal(thrown.aside, path.join(c.dir, aside!));
+    assert.equal(thrown.removed, path.join(c.dir, "task"));
+    assert.equal(isAside(aside!), true);
+    assert.equal(isAside("task"), false);
     fs.chmodSync(path.join(c.dir, aside!, "z"), 0o700);
+    assert.deepEqual(recoverAsides(c).removed, ["task"]);
+    assert.deepEqual(fs.readdirSync(c.dir), []);
   } finally {
     for (const n of fs.readdirSync(c.dir)) {
       try {
