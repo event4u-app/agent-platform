@@ -50,7 +50,8 @@ export function verdictText(w: Pick<WorktreeJson, "removable" | "reasons"> & { e
 
 const samePath = (p: string) => {
   const n = p.replace(/\\/g, "/").replace(/\/+$/, "");
-  return /^[a-z]:/i.test(n) ? n.toLowerCase() : n;
+  // A drive (`C:`) or a network share (`\\server\share`) is a Windows path, compared without case.
+  return /^([a-z]:|\/\/[^/])/i.test(n) ? n.toLowerCase() : n;
 };
 
 /**

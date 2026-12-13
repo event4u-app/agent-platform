@@ -1016,7 +1016,7 @@ With Agent Nexus installed as well, both windows show the same environments and
 deadlines because both read this CLI; an edit in one shows in the other on its
 next read. **Nexus is where environments meet sessions**: which session works in
 which environment, and the environment's address in a session's variables, live
-there (`apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md`);
+there (`apps/agent-nexus/agents/roadmaps/archive/road-to-environments-started-from-nexus.md`, done and archived);
 this product and its window know no session.
 
 ## Another machine (road-to-an-environment-on-another-machine)

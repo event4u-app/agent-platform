@@ -282,6 +282,11 @@ describe("Worktrees by project (road-to-projects-that-know-their-repositories 4.
     expect(g.map((x) => [x.project?.name ?? null, x.repos.map((r) => r.repository)])).toEqual([["A", ["C:\\Code\\Api"]], ["B", ["/code/web"]]]);
   });
 
+  it("groupByProject: a repository on a Windows network share matches its member path without case", () => {
+    const g = groupByProject([repoOf("\\\\Server\\Share\\Api")], [project("p-1", "A", ["//server/share/api/"])]);
+    expect(g.map((x) => [x.project?.name ?? null, x.repos.map((r) => r.repository)])).toEqual([["A", ["\\\\Server\\Share\\Api"]]]);
+  });
+
   it("speaks German when German is chosen", () => {
     setLangForTests("de");
     render(<WorktreesPage repos={[repoOf("/code/api")]} error={null} on={on()} projects={[project("p-1", "Shop", ["/code/api"])]} />);

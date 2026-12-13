@@ -5,7 +5,7 @@
 > the running Docker state. Verified at `main@ca7462b08`. Executable work:
 > [`road-to-an-environment-every-tree-can-start`](../roadmaps/road-to-an-environment-every-tree-can-start.md)
 > (the product) and
-> [`NX: road-to-environments-started-from-nexus`](../../apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md)
+> `NX: road-to-environments-started-from-nexus` (done, archived: `apps/agent-nexus/agents/roadmaps/archive/road-to-environments-started-from-nexus.md`)
 > (the Nexus surface). **Nothing here is implemented.**
 
 ![One engine, three doors, one environment per tree](assets/environment-architecture.svg)
