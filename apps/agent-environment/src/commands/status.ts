@@ -7,9 +7,13 @@ import { mustState, RUNNING, type EnvRecord } from "../state.js";
 import { TREE_NAME } from "../trees.js";
 import { type Weight, weightOfSwitches, weightView } from "../weight.js";
 import { reconcile } from "../sweep.js";
+import { REMOVAL_CLAIM_CAPABILITY } from "../removal-claim.js";
 import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
 import { targetOptions } from "./context.js";
+
+/** The protocols `status --json` (the list form) names; Agent Nexus requires `removal-claim` before it removes a tree. */
+export const CAPABILITIES: readonly string[] = [REMOVAL_CLAIM_CAPABILITY];
 
 const shareLine = (s: EnvRecord & { share?: { warnings?: string[] } | null }): string =>
   s.share ? `  shared at ${s.share.url} until ${s.share.until} by ${s.share.by} (data ${s.share.dataClass})\n${(s.share.warnings ?? []).map((w) => `  warning: ${w}\n`).join("")}` : "";
@@ -47,7 +51,8 @@ export async function statusCommand(c: Ctx): Promise<number> {
       .filter((s) => (tree === undefined || s.tree === tree) && (project === undefined || s.project === project))
       .map((s) => withShare(c, s));
     const warnings = warningsOf(all, now, lead);
-    return c.emit({ environments: all, warnings }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
+    // What this product honours that Agent Nexus must know before it trusts it (tree 4.8 (5)): a reader without it keeps every tree.
+    return c.emit({ environments: all, warnings, capabilities: CAPABILITIES }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
   }
   const rec = mustState(c.env, given);
   const warnings = warningsOf([rec], now, lead);
