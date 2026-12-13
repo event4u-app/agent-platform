@@ -612,6 +612,37 @@ now), the other did not, so R17 stands.
       was lost (its printed result was a reply to a stop hook, the transcript not kept); the same
       prompt ran once more, unchanged. Record: `agents/runtime/council/panel-store-guard-placement/`
       (`prompt.md`, `answer-opus.md`, `answer-codex.md`; machine-local).
+      Panel 2026-12-13 (session pin): `session-pin.ts` (identical in both apps, pure, its
+      only import `type ProviderId` from each app's diverged `providers.ts`; the same union
+      is in `packages/protocol/src/shapes.ts:7`, which reaches only the GUIs) was never
+      asked by the arena or the store-guard panel. Classified council-decidable (internal,
+      reversible placement, behaviour unchanged, no floor touched); the council's seats
+      unanswered since 2026-12-07, so a panel: one independent Opus seat on another profile
+      and Codex read-only, same neutral prompt, options "`packages/accounts`" / "A new
+      shared package (e.g. `packages/app-support`)" / "Leave a copy per app". **Both 1:
+      `packages/accounts`.** Reasons: it picks the account that holds a session for
+      `routing.ts`, which R5 names in this package's scope (the arena's reason for
+      `app-support` was "none of them is an account module"); unlike the store guard, its
+      only open import is one type alias, so it closes. Both seats closed it the same way:
+      the moved file declares `ProviderId` itself rather than importing `packages/protocol`,
+      which would need protocol vendored into each CLI's `src/` and `vendor.mjs` taught to
+      rewrite another package's import. Dissent: none. Risk both name: one more declaration of
+      the union (a fourth, beside both apps' `providers.ts` and `packages/protocol`, which
+      nothing ties to the others); a provider an app adds fails that app's `tsc` at `routing.ts` (checked by
+      planting one in Nexus' `providers.ts`), a provider removed is not caught. Revisit if
+      the CLIs vendor `packages/protocol` for another reason (then import the type from it),
+      or if the two products need different session-ownership rules (then a copy per app
+      with a twin test). Record: `agents/runtime/council/panel-session-pin-placement/`
+      (`prompt.md`, `answer-opus.md`, `answer-codex.md`; machine-local).
+      progress (2026-12-13): moved as voted. `packages/accounts/src/session-pin.ts`
+      declares `ProviderId`; `bin/vendor.mjs` writes it to each app's `src/vendor/accounts`
+      (its header line added, as for every vendored file); each app's `src/session-pin.ts` is the re-export, so `routing.ts` did not
+      change. Tests: `packages/accounts/test/session-pin.test.mjs` (the apps' cases, kept in
+      each app too, now against the vendored copy, as with the other moved modules) and
+      `tests/accounts-vendor.test.mjs`, whose module list now holds `session-pin` (seen red
+      before the move; a planted edit to Switch's vendored copy failed it, re-vendored).
+      Still open in 6.3: the diverged modules (blocked above) and `privacy-status.ts`, kept
+      per app by the store-guard panel.
 - [x] **6.4 Twin guard for the store guard's file access** (panel 2026-12-12 at 6.3). Extend
       `tests/store-guard-twins.test.mjs` to `src/store-guard-io.ts`, normalising only the
       `const PRODUCT = "agent-…";` line and the leading comment block above the first `import`
