@@ -313,13 +313,15 @@ class Run {
   time(bin, args, n = 10, warm = 3) {
     const line = [bin, ...args].join(" ");
     const samples = [];
+    let failed = 0;
     for (let i = 0; i < warm + n; i++) {
       const t = process.hrtime.bigint();
-      spawnSync(line, { shell: true, encoding: "utf8", env: this.env, cwd: this.project, timeout: 60_000 });
+      const r = spawnSync(line, { shell: true, encoding: "utf8", env: this.env, cwd: this.project, timeout: 60_000 });
+      if (r.status !== 0) failed++;
       if (i >= warm) samples.push(Number(process.hrtime.bigint() - t) / 1e6);
     }
-    const t = timing(samples);
-    this.steps.push({ label: `timing: ${line}`, cmd: `${line}  (${warm} warm-ups, then ${n} timed runs, cwd = the seeded project)`, status: 0, ms: Math.round(samples.reduce((a, b) => a + b, 0)), out: `mean ${t.mean} ms, median ${t.median} ms, samples ${samples.map((x) => Math.round(x)).join(" ")}`, err: "" });
+    const t = { ...timing(samples), failed };
+    this.steps.push({ label: `timing: ${line}`, cmd: `${line}  (${warm} warm-ups, then ${n} timed runs, cwd = the seeded project)`, status: failed ? 1 : 0, ms: Math.round(samples.reduce((a, b) => a + b, 0)), out: `mean ${t.mean} ms, median ${t.median} ms, failed runs ${failed}, samples ${samples.map((x) => Math.round(x)).join(" ")}`, err: "" });
     return t;
   }
 
@@ -332,12 +334,12 @@ class Run {
 
     const bridged = this.time("agent-switch", ["dir", "--guard"]);
     const direct = this.time("agent-nexus", ["dir", "--guard"]);
-    this.observe(`hot path on this runner: agent-switch dir --guard (passed on to Nexus) mean ${bridged.mean} ms / median ${bridged.median} ms; agent-nexus dir --guard mean ${direct.mean} ms / median ${direct.median} ms; n=${direct.n} each after 3 warm-ups`);
+    this.observe(`hot path on this runner: agent-switch dir --guard (passed on to Nexus) mean ${bridged.mean} ms / median ${bridged.median} ms; agent-nexus dir --guard mean ${direct.mean} ms / median ${direct.median} ms; n=${direct.n} each after 3 warm-ups; failed runs ${bridged.failed} / ${direct.failed}`);
 
     this.sh("agent-nexus active-cli-repair on", "agent-nexus", ["active-cli-repair", "on"]);
-    this.sh("a command passed on by Switch: agent-switch dir --guard", "agent-switch", ["dir", "--guard"], { cwd: this.project });
+    const passed = this.sh("a command passed on by Switch: agent-switch dir --guard", "agent-switch", ["dir", "--guard"], { cwd: this.project });
     const after = this.observeActiveCli("after one command passed on with active-cli-repair on");
-    this.check("active-cli-repair", namesSwitch && after.product === "agent-nexus", `before ${before.product ?? "nothing known"}, after ${after.product ?? "nothing known"}`);
+    this.check("active-cli-repair", passed.status === 0 && namesSwitch && after.product === "agent-nexus", `command exit ${passed.status}; before ${before.product ?? "nothing known"}, after ${after.product ?? "nothing known"}`);
     this.sh("agent-nexus active-cli-repair off (back to the default)", "agent-nexus", ["active-cli-repair", "off"]);
   }
 
@@ -472,7 +474,17 @@ class Run {
     const left = this.daemon();
     this.observe(`right after npm uninstall of Nexus: its registration is ${this.registration(NX).detail}; the daemon holding the pid file is ${left ? `pid ${left.pid} (${left.product ?? "unknown"})` : "none"}`);
     // npm runs no script of Nexus' on uninstall: its daemon retires itself after a minute of its CLI file being gone.
+    // The pid file can be released before the process ends: the original pid must be gone too.
+    const pidAlive = (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (e) {
+        return e.code === "EPERM";
+      }
+    };
     const retired = await this.until("Nexus' daemon retires", () => {
+      if (left && pidAlive(left.pid)) return null;
       const d = this.daemon();
       return d && d.product !== SW.bin ? null : { daemon: d ? `pid ${d.pid} (${d.product})` : "none" };
     }, 150_000);
