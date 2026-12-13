@@ -49,8 +49,9 @@ jobs:
             ref=$(printf '%s\n' "$tags" | grep -v -e '-rc' -e '\^{}' | sed -n '1s#.*refs/tags/##p')
             [ -n "$ref" ] || { echo "no release tag found"; exit 1; }
           fi
-          echo "building git $ref"
           git clone -q --depth 1 --branch "$ref" https://github.com/git/git "$RUNNER_TEMP/git-src"
+          # A shallow clone has no tags, so master's `git --version` is git's built-in default; the commit names it.
+          echo "built from $ref at $(git -C "$RUNNER_TEMP/git-src" rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
           make -s -C "$RUNNER_TEMP/git-src" -j"$(nproc)" prefix="$HOME/git" NO_TCLTK=1 install
           echo "$HOME/git/bin" >> "$GITHUB_PATH"
       - run: git --version
