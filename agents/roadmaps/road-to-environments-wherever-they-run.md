@@ -100,7 +100,7 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Phase 2 — Several machines on one server (simulation)
 
-- [ ] **2.1 A simulated machine** on a real machine: `machine add <name> --on <host> --simulated`
+- [x] **2.1 A simulated machine** on a real machine: `machine add <name> --on <host> --simulated`
       creates an isolated container host there (its own engine, its own network, no shared
       volumes with the host's environments) that the product then reaches like any machine.
       The isolation mechanism is chosen in 0.2's model (a nested engine, or a lightweight VM
@@ -108,15 +108,18 @@ so several setups — tier-4 shapes included — can be tried on one server with
       verify: on `hostinger-ac`, two simulated machines each run the fixture project's
       environment at once with distinct databases, ports and logins; neither sees the other's
       containers.
-- [ ] **2.2 Shapes to try**: a simulated machine can be given limits (memory, CPU, disk) and a
+      done (2026-12-13): `AE:src/machine.ts` `simTransport`, `SIM_CREATE_SH`, image `ae-sim-base:2`; `machine add --on --simulated`. Mechanism chosen on measurement (no `/dev/kvm` on hostinger-ac): a nested engine in a privileged container. Real run: two simulated machines, one environment each at once, isolated — `PL:docs/evidence/environment-tiers-reading.md` § Phase 2.
+- [x] **2.2 Shapes to try**: a simulated machine can be given limits (memory, CPU, disk) and a
       network rule, so a small or a large cloud machine, or a tier-2 LAN box, can be tried on
       one server before paying for it.
       verify: an environment on a simulated machine with a memory limit below its need is
       refused by `plan` with the machine verdict, as on a real small machine.
-- [ ] **2.3 Every way in has a way out**: `machine uninstall <name> --data` removes the simulated
+      done (2026-12-13): `--memory`/`--cpus` at add; the machine verdict and `--reach` read the cgroup limit (4096 and 2048 MiB measured, not the host's 31 GiB); the inner engine's memory accounting was missing (0 B) and is fixed in `ae-sim-base:2`, measured on a throwaway container. Not shown live: a start held by a too-small simulated machine — the hold arithmetic is unit-tested (`capacity`), the inputs it needs were measured on the host.
+- [x] **2.3 Every way in has a way out**: `machine uninstall <name> --data` removes the simulated
       host with its engine, network and volumes; the real machine keeps nothing of it.
       verify: after uninstall, the host's engine lists no container, network or volume of the
       simulated machine.
+      done (2026-12-13): `SIM_DESTROY_SH` removes the container, network and volume, and the base images with the last simulated machine; a real machine refuses uninstall and remove while one runs on it. Owner's real run: nothing left on hostinger-ac.
 
 ## Phase 3 — Every surface chooses and shows where
 
@@ -160,7 +163,7 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Open questions
 
-- **OQ-1 (assumed until the owner answers):** "mehrere Cloud Setups simulieren" is read as <!-- md-language-check: ignore -->
+- **OQ-1 (answered 2026-12-13: as assumed, on hostinger-ac):** "mehrere Cloud Setups simulieren" is read as <!-- md-language-check: ignore -->
   several isolated machines on one server (Phase 2), each with its own limits and network rule.
   If the owner meant something else — for example a multi-machine topology for one
   environment — Phase 2 is rewritten before it starts.
