@@ -278,9 +278,6 @@ the platform already has.
       Closes when: the claim's place and the refusal are a line in `AE:docs/contracts/environment.md`;
       both sides write before they read; a test per order (claim first → the start is refused, exit 3;
       record first → the removal is refused with 4.6's reason), each seen red first.
-      ready (2026-12-12): both sides are in this repository; option (a) is the proposal, a
-      technical call that is taken when the step starts. Not in 4.6's change because it reaches into
-      Agent Environment's start path and its contract.
       done (2026-12-13): option (a), taken as the technical call. `NX:src/removal-claim.ts`
       `writeRemovalClaim` creates this removal's own file `<main>/.git/worktrees/<id>/agent-nexus-
       removal.<token>.json` (`{schema, by, pid, host, at, token, tree}`), inside the admin folder held
