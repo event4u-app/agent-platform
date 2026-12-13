@@ -13,12 +13,19 @@ export const WIN = process.platform === "win32";
 
 const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "appendFileSync", "rmSync", "renameSync", "unlinkSync", "copyFileSync", "chmodSync", "writeFileSync"] as const;
 
+/** Steps a sweep may also watch (opt-in, so the sweeps written before keep their step counts). */
+export interface StepOptions {
+  /** Node's JavaScript `realpathSync` (not `.native`) as a step too: a check made with it is then followed by a swap. */
+  realpath?: boolean;
+}
+
 /**
  * Runs `fn`, calling `after(i)` right after the i-th call to a watched fs function, or to `spawnSync` (each git call
  * is one step), returns or throws. Returns how many there were.
  */
-export function stepped(after: (i: number) => void, fn: () => void): number {
+export function stepped(after: (i: number) => void, fn: () => void, opts: StepOptions = {}): number {
   const saved = new Map<string, unknown>(WATCHED.map((k) => [k, nodeFs[k]]));
+  const savedRealpath = nodeFs.realpathSync;
   const savedNative = nodeFs.realpathSync.native;
   const savedSpawn = nodeCp.spawnSync;
   let i = 0;
@@ -39,13 +46,17 @@ export function stepped(after: (i: number) => void, fn: () => void): number {
       }
     } as F;
   for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = wrap(saved.get(k) as (...a: never[]) => unknown);
-  nodeFs.realpathSync.native = wrap(savedNative);
+  if (opts.realpath) {
+    const plain = wrap(savedRealpath);
+    nodeFs.realpathSync = Object.assign(plain, { native: wrap(savedNative) }) as typeof fs.realpathSync;
+  } else nodeFs.realpathSync.native = wrap(savedNative);
   (nodeCp as unknown as Record<string, unknown>).spawnSync = wrap(savedSpawn as (...a: never[]) => unknown);
   syncBuiltinESMExports();
   try {
     fn();
   } finally {
     for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = saved.get(k);
+    nodeFs.realpathSync = savedRealpath;
     nodeFs.realpathSync.native = savedNative;
     (nodeCp as unknown as Record<string, unknown>).spawnSync = savedSpawn;
     syncBuiltinESMExports();
@@ -91,10 +102,10 @@ export function swapForLink(folder: string, elsewhere: string): boolean {
  * every later step, not only at the end: a file or folder that was there for a moment and taken back counts. Returns
  * every observation in which the victim differed from what it was before.
  */
-export function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}): { steps: number; acted: number[]; changes: string[]; swaps: number } {
+export function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}, opts: StepOptions = {}): { steps: number; acted: number[]; changes: string[]; swaps: number } {
   const plainRoot = realTmp("nx-tfc-root-");
   setup(plainRoot);
-  const steps = stepped(() => {}, () => op(plainRoot));
+  const steps = stepped(() => {}, () => op(plainRoot), opts);
   const acted: number[] = [];
   const changes: string[] = [];
   let swaps = 0;
@@ -136,7 +147,7 @@ export function sweep(setup: (root: string) => void, swapped: (root: string) => 
       } catch {
         /* a refusal is a fine outcome; the victim folder decides */
       }
-    });
+    }, opts);
     assert.equal(swapFailed, null, `the swap after step ${k} failed: ${String(swapFailed)}`);
     if (did) {
       swaps++;

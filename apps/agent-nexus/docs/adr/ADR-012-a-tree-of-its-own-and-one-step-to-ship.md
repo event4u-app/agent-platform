@@ -275,6 +275,22 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   put at the path at any step, or there for one step and moved back, is refused, never removed on
   the first tree's checks. Trusted: a file below the tree reached through a folder of the tree
   swapped for a link while it is hashed (read only; the removal walk removes a link as a link).
+- **The vault's deletes** (environment-repository 5.5j). Retention (`vaultDelete`) and
+  `vaultClear` remove a copy (and an interrupted copy) by its plain name through the account
+  folder held as it was checked (`existingConfined`, a recursive `removeConfined` bound to the
+  copy folder's device and inode as it was chosen, so another copy put at the name since is
+  refused), and an emptied account, provider or vault folder through its held parent
+  (`emptyFolder`, bound to the folder seen empty); `vaultClear` lists and reads the account folder
+  inside the hold and refuses a plan whose account folder changed, so nothing is decided from a
+  listing read through a link. A copy refused at removal keeps its row, its pin and its auto-keep
+  setting and is named in `left`; retention deletes a row only while it is the row chosen
+  (`copied_at`); one whose remove stopped
+  part-way frees its name and leaves the rest aside, finished by the next copy into that account
+  (`vaultCopy`'s `recoverAsides`) or the next `vaultClear`, which names it in `left` until then.
+  Trusted: what the held walk trusts (above); a `vaultCopy` in another process publishing between
+  a prune's or clear's decision and its row change (environment-repository 5.5k); the sweeps
+  (`NX:tests/vault-delete-held.test.ts`) also step after Node's JavaScript `realpathSync`, the
+  last call of `vaultTarget`'s check.
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 
