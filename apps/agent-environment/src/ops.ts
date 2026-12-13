@@ -143,7 +143,10 @@ export function oldOps(env: Env, now: Date, keepMs: number): string[] {
     .filter((f) => f.endsWith(".json"))
     .map((f) => f.slice(0, -5))
     .filter((id) => {
-      const r = readOp(env, id);
+      const read = readOp(env, id);
+      // A running operation whose process is gone ends failed here too, also one no record points at any more (a start
+      // cut off before its record was written, or after a refused start took its record back: tree 4.7).
+      const r = read && read.state === "running" ? settle(env, read, now) : read;
       return r !== null && r.state !== "running" && r.ended !== null && now.getTime() - new Date(r.ended).getTime() > keepMs;
     });
 }

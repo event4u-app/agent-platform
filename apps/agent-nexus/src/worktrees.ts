@@ -11,6 +11,11 @@
  *   - `claude`         `<main>/.claude/worktrees/…` (Claude Code's own folder)
  *   - `nexus-earlier`  `<main's parent>/<main's name>.worktrees/…` (Nexus
  *                      before ADR-012), or a branch `agent-switch/…`
+ *   - `task-folder`    `<environment repository>/.worktrees/<task>/<member path>`
+ *                      on branch `worktree-<task>` (environment-repository 5.2/5.3:
+ *                      a task's trees side by side, src/tree-set.ts); listed under
+ *                      its member's repository, grouped by task, removed one member
+ *                      at a time, and the last removal takes the emptied task folder
  *   - `other`          everything else, the main checkout included
  *
  * Whether a tree can go is agent-config's answer when it is installed (its
@@ -43,14 +48,15 @@ import * as path from "node:path";
 
 import type { Candidate } from "./attention.js";
 import { resolveBinary } from "./providers.js";
-import { removeLinkedTree, TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
+import { pruneTaskFolder, removeLinkedTree, TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
 import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
 import { canonical, pathKey } from "./git-facts.js";
 import { treeEnvironments, type TreeEnvironments } from "./environment.js";
+import { claimStillHeld, dropRemovalClaim, writeRemovalClaim } from "./removal-claim.js";
 
-export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
-export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "other"];
+export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "task-folder" | "other";
+export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "task-folder", "other"];
 
 export interface TreeRow {
   path: string;
@@ -77,6 +83,38 @@ export function parseWorktreeList(out: string): TreeRow[] {
 }
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+/** A path as compared: forward slashes, and a Windows drive or share without case. */
+const cmp = (p: string) => (/^([a-z]:|\/\/[^/])/i.test(p) ? p.toLowerCase() : p);
+
+/** Where a task-folder tree sits (environment-repository 5.3): the environment repository, the task, the member path below it (forward slashes). */
+export interface TaskFolderPlace {
+  root: string;
+  task: string;
+  member: string;
+}
+
+/**
+ * The task folder a tree of `main`'s repository sits in: `<root>/.worktrees/<task>/<member path>` on branch
+ * `worktree-<task>` (src/tree-set.ts), outside the member's own checkout. When the member's checkout lies below that
+ * root, it must be the same member path, so another member's place is never read as this one's. `root` keeps the
+ * spelling of `row.path`. Null for every other tree. Pure.
+ */
+export function taskFolderOf(row: Pick<TreeRow, "path" | "branch" | "main">, main: string): TaskFolderPlace | null {
+  if (row.main || !row.branch?.startsWith(TREE_BRANCH_PREFIX)) return null;
+  const p = norm(row.path);
+  const m = norm(main);
+  if (cmp(p).startsWith(`${cmp(m)}/`)) return null;
+  const parts = p.split("/");
+  for (let i = parts.length - 3; i >= 1; i--) {
+    if (parts[i] !== TREES_DIR || row.branch !== `${TREE_BRANCH_PREFIX}${parts[i + 1]}`) continue;
+    const rootNorm = parts.slice(0, i).join("/");
+    const member = parts.slice(i + 2).join("/");
+    if (cmp(m).startsWith(`${cmp(rootNorm)}/`) && cmp(m.slice(rootNorm.length + 1)) !== cmp(member)) return null;
+    // norm only turns `\` into `/` and drops trailing slashes, so the root's length is the same in the given spelling.
+    return { root: row.path.slice(0, rootNorm.length), task: parts[i + 1]!, member };
+  }
+  return null;
+}
 
 /** Who made a tree, from its folder (and in `.worktrees` its branch). See the header. Pure. */
 export function treeMaker(row: TreeRow, main: string): TreeMaker {
@@ -89,6 +127,7 @@ export function treeMaker(row: TreeRow, main: string): TreeMaker {
     return !rest.includes("/") && row.branch === `${TREE_BRANCH_PREFIX}${rest}` ? "nexus" : "agent-config";
   }
   if (p.startsWith(`${m}/.claude/worktrees/`)) return "claude";
+  if (taskFolderOf(row, main)) return "task-folder";
   if (p.startsWith(`${path.posix.dirname(m)}/${path.posix.basename(m)}.worktrees/`) || row.branch?.startsWith("agent-switch/")) return "nexus-earlier";
   return "other";
 }
@@ -122,14 +161,19 @@ export function inventoryVerdicts(json: string): Map<string, Verdict> | null {
   return out;
 }
 
-/** One agent-config call: its exit status and output, or null when it is not installed or gave no answer. */
-export type AcRunner = (args: string[]) => { status: number; stdout: string } | null;
+/**
+ * One agent-config call: its exit status and output, or null when it is not installed or gave no answer. `timedOut`:
+ * it was still running when its time ran out (its own child processes may go on).
+ */
+export type AcRunner = (args: string[]) => { status: number; stdout: string; timedOut?: true } | null;
 
 export const AC_TIMEOUT_MS = 30_000;
 
 /** agent-config as installed, or null when it is not. */
 export const agentConfig: AcRunner = (args) => {
   const r = spawnSync(resolveBinary("agent-config"), args, { encoding: "utf8", timeout: AC_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  // Ended by its time running out or by a signal: its own children (git removing a tree) may go on.
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" || (r.status === null && r.signal)) return { status: -1, stdout: r.stdout ?? "", timedOut: true };
   if (r.error || r.status === null) return null;
   return { status: r.status, stdout: r.stdout ?? "" };
 };
@@ -149,15 +193,18 @@ export interface TreeJson extends TreeRow {
   sessions: string[];
   /** Why an environment keeps the tree (4.6); null when none does, Agent Environment is absent, or it is the main checkout. */
   environment: EnvironmentKeep | null;
+  /** The task folder the tree sits in (environment-repository 5.3); null for every other tree. */
+  taskFolder: TaskFolderPlace | null;
 }
 
 /** The rows with maker, verdict and the environment that keeps a tree. Without agent-config's answer every verdict is `unknown`. */
 export function treeRows(rows: readonly TreeRow[], main: string, verdicts: ReadonlyMap<string, Verdict> | null, sessionsAt: (p: string) => string[] = () => [], environments: EnvironmentsReader = () => ({ kind: "absent" })): TreeJson[] {
   return rows.map((r) => {
     const v = verdicts?.get(norm(r.path));
-    const environment = r.main ? null : environmentKeeps(r.path, environments, main);
+    const taskFolder = taskFolderOf(r, main);
+    const environment = r.main ? null : environmentKeeps(r.path, environments, main, taskFolder?.task);
     // A tree the removal refuses is never listed as removable, whatever agent-config says.
-    return { ...r, maker: treeMaker(r, main), removable: r.main || environment ? false : v ? v.removable : "unknown", reasons: r.main ? ["main checkout"] : (v?.reasons ?? []), sessions: sessionsAt(r.path), environment };
+    return { ...r, maker: treeMaker(r, main), removable: r.main || environment ? false : v ? v.removable : "unknown", reasons: r.main ? ["main checkout"] : (v?.reasons ?? []), sessions: sessionsAt(r.path), environment, taskFolder };
   });
 }
 
@@ -212,13 +259,14 @@ export interface EnvironmentKeep {
  * Whether an environment still uses `dir` (4.6): any environment whose record names the folder or
  * one below it (a `--tree <repo>=<dir>` may point inside a tree; a folder above, such as the main
  * checkout, never counts), or, given the tree's main checkout, a record of that repository whose tree
- * name is the folder's name (a record rebuilt from labels names only main checkouts) — running or not — a stopped, parked or failed one keeps its slot and data and starts again from
+ * name is the folder's name or `alsoNamed` (a task-folder tree's task, the name a start from the Worktrees view gives
+ * it; a record rebuilt from labels names only main checkouts) — running or not — a stopped, parked or failed one keeps its slot and data and starts again from
  * that folder. The reason names the command that stops or removes it; the environment itself is
  * never removed here. Agent Environment not installed: null, nothing changes. Installed but not
  * answering: the tree stays too, because a tree removed under a running environment cannot be
  * put back.
  */
-export function environmentKeeps(dir: string, read: EnvironmentsReader, main?: string): EnvironmentKeep | null {
+export function environmentKeeps(dir: string, read: EnvironmentsReader, main?: string, alsoNamed?: string): EnvironmentKeep | null {
   const envs = read();
   if (envs.kind === "absent") return null;
   if (envs.kind === "unavailable") return { reason: `Agent Environment did not answer (${envs.reason}), so whether an environment uses it is unknown: \`agent-environment status\` shows it`, environments: [] };
@@ -229,7 +277,8 @@ export function environmentKeeps(dir: string, read: EnvironmentsReader, main?: s
   };
   // A record rebuilt from the engine's labels names the main checkouts only; its tree name still says which tree.
   const mainKey = main === undefined ? null : pathKey(canonical(main));
-  const named = (e: { tree?: string; dirs: string[] }) => mainKey !== null && e.tree === path.basename(dir) && e.dirs.some((d) => pathKey(canonical(d)) === mainKey);
+  const names = new Set([path.basename(dir), ...(alsoNamed ? [alsoNamed] : [])]);
+  const named = (e: { tree?: string; dirs: string[] }) => mainKey !== null && e.tree !== undefined && names.has(e.tree) && e.dirs.some((d) => pathKey(canonical(d)) === mainKey);
   const using = envs.list.filter((e) => e.dirs.some(below) || named(e));
   if (!using.length) return null;
   const said = using.map((e) =>
@@ -307,6 +356,13 @@ export interface RemoveDeps {
   record?: (e: { path: string; branch: string | null; action: string; reason: string; ok: boolean }) => void;
   /** Agent Environment's environments (4.6); read once per removal otherwise. */
   environments?: EnvironmentsReader;
+  /**
+   * Tests only: called once the removal claim is written (`claimed`, before Agent Environment is read) and once the
+   * read is done (`removing`, before agent-config or git is asked), so a test can put a start between them (4.7).
+   */
+  step?: (at: "claimed" | "removing") => void;
+  /** The clock the claim is written and checked with; tests move it. */
+  now?: () => Date;
 }
 
 export interface RemoveResult {
@@ -431,17 +487,57 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const at = { ...base, path: native, branch: row.branch };
   if (row.main) return { ...at, refused: "the main checkout is never removed" };
   if (row.locked) return { ...at, refused: "it is locked (git worktree lock); a locked tree is never removed" };
+  // A removal claims the tree before it reads Agent Environment (4.7): a start writes its record before it reads the
+  // claim, so a start after this read sees the claim and is refused. Without yes nothing is removed, so nothing is claimed.
+  const now = deps.now ?? (() => new Date());
+  const claimed = o.yes ? writeRemovalClaim(native, main, now()) : null;
+  if (claimed && "busy" in claimed) return { ...at, refused: claimed.busy };
+  const claim = claimed && "claim" in claimed ? claimed.claim : null;
+  if (claim) deps.step?.("claimed");
+  const keep = { claim: false };
+  try {
+    return removeClaimed(o, deps, { git, ac, asked, main, row, native, at, keep, ready: () => (claim ? claimStillHeld(claim, now()) : null) }, claimed && "failed" in claimed ? claimed.failed : null);
+  } finally {
+    if (claim && !keep.claim) dropRemovalClaim(claim);
+  }
+}
+
+/**
+ * The rest of `removeTree` once the tree is claimed (or the claim could not be written: `unclaimed` says why). `ready`
+ * is asked right before agent-config or git removes: null while the claim still holds.
+ */
+function removeClaimed(
+  o: { yes: boolean },
+  deps: RemoveDeps,
+  c: { git: GitRunner; ac: AcRunner | null; asked: string; main: string; row: TreeRow; native: string; at: RemoveResult; keep: { claim: boolean }; ready: () => string | null },
+  unclaimed: string | null,
+): RemoveResult {
+  const { git, ac, asked, main, row, native, at, ready } = c;
   // An environment that still uses the tree keeps it, before agent-config or git is asked (4.6); the environment is never removed here.
-  // Read right before the removal; a start the product begins after this read is not seen (no lock spans the two products).
-  const env = environmentKeeps(native, deps.environments ?? onceEnvironments(), main);
+  const environments = onceEnvironments(deps.environments ?? (() => treeEnvironments()));
+  const taskFolder = taskFolderOf(row, main);
+  const env = environmentKeeps(native, environments, main, taskFolder?.task);
   if (env) return { ...at, refused: env.reason, environments: env.environments };
+  // Unmarked, a start after the read would not be seen; only an installed Agent Environment can start one.
+  if (unclaimed !== null && environments().kind !== "absent") return { ...at, refused: `the tree could not be marked for removal, so a start of Agent Environment in it would not be seen: ${unclaimed}` };
+  if (o.yes) deps.step?.("removing");
   const plan = `would remove ${row.path}; its branch ${row.branch ?? "(detached)"} stays`;
   // Who made the tree, by where it is, read before it goes.
   const madeHere = nexusMadeHere(row, main);
   if (ac) {
     if (!row.branch) return { ...at, by: "agent-config", refused: "agent-config removes only a tree on a branch; this one is detached" };
     if (!o.yes) return { ...at, by: "agent-config", plan: `${plan} (agent-config decides, if it is in its proven set)` };
+    // agent-config's apply takes a branch, not a folder: the branch must still be this tree's, the one claimed and read.
+    const holders = parseWorktreeList(git(main, ["worktree", "list", "--porcelain"]).stdout).filter((r) => r.branch === row.branch);
+    if (holders.length !== 1 || real(holders[0]!.path) !== asked) return { ...at, by: "agent-config", refused: `its branch ${row.branch} is no longer checked out in this tree; ask again` };
+    const late = ready();
+    if (late) return { ...at, by: "agent-config", refused: late };
     const r = ac(["worktree:cleanup", "apply", main, `--branch=${row.branch}`, "--json"]);
+    if (r?.timedOut) {
+      // Its git may still be removing the tree: the claim stays until it goes stale, and Nexus's own rule is not tried.
+      c.keep.claim = true;
+      return { ...at, by: "agent-config", refused: "agent-config did not answer in time and may still be removing the tree; it stays marked for 10 minutes so no start goes in meanwhile, then `worktrees` shows what became of it" };
+    }
     if (r) {
       let outcomes: { path?: unknown; removed?: unknown; error?: unknown }[] = [];
       try {
@@ -452,6 +548,7 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
       }
       const mine = outcomes.find((x) => typeof x.path === "string" && real(x.path) === asked);
       if (mine?.removed === true) {
+        if (taskFolder) pruneTaskFolder({ dir: native, taskFolder: { root: path.resolve(taskFolder.root) } });
         deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "agent-config's proven set, asked in Agent Nexus", ok: true });
         return { ...at, by: "agent-config", removed: true, ...gone(main, row, madeHere) };
       }
@@ -466,12 +563,16 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   if (keep === null) return { ...at, refused: "git could not list its ignored files, and the removal would delete them" };
   if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and the removal would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
   if (!o.yes) return { ...at, plan };
+  const late = ready();
+  if (late) return { ...at, refused: late };
   let left: string | undefined;
   const said = removeLinkedTree(native, main, (why) => (left = why));
   if (said !== null) {
     deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });
     return { ...at, refused: said };
   }
+  // A task-folder tree (5.3): the folders its removal emptied go too, up to the task folder, never one with anything in it.
+  if (taskFolder) pruneTaskFolder({ dir: native, taskFolder: { root: path.resolve(taskFolder.root) } });
   deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: left ? `clean and merged, asked in Agent Nexus; ${left}` : "clean and merged, asked in Agent Nexus", ok: true });
   return { ...at, removed: true, ...gone(main, row, madeHere), ...(left ? { registrationLeft: left } : {}) };
 }
@@ -483,7 +584,8 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
  * earlier shape). Pure.
  */
 export function nexusMadeHere(row: TreeRow, main: string): boolean {
-  return treeMaker(row, main) === "nexus" || treeMaker({ ...row, branch: null }, main) === "nexus-earlier";
+  const maker = treeMaker(row, main);
+  return maker === "nexus" || maker === "task-folder" || treeMaker({ ...row, branch: null }, main) === "nexus-earlier";
 }
 
 /** What a removal adds about the branch left behind. */

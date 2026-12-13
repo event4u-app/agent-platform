@@ -6,10 +6,13 @@
  * delete-branch <main-checkout> <branch> [--tip <sha>] [--yes] [--json]` deletes one merged
  * Nexus-made branch whose tree is gone, by `git branch -d` (second pass 3.4).
  * A tree an Agent Environment environment still uses stays, with the command that
- * stops or removes the environment (4.6).
+ * stops or removes the environment (4.6). A task folder's trees (environment-repository
+ * 5.3) are listed under their members' repositories and once more grouped by task;
+ * each is removed on its own.
  */
 
 import { spawnSync } from "node:child_process";
+import * as path from "node:path";
 
 import { appendActivity } from "../activity.js";
 import { sessionCheckouts } from "../checkouts.js";
@@ -76,6 +79,33 @@ export function listTrees(rows: readonly SessionGitRow[] = sessionsWithGit(), ac
   });
 }
 
+/** One task folder and the trees in it, across the members' repositories (environment-repository 5.3). */
+export interface TaskFolderGroup {
+  root: string;
+  task: string;
+  /** `<root>/.worktrees/<task>`. */
+  folder: string;
+  members: { member: string; repository: string; path: string }[];
+}
+
+/** The task-folder trees of a listing, grouped by task folder in the order they first appear. Pure. */
+export function taskFolderGroups(repos: readonly RepoTrees[]): TaskFolderGroup[] {
+  const groups = new Map<string, TaskFolderGroup>();
+  for (const r of repos) {
+    for (const w of r.worktrees) {
+      if (!w.taskFolder) continue;
+      const folder = path.join(w.taskFolder.root, ".worktrees", w.taskFolder.task);
+      // One task folder whatever the slashes, and on Windows whatever the drive's or share's case.
+      const slashed = folder.replace(/\\/g, "/");
+      const key = /^([a-z]:|\/\/[^/])/i.test(slashed) ? slashed.toLowerCase() : slashed;
+      const g = groups.get(key) ?? { root: w.taskFolder.root, task: w.taskFolder.task, folder, members: [] };
+      g.members.push({ member: w.taskFolder.member, repository: r.repository, path: w.path });
+      groups.set(key, g);
+    }
+  }
+  return [...groups.values()];
+}
+
 /** What `worktrees remove` runs with outside tests: the PR cache proves a squash merge; every outcome goes to the activity log. */
 export function removeDeps(): RemoveDeps {
   const cache = readPrCache(prCacheFile(ROOT));
@@ -116,7 +146,10 @@ export function cmdWorktrees(positional: string[], flags: Record<string, string 
     console.log(r.repository);
     for (const w of r.worktrees) {
       const can = w.main ? "" : w.environment ? `  stays: ${w.environment.reason}` : w.removable === true ? "  can go" : w.removable === false ? `  stays: ${w.reasons.join(", ") || "not removable"}` : "";
-      console.log(`  ${w.path}  ${w.branch ?? "(detached)"}  [${w.maker}]${w.locked ? "  locked" : ""}${can}${w.sessions.length ? `  ← ${w.sessions.join(", ")}` : ""}`);
+      console.log(`  ${w.path}  ${w.branch ?? "(detached)"}  [${w.maker}]${w.taskFolder ? `  task ${w.taskFolder.task} (${w.taskFolder.member})` : ""}${w.locked ? "  locked" : ""}${can}${w.sessions.length ? `  ← ${w.sessions.join(", ")}` : ""}`);
     }
   }
+  const tasks = taskFolderGroups(result);
+  if (tasks.length) console.log("Task folders (each tree is removed on its own: agent-nexus worktrees remove <path>)");
+  for (const g of tasks) console.log(`  ${g.folder}: ${g.members.map((m) => `${m.member} (${m.repository})`).join(", ")}`);
 }

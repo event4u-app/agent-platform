@@ -414,3 +414,38 @@ test("ship's value flags are read as values: --repos, --expect-set and the singl
   assert.equal(f["expect-effects"], "fedcba9876543210");
   assert.equal(f.yes, true);
 });
+
+test("environment-repository 5.3: a task folder's trees ship per member — each its own repository, plan, push and PR; the tree the session started in ships every change", () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "asw-shipset-task-")));
+  fs.mkdirSync(path.join(root, "team"));
+  const mains = { api: repo(path.join(root, "team"), "api"), lib: repo(root, "lib") };
+  const trees: Record<string, string> = {};
+  for (const [name, member] of [["api", "team/api"], ["lib", "lib"]] as const) {
+    const dir = path.join(root, ".worktrees", "task-one", ...member.split("/"));
+    git(mains[name], "worktree", "add", "-q", "-b", "worktree-task-one", dir, "main");
+    fs.writeFileSync(path.join(dir, "a.txt"), `${name} in the task folder\n`);
+    fs.writeFileSync(path.join(dir, "new.txt"), "new\n");
+    git(dir, "add", "a.txt");
+    trees[name] = fs.realpathSync.native(dir);
+  }
+  const checkouts: Checkout[] = [{ toplevel: trees.api!, name: "api", start: true }, { toplevel: trees.lib!, name: "lib", start: false }];
+  const ctxFor = (top: string): ShipContext => ({ cwd: top, startCwd: trees.api!, others: [] });
+  const scope: SetScope = { checkouts, repos: [trees.api!, trees.lib!] };
+  const f = fakeSet(trees);
+  const p = shipSetPlan(scope, ctxFor, f.run);
+  assert.ok(p.ok, JSON.stringify(p));
+  assert.deepEqual(p.items.map((i) => [i.name, i.plan.branch, i.plan.owned, i.plan.shared]), [
+    ["api", "worktree-task-one", true, null],
+    ["lib", "worktree-task-one", false, "started-elsewhere"],
+  ]);
+  // The member the session started in ships every change; the other member, as any tree the session did not start in, its staged set.
+  assert.deepEqual(p.items[0]!.plan.files.map((x) => x.path).sort(), ["a.txt", "new.txt"]);
+  assert.deepEqual(p.items[1]!.plan.files.map((x) => x.path), ["a.txt"]);
+  const r = shipSet(scope, ctxFor, f.run, { expectSet: p.expectSet });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.results.map((x) => [x.name, x.outcome, x.url]), [
+    ["api", "shipped", "https://github.com/o/api/pull/1"],
+    ["lib", "shipped", "https://github.com/o/lib/pull/1"],
+  ]);
+  assert.deepEqual([f.pushes("api"), f.pushes("lib"), f.creates("api"), f.creates("lib")], [1, 1, 1, 1], "one push and one PR per member");
+});

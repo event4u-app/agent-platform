@@ -256,7 +256,7 @@ the platform already has.
       absent) in `NX:tests/archive-tree.test.ts`; the round case still offers a tree without one.
       done (2026-12-12): `NX:src/worktrees.ts` `environmentKeeps` is the reason `treeStays` gains, asked last (only for a tree git would let go) and once per pass (`onceEnvironments`); `removeTree` refuses such a tree before agent-config or git is asked (`--json` adds `environments: [{id, state}]`), and `worktrees --json` names it per tree (`environment`). Any environment whose record names the folder keeps it — running (`agent-environment stop <env>` stops it, `… remove <env> --data` removes it), stopped, parked or failed (`… remove <env> --data`): a stopped or parked one keeps its data and starts again from that folder. Product absent: nothing changes. Installed but not answering (timeout, failed, not its JSON): the tree stays too, with that reason — a tree removed under a running environment cannot be put back (a technical call, the conservative side). The environment is never removed by a tree removal. A record keeps the tree when one of its folders is the tree or below it (a `--tree <repo>=<dir>` may point inside; the main checkout above never counts), or, as for a record rebuilt from the engine's labels (which names main checkouts only), when its tree name is the folder's name in the tree's repository. `worktrees --json` lists such a tree `removable: false`. Known limit: a start the product begins between Nexus's read and the removal is not seen — no lock spans the two products (Codex review); open as 4.7. The reader is the bridge's `treeEnvironments` (`NX:src/environment.ts`): one `status --json --read-only` call (it never sweeps or rewrites a record), the list form rather than `--tree <name>` because tree names repeat across repositories and a `--tree <repo>=<dir>` environment carries another name, while each record names its folders exactly (matched through `canonical`/`pathKey`). Pinned by `NX:tests/archive-tree.test.ts` (none, running, stopped, parked, product absent, not answering, git's reason asks nothing; archivedTree and 4.2's item, the round case still offers a tree without one), `NX:tests/worktrees.test.ts` (removeTree refused before agent-config, product absent removes; listTrees one read, main checkout never asked), `NX:tests/environment-bridge.test.ts` (`treeEnvironments`), all seen red first (missing API).
 
-- [ ] **4.7 A start between the read and the removal** (Codex review of 4.6, high). `removeTree`
+- [x] **4.7 A start between the read and the removal** (Codex review of 4.6, high). `removeTree`
       reads Agent Environment once (`NX:src/worktrees.ts:431`, `environmentKeeps`) and then removes
       the tree through agent-config (`:439`, `worktree:cleanup apply`) or git (`:464`,
       `git worktree remove`). An `agent-environment up`/`start` (`AE:src/commands/up.ts`
@@ -281,6 +281,71 @@ the platform already has.
       ready (2026-12-12): both sides are in this repository; option (a) is the proposal, a
       technical call that is taken when the step starts. Not in 4.6's change because it reaches into
       Agent Environment's start path and its contract.
+      done (2026-12-13): option (a), taken as the technical call. `NX:src/removal-claim.ts`
+      `writeRemovalClaim` creates this removal's own file `<main>/.git/worktrees/<id>/agent-nexus-
+      removal.<token>.json` (`{schema, by, pid, host, at, token, tree}`), inside the admin folder held
+      as the working directory and reached folder by folder from the main checkout, before
+      `removeTree` reads Agent Environment (only with `--yes`): another removal's live claim refuses
+      (its own file dropped again), stale ones are deleted; `claimStillHeld` lets the removal begin only
+      while its file is there and at most 5 minutes old; before agent-config's `apply` the branch must
+      still be checked out in the claimed tree; when agent-config does not answer in time the claim is
+      kept and Nexus's own removal is not tried; otherwise `dropRemovalClaim` deletes its own file on
+      every refusal; a claim Nexus cannot write keeps the tree while Agent Environment is installed.
+      `AE:src/removal-claim.ts`: `claimTarget` finds each tree folder's admin folder before `begin`
+      (`AE:src/environment.ts`) writes the record (`starting`) under the environment's lock (a folder
+      gone, a `.worktrees` tree without its `.git` file, an unreadable `.git` file refuse; every
+      `source`, `main` included); `claimOn` reads every claim file, then whether the admin folder is
+      still there: a claim that holds, the admin folder gone, or one that cannot be looked at refuses
+      with exit 3; the record is taken back first (new: removed, slot released; existing: the copy as
+      read, so `up --for` changes nothing), then the operation ends failed. A start that moves an
+      environment to other folders names the old ones in `holding` until it ends ready/degraded or the
+      environment stops or parks (a failed start keeps it); Nexus's `treeEnvironments` counts them.
+      `sweep` (`oldOps`) settles a running operation whose process is gone, also one no record points
+      at. Stale rule: 10 minutes after `at` (file time when unreadable), no process id (the removal may
+      run in agent-config's child git). Ways out: the admin folder goes with the tree, the drop on
+      refusal, the next removal deleting stale files, the stale rule; declared as Nexus store
+      `removal-claim`. Contract `AE:docs/contracts/environment.md` § Trees Agent Nexus removes
+      (+ `holding`, exit 3, the home's "never reads a store of Nexus" line); ADR-012 § A removal
+      claims the tree first; Nexus guide `environments.mdx`; AE help. Two Codex reviews (prompt and
+      both verdicts recorded in the PR): every finding fixed with a test except what 4.8 carries.
+      Third review: every finding fixed with a test (a claim gone with its folder standing, a checkout
+      inside a tree, a signal-killed agent-config, a listing failure after the write, `holding` across a
+      retry, a `starting` record whose operation already failed) or carried into 4.8 (5)–(6).
+      Pinned by `NX:tests/worktrees.test.ts` 4.7 (a start between the read and the removal is refused
+      through an injected `step` hook — red first: the start ran unseen; record first → 4.6's reason
+      and the claim dropped; later refusals and agent-config drop it; a plan claims nothing;
+      agent-config timing out keeps it; unwritable claim; another removal's live claim refuses, a stale
+      one is deleted; a claim written meanwhile stays; more than 5 minutes refuses; a branch moved
+      before agent-config refuses), `NX:tests/environment-bridge.test.ts` (`holding`),
+      `NX:tests/held-writes-elsewhere.test.ts` (the git directory swapped for a link at every step
+      changes nothing, now with the claim), `AE:tests/removal-claim.test.ts` (18: claim → exit 3 and
+      no record, stopped record and its retention kept, a folder inside the tree, stale only by age,
+      admin folder gone, `.git` file gone, `holding` during a retarget, unreadable folder and claim,
+      linked tree as the manifest's main checkout, main checkout, orphaned operation — red first: the
+      starts ran), root `tests/removal-claim.test.mjs` (one prefix and window on both sides, named in
+      the contract); every review-driven test proven sensitive by neutralising its mechanism.
+
+- [ ] **4.8 What the removal claim cannot cover yet** (open from 4.7's Codex review).
+      (1) agent-config's `worktree:cleanup apply` takes `--branch`, not a folder: Nexus re-reads that
+      the branch is still checked out in the claimed tree right before it asks, but a branch moved to
+      another tree between that read and agent-config's own inventory is not seen — closes with an
+      `apply` pinned to a path (lands in agent-config's repository, like 5.2). (2) A removal that runs
+      longer than the 5 minutes left of its claim loses it (a start then is not refused) — closes with
+      a claim the removal renews, or an `apply` that reports progress. (3) A rollback cut off between
+      removing a new record and releasing its slot leaves a slot row that only the next `up` of that
+      environment reuses, as does one reserved by a start cut off before its first record, and a
+      `--detach` parent cut off before it records the worker's pid leaves that operation to the pid
+      rule — closes with `sweep` releasing a slot row whose environment has no record. (4) A process
+      that can rewrite the repository's git directory (swap `.git/worktrees` for a link) can hide a
+      claim from Agent Environment, which reads it by path — closes as a stated limit by the owner, or
+      with a held read and the `gitdir` back-pointer checked. (5) An Agent Environment older than
+      4.7 reads no claim and Nexus cannot tell — closes with a capability in `status --json` that
+      Nexus requires, due with the product's first release (it is held back today). (6) Pre-existing,
+      found by the third review: `real()` in `NX:src/worktrees.ts` turns `\` into `/`, so on Linux
+      `/r/a\b` and `/r/a/b` name one row for `removeTree` and the branch-holder check — closes with a
+      platform-aware comparison and a test on a name holding a backslash.
+      Closes when: each is fixed with a test seen red first, or recorded as a stated limit by the owner.
+      blocked: (1) lands in the agent-config repository through its own process (writer rule; `AC:` is frozen for writers here).
 
 ## Phase 5 — Written down
 

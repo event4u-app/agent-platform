@@ -132,6 +132,18 @@ detection misses a build-relevant reference in a real project, which argues for 
 agent-config repository, like the rest of its side); whether a task folder may sit somewhere
 other than the members' common parent.
 
+**Registration as built (environment-repository 5.3, Nexus half, 2026-12-13).** The task folder is
+not written to a Nexus store: it is read from the tree itself, as every other maker is (Context),
+so there is no new store, writer or way out. A tree of a member's repository at
+`<root>/.worktrees/<task>/<member path>` on `worktree-<task>`, outside the member's checkout (and,
+when the member's checkout lies below that root, at that member's own path), is the maker
+`task-folder` (`src/worktrees.ts` `taskFolderOf`). The Worktrees view and `worktrees` group such
+trees by task folder; removal stays decision 9 for one member's tree (claim, environment check, never
+forced), and the last removal also takes the folders it emptied up to the task folder through the
+confined removes; ship is per member as decisions 7 and 8 already are, each member's tree being its
+own repository. agent-config's cleanup root (W-H1) is still open: with agent-config installed its
+`apply` still decides for a task-folder tree.
+
 ## The root's identity (environment-repository 5.5a, 2026-12-13)
 
 Every write around a tree is confined below a root folder whose real path is read from a path
@@ -213,6 +225,26 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   is git's own run (environment-repository 5.5b's measurement, 5.5e); the sweeps observe steps at
   the return of a Node call and cannot step inside git's run. `worktrees remove`'s own checks
   before the identity is taken are environment-repository 5.5g.
+
+## A removal claims the tree first (tree 4.7, 2026-12-13)
+
+Decision 9 gained 4.6's rule: a tree an environment of Agent Environment still uses stays. Its read
+and the removal are two steps, and a start between them lost its folder. Taken as the technical
+call the roadmap recorded (option (a)): before the read, each removal creates its own claim file
+in the tree's git admin folder (`<main>/.git/worktrees/<id>/agent-nexus-removal.<token>.json`),
+and Agent Environment's `up`/`start` writes its record before it reads the claims and refuses with
+exit 3 while one holds (or the admin folder is gone). Whichever comes second sees the first. The
+admin folder goes with the tree; Nexus deletes its own file on every refusal; a claim holds for ten
+minutes and no longer, and another removal's live claim refuses a second removal of the same tree.
+Nexus begins the removal only within five minutes of its claim, agent-config's `apply` only while
+the branch is still checked out in the claimed tree, and keeps the claim when agent-config does not
+answer in time. A start that moves an environment to other folders names the ones it leaves
+(`holding`). A claim Nexus cannot write keeps the tree while Agent Environment is installed. What
+stays open is tree roadmap 4.8. Rejected: `git worktree lock` as the claim (agent-config's `apply`
+and decision 9 refuse a locked tree, so the lock would have to go before the removal) and Nexus
+taking the product's environment lock (a `plan` per project to learn the id, and a coupling to the
+product's private lock files). The shared shape is in Agent Environment's contract, § Trees Agent
+Nexus removes.
 
 ## Not decided here
 

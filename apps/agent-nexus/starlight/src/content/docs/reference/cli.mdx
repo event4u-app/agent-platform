@@ -415,7 +415,7 @@ where a plain start would.
   open the same set. Each tree of a set is an ordinary tree: take any one back
   with `worktrees remove`. The Worktrees page lists trees under the stored
   project their repository belongs to, and a repository in no project under its
-  own name.
+  own name; a task folder's trees under their task folder (see Task folders).
   - `--base fresh` (the default) starts the tree from the remote's default
     branch, fetched just now with a time limit; when the fetch fails or takes
     too long it starts from the cached remote ref, and without one from `HEAD`.
@@ -508,10 +508,24 @@ prints the setting (`--json`: `{ taskFolders }`).
   that is another folder now, also one reached because a folder above it was
   swapped for a link: such a start makes no tree at all and stops. A
   repository never pinned is used as its path reaches it.
+- Listing and removal: `worktrees` lists a task folder's tree under its
+  member's repository as `[task-folder]` with the task and the member path, and
+  then once more grouped by task folder; `--json` gives such a tree
+  `maker: "task-folder"` and `taskFolder: {root, task, member}` (`null` on every
+  other tree). The Worktrees page shows one section per task folder with its
+  member trees. Each member's tree is removed on its own with
+  `worktrees remove <dir>` (the same rule, removal claim and environment check
+  as any tree, never forced); the last one also removes the emptied task
+  folder, never a folder with anything else in it, never `.worktrees` itself.
+  A start from the page for a task-folder tree names the environment's tree by
+  the task. Ship works per member: each member's tree is its own repository,
+  plan, push and PR (`ship --repos`). With agent-config installed its
+  `worktree:cleanup apply` still decides, and its own cleanup root for task
+  folders is not there yet.
 - Way out: `task-folders off` puts every later tree back in its own
   repository; a tree in a task folder is removed like any other
-  (`git -C <member> worktree remove <dir>`), and a tree a failed start takes
-  back also removes the folders it emptied.
+  (`worktrees remove <dir>`), and a tree a failed start takes back also
+  removes the folders it emptied.
 
 ### `project`
 

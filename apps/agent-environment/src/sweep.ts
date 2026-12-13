@@ -59,14 +59,13 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
     try {
       if (rec.op) {
         const op = readOp(env, rec.op);
-        if (op && op.state === "running") {
-          const s = settle(env, op, now, deps.guard);
-          if (s.state === "running") continue;
-          if (rec.state === "starting") {
-            await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "failed", reason: s.error }, now, deps.guard), (cur) => cur.op === rec.op && cur.state === "starting");
-            actions.push({ env: rec.id, action: "failed-op", detail: s.error ?? "" });
-            continue;
-          }
+        const s = op && op.state === "running" ? settle(env, op, now, deps.guard) : op;
+        if (s && s.state === "running") continue;
+        // Also an operation another pass already ended failed (`oldOps`, tree 4.7): its record is not left `starting`.
+        if (s && s.state === "failed" && rec.state === "starting") {
+          await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "failed", reason: s.error }, now, deps.guard), (cur) => cur.op === rec.op && cur.state === "starting");
+          actions.push({ env: rec.id, action: "failed-op", detail: s.error ?? "" });
+          continue;
         }
       }
       if (shareOver(rec)) {

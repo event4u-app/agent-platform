@@ -578,3 +578,205 @@ test("removeTree 4.6: a tree an environment still uses is refused before agent-c
   const res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "absent" as const }) });
   assert.equal(res.removed, true, res.refused ?? "");
 });
+
+// ---------- 4.7: a start between the read and the removal ----------
+
+/** The tree's admin folder in the git directory, as git names it in the tree's .git file. */
+const adminOf = (dir: string): string => path.resolve(dir, /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(dir, ".git"), "utf8"))![1]!);
+/** The removal claims in an admin folder (one file per removal: agent-nexus-removal.<token>.json). */
+const claimsIn = (admin: string): string[] => (fs.existsSync(admin) ? fs.readdirSync(admin).filter((n) => /^agent-nexus-removal\..+\.json$/.test(n)) : []);
+const claimed = (dir: string): boolean => claimsIn(adminOf(dir)).length > 0;
+const otherClaim = (dir: string, token: string, at: number): string => {
+  const file = path.join(adminOf(dir), `agent-nexus-removal.${token}.json`);
+  fs.writeFileSync(file, JSON.stringify({ schema: 1, by: "agent-nexus", pid: 2147483646, host: os.hostname(), at: new Date(at).toISOString(), token, tree: dir }));
+  return file;
+};
+
+/**
+ * Agent Environment's start as its contract states it: the record (`starting`) is written first, then the claims are
+ * read; a claim that holds refuses the start (exit 3) and the record is taken back. Returns whether the start ran.
+ */
+function startIn(dir: string, records: { id: string; state: string; dirs: string[] }[]): boolean {
+  const rec = { id: "app.late", state: "starting", dirs: [dir] };
+  records.push(rec);
+  if (claimed(dir)) {
+    records.splice(records.indexOf(rec), 1);
+    return false;
+  }
+  return true;
+}
+
+test("removeTree 4.7: a start that lands between Nexus's read and the removal sees Nexus's claim and is refused; the tree goes", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "race", base: "fresh" });
+  const admin = adminOf(t.dir);
+  const records: { id: string; state: string; dirs: string[] }[] = [];
+  let started: boolean | null = null;
+  const res = removeTree(t.dir, { yes: true }, {
+    ...deps(),
+    environments: () => ({ kind: "known" as const, list: [...records] }),
+    step: (at) => {
+      if (at === "removing") started = startIn(t.dir, records);
+    },
+  });
+  assert.equal(started, false, "the start between the read and the removal is refused: it read the claim");
+  assert.equal(res.removed, true, res.refused ?? "");
+  assert.equal(fs.existsSync(admin), false, "the claim went with the tree's admin folder");
+});
+
+test("removeTree 4.7: a start whose record is written before Nexus reads keeps the tree with 4.6's reason, and the claim is dropped", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "first", base: "fresh" });
+  const records: { id: string; state: string; dirs: string[] }[] = [];
+  let claimSeen = false;
+  const res = removeTree(t.dir, { yes: true }, {
+    ...deps(),
+    environments: () => ({ kind: "known" as const, list: [...records] }),
+    step: (at) => {
+      if (at !== "claimed") return;
+      claimSeen = claimed(t.dir);
+      // The start wrote its record before this claim existed (it read no claim then): it runs.
+      records.push({ id: "app.first", state: "starting", dirs: [t.dir] });
+    },
+  });
+  assert.equal(claimSeen, true, "the claim is written before status is read");
+  assert.equal(res.removed, false);
+  assert.equal(res.refused, "environment app.first runs in it: `agent-environment stop app.first` stops it, `agent-environment remove app.first --data` removes it");
+  assert.ok(fs.existsSync(t.dir));
+  assert.equal(claimed(t.dir), false, "a refusal drops the claim");
+});
+
+test("removeTree 4.7: every later refusal drops the claim too (not merged, agent-config keeps it); a plan writes none", () => {
+  const { repo: r, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "later", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, "g.txt"), "y");
+  gIn(t.dir, "add", ".");
+  gIn(t.dir, "commit", "-qm", "local only");
+  const seen: string[] = [];
+  const watch = { ...deps(), environments: () => ({ kind: "known" as const, list: [] }), step: (at: string) => void seen.push(`${at}:${claimed(t.dir)}`) };
+  const kept = removeTree(t.dir, { yes: true }, watch);
+  assert.match(kept.refused ?? "", /not merged/);
+  assert.deepEqual(seen, ["claimed:true", "removing:true"]);
+  assert.equal(claimed(t.dir), false);
+  const ac = () => ({ status: 0, stdout: JSON.stringify({ outcomes: [{ path: t.dir, removed: false, error: "not in the proven set" }] }) });
+  const byAc = removeTree(t.dir, { yes: true }, { ...watch, ac });
+  assert.match(byAc.refused ?? "", /agent-config kept it/);
+  assert.equal(claimed(t.dir), false);
+  seen.length = 0;
+  removeTree(t.dir, { yes: false }, watch);
+  assert.deepEqual(seen, [], "without yes nothing is removed, so nothing is claimed");
+});
+
+test("removeTree 4.7: agent-config that does not answer in time keeps the claim (its git may still remove) and Nexus's own rule is not tried", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "slowac", base: "fresh" });
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), ac: () => ({ status: -1, stdout: "", timedOut: true as const }), environments: () => ({ kind: "known" as const, list: [] }) });
+  assert.equal(res.removed, false);
+  assert.match(res.refused ?? "", /did not answer in time/);
+  assert.ok(fs.existsSync(t.dir), "Nexus's own removal was not tried");
+  assert.equal(claimed(t.dir), true, "the claim stays until it goes stale");
+});
+
+test("removeTree 4.7: a claim Nexus cannot write keeps the tree while Agent Environment is installed, and is no reason without it", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "POSIX permissions, not as root" : false }, () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "nowrite", base: "fresh" });
+  const admin = adminOf(t.dir);
+  fs.chmodSync(admin, 0o500);
+  let kept: ReturnType<typeof removeTree>;
+  try {
+    kept = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "known" as const, list: [] }) });
+  } finally {
+    fs.chmodSync(admin, 0o700);
+  }
+  assert.equal(kept.removed, false);
+  assert.match(kept.refused ?? "", /^the tree could not be marked for removal, so a start of Agent Environment in it would not be seen/);
+  fs.chmodSync(admin, 0o500);
+  let gone: ReturnType<typeof removeTree>;
+  try {
+    gone = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "absent" as const }) });
+  } finally {
+    if (fs.existsSync(admin)) fs.chmodSync(admin, 0o700);
+  }
+  assert.equal(gone.refused === undefined || !/could not be marked/.test(gone.refused), true, gone.refused ?? "");
+});
+
+test("removeTree 4.7: another removal's live claim refuses this one and stays; a stale one is deleted and the removal goes on", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "busy", base: "fresh" });
+  const at = Date.parse("2026-12-13T10:00:00Z");
+  const file = otherClaim(t.dir, "theirs", at);
+  const before = fs.readFileSync(file, "utf8");
+  const busy = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "absent" as const }), now: () => new Date(at + 9 * 60_000) });
+  assert.equal(busy.removed, false);
+  assert.match(busy.refused ?? "", /^another removal of this tree is running/);
+  assert.equal(fs.readFileSync(file, "utf8"), before, "its process being gone frees nothing: the removal may run in a child that outlived it");
+  assert.deepEqual(claimsIn(adminOf(t.dir)), [path.basename(file)], "this removal's own claim is gone again");
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "absent" as const }), now: () => new Date(at + 11 * 60_000) });
+  assert.equal(res.removed, true, res.refused ?? "");
+});
+
+test("removeTree 4.7: a claim another removal writes while this one runs is not dropped by it (each drops only its own file)", () => {
+  const { repo: r, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "two", base: "fresh" });
+  fs.writeFileSync(path.join(t.dir, "g.txt"), "y");
+  gIn(t.dir, "add", ".");
+  gIn(t.dir, "commit", "-qm", "local only");
+  let file = "";
+  removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "known" as const, list: [] }), step: (at) => void (at === "removing" && (file = otherClaim(t.dir, "someone-else", Date.now()))) });
+  assert.deepEqual(claimsIn(adminOf(t.dir)), [path.basename(file)]);
+});
+
+test("removeTree 4.7: a removal that would begin more than 5 minutes after it asked Agent Environment is refused, and drops its claim", () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "slow", base: "fresh" });
+  const clock = { t: Date.parse("2026-12-13T10:00:00Z") };
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "known" as const, list: [] }), now: () => new Date(clock.t), step: (s) => void (s === "removing" && (clock.t += 6 * 60_000)) });
+  assert.equal(res.removed, false);
+  assert.match(res.refused ?? "", /more than 5 minutes passed/);
+  assert.ok(fs.existsSync(t.dir));
+  assert.equal(claimed(t.dir), false);
+});
+
+test("removeTree 4.7: agent-config is not asked when the branch left the claimed tree (its apply picks the tree by branch)", () => {
+  const { repo: r, g, gIn } = repo();
+  const t = newWorktree(r, "claude", { name: "moved", base: "fresh" });
+  const asked: string[][] = [];
+  const ac = (args: string[]) => (asked.push(args), { status: 0, stdout: "{}" });
+  const other = path.join(r, "..", "other");
+  const res = removeTree(t.dir, { yes: true }, { ...deps(), ac, environments: () => ({ kind: "known" as const, list: [] }), step: (s) => {
+    if (s !== "removing") return;
+    gIn(t.dir, "checkout", "-q", "--detach");
+    g("worktree", "add", "-q", other, t.branch);
+  } });
+  assert.equal(res.removed, false);
+  assert.match(res.refused ?? "", /no longer checked out in this tree/);
+  assert.deepEqual(asked, []);
+});
+
+test("agentConfig 4.7: agent-config ended by a signal counts as not done (its git may go on), never as not installed", { skip: process.platform === "win32" ? "a POSIX shell script stands in for agent-config" : false }, async () => {
+  const { agentConfig } = await import("../src/worktrees.js");
+  const bin = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "nx-acsig-")));
+  fs.writeFileSync(path.join(bin, "agent-config"), "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\nkill -9 $$\n", { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before ?? ""}`;
+  try {
+    assert.deepEqual(agentConfig(["worktree:cleanup", "apply"]), { status: -1, stdout: "", timedOut: true });
+  } finally {
+    process.env.PATH = before;
+  }
+});
+
+test("removeTree 4.7: a claim written whose neighbours cannot be listed is deleted again, never left behind", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "POSIX permissions, not as root" : false }, () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "nolist", base: "fresh" });
+  const admin = adminOf(t.dir);
+  fs.chmodSync(admin, 0o300);
+  let res: ReturnType<typeof removeTree>;
+  try {
+    res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "known" as const, list: [] }) });
+  } finally {
+    fs.chmodSync(admin, 0o700);
+  }
+  assert.match(res.refused ?? "", /could not be marked/);
+  assert.deepEqual(claimsIn(admin), []);
+});

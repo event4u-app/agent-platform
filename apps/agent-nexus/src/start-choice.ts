@@ -970,10 +970,10 @@ function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath
 
 /**
  * Removes the folders a task tree's removal emptied, up to and with the task's folder; never `.worktrees` itself, never
- * a folder with anything in it. Each folder is opened from the environment repository down and removed through the
+ * a folder with anything in it (also after `worktrees remove` took a task-folder tree, environment-repository 5.3). Each folder is opened from the environment repository down and removed through the
  * confined remove, so a folder swapped for a link meanwhile has nothing removed behind it.
  */
-function pruneTaskFolder(w: MadeWorktree): void {
+export function pruneTaskFolder(w: { dir: string; taskFolder?: { root: string; pin?: RootIdentity } }): void {
   if (!w.taskFolder) return;
   const rel = path.relative(w.taskFolder.root, path.dirname(w.dir));
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return;

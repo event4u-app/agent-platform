@@ -3368,7 +3368,7 @@ export interface WorktreeJson {
   branch: string | null;
   locked: boolean;
   main: boolean;
-  maker: "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
+  maker: "nexus" | "nexus-earlier" | "claude" | "agent-config" | "task-folder" | "other";
   /** agent-config's answer; `unknown` without agent-config. */
   removable: boolean | "unknown";
   reasons: string[];
@@ -3376,6 +3376,8 @@ export interface WorktreeJson {
   pr: { number: number; url: string; lifecycle: string; ci: string } | null;
   /** The environments that use this tree (`environments` empty: Agent Environment did not answer); null/absent: none does. */
   environment?: { reason: string; environments: { id: string; state: string }[] } | null;
+  /** The task folder the tree sits in (environment-repository 5.3): environment repository, task, member path; null for every other tree (absent: gui/src/older-cli.ts). */
+  taskFolder?: { root: string; task: string; member: string } | null;
 }
 
 export type WorktreesJson = { repository: string; verdicts: "agent-config" | "unknown"; worktrees: WorktreeJson[] }[];
