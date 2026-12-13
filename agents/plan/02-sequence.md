@@ -208,3 +208,22 @@ main repository until then, so neither roadmap blocks the other.
 
 Parallel lanes: Consumer Phase 0 and truth Phases 1–2 touch different code and can run at once.
 The product roadmap's own two open steps (0.7 second device, 11.3 both windows) stay the owner's.
+
+## 9. Environments that leave the project untouched (round `inbox-2026-12-k`)
+
+Round `-k` corrected section 8: the upstream guard and the control group are gone (their rows
+above are history). The order now:
+
+| Stage | Roadmap | Waits on |
+|---|---|---|
+| Phase 0 — fixture projects A and B, CI with a real engine | side by side | nothing |
+| Phases 0–2 — the principle, a clean tree, the transform fixed | untouched | the fixtures for acceptance |
+| Phases 1–3 — sources, three statements, capacity | truth | nothing |
+| Phases 3–4 — named actions, collision check, profile outside the repositories | untouched | nothing |
+| 2.1–2.3 — inventory, three-day engine spike, mode comparison | side by side | untouched 2.1–2.2 |
+| 2.4–2.6 — matrix on two machines, gate G-pair | side by side | truth Phases 1–3, untouched Phase 3 |
+| Phase 3 — the owner's project, unchanged | side by side | gate G-pair |
+| Runtime copy, names, wrapper, own images, engine tier, leases | untouched 1.6, room and name | each its own gate |
+
+Parallel lanes: the fixtures, untouched Phases 0–2 and truth Phases 1–2 touch different code
+and can run at once. Nothing waits on an owner answer except OQ-J3–J5, which gate no step.

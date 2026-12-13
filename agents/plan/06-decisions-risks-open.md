@@ -175,8 +175,31 @@ proposed amendment (option B). Blocker found: agent-config's root walk stops at 
 
 Not asked again: real customer data in the LAN (answered 2026-12-11, round `-i` OQ-3).
 
+**Round k (2026-12-13) corrected this list:** OQ-J1 and OQ-J2 are **dropped** — the owner wants
+neither the project changed nor the reference tool used ([28](28-environments-that-leave-the-project-untouched.md)).
+OQ-J3, OQ-J4 and OQ-J5 stay open as written; OQ-J5 is now decided by the side-by-side file's 4.1.
+
 Defects found in the tree (round j): `ready` counts a 404 (`AE:src/probe.ts:21`); a missing tree
 silently runs `main` (`AE:src/trees.ts:26`); capacity counts only own containers and halves on a
 missing stats line (`AE:src/capacity.ts:119-131`); `switch` and a heavier profile skip capacity
 (`AE:src/commands/switch.ts:10`, `AE:src/commands/up.ts:32`). Risk added: a second Consumer
 checkout started by hand may reach the main stack's customer DB — derived, measured read-only first.
+
+## Round k — environments that leave the project untouched (2026-12-13)
+
+No new owner question. Two conflicts went to the council (2 of 2 seats, nothing billed,
+`agents/runtime/council/responses/untouched-conflicts.md`, local):
+
+| Id | Decision | Dissent |
+|---|---|---|
+| K1 | Mount rendered files; a tree file only for a host tool, only when git ignores it, never over a file AE did not create; proof on a disposable clone, tripwire on the live tree; a runtime copy only as a gated opt-in mode, not before the engine spike | none |
+| K2 | Inventory, then a three-day engine spike with pass/fail declared before it runs, then a cost comparison; no per-project mode before results | seat B: the spike only on a concrete gap. Chair kept it unconditional because the owner named separate main containers |
+
+Defects found in the tree (round k, reproduced offline on AE compiled from `9e52c1cd9c`): the tree
+a nested repository's path maps to depends on key order (`AE:src/compose.ts:83-90`); an external
+network removed from a service that also sits on a private network loses its alias
+(`AE:src/compose.ts:129, 162-168`). Not reproduced, only read: rendered files go into the tree
+without an ignore check (`AE:src/render.ts:192-240`).
+
+Risk added: a dependency volume mounted inside the bind-mounted tree may leave an empty mount
+point in the tree (untouched 1.1b measures it).

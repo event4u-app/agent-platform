@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
+  <title>Agent Environment: the project stays untouched</title>
+  <defs>
+    <marker id="ub" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="440" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">The project stays untouched, the wrapper does the work</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">owner, 2026-12-13: nothing in the projects is rebuilt; a wrapper around them is fine</text>
+
+  <!-- project -->
+  <rect x="30" y="80" width="270" height="270" rx="10" fill="#ecfdf5" stroke="#059669"/>
+  <text x="165" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#064e3b">The project (unchanged)</text>
+  <text x="50" y="132" fill="#065f46">• tracked files, Compose, Dockerfiles</text>
+  <text x="50" y="152" fill="#065f46">• Makefiles, hooks, git config</text>
+  <text x="50" y="172" fill="#065f46">• the developer's tree and changes</text>
+  <text x="50" y="192" fill="#065f46">• ignored and untracked files</text>
+  <text x="50" y="222" font-weight="600" fill="#064e3b">Floor</text>
+  <text x="50" y="242" fill="#065f46">git status shows nothing of AE</text>
+  <text x="50" y="262" fill="#065f46">fingerprint equal after remove</text>
+  <text x="50" y="282" fill="#065f46">(proof on a disposable clone)</text>
+  <text x="50" y="312" font-weight="600" fill="#064e3b">Allowed only</text>
+  <text x="50" y="332" fill="#065f46">an ignored file a host tool needs</text>
+
+  <!-- wrapper -->
+  <rect x="345" y="80" width="270" height="270" rx="10" fill="#eff6ff" stroke="#2563eb"/>
+  <text x="480" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#1e3a8a">The wrapper (platform home)</text>
+  <text x="365" y="132" fill="#1e40af">• profile: folder → manifest</text>
+  <text x="365" y="152" fill="#1e40af">• overlay outside the tree</text>
+  <text x="365" y="172" fill="#1e40af">• rendered values, mounts</text>
+  <text x="365" y="192" fill="#1e40af">• one tree per path (2.1)</text>
+  <text x="365" y="212" fill="#1e40af">• networks and aliases kept (2.2)</text>
+  <text x="365" y="232" fill="#1e40af">• wiring compared before up (2.3)</text>
+  <text x="365" y="252" fill="#1e40af">• named actions: run test, logs</text>
+  <text x="365" y="272" fill="#1e40af">• MCP howto and run</text>
+  <text x="365" y="302" font-weight="600" fill="#1e3a8a">Detects, never prevents</text>
+  <text x="365" y="322" fill="#1e40af">a stack started past AE (doctor)</text>
+
+  <!-- runtime -->
+  <rect x="660" y="80" width="270" height="270" rx="10" fill="#fff7ed" stroke="#ea580c"/>
+  <text x="795" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#7c2d12">The runtime (per environment)</text>
+  <text x="680" y="132" fill="#9a3412">• its own Compose project</text>
+  <text x="680" y="152" fill="#9a3412">• its own networks, same aliases</text>
+  <text x="680" y="172" fill="#9a3412">• volumes for writable paths</text>
+  <text x="680" y="192" fill="#9a3412">• dependencies in volumes</text>
+  <text x="680" y="212" fill="#9a3412">• gateway: one address</text>
+  <text x="680" y="242" font-weight="600" fill="#7c2d12">Mode (decided by measurement)</text>
+  <text x="680" y="262" fill="#9a3412">shared engine (default)</text>
+  <text x="680" y="282" fill="#9a3412">engine per environment:</text>
+  <text x="680" y="302" fill="#9a3412">spike first, product gated</text>
+
+  <!-- arrows -->
+  <line x1="300" y1="160" x2="343" y2="160" stroke="#6b7280" stroke-width="1.5" marker-end="url(#ub)"/>
+  <text x="321" y="150" text-anchor="middle" font-size="10" fill="#6b7280">read</text>
+  <line x1="615" y1="160" x2="658" y2="160" stroke="#6b7280" stroke-width="1.5" marker-end="url(#ub)"/>
+  <text x="636" y="150" text-anchor="middle" font-size="10" fill="#6b7280">start</text>
+  <path d="M795,350 C795,395 165,395 165,352" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ub)"/>
+  <text x="480" y="404" text-anchor="middle" font-size="11" fill="#6b7280">the tree is bind-mounted into the containers; writes go to volumes and mounts, never back</text>
+  <text x="480" y="426" text-anchor="middle" font-size="11" fill="#6b7280">road-to-environments-that-leave-the-project-untouched · Phases 1–4</text>
+</svg>

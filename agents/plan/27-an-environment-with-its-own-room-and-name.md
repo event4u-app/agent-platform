@@ -6,12 +6,19 @@
 > work:
 > [`road-to-an-environment-that-says-what-it-runs`](../roadmaps/road-to-an-environment-that-says-what-it-runs.md)
 > (truth),
-> [`road-to-two-consumer-environments-side-by-side`](../roadmaps/road-to-two-consumer-environments-side-by-side.md)
+> [`road-to-two-environments-side-by-side`](../roadmaps/road-to-two-environments-side-by-side.md)
 > (protection and the reference) and
 > [`road-to-an-environment-with-its-own-room-and-name`](../roadmaps/road-to-an-environment-with-its-own-room-and-name.md)
 > (gated growth). The product roadmap
 > [`road-to-an-environment-every-tree-can-start`](../roadmaps/road-to-an-environment-every-tree-can-start.md)
 > was adjusted. **Nothing here is implemented.**
+
+> **Corrected by round `inbox-2026-12-k` — read [28](28-environments-that-leave-the-project-untouched.md)
+> first.** The owner wants neither the project changed nor the reference tool used. Gone since:
+> the guard in the owner's project (OQ-J1), upstream tickets, the reference tool as a control
+> group and as a PR target (OQ-J2), the room file's Phase 6. The side-by-side file is generic now
+> (`road-to-two-environments-side-by-side`). The tables below are this round's record and keep
+> their wording; where they name a removed step, § 3 of plan 28 says what replaced it.
 
 ![Protect, tell the truth, compare, then grow behind gates](assets/environment-gated-growth.svg)
 
@@ -114,8 +121,8 @@ flowchart TD
 | Consumer 0.1–0.3 | yes | a second checkout on the owner's machine |
 | Truth Phases 1–2 | yes | nothing |
 | Truth Phase 3 | yes, shadow only | the pilot before agents obey it |
-| Consumer 0.4 (upstream guard) | patch yes, PR no | OQ-J1 |
-| Consumer 2.1 (control group) | read-only yes | OQ-J2 for the author |
+| Consumer 0.4 (upstream guard) | — removed in round `-k` | — |
+| Consumer 2.1 (control group) | — removed in round `-k` | — |
 | Room phases | no | their gates |
 
 ## 7. Effort, as the drafts estimated it
@@ -128,8 +135,8 @@ and two environments 7–13, C capacity and allocation 8–14 — 20–35 in tot
 
 | ID | Question | Recommendation |
 |---|---|---|
-| OQ-J1 | a guard in consumer-api (`--fresh` refused outside its own project, one `AGENTS.md` line) | yes, once the read-only check confirms |
-| OQ-J2 | invite GS's author to the comparison and a small `details` PR | yes |
+| OQ-J1 | a guard in consumer-api (`--fresh` refused outside its own project, one `AGENTS.md` line) | **dropped** in round `-k`: the project is not changed |
+| OQ-J2 | invite GS's author to the comparison and a small `details` PR | **dropped** in round `-k`: the tool is not used |
 | OQ-J3 | a company DNS wildcard zone and certificate | not before host mode is proven locally |
 | OQ-J4 | Safari as a required browser | treat as yes until answered (`path` stays the default) |
 | OQ-J5 | "eight": previews or fully active stacks | decide after the profile table (Consumer 3.1) |
