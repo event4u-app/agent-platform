@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 
 import { EnvError, EXIT } from "./errors.js";
 import { type Env, exists } from "./home.js";
+import { type ConfinedDir, inConfined } from "./vendor/app-support/plain-dir.js";
 
 export interface GitResult {
   readonly status: number;
@@ -15,14 +16,19 @@ export interface GitResult {
 
 export const GIT_ALLOW_PROTOCOL = "https:http:ssh:git:file";
 
-/** Runs `git <args>` in `cwd`. Git missing from PATH is exit 1; a Git error is the caller's to read. */
-export function runGit(args: readonly string[], opts: { cwd: string; env: Env }): GitResult {
-  if (!exists(opts.cwd)) throw new EnvError(EXIT.failed, `${opts.cwd} does not exist; git was not started`);
+/**
+ * Runs `git <args>` in `cwd`, or with `held` held as the working directory (environment-repository 5.5c: started in
+ * the checked folder, so a folder swapped for a link meanwhile redirects nothing; throws when `held` changed before it
+ * was held). Git missing from PATH is exit 1; a Git error is the caller's to read.
+ */
+export function runGit(args: readonly string[], opts: { cwd: string; env: Env } | { held: ConfinedDir; env: Env }): GitResult {
+  if ("cwd" in opts && !exists(opts.cwd)) throw new EnvError(EXIT.failed, `${opts.cwd} does not exist; git was not started`);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(opts.env)) if (v !== undefined) env[k] = v;
   env.GIT_TERMINAL_PROMPT = "0";
   env.GIT_ALLOW_PROTOCOL = GIT_ALLOW_PROTOCOL;
-  const r = spawnSync("git", [...args], { cwd: opts.cwd, env, shell: false, encoding: "utf8", input: "", windowsHide: true });
+  const spawn = (cwd?: string) => spawnSync("git", [...args], { ...(cwd === undefined ? {} : { cwd }), env, shell: false, encoding: "utf8", input: "", windowsHide: true });
+  const r = "cwd" in opts ? spawn(opts.cwd) : inConfined(opts.held, () => spawn());
   if (r.error) {
     if ((r.error as NodeJS.ErrnoException).code === "ENOENT") throw new EnvError(EXIT.failed, "git is not installed or not on PATH; setup needs it to clone and fetch members");
     throw new EnvError(EXIT.failed, `git could not be started: ${r.error.message}`);

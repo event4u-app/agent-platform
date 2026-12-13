@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { refused, notFound, usage } from "./errors.js";
+import { EnvError, refused, notFound, usage } from "./errors.js";
 import { firstLine, runGit } from "./git.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, exists, homePath, openHome, realOrPlanned, writeGuarded } from "./home.js";
@@ -329,17 +329,65 @@ function clone(env: Env, repo: EnvironmentRepository, m: MemberView): Outcome {
   return { result: "cloned", reason: null, identity, created };
 }
 
-function fetch(env: Env, m: MemberView): Outcome {
+/**
+ * Fetches a clean present member from origin. The checks read by path and write nothing (--no-optional-locks); the
+ * fetch runs in the member's .git held as git's working directory (GIT_DIR=.), reached from the pinned repository
+ * `root` by plain names (environment-repository 5.5c), so the member or its .git swapped for a link gets nothing.
+ */
+function fetch(env: Env, m: MemberView, root: ConfinedDir | null): Outcome {
+  try {
+    return fetchChecked(env, m, root);
+  } catch (e) {
+    // The member's folder went away between two checks (runGit refuses a missing folder): this member only.
+    if (e instanceof EnvError && /git was not started$/.test(e.message)) return { result: "skipped", reason: "its folder changed while setup checked it; setup leaves it" };
+    throw e;
+  }
+}
+
+function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcome {
   if (m.remote === null) return { result: "skipped", reason: "no remote" };
   if (gitIsFile(m.dir)) return { result: "skipped", reason: LINKED };
   if (!ownRepository(env, m.dir)) return { result: "skipped", reason: "its .git does not open as a repository of its own; setup never touches it" };
   if (originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
-  const status = inMember(env, m.dir, ["status", "--porcelain=v1", "--untracked-files=normal"]);
+  const status = inMember(env, m.dir, ["--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal"]);
   if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
   if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
+  const held = root ? confinedFolder(root, path.join(m.dir, ".git")) : null;
+  // At the member's own place: a .git that is a link to another repository's .git below the root resolves to a plain
+  // folder too, and is refused here.
+  if (!held || !root || !atOwnPlace(root, m.path, held)) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
   // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
-  const r = inMember(env, m.dir, ["fetch", "--no-recurse-submodules", "origin"]);
+  let r;
+  try {
+    // As git uses it (after url.<base>.insteadOf): a relative folder would resolve from the held .git, not the member.
+    const url = runGit(["-c", "core.fsmonitor=false", "ls-remote", "--get-url", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." } }).stdout.trim();
+    if (!path.isAbsolute(url) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url) && !/^[^/]+:/.test(url)) return { result: "skipped", reason: "its origin is a relative folder; setup leaves it" };
+    r = runGit(["-c", "core.fsmonitor=false", "fetch", "--no-recurse-submodules", "origin"], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: "." } });
+  } catch (e) {
+    if (e instanceof EnvError) throw e;
+    return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
+  }
   return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
+}
+
+/**
+ * `held` is the `.git` at the member's own place: every folder from the pinned root down the member's path, and the
+ * `.git` itself, is a plain folder by its name (no link), and that `.git` is the held folder (device and inode, so a
+ * name spelled in another case on a case-insensitive file system still matches).
+ */
+function atOwnPlace(root: ConfinedDir, memberPath: string, held: ConfinedDir): boolean {
+  try {
+    let d = root.dir;
+    for (const seg of [...memberPath.split("/"), ".git"]) {
+      d = path.join(d, seg);
+      const st = fs.lstatSync(d, { bigint: true });
+      if (st.isSymbolicLink() || !st.isDirectory()) return false;
+      if (seg === ".git") return st.dev === held.dev && st.ino === held.ino;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 /** Paths of present members inside the repository that the repository's own Git does not ignore. */
@@ -373,6 +421,8 @@ export function setup(input: { env: Env; start: string; with: readonly string[];
     return "fetch";
   };
   const plan = view.members.map((m) => ({ m, d: decide(m) }));
+  // Taken once: every held fetch reaches its member's .git from here by plain names.
+  const root = pinRoot(repo.dir);
   const planned = new Set(plan.filter((p) => p.d === "clone").map((p) => p.m.name));
   const entry = (m: MemberView, o: Partial<Outcome>, pending: boolean): Entry => ({
     member: m.name,
@@ -389,7 +439,7 @@ export function setup(input: { env: Env; start: string; with: readonly string[];
   if (planned.size > 0) updateRecord(input.env, input.guard, repo, name, (cur) => [...cur.filter((e) => !planned.has(e.member)), ...plan.filter((p) => p.d === "clone").map((p) => entry(p.m, {}, true))]);
   const cloned: Entry[] = [];
   const members: SetupMember[] = plan.map(({ m, d }) => {
-    const out: Outcome = d === "fetch" ? fetch(input.env, m) : d === "clone" ? clone(input.env, repo, m) : d;
+    const out: Outcome = d === "fetch" ? fetch(input.env, m, root) : d === "clone" ? clone(input.env, repo, m) : d;
     if (out.result === "cloned") cloned.push(entry(m, out, false));
     return { name: m.name, path: m.path, dir: m.dir, result: out.result, reason: out.reason };
   });

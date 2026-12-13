@@ -143,7 +143,7 @@ test("removeTree: a branch with Nexus's name in a tree Nexus did not make there 
   assert.equal(c.nexusBranch, true);
 });
 
-test("removeTree: a dirty tree is refused by git itself, and git's words are shown as they are", () => {
+test("removeTree: a dirty tree is refused as git worktree remove refuses it, a changed or an untracked file alike", () => {
   const { repo: r } = repo();
   const t = newWorktree(r, "claude", { name: "dirty", base: "fresh" });
   fs.writeFileSync(path.join(t.dir, "f.txt"), "changed");
@@ -153,6 +153,12 @@ test("removeTree: a dirty tree is refused by git itself, and git's words are sho
   assert.match(res.refused ?? "", /contains modified or untracked files/);
   assert.ok(fs.existsSync(path.join(t.dir, "f.txt")));
   assert.deepEqual(d.journal, [{ path: t.dir, action: "worktree kept" }], "the refusal is journalled, never a removal");
+  const u = newWorktree(r, "claude", { name: "untracked", base: "fresh" });
+  fs.writeFileSync(path.join(u.dir, "new.txt"), "mine");
+  const kept = removeTree(u.dir, { yes: true }, deps());
+  assert.equal(kept.removed, false);
+  assert.match(kept.refused ?? "", /contains modified or untracked files/);
+  assert.equal(fs.readFileSync(path.join(u.dir, "new.txt"), "utf8"), "mine");
 });
 
 test("removeTree: a tree with commits on no other branch, remote or merged PR is kept", () => {
@@ -242,7 +248,7 @@ test("removeTree: the .worktreeinclude copies made at birth go when unchanged, a
   assert.ok(fs.existsSync(path.join(edited.dir, ".env")));
 });
 
-test("removeTree: never a locked tree, never the main checkout, never with --force, never prune", () => {
+test("removeTree: never a locked tree, never the main checkout, never git worktree remove (it deletes by path), never --force or prune", () => {
   const { repo: r, g } = repo();
   const t = newWorktree(r, "claude", { name: "locked", base: "fresh" });
   g("worktree", "lock", t.dir);
@@ -252,9 +258,9 @@ test("removeTree: never a locked tree, never the main checkout, never with --for
   assert.ok(fs.existsSync(t.dir));
   assert.match(removeTree(r, { yes: true }, spy).refused ?? "", /main checkout/);
   g("worktree", "unlock", t.dir);
-  removeTree(t.dir, { yes: true }, spy);
+  assert.equal(removeTree(t.dir, { yes: true }, spy).removed, true);
   const flat = calls.map((a) => a.join(" "));
-  assert.ok(flat.some((a) => a.startsWith("worktree remove")), flat.join("\n"));
+  assert.equal(flat.some((a) => a.startsWith("worktree remove")), false, flat.join("\n"));
   assert.equal(flat.some((a) => / --force| -f\b|prune|branch -[dD]/.test(a)), false, flat.join("\n"));
 });
 
