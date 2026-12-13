@@ -32,8 +32,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { confineBelow, confineDir, copyTreeConfined, recoverAsides, removeConfined, RemovedInPart, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
-import { existingConfined, readConfined } from "./plain-read.js";
+import { confineBelow, confineDir, copyTreeConfined, inConfined, recoverAsides, removeConfined, RemovedInPart, renameConfined, stillConfined, writeConfined, type ConfinedDir, type EntryIdentity } from "./plain-dir.js";
+import { existingConfined, listConfined, readConfined } from "./plain-read.js";
 import { claudeProjectsRoot } from "./sessions.js";
 import type { Store } from "./store/store.js";
 
@@ -494,6 +494,16 @@ function vaultTarget(root: string, parts: readonly string[]): string | null {
   return cur;
 }
 
+/** A plain folder's device and inode; null when it is missing or not a folder. */
+function folderIdentity(dir: string): EntryIdentity | null {
+  try {
+    const st = fs.lstatSync(dir, { bigint: true });
+    return st.isDirectory() ? { dev: st.dev, ino: st.ino } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Where a copy's transcript came from, per its manifest; null when the manifest does not say. */
 function copySource(dir: string): { key: string | null; transcript: string | null } {
   try {
@@ -504,8 +514,44 @@ function copySource(dir: string): { key: string | null; transcript: string | nul
   }
 }
 
-/** Remove one copy: its folder (recomputed from the key, never the stored path) and its row. False: refused (a link on the way). */
-function vaultDelete(store: Store, root: string, key: string): boolean {
+const deletedOnly = (d: string, real: string) => `${d} is a link; the vault deletes only inside ${real}`;
+
+/**
+ * Removes the folder `name` of the account folder `acc` through the held account folder: entered by its plain name,
+ * walked one held folder at a time (`removeConfined`, environment-repository 5.5j), so a folder of the vault or of
+ * the copy swapped for a link meanwhile has nothing deleted behind it. "gone": removed, or not there. "refused": the
+ * account folder changed since it was checked, or the remove failed before anything went; the folder stays. A remove
+ * stopped part-way frees the name and leaves the rest under its aside name, which the next copy into the account
+ * folder (`vaultCopy`'s `recoverAsides`) or the next `vaultClear` finishes: "aside", with that path.
+ */
+function removeCopy(acc: ConfinedDir, name: string, expect: EntryIdentity): { done: "gone" | "refused" } | { done: "aside"; aside: string } {
+  try {
+    // Only the folder that was checked: another one put at the name since (a newer copy) is refused, never removed.
+    return { done: removeConfined(acc, name, { recursive: true, expect }) ? "gone" : "refused" };
+  } catch (e) {
+    return e instanceof RemovedInPart ? { done: "aside", aside: e.aside } : { done: "refused" };
+  }
+}
+
+/** `<parent>/<name>` when it is an empty plain folder, removed through the held parent; anything else stays. */
+function removeIfEmpty(parent: ConfinedDir | null, name: string): void {
+  // Tidying only: it never stops the caller from settling what it removed.
+  try {
+    if (!parent) return;
+    const sub = existingConfined(parent.dir, [name], deletedOnly);
+    if (!sub || listConfined(sub).length) return;
+    removeConfined(parent, name, { emptyFolder: true, expect: sub });
+  } catch {
+    // filled meanwhile, or already gone
+  }
+}
+
+/**
+ * Remove one copy: its folder (recomputed from the key, never the stored path), only while it is the folder `seen` when
+ * it was chosen, and its row, only while it is the row chosen (`copiedAt`). False: refused (a link on the way, another
+ * copy put there since, or the folder could not be removed).
+ */
+function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentity, copiedAt: string): boolean {
   let dir: string | null;
   try {
     vaultDir(root, key); // checks the key's parts
@@ -513,8 +559,12 @@ function vaultDelete(store: Store, root: string, key: string): boolean {
   } catch {
     return false;
   }
-  if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  store.db.run("DELETE FROM vault WHERE key = ?", key);
+  if (dir) {
+    const [provider, account, sessionId] = key.split("/") as [string, string, string];
+    const acc = existingConfined(root, ["vault", provider, account], deletedOnly);
+    if (!acc || removeCopy(acc, sessionId, seen).done === "refused") return false;
+  }
+  store.db.run("DELETE FROM vault WHERE key = ? AND copied_at = ?", key, copiedAt);
   return true;
 }
 
@@ -523,14 +573,22 @@ export function vaultPrune(store: Store, root: string, rule: VaultRetention, now
   const rows = vaultRows(store);
   const keep = new Set(libraryAll(store).filter(kept).map((e) => e.key));
   for (const r of rows) if (kept(conversationEntry(store, conversationOf(r.key)))) keep.add(r.key); // every part of a kept conversation
+  // The folder each decision is about (device and inode around its manifest read): the removal is bound to it (5.5j).
+  const seen = new Map<string, EntryIdentity>();
   for (const r of rows) {
-    const src = copySource(vaultDir(root, r.key)).transcript;
+    const dir = vaultDir(root, r.key);
+    const before = folderIdentity(dir);
+    const src = copySource(dir).transcript;
+    const after = folderIdentity(dir);
     if (!src || !fs.existsSync(src)) keep.add(r.key); // may be the last copy left
+    else if (before && after && before.dev === after.dev && before.ino === after.ino) seen.set(r.key, after);
+    else keep.add(r.key); // changed while it was read: decided again next round
   }
   const removed: string[] = [];
   let bytes = 0;
   for (const key of retentionPlan(rows, keep, rule, nowMs)) {
-    if (!vaultDelete(store, root, key)) continue;
+    const row = rows.find((r) => r.key === key)!;
+    if (!vaultDelete(store, root, key, seen.get(key)!, row.copiedAt)) continue;
     removed.push(key);
     bytes += rows.find((r) => r.key === key)?.bytes ?? 0;
   }
@@ -553,30 +611,33 @@ export function vaultScope(store: Store, scope: VaultScope): VaultRow[] {
  * copies: a copy the store knows, one whose manifest names its own key, or an
  * interrupted copy (`<id>.tmp-<pid>`). Anything else, and any link, stays.
  */
-function accountCopies(root: string, provider: string, account: string, known: ReadonlySet<string>): { dir: string | null; folders: string[]; keys: string[] } {
+function accountCopies(root: string, provider: string, account: string, known: ReadonlySet<string>, held: ConfinedDir | null): { dir: string | null; folders: { name: string; full: string; id: EntryIdentity }[]; keys: string[] } {
   const dir = vaultTarget(root, [provider, account]);
-  const out = { dir, folders: [] as string[], keys: [] as string[] };
-  if (!dir) return out;
-  for (const name of fs.readdirSync(dir)) {
-    const full = path.join(dir, name);
-    const st = fs.lstatSync(full);
-    const tmp = /^([A-Za-z0-9-]{4,64})\.tmp-\d+$/.exec(name);
-    const key = `${provider}/${account}/${tmp ? tmp[1] : name}`;
-    if (st.isSymbolicLink() && !tmp && known.has(key)) throw new Error(`${full} is a symlink; the vault never deletes through one`);
-    if (!st.isDirectory()) continue;
-    if (tmp) out.folders.push(full);
-    else if (known.has(key) || copySource(full).key === key) (out.folders.push(full), out.keys.push(key));
+  const out = { dir, folders: [] as { name: string; full: string; id: EntryIdentity }[], keys: [] as string[] };
+  // The account folder as the clear took it (5.5j): one gone, renamed, swapped or appearing since is not decided from,
+  // and nothing has changed yet.
+  const changed = () => new Error(`${path.join(root, "vault", provider, account)} changed while the vault was cleared; nothing was removed`);
+  if (!dir) {
+    if (held) throw changed();
+    return out;
   }
+  if (!held) throw changed();
+  // Listed, looked at and read by plain names inside the held folder: a path swapped meanwhile is never read through.
+  inConfined(held, () => {
+    for (const name of fs.readdirSync(".")) {
+      const st = fs.lstatSync(name, { bigint: true });
+      const full = path.join(dir, name);
+      const tmp = /^([A-Za-z0-9-]{4,64})\.tmp-\d+$/.exec(name);
+      const key = `${provider}/${account}/${tmp ? tmp[1] : name}`;
+      if (st.isSymbolicLink() && !tmp && known.has(key)) throw new Error(`${full} is a symlink; the vault never deletes through one`);
+      if (!st.isDirectory()) continue;
+      const id = { dev: st.dev, ino: st.ino };
+      if (tmp) out.folders.push({ name, full, id });
+      else if (known.has(key) || copySource(name).key === key) (out.folders.push({ name, full, id }), out.keys.push(key));
+    }
+  }, changed);
+  if (!stillConfined(held)) throw changed();
   return out;
-}
-
-function rmdirIfEmpty(dir: string | null): void {
-  if (!dir) return;
-  try {
-    fs.rmdirSync(dir);
-  } catch {
-    // not empty, or already gone
-  }
 }
 
 /**
@@ -601,31 +662,53 @@ export function vaultClear(store: Store, root: string, scope: VaultScope, conver
   } else accounts.push([scope.provider, scope.account]);
   // A stopped remove in an account folder is finished first; one that still cannot be is named in the result (5.5i).
   const left: string[] = [];
+  const held = new Map<string, ConfinedDir>();
   for (const [p, a] of accounts) {
     const c = existingConfined(root, ["vault", p, a], (d, real) => `${d} is a link; the vault is cleared only inside ${real}`);
     if (!c) continue;
+    held.set(`${p}/${a}`, c);
     const r = recoverAsides(c);
     for (const n of [...r.failed, ...r.kept]) left.push(path.join(c.dir, n));
   }
-  const plans = accounts.map(([p, a]) => ({ p, ...accountCopies(root, p, a, known) }));
+  const plans = accounts.map(([p, a]) => ({ p, a, ...accountCopies(root, p, a, known, held.get(`${p}/${a}`) ?? null) }));
 
   const removed = [...new Set([...rows.map((r) => r.key), ...plans.flatMap((x) => x.keys)])];
-  const released: string[] = [];
+  // Opted out of auto-keep before anything goes, so a background round does not copy one back meanwhile; a
+  // conversation none of whose copies went gets its earlier setting back below.
+  const optedOutBefore = new Map<string, boolean>();
   for (const key of removed) {
-    // A part's copy releases its conversation, at the root (D5).
+    const root = conversationOf(key).root;
+    if (!optedOutBefore.has(root)) optedOutBefore.set(root, keepOptedOut(store, root));
+    setKeepOptOut(store, root, true);
+  }
+  // Every folder goes through its account folder held as it was checked above (5.5j): one swapped for a link since,
+  // or a folder of a copy swapped during the walk, has nothing deleted behind it; what stays is named in `left`, and a
+  // copy that stayed keeps its row.
+  const stayed = new Set<string>();
+  for (const plan of plans) {
+    const acc = held.get(`${plan.p}/${plan.a}`) ?? null;
+    for (const f of plan.folders) {
+      const r = acc ? removeCopy(acc, f.name, f.id) : ({ done: "refused" } as const);
+      if (r.done === "aside") left.push(r.aside);
+      else if (r.done === "refused") (left.push(f.full), stayed.add(`${plan.p}/${plan.a}/${f.name}`));
+    }
+    if (!acc) continue;
+    removeIfEmpty(existingConfined(root, ["vault", plan.p], deletedOnly), plan.a);
+    removeIfEmpty(existingConfined(root, ["vault"], deletedOnly), plan.p);
+  }
+  if (scope === "all") removeIfEmpty(existingConfined(root, [], deletedOnly), "vault");
+  const gone = (key: string) => !stayed.has(key);
+  // Released only for a copy that went: one that stayed keeps its pin (a part's copy releases its conversation, D5).
+  const wentFrom = new Set(removed.filter(gone).map((key) => conversationOf(key).root));
+  for (const [root, before] of optedOutBefore) if (!wentFrom.has(root) && !before) setKeepOptOut(store, root, false);
+  const released: string[] = [];
+  for (const key of removed.filter(gone)) {
     const conv = conversationOf(key);
     if (kept(conversationEntry(store, conv))) {
       updateConversation(store, conv, { pinned: false, autoKept: false });
-      released.push(conv.root);
+      if (!released.includes(conv.root)) released.push(conv.root);
     }
-    setKeepOptOut(store, conv.root, true);
   }
-  for (const plan of plans) {
-    for (const f of plan.folders) fs.rmSync(f, { recursive: true, force: true });
-    rmdirIfEmpty(plan.dir);
-    if (plan.dir) rmdirIfEmpty(path.dirname(plan.dir));
-  }
-  if (scope === "all") rmdirIfEmpty(path.join(root, "vault"));
-  for (const r of rows) store.db.run("DELETE FROM vault WHERE key = ?", r.key);
-  return { removed, released, bytes: rows.reduce((n, r) => n + r.bytes, 0), ...(left.length ? { left } : {}) };
+  for (const r of rows) if (gone(r.key)) store.db.run("DELETE FROM vault WHERE key = ?", r.key);
+  return { removed: removed.filter(gone), released, bytes: rows.filter((r) => gone(r.key)).reduce((n, r) => n + r.bytes, 0), ...(left.length ? { left } : {}) };
 }

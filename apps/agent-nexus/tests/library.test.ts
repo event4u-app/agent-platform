@@ -217,6 +217,52 @@ test("vaultClear (5.5i): a stopped remove in an account folder is finished befor
   }
 });
 
+test("vaultPrune (5.5j): a copy whose remove stops part-way is pruned by name, and the next copy into the account finishes the rest", { skip: skip || noChmod }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  const acc = path.join(root, "vault", "claude", "work");
+  try {
+    const files = sessionFiles(path.join(root, "cfg"), "8891-prune", "x\n");
+    vaultCopy(store, root, "claude/work/8891-prune", files);
+    stuck(vaultDir(root, "claude/work/8891-prune"));
+    store.db.run("UPDATE vault SET copied_at = ? WHERE key = ?", "2026-01-01T00:00:00.000Z", "claude/work/8891-prune");
+    const r = vaultPrune(store, root, { maxAgeDays: 1, maxBytes: null }, Date.UTC(2026, 11, 5));
+    assert.deepEqual(r.removed, ["claude/work/8891-prune"]);
+    assert.equal(vaultEntry(store, "claude/work/8891-prune"), null);
+    assert.equal(fs.existsSync(vaultDir(root, "claude/work/8891-prune")), false, "the copy's name is free");
+    assert.equal(asides(acc).length, 1, fs.readdirSync(acc).join(", "));
+    lift(acc);
+    vaultCopy(store, root, "claude/work/8892-next", sessionFiles(path.join(root, "cfg"), "8892-next", "y\n"));
+    assert.deepEqual(asides(acc), []);
+  } finally {
+    lift(acc);
+    store.close();
+  }
+});
+
+test("vaultClear (5.5j): a copy whose remove stops part-way is named in left by where its rest stays", { skip: skip || noChmod }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  const acc = path.join(root, "vault", "claude", "work");
+  try {
+    vaultCopy(store, root, "claude/work/8893-part", sessionFiles(path.join(root, "cfg"), "8893-part", "x\n"));
+    stuck(vaultDir(root, "claude/work/8893-part"));
+    const r = vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.deepEqual(r.removed, ["claude/work/8893-part"]);
+    const aside = asides(acc);
+    assert.equal(aside.length, 1, fs.readdirSync(acc).join(", "));
+    assert.deepEqual(r.left, [path.join(fs.realpathSync.native(acc), aside[0]!)]);
+    assert.equal(vaultEntry(store, "claude/work/8893-part"), null);
+    lift(acc);
+    const again = vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.equal("left" in again, false);
+    assert.equal(fs.existsSync(acc), false);
+  } finally {
+    lift(acc);
+    store.close();
+  }
+});
+
 test("vaultRestore (5.5i): a take-back that stops part-way is named in the original error, and the other writes are still taken back", { skip: skip || noChmod }, async () => {
   const root = tmp();
   const store = await Store.open(storeFile(root));
