@@ -116,7 +116,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 - [x] **2.3 Negative tests.** 404 at the expected path, 200 from the wrong service, an unexpected
       redirect and a missing required tree each end without `verified`; an expected login
       redirect passes.
-- [ ] **2.4 Every surface.** CLI text, MCP, Agent Environment's window and Nexus show the three
+- [x] **2.4 Every surface.** CLI text, MCP, Agent Environment's window and Nexus show the three
       statements and the failing check; strings in en and de.
 
 ## Phase 3 — Capacity that counts everything

@@ -68,8 +68,17 @@ describe("viewOf", () => {
     expect(viewOf({ ok: false, reason: "timeout", message: "Agent Environment is not available: it did not answer in time", code: 6 })).toEqual({ kind: "unavailable", message: "Agent Environment is not available: it did not answer in time" });
   });
 
+  it("reads contract 2 and keeps the three statements of each record", () => {
+    const said = { ...rec("shop-a", { shop: "/w/shop-a" }), reachable: { ok: true, at: "2026-12-12T10:00:00.000Z", detail: "every link and the gateway answered" }, verified: null };
+    const v = viewOf({ ok: true, value: { contract: 2, environments: [said], warnings: [] } });
+    expect(v.kind).toBe("ok");
+    if (v.kind !== "ok") return;
+    expect(v.environments[0]?.reachable?.ok).toBe(true);
+    expect(v.environments[0]?.verified).toBeNull();
+  });
+
   it("refuses another contract and an answer without environments", () => {
-    expect(viewOf({ ok: true, value: { contract: 2, environments: [] } }).kind).toBe("unavailable");
+    expect(viewOf({ ok: true, value: { contract: 3, environments: [] } }).kind).toBe("unavailable");
     expect(viewOf({ ok: true, value: { contract: 1 } }).kind).toBe("unavailable");
   });
 });
@@ -163,7 +172,7 @@ describe("review findings (lane envui1)", () => {
 
   it("says an unreadable answer in the window's language", () => {
     setLangForTests("de");
-    const v = viewOf({ ok: true, value: { contract: 2, environments: [] } });
+    const v = viewOf({ ok: true, value: { contract: 3, environments: [] } });
     expect(v.kind === "unavailable" && v.message).not.toMatch(/^contract/);
     const w = viewOf({ ok: true, value: { contract: 1 } });
     expect(w.kind === "unavailable" && w.message).not.toMatch(/no environments/);

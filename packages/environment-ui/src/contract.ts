@@ -1,9 +1,14 @@
-// The shapes agent-environment prints with --json (contract 1,
+// The shapes agent-environment prints with --json (contract 2,
 // apps/agent-environment/docs/contracts/environment.md), mirrored as types so
 // this package needs none of the CLI's code. Fields a later phase of the
 // product adds are optional here; a window reads what is there.
 
-export const CONTRACT = 1;
+/** The contract this package speaks; 2 adds `sources`, `reachable` and `verified` to a record. */
+export const CONTRACT = 2;
+/** The answers a window reads: 1 lacks the three statements, every other field is the same. */
+export const CONTRACTS_READ: readonly number[] = [1, 2];
+/** Whether a window reads an answer of this contract. */
+export const readsContract = (contract: unknown): boolean => CONTRACTS_READ.includes(contract as number);
 
 export type ClockName = "lifetime" | "retention" | "share";
 export type ClockSource = "flag" | "manifest" | "setting" | "built-in";
@@ -23,6 +28,58 @@ export interface LinkResult {
   to: string;
   ok: boolean | null;
   detail: string;
+}
+
+/** Where a repository's tree came from: given at start, its own tree, or the main checkout. */
+export type TreeOrigin = "flag" | "tree" | "main";
+
+/** One repository of the source record (road-to-an-environment-that-says-what-it-runs 1.2). */
+export interface RepositorySource {
+  repository: string;
+  path: string;
+  origin: TreeOrigin;
+  /** null: not a Git tree, or Git could not read it. */
+  head: string | null;
+  dirty: boolean | null;
+  role: "required" | "dependency";
+}
+
+/** One built service: what its image was built from and the image the container runs (1.3). */
+export interface BuildSource {
+  service: string;
+  dockerfile?: string;
+  dockerfileDigest: string | null;
+  lockfiles: Record<string, string>;
+  image: string | null;
+}
+
+/** What an environment runs: the trees asked for, the folders mapped in, what was built. */
+export interface SourceRecord {
+  repositories: RepositorySource[];
+  mounts?: unknown[];
+  builds?: BuildSource[];
+  plannedAt: string;
+}
+
+/** One statement with when it was made and why (2.2). */
+export interface Statement {
+  ok: boolean;
+  at: string;
+  detail: string;
+}
+
+/** One check the project names, as the last reading found it. */
+export interface CheckResult {
+  path: string;
+  required: boolean;
+  ok: boolean;
+  status: number | null;
+  detail: string;
+}
+
+/** Every required check passed, with each check's result. */
+export interface Verified extends Statement {
+  checks: CheckResult[];
 }
 
 /** A warning before a clock strikes (roadmap 3.5). */
@@ -64,6 +121,12 @@ export interface EnvironmentRecord {
   weight?: { memoryMiB: number } | null;
   /** Where it runs, from `status --all-machines` (road-to-environments-wherever-they-run 1.4); `local` is this machine. */
   machine?: string;
+  /** Contract 2: the trees, folders and builds it runs; absent in a record of contract 1. */
+  sources?: SourceRecord;
+  /** Contract 2: whether every link and the gateway answered at the last reading. */
+  reachable?: Statement;
+  /** Contract 2: the project's own checks; null when the manifest names none ("not checked"), absent in an older record. */
+  verified?: Verified | null;
 }
 
 /** Where a machine stands (wherever-they-run 1.1). */
@@ -124,7 +187,7 @@ function answerOf(text: string): Record<string, unknown> {
   }
   if (typeof data !== "object" || data === null) throw new ContractError("not a JSON object");
   const o = data as Record<string, unknown>;
-  if (o.contract !== CONTRACT) throw new ContractError(`contract ${String(o.contract)}, this window reads ${CONTRACT}`);
+  if (!readsContract(o.contract)) throw new ContractError(`contract ${String(o.contract)}, this window reads ${CONTRACTS_READ.join(" and ")}`);
   return o;
 }
 
