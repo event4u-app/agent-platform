@@ -1,6 +1,7 @@
 // The expected memory of an environment (status --json weight, plan --json plan.weight) and the switch values
 // status --services carries, tied to the measured page docs/evidence/environment-baseline-reading.md § 0.4.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -160,4 +161,45 @@ test("3.3 up of a running environment with a heavier selection is checked like a
   const same = await cli(f, ["up", "--json"], { env: AGENT });
   assert.equal(same.code, 0, same.stdout);
   assert.equal(same.lines()[0].capacity, null, "nothing heavier: not checked again");
+});
+
+/** A project whose main checkout is a git repository with a worktree `two`; returns the tree's directory. */
+function withGitTree(f: Fixture): string {
+  const g = (cwd: string, ...a: string[]): string => execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...a], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  fs.rmSync(path.join(f.main, ".git"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(f.main, "resources", "js"), { recursive: true });
+  fs.writeFileSync(path.join(f.main, "resources", "js", "app.js"), "1\n");
+  fs.writeFileSync(path.join(f.main, ".gitignore"), ".worktrees/\n");
+  g(f.main, "init", "-q", "-b", "main");
+  g(f.main, "add", "-A");
+  g(f.main, "commit", "-q", "-m", "first");
+  const tree = path.join(f.main, ".worktrees", "two");
+  g(f.main, "worktree", "add", "-q", "-b", "two", tree);
+  fs.mkdirSync(path.join(tree, "api"), { recursive: true });
+  return tree;
+}
+
+test("3.3 review B: up of a running environment whose tree gained front-end changes is checked (the dev server moves to watch with no flag)", async (t) => {
+  const f = project(t);
+  const tree = withGitTree(f);
+  const first = await cli(f, ["up", "--tree", "two", "--switch", "gps=own", "--switch", "worker=off", "--json"]);
+  assert.equal(first.code, 0, first.stdout);
+  assert.equal((await cli(f, ["status", "shop.two", "--json"])).json().environment.weight.memoryMiB, BASELINE_MIB, "no front-end change yet: built assets");
+  fs.writeFileSync(path.join(tree, "resources", "js", "new.js"), "x\n");
+  machineHolds(f);
+  const heavier = await cli(f, ["up", "--tree", "two", "--json"], { env: AGENT });
+  assert.equal(heavier.code, 3, heavier.stdout);
+  assert.equal(heavier.json().error.needs, "capacity");
+  assert.equal((await cli(f, ["status", "shop.two", "--json"])).json().environment.weight.memoryMiB, BASELINE_MIB, "refused: nothing moved to watch");
+});
+
+test("3.3 review B: a lighter switch is still checked when the switch moves a dev server to watch from its tree's changes", async (t) => {
+  const f = project(t);
+  const tree = withGitTree(f);
+  assert.equal((await cli(f, ["up", "--tree", "two", "--switch", "gps=own", "--switch", "worker=off"])).code, 0);
+  fs.writeFileSync(path.join(tree, "resources", "js", "new.js"), "x\n");
+  machineHolds(f);
+  const r = await cli(f, ["switch", "shop.two", "gps", "off", "--json"], { env: AGENT });
+  assert.equal(r.code, 3, r.stdout);
+  assert.equal(r.json().error.needs, "capacity");
 });

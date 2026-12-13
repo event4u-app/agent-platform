@@ -3,7 +3,7 @@ import { logShadow } from "../capacity-shadow.js";
 import { pickId, switchEnv } from "../environment.js";
 import { EnvError, EXIT } from "../errors.js";
 import { loadManifest } from "../manifest.js";
-import { checkSwitchValue } from "../selection.js";
+import { checkSwitchValue, gitChanges, resolveSwitches } from "../selection.js";
 import { readState, RUNNING } from "../state.js";
 import { estimateOfSwitches } from "../weight.js";
 import type { Ctx } from "./context.js";
@@ -22,13 +22,19 @@ export async function switchCommand(c: Ctx): Promise<number> {
   const rec = readState(c.env, id);
   let cap = null;
   if (rec && RUNNING.includes(rec.state) && typeof name === "string" && typeof value === "string" && rec.switches[name] !== value) {
-    const more = estimateOfSwitches({ ...rec.switches, [name]: value }).memoryMiB - estimateOfSwitches(rec.switches).memoryMiB;
     let valid = true;
+    let next: Record<string, string> = { ...rec.switches, [name]: value };
     try {
-      checkSwitchValue(loadManifest(rec.manifest), name, value);
+      const m = loadManifest(rec.manifest);
+      checkSwitchValue(m, name, value);
+      // The selection the switch will take, computed as switchEnv computes it: another dev server not set by hand is
+      // decided again from its tree's changes (read-only here).
+      const sources = { ...(rec.switchSources ?? {}), [name]: { source: "hand" as const, detail: "switched by hand" } };
+      next = resolveSwitches(m, { values: next, sources }, rec.trees, { [name]: value }, c.deps.changes ?? gitChanges).values;
     } catch {
       valid = false; // switchEnv says what is wrong
     }
+    const more = estimateOfSwitches(next).memoryMiB - estimateOfSwitches(rec.switches).memoryMiB;
     if (more > 0 && valid) {
       cap = await capacityBeforeStart(c.env, c.deps.engine, c.deps.now(), { id, estimateBytes: more * MiB });
       logShadow(c.env, cap, { env: id, kind: "switch", person: c.deps.caller.person, at: c.deps.now() }, c.deps.guard);

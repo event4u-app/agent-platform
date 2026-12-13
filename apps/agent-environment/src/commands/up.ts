@@ -4,7 +4,7 @@ import { logShadow } from "../capacity-shadow.js";
 import { EnvError, EXIT, usage } from "../errors.js";
 import { claimWorker, endLaunch, follow, markLaunch, readOp, writeOp, type OpEvent } from "../ops.js";
 import { loadManifest, type Manifest } from "../manifest.js";
-import { parseSwitchFlags } from "../selection.js";
+import { type ChangeReader, gitChanges, parseSwitchFlags, resolveSwitches } from "../selection.js";
 import { type EnvRecord, mustState, readState, RUNNING } from "../state.js";
 import { ensureSupervisor } from "../supervisor.js";
 import { estimateOfSwitches } from "../weight.js";
@@ -13,12 +13,15 @@ import { CONTRACT, type Ctx, targetOptions } from "./context.js";
 const MiB = 1024 ** 2;
 
 /**
- * What a start adds, in MiB (road-to-an-environment-that-says-what-it-runs 3.3, 3.4): for an environment that does not
- * run, its selection's estimate (each switch's flag, else its last value, else the manifest's default; a dev server's
- * tree decision is not re-run here); for one that runs, how much heavier the new selection is (0 or less: no check).
+ * What a start adds, in MiB (road-to-an-environment-that-says-what-it-runs 3.3, 3.4): for an environment with a record,
+ * the selection its start will take — computed as the start computes it (resolveSwitches on the record's trees, so a
+ * dev server not set by hand is decided again from its tree's changes; read-only); for one that runs, how much heavier
+ * that selection is (0 or less: no check). Without a record: each switch's flag, else the manifest's default.
  */
-function adds(m: Manifest | null, before: EnvRecord | null, flags: Readonly<Record<string, string>>): number {
-  if (before && RUNNING.includes(before.state)) return estimateOfSwitches({ ...before.switches, ...flags }).memoryMiB - estimateOfSwitches(before.switches).memoryMiB;
+function adds(m: Manifest | null, before: EnvRecord | null, flags: Readonly<Record<string, string>>, changes: ChangeReader): number {
+  const next = m && before ? resolveSwitches(m, { values: before.switches, sources: before.switchSources ?? {} }, before.trees, flags, changes).values : null;
+  if (before && RUNNING.includes(before.state)) return estimateOfSwitches(next ?? { ...before.switches, ...flags }).memoryMiB - estimateOfSwitches(before.switches).memoryMiB;
+  if (next) return estimateOfSwitches(next).memoryMiB;
   const chosen: Record<string, string> = { ...(before?.switches ?? {}) };
   for (const [name, s] of Object.entries(m?.switches ?? {})) chosen[name] = chosen[name] ?? s.default;
   return estimateOfSwitches({ ...chosen, ...flags }).memoryMiB;
@@ -61,7 +64,7 @@ export async function upCommand(c: Ctx, kind: "up" | "start"): Promise<number> {
       manifest = null;
     }
   }
-  const more = adds(manifest, before, switchFlags);
+  const more = adds(manifest, before, switchFlags, c.deps.changes ?? gitChanges);
   const cap = before && RUNNING.includes(before.state) && more <= 0 ? null : await capacityBeforeStart(c.env, c.deps.engine, c.deps.now(), { id, estimateBytes: more * MiB });
   if (cap) logShadow(c.env, cap, { env: id, kind, person: c.deps.caller.person, at: c.deps.now() }, c.deps.guard);
   if (cap?.verdict === "hold" && !c.deps.caller.person) {

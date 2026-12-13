@@ -229,53 +229,73 @@ export interface CountOptions {
   starting?: readonly { id: string; bytes: number }[];
 }
 
-/** The engine's memory and the measured weight of this product's running environments. */
+/**
+ * The engine's memory and the measured weight of this product's running environments. Today's verdict and the
+ * counted one take separate readings: whatever happens to the counted one (a foreign container that exits, a failed
+ * stats call, a retry) can only make the counted verdict unknown, never move the one agents obey (S3).
+ */
 export async function readEngine(engine: Engine, limit: () => number | null = cgroupMemoryLimit, opts: CountOptions = {}): Promise<EngineReading> {
   const host = (opts.host ?? hostMemory)();
   const estimate = opts.estimateBytes ?? BASELINE_MIB * MiB;
   let limits: EngineLimits = { engine: null, host, cgroup: null };
   const counted = (reason: string): CountedReading => ({ verdict: "unknown", reason, limitBytes: null, limits, usedBytes: null, ownBytes: null, pendingBytes: 0, estimateBytes: estimate, availableBytes: null, containers: 0, nested: false });
-  const none = (reason: string, c: CountedReading = counted(reason)): EngineReading => ({ verdict: "unknown", reason, totalBytes: null, usedBytes: null, estimateBytes: null, running: 0, counted: c });
+  const none = (reason: string): Omit<EngineReading, "counted"> => ({ verdict: "unknown", reason, totalBytes: null, usedBytes: null, estimateBytes: null, running: 0 });
+  let total: number;
   try {
     const info = await engine.run(["info", "--format", "{{json .MemTotal}}"], { timeoutMs: 10_000 });
     const reported = info.code === 0 ? Number(info.stdout.trim()) : NaN;
     const cap = limit();
     limits = { engine: Number.isFinite(reported) && reported > 0 ? reported : null, host, cgroup: cap };
-    const total = cap !== null && Number.isFinite(reported) && cap < reported ? cap : reported;
-    if (!Number.isFinite(total) || total <= 0) return none("the engine's memory could not be read");
+    total = cap !== null && Number.isFinite(reported) && cap < reported ? cap : reported;
+  } catch {
+    const reason = "the engine does not answer";
+    return { ...none(reason), counted: counted(reason) };
+  }
+  if (!Number.isFinite(total) || total <= 0) {
+    const reason = "the engine's memory could not be read";
+    return { ...none(reason), counted: counted(reason) };
+  }
+  let today: Omit<EngineReading, "counted">;
+  try {
+    today = await ownOnly(engine, total);
+  } catch {
+    today = none("the engine does not answer");
+  }
+  let all: CountedReading;
+  try {
     // One reading of every running container; read once more when it was incomplete or the list changed meanwhile.
     let boxes = await runningBoxes(engine);
     let m = await measure(engine, boxes);
-    const first = { boxes, m };
     let after = await runningBoxes(engine);
     if (!sameSet(boxes, after) || incomplete(boxes, m)) {
       boxes = after;
       m = await measure(engine, boxes);
       after = await runningBoxes(engine);
     }
-    const all = sameSet(boxes, after) ? countAll(boxes, m, limits, estimate, opts) : { ...counted("the running containers changed while they were measured"), containers: boxes.length };
-    return { ...ownOnly(first.boxes, first.m, total), counted: all };
+    all = sameSet(boxes, after) ? countAll(boxes, m, limits, estimate, opts) : { ...counted("the running containers changed while they were measured"), containers: boxes.length };
   } catch {
-    return none("the engine does not answer");
+    all = counted("the engine does not answer");
   }
+  return { ...today, counted: all };
 }
 
 /**
- * Today's verdict (S3: agents obey it until the pilot decides): only this product's containers, one more environment
- * at the mean of the running ones; a missing line is not noticed.
+ * Today's verdict (S3: agents obey it until the pilot decides), exactly as before the counted reading existed: its own
+ * list of this product's running containers and its own stats call, one more environment at the mean of the running
+ * ones; a missing line is not noticed.
  */
-function ownOnly(boxes: Box[], m: { ok: boolean; lines: Line[] }, total: number): Omit<EngineReading, "counted"> {
-  const own = boxes.filter((b) => b.env !== null);
-  const envs = new Set(own.map((b) => b.env));
+async function ownOnly(engine: Engine, total: number): Promise<Omit<EngineReading, "counted">> {
   const unknown = (reason: string): Omit<EngineReading, "counted"> => ({ verdict: "unknown", reason, totalBytes: total, usedBytes: null, estimateBytes: null, running: 0 });
-  if (!own.length) return { verdict: "go", reason: "no environment runs", totalBytes: total, usedBytes: 0, estimateBytes: null, running: 0 };
-  if (!m.ok) return unknown("the running environments could not be measured");
+  const running = (await listContainers(engine, { owned: true })).filter((c) => c.state === "running");
+  const envs = new Set(running.map((c) => c.labels[L.id]));
+  if (!running.length) return { verdict: "go", reason: "no environment runs", totalBytes: total, usedBytes: 0, estimateBytes: null, running: 0 };
+  const stats = await engine.run(["stats", "--no-stream", "--format", "{{json .}}", ...running.map((c) => c.id)], { timeoutMs: 20_000 });
+  if (stats.code !== 0) return unknown("the running environments could not be measured");
   let used = 0;
-  for (const l of m.lines) {
-    if (l.bad) return unknown("a container's memory could not be read");
-    if (!l.box || l.box.env === null) continue;
-    if (l.bytes === null) return unknown("a container's memory could not be read");
-    used += l.bytes;
+  for (const l of stats.stdout.split("\n").filter(Boolean)) {
+    const b = bytesOf(String((JSON.parse(l) as { MemUsage?: string }).MemUsage ?? "").split("/")[0] ?? "");
+    if (b === null) return unknown("a container's memory could not be read");
+    used += b;
   }
   const estimate = used / envs.size;
   const fits = used + estimate <= total * (1 - ENGINE_RESERVE);

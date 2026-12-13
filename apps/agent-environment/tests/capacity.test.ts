@@ -181,7 +181,7 @@ test("3.1 one line of two: unknown with the reason, never a lower estimate (toda
   assert.match(r.counted.reason, /no memory line for shop-two-api/);
   assert.equal(r.counted.usedBytes, null, "no number from an incomplete reading");
   assert.equal(r.estimateBytes, 250 * MiB, "today's algorithm (S3: agents obey it until the pilot decides)");
-  assert.equal(e.calls.filter((c) => c[0] === "stats").length, 2, "read once more before saying unknown");
+  assert.equal(e.calls.filter((c) => c[0] === "stats").length, 3, "today's own reading, then the counted one read once more before saying unknown");
 });
 
 test("3.1 two zeros with running services: a nested engine, read at the outer container's cgroup, never as zero", async () => {
@@ -287,4 +287,38 @@ test("3.5 every start logs today's and the counted verdict side by side; agents 
   assert.equal(person.code, 0, person.stderr);
   assert.match(person.stdout, /capacity: go \(agents obey this\); counting everything: hold — the engine has 4096 MiB/);
   assert.equal(fs.readFileSync(log, "utf8").trim().split("\n").length, 2);
+});
+
+// Review of 3.1–3.5: the shadow reading never moves today's verdict. A foreign container that exits between the list
+// and `docker stats` makes a stats call that names it fail; today's reading names only this product's containers.
+function foreignExits(o: { foreignStaysListed: boolean }) {
+  let gone = false;
+  const foreign: Box = { id: "ffffffffffff9", name: "main-stack-db" };
+  const e = scripted({
+    memTotal: 4 * GiB,
+    boxes: () => (gone && !o.foreignStaysListed ? TWO : [...TWO, foreign]),
+    stats: (ids) => {
+      if (ids.includes(foreign.id)) {
+        gone = true;
+        return { code: 1, lines: [] };
+      }
+      return memOf({ aaaaaaaaaaaa1: "1.5GiB", bbbbbbbbbbbb2: "1.5GiB" })(ids);
+    },
+  });
+  return e;
+}
+
+test("review A: a failed shadow reading leaves today's verdict as it was (own containers hold), the counted one unknown", async () => {
+  const r = await readEngine(foreignExits({ foreignStaysListed: true }) as never, () => null, free);
+  assert.equal(r.verdict, "hold", `${r.verdict}: ${r.reason}`);
+  assert.equal(r.usedBytes, 3 * GiB);
+  assert.equal(r.counted.verdict, "unknown");
+  assert.match(r.counted.reason, /could not be measured/);
+});
+
+test("review A: a shadow reading that succeeds on its retry never feeds its failed first sample into today's verdict", async () => {
+  const r = await readEngine(foreignExits({ foreignStaysListed: false }) as never, () => null, free);
+  assert.equal(r.verdict, "hold", `${r.verdict}: ${r.reason}`);
+  assert.equal(r.estimateBytes, 1.5 * GiB);
+  assert.notEqual(r.counted.verdict, "unknown", r.counted.reason);
 });
