@@ -5,10 +5,12 @@
  * go. Opening goes through the actions the app already has (a session, its
  * folder in the editor or a terminal, a PR); removal is one tree per
  * confirmation through `worktrees remove`. Data and actions come in as props.
+ * A task folder's trees (environment-repository 5.3) are shown once, grouped by
+ * task folder, each member removed on its own.
  */
 
 import { useState } from "react";
-import { ExternalLink, FolderGit2, GitPullRequest, Lock, Play, Server, SquareTerminal, Trash2, Code2 } from "lucide-react";
+import { ExternalLink, FolderGit2, FolderTree, GitPullRequest, Lock, Play, Server, SquareTerminal, Trash2, Code2 } from "lucide-react";
 import { stateText } from "@event4u/environment-ui";
 
 import { cn } from "../lib/utils.js";
@@ -75,14 +77,49 @@ export function groupByProject(repos: WorktreesJson, projects: readonly ProjectJ
   return groups;
 }
 
+/** One task folder and its member trees, each with the repository it belongs to. */
+export interface TaskFolderGroup {
+  task: string;
+  /** `<root>/.worktrees/<task>`, in the root's own spelling. */
+  folder: string;
+  members: { repository: string; tree: WorktreeJson }[];
+}
+
+/**
+ * The task-folder trees taken out of their repositories and grouped by task folder, members in listing order
+ * (environment-repository 5.3); `inTasks`: the repositories that had one. Pure.
+ */
+export function groupTaskFolders(repos: WorktreesJson): { tasks: TaskFolderGroup[]; repos: WorktreesJson; inTasks: Set<string> } {
+  const tasks = new Map<string, TaskFolderGroup>();
+  const inTasks = new Set<string>();
+  const rest = repos.map((r) => {
+    const mine = r.worktrees.filter((w) => w.taskFolder && !w.main);
+    if (!mine.length) return r;
+    inTasks.add(r.repository);
+    for (const w of mine) {
+      const { root, task } = w.taskFolder!;
+      const sep = root.includes("\\") && !root.includes("/") ? "\\" : "/";
+      const folder = `${root.replace(/[\\/]+$/, "")}${sep}.worktrees${sep}${task}`;
+      const key = samePath(folder);
+      const g = tasks.get(key) ?? { task, folder, members: [] };
+      g.members.push({ repository: r.repository, tree: w });
+      tasks.set(key, g);
+    }
+    return { ...r, worktrees: r.worktrees.filter((w) => !mine.includes(w)) };
+  });
+  return { tasks: [...tasks.values()], repos: inTasks.size ? rest : repos, inTasks };
+}
+
 export function WorktreesPage({ repos, error, on, projects }: { repos: WorktreesJson | null; error: string | null; on: WorktreesActions; projects?: readonly ProjectJson[] | null }) {
-  const groups = repos ? groupByProject(repos, projects) : [];
+  const split = repos ? groupTaskFolders(repos) : null;
+  const groups = split ? groupByProject(split.repos, projects) : [];
   return (
     <PageBody title={t("worktrees.page.title")} sub={t("worktrees.page.sub")}>
       {error && <p className="mb-3 rounded-md border border-ac-line bg-ac-panel px-3 py-2 text-xs text-ac-alert-text">{error}</p>}
       {repos === null && !error && <p className="py-8 text-center text-xs text-ac-muted">{t("worktrees.page.loading")}</p>}
       {repos?.length === 0 && <p className="py-8 text-center text-xs text-ac-muted">{t("worktrees.page.empty")}</p>}
       <div className="flex flex-col gap-4">
+        {split?.tasks.map((g) => <TaskFolderSection key={g.folder} g={g} on={on} />)}
         {groups.map((g) => (
           <div key={g.project?.id ?? "none"} className="flex flex-col gap-3">
             {g.project && (
@@ -92,7 +129,7 @@ export function WorktreesPage({ repos, error, on, projects }: { repos: Worktrees
               </h2>
             )}
             {g.repos.map((r) => (
-              <RepoSection key={r.repository} r={r} on={on} />
+              <RepoSection key={r.repository} r={r} on={on} inTasks={split?.inTasks.has(r.repository) ?? false} />
             ))}
           </div>
         ))}
@@ -101,7 +138,27 @@ export function WorktreesPage({ repos, error, on, projects }: { repos: Worktrees
   );
 }
 
-function RepoSection({ r, on }: { r: WorktreesJson[number]; on: WorktreesActions }) {
+function TaskFolderSection({ g, on }: { g: TaskFolderGroup; on: WorktreesActions }) {
+  const title = t("worktrees.task.title", { task: g.task });
+  return (
+    <section aria-label={title} className="rounded-[10px] border border-ac-line bg-ac-panel">
+      <header className="border-b border-ac-line px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <FolderTree aria-hidden className="size-4 shrink-0 text-ac-brand-text" />
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ac-text">{title}</span>
+        </div>
+        <p className="mt-0.5 text-[11px] text-ac-muted">{t("worktrees.task.sub", { folder: g.folder })}</p>
+      </header>
+      <ul className="divide-y divide-ac-line">
+        {g.members.map((m) => (
+          <TreeRow key={m.tree.path} w={m.tree} main={m.repository} on={on} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RepoSection({ r, on, inTasks = false }: { r: WorktreesJson[number]; on: WorktreesActions; inTasks?: boolean }) {
   const main = r.worktrees.find((w) => w.main);
   const trees = r.worktrees.filter((w) => !w.main);
   return (
@@ -116,7 +173,7 @@ function RepoSection({ r, on }: { r: WorktreesJson[number]; on: WorktreesActions
       </header>
       {r.verdicts === "unknown" && trees.length > 0 && <p className="border-b border-ac-line px-4 py-1.5 text-[11px] text-ac-muted">{t("worktrees.page.verdictsUnknown")}</p>}
       {trees.length === 0 ? (
-        <p className="px-4 py-3 text-[11.5px] text-ac-muted">{t("worktrees.page.noTrees")}</p>
+        <p className="px-4 py-3 text-[11.5px] text-ac-muted">{t(inTasks ? "worktrees.page.inTaskFolders" : "worktrees.page.noTrees")}</p>
       ) : (
         <ul className="divide-y divide-ac-line">
           {trees.map((w) => (
@@ -144,6 +201,7 @@ function TreeRow({ w, main, on }: { w: WorktreeJson; main: string; on: Worktrees
             {w.branch ?? t("worktrees.detached")}
           </span>
           <span className="shrink-0 rounded border border-ac-line px-1.5 text-[11px] text-ac-soft">{makerLabel(w.maker)}</span>
+          {w.taskFolder && <span className="shrink-0 truncate font-ac-mono text-[11px] text-ac-soft">{w.taskFolder.member}</span>}
           {w.locked && (
             <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-ac-muted">
               <Lock aria-hidden className="size-3" />
@@ -199,7 +257,7 @@ function TreeRow({ w, main, on }: { w: WorktreeJson; main: string; on: Worktrees
       )}
       {!env && starting && view.kind === "ok" && (
         <div className="mt-2">
-          <StartEnvironmentDialog place={treePlaceOf(main, w.path)} treeDir={w.path} target={w.branch ?? w.path} io={startIo} refresh={refresh} onClose={() => setStarting(false)} />
+          <StartEnvironmentDialog place={treePlaceOf(main, w.path, w.taskFolder?.task)} treeDir={w.path} target={w.branch ?? w.path} io={startIo} refresh={refresh} onClose={() => setStarting(false)} />
         </div>
       )}
     </li>

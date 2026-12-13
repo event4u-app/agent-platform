@@ -428,3 +428,64 @@ describe("A tree an environment uses (environments roadmap 2.4)", () => {
     expect(m.confirm.mock.calls[0]![0].ok).toBe("Umgebung stoppen");
   });
 });
+
+describe("task folders (road-to-an-environment-repository-per-project 5.3)", () => {
+  const tf = (task: string, member: string) => ({ root: "/env", task, member });
+  const TASKS: WorktreesJson = [
+    {
+      repository: "/env/team/api",
+      verdicts: "unknown",
+      worktrees: [
+        row("/env/team/api", { main: true, branch: "main", removable: false }),
+        row("/env/.worktrees/task-one/team/api", { maker: "task-folder", branch: "worktree-task-one", taskFolder: tf("task-one", "team/api"), sessions: [KEY] }),
+        row("/env/team/api/.worktrees/solo", { maker: "nexus", branch: "worktree-solo" }),
+      ],
+    },
+    {
+      repository: "/env/lib",
+      verdicts: "unknown",
+      worktrees: [row("/env/lib", { main: true, branch: "main", removable: false }), row("/env/.worktrees/task-one/lib", { maker: "task-folder", branch: "worktree-task-one", taskFolder: tf("task-one", "lib"), removable: false, reasons: ["dirty"] })],
+    },
+  ];
+
+  it("groupTaskFolders takes the task-folder trees out of their repositories and groups them by task folder, members in order", async () => {
+    const { groupTaskFolders } = await import("./worktrees.js");
+    const g = groupTaskFolders(TASKS);
+    expect(g.tasks.map((x) => [x.task, x.folder, x.members.map((m) => [m.tree.taskFolder!.member, m.repository])])).toEqual([["task-one", "/env/.worktrees/task-one", [["team/api", "/env/team/api"], ["lib", "/env/lib"]]]]);
+    expect(g.repos.map((r) => r.worktrees.map((w) => w.path))).toEqual([["/env/team/api", "/env/team/api/.worktrees/solo"], ["/env/lib"]]);
+    expect(groupTaskFolders(FIXTURE).tasks).toEqual([]);
+    expect(groupTaskFolders(FIXTURE).repos).toEqual(FIXTURE);
+    // Windows: one task folder whatever the slashes or the drive's case.
+    const win: WorktreesJson = [
+      { repository: "C:\\env\\api", verdicts: "unknown", worktrees: [row("C:\\env\\.worktrees\\t\\api", { maker: "task-folder", branch: "worktree-t", taskFolder: { root: "C:\\env", task: "t", member: "api" } })] },
+      { repository: "c:/env/lib", verdicts: "unknown", worktrees: [row("c:/env/.worktrees/t/lib", { maker: "task-folder", branch: "worktree-t", taskFolder: { root: "c:/env", task: "t", member: "lib" } })] },
+    ];
+    expect(groupTaskFolders(win).tasks.map((x) => x.members.length)).toEqual([2]);
+  });
+
+  it("shows one section per task folder, its member trees each with their own Remove; a member that stays offers none", () => {
+    const o = on();
+    render(<WorktreesPage repos={TASKS} error={null} on={o} />);
+    const section = screen.getByRole("region", { name: "Task folder task-one" });
+    expect(section.textContent).toContain("/env/.worktrees/task-one");
+    const members = within(section).getAllByRole("listitem");
+    expect(members.map((m) => m.getAttribute("data-tree"))).toEqual(["/env/.worktrees/task-one/team/api", "/env/.worktrees/task-one/lib"]);
+    expect(members[0]!.textContent).toContain("Task folder");
+    expect(members[0]!.textContent).toContain("team/api");
+    fireEvent.click(within(members[0]!).getByRole("button", { name: "Remove tree" }));
+    expect(o.remove).toHaveBeenCalledWith("/env/.worktrees/task-one/team/api");
+    expect(within(members[1]!).queryByRole("button", { name: "Remove tree" })).toBeNull();
+    // The member repositories list only their other trees.
+    const api = screen.getByRole("region", { name: "/env/team/api" });
+    expect(within(api).getAllByRole("listitem").map((m) => m.getAttribute("data-tree"))).toEqual(["/env/team/api/.worktrees/solo"]);
+    expect(within(screen.getByRole("region", { name: "/env/lib" })).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("speaks German", () => {
+    setLangForTests("de");
+    render(<WorktreesPage repos={TASKS} error={null} on={on()} />);
+    const section = screen.getByRole("region", { name: "Aufgabenordner task-one" });
+    expect(section.textContent).toContain("Jeder Worktree wird einzeln entfernt");
+    expect(within(section).getAllByRole("listitem")[0]!.textContent).toContain("Aufgabenordner");
+  });
+});
