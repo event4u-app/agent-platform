@@ -145,7 +145,7 @@ so several setups — tier-4 shapes included — can be tried on one server with
       verify: the i18n lint tests of both apps and of `packages/environment-ui` pass; the docs
       page exists in both languages.
       done (2026-12-13): every new text in English and German through the translation layers (`environment-ui`, AE gui, Nexus); docs: AE contract § Another machine and README, Nexus CLI reference and guide § On other machines. The docs sites are English only, so "in both languages" holds for the windows, not for a second docs site, which neither product has.
-- [ ] **3.5 Nexus's own dialogs name the machine.** Sharing and keeping an environment forever
+- [x] **3.5 Nexus's own dialogs name the machine.** Sharing and keeping an environment forever
       from Agent Nexus run behind native confirmations (`NX:gui/src-tauri/src/env_share_confirm.rs`,
       gated in `NX:gui/src-tauri/src/cli.rs`) that send no `--machine`: with `machine.default` set to
       another machine, they reach that machine and are refused there (a window's share is refused
@@ -153,6 +153,7 @@ so several setups — tier-4 shapes included — can be tried on one server with
       `--machine local` like every other act of the window.
       verify: the Rust tests of `env_share_confirm.rs` pin `--machine local` in each built argument
       list, and the allowlist cases admit it.
+      done (2026-12-13): `NX:gui/src-tauri/src/cli.rs` gate: the share preview, the share-for preview, the share, the share-for and keep-forever all end in `--machine local --json`; a Rust test pins it for each (129 Rust tests pass); the Nexus CLI's `share` takes `--machine`.
 
 ## Phase 4 — Cloud fits the model (later)
 
