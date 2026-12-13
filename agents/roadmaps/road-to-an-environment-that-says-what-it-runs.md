@@ -121,31 +121,34 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 
 ## Phase 3 — Capacity that counts everything
 
-- [ ] **3.1 Incomplete readings are `unknown`.** Compare the container IDs asked for with the
+- [x] **3.1 Incomplete readings are `unknown`.** Compare the container IDs asked for with the
       lines returned; read once more when the list changed; missing, duplicate or unreadable
       lines → `unknown` with the reason. Regression tests: the four cases (both lines, one line,
       two zeros with running services, two plausible lines) plus a container that changed
       between list and stats, plus a nested engine that reports 0 B per running container
       (`PL:docs/evidence/environment-tiers-reading.md:149`) — its environment is read at the
       outer container's cgroup, never as zero.
-- [ ] **3.2 Foreign load.** Count the whole engine's use; show Agent Environment's share apart;
+- [x] **3.2 Foreign load.** Count the whole engine's use; show Agent Environment's share apart;
       take the smaller of engine limit, host and a simulated machine's limit; never add inner
       containers to the outer total. Plan value per limit:
       `available = limit × 0.90 − observed total − starts not yet visible`.
-- [ ] **3.3 Every way to more load is checked.** `switch` to `watch`, gps or a worker, and `up`
+- [x] **3.3 Every way to more load is checked.** `switch` to `watch`, gps or a worker, and `up`
       of a running environment with a heavier profile, run the same check as a start.
-- [ ] **3.4 Weight from the selection.** The estimate adds the selected services' measured
+- [x] **3.4 Weight from the selection.** The estimate adds the selected services' measured
       weights (reading page) instead of one flat number; the flat number stays the fallback.
 - [ ] **3.5 Shadow, then decide.** Old and new verdict are logged side by side for every start;
       after the pilot (`road-to-two-environments-side-by-side` G-pair) the new verdict
       becomes the one agents obey. A person still sees it and still decides.
+      *Shadow part shipped (2026-12-13): every checked start and switch appends today's and the
+      counted verdict to `<home>/capacity-shadow.jsonl`; `capacity.shadow` in `up`/`switch --json`.
+      Open: the binding decision waits on the pilot (G-pair) and stop rule 2.*
 
 ## Phase 4 — Data and deadlines in sight
 
 - [x] **4.1 Data provenance.** Status shows where the data came from (template key, seed, a
       named source), its class and its creation time. A change of machine never changes the
       source silently; real data is never a fallback for a missing template.
-- [ ] **4.2 Deadlines in the result.** `up` and `status` show the effective lifetime,
+- [x] **4.2 Deadlines in the result.** `up` and `status` show the effective lifetime,
       retention and share deadlines (`AE:src/lifetime.ts:27-28`); stop, reset, return and remove
       each get an acceptance test that states what survives.
 

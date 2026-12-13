@@ -44,7 +44,14 @@ test("4.1: a seed that fails to build never falls back to the server's template 
 test("4.2: status shows the effective lifetime, retention and share deadlines with their source", async (t) => {
   const f = fixture(t);
   f.engine.databases.add("shop_template");
-  assert.equal((await cli(f, ["up", "--for", "3h", "--json"])).code, 0);
+  const up = await cli(f, ["up", "--for", "3h", "--json"]);
+  assert.equal(up.code, 0);
+  const result = up.lines().at(-1);
+  assert.equal(result.lifetime.deadline, new Date(START + 3 * H).toISOString());
+  assert.deepEqual([result.retention.value, result.share.value], ["7d", "2h"]);
+  assert.equal(result.verified, null);
+  assert.equal(result.reachable.ok, true);
+  assert.match((await cli(f, ["up"])).stdout, /lifetime 3h \(flag\); retention 7d \(built-in\) after it stops; share 2h \(built-in\)/);
   const text = (await cli(f, ["status", "shop.main"])).stdout;
   assert.match(text, new RegExp(`lifetime {3}3h \\(flag\\), stops ${new Date(START + 3 * H).toISOString().replace(/\./g, "\\.")}`));
   assert.match(text, /retention  7d \(built-in\) after it stops/);

@@ -125,7 +125,8 @@ test("remove keeps data and slot; remove --data by a person leaves nothing behin
   assert.deepEqual(f.engine.owned(), { containers: [], volumes: [], networks: [] });
   assert.ok(!f.engine.databases.has("ae_shop_0_main"));
   assert.ok(f.engine.containers.has("someone-else") && f.engine.volumes.has("other_data"), "nothing it does not own was touched");
-  assert.deepEqual(filesBelow(f.home).map((p) => path.relative(f.home, p)), ["slots.json"]);
+  // The home's own stores stay: the slot table and the capacity shadow log (3.5), both removed with the home.
+  assert.deepEqual(filesBelow(f.home).map((p) => path.relative(f.home, p)).sort(), ["capacity-shadow.jsonl", "slots.json"]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.home, "slots.json"), "utf8")).slots, []);
   assert.equal((await cli(f, ["status", "--json"])).json().environments.length, 0);
 });

@@ -82,7 +82,7 @@ test("up leaves out what is switched off, says what the others see, and builds t
   assert.match(s.dataClassSource, /seed/);
   assert.deepEqual(s.switches, { worker: "off", gps: "off", assets: "built" });
   assert.equal(s.switchSources.assets.detail, "main runs from its main checkout; built assets");
-  assert.deepEqual(s.template, { database: tpl, key: s.template.key, copy: "template" });
+  assert.deepEqual(s.template, { database: tpl, key: s.template.key, copy: "template", createdAt: s.template.createdAt, source: "seed" });
   assert.equal(f.engine.volumes.get("ae-cache-npm")?.labels["dev.event4u.environment.cache"], "npm", "the shared npm cache exists, labelled as a cache");
 
   // A tree is a copy of the checkout: the same seed keys the same template.
