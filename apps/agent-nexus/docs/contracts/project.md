@@ -208,7 +208,7 @@ share through), `no-member`, `changed`.
 
 ## Setting up an environment repository (environment-repository 2.1b)
 
-`project setup [<dir>] [--project P] [--with M,… | --undo] [--json]` runs
+`project setup [<dir> | --project P] [--with M,… | --undo] [--json]` runs
 Agent Environment's `setup` through the bridge: one
 `agent-environment setup --json --dir=<dir> [--with=<m>]… [--undo]` call, run
 in `<dir>` (with `--project`: the repository the project was imported from,
@@ -224,6 +224,7 @@ handed to it. Without `--json` a line on stderr says what the wait is for.
 `setup --undo` shapes). Exit 1 when a member failed, with every member's
 outcome. The way out: `project setup <dir> --undo` removes only what setup
 cloned and names what it kept and why. Errors: `environment-absent`,
+`bad-value` (a folder and `--project` together, or `--undo` with `--with`),
 `environment-refused` (the product's refusal or no answer, including no
 environment repository above `<dir>`), `no-environment` (`--project` lies in
 none).

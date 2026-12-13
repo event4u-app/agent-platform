@@ -193,7 +193,7 @@ reaches every member's sessions.
       repository the project was imported from, else the one above its main member; stdin never handed over; a
       failed member is exit 1 with every outcome, a refusal or no answer an error), `NX:src/environment.ts`
       (`SETUP_TIMEOUT_MS`, 30 min: `setup` had the 10 s read timeout), `NX:src/commands/project.ts` (`project
-      setup [<dir>] [--project P] [--with M,… | --undo] [--json]`, a "Cloning the missing members…" line on stderr
+      setup [<dir> | --project P] [--with M,… | --undo] [--json]`, a "Cloning the missing members…" line on stderr
       before the wait, since the product answers only at the end; the way out `--undo` is named after a clone),
       help + snapshots, `NX:docs/contracts/project.md` § Setting up an environment repository, the CLI reference
       page. `project import-environment`'s "not checked out" hint and its `no-member` error now name
@@ -206,7 +206,8 @@ reaches every member's sessions.
       new hint (seen red). Nothing is cloned in any test. Codex review: the text form printed the product's strings
       raw, so a Git message in a reason could carry terminal controls — now made inert with `printable`, the
       refusal message too (both tests seen red); `--undo` with `--with` is refused before any call (`bad-value`,
-      seen red) and the usage says `[--with M,… | --undo]`; the access test's name narrowed to what it checks.
+      seen red) and the usage says `[--with M,… | --undo]`; the access test's name narrowed to what it checks. Second Codex pass: a folder and `--project` together
+      ran in the folder and ignored the project; now refused (`bad-value`, test seen red).
 - [x] **2.2 The record and `setup --undo`**: only what `setup` cloned; a dirty member is named,
       never removed.
       done: 2026-12-12, store `setups` (`AE:src/stores.ts`, `AE:store-manifest.json`), `setup --undo`;

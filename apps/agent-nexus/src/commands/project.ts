@@ -51,7 +51,7 @@ const USAGE = [
   "       agent-nexus project import-ide <project> --expect V [--json]",
   "       agent-nexus project import-environment [<dir>] [--project P] [--name N] [--expect V] [--json]",
   "       agent-nexus project share-environment <project> [--write --expect V] [--json]",
-  "       agent-nexus project setup [<dir>] [--project P] [--with M,… | --undo] [--json]",
+  "       agent-nexus project setup [<dir> | --project P] [--with M,… | --undo] [--json]",
   "       agent-nexus project resolve [<dir>] [--project P] [--repo R] [--start] [--json]",
   "       agent-nexus project git <project> [--fetch <member>] [--json]",
   "       agent-nexus project set-default <project> [--repo R] [--tool T [--model M] [--effort E] [--advisor A] [--account A] [--tree on|off]] [--where terminal|hosted] [--clear] [--revision N] [--json]",

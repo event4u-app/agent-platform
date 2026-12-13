@@ -37,6 +37,7 @@ export interface SetupReply {
 
 /** The folder the call names and runs in: `dir`, else the project's environment repository. */
 export function setupFolder(input: Pick<SetupInput, "dir" | "project">, file?: string): string {
+  if (input.dir !== undefined && input.project !== undefined) throw new ProjectError("bad-value", "name either a folder or --project, not both");
   if (input.dir !== undefined) return path.resolve(input.dir);
   if (input.project === undefined) throw new ProjectError("no-environment", "name the environment repository's folder, or a project with --project");
   const p = findProject(readProjects(file).projects, input.project);

@@ -158,3 +158,13 @@ test("a refusal's message is inert too", () => {
   const f = fake(() => ({ status: 2, json: { contract: 1, error: { exit: 2, message: "bad \u001b[2Jthing" } } }));
   assert.throws(() => setupEnvironment({ dir: repo, with: [], undo: false }, { deps: f.deps }), (e: unknown) => e instanceof ProjectError && !e.message.includes("\u001b") && e.message.includes("\\u001b"));
 });
+
+test("a folder and --project together are refused before any call: which repository is meant would be a guess", () => {
+  const root = tmp();
+  const file = path.join(root, "projects.json");
+  const { repo, api } = envRepo(root);
+  const p = createProject("Shop", [api], { file });
+  const f = fake(() => ({ status: 0, json: {} }));
+  assert.throws(() => setupEnvironment({ dir: repo, project: p.id, with: [], undo: false }, { file, deps: f.deps }), (e: unknown) => e instanceof ProjectError && e.code === "bad-value" && /either a folder or --project/.test(e.message));
+  assert.equal(f.calls.length, 0);
+});
