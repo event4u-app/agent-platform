@@ -99,15 +99,27 @@ export function stillConfined(c: ConfinedDir): boolean {
  */
 export function inConfined<T>(c: ConfinedDir, fn: () => T, changed?: () => Error): T {
   const back = leftFolder();
+  // A hold inside a hold returns to a folder the outer one still acts in by plain names: failing to get back there must
+  // stop the outer one, never let it go on in the file system's root (5.5d review).
+  const nested = holdDepth > 0;
+  holdDepth++;
+  let threw = true;
   try {
     process.chdir(c.dir);
     const here = fs.lstatSync(".", { bigint: true });
     if (!here.isDirectory() || here.dev !== c.dev || here.ino !== c.ino) throw changed ? changed() : new Error(`${c.message} (the folder changed before it was held; nothing was done)`);
-    return fn();
+    const out = fn();
+    threw = false;
+    return out;
   } finally {
-    returnTo(back);
+    holdDepth--;
+    const back_ = returnTo(back);
+    if (!back_ && nested && !threw) throw new Error(`${back?.path ?? "the held folder"} changed while a folder was held inside it; nothing more is done there`);
   }
 }
+
+/** How many holds are open now (`inConfined` inside `inConfined`). */
+let holdDepth = 0;
 
 /** The working directory as it is left: its path, its identity, and on Linux an open descriptor of it; null when it was removed. */
 interface LeftFolder {
@@ -157,32 +169,34 @@ function hereIs(id: { dev: bigint; ino: bigint }): boolean {
   }
 }
 
-function returnTo(back: LeftFolder | null): void {
+/** Back to the folder left; false when it was not reached (the working directory is then the file system's root). */
+function returnTo(back: LeftFolder | null): boolean {
   if (back === null) {
     try {
       process.chdir(os.homedir());
     } catch {
       process.chdir(path.parse(os.homedir()).root);
     }
-    return;
+    return true;
   }
   try {
     if (back.fd !== null) {
       try {
         process.chdir(`/proc/self/fd/${back.fd}`);
-        if (hereIs(back)) return;
+        if (hereIs(back)) return true;
       } catch {
         /* no /proc here: by the path below */
       }
     }
     try {
       process.chdir(back.path);
-      if (hereIs(back)) return;
+      if (hereIs(back)) return true;
     } catch {
       /* gone: the root below */
     }
     // The path reaches another folder now, or none: never that one.
     process.chdir(path.parse(back.path).root);
+    return false;
   } finally {
     if (back.fd !== null) {
       try {
@@ -511,7 +525,7 @@ function heldOrNull<T>(c: ConfinedDir, fn: () => T | null): T | null {
 function asideHeld(c: ConfinedDir, name: string, step: AsideStep, expect?: EntryIdentity): { name: string; id: EntryIdentity } | null {
   const seen = fs.lstatSync(name, { bigint: true });
   if (expect && (seen.dev !== expect.dev || seen.ino !== expect.ino)) throw new Error(`${path.join(c.dir, name)} is not the entry that was checked; nothing was removed`);
-  const aside = `.${name}.${process.pid}-${crypto.randomBytes(8).toString("hex")}.${step}`;
+  const aside = `.${name}.${process.pid}-${asideTag(seen)}.${step}`;
   fs.renameSync(name, aside);
   let now: fs.BigIntStats | null = null;
   try {
@@ -532,13 +546,36 @@ function asideHeld(c: ConfinedDir, name: string, step: AsideStep, expect?: Entry
   return null;
 }
 
-const ASIDE = /^\.(.+)\.(\d+)-[0-9a-f]{16}\.(aside|removing|unlinking)$/;
+const ASIDE = /^\.(.+)\.(\d+)-([0-9a-f]{16})\.(aside|removing|unlinking)$/;
+
+/**
+ * An aside name's tag: 8 random hex digits, then the low 32 bits of the moved entry's inode, so a stopped remove is
+ * finished by `recoverAsides` only on the entry it moved (5.5d review): another one at that name since is left.
+ */
+function asideTag(seen: { ino: bigint }): string {
+  return `${crypto.randomBytes(4).toString("hex")}${(seen.ino & 0xffffffffn).toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * True when `entry` is an aside name (`.<name>.<pid>-<tag>.<step>`) whose tag records the inode of the entry seen as
+ * `st`: for a caller finishing a stopped remove of its own (5.5d review). An entry left by an earlier version, whose
+ * tag recorded nothing, does not fit and is left.
+ */
+export function asideFits(entry: string, st: { ino: bigint }): boolean {
+  const a = parseAside(entry);
+  return !!a && tagFits(a.tag, st);
+}
+
+/** True when the entry seen as `st` is the one an aside name's tag recorded. */
+function tagFits(tag: string, st: { ino: bigint }): boolean {
+  return tag.slice(8) === (st.ino & 0xffffffffn).toString(16).padStart(8, "0");
+}
 
 /** An aside entry's parts; null for any other name. */
-function parseAside(entry: string): { name: string; pid: number; step: AsideStep } | null {
+function parseAside(entry: string): { name: string; pid: number; tag: string; step: AsideStep } | null {
   const m = ASIDE.exec(entry);
   if (!m || m[1] === "." || m[1] === "..") return null;
-  return { name: m[1], pid: Number(m[2]), step: m[3] as AsideStep };
+  return { name: m[1], pid: Number(m[2]), tag: m[3]!, step: m[4] as AsideStep };
 }
 
 /**
@@ -628,6 +665,11 @@ export function recoverAsides(c: ConfinedDir): Recovered {
       try {
         const st = fs.lstatSync(aside, { bigint: true });
         if (a.step === "removing" || (a.step === "unlinking" && !st.isDirectory())) {
+          // Only the entry the stopped remove moved there (its tag records its inode); anything else stays.
+          if (!tagFits(a.tag, st)) {
+            out.failed.push(entry);
+            continue;
+          }
           // By the plain name in the held folder, a folder's entries one held folder at a time (5.5d).
           const done = heldOrNull(c, () => {
             if (a.step === "removing") removeTreeHeldTop(c, entry, { removed: false }, { dev: st.dev, ino: st.ino });
@@ -842,7 +884,7 @@ export function linksBelow(c: ConfinedDir, below: readonly string[]): string[] {
   return inConfined(c, () => {
     const found: string[] = [];
     const top = levelOf(c);
-    const lstatHere = (n: string): fs.BigIntStats | null => {
+    const lstatHere = (n: string | Buffer): fs.BigIntStats | null => {
       try {
         return fs.lstatSync(n, { bigint: true });
       } catch (e) {
@@ -850,14 +892,24 @@ export function linksBelow(c: ConfinedDir, below: readonly string[]): string[] {
         throw e;
       }
     };
+    // Every folder entered, and every head of `below` seen missing: looked at again when the scan ends (5.5d review),
+    // so a folder swapped for a link behind the scan refuses too.
+    const entered: { rel: string; dev: bigint; ino: bigint }[] = [];
+    const missing: string[] = [];
     /** Every entry of the held level `at` (shown as `rel`): links noted, folders entered and scanned the same way. */
     const scanAll = (at: Level, rel: string): void => {
-      for (const n of fs.readdirSync(".").sort()) {
-        const st = lstatHere(n);
+      for (const raw of fs.readdirSync(".", { encoding: "buffer" }).sort(Buffer.compare)) {
+        const n = raw.toString("utf8");
+        const exact = Buffer.from(n, "utf8").equals(raw);
+        const st = exact ? lstatHere(n) : lstatHere(raw);
         if (!st) continue;
         const p = rel ? `${rel}/${n}` : n;
         if (st.isSymbolicLink()) found.push(p);
-        else if (st.isDirectory()) inside(at, n, st, () => scanAll(current, p));
+        else if (st.isDirectory()) {
+          if (!exact) throw new Error(`${path.join(at.path, n)} is a folder whose name is not UTF-8; it cannot be scanned held`);
+          entered.push({ rel: p, dev: st.dev, ino: st.ino });
+          inside(at, n, st, () => scanAll(current, p));
+        }
       }
     };
     // The level entered last (set by `inside`), where the next scan starts.
@@ -878,7 +930,7 @@ export function linksBelow(c: ConfinedDir, below: readonly string[]): string[] {
       }
     };
     try {
-      for (const n of fs.readdirSync(".").sort()) if (lstatHere(n)?.isSymbolicLink()) found.push(n);
+      for (const raw of fs.readdirSync(".", { encoding: "buffer" }).sort(Buffer.compare)) if (lstatHere(raw)?.isSymbolicLink()) found.push(raw.toString("utf8"));
       for (const b of below) {
         const parts = b.split("/");
         // Down each part, held: a link on the way is noted once and never entered.
@@ -886,16 +938,26 @@ export function linksBelow(c: ConfinedDir, below: readonly string[]): string[] {
           const n = parts[i]!;
           const st = lstatHere(n);
           const p = rel ? `${rel}/${n}` : n;
-          if (!st) return;
+          if (!st) {
+            missing.push(p);
+            return;
+          }
           if (st.isSymbolicLink()) {
             if (!found.includes(p)) found.push(p);
             return;
           }
           if (!st.isDirectory()) return;
+          entered.push({ rel: p, dev: st.dev, ino: st.ino });
           inside(at, n, st, () => (i + 1 < parts.length ? down(current, i + 1, p) : scanAll(current, p)));
         };
         down(top, 0, "");
       }
+      // Each folder again, parents first, from the held top: still the folder entered, still no link on the way.
+      for (const e of entered.sort((a, b) => a.rel.split("/").length - b.rel.split("/").length)) {
+        const now = lstatHere(e.rel);
+        if (!now || now.isSymbolicLink() || now.dev !== e.dev || now.ino !== e.ino) throw new Error(`${path.join(c.dir, ...e.rel.split("/"))} changed during the scan`);
+      }
+      for (const m of missing) if (lstatHere(m)) throw new Error(`${path.join(c.dir, ...m.split("/"))} appeared during the scan`);
     } finally {
       closeLevel(top);
     }
@@ -1014,7 +1076,7 @@ function enterHeld(at: Level, name: string, st: { dev: bigint; ino: bigint }): L
 }
 
 /** Removes the non-folder `name` of the held working directory, seen as `st`: a file, or a link (never followed). */
-function unlinkHeld(name: string, st: fs.BigIntStats, walk: Walk): void {
+function unlinkHeld(name: string | Buffer, st: fs.BigIntStats, walk: Walk): void {
   try {
     fs.unlinkSync(name);
     walk.removed = true;
@@ -1050,20 +1112,25 @@ function unlinkHeld(name: string, st: fs.BigIntStats, walk: Walk): void {
  * name is left and it throws. Every remove is by a plain name in a held folder, so a folder anywhere below swapped for a
  * link has nothing removed behind the link (environment-repository 5.5d). A name gone meanwhile is not an error.
  */
-function removeTreeHeld(at: Level, name: string, walk: Walk, expect?: EntryIdentity): void {
+function removeTreeHeld(at: Level, raw: string | Buffer, walk: Walk, expect?: EntryIdentity): void {
+  // A name read from the folder keeps its bytes (a Linux name need not be UTF-8): files and links are removed by them;
+  // process.chdir takes only a string, so a folder whose name does not survive one is never entered, and the walk stops.
+  const name = typeof raw === "string" ? raw : raw.toString("utf8");
+  const exact = typeof raw === "string" || Buffer.from(name, "utf8").equals(raw);
   let st: fs.BigIntStats;
   try {
-    st = fs.lstatSync(name, { bigint: true });
+    st = fs.lstatSync(exact ? name : raw, { bigint: true });
   } catch (e) {
     if (gone(e)) return;
     throw e;
   }
   if (expect && (st.dev !== expect.dev || st.ino !== expect.ino)) throw new Error(`${path.join(at.path, name)} is not the entry that was checked; nothing was removed there`);
-  if (!st.isDirectory()) return unlinkHeld(name, st, walk);
+  if (!st.isDirectory()) return unlinkHeld(exact ? name : raw, st, walk);
+  if (!exact) throw new Error(`${path.join(at.path, name)} is a folder whose name is not UTF-8, which a held walk cannot enter; the removal stopped there`);
   const sub = enterHeld(at, name, st);
   try {
     try {
-      for (const n of fs.readdirSync(".")) removeTreeHeld(sub, n, walk);
+      for (const n of fs.readdirSync(".", { encoding: "buffer" })) removeTreeHeld(sub, n, walk);
     } finally {
       // Back after a failure too; failing to get back (LostHold) wins, as nothing more may be done by a plain name then.
       backTo(at, true);
@@ -1085,6 +1152,19 @@ function removeTreeHeld(at: Level, name: string, walk: Walk, expect?: EntryIdent
   } catch (e) {
     if (!gone(e)) throw e;
   }
+}
+
+/**
+ * Removes `<c.dir>/<name>` and, for a folder, everything below it, by the held walk (`removeTreeHeld`), with no aside
+ * rename of its own: for a caller that moved the entry to a name of its own already. `expect` is the identity the entry
+ * must have. False when `c` changed before it was held; throws what the walk throws (nothing put back).
+ */
+export function removeHeldTree(c: ConfinedDir, name: string, expect?: EntryIdentity): boolean {
+  plainName(name);
+  return heldOrNull(c, () => {
+    removeTreeHeldTop(c, name, { removed: false }, expect);
+    return true;
+  }) ?? false;
 }
 
 /** `removeTreeHeld` from the held folder `c`, with its level's descriptor closed afterwards. */
