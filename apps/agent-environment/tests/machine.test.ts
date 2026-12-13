@@ -271,3 +271,98 @@ test("uninstall refuses when the host cannot list its environments", async (t) =
   assert.ok(fs.existsSync(h.home), "nothing removed");
   assert.ok(!h.calls.some((c) => c.includes("'sh' '-s'")), "the removal script never ran");
 });
+
+// road-to-environments-wherever-they-run Phase 1: a machine has a tier, the network rule follows it,
+// a default machine, one status across machines.
+
+/** The laptop's registry with `box` (and any others) installed at the stand-in, each with the given tier. */
+function installedAs(f: Fixture, h: Host, machines: { name: string; tier?: string }[]): void {
+  fs.mkdirSync(f.home, { recursive: true, mode: 0o700 });
+  const entries = machines.map(({ name, tier }) => ({ name, ssh: name, added: "2026-12-12T09:00:00Z", ...(tier ? { tier } : {}), installed: { at: "2026-12-12T09:00:00Z", version: "0.1.0", user: "agent", home: h.home, runtime: path.join(f.root, "rt"), bin: h.bin, arch: "x64", docker: true } }));
+  fs.writeFileSync(path.join(f.home, "machines.json"), JSON.stringify({ schema: 1, machines: entries }), { mode: 0o600 });
+}
+
+/** The stand-in host, but an alias in `silent` never answers (ssh's own exit 255). */
+function withSilent(h: Host, silent: string[]): SshTransport {
+  return { ...h.t, exec: (alias, command, opts) => (silent.includes(alias) ? Promise.resolve({ code: 255, stdout: "", stderr: `ssh: connect to host ${alias}: Connection timed out` }) : h.t.exec(alias, command, opts)) };
+}
+
+test("a machine has a tier: given at add, rented when not, and a record from before tiers reads as rented", async (t) => {
+  const f = fixture(t);
+  assert.equal((await cli(f, ["machine", "add", "office", "--ssh", "office", "--tier", "own-site", "--json"], { tty: true })).code, 0);
+  assert.equal((await cli(f, ["machine", "add", "vps", "--ssh", "vps"], { tty: true })).code, 0);
+  assert.equal((await cli(f, ["machine", "add", "x", "--ssh", "x", "--tier", "cloud"], { tty: true })).code, 2, "an unknown tier is a usage error");
+  assert.equal((await cli(f, ["machine", "add", "local", "--ssh", "x"], { tty: true })).code, 2, "local names this machine itself");
+  const tiers = (await cli(f, ["machine", "list", "--json"])).json().machines.map((m: { name: string; tier: string }) => [m.name, m.tier]);
+  assert.deepEqual(tiers, [["office", "own-site"], ["vps", "rented"]]);
+  const h = host(f);
+  installed(f, h);
+  assert.equal((await cli(f, ["machine", "list", "--json"])).json().machines[0].tier, "rented", "a record without a tier is rented");
+});
+
+test("share follows the tier: refused on rented and own-remote, forwarded to an own-site machine, never from a window", async (t) => {
+  const f = fixture(t);
+  const h = host(f);
+  for (const tier of ["rented", "own-remote"]) {
+    installedAs(f, h, [{ name: "box", tier }]);
+    const r = await cli(f, ["share", "--machine", "box", "--json"], { tty: true, ssh: h.t });
+    assert.equal(r.code, 2, tier);
+    assert.match(r.stderr, /internet/);
+    assert.equal(h.calls.length, 0, `${tier}: nothing reached the host`);
+  }
+  installedAs(f, h, [{ name: "box", tier: "own-site" }]);
+  const win = await cli(f, ["share", "shop.main", "--machine", "box", "--from-window", "--for", "2026-12-12T11:00:00Z", "--interface", "10.0.0.5"], { tty: true, ssh: h.t, env: { AGENT_ENVIRONMENT_SHARE_CONFIRM: "x" } });
+  assert.equal(win.code, 2, "a window's confirmation lives on this laptop");
+  assert.equal(h.calls.length, 0);
+  await cli(f, ["share", "shop.main", "--machine", "box"], { tty: true, ssh: h.t });
+  assert.ok(h.calls.some((c) => /'share' 'shop\.main'/.test(c)), `the share reached the host: ${h.calls.join(" | ")}`);
+  const agent = await cli(f, ["share", "shop.main", "--machine", "box"], { ssh: h.t });
+  assert.equal(agent.code, 2, "an agent's share is refused on the host as here");
+  assert.ok(h.calls.some((c) => c.includes(`${FORWARDED_AGENT}='1'`) && /'share'/.test(c)), "the forwarded call carried the agent marker");
+});
+
+test("machine list --reach names a machine that does not answer instead of leaving it out", async (t) => {
+  const f = fixture(t);
+  const h = host(f);
+  installedAs(f, h, [{ name: "box", tier: "own-site" }, { name: "gone" }]);
+  const r = await cli(f, ["machine", "list", "--reach", "--json"], { ssh: withSilent(h, ["gone"]) });
+  assert.equal(r.code, 0, r.stderr);
+  const rows = r.json().machines as { name: string; reachable: boolean; reason: string | null; memoryMiB: number | null }[];
+  assert.equal(rows.find((m) => m.name === "box")?.reachable, true);
+  const gone = rows.find((m) => m.name === "gone");
+  assert.equal(gone?.reachable, false);
+  assert.match(String(gone?.reason), /timed out/);
+});
+
+test("a default machine: commands on an environment go there, --machine local stays here, settings never moves, an agent cannot set it", async (t) => {
+  const f = fixture(t);
+  const h = host(f);
+  installedAs(f, h, [{ name: "box", tier: "rented" }]);
+  assert.equal((await cli(f, ["settings", "set", "machine.default", "box"])).code, 2, "an agent may not move every later command elsewhere");
+  assert.equal((await cli(f, ["settings", "set", "machine.default", "box"], { tty: true })).code, 0);
+  const row = (await cli(f, ["settings", "--json"])).json().settings.find((s: { key: string }) => s.key === "machine.default");
+  assert.deepEqual([row.value, row.source], ["box", "setting"]);
+  await cli(f, ["status", "--json"], { ssh: h.t });
+  assert.ok(h.calls.some((c) => /'status' '--json'/.test(c)), "status went to the default machine");
+  const before = h.calls.length;
+  assert.equal((await cli(f, ["status", "--machine", "local", "--json"], { ssh: h.t })).code, 0);
+  assert.equal((await cli(f, ["settings", "--json"], { ssh: h.t })).code, 0);
+  assert.equal(h.calls.length, before, "--machine local and settings stay on this machine");
+  assert.equal((await cli(f, ["settings", "set", "machine.default", "local"])).code, 0, "back to this machine is anyone's");
+});
+
+test("status --all-machines: this machine's and every installed machine's environments, a silent machine named", async (t) => {
+  const f = fixture(t);
+  const h = host(f);
+  installedAs(f, h, [{ name: "box", tier: "own-site" }, { name: "gone", tier: "rented" }]);
+  const r = await cli(f, ["status", "--all-machines", "--json"], { ssh: withSilent(h, ["gone"]) });
+  assert.equal(r.code, 0, r.stderr);
+  const o = r.json();
+  assert.deepEqual(
+    o.machines.map((m: { machine: string; answered: boolean }) => [m.machine, m.answered]),
+    [["local", true], ["box", true], ["gone", false]],
+  );
+  assert.ok(Array.isArray(o.environments));
+  assert.ok(h.calls.every((c) => /'--read-only'/.test(c)), "the hosts are only read");
+  assert.equal((await cli(f, ["status", "shop.main", "--all-machines"], { ssh: h.t })).code, 2, "no environment id with --all-machines");
+});

@@ -152,6 +152,7 @@ test("settings: defaults with their source, set and unset; a change never touche
       ["clock.warning", "15m", "built-in"],
       ["ports.base", "47100", "built-in"],
       ["slots.max", "64", "built-in"],
+      ["machine.default", "local", "built-in"],
     ],
   );
   assert.equal(fs.existsSync(f.home), false, "reading the settings writes nothing");

@@ -436,7 +436,7 @@
       "name": "environment-machines",
       "path": ".event4u/environment/machines.json",
       "root": "home",
-      "format": "json: {schema: 1, machines: [{name, ssh, added, installed: {at, version, user, home, runtime, bin, arch, docker} | null}]}",
+      "format": "json: {schema: 1, machines: [{name, ssh, added, tier: own-site|own-remote|rented (absent: rented), installed: {at, version, user, home, runtime, bin, arch, docker} | null}]}",
       "writer": [
         "src/machine.ts"
       ],

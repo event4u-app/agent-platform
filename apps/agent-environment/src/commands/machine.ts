@@ -14,6 +14,7 @@ import {
   changeMachines,
   checkAlias,
   checkMachineName,
+  checkTier,
   FORWARDED_AGENT,
   getMachine,
   type Installed,
@@ -38,12 +39,20 @@ import type { Ctx } from "./context.js";
 
 const transport = (c: Ctx): SshTransport => c.deps.ssh ?? realSsh;
 
-/** The commands `--machine` forwards. `share` stays on the laptop: on a rented host its network is the internet. */
+/** The commands `--machine` forwards. `share` goes only to an `own-site` machine (SHARE_TIERS). */
 export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "settings", "doctor", "sweep", "unshare", "switch", "reset", "caches", "whoami", "home"]);
+/**
+ * The tiers whose network a share may bind (roadmap road-to-environments-wherever-they-run 1.2): an
+ * own server in the company network has the laptop's audience. An own server elsewhere and a rented
+ * one stand on the internet: reach them with `machine connect`.
+ */
+export const SHARE_TIERS: ReadonlySet<string> = new Set(["own-site"]);
+/** How long `machine list --reach` waits for one machine. */
+export const REACH_TIMEOUT_MS = 15_000;
 /** Forwarded commands that read the project's files: its trees are sent first when the folder has a manifest. */
 const SENDS = new Set(["plan", "up", "start", "doctor", "switch"]);
 /** Forwarded commands whose environment, when not named, is the one of this folder. */
-const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs"]);
+const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs", "share"]);
 
 export async function machineCommand(c: Ctx): Promise<number> {
   const sub = c.a.positional[1];
@@ -58,23 +67,29 @@ export async function machineCommand(c: Ctx): Promise<number> {
   };
   switch (sub) {
     case "list": {
-      only([]);
+      only(["reach"]);
       const all = readMachines(c.env);
-      return c.emit({ machines: all }, all.length ? all.map((m) => `${m.name.padEnd(16)} ssh ${m.ssh.padEnd(20)} ${m.installed ? `Agent Environment ${m.installed.version}, home ${m.installed.home}${m.installed.docker ? "" : " (no access to docker)"}` : "not installed"}\n`).join("") : "no machines; agent-environment machine add <name> --ssh <alias> adds one\n");
+      if (c.a.flags.has("reach")) {
+        const read = await Promise.all(all.map((m) => reach(c, m)));
+        const rows = all.map((m, i) => ({ ...m, ...read[i] }));
+        return c.emit({ machines: rows }, rows.length ? rows.map((m) => `${m.name.padEnd(16)} ${m.tier.padEnd(10)} ${m.reachable ? `reachable${m.memoryMiB !== null ? `, ${m.memoryMiB} MiB` : ""}` : `not reachable${m.reason ? ` (${m.reason})` : ""}`}\n`).join("") : "no machines\n");
+      }
+      return c.emit({ machines: all }, all.length ? all.map((m) => `${m.name.padEnd(16)} ${m.tier.padEnd(10)} ssh ${m.ssh.padEnd(20)} ${m.installed ? `Agent Environment ${m.installed.version}, home ${m.installed.home}${m.installed.docker ? "" : " (no access to docker)"}` : "not installed"}\n`).join("") : "no machines; agent-environment machine add <name> --ssh <alias> adds one\n");
     }
     case "add": {
-      only(["ssh"]);
+      only(["ssh", "tier"]);
       const n = need("add");
+      const tier = checkTier(c.a.one.get("tier") ?? "rented");
       const alias = c.a.one.get("ssh");
       if (!alias) throw usage("machine add needs --ssh <alias>, a Host of your SSH configuration");
       checkAlias(alias);
       requirePerson(c.deps.caller, "adding a machine");
-      const m: Machine = { name: n, ssh: alias, added: c.deps.now().toISOString(), installed: null };
+      const m: Machine = { name: n, ssh: alias, added: c.deps.now().toISOString(), tier, installed: null };
       await changeMachines(c.env, c.deps.guard, (list) => {
         if (list.some((x) => x.name === n)) throw refused(`machine ${n} is there already; machine remove ${n} first`);
         return [...list, m];
       });
-      return c.emit({ machine: m }, `machine ${n} added (ssh ${alias}); next: agent-environment machine install ${n}\n`);
+      return c.emit({ machine: m }, `machine ${n} added (ssh ${alias}, ${tier}); next: agent-environment machine install ${n}\n`);
     }
     case "install":
       only([]);
@@ -97,6 +112,66 @@ export async function machineCommand(c: Ctx): Promise<number> {
     default:
       throw usage(`usage: agent-environment machine <list|add|install|connect|uninstall|remove> …; agent-environment help lists them`);
   }
+}
+
+/**
+ * One short look at a machine for `machine list --reach`: whether its SSH answers and, on a Linux
+ * host, its memory. Read only; a machine that does not answer in time is named, never left out.
+ */
+async function reach(c: Ctx, m: Machine): Promise<{ reachable: boolean; memoryMiB: number | null; reason: string | null }> {
+  let r;
+  try {
+    r = await transport(c).exec(m.ssh, remoteCommand(["sh", "-c", "awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || true"]), { timeoutMs: REACH_TIMEOUT_MS });
+  } catch (e) {
+    return { reachable: false, memoryMiB: null, reason: (e as Error).message };
+  }
+  if (r.code !== 0) return { reachable: false, memoryMiB: null, reason: firstLine(r.stderr) || `exit ${r.code}` };
+  const kb = Number(r.stdout.trim());
+  return { reachable: true, memoryMiB: Number.isFinite(kb) && kb > 0 ? Math.floor(kb / 1024) : null, reason: null };
+}
+
+/** One machine's answer in `status --all-machines` (wherever-they-run 1.4). */
+export interface MachineReading {
+  machine: string;
+  tier: string;
+  answered: boolean;
+  reason: string | null;
+}
+
+/**
+ * Every installed machine's environments, read at once with a time limit each. A machine that does
+ * not answer is named with its reason, never left out, so a window can say what it could not read.
+ * Read only: the hosts are asked with --read-only.
+ */
+export async function readOtherMachines(c: Ctx): Promise<{ environments: Record<string, unknown>[]; warnings: Record<string, unknown>[]; machines: MachineReading[] }> {
+  const t = transport(c);
+  const installed = readMachines(c.env).filter((m) => m.installed);
+  const read = await Promise.all(
+    installed.map(async (m) => {
+      const inst = m.installed as Installed;
+      try {
+        const r = await t.exec(m.ssh, remoteCommand([inst.bin, "status", "--json", "--read-only"]), { timeoutMs: REACH_TIMEOUT_MS });
+        if (r.code !== 0) return { m, error: firstLine(r.stderr) || `exit ${r.code}` };
+        const o = JSON.parse(r.stdout) as { environments?: Record<string, unknown>[]; warnings?: Record<string, unknown>[] };
+        return { m, environments: o.environments ?? [], warnings: o.warnings ?? [] };
+      } catch (e) {
+        return { m, error: (e as Error).message };
+      }
+    }),
+  );
+  const environments: Record<string, unknown>[] = [];
+  const warnings: Record<string, unknown>[] = [];
+  const machines: MachineReading[] = [];
+  for (const x of read) {
+    if ("error" in x) {
+      machines.push({ machine: x.m.name, tier: x.m.tier, answered: false, reason: x.error ?? null });
+      continue;
+    }
+    machines.push({ machine: x.m.name, tier: x.m.tier, answered: true, reason: null });
+    for (const e of x.environments) environments.push({ ...e, machine: x.m.name });
+    for (const w of x.warnings) warnings.push({ ...w, machine: x.m.name });
+  }
+  return { environments, warnings, machines };
 }
 
 /** The package this process runs from, as a gzip tar of what npm would ship (package.json, store-manifest.json, dist). */
@@ -204,11 +279,12 @@ export async function shipCommand(c: Ctx, readInput: () => string = () => fs.rea
 
 /** `--machine <name>`: the same command on that machine, after its trees were sent when it reads them. */
 export async function forwardCommand(c: Ctx, command: string, argv: readonly string[]): Promise<number> {
-  if (!FORWARDED.has(command)) {
-    if (command === "share") throw refused("share does not run on a machine: on a rented host its network is the internet. Reach the environment with agent-environment machine connect <machine> <env>");
-    throw usage(`${command} takes no --machine`);
-  }
   const m = getMachine(c.env, checkMachineName(c.a.one.get("machine") as string));
+  if (command === "share") {
+    if (!SHARE_TIERS.has(m.tier)) throw refused(`share does not run on machine ${m.name}: it is ${m.tier}, so its network is the internet. Reach the environment with agent-environment machine connect ${m.name} <env>`, { tier: m.tier });
+    // A window's confirmation is a proof file on this laptop; the host cannot read it.
+    if (c.a.flags.has("from-window")) throw refused(`a window's share confirms on this laptop; share on machine ${m.name} at a terminal: agent-environment share <env> --machine ${m.name}`);
+  } else if (!FORWARDED.has(command)) throw usage(`${command} takes no --machine`);
   const inst = mustBeInstalled(m);
   const t = transport(c);
   const rest = dropMachine(argv);

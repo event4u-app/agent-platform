@@ -15,6 +15,8 @@ export interface Settings {
   maxSlots: number;
   clocks: Partial<Record<ClockName, string>>;
   warning: string | null;
+  /** Where a command without --machine runs (wherever-they-run 1.3); `local` is this machine. */
+  machineDefault: string;
 }
 
 export const DEFAULT_PORT_BASE = 47100;
@@ -40,7 +42,14 @@ export const SETTING_KEYS: Readonly<Record<string, KeySpec>> = {
   "clock.warning": { builtIn: BUILT_IN_WARNING, check: (v) => checkDuration(v, "clock.warning"), describe: "how long before a clock strikes the warning appears" },
   "ports.base": { builtIn: String(DEFAULT_PORT_BASE), check: intIn("ports.base", 1024, 65000), describe: "the first gateway port; slot n listens on base + n" },
   "slots.max": { builtIn: String(DEFAULT_MAX_SLOTS), check: intIn("slots.max", 1, 500), describe: "how many environments may hold a slot" },
+  "machine.default": { builtIn: "local", check: checkDefaultMachine, describe: "where a command without --machine runs: local, or a machine of machine list" },
 };
+
+/** `local` or a machine name; whether the machine is recorded is checked when a command runs there. */
+function checkDefaultMachine(v: string): string {
+  if (v !== "local" && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(v)) throw usage("machine.default takes local or a machine name (lower-case letters, digits and -)");
+  return v;
+}
 
 function raw(env: Env): Record<string, unknown> {
   const home = openHome(env, false);
@@ -64,6 +73,7 @@ export function readSettings(env: Env): Settings {
     maxSlots: num("slots.max", DEFAULT_MAX_SLOTS, 1, 500),
     clocks,
     warning: str("clock.warning") ?? null,
+    machineDefault: str("machine.default") ?? "local",
   };
 }
 
@@ -100,6 +110,8 @@ export async function setSetting(env: Env, key: string, value: string | null, ca
   if (!spec) throw usage(`no setting ${JSON.stringify(key)}; agent-environment settings lists them`);
   const stored = value === null ? null : spec.check(value);
   if (stored === "never") requirePerson(caller, `a default ${key} of never`);
+  // Moving every later command, and the trees and secret keys it sends, to another machine is a person's act.
+  if (key === "machine.default" && stored !== null && stored !== "local") requirePerson(caller, "a default machine other than this one");
   const home = openHome(env) as string;
   await withLock(`${layout(home).settings}.lock`, { what: "the settings", waitMs: 15_000 }, () => {
     const r = raw(env);
