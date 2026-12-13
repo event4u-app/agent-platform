@@ -666,12 +666,16 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
   // What git made (the branch, its reflog, the entry) is in the moved folder, which is reached only by a path now.
   if (add.changed) return { ok: false, taken: false, why: `${changedWhileGitRan(git, "made the branch")}; what git made stays in the moved git directory` };
   if (add.status !== 0) {
+    const failed = (add.stderr || add.stdout).trim();
+    // git takes its own placeholder back when the add fails; one it left that could not be taken back whole is said,
+    // with the aside name the rest is under (environment-repository 5.5i).
     try {
       removeConfined(git, tmp, { recursive: true });
-    } catch {
-      /* git takes its own placeholder back when the add fails */
+    } catch (e) {
+      const leftover = `${path.join(git.dir, tmp)} could not be taken back: ${(e as Error).message}`;
+      return { ok: false, taken: false, why: `${failed}; ${leftover}`, leftover };
     }
-    return { ok: false, taken: false, why: (add.stderr || add.stdout).trim() };
+    return { ok: false, taken: false, why: failed };
   }
   const commit = gitHeld(git, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], ".").stdout.trim();
   let worktrees: ConfinedDir | null = null;

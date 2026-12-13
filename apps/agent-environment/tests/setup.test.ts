@@ -928,6 +928,55 @@ test("2.2c review: a stopped removal undo cannot finish keeps its member in the 
   assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned.map((c: { member: string }) => c.member), ["cut"]);
 });
 
+test("5.5i: an undo whose removal stops part-way names the removing entry and keeps the member; the next undo finishes it", (t) => {
+  if (process.platform === "win32") return t.skip("a folder's mode does not stop a removal on Windows");
+  if (process.getuid?.() === 0) return t.skip("root removes regardless of a folder's mode");
+  const b = box(t);
+  const cut = remote(b, "cut");
+  for (const d of ["a", "z"]) {
+    fs.mkdirSync(path.join(cut.work, d));
+    fs.writeFileSync(path.join(cut.work, d, "f"), `${d}\n`);
+  }
+  git(b, cut.work, "add", ".");
+  git(b, cut.work, "commit", "-q", "-m", "folders");
+  git(b, cut.work, "push", "-q", "origin", "main");
+  const repo = envRepo(b, member("cut", "group/cut", cut.url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const group = path.join(repo, "group");
+  // A clean clone (a folder's mode is not a change git sees) whose `z` cannot be emptied.
+  fs.chmodSync(path.join(group, "cut", "z"), 0o500);
+  const removingIn = (): string[] => (fs.existsSync(group) ? fs.readdirSync(group).filter((n) => n.endsWith(".removing")) : []);
+  let first: ReturnType<typeof undoSetup>;
+  try {
+    first = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+    assert.deepEqual(first.removed, []);
+    const reason = byName(first.kept).cut?.reason ?? "";
+    const named = /it is at (\S+\.removing) and could not be removed whole/.exec(reason)?.[1];
+    assert.ok(named, reason);
+    assert.ok(fs.existsSync(named), `${named} is named but not there`);
+    assert.deepEqual(removingIn(), [path.basename(named)]);
+    assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned.map((c: { member: string }) => c.member), ["cut"]);
+    fs.chmodSync(path.join(named, "z"), 0o700);
+  } finally {
+    // Before the temp folder's own cleanup, which cannot remove a folder it may not write.
+    for (const n of fs.readdirSync(group)) {
+      try {
+        fs.chmodSync(path.join(group, n, "z"), 0o700);
+      } catch {
+        /* gone */
+      }
+    }
+  }
+  const second = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.deepEqual(removingIn(), []);
+  assert.equal(fs.existsSync(path.join(group, "cut")), false);
+  assert.equal(fs.existsSync(group), false, "the parent folder setup created goes once the member is finished");
+  assert.equal(second.kept.find((k) => k.name === "cut")?.reason ?? "already gone", "already gone");
+  const file = recordFile(b, repo);
+  const left = fs.existsSync(file) ? JSON.parse(read(file)).cloned.map((c: { member: string }) => c.member) : [];
+  assert.deepEqual(left, [], "the finished member is gone from the record");
+});
+
 // Step 5.5c (environment-repository roadmap): the member fetch runs in the member's own .git held as git's working
 // directory (GIT_DIR=.), reached from the pinned repository by plain names, so the member folder or its .git swapped
 // for a link before the fetch, or after any step of setup, gets no ref or object out there.
