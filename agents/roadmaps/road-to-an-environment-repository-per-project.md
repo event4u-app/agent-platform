@@ -457,8 +457,8 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5j are done; 5.5k and 5.5l (found by 5.5j's review) are open; after
-      them what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
+      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5j and 5.5l are done; 5.5k (found by 5.5j's review) is open; after
+      it what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
       needs a git change upstream) and 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
       change).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
@@ -755,13 +755,29 @@ reaches every member's sessions.
       two predate 5.5j (the old code removed whatever was at the name). Closes when copy, restore, retention and clear of one account run under one lock (the
       vendored `withConfinedLock` in the held account folder, or a store transaction both sides take), with a test that
       publishes a copy at each step of a prune and of a clear and checks folder and row agree after.
-- [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
+- [x] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
       `putBack`, reached from `vaultCopy`, `vaultClear`, the profiles, the shared profile and the held store): a
       stopped remove is finished in the hold (5.5d), but a stopped rename's entry goes back by `link`/`rename`/`unlink`
       on absolute paths after a separate `stillConfined`, so a folder swapped for a link in between has an entry there
       carrying the same random aside name renamed, linked or unlinked (recorded as trusted in `recoverAsides`' own
       comment). Closes when `putBack` acts by plain names inside the hold with the entry's identity checked, re-vendored,
       with a sweep that seeds a stopped rename and swaps the folder after every step.
+      done (2026-12-13): `packages/app-support` (re-vendored into Nexus, Switch and Agent Environment): each
+      `recoverAsides` pass runs inside the folder held (`inConfined`) and lists it, looks at each aside entry, finishes a
+      stopped remove and puts a stopped rename back by plain names (`putBack` takes plain names: hard link and the aside
+      name's removal for a file, a new link for a link, a rename for a folder); right before each step on the aside
+      entry it checks the entry is still the one looked at (device and inode), so another entry put at the aside name
+      is kept, never put back or unlinked; the per-entry `stillConfined` by path is gone (a swap during the pass acts on
+      nothing: POSIX keeps acting in the held folder, Windows refuses the swap). Callers unchanged: the result keeps its
+      shape. Seen red first: the sweep (stopped renames of a file, a folder, a link and an aside of an aside; the folder
+      swapped for a link before the call and after every step, `linkSync`, `symlinkSync` and `readlinkSync` counted as
+      steps) with renames, links and unlinks behind the link on the old code; the identity test red with the identity
+      checks neutralised (folder and link put back in place of the entry looked at; a file was already undone by the
+      check after its link). Recorded in ADR-012 § The confined removal and the hold. Tests:
+      `NX:tests/confined-held.test.ts` (two 5.5l tests; its snapshot now records links), `NX:tests/confined-ops.test.ts`
+      (the raced put-back's double link matched by its plain name). Codex read-only review (prompt and answer in the
+      lane scratchpad `rmputback-codex-*`): no correctness finding; two test gaps fixed (the replacement entry asserted
+      to stay at the aside name and reported `kept`; swaps asserted to happen on Windows too, between passes).
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
