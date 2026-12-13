@@ -142,3 +142,8 @@ test("5.1: a compose comment is no reference, and a quoted path with a space is 
   assert.deepEqual(referencesIn(p.dirs.infra!).map((r) => r.ref), ["../Shared Lib/docker", "../Shared Lib"]);
   assert.deepEqual(memberLinks([{ name: "infra", dir: p.dirs.infra! }, { name: "api", dir: p.dirs.api! }, { name: "lib", dir: p.dirs["Shared Lib"]! }]).map((l) => l.to), ["lib", "lib"]);
 });
+
+test("5.1: a # inside a quoted compose path is part of the path, not a comment", () => {
+  const p = project({ infra: { "docker-compose.yml": 'services:\n  a:\n    build: "../lib # archive" # old\n' }, "lib # archive": { "x.txt": "x\n" } });
+  assert.deepEqual(referencesIn(p.dirs.infra!).map((r) => r.ref), ["../lib # archive"]);
+});

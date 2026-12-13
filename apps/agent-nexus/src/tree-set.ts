@@ -144,7 +144,8 @@ function reserve(root: string, taskDir: string): string | null {
     try {
       if (fs.lstatSync(trees).isSymbolicLink()) return `refused: ${trees} is a symbolic link; a task folder is made only of real folders`;
     } catch {
-      fs.mkdirSync(trees);
+      // recursive: another start making it at the same moment is no failure (no EEXIST).
+      fs.mkdirSync(trees, { recursive: true });
     }
     fs.mkdirSync(taskDir);
     return null;
@@ -194,7 +195,9 @@ export function treeSetLines(s: TreeSet, folder?: TaskFolder, platform: NodeJS.P
       return `${TREES_DIR}/${s.name}`;
     }
   };
-  const how = (m: TreeSet["missing"][number]) => (/^refused|task folder .* exists already/.test(m.why) ? "" : `; make this one with: git -C ${q(m.repo)} worktree add ${q(place(m.repo))} -b ${TREE_BRANCH_PREFIX}${s.name}`);
+  // On Windows, cmd and PowerShell expand `%`, `$`, `` ` `` and more inside double quotes: such a path gets no command to paste.
+  const pasteable = (w: string) => platform !== "win32" || !/[%$`!^&|<>()"]/.test(w);
+  const how = (m: TreeSet["missing"][number]) => (/^refused|task folder .* exists already/.test(m.why) || !pasteable(m.repo) || !pasteable(place(m.repo)) ? "" : `; make this one with: git -C ${q(m.repo)} worktree add ${q(place(m.repo))} -b ${TREE_BRANCH_PREFIX}${s.name}`);
   return [...s.made.map(madeLine), ...s.missing.map((m) => `No tree in ${m.repo}: ${m.why}. The trees made stay${how(m)}`)];
 }
 

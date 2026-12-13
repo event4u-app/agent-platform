@@ -59,8 +59,18 @@ const NPM_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "
  */
 const COMPOSE_REF = /"((?:\.\.[/\\])+[^":]*)|'((?:\.\.[/\\])+[^':]*)|(?<![A-Za-z0-9_./\\])((?:\.\.[/\\])+[^\s:"'`,}\]]*)/g;
 
-/** A YAML comment: `#` at a line's start or after a space, to the end of the line. */
-const stripComment = (line: string) => line.replace(/(^|\s)#.*$/, "$1");
+/** A YAML comment: `#` at a line's start or after a space, outside quotes, to the end of the line. */
+function stripComment(line: string): string {
+  let quote: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quote) {
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]!))) return line.slice(0, i);
+  }
+  return line;
+}
 
 const isAbsolute = (ref: string) => ref.startsWith("/") || ref.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(ref);
 

@@ -281,3 +281,19 @@ test("5.2: on Windows the command for a tree not made is quoted for cmd", () => 
   const lines = treeSetLines({ name: "t", made: [], missing: [{ repo: "C:\\Client Work\\api", why: "the branch worktree-t exists already" }] }, undefined, "win32");
   assert.match(lines[0]!, /git -C "C:\\Client Work\\api" worktree add "\.worktrees\/t" -b worktree-t$/);
 });
+
+test("5.2: on Windows a path a shell would expand gets no command to paste", () => {
+  for (const repo of ["C:\\work\\$(whoami)\\api", "C:\\work\\%USERNAME%\\api", "C:\\work\\a&b"]) {
+    const [line] = treeSetLines({ name: "t", made: [], missing: [{ repo, why: "the branch worktree-t exists already" }] }, undefined, "win32");
+    assert.doesNotMatch(line!, /git -C/, repo);
+  }
+});
+
+test("5.2: a .worktrees folder another start just made is no reason to refuse this task's folder", () => {
+  const e = envRepo();
+  const folder = { root: e.root, members: [{ name: "api", path: "team/api", dir: e.api, reached: true }, { name: "lib", path: "lib", dir: e.lib, reached: true }], links: [] };
+  const first = newTreeSet([e.api], "claude", { ...OPTS, name: "task-a" }, { taskFolder: folder });
+  const second = newTreeSet([e.lib], "claude", { ...OPTS, name: "task-b" }, { taskFolder: folder });
+  assert.equal(first.made.length, 1);
+  assert.deepEqual(second.missing, []);
+});
