@@ -28,6 +28,7 @@ import {
   bridgeStatus,
   childEnv,
   diffData,
+  doctorActiveCli,
   doctorShellNote,
   exitCode,
   homeLeftovers,
@@ -40,6 +41,7 @@ import {
   seedState,
   serviceManager,
   snapshotData,
+  timing,
   tracedScripts,
   updateRefusal,
 } from "./side-by-side-checks.mjs";
@@ -291,6 +293,54 @@ class Run {
     this.check("info-bars", !!beside?.installed && !!beside?.bridged && bridge?.active === true, `beside-switch ${JSON.stringify(beside)}, nexus-bridge ${JSON.stringify(bridge)}; the windows themselves are not drawn on a runner`);
   }
 
+  /** What `<state>/active-cli` names: the file's line and the product it belongs to. */
+  activeCli() {
+    let line = null;
+    try {
+      line = fs.readFileSync(path.join(this.state, "active-cli"), "utf8").trim() || null;
+    } catch {
+      /* never written */
+    }
+    return { line, product: productOfCommandLine(line) };
+  }
+  observeActiveCli(when) {
+    const a = this.activeCli();
+    this.observe(`active-cli ${when}: ${a.line ? `${redact(a.line, this)} (${a.product ?? "neither product"})` : "not written"}`);
+    return a;
+  }
+
+  /** Wall time of one command run `n` times in the seeded project, after warm-ups; nothing recorded per run. */
+  time(bin, args, n = 10, warm = 3) {
+    const line = [bin, ...args].join(" ");
+    const samples = [];
+    for (let i = 0; i < warm + n; i++) {
+      const t = process.hrtime.bigint();
+      spawnSync(line, { shell: true, encoding: "utf8", env: this.env, cwd: this.project, timeout: 60_000 });
+      if (i >= warm) samples.push(Number(process.hrtime.bigint() - t) / 1e6);
+    }
+    const t = timing(samples);
+    this.steps.push({ label: `timing: ${line}`, cmd: `${line}  (${warm} warm-ups, then ${n} timed runs, cwd = the seeded project)`, status: 0, ms: Math.round(samples.reduce((a, b) => a + b, 0)), out: `mean ${t.mean} ms, median ${t.median} ms, samples ${samples.map((x) => Math.round(x)).join(" ")}`, err: "" });
+    return t;
+  }
+
+  /** nexus-beside-switch 5.1: the record the shell wrapper reads, on a real global install. */
+  activeCliChecks() {
+    const before = this.observeActiveCli("after Nexus was installed and its service set up (no app started)");
+    const doctor = doctorActiveCli(this.sh("agent-nexus doctor --json (active-cli)", "agent-nexus", ["doctor", "--json"]).stdout);
+    const namesSwitch = before.product === "agent-switch";
+    this.check("active-cli-doctor", !!doctor && (doctor.status === "warn") === namesSwitch, `active-cli names ${before.product ?? "nothing known"}; doctor's active-cli check ${doctor ? `${doctor.status}: ${doctor.title}` : "missing"}`);
+
+    const bridged = this.time("agent-switch", ["dir", "--guard"]);
+    const direct = this.time("agent-nexus", ["dir", "--guard"]);
+    this.observe(`hot path on this runner: agent-switch dir --guard (passed on to Nexus) mean ${bridged.mean} ms / median ${bridged.median} ms; agent-nexus dir --guard mean ${direct.mean} ms / median ${direct.median} ms; n=${direct.n} each after 3 warm-ups`);
+
+    this.sh("agent-nexus active-cli-repair on", "agent-nexus", ["active-cli-repair", "on"]);
+    this.sh("a command passed on by Switch: agent-switch dir --guard", "agent-switch", ["dir", "--guard"], { cwd: this.project });
+    const after = this.observeActiveCli("after one command passed on with active-cli-repair on");
+    this.check("active-cli-repair", namesSwitch && after.product === "agent-nexus", `before ${before.product ?? "nothing known"}, after ${after.product ?? "nothing known"}`);
+    this.sh("agent-nexus active-cli-repair off (back to the default)", "agent-nexus", ["active-cli-repair", "off"]);
+  }
+
   // --- scenarios ---
 
   async switchFirst() {
@@ -302,6 +352,9 @@ class Run {
     const list = this.sh("agent-switch list", "agent-switch", ["list"]);
     this.check("seeded", list.status === 0 && this.listed(list.stdout), `exit ${list.status}`);
     this.sh("Switch writes its shell line: agent-switch shellenv install", "agent-switch", ["shellenv", "install"]);
+    // What Switch's app runs at every start; it writes active-cli (5.1).
+    this.sh("what Switch's app runs at start: agent-switch activate --auto --json", "agent-switch", ["activate", "--auto", "--json"]);
+    this.observeActiveCli("after Switch's activate --auto");
 
     let switchDaemon = null;
     if (this.manager.available) {
@@ -357,6 +410,7 @@ class Run {
 
     this.bridgeChecks();
     this.dataUnchanged("data");
+    this.activeCliChecks();
 
     // 1.4
     const before = this.daemon();
