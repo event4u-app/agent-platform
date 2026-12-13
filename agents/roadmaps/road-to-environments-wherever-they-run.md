@@ -123,24 +123,36 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Phase 3 — Every surface chooses and shows where
 
-- [ ] **3.1 The start dialog chooses the machine.** `packages/environment-ui`'s StartDialog gains
+- [x] **3.1 The start dialog chooses the machine.** `packages/environment-ui`'s StartDialog gains
       a machine field (the default preselected, each machine with its tier and whether it can
       run the environment now); both windows pass `--machine`. The CLI stays the only engine.
       verify: a component test; both apps' allowlists gain the `--machine` shapes and their
       allowlist tests pass.
-- [ ] **3.2 The cards say where.** Every environment card and the tray show the machine and its
+      done (2026-12-13): `packages/environment-ui` StartDialog `machines`/`machine`; both windows pass `--machine` (always, `local` for this one, so `machine.default` never redirects a window's act). Allowlists: `AE:gui/src-tauri/cli-allowlist.json` (old shapes without `--machine` dropped; per-shape `timeout_secs` read by `AE:gui/src-tauri/src/cli.rs`) and `NX:gui/src-tauri/cli-allowlist.json`; the Nexus CLI passes `--machine`, `--all-machines` and `machine …` on. The default lifetime is still read here: `plan --machine` would send the trees just to show it.
+- [x] **3.2 The cards say where.** Every environment card and the tray show the machine and its
       tier; Extend, Stop and Remove act on that machine.
       verify: the 11.3 agreement test extended to environments on two machines — both windows
       show the same machine per environment.
-- [ ] **3.3 A machines page** in both windows: list (tier, reachable, installed, memory), add a
+      done (2026-12-13): Overview keyed and labelled by machine (`envKey`), a card on another machine names it and the connect command and offers no Open; Nexus keys busy, credentials and acts by `machine/id` (`splitKey`). The 11.3 agreement tests read `status --all-machines` in both windows. Sharing and keeping forever from Nexus's own dialogs stay for this machine's environments (3.5).
+- [x] **3.3 A machines page** in both windows: list (tier, reachable, installed, memory), add a
       machine over an SSH alias, install, uninstall with or without data, remove, and set the
       default. Adding a simulated machine is offered on a machine that can host one.
       verify: component tests per action; each action is one CLI call; the page names what
       `uninstall --data` deletes before it runs.
-- [ ] **3.4 Languages and docs**: every new text in English and German through the translation
+      done (2026-12-13): `MachinesPage` in AE's Machines tab and Nexus's Settings › Environments › Machines: list, reach, add over SSH or simulated, install, uninstall, forget, make default; for an agent it only shows. Neither window deletes data: uninstall goes without `--data` and the page names the terminal command.
+- [x] **3.4 Languages and docs**: every new text in English and German through the translation
       layer; the product docs explain the four tiers, the network rule per tier and the way out.
       verify: the i18n lint tests of both apps and of `packages/environment-ui` pass; the docs
       page exists in both languages.
+      done (2026-12-13): every new text in English and German through the translation layers (`environment-ui`, AE gui, Nexus); docs: AE contract § Another machine and README, Nexus CLI reference and guide § On other machines. The docs sites are English only, so "in both languages" holds for the windows, not for a second docs site, which neither product has.
+- [ ] **3.5 Nexus's own dialogs name the machine.** Sharing and keeping an environment forever
+      from Agent Nexus run behind native confirmations (`NX:gui/src-tauri/src/env_share_confirm.rs`,
+      gated in `NX:gui/src-tauri/src/cli.rs`) that send no `--machine`: with `machine.default` set to
+      another machine, they reach that machine and are refused there (a window's share is refused
+      on every machine), so the person's act on this machine's environment fails, safely. They pass
+      `--machine local` like every other act of the window.
+      verify: the Rust tests of `env_share_confirm.rs` pin `--machine local` in each built argument
+      list, and the allowlist cases admit it.
 
 ## Phase 4 — Cloud fits the model (later)
 
