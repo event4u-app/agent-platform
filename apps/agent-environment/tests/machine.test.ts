@@ -195,7 +195,7 @@ test("plan --machine sends the tree, checks it out on the host with the named se
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(checkout, ".env")).mode & 0o777, 0o600);
   const last = h.calls.at(-1) as string;
   assert.match(last, new RegExp(`^cd '${root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' && `));
-  assert.match(last, /'plan' '--json' '--manifest=[^']*\/sources\/shop\/agent-environment\.yml' '--tree=main'$/);
+  assert.match(last, /'plan' '--json' '--manifest=[^']*[\\/]sources[\\/]shop[\\/]agent-environment\.yml' '--tree=main'$/);
   assert.ok(!h.calls.some((c) => c.includes(SECRET) || c.includes("keep-me-here")), "no secret in any command line");
   assert.ok(!h.calls.some((c) => c.includes(FORWARDED_AGENT)), "a person's call carries no agent marker");
   // An agent's call carries the marker, on the sending steps too; a key removed here is gone there.
