@@ -1,4 +1,4 @@
-import type { EnvironmentRecord } from "../contract.js";
+import { envKey, isRemote, type EnvironmentRecord } from "../contract.js";
 import { leftText } from "../format.js";
 import { fmtTime, t, tp, useLang } from "../i18n/index.js";
 import { activeClock, msLeft } from "../lifetime.js";
@@ -7,8 +7,9 @@ import { StateBadge } from "./StateBadge.js";
 export interface OverviewProps {
   environments: EnvironmentRecord[];
   now: Date;
+  /** The selected environment's key (`envKey`: the id, or machine/id on another machine). */
   selected?: string | null;
-  onSelect?: (id: string) => void;
+  onSelect?: (key: string) => void;
 }
 
 function leftCell(env: EnvironmentRecord, now: Date): string {
@@ -30,7 +31,10 @@ function sharingCell(env: EnvironmentRecord): string {
 /** Every environment of the machine: state, time left, weight, sharing. */
 export function Overview({ environments, now, selected, onSelect }: OverviewProps) {
   useLang();
-  const rows = [...environments].sort((a, b) => a.id.localeCompare(b.id));
+  // This machine's first, then each other machine's, by id.
+  const rows = [...environments].sort((a, b) => Number(isRemote(a)) - Number(isRemote(b)) || (a.machine ?? "").localeCompare(b.machine ?? "") || a.id.localeCompare(b.id));
+  // A machine column only when something runs elsewhere: a laptop-only window stays as it was.
+  const machines = rows.some(isRemote);
   const weight = rows.reduce((n, e) => n + (e.weight?.memoryMiB ?? 0), 0);
   return (
     <section aria-label={t("env.overview.title")} className="flex flex-col gap-2">
@@ -48,6 +52,7 @@ export function Overview({ environments, now, selected, onSelect }: OverviewProp
           <thead className="text-muted-foreground">
             <tr>
               <th className="py-1 font-normal">{t("env.overview.col.environment")}</th>
+              {machines && <th className="py-1 font-normal">{t("env.overview.col.machine")}</th>}
               <th className="py-1 font-normal">{t("env.overview.col.state")}</th>
               <th className="py-1 font-normal">{t("env.overview.col.left")}</th>
               <th className="py-1 font-normal">{t("env.overview.col.weight")}</th>
@@ -56,16 +61,17 @@ export function Overview({ environments, now, selected, onSelect }: OverviewProp
           </thead>
           <tbody>
             {rows.map((e) => (
-              <tr key={e.id} data-testid="env-row" aria-selected={selected === e.id} className={selected === e.id ? "bg-accent" : undefined}>
+              <tr key={envKey(e)} data-testid="env-row" aria-selected={selected === envKey(e)} className={selected === envKey(e) ? "bg-accent" : undefined}>
                 <td className="py-1">
                   {onSelect ? (
-                    <button type="button" aria-pressed={selected === e.id} className="text-left underline-offset-2 hover:underline" onClick={() => onSelect(e.id)}>
+                    <button type="button" aria-pressed={selected === envKey(e)} className="text-left underline-offset-2 hover:underline" onClick={() => onSelect(envKey(e))}>
                       {e.id}
                     </button>
                   ) : (
                     e.id
                   )}
                 </td>
+                {machines && <td className="py-1">{isRemote(e) ? e.machine : t("env.machine.here")}</td>}
                 <td className="py-1">
                   <StateBadge state={e.state} />
                 </td>

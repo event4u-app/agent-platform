@@ -62,7 +62,43 @@ export interface EnvironmentRecord {
   warnings?: EnvWarning[];
   /** The expected memory of a running environment, when the product reports it. */
   weight?: { memoryMiB: number } | null;
+  /** Where it runs, from `status --all-machines` (road-to-environments-wherever-they-run 1.4); `local` is this machine. */
+  machine?: string;
 }
+
+/** Where a machine stands (wherever-they-run 1.1). */
+export type MachineTier = "own-site" | "own-remote" | "rented";
+export const MACHINE_TIERS: readonly MachineTier[] = ["own-site", "own-remote", "rented"];
+/** The name the CLI takes for this machine itself. */
+export const LOCAL_MACHINE = "local";
+
+/** One machine of `machine list --json` (with `--reach`, also whether it answered). */
+export interface MachineRecord {
+  name: string;
+  tier: MachineTier;
+  ssh: string;
+  installed: { version: string; home: string } | null;
+  simulated: { on: string; memory: string | null; cpus: string | null } | null;
+  reachable?: boolean;
+  memoryMiB?: number | null;
+  reason?: string | null;
+}
+
+/** One machine read by `status --all-machines`. */
+export interface MachineReading {
+  machine: string;
+  tier: string;
+  answered: boolean;
+  reason: string | null;
+}
+
+/** A key that tells environments apart across machines: the same id may run on two of them. */
+export function envKey(e: Pick<EnvironmentRecord, "id" | "machine">): string {
+  return e.machine && e.machine !== LOCAL_MACHINE ? `${e.machine}/${e.id}` : e.id;
+}
+
+/** Whether an environment runs on another machine than this one. */
+export const isRemote = (e: Pick<EnvironmentRecord, "machine">): boolean => !!e.machine && e.machine !== LOCAL_MACHINE;
 
 export type SettingKey = ClockName | "warning";
 export const SETTING_KEYS: readonly SettingKey[] = ["lifetime", "retention", "share", "warning"];
@@ -99,6 +135,43 @@ export function parseStatus(text: string): EnvironmentRecord[] {
   if (Array.isArray(o.environments)) return o.environments as EnvironmentRecord[];
   if (o.environment && typeof o.environment === "object") return [o.environment as EnvironmentRecord];
   throw new ContractError("no environments in the answer");
+}
+
+/** The machines of `machine list --json`; fields the answer lacks read as absent. */
+export function parseMachines(text: string): MachineRecord[] {
+  const o = answerOf(text);
+  if (o.error) throw new ContractError(String((o.error as { message?: unknown }).message ?? "error"));
+  if (!Array.isArray(o.machines)) throw new ContractError("no machines in the answer");
+  return (o.machines as Record<string, unknown>[]).map((m) => {
+    const inst = m.installed as { version?: unknown; home?: unknown } | null | undefined;
+    const sim = m.simulated as { on?: unknown; memory?: unknown; cpus?: unknown } | null | undefined;
+    return {
+      name: String(m.name),
+      tier: (MACHINE_TIERS as readonly string[]).includes(m.tier as string) ? (m.tier as MachineTier) : "rented",
+      ssh: String(m.ssh ?? ""),
+      installed: inst ? { version: String(inst.version ?? ""), home: String(inst.home ?? "") } : null,
+      simulated: sim ? { on: String(sim.on ?? ""), memory: typeof sim.memory === "string" ? sim.memory : null, cpus: typeof sim.cpus === "string" ? sim.cpus : null } : null,
+      ...(typeof m.reachable === "boolean" ? { reachable: m.reachable } : {}),
+      ...(m.memoryMiB !== undefined ? { memoryMiB: typeof m.memoryMiB === "number" ? m.memoryMiB : null } : {}),
+      ...(m.reason !== undefined ? { reason: typeof m.reason === "string" ? m.reason : null } : {}),
+    };
+  });
+}
+
+/** `status --all-machines --json`: every machine's environments, each with its machine, and which machines answered. */
+export function parseAllStatus(text: string): { environments: EnvironmentRecord[]; machines: MachineReading[] } {
+  const o = answerOf(text);
+  if (o.error) throw new ContractError(String((o.error as { message?: unknown }).message ?? "error"));
+  if (!Array.isArray(o.environments)) throw new ContractError("no environments in the answer");
+  const machines = Array.isArray(o.machines) ? (o.machines as MachineReading[]) : [];
+  return { environments: o.environments as EnvironmentRecord[], machines };
+}
+
+/** The `machine.default` row of `settings --json`; `local` when it is not there. */
+export function defaultMachineOf(text: string): string {
+  const o = answerOf(text);
+  const row = Array.isArray(o.settings) ? (o.settings as { key?: unknown; value?: unknown }[]).find((r) => r?.key === "machine.default") : undefined;
+  return typeof row?.value === "string" && row.value !== "" ? row.value : LOCAL_MACHINE;
 }
 
 /** The settings of `settings --json`; a key the answer lacks keeps its built-in value. */
