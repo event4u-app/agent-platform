@@ -9,6 +9,7 @@ import {
   summarizeStrace,
   formatRow,
   formatReport,
+  incompleteCases,
   CASES,
 } from "../scripts/probes/git-midrun.mjs";
 
@@ -75,6 +76,30 @@ test("an strace summary counts git's writes before and after the swap, by base, 
   const none = summarizeStrace('100 execve("/usr/bin/git", ["git"], 0x1 /* 3 vars */) = 0\n', "/T");
   assert.equal(none.swapSeen, false);
   assert.deepEqual(none.after, { abs: 0, cwd: 0, fd: 0 });
+});
+
+test("given the swapped folder, only the hook's rename of that folder starts the after-swap count", () => {
+  const log = [
+    '100 execve("/usr/bin/git", ["git", "fetch"], 0x1 /* 3 vars */) = 0',
+    '101 execve("/usr/bin/node", ["node", "x"], 0x1 /* 3 vars */) = 0',
+    '101 rename("/T/elsewhere.tmp", "/T/elsewhere") = 0',
+    '100 unlink("/T/main/.git/a.lock") = 0',
+    '101 rename("/T/main/.git", "/T/main/.git.moved") = 0',
+    '100 unlink("/T/main/.git/b.lock") = 0',
+  ].join("\n");
+  const s = summarizeStrace(log, "/T", "/T/main/.git");
+  assert.deepEqual(s.before, { abs: 1, cwd: 0, fd: 0 });
+  assert.deepEqual(s.afterPaths, ["unlink abs <t>/main/.git/b.lock"]);
+});
+
+test("a run with a case that failed to set up, never reached the swap, or lost its trace is incomplete", () => {
+  const empty = { added: [], removed: [], changed: [] };
+  const ok = { id: "a", swap: "swapped", victim: empty, strace: { swapSeen: true } };
+  assert.deepEqual(incompleteCases([ok], { strace: true }), []);
+  assert.deepEqual(incompleteCases([{ ...ok, swap: "refused EBUSY x" }], { strace: false }), [], "a refused swap is a measured answer");
+  assert.deepEqual(incompleteCases([{ ...ok, id: "b", setupError: true }], { strace: false }), ["b: setup failed"]);
+  assert.deepEqual(incompleteCases([{ ...ok, id: "c", swap: "not reached" }], { strace: false }), ["c: the hook never swapped"]);
+  assert.deepEqual(incompleteCases([{ ...ok, id: "d", strace: undefined }], { strace: true }), ["d: no strace log"]);
 });
 
 test("a measured row names the case, the platform, git's version and the verdict; the report keeps every case", () => {

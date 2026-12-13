@@ -32,18 +32,21 @@ jobs:
       - run: git --version
       # The swap is made by git's own reference-transaction hook; on Windows the hook's node script makes a junction.
       - run: node scripts/probes/git-midrun.mjs > "probe-${{ runner.os }}.md"
-      - run: cat "probe-${{ runner.os }}.md"
-      # Syscall evidence on Linux: every write git makes, before and after the swap, by what its path is relative to.
-      - if: runner.os == 'Linux'
+      - if: always()
+        run: cat "probe-${{ runner.os }}.md"
+      # Syscall evidence on Linux: git's pathname writes before and after the swap, by what their path is relative to.
+      - if: always() && runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q strace
           node scripts/probes/git-midrun.mjs --strace > strace-summary.md
           cat strace-summary.md
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: git-midrun-${{ runner.os }}
           path: |
-            *.md
+            probe-*.md
+            strace-summary.md
             strace/
           if-no-files-found: error

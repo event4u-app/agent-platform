@@ -13,7 +13,10 @@
 //
 //   node scripts/probes/git-midrun.mjs [--strace] [--keep]
 //
-// Plain Node >= 22.18, no dependencies. Exit 0 whatever was measured; the rows are the result.
+// Plain Node >= 22.18, no dependencies. Exit 0 whatever was measured (the rows are the result), 1 when a case could
+// not be measured (setup failed, the hook never swapped, a trace is missing); the report is written either way.
+// The verdict compares the victim before and after git: it sees lasting changes, not a file made and removed during
+// the run; on Linux the strace counts see those too.
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -66,7 +69,8 @@ const WRITE_FLAGS = /\bO_(WRONLY|RDWR|CREAT|TRUNC)\b/;
 
 /**
  * One strace line (`strace -f -o`) → its write paths, each with what it is relative to: `abs` (an absolute path),
- * `cwd` (relative to the working directory) or `fd` (relative to a held folder's descriptor). `execve` is returned
+ * `cwd` (relative to the working directory) or `fd` (relative to a numeric directory descriptor, which folder it names
+ * is not resolved). `execve` is returned
  * too, so a reader can tell git's processes from the hook's. Reads and resumed halves give nothing.
  */
 export function parseStraceLine(line) {
@@ -88,8 +92,12 @@ export function parseStraceLine(line) {
   });
 }
 
-/** git's writes in one strace log, counted before and after the hook's swap (the first rename by a non-git process). */
-export function summarizeStrace(text, root) {
+/**
+ * git's pathname writes in one strace log, counted before and after the hook's swap: the non-git process's rename of
+ * `swap` when it is given, else its first rename. Writes through a descriptor opened before the swap are not counted;
+ * such a descriptor names the original file, which the swap does not move behind the link.
+ */
+export function summarizeStrace(text, root, swap) {
   const exe = new Map();
   const isGit = (pid) => !exe.has(pid) || path.posix.basename(exe.get(pid)).startsWith("git");
   const before = { abs: 0, cwd: 0, fd: 0 };
@@ -97,13 +105,14 @@ export function summarizeStrace(text, root) {
   const afterPaths = [];
   let swapSeen = false;
   for (const line of text.split(/\r?\n/)) {
-    for (const e of parseStraceLine(line)) {
+    const entries = parseStraceLine(line);
+    for (const [i, e] of entries.entries()) {
       if (e.call === "execve") {
         exe.set(e.pid, e.path);
         continue;
       }
       if (!isGit(e.pid)) {
-        if (e.call.startsWith("rename")) swapSeen = true;
+        if (e.call.startsWith("rename") && i === 0 && (swap === undefined || e.path === swap)) swapSeen = true;
         continue;
       }
       (swapSeen ? after : before)[e.base] += 1;
@@ -117,7 +126,18 @@ export function summarizeStrace(text, root) {
   return { swapSeen, before, after, afterPaths };
 }
 
-const HEADER = "| call | form | swapped folder | platform | git | exit | verdict | behind the link | left in the moved folder |";
+/** Why a run is not a complete measurement (a refused swap is an answer, a swap never attempted is not). */
+export function incompleteCases(results, { strace }) {
+  const out = [];
+  for (const r of results) {
+    if (r.setupError) out.push(`${r.id}: setup failed`);
+    else if (r.swap === "not reached") out.push(`${r.id}: the hook never swapped`);
+    else if (strace && !r.strace) out.push(`${r.id}: no strace log`);
+  }
+  return out;
+}
+
+const HEADER ="| call | form | swapped folder | platform | git | exit | verdict | behind the link | left in the moved folder |";
 
 /** One measured row of the evidence table. */
 export function formatRow(r, { os: platform, git }) {
@@ -281,7 +301,7 @@ function runCase(c, { strace, keep, traceDir }) {
       moved: [...movedDiff.added.map((p) => `+${p}`), ...movedDiff.removed.map((p) => `-${p}`), ...movedDiff.changed.map((p) => `~${p}`)].filter((p) => !p.includes("/objects/") && !/^[+~-]objects\//.test(p)),
     };
     if (traceFile && fs.existsSync(traceFile)) {
-      result.strace = summarizeStrace(fs.readFileSync(traceFile, "utf8"), t);
+      result.strace = summarizeStrace(fs.readFileSync(traceFile, "utf8"), t, swap);
       if (traceDir) fs.copyFileSync(traceFile, path.join(traceDir, `${c.id}.trace`));
     }
     return result;
@@ -310,7 +330,7 @@ function main(argv) {
   }
   process.stdout.write(formatReport(results, meta));
   if (strace) {
-    const lines = ["", "## strace: git's writes after the swap, by base (abs = absolute path, cwd = relative, fd = held descriptor)", ""];
+    const lines = ["", "## strace: git's pathname writes after the swap, by base (abs = absolute path, cwd = relative to the working directory, fd = relative to a directory descriptor)", ""];
     for (const r of results) {
       if (!r.strace) continue;
       lines.push(`- ${r.id}: swap seen ${r.strace.swapSeen}; before ${JSON.stringify(r.strace.before)}; after ${JSON.stringify(r.strace.after)}`);
@@ -318,7 +338,9 @@ function main(argv) {
     }
     process.stdout.write(`${lines.join("\n")}\n`);
   }
-  return 0;
+  const missing = incompleteCases(results, { strace });
+  for (const m of missing) console.error(`incomplete: ${m}`);
+  return missing.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync.native(process.argv[1])).href) process.exitCode = main(process.argv.slice(2));
