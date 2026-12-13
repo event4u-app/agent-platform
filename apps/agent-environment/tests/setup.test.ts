@@ -918,7 +918,7 @@ test("2.2c review: a stopped removal undo cannot finish keeps its member in the 
  * (relative to the repository) is swapped for a link to a copy of itself before setup's first step (k = 0) and after
  * step k, for every k. Returns the steps after which the copy out there was changed.
  */
-function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; swaps: number } {
+function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; swaps: number; threw: string[] } {
   const b = box(t);
   const api = remote(b, "api");
   let n = 0;
@@ -935,6 +935,7 @@ function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; sw
   const steps = stepped(() => {}, () => setup({ env: b.env, start: plain, with: [], guard: guardWrite }));
   assert.equal(git(b, path.join(plain, "api"), "rev-parse", "origin/main"), git(b, api.work, "rev-parse", "HEAD"), "without a swap setup fetches");
   const acted: number[] = [];
+  const threw: string[] = [];
   let swaps = 0;
   for (let k = 0; k <= steps; k++) {
     const repo = fresh();
@@ -961,14 +962,15 @@ function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; sw
     }, () => {
       try {
         setup({ env: b.env, start: repo, with: [], guard: guardWrite });
-      } catch {
-        /* a refusal is a fine outcome; the folder out there decides */
+      } catch (e) {
+        // A swapped member is that member's outcome; setup itself must still answer for every member.
+        threw.push(`${k}: ${(e as Error).message}`);
       }
     });
     if (did) swaps++;
     if (tree(outside) !== before) acted.push(k);
   }
-  return { steps, acted, swaps };
+  return { steps, acted, swaps, threw };
 }
 
 test("5.5c: the member's .git swapped for a link before or after any step of setup gets no fetched ref or object out there", (t) => {
@@ -976,6 +978,7 @@ test("5.5c: the member's .git swapped for a link before or after any step of set
   const r = fetchSweep(t, "api/.git");
   assert.ok(r.swaps > 0, `${r.steps} steps`);
   assert.deepEqual(r.acted, [], `steps that changed the folder out there: ${r.acted.join(", ")} of ${r.steps}`);
+  assert.deepEqual(r.threw, []);
 });
 
 test("5.5c: the member's folder swapped for a link before or after any step of setup gets no fetched ref or object out there", (t) => {
@@ -983,4 +986,23 @@ test("5.5c: the member's folder swapped for a link before or after any step of s
   const r = fetchSweep(t, "api");
   assert.ok(r.swaps > 0, `${r.steps} steps`);
   assert.deepEqual(r.acted, [], `steps that changed the folder out there: ${r.acted.join(", ")} of ${r.steps}`);
+  assert.deepEqual(r.threw, []);
+});
+
+test("5.5c review: a member whose .git is a link to another repository's .git below the root is not fetched there", (t) => {
+  if (!linksAvailable(t)) return t.skip("directory links are not available here");
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  const other = path.join(repo, "other");
+  git(b, repo, "clone", "-q", "--", api.url, other);
+  const dir = path.join(repo, "api");
+  fs.mkdirSync(dir);
+  fs.cpSync(path.join(other, "README"), path.join(dir, "README"));
+  dirLink(path.join(other, ".git"), path.join(dir, ".git"));
+  const before = git(b, other, "rev-parse", "origin/main");
+  pushCommit(b, api);
+  const r = byName(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members);
+  assert.equal(r.api?.result, "skipped", r.api?.reason ?? "");
+  assert.equal(git(b, other, "rev-parse", "origin/main"), before, "nothing fetched into the other repository");
 });

@@ -330,6 +330,16 @@ function clone(env: Env, repo: EnvironmentRepository, m: MemberView): Outcome {
  * `root` by plain names (environment-repository 5.5c), so the member or its .git swapped for a link gets nothing.
  */
 function fetch(env: Env, m: MemberView, root: ConfinedDir | null): Outcome {
+  try {
+    return fetchChecked(env, m, root);
+  } catch (e) {
+    // The member's folder went away between two checks (runGit refuses a missing folder): this member only.
+    if (e instanceof EnvError && /git was not started$/.test(e.message)) return { result: "skipped", reason: "its folder changed while setup checked it; setup leaves it" };
+    throw e;
+  }
+}
+
+function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcome {
   if (m.remote === null) return { result: "skipped", reason: "no remote" };
   if (gitIsFile(m.dir)) return { result: "skipped", reason: LINKED };
   if (!ownRepository(env, m.dir)) return { result: "skipped", reason: "its .git does not open as a repository of its own; setup never touches it" };
@@ -338,7 +348,9 @@ function fetch(env: Env, m: MemberView, root: ConfinedDir | null): Outcome {
   if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
   if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
   const held = root ? confinedFolder(root, path.join(m.dir, ".git")) : null;
-  if (!held) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
+  // At the member's own place: a .git that is a link to another repository's .git below the root resolves to a plain
+  // folder too, and is refused here.
+  if (!held || !root || held.dir !== path.join(root.dir, ...m.path.split("/"), ".git")) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
   // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
   let r;
   try {
