@@ -96,10 +96,18 @@ Commands
                        show the members an existing file does not list and
                        what differs on disk; --write adds them at the version
                        shown, keeping the rest of the file as written
+  project pin [--dir <dir>]
+                       pin the environment repository's folder (device and
+                       inode); a read then refuses another folder at its path;
+                       setup pins on its first run; re-pinning after a move is
+                       a person's act
+  project unpin [--dir <dir>]
+                       remove that pin (a person's act)
   setup [--dir <dir>] [--with <member>]...
                        clone every missing member at its place, fetch clean
                        present ones; never touches a member with changes; an
-                       optional member only with --with
+                       optional member only with --with; pins the repository
+                       on its first run
   setup --undo [--dir <dir>]
                        remove only what setup cloned, and only members with
                        nothing local; names every member it keeps
@@ -157,8 +165,8 @@ sends a notification. The supervisor runs while an environment runs and exits
 with the last one.
 
 A person's act (no agent marker, no agent program among the parents): a lifetime, retention, share
-or default of never; a lifetime past the manifest's lifetime.maximum; an
-agent's second extension when there is no maximum, or one longer than the
+or default of never; re-pinning or unpinning an environment repository; a
+lifetime past the manifest's lifetime.maximum; an agent's second extension when there is no maximum, or one longer than the
 default lifetime; remove --data; reset; share (every data class; data of class
 real, declared or derived, also asks to type the environment's name, or a
 window's one-time confirmation), and keeping a running share open longer. Stopping, switching and unshare are open

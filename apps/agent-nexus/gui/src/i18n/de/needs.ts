@@ -5,6 +5,7 @@ export const needs: { readonly [K in keyof typeof en]: string } = {
   "needs.project.relinked": "Verschobenen Ordner von {project} neu verknüpft",
   "needs.project.imported": "Die von den IDE-Dateien verknüpften Ordner zu {project} hinzugefügt",
   "needs.project.environmentImported": "Die Mitglieder des Environment-Repositorys in {project} übernommen",
+  "needs.project.environmentPinMismatch": "Nichts in {project} übernommen: Sein Environment-Repository ist nicht der Ordner, den sich Agent Environment gemerkt hat (verschoben oder ersetzt, oder ein Ordner darüber ist jetzt ein Link). Wenn du das selbst warst, führe darin agent-environment project pin aus; agent-environment project unpin entfernt das.",
   "needs.proposal.badge": "MCP-Client",
   "needs.proposal.clientHint": "Diesen Namen hat sich der Client selbst gegeben; er beweist nicht, wer es ist",
   "needs.proposal.start": "schlägt vor, eine Sitzung zu starten",

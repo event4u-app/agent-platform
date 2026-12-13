@@ -10,9 +10,10 @@ import * as path from "node:path";
 
 import { refused, usage } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
-import { exists, writeGuarded } from "./home.js";
+import { type Env, exists, writeGuarded } from "./home.js";
 import { MANIFEST_NAME, MANIFEST_VERSION, mainCheckoutOf, parseProjectFile, PROJECT_ID } from "./manifest.js";
 import { findEnvironmentRepository } from "./project.js";
+import { checkFolderPin } from "./root-pin.js";
 import { defaultComposeFiles, ENV_TEMPLATES, maskInterpolation, otherComposeFiles, readJsonc, readTemplate, readYamlSource, type SourceFile } from "./sources.js";
 
 export interface Proposal {
@@ -53,11 +54,13 @@ function containerPorts(ports: unknown): number[] {
 const q = (s: string): string => (/^[A-Za-z0-9_./-]+$/.test(s) ? s : JSON.stringify(s));
 
 /** Builds the proposal; writes nothing. */
-export function propose(cwd: string, out?: string): Proposal {
+export function propose(cwd: string, out: string | undefined, env: Env | null): Proposal {
   const main = findCheckout(cwd);
   const envRepo = path.join(path.dirname(main), `${path.basename(main)}-environment`);
-  const file = out ? (path.extname(out) ? path.resolve(cwd, out) : path.join(path.resolve(cwd, out), MANIFEST_NAME)) : path.join(findEnvironmentRepository(cwd)?.dir ?? (exists(envRepo) ? envRepo : main), MANIFEST_NAME);
+  const file = out ? (path.extname(out) ? path.resolve(cwd, out) : path.join(path.resolve(cwd, out), MANIFEST_NAME)) : path.join(findEnvironmentRepository(cwd, env)?.dir ?? (exists(envRepo) ? envRepo : main), MANIFEST_NAME);
   const dir = path.dirname(file);
+  // The folder written into, given, found or beside the main checkout: a pinned one that is another folder now is refused (5.5a).
+  if (env) checkFolderPin(env, dir);
   const rel = (p: string): string => path.relative(dir, p).split(path.sep).join("/") || ".";
   const fromMain = (p: string): string => path.relative(main, p).split(path.sep).join("/");
   const read: string[] = [];

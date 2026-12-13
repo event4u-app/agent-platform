@@ -586,7 +586,18 @@ function onNeed(n: NeedItem, deps: DispatchDeps): Promise<void> | void {
   }
   if (n.kind === "update" && n.subject.startsWith(PROJECT_ENVIRONMENT) && deps.ipc.importProjectEnvironment) {
     const id = n.subject.slice(PROJECT_ENVIRONMENT.length);
-    return run(deps, t("actions.what.import"), deps.ipc.importProjectEnvironment(id, n.version).then(() => (deps.toast({ tone: "ok", text: t("needs.project.environmentImported", { project: n.who }) }), deps.refresh())));
+    return run(
+      deps,
+      t("actions.what.import"),
+      deps.ipc.importProjectEnvironment(id, n.version).then(
+        () => (deps.toast({ tone: "ok", text: t("needs.project.environmentImported", { project: n.who }) }), deps.refresh()),
+        (e: unknown) => {
+          // Not the folder Agent Environment pinned (5.5a): said as such, with the person's way back; nothing changed.
+          if (e instanceof ProjectCliError && e.code === "environment-pin-mismatch") return void deps.toast({ tone: "alert", text: t("needs.project.environmentPinMismatch", { project: n.who }) });
+          throw e;
+        },
+      ),
+    );
   }
   if (n.kind === "update" && n.subject === "worktree-default" && deps.ipc.setTreeDefaultAll) {
     // The one-time offer (ADR-012 3 as amended): Turn on is the default for every repository; it is not offered again.

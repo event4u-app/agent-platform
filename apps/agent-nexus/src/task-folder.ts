@@ -21,7 +21,7 @@
 import { callEnvironment, type EnvironmentReply } from "./environment.js";
 import { canonical, pathKey } from "./git-facts.js";
 import { memberLinks, type MemberLink } from "./sibling-references.js";
-import { gitToplevel, memberPathParts } from "./start-choice.js";
+import { gitToplevel, memberPathParts, type RootIdentity } from "./start-choice.js";
 import { readTreeDefaults } from "./worktree-default.js";
 
 export interface TaskFolder {
@@ -31,10 +31,16 @@ export interface TaskFolder {
   members: { name: string; path: string; dir: string; reached: boolean }[];
   /** What made it a task folder: the references from member to member. */
   links: MemberLink[];
+  /** The device and inode Agent Environment pinned for the root (environment-repository 5.5a); absent when it is not pinned. */
+  pin?: RootIdentity;
 }
 
-/** A task folder, or none and why (null: nothing to say, as while task folders are off). */
-export type TaskFolderAnswer = { folder: TaskFolder; why?: undefined } | { folder: null; why: string | null };
+/**
+ * A task folder, or none and why (null: nothing to say, as while task folders are off), or `refused`: the start makes
+ * no tree at all (the environment repository is not the folder Agent Environment pinned, or its pin is unreadable;
+ * environment-repository 5.5a), since a plain tree in the checkout the swapped path reaches is the same substitution.
+ */
+export type TaskFolderAnswer = { folder: TaskFolder; why?: undefined; refused?: undefined } | { folder: null; why: string | null; refused?: undefined } | { folder: null; why: string; refused: true };
 
 export type TaskFolderResolver = (checkouts: readonly string[]) => TaskFolderAnswer;
 
@@ -49,6 +55,13 @@ function str(v: unknown): string | null {
   return typeof v === "string" && v !== "" ? v : null;
 }
 
+/** The pin in `agent-environment project --json` (environment-repository 5.5a): device and inode in digits, else none. */
+export function pinOf(v: unknown): RootIdentity | undefined {
+  if (v === null || typeof v !== "object") return undefined;
+  const { dev, ino } = v as Record<string, unknown>;
+  return typeof dev === "string" && /^[0-9]+$/.test(dev) && typeof ino === "string" && /^[0-9]+$/.test(ino) ? { dev, ino } : undefined;
+}
+
 /** The task folder for a start whose first checkout is where the session starts. */
 export function resolveTaskFolder(checkouts: readonly string[], deps: TaskFolderDeps = {}): TaskFolderAnswer {
   const on = deps.on ?? (() => readTreeDefaults().taskFolders === "on");
@@ -58,10 +71,15 @@ export function resolveTaskFolder(checkouts: readonly string[], deps: TaskFolder
   if (reply.kind === "absent") return none("task folders are on, but agent-environment is not installed (npm install -g @event4u/agent-environment)");
   if (reply.kind === "unavailable") return none(`agent-environment could not be read (${reply.reason})`);
   if (reply.exit !== 0) {
-    const err = reply.json.error as { message?: unknown } | undefined;
+    const err = reply.json.error as { message?: unknown; code?: unknown } | undefined;
+    if (err?.code === "root-pin-mismatch") return { folder: null, why: `refused: ${str(err.message) ?? "the environment repository is not the folder agent-environment pinned"}`, refused: true };
     return none(str(err?.message) ?? "agent-environment found no environment repository");
   }
   const root = str(reply.json.repository);
+  // A pin that is there but unreadable is no reason to act unchecked: absent or null is an unpinned repository, else a digit pair.
+  const rawPin = reply.json.pin;
+  const pin = pinOf(rawPin);
+  if (rawPin !== undefined && rawPin !== null && pin === undefined) return { folder: null, why: `refused: agent-environment gave a pin for ${root ?? "the environment repository"} that is not a device and an inode`, refused: true };
   const listed = Array.isArray(reply.json.members) ? (reply.json.members as Record<string, unknown>[]) : [];
   if (!root) return none("agent-environment named no environment repository");
   const members = listed.flatMap((m) => {
@@ -104,7 +122,7 @@ export function resolveTaskFolder(checkouts: readonly string[], deps: TaskFolder
     frontier = next;
   }
   if (!links.length) return none(`the reached members of ${root} do not point at another member`);
-  return { folder: { root, members: reached, links } };
+  return { folder: { root, members: reached, links, ...(pin ? { pin } : {}) } };
 }
 
 /** The line for the person: where the task folder is, and which member points at which, once per pair. */

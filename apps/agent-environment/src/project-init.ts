@@ -9,6 +9,8 @@ import { refused, usage } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
 import { MANIFEST_FILE, parseProjectFile, PROJECT_ID, remoteProblem } from "./manifest.js";
 import { NAME } from "./project-file.js";
+import type { Env } from "./home.js";
+import { checkFolderPin } from "./root-pin.js";
 
 export interface ProjectInitInput {
   readonly cwd: string;
@@ -26,6 +28,8 @@ export interface ProjectInitInput {
   readonly expect?: string;
   /** Tests only: runs between the last version check and the replace, where another writer could land. */
   readonly beforeReplace?: () => void;
+  /** The home whose pins the target folder is checked against (roadmap 5.5a); null: not checked. */
+  readonly pins?: Env | null;
 }
 
 /** What `--update` would change: a member to add, or one whose checkout differs from the file (shown, never written). */
@@ -145,6 +149,9 @@ function branchOf(d: GitDirs): string | null {
 }
 
 export function projectInit(input: ProjectInitInput): ProjectInitResult {
+  // A pinned environment repository that is another folder now is neither read nor written (roadmap 5.5a), checked
+  // as spelled, before the folder's real path is taken.
+  if (input.pins) checkFolderPin(input.pins, path.resolve(input.cwd, input.into ?? "."));
   const targetDir = folder(path.resolve(input.cwd, input.into ?? "."), input.into !== undefined ? "--into folder" : "folder");
   const target = path.join(targetDir, MANIFEST_FILE);
 

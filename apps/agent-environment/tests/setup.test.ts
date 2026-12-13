@@ -154,7 +154,8 @@ test("2.1: a member without a remote is skipped; a folder without .git and a fil
   assert.deepEqual(fs.readdirSync(path.join(repo, "plain")), ["keep"]);
   assert.equal(read(path.join(repo, "file")), "a file\n");
   assert.equal(r.record, null, "nothing cloned, nothing recorded");
-  assert.equal(fs.existsSync(b.home), false);
+  assert.equal(r.pinned, true, "the first setup registers the repository (roadmap 5.5a)");
+  assert.deepEqual(fs.readdirSync(b.home), ["roots"], "the home holds only the pin");
 });
 
 test("2.1: a member outside the repository is skipped and nothing is created outside", (t) => {

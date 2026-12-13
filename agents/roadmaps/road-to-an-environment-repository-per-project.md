@@ -445,10 +445,31 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-- [ ] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
+- [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
       first read is refused for the environment repository, and the plain case is recorded.
+      done (2026-12-13): `AE:src/root-pin.ts` pins the repository's folder (`statSync` bigint dev/ino; on Windows the
+      volume serial number and the 64-bit file index) in the home's `roots/` store, written by `setup`'s first run and
+      `project pin`; `findEnvironmentRepository` (every read: `project`, `setup`, `setup --undo`, `init`) refuses a
+      pinned path holding another folder (a parent swapped for a link, or replaced) and the pinned folder found
+      elsewhere (moved) with exit 2, `code: root-pin-mismatch` and the `repin` / `unpin` commands; re-pinning and
+      `project unpin` are a person's act; `project --json` carries `pin`; store in `store-manifest.json`, contract §
+      The root's identity, help + snapshot. Nexus: `confinedRoot` checks the pin for the reservation, the folders down
+      to a member's place, the tree's and the emptied folders' removal (`TaskFolder.pin` → `at.pin` →
+      `MadeWorktree.taskFolder.pin`); import and setup map the refusal to `environment-pin-mismatch`, the window's
+      import shows it as its own toast (en+de). ADR-012 § The root's identity records what is trusted for a plain tree's
+      repository (the folder the start's path reaches when it reads it; nothing registers it to pin at). Tests:
+      `AE:tests/root-pin.test.ts` (9, red first), `AE:tests/setup.test.ts`, `NX:tests/task-folder-root-pin.test.ts`,
+      `NX:tests/task-folder.test.ts` (5.5a case), `NX:tests/environment-import.test.ts`,
+      `NX:tests/environment-setup.test.ts`, `NX:gui/src/v3/adapter/actions.test.ts` (5.5a toast, en+de).
+      Codex review (two passes) closed: a registration through a link keeps that path (`via`); the spelled path and
+      each walk candidate are checked before any file there is read; `plan`/`up`/`doctor`/`init`/`project init`
+      check their folder too; a first pin never replaces one made meanwhile and pins only the folder that was read;
+      a re-pin writes before it removes; store and identity read errors refuse; a Nexus start stops (no tree at all)
+      on the refusal or an unreadable pin. Stated limits (contract § The root's identity): a same-user writer of the
+      home, a process started inside the swapped folder (the held original is refused as moved), Windows' person's
+      act (way out: delete the pin file).
 - [ ] **5.5b Git's own steps** (from 5.5's verdict): measure on Linux (strace) and Windows which of `git worktree add`,
       `fetch` and `update-ref` write by absolute path during their run, and whether `GIT_DIR=.` from a held folder
       keeps them relative; record what stays. Closes when each git call 5.5 lists has a measured row (macOS rows in

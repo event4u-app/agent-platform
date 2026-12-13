@@ -1,7 +1,8 @@
 import * as path from "node:path";
 
 import { engineError, engineFindings, fileFindings, type Finding, type Row, shareReadiness, undecidedRows } from "../doctor.js";
-import { EXIT } from "../errors.js";
+import { EnvError, EXIT } from "../errors.js";
+import { checkFolderPin } from "../root-pin.js";
 import { findManifest, loadManifest, projectOnly } from "../manifest.js";
 import { type Check, type Firewall, readFirewall, shareChecks } from "../share.js";
 import { listStates } from "../state.js";
@@ -17,7 +18,9 @@ export async function doctorCommand(c: Ctx): Promise<number> {
   let note = "";
   try {
     manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"));
+    checkFolderPin(c.env, path.dirname(manifestFile));
   } catch (e) {
+    if (e instanceof EnvError && e.detail.code === "root-pin-mismatch") throw e;
     note = `${(e as Error).message}\n`;
   }
   if (manifestFile && projectOnly(manifestFile)) {

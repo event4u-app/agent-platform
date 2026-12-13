@@ -297,3 +297,53 @@ test("5.2: a .worktrees folder another start just made is no reason to refuse th
   assert.equal(first.made.length, 1);
   assert.deepEqual(second.missing, []);
 });
+
+test("5.5a: the pin project --json carries reaches the task folder and its trees; a root that is not the pinned one gets no tree", () => {
+  const e = envRepo();
+  const st = fs.statSync(e.root, { bigint: true });
+  const pin = { dev: String(st.dev), ino: String(st.ino) };
+  const reply = projectReply(e.root, { api: "team/api", lib: "lib" }) as Extract<EnvironmentReply, { kind: "json" }>;
+  const answer = resolveTaskFolder([e.api], { on: () => true, call: () => ({ ...reply, json: { ...reply.json, pin: { dir: e.root, ...pin, at: "2026-12-13T00:00:00Z" } } }) as EnvironmentReply });
+  assert.deepEqual(answer.folder?.pin, pin);
+  const set = newTreeSet([e.api, e.lib], "claude", OPTS, { taskFolder: answer.folder! });
+  assert.deepEqual(set.missing, []);
+  assert.deepEqual(set.made.map((m) => m.taskFolder?.pin), [pin, pin]);
+  assert.deepEqual(removeWorktree(set.made[0]!), { removed: true });
+  const other = newTreeSet([e.api, e.lib], "claude", { ...OPTS, name: "task-two" }, { taskFolder: { ...answer.folder!, pin: { dev: pin.dev, ino: `${BigInt(pin.ino) + 1n}` } } });
+  assert.equal(other.made.length, 0);
+  assert.ok(other.missing.length > 0 && other.missing.every((m) => /not the environment repository Agent Environment pinned/.test(m.why)), JSON.stringify(other.missing));
+  assert.equal(fs.existsSync(path.join(e.root, ".worktrees", "task-two")), false);
+});
+
+test("5.5a review: Agent Environment's pin refusal, or a pin Nexus cannot read, stops the start before any tree is made", () => {
+  const e = envRepo();
+  const reply = projectReply(e.root, { api: "team/api", lib: "lib" }) as Extract<EnvironmentReply, { kind: "json" }>;
+  const mismatch: EnvironmentReply = { kind: "json", exit: 2, json: { contract: 1, error: { exit: 2, code: "root-pin-mismatch", message: `the environment repository pinned at ${e.root} is not the folder there now` } } };
+  const bad: EnvironmentReply = { ...reply, json: { ...reply.json, pin: { dir: e.root, dev: 16777232, ino: 99 } } };
+  for (const answer of [mismatch, bad]) {
+    const placed = resolveTaskFolder([e.api], { on: () => true, call: () => answer });
+    assert.equal(placed.refused, true);
+    let made = 0;
+    assert.throws(
+      () => startTrees(e.api, "claude", OPTS, [e.api, e.lib], { taskFolder: () => placed, make: () => (made++, undefined as never) }),
+      /could not make the start tree: refused: /,
+    );
+    assert.equal(made, 0, "no tree, not even a plain one in the checkout the path reaches");
+  }
+  assert.equal(fs.existsSync(path.join(e.api, ".worktrees")), false);
+  assert.equal(fs.existsSync(path.join(e.root, ".worktrees")), false);
+});
+
+test("5.5a review: a tree in a task folder whose root is not the pinned folder any more is kept, never removed", () => {
+  const e = envRepo();
+  const st = fs.statSync(e.root, { bigint: true });
+  const folder = { root: e.root, members: [{ name: "api", path: "team/api", dir: e.api, reached: true }, { name: "lib", path: "lib", dir: e.lib, reached: true }], links: [], pin: { dev: String(st.dev), ino: String(st.ino) } };
+  const set = newTreeSet([e.api, e.lib], "claude", OPTS, { taskFolder: folder });
+  assert.equal(set.made.length, 2);
+  const stale = { ...set.made[0]!, taskFolder: { ...set.made[0]!.taskFolder!, pin: { dev: String(st.dev), ino: `${st.ino + 1n}` } } };
+  const r = removeWorktree(stale);
+  assert.equal(r.removed, false);
+  assert.match((r as { why: string }).why, /not the environment repository Agent Environment pinned/);
+  assert.ok(fs.existsSync(set.made[0]!.dir), "the tree stays");
+  assert.match(git(e.api, "branch", "--list", "worktree-task-one"), /worktree-task-one/);
+});

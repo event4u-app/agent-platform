@@ -131,6 +131,41 @@ detection misses a build-relevant reference in a real project, which argues for 
 agent-config repository, like the rest of its side); whether a task folder may sit somewhere
 other than the members' common parent.
 
+## The root's identity (environment-repository 5.5a, 2026-12-13)
+
+Every write around a tree is confined below a root folder whose real path is read from a path
+(environment-repository 5.5). A folder above that root swapped for a link before the first read
+sends the root, and everything made below it, to the link's target, and no path check can tell
+that target from a real folder (the 5.5 panel: no option (a)–(d) closes it; an identity pin does).
+
+- **Task folders (the environment repository).** Agent Environment pins the repository's folder,
+  its device and inode, where it is registered on the machine: `setup`'s first run in it, or
+  `agent-environment project pin`. Its reader refuses a repository whose folder is not the pinned
+  one (`root-pin-mismatch`: replaced, a folder above swapped, or moved), and `project --json`
+  carries the pin, which Nexus checks again for the reservation, every folder down to a member's
+  place, the tree's removal and the emptied folders' removal (`confinedRoot`). Agent Environment's
+  refusal, or a pin Nexus cannot read, stops the start before any tree is made: a plain tree in the
+  checkout the swapped path reaches would be the same substitution. Way back: `project
+  pin` after a real move or replacement, `project unpin` to drop it (each a person's act when it
+  replaces or removes a pin). Trusted: the first registration, and a repository never registered,
+  which is used as its path reaches it.
+- **A plain tree's repository** (`<repo>/.worktrees/<name>`, decision 1). Nothing registers a
+  repository there: Nexus reaches it from the folder a start names (`git rev-parse
+  --show-toplevel` of it), so there is no earlier moment to pin at and nothing to compare with.
+  What is trusted: **the folder the start's path reaches when the start reads it.** A folder above
+  the repository swapped for a link before that read makes the start work in the link's target, as
+  `git` itself and the agent would, since they are started in that same folder; every step after
+  that read is confined (5.5). A stored project (`projects.json`) records member paths, not
+  identities, and is not used as a pin: a member path's folder is the person's to move, and a
+  stale identity would refuse every start after an ordinary move. *Revisit-if:* a registration of
+  a plain repository appears (a project member gains an identity, or Agent Environment registers
+  single repositories), which gives the pin a place.
+- **Windows.** `fs.statSync(…, {bigint: true})` gives the volume serial number as the device and
+  the 64-bit file index Windows reports as the inode (bigint keeps it exact; on ReFS that index is
+what Windows gives for a 128-bit file id, not checked here). A file system without a
+  stable index (`ino` 0, as FAT/exFAT may give) has nothing to pin; Agent Environment pins nothing
+  there and says so for `project pin`.
+
 ## Not decided here
 
 - The push passing the harness's seam (harness 2.7) — when that seam exists.

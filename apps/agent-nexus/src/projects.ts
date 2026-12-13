@@ -137,7 +137,9 @@ export type ProjectErrorCode =
   | "bad-value"
   | "no-environment"
   | "environment-absent"
-  | "environment-refused";
+  | "environment-refused"
+  /** Agent Environment refused: the environment repository is not the folder it pinned (environment-repository 5.5a). */
+  | "environment-pin-mismatch";
 
 export class ProjectError extends Error {
   constructor(readonly code: ProjectErrorCode, message: string) {

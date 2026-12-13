@@ -23,7 +23,7 @@ import * as path from "node:path";
 
 import { canonical, pathKey } from "./git-facts.js";
 import type { ProviderId } from "./providers.js";
-import { checkTreeName, confinedAt, confineTaskFolders, gitToplevel, mainCheckout, madeLine, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, taskTreeDir, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type TreeBase } from "./start-choice.js";
+import { checkTreeName, confinedRoot, confineTaskFolders, gitToplevel, mainCheckout, madeLine, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, taskTreeDir, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type RootIdentity, type TreeBase } from "./start-choice.js";
 import type { ConfinedDir } from "./plain-dir.js";
 import { taskFolderLine, type TaskFolder, type TaskFolderResolver } from "./task-folder.js";
 
@@ -99,7 +99,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
   // A task folder is the whole task's: one that exists already is another task's, never shared.
   const taskDir = deps.taskFolder ? path.join(deps.taskFolder.root, TREES_DIR, name) : null;
   // Reserved by creating it: of two starts with one name, only the one whose mkdir succeeds owns it.
-  const folderTaken = taskDir !== null ? reserveTaskFolder(deps.taskFolder!.root, taskDir) : null;
+  const folderTaken = taskDir !== null ? reserveTaskFolder(deps.taskFolder!.root, taskDir, deps.taskFolder!.pin) : null;
   for (const repo of checkouts) {
     const key = pathKey(canonical(repo));
     if (seen.has(key)) continue;
@@ -122,7 +122,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
       continue;
     }
     try {
-      const tree = make(repo, providerId, { name, ...(o.base ? { base: o.base } : {}), ...(o.fetchTimeoutMs !== undefined ? { fetchTimeoutMs: o.fetchTimeoutMs } : {}), ...(memberPath !== null ? { at: { root: deps.taskFolder!.root, memberPath } } : {}) });
+      const tree = make(repo, providerId, { name, ...(o.base ? { base: o.base } : {}), ...(o.fetchTimeoutMs !== undefined ? { fetchTimeoutMs: o.fetchTimeoutMs } : {}), ...(memberPath !== null ? { at: { root: deps.taskFolder!.root, memberPath, ...(deps.taskFolder!.pin ? { pin: deps.taskFolder!.pin } : {}) } } : {}) });
       if (tree.name !== name) {
         // Lost a race for the name: a tree under another name would not belong to the set.
         removeWorktree(tree);
@@ -133,7 +133,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
     }
   }
   // Nothing made in the task folder: the reservation goes, so the name can be used again.
-  if (taskDir !== null && !folderTaken && !made.some((m) => m.taskFolder)) removeReservation(deps.taskFolder!.root, taskDir);
+  if (taskDir !== null && !folderTaken && !made.some((m) => m.taskFolder)) removeReservation(deps.taskFolder!.root, taskDir, deps.taskFolder!.pin);
   return { name, made, missing };
 }
 
@@ -141,9 +141,9 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
  * Creates `<root>/.worktrees/<name>` exclusively, as plain folders below the root's real path (a link on the way, or
  * one swapped in meanwhile, gets nothing made behind it); null when this start owns it now, else why not.
  */
-export function reserveTaskFolder(root: string, taskDir: string): string | null {
+export function reserveTaskFolder(root: string, taskDir: string, pin?: RootIdentity): string | null {
   try {
-    const trees = confineTaskFolders(root, path.dirname(taskDir));
+    const trees = confineTaskFolders(root, path.dirname(taskDir), pin);
     plainFolderIn(trees, path.basename(taskDir), `refused: ${taskDir} is a symbolic link; a task folder is made only of real folders`, { mode: "exclusive" });
     return null;
   } catch (e) {
@@ -154,9 +154,9 @@ export function reserveTaskFolder(root: string, taskDir: string): string | null 
 }
 
 /** Removes an unused reservation `<root>/.worktrees/<name>` and the empty folders below it, through the confined remove. */
-function removeReservation(root: string, taskDir: string): void {
+function removeReservation(root: string, taskDir: string, pin?: RootIdentity): void {
   try {
-    const at = confinedAt(root, `refused: ${root} is a symbolic link`);
+    const at = confinedRoot(root, pin);
     const trees = plainFolderIn(at, TREES_DIR, `refused: ${path.join(root, TREES_DIR)} is a symbolic link`, { mode: "existing" });
     removeEmptyTree(trees, path.basename(taskDir));
   } catch {
@@ -241,6 +241,8 @@ export function startTrees(cwd: string, providerId: ProviderId, o: TreeSetOption
   const make = deps.make ?? newWorktree;
   const others = (reach ?? []).slice(1);
   const placed = deps.taskFolder ? deps.taskFolder([cwd, ...others]) : { folder: null, why: null };
+  // Agent Environment refused the repository (not the pinned folder, 5.5a): no tree anywhere, the start stops here.
+  if (placed.refused) throw new Error(`could not make the start tree: ${placed.why}`);
   const said = placed.why ? [`Trees stay in each repository: ${placed.why}.`] : [];
   if (others.length === 0 && !placed.folder) {
     const start = make(cwd, providerId, { ...(o.base ? { base: o.base } : {}), ...(o.name !== undefined ? { name: o.name } : {}), ...(o.task !== undefined ? { task: o.task } : {}), ...(o.fetchTimeoutMs !== undefined ? { fetchTimeoutMs: o.fetchTimeoutMs } : {}), ...(o.rand ? { rand: o.rand } : {}) });

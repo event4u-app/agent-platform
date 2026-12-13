@@ -7,6 +7,7 @@ import type { Args } from "../args.js";
 import { usage } from "../errors.js";
 import { projectText, readProject } from "../project.js";
 import { projectInit, projectInitText } from "../project-init.js";
+import { pinRepository, pinResultText, unpinRepository, unpinText } from "../root-pin.js";
 import { setup, setupText, undoSetup, undoText } from "../setup.js";
 import type { Ctx } from "./context.js";
 
@@ -46,13 +47,24 @@ export function projectCommand(c: Ctx): number {
       ...(c.a.one.has("into") ? { into: path.resolve(c.deps.cwd, c.a.one.get("into") as string) } : {}),
       write: c.a.flags.has("write"),
       guard: c.deps.guard,
+      pins: c.env,
       falsePositive: falsePositives(c.a),
     });
     return c.emit({ ...r }, projectInitText(r));
   }
-  if (sub !== undefined) throw usage(`usage: agent-environment project takes no ${JSON.stringify(sub)}; project init proposes a project section`);
+  if (sub === "pin") {
+    only(c.a, "project pin", ["dir"]);
+    const r = pinRepository({ env: c.env, start: path.resolve(c.deps.cwd, c.a.one.get("dir") ?? "."), guard: c.deps.guard, caller: c.deps.caller });
+    return c.emit({ ...r }, pinResultText(r));
+  }
+  if (sub === "unpin") {
+    only(c.a, "project unpin", ["dir"]);
+    const r = unpinRepository({ env: c.env, dir: path.resolve(c.deps.cwd, c.a.one.get("dir") ?? "."), caller: c.deps.caller });
+    return c.emit({ ...r }, unpinText(r));
+  }
+  if (sub !== undefined) throw usage(`usage: agent-environment project takes no ${JSON.stringify(sub)}; project init proposes a project section, project pin and project unpin pin the repository's folder`);
   only(c.a, "project", ["dir"]);
-  const v = readProject(path.resolve(c.deps.cwd, c.a.one.get("dir") ?? "."));
+  const v = readProject(path.resolve(c.deps.cwd, c.a.one.get("dir") ?? "."), c.env);
   return c.emit({ ...v }, projectText(v));
 }
 

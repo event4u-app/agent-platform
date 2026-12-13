@@ -112,7 +112,7 @@ export interface MadeWorktree {
   /** Files `.worktreeinclude` listed that were not copied, by name: the new tree does not ignore them, or a folder on their way is a link. */
   skipped: string[];
   /** A tree in a task folder (5.2): the environment repository and the task's folder below it (`<root>/.worktrees/<name>`). */
-  taskFolder?: { root: string; dir: string };
+  taskFolder?: { root: string; dir: string; pin?: RootIdentity };
 }
 
 export interface TreeOptions {
@@ -128,7 +128,7 @@ export interface TreeOptions {
    * `<root>/.worktrees/<name>/<member path>`, never renamed (the name is the task's), and a taken
    * place is refused. Needs `name`.
    */
-  at?: { root: string; memberPath: string };
+  at?: { root: string; memberPath: string; pin?: RootIdentity };
 }
 
 /** `--base` and `--name` from parsed flags, checked: both need `--worktree`. Throws on a wrong value. */
@@ -340,6 +340,26 @@ export function excludeTrees(main: string): void {
   } catch (e) {
     skipped((e as Error).message);
   }
+}
+
+/** The device and inode Agent Environment pinned for an environment repository's folder (environment-repository 5.5a). */
+export interface RootIdentity {
+  dev: string;
+  ino: string;
+}
+
+/**
+ * An environment repository's folder as a checked folder that is the one Agent Environment pinned: its real path is
+ * read from a path, so a folder above it swapped for a link before that read is trusted as the root by the path
+ * alone; the pin (device and inode, from `agent-environment project --json`) refuses it. Without a pin (a repository
+ * never registered, or a plain tree's repository, ADR-012) the folder is what its path reaches, as `confinedAt`.
+ */
+export function confinedRoot(root: string, pin?: RootIdentity): ConfinedDir {
+  const c = confinedAt(root, `refused: ${root} is a symbolic link`);
+  if (pin && (String(c.dev) !== pin.dev || String(c.ino) !== pin.ino)) {
+    throw new Error(`refused: ${root} is not the environment repository Agent Environment pinned (its device and inode differ: it was replaced, or a folder above it was swapped for a link); agent-environment project --dir ${root} says what changed`);
+  }
+  return c;
 }
 
 /** `dir` itself as a checked folder (its real path, device and inode), without making anything; a link at `dir` is refused. */
@@ -659,11 +679,11 @@ export function taskTreeDir(root: string, name: string, memberPath: string): str
  * or a non-folder on the way and a swap meanwhile, so nothing git or a person could redirect carries a tree out of
  * the environment repository. Returns the checked `dir`.
  */
-export function confineTaskFolders(root: string, dir: string): ConfinedDir {
+export function confineTaskFolders(root: string, dir: string, pin?: RootIdentity): ConfinedDir {
   const rel = path.relative(root, dir);
   if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`refused: ${dir} is not below ${root}`);
   return retryChanged(() => {
-    let c = confinedAt(root, `refused: ${root} is a symbolic link`);
+    let c = confinedRoot(root, pin);
     for (const part of rel.split(path.sep)) c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link; a task folder is made only of real folders`);
     return c;
   });
@@ -677,7 +697,7 @@ function excludeTaskFolders(root: string): void {
 }
 
 /** A member's tree in a task folder (5.2): exactly at its place, branch `worktree-<name>`, never renamed. */
-function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath: string }): MadeWorktree {
+function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath: string; pin?: RootIdentity }): MadeWorktree {
   if (o.name === undefined) throw new Error("a tree in a task folder needs the task's name");
   const name = checkTreeName(o.name);
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
@@ -688,14 +708,14 @@ function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath
   if (git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) throw new Error(`the branch ${branch} exists already`);
   const prefix = git("rev-parse", "--show-prefix").stdout.trim();
   const from = resolveBase(cwd, o.base ?? "fresh", o.fetchTimeoutMs);
-  let folder = confineTaskFolders(at.root, path.dirname(dir));
+  let folder = confineTaskFolders(at.root, path.dirname(dir), at.pin);
   excludeTaskFolders(at.root);
-  if (!stillConfined(folder)) folder = confineTaskFolders(at.root, path.dirname(dir));
+  if (!stillConfined(folder)) folder = confineTaskFolders(at.root, path.dirname(dir), at.pin);
   const common = commonDir(cwd);
   if (!common) throw new Error(`could not make a worktree: ${cwd} has no git directory`);
   const add = addTreeHeld(folder, path.basename(dir), branch, from.commit || from.ref, common);
   if (!add.ok) throw new Error(add.taken ? `${dir} exists already` : `could not make a worktree: ${add.why}`);
-  return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...withPin(common), ...copyIncluded(top, add.tree), taskFolder: { root: at.root, dir: path.join(at.root, TREES_DIR, name) } };
+  return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...withPin(common), ...copyIncluded(top, add.tree), taskFolder: { root: at.root, dir: path.join(at.root, TREES_DIR, name), ...(at.pin ? { pin: at.pin } : {}) } };
 }
 
 /**
@@ -712,7 +732,7 @@ function pruneTaskFolder(w: MadeWorktree): void {
   if (parts.length < 2 || parts[0] !== TREES_DIR) return;
   const chain: ConfinedDir[] = [];
   try {
-    let c = confinedAt(w.taskFolder.root, `refused: ${w.taskFolder.root} is a symbolic link`);
+    let c = confinedRoot(w.taskFolder.root, w.taskFolder.pin);
     for (const part of parts) {
       chain.push(c);
       c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link`, { mode: "existing" });
@@ -916,7 +936,7 @@ function treeParent(w: MadeWorktree, main: string): ConfinedDir {
   if (!w.taskFolder) return plainFolderIn(confinedAt(main, `refused: ${main} is a symbolic link`), TREES_DIR, `refused: ${path.join(main, TREES_DIR)} is a symbolic link`, { mode: "existing" });
   const rel = path.relative(w.taskFolder.root, path.dirname(w.dir));
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`refused: ${w.dir} is not below ${w.taskFolder.root}`);
-  let c = confinedAt(w.taskFolder.root, `refused: ${w.taskFolder.root} is a symbolic link`);
+  let c = confinedRoot(w.taskFolder.root, w.taskFolder.pin);
   for (const part of rel.split(path.sep)) c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link`, { mode: "existing" });
   return c;
 }
