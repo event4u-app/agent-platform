@@ -277,18 +277,23 @@ disk delta (`docker system df`, which reports in rounded units) and leftovers af
 (truth file 2.2); every record names this (`readyMeaning`). When `verified` lands, the same runs
 are repeated with it.
 
-First run: profile `notes` (project A), ten pairs in alternating order, on the owner's Mac
-(OrbStack 29.8.2, 18 CPUs / 15.7 GiB for the engine) **with the owner's own stacks running**
-(25 other containers, load average 14.6 at the first start). Records:
-`PL:docs/evidence/environment-pair-runs-2026-12-13.jsonl`.
+Runs: profiles `notes` (project A) and `shop` (project B), ten pairs each in alternating order,
+on the owner's Mac (OrbStack 29.8.2, 18 CPUs / 15.7 GiB for the engine) **under heavy foreign
+load**: the owner's own stacks ran (25 other containers) and other work shared the machine (load
+average 46 at the first `notes` start, 33 at the first `shop` start). The numbers describe that
+machine in that state, not a quiet one. Records:
+`PL:docs/evidence/environment-pair-runs-2026-12-13.jsonl`. Memory and leftovers count one
+environment's own containers and images only (a first run had summed both environments of a pair
+for the second start; it was discarded after the independent review).
 
-| Value (20 starts) | Median | Maximum |
-|---|---|---|
-| seconds to `ready` | 5.6 | 8.1 |
-| memory peak of one environment | 99 MiB | 136 MiB |
-| disk delta per start | 51 MB | 51 MB (the database volume after its setup; `df`'s resolution) |
-| leftovers after `remove --data` | 0 | 0 |
+| Value, per start | `notes` median | `notes` max | `shop` median | `shop` max |
+|---|---|---|---|---|
+| seconds to `ready` | 9.7 | 17.2 (the cold first start) | 3.5 | 18.2 (cold: both images built) |
+| memory peak of one environment | 69 MiB | 73 MiB | 46 MiB | 47 MiB |
+| disk delta (`docker system df`, rounded) | 51 MB | 51 MB | 1 MB | 100 MB (the build) |
+| leftovers after `remove --data` | 0 | 0 | 2 | 2 (its two built images, F5) |
 
-By order: the environment started first in its pair reached `ready` in a median 4.6–4.8 s, the
-second in 5.8–6.3 s (both orders). Profile `shop` (builds) and a Linux machine are not measured
-yet; project B's leftovers include its built images (F5), which the record counts.
+By order (median seconds to `ready`): `notes` 8.2 / 8.1 for the first start of a pair, 9.9 / 11.0
+for the second; `shop` 2.5 / 3.0 first, 5.0 / 3.6 second. The second environment of a pair
+starts slower in three of four orders. A Linux machine is not measured yet (step 2.6 asks for two
+machines).

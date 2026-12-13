@@ -133,10 +133,11 @@ against a real engine, then on two machines, then on a real project **left uncha
       frontend connections (browser → web → login, browser → API, dev server → API, API → DB,
       cache, queue, files, mail) · one deliberately wrong connection that must fail `verified`.
       open (2026-12-13): automated in `AE:tests/pair-matrix.test.ts`, in the CI job. Pass on project A: routes, data markers, a job once in A, edit/delete/rename, switch, restart, `remove A`, browser → web/API, API/worker → database. `todo`: the collision check (untouched 3.3), the concurrent login on B (fails as predicted; untouched 3.2 / room file), dev server → API (F3, untouched 2.2), the wrong connection failing `verified` (A's variants, truth 2.2). Missing: cache, queue, files and mail rows — neither fixture has those parts yet. Reading page § 2.4.
-- [ ] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
+- [x] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
       repository, image IDs, data class, cache cold or warm, time to `verified`, memory peak, disk
       delta, leftovers after `remove`. Ten paired runs per core profile in alternating order;
       median and maximum; no p95 from ten runs.
+      done (2026-12-13): the rules are code (`AE:tests/pair-measure.ts` + test; runner `AE:tests/pair-measure-run.test.ts`); ten paired runs each of `notes` and `shop` on the owner's Mac under heavy foreign load, records in `PL:docs/evidence/environment-pair-runs-2026-12-13.jsonl`, table on the reading page § 2.5. Time is to `ready` until `verified` exists (truth 2.2), named in every record.
 - [ ] **2.6 Gate G-pair.** 2.4 passes on both fixtures in CI and on two machines (the owner's Mac
       and one machine of the machine model) with `road-to-an-environment-that-says-what-it-runs`
       Phases 1–3 in place. The result names which room-file gates fired.
