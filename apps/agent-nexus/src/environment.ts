@@ -134,6 +134,13 @@ export function timeoutFor(args: readonly string[]): number {
   if ((sub === "share" || sub === "lifetime") && args.includes("--preview")) return READ_TIMEOUT_MS;
   if (sub === "sweep") return SWEEP_TIMEOUT_MS;
   if (sub === "setup") return SETUP_TIMEOUT_MS;
+  // Installing on a machine, a simulated machine's start and uninstalling move a runtime and containers: minutes.
+  if (sub === "machine" && (args[1] === "install" || args[1] === "uninstall" || (args[1] === "add" && args.includes("--simulated")))) return SETUP_TIMEOUT_MS;
+  // --reach asks every machine over SSH, 15 s each at most, at once; add and remove only write here.
+  if (sub === "machine" && args[1] !== "list") return ACT_TIMEOUT_MS;
+  if (sub === "machine" && args.includes("--reach")) return ACT_TIMEOUT_MS;
+  // --all-machines reads every installed machine over SSH (15 s each, at once).
+  if (sub === "status" && args.includes("--all-machines")) return ACT_TIMEOUT_MS;
   if (ACTS.has(sub)) return ACT_TIMEOUT_MS;
   if (sub === "settings" && (args[1] === "set" || args[1] === "unset")) return ACT_TIMEOUT_MS;
   // --services asks the engine for every part's state.

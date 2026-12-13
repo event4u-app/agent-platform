@@ -26,6 +26,7 @@ export const environments = {
   "environments.settings.taskFolders": "Aufgabenordner",
   "environments.settings.taskFoldersDetail": "Startest du eine Sitzung in einem Repository eines Umgebungs-Repositorys, dessen Build per relativem Pfad auf andere Repositorys darin verweist, liegen ihre Worktrees nebeneinander in einem Aufgabenordner des Umgebungs-Repositorys, damit diese Pfade funktionieren; Repositorys, die du nicht gewählt hast, bekommen einen Worktree nur für den Build. Standardmäßig aus: Jeder Worktree bleibt in seinem eigenen Repository.",
   "environments.settings.defaults": "Standardwerte",
+  "environments.settings.machines": "Rechner",
   "environments.settings.absent": "Agent Environment ist nicht installiert. Installiere es mit",
   "environments.settings.saved": "Standardwerte gespeichert.",
   "environments.capacity.machineMemory": "Der Rechner hat zu wenig Arbeitsspeicher.",
