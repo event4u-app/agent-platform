@@ -10,6 +10,7 @@ import { reconcile } from "../sweep.js";
 import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
 import { targetOptions } from "./context.js";
+import { readOtherMachines } from "./machine.js";
 
 const shareLine = (s: EnvRecord & { share?: { warnings?: string[] } | null }): string =>
   s.share ? `  shared at ${s.share.url} until ${s.share.until} by ${s.share.by} (data ${s.share.dataClass})\n${(s.share.warnings ?? []).map((w) => `  warning: ${w}\n`).join("")}` : "";
@@ -42,6 +43,18 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const tree = trees[0];
   if (tree !== undefined && !TREE_NAME.test(tree)) throw usage(`${JSON.stringify(tree)} is no tree name`);
   if (project !== undefined && !PROJECT_ID.test(project)) throw usage(`${JSON.stringify(project)} is no project id`);
+  if (c.a.flags.has("all-machines")) {
+    if (given !== undefined || tree !== undefined || project !== undefined) throw usage("status --all-machines takes no environment id, --tree or --project");
+    const local = allStates(c.env).map((s) => ({ ...withShare(c, s), machine: "local" }));
+    const localWarnings = warningsOf(local, now, lead).map((w) => ({ ...w, machine: "local" }));
+    const other = await readOtherMachines(c);
+    const environments = [...local, ...other.environments];
+    const warnings = [...localWarnings, ...other.warnings];
+    const machines = [{ machine: "local", tier: "local", answered: true, reason: null }, ...other.machines];
+    const silent = other.machines.filter((m) => !m.answered).map((m) => `machine ${m.machine} did not answer${m.reason ? `: ${m.reason}` : ""}\n`).join("");
+    const text = environments.length ? environments.map((e) => `${String((e as { machine: string }).machine).padEnd(16)} ${row(e as Parameters<typeof row>[0])}`).join("") : "no environments\n";
+    return c.emit({ environments, warnings, machines }, `${text}${silent}${warnText(warnings as { message: string }[])}`);
+  }
   if (given === undefined) {
     const all = allStates(c.env)
       .filter((s) => (tree === undefined || s.tree === tree) && (project === undefined || s.project === project))

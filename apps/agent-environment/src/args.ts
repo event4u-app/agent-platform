@@ -1,9 +1,9 @@
 // Argument parsing shared by every command.
 import { usage } from "./errors.js";
 
-const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo", "preview", "from-window", "update"]);
+const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo", "preview", "from-window", "update", "reach", "all-machines"]);
 const MULTI = new Set(["tree", "switch", "repo", "with", "false-positive"]);
-const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface", "project", "dir", "name", "into", "machine", "ssh", "port", "expect"]);
+const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface", "project", "dir", "name", "into", "machine", "ssh", "port", "expect", "tier"]);
 
 export interface Args {
   readonly positional: string[];
@@ -55,7 +55,7 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   start: { options: ["manifest", "tree", "detach"], positionals: [1, 2] },
   stop: { options: ["manifest", "tree"], positionals: [1, 2] },
   remove: { options: ["manifest", "tree", "data"], positionals: [1, 2] },
-  status: { options: ["services", "read-only", "surface", "tree", "project"], positionals: [1, 2] },
+  status: { options: ["services", "read-only", "surface", "tree", "project", "all-machines"], positionals: [1, 2] },
   url: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
   logs: { options: ["manifest", "tree", "tail", "read-only"], positionals: [1, 3] },
   lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for", "preview", "from-window"], positionals: [1, 2] },
@@ -75,7 +75,7 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   home: { options: [], positionals: [1, 1] },
   project: { options: ["dir", "repo", "name", "into", "write", "false-positive", "update", "expect"], positionals: [1, 2] },
   setup: { options: ["dir", "with", "undo"], positionals: [1, 1] },
-  machine: { options: ["ssh", "data", "force", "port"], positionals: [2, 4] },
+  machine: { options: ["ssh", "data", "force", "port", "tier", "reach"], positionals: [2, 4] },
   __ship: { options: [], positionals: [2, 2] },
 };
 

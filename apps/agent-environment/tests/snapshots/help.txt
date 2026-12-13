@@ -112,15 +112,21 @@ Commands
   setup --undo [--dir <dir>]
                        remove only what setup cloned, and only members with
                        nothing local; names every member it keeps
-  machine add <name> --ssh <alias>
+  machine add <name> --ssh <alias> [--tier own-site|own-remote|rented]
                        another machine (a Linux host) reached over your own SSH:
                        <alias> is a Host of your SSH configuration; nothing of
-                       the credential is stored (a person's act)
+                       the credential is stored (a person's act). The tier says
+                       where it stands: own-site (your company network: share
+                       works there as here), own-remote or rented (the
+                       internet: reach it with machine connect); default rented
   machine install <name>
                        Node.js (pinned, checksum checked) and this package on the
                        machine, and a sweep every minute from its crontab, so its
                        clocks hold while this laptop sleeps (a person's act)
-  machine list         the machines and what install found there
+  machine list [--reach]
+                       the machines, their tier and what install found there;
+                       --reach also asks each one, names one that does not
+                       answer, and gives its memory
   machine connect <name> [<env>] [--port <n>]
                        reach an environment of the machine: an SSH port forward
                        to 127.0.0.1, until Ctrl-C
@@ -140,6 +146,9 @@ Options
   --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
   --read-only          plan, status, url, logs: change nothing, not even what
                        sweep would enforce (for a reviewer)
+  --all-machines       status: this machine's environments and every installed
+                       machine's, each labelled with its machine; a machine
+                       that does not answer is named
   --surface <name>     status: a window or tray that shows the warnings; while
                        one read status in the last 3 minutes, no notification
   --switch <name>=<value>
@@ -152,8 +161,11 @@ Options
                        home. From a project folder its trees go first, by Git
                        (one snapshot commit each, no history, uncommitted and
                        untracked work included, a .env never), with the secret
-                       keys the manifest names on standard input. share stays
-                       here: on a rented host its network is the internet
+                       keys the manifest names on standard input. share runs
+                       only on an own-site machine (an own-remote or rented
+                       host's network is the internet). --machine local is
+                       this machine. Without --machine, the commands on an
+                       environment run on the setting machine.default
   --json               the contract (docs/contracts/environment.md); up prints
                        one JSON line per event
 

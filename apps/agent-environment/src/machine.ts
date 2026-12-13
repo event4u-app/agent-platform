@@ -40,11 +40,27 @@ export interface Installed {
   docker: boolean;
 }
 
+/**
+ * Where a machine stands (roadmap road-to-environments-wherever-they-run 1.1): an own server in
+ * the company network, an own server elsewhere, or a rented one. The tier decides who may reach
+ * an environment there (1.2); a record without one is `rented`, the rule that exposes least.
+ */
+export type Tier = "own-site" | "own-remote" | "rented";
+export const TIERS: readonly Tier[] = ["own-site", "own-remote", "rented"];
+/** The name `--machine` takes for the laptop itself; never a record. */
+export const LOCAL = "local";
+
 export interface Machine {
   name: string;
   ssh: string;
   added: string;
+  tier: Tier;
   installed: Installed | null;
+}
+
+export function checkTier(v: string): Tier {
+  if (!(TIERS as readonly string[]).includes(v)) throw usage(`--tier takes ${TIERS.join(", ")}`);
+  return v as Tier;
 }
 
 interface MachinesFile {
@@ -53,6 +69,7 @@ interface MachinesFile {
 }
 
 export function checkMachineName(name: string): string {
+  if (name === LOCAL) throw usage(`"${LOCAL}" names this machine itself and cannot be a record`);
   if (!MACHINE_NAME.test(name)) throw usage(`${JSON.stringify(name)} is no machine name: lower-case letters, digits and -, at most 40`);
   return name;
 }
@@ -66,7 +83,8 @@ export function readMachines(env: Env): Machine[] {
   const home = openHome(env, false);
   if (!home) return [];
   const f = readJson<MachinesFile>(layout(home).machines);
-  return f && Array.isArray(f.machines) ? f.machines : [];
+  // A record written before tiers existed has none: it reads as `rented`, the rule that exposes least.
+  return f && Array.isArray(f.machines) ? f.machines.map((m) => ({ ...m, tier: (TIERS as readonly string[]).includes(m.tier) ? m.tier : "rented" })) : [];
 }
 
 export function getMachine(env: Env, name: string): Machine {
