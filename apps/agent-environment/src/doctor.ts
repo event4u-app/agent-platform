@@ -11,7 +11,7 @@ import { fixesHostPort, maskInterpolation, readTemplate, readYamlSource, variabl
 import type { EnvRecord } from "./state.js";
 
 export interface Finding {
-  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable" | "share-address" | "share-open" | "share-unreachable";
+  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable" | "share-address" | "share-open" | "share-unreachable" | "alias-collision" | "foreign-writer";
   file: string;
   line: number;
   detail: string;

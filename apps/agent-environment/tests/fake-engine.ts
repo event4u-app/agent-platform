@@ -14,6 +14,8 @@ interface Container extends Obj {
   service: string;
   state: "created" | "running" | "exited";
   ports?: string;
+  /** network → the aliases the container has there (`docker inspect` NetworkSettings.Networks). */
+  nets?: Record<string, string[]>;
 }
 
 export interface Call {
@@ -98,8 +100,21 @@ export class FakeEngine implements Engine {
           for (const n of args.slice(2)) this.networks.delete(n);
           return ok();
         }
+        if (args[1] === "inspect") {
+          const names = args.slice(2).filter((a) => !a.startsWith("-"));
+          return ok(JSON.stringify(names.map((n) => ({ Name: n, Containers: Object.fromEntries([...this.containers.values()].filter((c) => c.nets && n in c.nets).map((c) => [`id-${c.name}`, { Name: c.name }])) }))));
+        }
         if (args[1] === "connect" || args[1] === "disconnect") return ok();
         break;
+      case "inspect": {
+        const ids = args.slice(1).filter((a) => !a.startsWith("-"));
+        const rows = ids.flatMap((id) => {
+          const c = this.containers.get(id.replace(/^id-/, ""));
+          if (!c) return [];
+          return [{ Id: id, Name: `/${c.name}`, Config: { Labels: c.labels }, NetworkSettings: { Networks: Object.fromEntries(Object.entries(c.nets ?? {}).map(([n, a]) => [n, { Aliases: a, DNSNames: a }])) } }];
+        });
+        return ok(JSON.stringify(rows));
+      }
       case "rm":
         for (const id of args.slice(2)) this.containers.delete(id.replace(/^id-/, ""));
         return ok();

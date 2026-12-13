@@ -27,6 +27,9 @@ init` proposes one.
 | `lifetime` | no | the global setting, else 8h / 7d / 2h | `{ lifetime, retention, share }`: each a duration (`30m`, `8h`, `7d`), an ISO time, or `never` (`never` is refused for `share`). |
 | `forbidden_hosts` | no | none | Hosts no rendered value may point at (the main stack's domain, production). |
 | `debug_keys` | no | none | Keys that turn debug pages on (`APP_DEBUG`). A share warns while one is on. |
+| `doctor` | no | `{ collisions: true }` | `doctor: { collisions: false }` turns off the alias-collision check (below) for this project. |
+
+`agent-environment doctor` reads the engine's networks and reports an alias that more than one Compose project answers to on one network (`alias-collision`: project, service, network). Replicas of one project with the same alias are not a collision. It starts nothing and needs no credential.
 
 ## `repositories`
 
