@@ -65,7 +65,7 @@ export interface EnvRecord {
   dataClass?: DataClass;
   dataClassSource?: string;
   /** Roadmap 7.1: the template the databases were copied from, and how. */
-  template?: { database: string; key: string | null; copy: string | null } | null;
+  template?: { database: string; key: string | null; copy: string | null; createdAt?: string; source?: "seed" | "server-template" } | null;
   /** Where the gateway listens; 127.0.0.1 until shared. */
   bind: { address: string; shared: boolean };
   /** The running share (roadmap Phase 8), null or absent when not shared. */

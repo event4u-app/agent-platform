@@ -142,7 +142,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 
 ## Phase 4 — Data and deadlines in sight
 
-- [ ] **4.1 Data provenance.** Status shows where the data came from (template key, seed, a
+- [x] **4.1 Data provenance.** Status shows where the data came from (template key, seed, a
       named source), its class and its creation time. A change of machine never changes the
       source silently; real data is never a fallback for a missing template.
 - [ ] **4.2 Deadlines in the result.** `up` and `status` show the effective lifetime,

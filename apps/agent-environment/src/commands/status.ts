@@ -90,14 +90,19 @@ function sourceLines(v: EnvRecord): string {
 
 /** The three statements (2.2): which sources run, whether the gateway answers, whether the project's checks passed. */
 function statementLines(v: EnvRecord): string {
-  if (v.reachable === undefined && v.verified === undefined) return "";
   const src = v.sources?.repositories ?? [];
   const sources = src.length ? `the trees asked for (${src.map((r) => `${r.repository} ${r.origin === "main" ? "main checkout" : r.origin}`).join(", ")})` : "not recorded";
   const reach = v.reachable ? (v.reachable.ok ? `yes, at ${v.reachable.at}` : `no — ${v.reachable.detail}`) : "not probed";
   const ver = v.verified === null || v.verified === undefined ? "not checked (the manifest names no checks)" : v.verified.ok ? `yes, ${v.verified.detail}, at ${v.verified.at}` : `no — ${v.verified.detail}`;
   const failed = v.verified?.checks.filter((c) => !c.ok).map((c) => `    check ${c.path}${c.required ? "" : " (optional)"}: ${c.detail}`) ?? [];
+  // 4.2: the effective deadlines, each with its value and source.
+  const k = v.clocks;
+  const deadlines = `  lifetime   ${k.lifetime.value} (${k.lifetime.source}), ${k.lifetime.deadline ? `stops ${k.lifetime.deadline}` : "no deadline"}\n  retention  ${k.retention.value} (${k.retention.source}) after it stops${k.retention.deadline ? `, removed after ${k.retention.deadline}` : ""}\n  share      ${k.share.value} (${k.share.source})${k.share.deadline ? `, shared until ${k.share.deadline}` : ", not shared"}\n`;
+  const t = v.template;
+  const data = t ? `  data       ${v.dataClass ?? "class not declared"}${v.dataClassSource ? ` (${v.dataClassSource})` : ""}; ${t.source === "seed" ? `built from the seed into ${t.database}${t.key ? `, key ${t.key.slice(0, 12)}` : ""}` : `copied from the template database ${t.database}`}${t.createdAt ? `, created ${t.createdAt}` : ""}\n` : "";
   const assets = (v.assets ?? []).map((a) => `  assets     ${a.switch} (${a.state}): ${a.detail}${a.builtAt ? `, at ${a.builtAt}` : ""}\n`).join("");
-  return `  sources    ${sources}\n  reachable  ${reach}\n  verified   ${ver}\n${failed.map((l) => `${l}\n`).join("")}${assets}`;
+  const statements = v.reachable === undefined && v.verified === undefined ? "" : `  sources    ${sources}\n  reachable  ${reach}\n  verified   ${ver}\n`;
+  return `${statements}${failed.map((l) => `${l}\n`).join("")}${deadlines}${data}${assets}`;
 }
 
 export function urlCommand(c: Ctx): number {

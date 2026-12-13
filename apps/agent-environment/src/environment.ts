@@ -448,7 +448,9 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
           made.push(d.database);
         }
       }
-      rec = writeState(env, { ...rec, databases: dbs.map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template: { database: source, key, copy } }, deps.now(), deps.guard);
+      // 4.1: where the data came from and when; a database that existed keeps the time it was made.
+      const createdAt = made.length || !rec.template?.createdAt ? deps.now().toISOString() : rec.template.createdAt;
+      rec = writeState(env, { ...rec, databases: dbs.map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template: { database: source, key, copy, createdAt, source: m.data.template ? "seed" : "server-template" } }, deps.now(), deps.guard);
       step(current, "done", `${note}${made.length ? `created ${made.join(", ")} from ${source} (${copy})` : "databases exist already"}`);
     }
 
@@ -780,7 +782,7 @@ export async function resetEnv(env: Env, deps: Deps, id: string, caller: Caller)
       out.push({ database: d.database, from: source, copy: await strategy.create(ctx) });
     }
     const dc = dataClassOf(m);
-    writeState(env, { ...rec, databases: dbCoordinates(m, rec).map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template: { database: source, key, copy: out[0]?.copy ?? null }, dataClass: dc.class, dataClassSource: dc.source }, deps.now(), deps.guard);
+    writeState(env, { ...rec, databases: dbCoordinates(m, rec).map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template: { database: source, key, copy: out[0]?.copy ?? null, createdAt: deps.now().toISOString(), source: m.data.template ? "seed" : "server-template" }, dataClass: dc.class, dataClassSource: dc.source }, deps.now(), deps.guard);
     return { id, databases: out, template: { database: source, built } };
   });
 }
