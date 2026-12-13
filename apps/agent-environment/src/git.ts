@@ -21,12 +21,16 @@ export const GIT_ALLOW_PROTOCOL = "https:http:ssh:git:file";
  * the checked folder, so a folder swapped for a link meanwhile redirects nothing; throws when `held` changed before it
  * was held). Git missing from PATH is exit 1; a Git error is the caller's to read.
  */
-export function runGit(args: readonly string[], opts: { cwd: string; env: Env } | { held: ConfinedDir; env: Env }): GitResult {
+/**
+ * `ext` is never in the default list: it runs a command named by the URL. A push to a simulated machine
+ * (road-to-environments-wherever-they-run 2.1) names its own `ext::` URL and adds it for that one call.
+ */
+export function runGit(args: readonly string[], opts: ({ cwd: string; env: Env } | { held: ConfinedDir; env: Env }) & { alsoProtocol?: "ext" }): GitResult {
   if ("cwd" in opts && !exists(opts.cwd)) throw new EnvError(EXIT.failed, `${opts.cwd} does not exist; git was not started`);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(opts.env)) if (v !== undefined) env[k] = v;
   env.GIT_TERMINAL_PROMPT = "0";
-  env.GIT_ALLOW_PROTOCOL = GIT_ALLOW_PROTOCOL;
+  env.GIT_ALLOW_PROTOCOL = opts.alsoProtocol ? `${GIT_ALLOW_PROTOCOL}:${opts.alsoProtocol}` : GIT_ALLOW_PROTOCOL;
   const spawn = (cwd?: string) => spawnSync("git", [...args], { ...(cwd === undefined ? {} : { cwd }), env, shell: false, encoding: "utf8", input: "", windowsHide: true });
   const r = "cwd" in opts ? spawn(opts.cwd) : inConfined(opts.held, () => spawn());
   if (r.error) {

@@ -119,6 +119,11 @@ Commands
                        where it stands: own-site (your company network: share
                        works there as here), own-remote or rented (the
                        internet: reach it with machine connect); default rented
+  machine add <name> --on <machine> --simulated [--memory <4g>] [--cpus <2>]
+                       a simulated machine on a real one: a privileged container
+                       with its own engine, network and volume, to try setups;
+                       it isolates environments from each other, not from the
+                       host (a person's act: it holds the host's root)
   machine install <name>
                        Node.js (pinned, checksum checked) and this package on the
                        machine, and a sweep every minute from its crontab, so its
