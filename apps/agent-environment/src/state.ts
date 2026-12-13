@@ -39,8 +39,8 @@ export interface EnvRecord {
   holding?: string[];
   clocks: Clocks;
   databases: { name: string; database: string; engine: DbEngine; server: string }[];
-  /** Files written into a tree (a file delivery), with the hash they were written with. */
-  files: { path: string; sha256: string }[];
+  /** Files this environment keeps in a tree: written ones and empty mount points (untouched 1.2); `kind` absent = written. */
+  files: { path: string; sha256: string; kind?: "file" | "stub-file" | "stub-dir" }[];
   /** The names of the secrets rendered, never their values. */
   secretKeys: string[];
   links: LinkResult[];

@@ -38,8 +38,9 @@ test("the overlay is the only model the engine starts: isolated, labelled, gatew
   assert.equal(ov.services.web.container_name, undefined);
   assert.equal(ov.services.web.ports, undefined);
   assert.deepEqual(ov.services.api.depends_on, {}, "the dependency on the replaced db is gone");
-  assert.equal(ov.networks.shared, undefined, "the external network is left out");
-  assert.deepEqual(Object.keys(ov.services.api.networks), ["default"]);
+  assert.equal(ov.networks.shared.external, undefined, "the external network becomes the environment's own (untouched 2.2)");
+  assert.equal(ov.networks.shared.labels["dev.event4u.environment.id"], "shop.main");
+  assert.deepEqual(Object.keys(ov.services.api.networks).sort(), ["default", "shared"]);
   for (const s of Object.values(ov.services) as any[]) {
     assert.equal(s.restart, "no");
     assert.equal(s.labels["dev.event4u.environment.id"], "shop.main");
@@ -60,7 +61,7 @@ test("the overlay is the only model the engine starts: isolated, labelled, gatew
   assert.match(rendered, /^DB_DATABASE='ae_shop_0_main'$/m);
   assert.match(rendered, /^LOG_LEVEL='debug'$/m);
   const connects = f.engine.calls.filter((c) => c.args[0] === "network" && c.args[1] === "connect").map((c) => c.args.slice(2));
-  assert.deepEqual(connects, [["ae-shop-0_default", "shared-pg"]], "the shared server joins the environment's network");
+  assert.deepEqual(connects, [["ae-shop-0_default", "shared-pg"], ["ae-shop-0_shared", "shared-pg"]], "the shared server joins each of the environment's networks");
 });
 
 test("no secret value reaches the state, the operation records, the overlay or the output", async (t) => {

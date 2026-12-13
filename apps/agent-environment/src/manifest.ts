@@ -25,7 +25,24 @@ export interface Repository {
   main: boolean;
 }
 
-export type Delivery = { kind: "environment" } | { kind: "file"; path: string };
+/**
+ * `file`: a rendered file at a path of the repository's tree (untouched 1.2). Mounted into the service when one of its
+ * bind mounts holds that path; written into the tree only for a host-side tool (`host: true`, or no bind mount holds
+ * it), and then only where git ignores it and never over a file Agent Environment did not write.
+ */
+export type Delivery = { kind: "environment" } | { kind: "file"; path: string; host: boolean };
+
+/** Untouched 1.3: a rendered file mounted read-only at a container path; nothing is written into a tree. */
+export interface MountSpec {
+  /** Absolute path in the container. */
+  target: string;
+  /** The repository whose tree holds `template`; null: the manifest's folder. */
+  repository: string | null;
+  /** A file whose text is rendered (placeholders as in env values). */
+  template: string | null;
+  /** The text itself, rendered the same way. */
+  text: string | null;
+}
 
 export interface EnvSpec {
   /** The repository whose tree holds the template and receives a file delivery; null: the manifest's folder. */
@@ -161,6 +178,10 @@ export interface Manifest {
   debugKeys: string[];
   /** The project section when the manifest is an environment repository's file (environment-repository roadmap 1.1), else null. */
   projectSection: Project | null;
+  /** Untouched 1.3: service → rendered files mounted into it. */
+  mounts: Record<string, MountSpec[]>;
+  /** Untouched 1.4: services whose running container needs the host's keys (an ~/.ssh mount, the SSH agent); every other service starts without them. */
+  hostKeys: string[];
 }
 
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -236,12 +257,12 @@ function envSpec(r: Reader, v: unknown, where: string): EnvSpec {
   for (const s of secrets) if (s in values) r.bad(`${where}.secrets`, `${s} is also given in values`);
   let deliver: Delivery = { kind: "environment" };
   if (o.deliver !== undefined && o.deliver !== null && o.deliver !== "environment") {
-    const d = r.obj(o.deliver, `${where}.deliver`, ["file"]);
+    const d = r.obj(o.deliver, `${where}.deliver`, ["file", "host"]);
     const file = r.str(d.file, `${where}.deliver.file`);
     if (path.isAbsolute(file) || file.split(/[\\/]/).includes("..")) r.bad(`${where}.deliver.file`, "a path inside the repository's tree, without ..");
     // A file in a tree is a file an agent reads; a secret goes only into the container environment.
     if (secrets.length) r.bad(`${where}.deliver`, "a file delivery carries no secrets; deliver them as environment");
-    deliver = { kind: "file", path: file };
+    deliver = { kind: "file", path: file, host: r.bool(d.host, `${where}.deliver.host`, false) };
   }
   return {
     repository: r.optStr(o.repository, `${where}.repository`, NAME),
@@ -329,7 +350,7 @@ export function parseProjectFile(text: string, dir: string, file = path.join(dir
 }
 
 function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys", "mounts", "host_keys"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -451,7 +472,32 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
+  const mounts = parseMounts(r, top.mounts, repo);
+  const hostKeys = r.list(top.host_keys, "host_keys").map((s, i) => r.str(s, `host_keys[${i}]`, NAME));
+
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection, mounts, hostKeys };
+}
+
+/** Untouched 1.3: `mounts: { <service>: [ { target, template | text, repository } ] }`. */
+function parseMounts(r: Reader, v: unknown, repo: (v: string | null, where: string) => string | null): Record<string, MountSpec[]> {
+  const out: Record<string, MountSpec[]> = {};
+  for (const [svc, list] of Object.entries(r.map(v, "mounts"))) {
+    if (!NAME.test(svc)) r.bad("mounts", `${JSON.stringify(svc)} is no service name`);
+    const seen = new Set<string>();
+    out[svc] = r.list(list, `mounts.${svc}`).map((x, i) => {
+      const w = `mounts.${svc}[${i}]`;
+      const o = r.obj(x, w, ["target", "template", "text", "repository"]);
+      const target = r.str(o.target, `${w}.target`, /^\/[A-Za-z0-9._@+\/-]*[A-Za-z0-9._@+-]$/);
+      if (target.split("/").includes("..")) r.bad(`${w}.target`, "an absolute container path without ..");
+      if (seen.has(target)) r.bad(`${w}.target`, `${target} is mounted twice`);
+      seen.add(target);
+      const template = o.template === undefined || o.template === null ? null : relPath(r, o.template, `${w}.template`);
+      const text = o.text === undefined || o.text === null ? null : typeof o.text === "string" ? o.text : r.bad(`${w}.text`, "expected a text value");
+      if ((template === null) === (text === null)) r.bad(w, "give exactly one of template and text");
+      return { target, repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`), template, text };
+    });
+  }
+  return out;
 }
 
 function relPath(r: Reader, v: unknown, where: string): string {

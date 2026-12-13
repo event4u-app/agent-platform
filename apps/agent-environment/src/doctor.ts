@@ -56,7 +56,7 @@ export function fileFindings(m: Manifest, composeDir: string): Finding[] {
       }
     }
     for (const [name, n] of Object.entries((s.data.networks ?? {}) as Record<string, any>)) {
-      if (n?.external) out.push({ check: "external-network", file, line: s.line(["networks", name]), detail: `network ${name} is external and shared by everything on it; the overlay leaves it out` });
+      if (n?.external) out.push({ check: "external-network", file, line: s.line(["networks", name]), detail: `network ${name} is external and shared by everything on it; the overlay gives each environment its own network ${name} with the same aliases` });
     }
     for (const [name, v] of Object.entries((s.data.volumes ?? {}) as Record<string, any>)) {
       if (v?.external) out.push({ check: "external-volume", file, line: s.line(["volumes", name]), detail: `volume ${name} is external: every environment would share its data` });

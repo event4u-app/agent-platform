@@ -1,6 +1,6 @@
 // Shared by every test: temp folders, a fixture project, and the CLI run in
 // this process against a FakeEngine with a clock the test moves.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -306,4 +306,15 @@ export function json(r: RunResult): any {
   } catch {
     throw new Error(`not JSON (exit ${r.status}): ${r.stdout}\n${r.stderr}`);
   }
+}
+
+/** Makes `dir` (a fixture's main checkout) a real Git checkout that ignores `ignored`, with everything else committed. */
+export function realGit(dir: string, ignored: readonly string[] = []): void {
+  fs.rmSync(path.join(dir, ".git"), { recursive: true, force: true });
+  const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { stdio: "pipe", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+  git("init", "-q");
+  git("config", "--local", "core.autocrlf", "false");
+  fs.writeFileSync(path.join(dir, ".gitignore"), [".env", ...ignored].join("\n") + "\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "fixture", "--no-gpg-sign");
 }

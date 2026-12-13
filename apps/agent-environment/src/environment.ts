@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { type Caller, requirePerson } from "./caller.js";
-import { CACHE_LABEL, cacheVolume, composeArgs, composeProjectName, type ComposeTarget, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
+import { CACHE_LABEL, cacheVolume, composeArgs, composeProjectName, type ComposeTarget, externalNetworkNotes, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
 import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
 import { effectsView } from "./effects.js";
 import { type Engine, EngineFailure, must } from "./engine.js";
@@ -19,7 +19,9 @@ import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./m
 import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
 import { probeGateway, probeLink, type HttpProbe } from "./probe.js";
 import type { Notifier } from "./notify.js";
-import { type DbCoordinates, readSecrets, removeTreeFiles, renderAll, type RenderResult } from "./render.js";
+import { type DbCoordinates, readSecrets, removeTreeFiles, renderAll, type RenderedMount, type RenderResult, type TreeFile } from "./render.js";
+import { protectedGitState, tripwire } from "./fingerprint.js";
+import { containerPathFor, materialize, mountPointsInTrees, placeDeliveries, refuseTreeWrites, stubsFor, treeFilesFor } from "./tree-writes.js";
 import { checkSwitchValue, type ChangeReader, gitChanges, meaningsOf, planSelection, resolveSwitches, type SelectionPlan, type SwitchState } from "./selection.js";
 import { readSettings } from "./settings.js";
 import type { ClockName } from "./manifest.js";
@@ -104,6 +106,12 @@ export interface PlanView {
   dataClassSource: string;
   template: { inputs: string[]; build: string } | null;
   effects: ReturnType<typeof effectsView>;
+  /** Untouched 2.2: external networks only one service of the environment joins; their peers lived outside the stack. */
+  networks: { network: string; services: string[] }[];
+  /** Untouched 1.2: where each file delivery goes, `mount` (a container path) or `tree` (a host tool's file, only where git ignores it). */
+  files: { service: string; path: string; how: "mount" | "tree"; target: string | null }[];
+  /** Untouched 1.3: the manifest's mounts; a mounted file shadows what the image or the tree has at that path. */
+  mounts: { service: string; target: string }[];
 }
 
 /** The opening rules of a project's lifetime (roadmap 3.7). */
@@ -112,7 +120,7 @@ export function rulesOf(env: Env, m: Manifest | null): LifetimeRules {
 }
 
 /** What `up` would start, under which names and on which port; writes nothing. */
-export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefined, services: string[], model: Record<string, Record<string, unknown>> = {}, switchFlags: Record<string, string> = {}): PlanView {
+export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefined, services: string[], model: Record<string, Record<string, unknown>> = {}, switchFlags: Record<string, string> = {}, networks: Record<string, unknown> = {}): PlanView {
   const existing = readState(env, t.id);
   const reserved = slotOf(env, t.id);
   const slot = reserved ?? predictSlot(env, t.id);
@@ -148,7 +156,35 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
     dataClassSource: dc.source,
     template: t.manifest.data.template ? { inputs: t.manifest.data.template.inputs, build: `${t.manifest.data.template.build.service}: ${t.manifest.data.template.build.command.join(" ")}` } : null,
     effects: effectsView(t.manifest),
+    networks: externalNetworkNotes({ services: model, networks }, new Set([...sel.leftOut, ...t.manifest.data.databases.map((d) => d.replaces).filter((x): x is string => x !== null)])),
+    files: Object.entries(t.manifest.env).flatMap(([service, spec]) => {
+      if (spec.deliver.kind !== "file") return [];
+      const base = spec.repository ? (trees[spec.repository]?.dir ?? t.manifest.dir) : t.manifest.dir;
+      const treePath = path.join(base, spec.deliver.path);
+      const composeDir = t.manifest.compose.repository ? (trees[t.manifest.compose.repository]?.dir ?? t.manifest.dir) : t.manifest.dir;
+      const target = spec.deliver.host ? null : containerPathFor({ volumes: longVolumes(model[service]?.volumes, composeDir) }, treePath);
+      return [{ service, path: treePath, how: target === null ? ("tree" as const) : ("mount" as const), target }];
+    }),
+    mounts: Object.entries(t.manifest.mounts).flatMap(([service, list]) => list.map((x) => ({ service, target: x.target }))),
   };
+}
+
+/** Compose's short volume syntax (`./api:/app`) as the long form plan compares against, sources resolved from `dir`. */
+function longVolumes(v: unknown, dir: string): Record<string, unknown>[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => {
+    if (x && typeof x === "object") {
+      const o = x as Record<string, unknown>;
+      return o.type === "bind" && typeof o.source === "string" ? [{ ...o, source: path.resolve(dir, o.source) }] : [o];
+    }
+    if (typeof x !== "string") return [];
+    const parts = x.split(":");
+    const src = parts.length >= 2 && /^[A-Za-z]$/.test(parts[0] as string) ? `${parts.shift()}:${parts.shift()}` : (parts.shift() as string);
+    const target = parts[0];
+    if (!target) return [];
+    const bind = src.startsWith(".") || src.startsWith("/") || src.startsWith("~") || /^[A-Za-z]:/.test(src);
+    return [bind ? { type: "bind", source: path.resolve(dir, src), target } : { type: "volume", source: src, target }];
+  });
 }
 
 export interface Begun {
@@ -300,6 +336,10 @@ interface Prepared {
   rendered: RenderResult;
   ov: Record<string, any>;
   gatewayConf: string;
+  /** Untouched 1.2: what this start keeps in the trees (recorded before it is made) and the tree files to write. */
+  treeRecord: TreeFile[];
+  stubs: TreeFile[];
+  treeFiles: (TreeFile & { text: string })[];
 }
 
 /** The project's services as Compose read them, without the ones a shared database server replaces. */
@@ -322,8 +362,6 @@ async function prepare(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, sw: Sw
   const rendered = renderAll(
     { manifest: m, coords: { id: rec.id, project: rec.project, tree: rec.tree, slot: rec.slot, port: rec.port, url: rec.url, composeProject: rec.composeProject }, databases: dbCoordinates(m, rec), switches: sw.values, meanings: meaningsOf(m, sw.values), trees },
     layout(home).rendered(rec.id),
-    rec.files,
-    deps.guard,
   );
   onRendered?.(rendered);
   model ??= await readModel(deps.engine, m.compose.files.map((f) => path.resolve(composeDir, f)), composeDir, t.envFile);
@@ -335,8 +373,22 @@ async function prepare(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, sw: Sw
   const bound = bindingFor(env, rec, deps.now());
   const conf = layout(home).gatewayConf(rec.id);
   const leftOut = new Set(sel.leftOut);
-  const ov = overlay(model, { manifest: m, composeProject: rec.composeProject, labels: lab, envFiles: rendered.envFiles, envKeys: rendered.keys, trees: repoTrees, gatewayConf: conf, binding: bound.binding, leftOut: sel.leftOut });
-  return { t, model, sel, rendered, ov, gatewayConf: nginxConf(m.gateway.routes.filter((r) => !leftOut.has(r.service)), { auth: bound.share ? { realm: `agent-environment ${rec.id}` } : null }) };
+  const ovInputs = { manifest: m, composeProject: rec.composeProject, labels: lab, envFiles: rendered.envFiles, envKeys: rendered.keys, trees: repoTrees, gatewayConf: conf, binding: bound.binding, leftOut: sel.leftOut };
+  // Untouched 1.2: a file delivery is mounted where a bind mount of its service holds its path (decided on the
+  // overlay's moved bind sources), else it is a tree file for a host tool; mounts of the manifest join it.
+  const placed = placeDeliveries(overlay(model, { ...ovInputs, mounts: rendered.mounts }), rendered.deliveries);
+  const mounts: Record<string, RenderedMount[]> = { ...rendered.mounts };
+  for (const [svc, list] of Object.entries(placed.mounts)) mounts[svc] = [...(mounts[svc] ?? []), ...list];
+  const ov = overlay(model, { ...ovInputs, mounts });
+  const treeDirs = Object.values(rec.trees).map((tr) => tr.dir);
+  const stubbed = stubsFor(mountPointsInTrees(ov, treeDirs));
+  const dirOf = (d: { treePath: string }): string => path.dirname(d.treePath);
+  const written = treeFilesFor(placed.tree, dirOf, rec.files);
+  refuseTreeWrites([...stubbed.refusals, ...written.refusals]);
+  const fresh = new Map<string, TreeFile>();
+  for (const f of rec.files) fresh.set(f.path, f);
+  for (const f of [...stubbed.stubs, ...written.files]) fresh.set(f.path, { path: f.path, sha256: f.sha256, kind: f.kind ?? "file" });
+  return { t, model, sel, rendered, ov, gatewayConf: nginxConf(m.gateway.routes.filter((r) => !leftOut.has(r.service)), { auth: bound.share ? { realm: `agent-environment ${rec.id}` } : null }), treeRecord: [...fresh.values()], stubs: stubbed.stubs, treeFiles: written.files };
 }
 
 /** Joins (and leaves) main-stack containers to the environment's networks, like the database server. */
@@ -371,6 +423,9 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     const dc = dataClassOf(m);
     rec = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, dataClass: dc.class, dataClassSource: dc.source }, deps.now(), deps.guard);
 
+    // The tripwire (untouched 1.1): the shared Git state of every tree, read now and again once the containers ran.
+    const gitBefore = new Map(Object.values(rec.trees).map((tr) => [tr.dir, protectedGitState(tr.dir)] as const));
+
     current = "render";
     step(current, "start");
     const bound = bindingFor(env, rec, deps.now());
@@ -380,11 +435,14 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     }
     const switched = Object.entries(sw.values).map(([k, v]) => `${k} ${v}`);
     const p = await prepare(env, deps, rec, m, sw, undefined, (r) => {
-      rec = writeState(env, { ...rec, files: r.treeFiles, secretKeys: [...new Set(r.secretKeys)].sort() }, deps.now(), deps.guard);
-      step(current, "done", `${Object.keys(r.envFiles).length} env file(s) in the home${r.treeFiles.length ? `, ${r.treeFiles.length} in trees` : ""}; ${rec.secretKeys.length} secret key(s) by name${switched.length ? `; ${switched.join(", ")}` : ""}`);
+      rec = writeState(env, { ...rec, secretKeys: [...new Set(r.secretKeys)].sort() }, deps.now(), deps.guard);
+      step(current, "done", `${Object.keys(r.envFiles).length} env file(s) in the home${r.deliveries.length ? `, ${r.deliveries.length} file deliver${r.deliveries.length === 1 ? "y" : "ies"}` : ""}; ${rec.secretKeys.length} secret key(s) by name${switched.length ? `; ${switched.join(", ")}` : ""}`);
       current = "model";
       step(current, "start");
     });
+    // Recorded first, then made: a crash in between leaves a record `remove` reads, never a file nobody owns.
+    rec = writeState(env, { ...rec, files: p.treeRecord }, deps.now(), deps.guard);
+    materialize(p.stubs, p.treeFiles, deps.guard);
     writeGuarded("environment.gateway", layout(home).gatewayConf(id), p.gatewayConf, deps.guard);
     writeGuarded("environment.overlay", p.t.overlay, `${JSON.stringify(p.ov, null, 2)}\n`, deps.guard);
     await validateOverlay(deps.engine, p.t, id);
@@ -430,6 +488,12 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     step(current, "start");
     await must(deps.engine, composeArgs(p.t, "up", "-d", "--remove-orphans"), "starting the containers", { timeoutMs: 1_800_000 });
     step(current, "done");
+    const tripped = tripwire(gitBefore, new Map([...gitBefore.keys()].map((d) => [d, protectedGitState(d)] as const)));
+    if (tripped.length) {
+      // Decision U-D4: the run stops, the evidence stays, the paths are named, nothing is restored on its own.
+      await must(deps.engine, composeArgs(p.t, "stop"), "stopping after a change to the shared Git state", { timeoutMs: 300_000 });
+      throw refused(`the shared Git state changed while the environment started (${tripped.join(", ")}); the environment is stopped, nothing was restored; check what wrote there before starting it again`, { paths: tripped });
+    }
 
     current = "probe";
     step(current, "start");
@@ -630,6 +694,8 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
     const oldOv = JSON.parse(read(ovFile) ?? "{}") as Record<string, any>;
     const oldConf = read(layout(home).gatewayConf(id));
     const p = await prepare(env, deps, rec, m, sw, model);
+    rec = writeState(env, { ...rec, files: p.treeRecord }, deps.now(), deps.guard);
+    materialize(p.stubs, p.treeFiles, deps.guard);
     const oldSvc = (oldOv.services ?? {}) as Record<string, unknown>;
     const newSvc = p.ov.services as Record<string, unknown>;
     const stopped = Object.keys(oldSvc).filter((x) => !(x in newSvc)).sort();
@@ -649,7 +715,7 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
     await syncJoins(deps, ovFile, rec.composeProject, rec.joined ?? [], p.sel.joins);
     if (started.length) await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", ...started), `starting ${started.join(", ")}`, { timeoutMs: 1_800_000 });
     if (restarted.length) await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", "--force-recreate", ...restarted), `recreating ${restarted.join(", ")}`, { timeoutMs: 1_800_000 });
-    let next = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, joined: p.sel.joins, files: p.rendered.treeFiles }, deps.now(), deps.guard);
+    let next = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, joined: p.sel.joins, files: p.treeRecord }, deps.now(), deps.guard);
     next = await probeAll(env, deps, next, m, t, p.sel, () => {});
     return { ...base, applied: true, restarted, started, stopped, state: next.state };
   });
