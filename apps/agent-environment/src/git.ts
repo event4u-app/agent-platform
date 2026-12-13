@@ -3,6 +3,7 @@
 // remote may name, so a remote that slipped past the manifest check still cannot reach a
 // remote helper.
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 
 import { EnvError, EXIT } from "./errors.js";
 import { type Env, exists } from "./home.js";
@@ -32,7 +33,19 @@ export function runGit(args: readonly string[], opts: { cwd: string; env: Env } 
   const spawn = (cwd?: string) => spawnSync("git", [...args], { ...(cwd === undefined ? {} : { cwd }), env, shell: false, encoding: "utf8", input: "", windowsHide: true });
   // `guard` runs in the same hold, right before git starts (environment-repository 5.5d): a reason refuses the call.
   let refused: string | null = null;
-  const r = "cwd" in opts ? spawn(opts.cwd) : inConfined(opts.held, () => ((refused = opts.guard?.() ?? null) === null ? spawn() : null));
+  const held = "held" in opts ? opts.held : null;
+  const r =
+    "cwd" in opts
+      ? spawn(opts.cwd)
+      : inConfined(opts.held, () => {
+          refused = opts.guard?.() ?? null;
+          // After the check the working directory must still be the held folder (a hold inside it came back to it).
+          if (refused === null && opts.guard && held) {
+            const here = fs.lstatSync(".", { bigint: true });
+            if (here.dev !== held.dev || here.ino !== held.ino) refused = `${held.dir} changed before git started`;
+          }
+          return refused === null ? spawn() : null;
+        });
   if (r === null) return { status: 1, stdout: "", stderr: refused ?? "", refused: refused ?? "" };
   if (r.error) {
     if ((r.error as NodeJS.ErrnoException).code === "ENOENT") throw new EnvError(EXIT.failed, "git is not installed or not on PATH; setup needs it to clone and fetch members");

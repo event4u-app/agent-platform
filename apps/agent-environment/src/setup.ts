@@ -13,7 +13,7 @@ import { type Env, exists, homePath, openHome, realOrPlanned, writeGuarded } fro
 import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
 import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
 import { pinOnFirstSetup, type RootPin } from "./root-pin.js";
-import { asideConfined, type ConfinedDir, linksBelow, stillConfined } from "./vendor/app-support/plain-dir.js";
+import { asideConfined, asideFits, type ConfinedDir, linksBelow, removeHeldTree, stillConfined } from "./vendor/app-support/plain-dir.js";
 
 const STORE = "setups";
 
@@ -348,14 +348,26 @@ function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcom
   if (m.remote === null) return { result: "skipped", reason: "no remote" };
   if (gitIsFile(m.dir)) return { result: "skipped", reason: LINKED };
   if (!ownRepository(env, m.dir)) return { result: "skipped", reason: "its .git does not open as a repository of its own; setup never touches it" };
-  if (originOf(env, m.dir) !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
-  const status = inMember(env, m.dir, ["--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal"]);
-  if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
-  if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
   const held = root ? confinedFolder(root, path.join(m.dir, ".git")) : null;
   // At the member's own place: a .git that is a link to another repository's .git below the root resolves to a plain
   // folder too, and is refused here.
   if (!held || !root || !atOwnPlace(root, m.path, held)) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
+  // The origin and the clean check read the held .git and its own parent (`..` of the held folder), the repository the
+  // fetch then writes in, never whatever the member's path reaches by then (5.5d review).
+  const inHeld = (args: readonly string[]) => runGit(["-c", "core.fsmonitor=false", ...args], { held, env: { ...memberEnv(env, m.dir), GIT_DIR: ".", GIT_WORK_TREE: ".." } });
+  let origin: string | null;
+  let status: ReturnType<typeof runGit>;
+  try {
+    const o = inHeld(["config", "--get", "remote.origin.url"]);
+    origin = o.status === 0 ? o.stdout.trim() : null;
+    status = inHeld(["--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal"]);
+  } catch (e) {
+    if (e instanceof EnvError) throw e;
+    return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
+  }
+  if (origin !== m.remote) return { result: "skipped", reason: "its origin differs from the file's remote; setup leaves it" };
+  if (status.status !== 0) return { result: "failed", reason: firstLine(status.stderr) };
+  if (status.stdout.trim() !== "") return { result: "skipped", reason: "dirty: uncommitted changes; setup never touches a dirty member" };
 
   // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
   let r;
@@ -664,8 +676,11 @@ function removeMember(env: Env, repo: EnvironmentRepository, root: ConfinedDir, 
   if (typeof back === "string") return back;
   const at = confinedAt(root, e.dir);
   let aside: string | null = null;
+  let moved: fs.BigIntStats | null = null;
   try {
     aside = at && asideConfined(at.c, at.name);
+    // The entry just moved, by its random name: what the removal below may act on.
+    if (aside) moved = fs.lstatSync(aside, { bigint: true });
   } catch (err) {
     back?.();
     return `could not be moved aside to remove it (${code(err)})`;
@@ -692,7 +707,13 @@ function removeMember(env: Env, repo: EnvironmentRepository, root: ConfinedDir, 
     return `it is at ${aside} and could not be removed (${code(err)})`;
   }
   // Residual: a write through a handle opened before the move still lands in the folder removed here.
-  fs.rmSync(removing, { recursive: true, force: true, maxRetries: 3 });
+  // By the held walk (5.5d), one folder at a time and only the entry moved aside: a folder below swapped for a link has
+  // nothing removed behind it.
+  try {
+    if (!removeHeldTree(at.c, path.basename(removing), moved ? { dev: moved.dev, ino: moved.ino } : undefined)) return `it is at ${removing}; its folder changed before it was removed`;
+  } catch (err) {
+    return `it is at ${removing} and could not be removed whole (${(err as Error).message})`;
+  }
   return null;
 }
 
@@ -747,8 +768,11 @@ function recoverStopped(repoDir: string, root: ConfinedDir, entries: readonly En
       if (!stillConfined(c)) break;
       const at = path.join(c.dir, entry);
       try {
-        if (m[3] === "removing") fs.rmSync(at, { recursive: true, force: true, maxRetries: 3 });
-        else moveBack(c, at, name);
+        if (m[3] === "removing") {
+          // Only the entry the stopped undo moved there (its tag records its inode), by the held walk (5.5d).
+          if (!asideFits(entry, fs.lstatSync(at, { bigint: true }))) throw Object.assign(new Error("not the entry undo moved there"), { code: "not the entry undo moved there" });
+          if (!removeHeldTree(c, entry)) throw Object.assign(new Error("its folder changed"), { code: "its folder changed" });
+        } else moveBack(c, at, name);
       } catch (err) {
         const member = names.get(name.toLowerCase());
         if (member) failed.set(member, `a stopped undo left it at ${at}; it could not be ${m[3] === "removing" ? "removed" : "moved back"} (${code(err)})`);
