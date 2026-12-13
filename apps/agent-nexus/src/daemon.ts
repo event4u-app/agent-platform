@@ -810,6 +810,22 @@ interface RunOptions {
   /** While the lock is held by a daemon that will step down for this one (an
    *  Agent Switch beside Nexus does within 15 s), wait for it instead of exiting. */
   awaitLock?: { heldByStepper: () => boolean; everyMs?: number; maxMs?: number };
+  /** The registered service's own CLI file. `npm uninstall -g` runs no script of
+   *  ours, so once that file stays gone the daemon removes its registration (`retire`)
+   *  and exits, freeing the lock for Agent Switch. */
+  orphan?: { script: string; retire: () => void; everyMs?: number; graceMs?: number; exists?: (p: string) => boolean };
+}
+
+/** An `npm install -g` upgrade replaces the CLI file within seconds; an uninstall leaves it gone. */
+export const ORPHAN_GRACE_MS = 60_000;
+
+/** When the daemon's own CLI file was first seen gone, or null while it is there. */
+export function orphanSince(script: string, since: number | null, now: number, exists: (p: string) => boolean): number | null {
+  return exists(script) ? null : (since ?? now);
+}
+
+export function orphanDue(since: number | null, now: number, graceMs = ORPHAN_GRACE_MS): boolean {
+  return since !== null && now - since >= graceMs;
 }
 
 /** One poll cycle: refresh the state cache for the selected profiles. Returns
@@ -1434,6 +1450,21 @@ export async function runDaemon(opts: RunOptions = {}): Promise<void> {
       stop();
     }
   }, FENCE_CHECK_MS).unref();
+  if (opts.orphan) {
+    const o = opts.orphan;
+    let since: number | null = null;
+    setInterval(() => {
+      since = orphanSince(o.script, since, Date.now(), o.exists ?? fs.existsSync);
+      if (!orphanDue(since, Date.now(), o.graceMs)) return;
+      log(`its own CLI ${o.script} is gone (uninstalled) — removing its service registration and exiting.`);
+      try {
+        o.retire();
+      } catch (err: any) {
+        log(`could not remove the service registration: ${err?.message ?? err}`);
+      }
+      stop();
+    }, o.everyMs ?? 10_000).unref();
+  }
 
   const state: DaemonState = readDaemonState() ?? {
     lastPoll: null,

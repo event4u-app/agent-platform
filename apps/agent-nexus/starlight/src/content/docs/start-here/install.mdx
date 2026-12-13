@@ -263,6 +263,11 @@ version is installed. See
    npm uninstall -g @event4u/agent-nexus
    ```
 
+   npm runs nothing of Agent Nexus while it removes it. A background service
+   left running notices within about a minute that its program is gone,
+   removes its own registration and stops, so Agent Switch, if you keep it, can
+   run its service again (`agent-switch service install`).
+
 4. **If you used an installer,** remove the desktop app the way you remove any
    app on your system.
 

@@ -199,3 +199,70 @@ test("Nexus waits for a lock holder it knows is Switch, or cannot read while a b
   assert.equal(holderIsSwitch(null, () => true), true, "unreadable holder (Windows) beside a bridged Switch");
   assert.equal(holderIsSwitch(null, () => false), false, "unreadable holder, no Switch: no wait");
 });
+
+/** A service manager that records what it was asked. */
+function fakeOs(platform: NodeJS.Platform, home: string, status = 0) {
+  const calls: string[] = [];
+  return {
+    calls,
+    sys: {
+      platform,
+      home,
+      run: (cmd: string, args: string[]) => (calls.push(`${cmd} ${args.join(" ")}`), { status, out: status ? "denied" : "" }),
+      runDetached: (cmd: string, args: string[]) => void calls.push(`detached ${cmd} ${args.join(" ")}`),
+    },
+  };
+}
+
+test("a daemon whose code was uninstalled removes its own registration when it runs exactly that file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asn-svc-orphan-"));
+  const script = path.join(dir, "gone", "dist", "index.js");
+  const manifest = path.join(dir, "service-manifest.json");
+  const lines: string[] = [];
+  for (const platform of ["darwin", "linux", "win32"] as const) {
+    const reg = platform === "win32" ? `schtasks:${S.SERVICE_LABEL}` : path.join(dir, platform === "darwin" ? `${S.SERVICE_LABEL}.plist` : S.SYSTEMD_UNIT);
+    if (platform !== "win32") fs.writeFileSync(reg, "x");
+    fs.writeFileSync(manifest, JSON.stringify({ label: S.SERVICE_LABEL, files: [reg], invocation: { exec: "/usr/bin/node", args: [script, "service", "run"] } }));
+    const f = fakeOs(platform, dir);
+    assert.equal(S.retireOrphanService(script, (l) => lines.push(l), f.sys, manifest), "removed", platform);
+    assert.equal(fs.existsSync(manifest), false, `${platform}: manifest gone`);
+    if (platform !== "win32") assert.equal(fs.existsSync(reg), false, `${platform}: registration file gone`);
+    if (platform === "darwin") assert.deepEqual(f.calls, [`detached launchctl remove ${S.SERVICE_LABEL}`]);
+    if (platform === "linux") assert.deepEqual(f.calls, [`systemctl --user disable ${S.SYSTEMD_UNIT}`, "systemctl --user daemon-reload"]);
+    if (platform === "win32") assert.deepEqual(f.calls, [`schtasks /delete /tn ${S.SERVICE_LABEL} /f`]);
+  }
+  assert.ok(lines.every((l) => l.includes(script)), "each line names the file that is gone");
+});
+
+test("an orphaned daemon leaves a registration that runs another CLI, belongs to Switch, or that Windows refused to delete", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asn-svc-orphan2-"));
+  const script = path.join(dir, "gone", "dist", "index.js");
+  const manifest = path.join(dir, "service-manifest.json");
+  const unit = path.join(dir, S.SYSTEMD_UNIT);
+  fs.writeFileSync(unit, "x");
+  // Re-installed from another checkout or prefix since: not this daemon's to remove.
+  fs.writeFileSync(manifest, JSON.stringify({ label: S.SERVICE_LABEL, files: [unit], invocation: { exec: "/usr/bin/node", args: ["/elsewhere/dist/index.js", "service", "run"] } }));
+  let f = fakeOs("linux", dir);
+  assert.equal(S.retireOrphanService(script, () => {}, f.sys, manifest), "other-cli");
+  assert.deepEqual(f.calls, []);
+  assert.equal(fs.existsSync(unit), true);
+  // Switch's service: never touched.
+  fs.writeFileSync(manifest, JSON.stringify({ label: "com.event4u.agent-switch", files: [unit], invocation: { exec: "/usr/bin/node", args: [script, "service", "run"] } }));
+  f = fakeOs("linux", dir);
+  assert.equal(S.retireOrphanService(script, () => {}, f.sys, manifest), "not-ours");
+  assert.deepEqual(f.calls, []);
+  // Nothing registered.
+  fs.rmSync(manifest);
+  assert.equal(S.retireOrphanService(script, () => {}, fakeOs("linux", dir).sys, manifest), "none");
+  // schtasks refused: the task still runs, so the manifest stays.
+  fs.writeFileSync(manifest, JSON.stringify({ label: S.SERVICE_LABEL, files: [`schtasks:${S.SERVICE_LABEL}`], invocation: { exec: "node", args: [script, "service", "run"] } }));
+  assert.equal(S.retireOrphanService(script, () => {}, fakeOs("win32", dir, 1).sys, manifest), "kept");
+  assert.equal(fs.existsSync(manifest), true);
+});
+
+test("the registered service's daemon watches for its own code to be removed", () => {
+  const o = S.serviceRunOptions().orphan;
+  assert.ok(o, "service run passes an orphan watch");
+  assert.equal(path.basename(o.script), "index.js");
+  assert.equal(typeof o.retire, "function");
+});
