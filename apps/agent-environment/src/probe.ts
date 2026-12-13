@@ -106,16 +106,32 @@ function locationMatches(got: string, want: string, base: string): boolean {
   return `${abs.pathname}${abs.search}`.startsWith(want);
 }
 
+/** A redirect target as a detail may name it: origin and path, never its query or fragment (a signed login link may carry a token). */
+export function safeLocation(got: string, base: string): string {
+  try {
+    const u = new URL(got, base);
+    return u.origin === new URL(base).origin ? u.pathname : `${u.origin}${u.pathname}`;
+  } catch {
+    return "an unreadable location";
+  }
+}
+
+/** The URL of `path` on the gateway at `url`: always the gateway's own origin, whatever the path holds. */
+export function onGateway(url: string, p: string): string {
+  const u = new URL(url);
+  return `${u.origin}${p.startsWith("/") ? p : `/${p}`}`;
+}
+
 /** Judges one answer against its check; the detail never quotes the body (it may hold anything). */
 export function judgeCheck(c: Check, a: CheckAnswer, url: string): CheckResult {
   const base = { path: c.path, required: c.required, status: a.status };
   if (a.status === null) return { ...base, ok: false, detail: a.detail };
   if (!c.status.includes(a.status)) {
-    const redirect = a.status >= 300 && a.status < 400 && a.location ? `, a redirect to ${a.location}` : "";
+    const redirect = a.status >= 300 && a.status < 400 && a.location ? `, a redirect to ${safeLocation(a.location, url)}` : "";
     return { ...base, ok: false, detail: `HTTP ${a.status}${redirect}; expected ${c.status.join(" or ")}` };
   }
   if (a.status >= 300 && a.status < 400 && c.location !== null) {
-    if (!a.location || !locationMatches(a.location, c.location, url)) return { ...base, ok: false, detail: `HTTP ${a.status} to ${a.location ?? "nowhere"}; expected a redirect to ${c.location}` };
+    if (!a.location || !locationMatches(a.location, c.location, url)) return { ...base, ok: false, detail: `HTTP ${a.status} to ${a.location ? safeLocation(a.location, url) : "nowhere"}; expected a redirect to ${c.location}` };
   }
   if (c.text !== null && !a.body.includes(c.text)) return { ...base, ok: false, detail: `HTTP ${a.status} without the expected text ${JSON.stringify(c.text)} (another service may have answered)` };
   return { ...base, ok: true, detail: `HTTP ${a.status}` };
@@ -125,7 +141,7 @@ export function judgeCheck(c: Check, a: CheckAnswer, url: string): CheckResult {
 export async function runChecks(probe: CheckProbe, url: string, checks: readonly Check[]): Promise<CheckResult[]> {
   return Promise.all(
     checks.map(async (c) => {
-      const target = new URL(c.path.replace(/^\//, ""), url.endsWith("/") ? url : `${url}/`).href;
+      const target = onGateway(url, c.path);
       return judgeCheck(c, await probe(target, c.timeoutSec * 1000), target);
     }),
   );

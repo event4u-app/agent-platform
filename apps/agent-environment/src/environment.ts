@@ -8,7 +8,7 @@ import { CACHE_LABEL, cacheVolume, composeArgs, composeProjectName, type Compose
 import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
 import { effectsView } from "./effects.js";
 import { type Engine, EngineFailure, must } from "./engine.js";
-import { busy, EnvError, failed, refused } from "./errors.js";
+import { busy, EnvError, failed, refused, usage } from "./errors.js";
 import { GATEWAY_SERVICE, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
@@ -114,6 +114,17 @@ export interface PlanView {
   sources: SourceRecord["repositories"];
 }
 
+/**
+ * A saved record whose required repository runs from its main checkout although the environment is a tree's
+ * (a record written before 1.1, or a role changed since): its start by id is refused like a start by tree.
+ */
+function roleCheck(rec: EnvRecord): string | null {
+  if (rec.tree === "main") return null;
+  const roles = rolesOf(loadManifestOr(rec));
+  const gone = Object.entries(rec.trees).filter(([k, t]) => t.source === "main" && (roles[k] ?? "required") === "required").map(([k]) => k);
+  return gone.length ? `${rec.id} would run ${gone.join(", ")} from the main checkout, not from the tree ${rec.tree}; start it from the tree (agent-environment up --tree ${rec.tree}) or mark ${gone.length === 1 ? "the repository" : "them"} role: dependency` : null;
+}
+
 /** Each repository's role; a manifest that cannot be read leaves every one required. */
 function rolesOf(m: Manifest | null): Record<string, "required" | "dependency"> {
   return m ? Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, r.role ?? "required"])) : {};
@@ -206,6 +217,7 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
         requireTrees(t.manifest, t.tree, resolved);
         trees = treeRecord(resolved);
       }
+      else if (roleCheck(existing)) throw usage(roleCheck(existing) as string);
       rec = { ...existing, clocks, state: "starting", reason: null, trees };
     } else {
       if (!t) throw failed(`no environment ${id}`);
@@ -449,8 +461,10 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
         }
       }
       // 4.1: where the data came from and when; a database that existed keeps the time it was made.
-      const createdAt = made.length || !rec.template?.createdAt ? deps.now().toISOString() : rec.template.createdAt;
-      rec = writeState(env, { ...rec, databases: dbs.map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template: { database: source, key, copy, createdAt, source: m.data.template ? "seed" : "server-template" } }, deps.now(), deps.guard);
+      // Databases that existed keep the record of what they were copied from; a record from before 4.1 says no time rather than a wrong one.
+      const kept = rec.template;
+      const template = made.length || !kept ? { database: source, key, copy, createdAt: deps.now().toISOString(), source: (m.data.template ? "seed" : "server-template") as "seed" | "server-template" } : kept;
+      rec = writeState(env, { ...rec, databases: dbs.map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template }, deps.now(), deps.guard);
       step(current, "done", `${note}${made.length ? `created ${made.join(", ")} from ${source} (${copy})` : "databases exist already"}`);
     }
 
@@ -474,7 +488,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
 
     current = "probe";
     step(current, "start");
-    rec = await probeAll(env, deps, rec, m, p.t, p.sel, (d) => step(current, "info", d));
+    rec = await probeAll(env, deps, rec, m, started.t, started.sel, (d) => step(current, "info", d));
     step(current, rec.state === "ready" ? "done" : "failed", rec.state === "ready" ? `ready at ${rec.url}` : (rec.reason as string));
     finish(rec.state === "ready" ? "done" : "failed", rec.state === "ready" ? null : rec.reason);
     return rec;
@@ -741,6 +755,10 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
     if (started.length) await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", ...started), `starting ${started.join(", ")}`, { timeoutMs: 1_800_000 });
     if (restarted.length) await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", "--force-recreate", ...restarted), `recreating ${restarted.join(", ")}`, { timeoutMs: 1_800_000 });
     let next = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, joined: p.sel.joins, files: p.rendered.treeFiles }, deps.now(), deps.guard);
+    // The source record follows the stack the switch left (1.2–1.3): binds, builds and the images now running.
+    const heads = repositorySources(next.trees, rolesOf(m), deps.heads ?? gitHeads);
+    const sources = { ...withRendered(next, p.ov.services), repositories: heads, plannedAt: deps.now().toISOString() };
+    next = writeState(env, { ...next, sources: { ...sources, builds: await withImages(deps, t, sources.builds) } }, deps.now(), deps.guard);
     next = await probeAll(env, deps, next, m, t, p.sel, () => {});
     return { ...base, applied: true, restarted, started, stopped, state: next.state };
   });

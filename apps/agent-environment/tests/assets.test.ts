@@ -26,6 +26,7 @@ test("1.4: parseMarker reads JSON or key=value, keeps only a commit and a time",
   assert.deepEqual(parseMarker("sha=abcdef1\ntime=2026-12-12T08:00:00Z\n"), { commit: "abcdef1", builtAt: "2026-12-12T08:00:00Z" });
   assert.deepEqual(parseMarker('{"commit":"not a sha; rm -rf"}'), { commit: null, builtAt: null });
   assert.equal(parseMarker("<html>hello</html>"), null);
+  assert.equal(parseMarker('{"commit":"abcdef1","builtAt":"2026-12-12 (SECRET=x)"}')?.builtAt, null, "only an ISO time is kept from the body");
 });
 
 for (const [name, current] of [["the tree's HEAD", true], ["an older commit", false]] as const) {
@@ -71,7 +72,11 @@ test("1.4: a dev server in watch is never read and a change there never restarts
   assert.equal(r.code, 0, r.stderr + r.stdout);
   assert.deepEqual(asked, [], "no marker is read in watch");
   const ups = f.engine.count((a) => a[0] === "compose" && a.includes("up") && a.includes("-d"));
-  for (let i = 0; i < 3; i++) await cli(f, ["status", "shop.main", "--json"], { check });
+  fs.mkdirSync(path.join(f.main, "resources", "js"), { recursive: true });
+  for (let i = 0; i < 3; i++) {
+    fs.writeFileSync(path.join(f.main, "resources", "js", "app.js"), `console.log(${i});\n`);
+    await cli(f, ["status", "shop.main", "--json"], { check });
+  }
   assert.equal(f.engine.count((a) => a[0] === "compose" && a.includes("up") && a.includes("-d")), ups, "reading never restarts");
   const a = (await cli(f, ["status", "shop.main", "--json"])).json().environment.assets.find((x: { switch: string }) => x.switch === "assets");
   assert.equal(a.state, "watch");

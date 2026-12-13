@@ -276,6 +276,11 @@ function envSpec(r: Reader, v: unknown, where: string): EnvSpec {
 }
 
 /** Parses and checks a manifest's text; `file` is its absolute path. */
+function noEmptySegment(r: Reader, p: string, where: string): string {
+  if (p.includes("//")) r.bad(where, "a path without an empty segment (//)");
+  return p;
+}
+
 export function parseManifest(text: string, file: string): Manifest {
   let doc: unknown;
   try {
@@ -453,6 +458,7 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
     const w = `checks[${i}]`;
     const o = r.obj(x, w, ["path", "status", "text", "location", "timeout", "required"]);
     const p = r.str(o.path, `${w}.path`, ROUTE);
+    if (p.includes("//")) r.bad(`${w}.path`, "a path without an empty segment (//)");
     if (!routes.some((rt) => p === rt.path || p.startsWith(rt.path.endsWith("/") ? rt.path : `${rt.path}/`))) r.bad(`${w}.path`, `${p} is behind no gateway route (routes: ${routes.map((rt) => rt.path).join(", ")})`);
     const raw = o.status === undefined ? [200] : Array.isArray(o.status) ? o.status : [o.status];
     const status = raw.map((v) => Number(v));
@@ -568,7 +574,7 @@ function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | 
       requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
       repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`),
       paths,
-      marker: o.marker === undefined ? null : r.str(o.marker, `${w}.marker`, ROUTE),
+      marker: o.marker === undefined ? null : noEmptySegment(r, r.str(o.marker, `${w}.marker`, ROUTE), `${w}.marker`),
     };
   }
   const owner = new Map<string, string>();

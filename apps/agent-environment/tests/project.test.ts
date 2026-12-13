@@ -118,6 +118,14 @@ test("1.1: a required repository without its tree refuses up and names the tree;
   assert.deepEqual(st.trees.lib, { dir: lib, source: "main" });
   assert.deepEqual(st.trees.main, { dir: tree, source: "tree" });
   assert.match((await cli(f, ["plan"], { cwd: tree })).stdout, /\(main checkout, dependency\)  — no tree feat-z: runs from the main checkout/);
+  // A record that runs lib from main (written when lib was a dependency, or before 1.1): with lib required again,
+  // a start by id is refused like a start by tree.
+  assert.equal((await cli(f, ["stop", "shop.feat-z"])).code, 0);
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), two(""));
+  const byId = await cli(f, ["start", "shop.feat-z"]);
+  assert.equal(byId.code, 2, byId.stdout);
+  assert.match(byId.stderr, /would run lib from the main checkout, not from the tree feat-z/);
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), two(", role: dependency"));
   const bad = fs.readFileSync(path.join(f.main, "agent-environment.yml"), "utf8").replace("role: dependency", "role: optional");
   fs.writeFileSync(path.join(f.main, "agent-environment.yml"), bad);
   assert.notEqual((await cli(f, ["plan"], { cwd: tree })).code, 0, "an unknown role is refused");

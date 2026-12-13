@@ -80,7 +80,12 @@ export function movedHeads(before: readonly RepositorySource[], now: readonly Re
 }
 
 const fold = (p: string): string => {
-  const s = path.resolve(p);
+  let s = path.resolve(p);
+  try {
+    s = fs.realpathSync.native(s);
+  } catch {
+    // A folder that is not there yet keeps its spelling.
+  }
   return process.platform === "win32" ? s.replace(/\\/g, "/").toLowerCase() : s;
 };
 

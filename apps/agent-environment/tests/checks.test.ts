@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { parseManifest } from "../src/manifest.js";
 import type { CheckAnswer } from "../src/probe.js";
-import { judgeCheck } from "../src/probe.js";
+import { judgeCheck, onGateway, safeLocation } from "../src/probe.js";
 import { cli, fixture, MANIFEST, mkTree } from "./helpers.js";
 
 const CHECKS = `checks:
@@ -120,4 +120,17 @@ test("2.3: the judge never quotes a body and passes an expected login redirect b
   const r = judgeCheck({ ...c, status: [200], location: null, text: "marker" }, { status: 200, location: null, body: "SECRET=hunter2", detail: "" }, "http://127.0.0.1:1/");
   assert.equal(r.ok, false);
   assert.doesNotMatch(r.detail, /hunter2/);
+});
+
+test("review: a check never leaves the gateway, and a redirect's query never reaches a detail", () => {
+  assert.throws(() => parseManifest(`${MANIFEST}checks:\n  - { path: ///other.example.com/health }\n`, "/p/shop/agent-environment.yml"), /empty segment/);
+  assert.equal(onGateway("http://127.0.0.1:47100/", "//other.example.com/health"), "http://127.0.0.1:47100//other.example.com/health");
+  assert.equal(new URL(onGateway("http://127.0.0.1:47100/", "/a/b")).host, "127.0.0.1:47100");
+  assert.equal(safeLocation("https://sso.example.com/login?token=SECRET#x", "http://127.0.0.1:1/"), "https://sso.example.com/login");
+  assert.equal(safeLocation("/login?next=/admin&sig=SECRET", "http://127.0.0.1:1/admin"), "/login");
+  const c = { path: "/", status: [200], text: null, location: null, timeoutSec: 5, required: true };
+  const r = judgeCheck(c, { status: 302, location: "https://sso.example.com/cb?code=SECRET", body: "", detail: "" }, "http://127.0.0.1:1/");
+  assert.doesNotMatch(r.detail, /SECRET/);
+  const l = judgeCheck({ ...c, status: [302], location: "/login" }, { status: 302, location: "/oops?t=SECRET", body: "", detail: "" }, "http://127.0.0.1:1/");
+  assert.doesNotMatch(l.detail, /SECRET/);
 });

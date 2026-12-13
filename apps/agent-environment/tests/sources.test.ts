@@ -67,7 +67,9 @@ test("1.2: a tree whose HEAD moved between plan and start is planned again, and 
   assert.equal(st.sources.repositories[0].head, second);
 });
 
-test("1.2: with nested repositories each bind and build names the deepest tree, the same in either key order", (t) => {
+// The attribution reads the rendered (already retargeted) paths. Which tree Compose mounts for a nested repository is
+// the overlay's retarget, made order-independent by road-to-environments-that-leave-the-project-untouched 2.1.
+test("1.2: with nested repositories each rendered bind and build names the deepest tree, the same in either key order", (t) => {
   const root = tempDir(t);
   const outer = path.join(root, "shop-feat");
   const inner = path.join(outer, "packages", "lib-feat");

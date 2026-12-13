@@ -4,7 +4,7 @@
 // in `watch` serves its assets live: nothing is read, and a change there never restarts anything.
 import type { Manifest } from "./manifest.js";
 import { mainRepo } from "./manifest.js";
-import type { CheckProbe } from "./probe.js";
+import { type CheckProbe, onGateway } from "./probe.js";
 import type { RepositorySource } from "./source-record.js";
 
 export interface AssetMarker {
@@ -21,6 +21,8 @@ export interface AssetMarker {
 }
 
 const COMMIT = /^[0-9a-f]{7,64}$/i;
+/** Only an ISO date or time is kept from a marker: nothing else of a response body reaches the record. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** A marker body: JSON with commit/sha/revision and builtAt/time/built_at, or `key=value` lines. Nothing else of it is kept. */
 export function parseMarker(body: string): { commit: string | null; builtAt: string | null } | null {
@@ -46,7 +48,7 @@ export function parseMarker(body: string): { commit: string | null; builtAt: str
   const commit = pick(o, ["commit", "sha", "revision", "git_commit"]);
   const builtAt = pick(o, ["builtAt", "built_at", "time", "date"]);
   if (commit === null && builtAt === null) return null;
-  return { commit: commit !== null && COMMIT.test(commit) ? commit.toLowerCase() : null, builtAt: builtAt !== null && !Number.isNaN(Date.parse(builtAt)) ? builtAt : null };
+  return { commit: commit !== null && COMMIT.test(commit) ? commit.toLowerCase() : null, builtAt: builtAt !== null && ISO_TIME.test(builtAt) && !Number.isNaN(Date.parse(builtAt)) ? builtAt : null };
 }
 
 /** Reads each dev server's marker through the gateway at `url`; `switches` are the record's states. */
@@ -66,7 +68,7 @@ export async function readMarkers(probe: CheckProbe, url: string, m: Manifest, s
       out.push({ ...base, commit: null, builtAt: null, current: null, detail: "built; the manifest names no marker" });
       continue;
     }
-    const target = new URL(s.marker.replace(/^\//, ""), url.endsWith("/") ? url : `${url}/`).href;
+    const target = onGateway(url, s.marker);
     const a = await probe(target, 5000);
     const parsed = a.status !== null && a.status >= 200 && a.status < 300 ? parseMarker(a.body) : null;
     if (!parsed) {
