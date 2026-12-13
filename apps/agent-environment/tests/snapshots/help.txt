@@ -26,7 +26,8 @@ Commands
                        the same environment follows the running one. Before a
                        start it reads the machine verdict and the engine's memory:
                        an agent's start is refused (exit 3) when they hold, a
-                       person's starts and names what would have held it
+                       person's starts and names what would have held it. A
+                       start in a tree Agent Nexus is removing is refused (exit 3)
   start [<env>]        start a stopped environment again (same slot, address, data)
   stop [<env>]         stop it; slot, data and address stay
   remove [<env>] [--data]
