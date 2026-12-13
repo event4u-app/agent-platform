@@ -6,6 +6,9 @@ relates:
   - slug: road-to-an-environment-on-another-machine
     relation: extends
     note: "Its step 1.3, carried here on 2026-12-12 by a 10-voter panel (10 of 10) when its steps 1.1 and 1.2 were built and run on the owner's own host. The criterion, the trigger and the record travel with it."
+  - slug: road-to-environments-wherever-they-run
+    relation: depends
+    note: "Tier 4 of the owner's four tiers (2026-12-13). Built on that roadmap's machine model and surfaces, later, off by default; its step 4.1 rewrites this file against the model."
 ---
 
 # Road to an environment on a managed cloud
@@ -15,6 +18,12 @@ relates:
 > member present (quorum 0 of 2); per the owner's instruction for this run a panel of 10
 > independent voters decided: 10 of 10 for carrying the step into this file, none for building
 > an adapter now or for parking the whole roadmap. Nothing was dropped.
+
+> **2026-12-13, the owner:** cloud is tier 4 of four (laptop, own server on site or elsewhere,
+> rented server, cloud); wanted, rarer than the others because it costs more and carries more
+> risk, and built later. It is enabled only by a setting the person turns on, with a token and a
+> spend cap; until then no surface offers it. Tiers 1-3 and simulated machines come first in
+> `road-to-environments-wherever-they-run`.
 
 ## Goal
 
