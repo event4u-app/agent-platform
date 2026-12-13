@@ -236,3 +236,13 @@ test("treeEnvironments (tree roadmap 4.6): one read-only status call; each envir
   assert.deepEqual(treeEnvironments(deps(() => ({ status: 0, stdout: JSON.stringify({ contract: ENVIRONMENT_CONTRACT }) })).deps), { kind: "unavailable", reason: "not-json" });
   assert.deepEqual(treeEnvironments(deps(() => ({ status: null, stdout: "", timedOut: true })).deps), { kind: "unavailable", reason: "timeout" });
 });
+
+test("treeEnvironments (tree roadmap 4.7): the folders a start moving an environment still holds count as its folders", async () => {
+  const { treeEnvironments } = await import("../src/environment.js");
+  const body = { contract: ENVIRONMENT_CONTRACT, environments: [
+    { id: "app.a", state: "starting", tree: "a", trees: { app: { dir: "/r/b", source: "flag" } }, holding: ["/r/.worktrees/a", 3] },
+  ], warnings: [] };
+  assert.deepEqual(treeEnvironments(deps(() => ({ status: 0, stdout: JSON.stringify(body) })).deps), { kind: "known", list: [
+    { id: "app.a", state: "starting", dirs: ["/r/b", "/r/.worktrees/a"], tree: "a" },
+  ] });
+});

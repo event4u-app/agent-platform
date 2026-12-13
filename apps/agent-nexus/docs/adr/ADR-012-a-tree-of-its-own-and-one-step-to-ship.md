@@ -167,6 +167,26 @@ what Windows gives for a 128-bit file id, not checked here). A file system witho
   stable index (`ino` 0, as FAT/exFAT may give) has nothing to pin; Agent Environment pins nothing
   there and says so for `project pin`.
 
+## A removal claims the tree first (tree 4.7, 2026-12-13)
+
+Decision 9 gained 4.6's rule: a tree an environment of Agent Environment still uses stays. Its read
+and the removal are two steps, and a start between them lost its folder. Taken as the technical
+call the roadmap recorded (option (a)): before the read, each removal creates its own claim file
+in the tree's git admin folder (`<main>/.git/worktrees/<id>/agent-nexus-removal.<token>.json`),
+and Agent Environment's `up`/`start` writes its record before it reads the claims and refuses with
+exit 3 while one holds (or the admin folder is gone). Whichever comes second sees the first. The
+admin folder goes with the tree; Nexus deletes its own file on every refusal; a claim holds for ten
+minutes and no longer, and another removal's live claim refuses a second removal of the same tree.
+Nexus begins the removal only within five minutes of its claim, agent-config's `apply` only while
+the branch is still checked out in the claimed tree, and keeps the claim when agent-config does not
+answer in time. A start that moves an environment to other folders names the ones it leaves
+(`holding`). A claim Nexus cannot write keeps the tree while Agent Environment is installed. What
+stays open is tree roadmap 4.8. Rejected: `git worktree lock` as the claim (agent-config's `apply`
+and decision 9 refuse a locked tree, so the lock would have to go before the removal) and Nexus
+taking the product's environment lock (a `plan` per project to learn the id, and a coupling to the
+product's private lock files). The shared shape is in Agent Environment's contract, § Trees Agent
+Nexus removes.
+
 ## Not decided here
 
 - The push passing the harness's seam (harness 2.7) — when that seam exists.

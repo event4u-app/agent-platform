@@ -67,7 +67,10 @@ removal never removes the environment. In the window, **Remove** on such a tree
 offers to stop a running environment and to copy the removal command, which you
 run in a terminal; after that the tree can go. Without Agent Environment
 installed nothing changes; installed but not answering, the tree stays, because
-whether an environment uses it is unknown.
+whether an environment uses it is unknown. A removal marks the tree before it
+asks Agent Environment, so an `agent-environment up` or `start` that begins
+while the tree is being removed is refused (exit 3) instead of losing its
+folder; start it again once the removal is done or was refused.
 
 ## In the window
 

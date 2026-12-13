@@ -48,6 +48,7 @@ import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
 import { canonical, pathKey } from "./git-facts.js";
 import { treeEnvironments, type TreeEnvironments } from "./environment.js";
+import { claimStillHeld, dropRemovalClaim, writeRemovalClaim } from "./removal-claim.js";
 
 export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "other";
 export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "other"];
@@ -122,14 +123,18 @@ export function inventoryVerdicts(json: string): Map<string, Verdict> | null {
   return out;
 }
 
-/** One agent-config call: its exit status and output, or null when it is not installed or gave no answer. */
-export type AcRunner = (args: string[]) => { status: number; stdout: string } | null;
+/**
+ * One agent-config call: its exit status and output, or null when it is not installed or gave no answer. `timedOut`:
+ * it was still running when its time ran out (its own child processes may go on).
+ */
+export type AcRunner = (args: string[]) => { status: number; stdout: string; timedOut?: true } | null;
 
 export const AC_TIMEOUT_MS = 30_000;
 
 /** agent-config as installed, or null when it is not. */
 export const agentConfig: AcRunner = (args) => {
   const r = spawnSync(resolveBinary("agent-config"), args, { encoding: "utf8", timeout: AC_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") return { status: -1, stdout: r.stdout ?? "", timedOut: true };
   if (r.error || r.status === null) return null;
   return { status: r.status, stdout: r.stdout ?? "" };
 };
@@ -307,6 +312,13 @@ export interface RemoveDeps {
   record?: (e: { path: string; branch: string | null; action: string; reason: string; ok: boolean }) => void;
   /** Agent Environment's environments (4.6); read once per removal otherwise. */
   environments?: EnvironmentsReader;
+  /**
+   * Tests only: called once the removal claim is written (`claimed`, before Agent Environment is read) and once the
+   * read is done (`removing`, before agent-config or git is asked), so a test can put a start between them (4.7).
+   */
+  step?: (at: "claimed" | "removing") => void;
+  /** The clock the claim is written and checked with; tests move it. */
+  now?: () => Date;
 }
 
 export interface RemoveResult {
@@ -429,17 +441,56 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const at = { ...base, path: native, branch: row.branch };
   if (row.main) return { ...at, refused: "the main checkout is never removed" };
   if (row.locked) return { ...at, refused: "it is locked (git worktree lock); a locked tree is never removed" };
+  // A removal claims the tree before it reads Agent Environment (4.7): a start writes its record before it reads the
+  // claim, so a start after this read sees the claim and is refused. Without yes nothing is removed, so nothing is claimed.
+  const now = deps.now ?? (() => new Date());
+  const claimed = o.yes ? writeRemovalClaim(native, main, now()) : null;
+  if (claimed && "busy" in claimed) return { ...at, refused: claimed.busy };
+  const claim = claimed && "claim" in claimed ? claimed.claim : null;
+  if (claim) deps.step?.("claimed");
+  const keep = { claim: false };
+  try {
+    return removeClaimed(o, deps, { git, ac, asked, main, row, native, at, keep, ready: () => (claim ? claimStillHeld(claim, now()) : null) }, claimed && "failed" in claimed ? claimed.failed : null);
+  } finally {
+    if (claim && !keep.claim) dropRemovalClaim(claim);
+  }
+}
+
+/**
+ * The rest of `removeTree` once the tree is claimed (or the claim could not be written: `unclaimed` says why). `ready`
+ * is asked right before agent-config or git removes: null while the claim still holds.
+ */
+function removeClaimed(
+  o: { yes: boolean },
+  deps: RemoveDeps,
+  c: { git: GitRunner; ac: AcRunner | null; asked: string; main: string; row: TreeRow; native: string; at: RemoveResult; keep: { claim: boolean }; ready: () => string | null },
+  unclaimed: string | null,
+): RemoveResult {
+  const { git, ac, asked, main, row, native, at, ready } = c;
   // An environment that still uses the tree keeps it, before agent-config or git is asked (4.6); the environment is never removed here.
-  // Read right before the removal; a start the product begins after this read is not seen (no lock spans the two products).
-  const env = environmentKeeps(native, deps.environments ?? onceEnvironments(), main);
+  const environments = onceEnvironments(deps.environments ?? (() => treeEnvironments()));
+  const env = environmentKeeps(native, environments, main);
   if (env) return { ...at, refused: env.reason, environments: env.environments };
+  // Unmarked, a start after the read would not be seen; only an installed Agent Environment can start one.
+  if (unclaimed !== null && environments().kind !== "absent") return { ...at, refused: `the tree could not be marked for removal, so a start of Agent Environment in it would not be seen: ${unclaimed}` };
+  if (o.yes) deps.step?.("removing");
   const plan = `would remove ${row.path}; its branch ${row.branch ?? "(detached)"} stays`;
   // Who made the tree, by where it is, read before it goes.
   const madeHere = nexusMadeHere(row, main);
   if (ac) {
     if (!row.branch) return { ...at, by: "agent-config", refused: "agent-config removes only a tree on a branch; this one is detached" };
     if (!o.yes) return { ...at, by: "agent-config", plan: `${plan} (agent-config decides, if it is in its proven set)` };
+    // agent-config's apply takes a branch, not a folder: the branch must still be this tree's, the one claimed and read.
+    const holders = parseWorktreeList(git(main, ["worktree", "list", "--porcelain"]).stdout).filter((r) => r.branch === row.branch);
+    if (holders.length !== 1 || real(holders[0]!.path) !== asked) return { ...at, by: "agent-config", refused: `its branch ${row.branch} is no longer checked out in this tree; ask again` };
+    const late = ready();
+    if (late) return { ...at, by: "agent-config", refused: late };
     const r = ac(["worktree:cleanup", "apply", main, `--branch=${row.branch}`, "--json"]);
+    if (r?.timedOut) {
+      // Its git may still be removing the tree: the claim stays until it goes stale, and Nexus's own rule is not tried.
+      c.keep.claim = true;
+      return { ...at, by: "agent-config", refused: "agent-config did not answer in time and may still be removing the tree; it stays marked for 10 minutes so no start goes in meanwhile, then `worktrees` shows what became of it" };
+    }
     if (r) {
       let outcomes: { path?: unknown; removed?: unknown; error?: unknown }[] = [];
       try {
@@ -464,6 +515,8 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   if (keep === null) return { ...at, refused: "git could not list its ignored files, and the removal would delete them" };
   if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and the removal would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
   if (!o.yes) return { ...at, plan };
+  const late = ready();
+  if (late) return { ...at, refused: late };
   const said = removeLinkedTree(native, main);
   if (said !== null) {
     deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });

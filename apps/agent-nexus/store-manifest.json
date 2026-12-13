@@ -672,6 +672,30 @@
       ]
     },
     {
+      "name": "removal-claim",
+      "path": "<main>/.git/worktrees/<id>/agent-nexus-removal.<token>.json",
+      "root": "workspace",
+      "format": "JSON {schema: 1, by: \"agent-nexus\", pid, host, at, token, tree}",
+      "writer": [
+        "src/removal-claim.ts"
+      ],
+      "readers": [
+        "src/removal-claim.ts"
+      ],
+      "privacy": "project",
+      "owner": "machine",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "a process id, the host name, a time, a random token and the tree's path; no free text from a person or a session"
+      },
+      "delete_path": "goes with the tree (git worktree remove and Nexus's removal delete the admin folder); one file per removal, deleted by removeTree on every refusal (src/removal-claim.ts dropRemovalClaim, its own file only), and kept only when agent-config did not answer in time; it holds for 10 minutes after it was written and no longer (its contract, § Trees Agent Nexus removes); the next removal of that tree deletes stale ones",
+      "markers": [
+        "agent-nexus-removal."
+      ],
+      "note": "road-to-a-tree-of-its-own-and-one-step-to-ship 4.7: written before worktrees remove reads Agent Environment, read by agent-environment up/start (apps/agent-environment/src/removal-claim.ts) after it wrote its record, so a start between Nexus's read and the removal is refused. Inside the repository's git directory, never tracked."
+    },
+    {
       "name": "debug-log",
       "path": ".agent-switch/debug-log.jsonl",
       "root": "home",
