@@ -324,6 +324,8 @@ export interface RemoveResult {
   nexusBranch?: boolean;
   /** When removed: the tree's head, the tip the app passes to `delete-branch --tip`. */
   head?: string;
+  /** When removed but its registration in the git directory (`worktrees/<id>`) could not be: why (git's `worktree prune` removes it). */
+  registrationLeft?: string;
   /** Refused because environments use the tree (4.6): which, so the app can offer to stop them first; empty when Agent Environment did not answer. */
   environments?: { id: string; state: string }[];
 }
@@ -464,13 +466,14 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   if (keep === null) return { ...at, refused: "git could not list its ignored files, and the removal would delete them" };
   if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and the removal would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
   if (!o.yes) return { ...at, plan };
-  const said = removeLinkedTree(native, main);
+  let left: string | undefined;
+  const said = removeLinkedTree(native, main, (why) => (left = why));
   if (said !== null) {
     deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });
     return { ...at, refused: said };
   }
-  deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "clean and merged, asked in Agent Nexus", ok: true });
-  return { ...at, removed: true, ...gone(main, row, madeHere) };
+  deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: left ? `clean and merged, asked in Agent Nexus; ${left}` : "clean and merged, asked in Agent Nexus", ok: true });
+  return { ...at, removed: true, ...gone(main, row, madeHere), ...(left ? { registrationLeft: left } : {}) };
 }
 
 /**

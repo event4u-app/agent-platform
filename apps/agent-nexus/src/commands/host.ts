@@ -192,6 +192,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
           for (const t of trees?.made ?? (made ? [made] : [])) {
             const back = removeWorktree(t);
             if (!back.removed) console.error(`Kept the tree ${t.dir} on ${t.branch} (${back.why}).`);
+            else if (back.left) console.error(`Removed the tree ${t.dir}, but ${back.left}.`);
           }
           die((e as Error).message);
         }
@@ -208,6 +209,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
         for (const t of trees?.made ?? (made ? [made] : [])) {
           const back = e instanceof ProgramStarted ? { removed: false as const, why: "the agent started in it" } : removeWorktree(t);
           if (!back.removed) console.error(`Kept the tree ${t.dir} on ${t.branch} (${back.why}).`);
+          else if (back.left) console.error(`Removed the tree ${t.dir}, but ${back.left}.`);
         }
         throw e;
       }

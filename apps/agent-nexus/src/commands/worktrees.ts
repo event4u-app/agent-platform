@@ -104,7 +104,7 @@ export function cmdWorktrees(positional: string[], flags: Record<string, string 
     const res = removeTree(arg, { yes: flags.yes === true }, removeDeps());
     // With --json a refusal is an answer, not a failure: `refused` carries git's or agent-config's words.
     if (flags.json) return void console.log(JSON.stringify(res));
-    if (res.removed) return void console.log(`Removed ${res.path}${res.by === "agent-config" ? " (agent-config)" : ""}. Its branch ${res.branch ?? "(detached)"} stays${res.nexusBranch ? `; \`agent-nexus worktrees delete-branch ${res.main} ${res.branch}${res.head ? ` --tip ${res.head}` : ""}\` deletes it once it is merged` : ""}.`);
+    if (res.removed) return void console.log(`Removed ${res.path}${res.by === "agent-config" ? " (agent-config)" : ""}. Its branch ${res.branch ?? "(detached)"} stays${res.nexusBranch ? `; \`agent-nexus worktrees delete-branch ${res.main} ${res.branch}${res.head ? ` --tip ${res.head}` : ""}\` deletes it once it is merged` : ""}.${res.registrationLeft ? ` But ${res.registrationLeft}.` : ""}`);
     if (res.plan) return void console.log(`${res.plan}.\nRun again with --yes to remove it.`);
     die(`kept ${res.path}: ${res.refused}`);
   }
