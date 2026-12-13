@@ -642,6 +642,17 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
   }
   const hook = postCheckout(tree, commit);
   if (hook) return undo(`the post-checkout hook failed: ${hook}`);
+  // The hook is the repository's own code, run in the tree: a tree it moved or swapped for a link is not returned,
+  // since the session would start through that path. The link itself is removed, never followed; what moved stays.
+  if (!stillConfined(tree)) {
+    placedAs = "";
+    try {
+      removeConfined(parent, name);
+    } catch {
+      /* the parent changed too: nothing is removed behind it */
+    }
+    return undo(`${tree.dir} changed while the post-checkout hook ran`);
+  }
   return { ok: true, tree };
 }
 

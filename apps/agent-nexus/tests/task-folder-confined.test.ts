@@ -741,3 +741,27 @@ test("hookDirect (git before 2.36): runs the hook file core.hooksPath names, in 
   fs.writeFileSync(hook, "#!/bin/sh\necho broken >&2\nexit 4\n", { mode: 0o755 });
   assert.equal(hookDirect(tree, "post-checkout", ["a", "b", "1"]), "broken");
 });
+
+test("newWorktree: a post-checkout hook that swaps the new tree for a link refuses the start, never returns a path through the link", posixHook, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  const victim = realTmp("nx-tfc-victim-");
+  fs.writeFileSync(path.join(victim, "theirs"), "theirs");
+  const before = snapshot(victim);
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooks]).status, 0);
+  // The hook runs in the new tree: it moves the tree aside and puts a link to the victim at its place.
+  fs.writeFileSync(path.join(hooks, "post-checkout"), `#!/bin/sh\nt="$(pwd -P)"\nmv "$t" "$t.moved" && ln -s '${victim}' "$t"\n`, { mode: 0o755 });
+  let made: MadeWorktree | null = null;
+  let why = "";
+  try {
+    made = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  } catch (e) {
+    why = (e as Error).message;
+  }
+  assert.ok(fs.existsSync(path.join(repo, TREES_DIR, "t1.moved")), "the hook swapped the tree");
+  assert.equal(made, null, "a tree swapped while its hook ran is refused");
+  assert.match(why, /changed while the post-checkout hook ran/);
+  assert.equal(snapshot(victim), before);
+});

@@ -178,7 +178,8 @@ confined write, as `git worktree repair` would. The checkout is `read-tree --res
 entry held, `GIT_DIR=.`: it writes the index and the files and no ref, where `reset --hard` (what
 `worktree add` runs) also moves HEAD and ORIG_HEAD, and that update reached an entry behind a link
 swapped in after the index. Then one rename by plain names places the tree, and `post-checkout` runs
-in it (`git hook run`; on git before 2.36 the hook file itself, as git would start it). A git directory that is a link is refused (before 5.5e such a repository got a tree with no
+in it (`git hook run`; on git before 2.36 the hook file itself, as git would start it); a tree the
+hook moved or swapped for a link is refused, never handed to the session. A git directory that is a link is refused (before 5.5e such a repository got a tree with no
 pin). Evidence: the 5.5e rows of `docs/evidence/git-midrun-2026-12-13.md`, and the step sweeps and
 mid-run swaps in `tests/task-folder-confined.test.ts`.
 
