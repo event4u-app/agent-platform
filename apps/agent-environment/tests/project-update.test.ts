@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { MANIFEST_FILE, parseProjectFile } from "../src/manifest.js";
-import { projectInit, projectInitText } from "../src/project-init.js";
+import { projectInit, projectInitText, publishExclusive } from "../src/project-init.js";
 import { json, run, tempDir, tempHome } from "./helpers.js";
 
 type T = { after: (fn: () => void) => void };
@@ -196,4 +196,30 @@ test("review: inserted lines take the line end of the members block, not the fir
   const r = projectInit({ ...base, cwd: env, update: true });
   assert.ok(r.yaml.startsWith(mixed.slice(0, mixed.indexOf("environment:"))), "the text before the insertion is unchanged");
   assert.ok(!r.yaml.slice(mixed.indexOf("environment:") - 60).includes("\r"), "the added member's lines end in LF like the block around them");
+});
+
+test("review 2: a file a stopped update left moved aside is named, never proposed over", (t) => {
+  const env = envRepo(t);
+  // What a process stopped between moving the file aside and publishing the new one leaves behind.
+  fs.renameSync(path.join(env, MANIFEST_FILE), path.join(env, `.${MANIFEST_FILE}.123.abc.old`));
+  assert.throws(
+    () => projectInit({ ...base, cwd: env, update: true }),
+    (e: { exit?: number; message: string }) => e.exit === 2 && e.message.includes(`.${MANIFEST_FILE}.123.abc.old`) && /rename it back/.test(e.message),
+  );
+});
+
+test("review 2: a copy that fails half-way leaves no partial file at the target", (t) => {
+  const dir = tempDir(t);
+  const tmp = path.join(dir, "new.tmp");
+  const target = path.join(dir, MANIFEST_FILE);
+  fs.writeFileSync(tmp, "schema: 1\n");
+  const noLink = () => {
+    throw Object.assign(new Error("no links here"), { code: "EPERM" });
+  };
+  const halfCopy = (_from: string, to: string) => {
+    fs.writeFileSync(to, "sch", { flag: "wx" });
+    throw Object.assign(new Error("disk gone"), { code: "EIO" });
+  };
+  assert.throws(() => publishExclusive(tmp, target, noLink, halfCopy), /disk gone/);
+  assert.equal(fs.existsSync(target), false);
 });

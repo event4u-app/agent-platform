@@ -242,8 +242,10 @@ environment section are never touched. A checkout whose path the file lists but 
 remote or branch differs is reported as `differs` and never rewritten. A new member whose name
 the file already uses is a usage error (name it with `--repo <name>=<dir>`). The answer carries
 `version`, the first 16 hex characters of the SHA-256 of the file's bytes; `--write` needs
-`--expect <version>` and is refused (exit 2) when the file changed since, checked again right
-before the file is replaced in one rename. The updated text passes the secret guard first.
+`--expect <version>` and is refused (exit 2) when the file changed since. To replace it, the file
+is moved aside to `.agent-environment.yml.<pid>.<time>.old`, checked again, and the new text is published only where no file is (an edit that lands meanwhile is
+put back and the update refused). A process stopped inside that window leaves the file at the
+`.old` name; the next `--update` refuses and names it, to be renamed back. The updated text passes the secret guard first.
 Nothing is committed: the change is the person's to commit in the environment repository
 (`git checkout -- agent-environment.yml` drops it).
 

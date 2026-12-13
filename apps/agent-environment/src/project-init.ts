@@ -250,7 +250,11 @@ function existingProjectFile(target: string): string {
   try {
     st = fs.lstatSync(target);
   } catch {
-    throw usage(`no ${MANIFEST_FILE} to update in ${path.dirname(target)}; run project init without --update to propose one`);
+    const dir = path.dirname(target);
+    const aside = fs.readdirSync(dir).filter((n) => n.startsWith(`.${MANIFEST_FILE}.`) && n.endsWith(".old"));
+    if (aside.length)
+      throw refused(`${target} is missing and an update that stopped half-way left it at ${aside.map((n) => path.join(dir, n)).join(", ")}; rename it back to ${MANIFEST_FILE}, then run again`, { target, kept: aside.map((n) => path.join(dir, n)) });
+    throw usage(`no ${MANIFEST_FILE} to update in ${dir}; run project init without --update to propose one`);
   }
   if (st.isSymbolicLink()) throw refused(`${target} is a symlink; project init --update writes only a file of its own`, { target });
   if (!st.isFile()) throw refused(`${target} is not a file`, { target });
@@ -375,7 +379,12 @@ const LINK_FALLBACK = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EOPNOTSUP
  * Put `tmp` at `target` without ever replacing a file: a hard link, else (where
  * links are unsupported) an exclusive copy. Either way an existing target is refused.
  */
-export function publishExclusive(tmp: string, target: string, link: (from: string, to: string) => void = fs.linkSync): void {
+export function publishExclusive(
+  tmp: string,
+  target: string,
+  link: (from: string, to: string) => void = fs.linkSync,
+  copy: (from: string, to: string) => void = (from, to) => fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL),
+): void {
   const exists = (): never => {
     throw refused(`${target} exists; project init never replaces a file`, { target });
   };
@@ -386,9 +395,11 @@ export function publishExclusive(tmp: string, target: string, link: (from: strin
     if (code === "EEXIST") exists();
     if (!LINK_FALLBACK.has(code)) throw e;
     try {
-      fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
+      copy(tmp, target);
     } catch (c) {
       if ((c as NodeJS.ErrnoException).code === "EEXIST") exists();
+      // The copy was exclusive, so a file at the target now is the half this copy wrote: it goes.
+      fs.rmSync(target, { force: true });
       throw c;
     }
   }
