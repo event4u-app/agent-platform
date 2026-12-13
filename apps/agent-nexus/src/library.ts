@@ -33,7 +33,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { confineBelow, confineDir, copyTreeConfined, inConfined, recoverAsides, removeConfined, RemovedInPart, renameConfined, stillConfined, writeConfined, type ConfinedDir, type EntryIdentity } from "./plain-dir.js";
-import { existingConfined, listConfined, readConfined } from "./plain-read.js";
+import { existingConfined, listConfined, readConfined, withConfinedLock, type HeldLock } from "./plain-read.js";
 import { claudeProjectsRoot } from "./sessions.js";
 import type { Store } from "./store/store.js";
 
@@ -213,6 +213,50 @@ export function keptState(opts: { vaultBytes: number | null; transcriptExists: b
 
 // ---------- vault ----------
 
+/**
+ * The lock every copy, restore, retention and clear of one account holds in its vault folder (`<name>.lock`, taken
+ * through the held folder, environment-repository 5.5k): one at a time per account, across processes (the background
+ * round and the CLI), so a decision about a copy is never acted on after another process published a newer one.
+ */
+export const VAULT_LOCK = ".vault";
+
+/** The vault locks a caller holds: `freshen()` marks them in use between long steps, `ensure()` throws when one was lost. */
+interface AccountLocks {
+  freshen(): void;
+  held(): boolean;
+  ensure(): void;
+}
+
+/**
+ * Runs `fn` holding the vault lock of every account folder in `accs`, taken in one order (by path) so two callers that
+ * need several never wait for each other in a circle. A lock not freshened for longer than its staleness window is
+ * taken over as left behind by a stopped process, so a long copy, restore or clear freshens between its steps and
+ * calls `ensure()` right before each act it must not do without the lock (a publication, a removal, a row change).
+ */
+function withAccountLocks<T>(accs: readonly ConfinedDir[], fn: (locks: AccountLocks) => T): T {
+  const sorted = [...accs].sort((a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
+  const got: HeldLock[] = [];
+  const locks: AccountLocks = {
+    freshen: () => {
+      for (const l of got) l.freshen();
+    },
+    held: () => got.every((l) => l.held()),
+    ensure: () => {
+      const lost = got.findIndex((l) => !l.held());
+      if (lost >= 0) throw new Error(`${sorted[lost]!.dir} lost its vault lock (another process took it over as stale); stopped before changing anything more`);
+    },
+  };
+  const take = (i: number): T =>
+    i < sorted.length
+      ? withConfinedLock(sorted[i]!, VAULT_LOCK, (l) => {
+          got.push(l);
+          locks.freshen(); // the locks taken earlier aged while this one was waited for
+          return take(i + 1);
+        })
+      : fn(locks);
+  return take(0);
+}
+
 export function vaultDir(root: string, key: string): string {
   const [provider, account, sessionId] = key.split("/");
   if (!provider || !account || !sessionId || [provider, account, sessionId].some((p) => p === ".." || p.includes(path.sep))) throw new Error(`bad session key ${key}`);
@@ -310,6 +354,12 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
   // Every folder from the vault down to the account is a plain folder below the root, and the copy
   // is built and swapped in only there: nothing lands, and nothing is removed, behind a link.
   const acc = confineDir(root, ["vault", provider, account], (d, real) => `${d} is a link; the vault is kept only inside ${real}`);
+  // One account at a time (5.5k): a retention or clear deciding about this account never sees a copy half-published.
+  return withAccountLocks([acc], (locks) => copyInto(store, acc, dst, key, sessionId, files, anchors, from, sessionFrom, historyFrom, locks));
+}
+
+/** `vaultCopy` from the account folder `acc` on, under the account's lock. */
+function copyInto(store: Store, acc: ConfinedDir, dst: string, key: string, sessionId: string, files: SessionFiles, anchors: ReturnType<typeof sessionAnchors>, from: ConfinedDir, sessionFrom: ConfinedDir | null, historyFrom: ConfinedDir | null, locks: AccountLocks): { bytes: number; sha256: string } {
   recoverAsides(acc);
   const tmpName = `${sessionId}.tmp-${process.pid}`;
   removeAside(acc, tmpName);
@@ -323,8 +373,11 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
     sourceMtime = fs.lstatSync(path.join(from.dir, anchors.transcript.name)).mtimeMs;
     // A link in the session's own files is never followed out of them.
     bytes = copyTreeConfined(tmp, "transcript.jsonl", path.join(from.dir, anchors.transcript.name), { links: "skip" });
+    locks.freshen();
     if (sessionFrom && anchors.sessionDir) bytes += copyTreeConfined(tmp, "session", path.join(sessionFrom.dir, anchors.sessionDir.name), { links: "skip" });
+    locks.freshen();
     if (historyFrom && anchors.fileHistory) bytes += copyTreeConfined(tmp, "file-history", path.join(historyFrom.dir, anchors.fileHistory.name), { links: "skip" });
+    locks.freshen();
     for (const c of [from, sessionFrom, historyFrom]) if (c && !stillConfined(c)) throw new Error(`${c.message} (the folder changed while ${key} was copied; nothing was kept)`);
     const copied = readConfined(tmp, "transcript.jsonl", Number.MAX_SAFE_INTEGER);
     if (copied === null) throw new Error(`${tmp.message} (the copy of ${key} could not be read back; nothing was kept)`);
@@ -332,8 +385,10 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
     sha = sha256(copied);
     if (sha !== sha256(original)) throw new Error(`the transcript of ${key} changed while it was copied; try again`);
     writeConfined(tmp, "manifest.json", JSON.stringify({ key, sha256: sha, bytes, copiedAt: now(), source: files }, null, 2));
+    locks.ensure();
     removeAside(acc, sessionId);
     renameConfined(acc, tmpName, sessionId);
+    locks.ensure();
   } catch (err) {
     removeAside(acc, tmpName);
     throw err;
@@ -383,6 +438,19 @@ export function vaultRestore(store: Store, key: string, files: SessionFiles): vo
   // The copy is read only as it stands below the vault (`<root>/vault/<provider>/<account>/<id>`), never through a link.
   const vaultRoot = path.dirname(path.dirname(path.dirname(path.dirname(v.path))));
   const parts = path.relative(vaultRoot, v.path).split(path.sep);
+  const acc = existingConfined(vaultRoot, parts.slice(0, -1), kept);
+  if (!acc) throw new Error(`the vault copy of ${key} (${v.path}) is missing or reached through a link; not restoring it`);
+  // One account at a time (5.5k): a retention or clear of the account never removes the copy while it is read, and a
+  // copy published meanwhile is the one restored only when its row says so.
+  withAccountLocks([acc], (locks) => {
+    const now = vaultEntry(store, key);
+    if (!now || now.path !== v.path || now.sha256 !== v.sha256) throw new Error(`the vault copy of ${key} changed or went while it was about to be restored; nothing was restored`);
+    restoreFrom(v, key, files, vaultRoot, parts, kept, locks);
+  });
+}
+
+/** `vaultRestore` from the copy's folder on, under the account's lock. */
+function restoreFrom(v: { path: string; sha256: string }, key: string, files: SessionFiles, vaultRoot: string, parts: string[], kept: (d: string, real: string) => string, locks: AccountLocks): void {
   const src = existingConfined(vaultRoot, parts, kept);
   if (!src) throw new Error(`the vault copy of ${key} (${v.path}) is missing or reached through a link; not restoring it`);
   const transcript = readConfined(src, "transcript.jsonl", Number.MAX_SAFE_INTEGER);
@@ -401,11 +469,14 @@ export function vaultRestore(store: Store, key: string, files: SessionFiles): vo
     const copy = (from: ConfinedDir, to: ConfinedDir, name: string) => {
       written.push([to, name]);
       copyTreeConfined(to, name, from.dir, { links: "skip", exclusive: true });
+      locks.freshen();
       // A vault folder swapped while it was copied: what came from it is taken back out.
       if (!stillConfined(from) || !stillConfined(src)) throw new Error(`${from.message} (the vault copy changed while it was restored)`);
     };
     if (sessionSrc && sessionDst) copy(sessionSrc, sessionDst, anchors.sessionDir!.name);
     if (historySrc && historyDst) copy(historySrc, historyDst, anchors.fileHistory!.name);
+    // The transcript is what makes the session visible: written only while the copy is still held.
+    locks.ensure();
     written.push([project, anchors.transcript.name]);
     writeConfined(project, anchors.transcript.name, transcript, { exclusive: true });
   } catch (err) {
@@ -548,29 +619,40 @@ function removeIfEmpty(parent: ConfinedDir | null, name: string): void {
 
 /**
  * Remove one copy: its folder (recomputed from the key, never the stored path), only while it is the folder `seen` when
- * it was chosen, and its row, only while it is the row chosen (`copiedAt`). False: refused (a link on the way, another
- * copy put there since, or the folder could not be removed).
+ * it was chosen, and its row, only while it is the row chosen (`copiedAt`). Both are checked and acted on under the
+ * account's lock (5.5k), so a copy another process published after the rows were read is never removed on the old
+ * row's decision. False: refused (a link on the way, another copy published since, the lock not had, or the folder
+ * could not be removed).
  */
-function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentity, copiedAt: string): boolean {
-  let dir: string | null;
+function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentity, copiedAt: string, sha: string): boolean {
+  const [provider, account, sessionId] = key.split("/") as [string, string, string];
   try {
     vaultDir(root, key); // checks the key's parts
-    dir = vaultTarget(root, key.split("/"));
+    const dir = vaultTarget(root, key.split("/"));
+    const acc = dir ? existingConfined(root, ["vault", provider, account], deletedOnly) : null;
+    if (dir && !acc) return false;
+    const settle = (locks: AccountLocks | null): boolean => {
+      // The row chosen by its time and hash (two copies in one millisecond differ by their bytes): published again, or
+      // cleared, since: decided again next round.
+      const row = store.db.get<{ copied_at: string; sha256: string }>("SELECT copied_at, sha256 FROM vault WHERE key = ?", key);
+      if (!row || row.copied_at !== copiedAt || row.sha256 !== sha) return false;
+      if (locks && !locks.held()) return false;
+      // A folder that went takes its row along, whatever happened to the lock since.
+      if (acc && removeCopy(acc, sessionId, seen).done === "refused") return false;
+      store.db.run("DELETE FROM vault WHERE key = ? AND copied_at = ? AND sha256 = ?", key, copiedAt, sha);
+      return true;
+    };
+    // Without an account folder there is nothing to hold: only a stale row goes, and only while it is the one chosen.
+    return acc ? withAccountLocks([acc], settle) : settle(null);
   } catch {
     return false;
   }
-  if (dir) {
-    const [provider, account, sessionId] = key.split("/") as [string, string, string];
-    const acc = existingConfined(root, ["vault", provider, account], deletedOnly);
-    if (!acc || removeCopy(acc, sessionId, seen).done === "refused") return false;
-  }
-  store.db.run("DELETE FROM vault WHERE key = ? AND copied_at = ?", key, copiedAt);
-  return true;
 }
 
 /** Apply the retention rule: prune what `retentionPlan` names, never a kept copy (a part of a kept conversation) or one whose original is gone. */
 export function vaultPrune(store: Store, root: string, rule: VaultRetention, nowMs = Date.now(), conversationOf: (key: string) => ConversationKeys = onePart): { removed: string[]; bytes: number } {
   const rows = vaultRows(store);
+  const shaOf = new Map(store.db.all<{ key: string; sha256: string }>("SELECT key, sha256 FROM vault").map((r) => [r.key, r.sha256]));
   const keep = new Set(libraryAll(store).filter(kept).map((e) => e.key));
   for (const r of rows) if (kept(conversationEntry(store, conversationOf(r.key)))) keep.add(r.key); // every part of a kept conversation
   // The folder each decision is about (device and inode around its manifest read): the removal is bound to it (5.5j).
@@ -588,7 +670,8 @@ export function vaultPrune(store: Store, root: string, rule: VaultRetention, now
   let bytes = 0;
   for (const key of retentionPlan(rows, keep, rule, nowMs)) {
     const row = rows.find((r) => r.key === key)!;
-    if (!vaultDelete(store, root, key, seen.get(key)!, row.copiedAt)) continue;
+    const sha = shaOf.get(key);
+    if (sha === undefined || !vaultDelete(store, root, key, seen.get(key)!, row.copiedAt, sha)) continue;
     removed.push(key);
     bytes += rows.find((r) => r.key === key)?.bytes ?? 0;
   }
@@ -650,8 +733,7 @@ function accountCopies(root: string, provider: string, account: string, known: R
  * The provider's transcripts are not touched.
  */
 export function vaultClear(store: Store, root: string, scope: VaultScope, conversationOf: (key: string) => ConversationKeys = onePart): { removed: string[]; released: string[]; bytes: number; left?: string[] } {
-  const rows = vaultScope(store, scope);
-  const known = new Set(rows.map((r) => r.key));
+  vaultScope(store, scope); // checks the scope's parts before anything is looked at
   const accounts: [string, string][] = [];
   if (scope === "all") {
     const base = vaultTarget(root, []);
@@ -660,22 +742,53 @@ export function vaultClear(store: Store, root: string, scope: VaultScope, conver
       if (pdir && fs.lstatSync(pdir).isDirectory()) for (const a of fs.readdirSync(pdir)) accounts.push([p, a]);
     }
   } else accounts.push([scope.provider, scope.account]);
-  // A stopped remove in an account folder is finished first; one that still cannot be is named in the result (5.5i).
-  const left: string[] = [];
   const held = new Map<string, ConfinedDir>();
   for (const [p, a] of accounts) {
     const c = existingConfined(root, ["vault", p, a], (d, real) => `${d} is a link; the vault is cleared only inside ${real}`);
-    if (!c) continue;
-    held.set(`${p}/${a}`, c);
+    if (c) held.set(`${p}/${a}`, c);
+  }
+  // Every account cleared is held under its lock from the first look to the last row (5.5k): a copy another process
+  // publishes waits until the clear is done, and a second clear of the same accounts (the same conversations) runs
+  // before or after this one, never between its opt-out and its set-back. The locks are taken before anything changes.
+  const out = withAccountLocks([...held.values()], (locks) => clearHeld(store, root, scope, accounts, held, conversationOf, locks));
+  // Tidying, after the locks are gone (a lock is an entry of the account folder): an emptied account, provider or vault
+  // folder goes through its held parent, only while it is empty.
+  for (const [p, a] of accounts) {
+    if (!held.has(`${p}/${a}`)) continue;
+    removeIfEmpty(existingConfined(root, ["vault", p], deletedOnly), a);
+    removeIfEmpty(existingConfined(root, ["vault"], deletedOnly), p);
+  }
+  if (scope === "all") removeIfEmpty(existingConfined(root, [], deletedOnly), "vault");
+  return out;
+}
+
+/** `vaultClear` with every held account folder under its lock. */
+function clearHeld(store: Store, root: string, scope: VaultScope, accounts: readonly [string, string][], held: ReadonlyMap<string, ConfinedDir>, conversationOf: (key: string) => ConversationKeys, locks: AccountLocks): ReturnType<typeof vaultClear> {
+  // A stopped remove in an account folder is finished first; one that still cannot be is named in the result (5.5i).
+  const left: string[] = [];
+  for (const c of held.values()) {
     const r = recoverAsides(c);
     for (const n of [...r.failed, ...r.kept]) left.push(path.join(c.dir, n));
   }
+  // The rows as they are under the locks: a copy published before is in them, one published after waits.
+  const rows = vaultScope(store, scope);
+  // A row of an account the clear does not hold whose folder is there now (a first copy into a new account, published
+  // after the accounts were listed) is not decided from: nothing has changed yet.
+  for (const r of rows) {
+    const [p, a] = r.key.split("/") as [string, string];
+    if (held.has(`${p}/${a}`)) continue;
+    // A link at the account is refused by `vaultTarget` as everywhere else.
+    if (vaultTarget(root, [p, a]) !== null) throw new Error(`${path.join(root, "vault", p, a)} appeared while the vault was cleared; nothing was removed, try again`);
+  }
+  const shaOf = new Map(store.db.all<{ key: string; sha256: string }>("SELECT key, sha256 FROM vault").map((r) => [r.key, r.sha256]));
+  const known = new Set(rows.map((r) => r.key));
   const plans = accounts.map(([p, a]) => ({ p, a, ...accountCopies(root, p, a, known, held.get(`${p}/${a}`) ?? null) }));
 
   const removed = [...new Set([...rows.map((r) => r.key), ...plans.flatMap((x) => x.keys)])];
   // Opted out of auto-keep before anything goes, so a background round does not copy one back meanwhile; a
   // conversation none of whose copies went gets its earlier setting back below.
   const optedOutBefore = new Map<string, boolean>();
+  locks.ensure();
   for (const key of removed) {
     const root = conversationOf(key).root;
     if (!optedOutBefore.has(root)) optedOutBefore.set(root, keepOptedOut(store, root));
@@ -688,15 +801,13 @@ export function vaultClear(store: Store, root: string, scope: VaultScope, conver
   for (const plan of plans) {
     const acc = held.get(`${plan.p}/${plan.a}`) ?? null;
     for (const f of plan.folders) {
-      const r = acc ? removeCopy(acc, f.name, f.id) : ({ done: "refused" } as const);
+      // A lock lost meanwhile (taken over as stale, or the folder changed) refuses the rest: they stay, with their rows.
+      const r = acc && locks.held() ? removeCopy(acc, f.name, f.id) : ({ done: "refused" } as const);
+      locks.freshen();
       if (r.done === "aside") left.push(r.aside);
       else if (r.done === "refused") (left.push(f.full), stayed.add(`${plan.p}/${plan.a}/${f.name}`));
     }
-    if (!acc) continue;
-    removeIfEmpty(existingConfined(root, ["vault", plan.p], deletedOnly), plan.a);
-    removeIfEmpty(existingConfined(root, ["vault"], deletedOnly), plan.p);
   }
-  if (scope === "all") removeIfEmpty(existingConfined(root, [], deletedOnly), "vault");
   const gone = (key: string) => !stayed.has(key);
   // Released only for a copy that went: one that stayed keeps its pin (a part's copy releases its conversation, D5).
   const wentFrom = new Set(removed.filter(gone).map((key) => conversationOf(key).root));
@@ -709,6 +820,7 @@ export function vaultClear(store: Store, root: string, scope: VaultScope, conver
       if (!released.includes(conv.root)) released.push(conv.root);
     }
   }
-  for (const r of rows) if (gone(r.key)) store.db.run("DELETE FROM vault WHERE key = ?", r.key);
+  // Only the row read under the locks: a row of an account without a folder (nothing to hold) published since stays.
+  for (const r of rows) if (gone(r.key)) store.db.run("DELETE FROM vault WHERE key = ? AND copied_at = ? AND sha256 = ?", r.key, r.copiedAt, shaOf.get(r.key) ?? "");
   return { removed: removed.filter(gone), released, bytes: rows.filter((r) => gone(r.key)).reduce((n, r) => n + r.bytes, 0), ...(left.length ? { left } : {}) };
 }

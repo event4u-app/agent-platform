@@ -287,10 +287,43 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   (`copied_at`); one whose remove stopped
   part-way frees its name and leaves the rest aside, finished by the next copy into that account
   (`vaultCopy`'s `recoverAsides`) or the next `vaultClear`, which names it in `left` until then.
-  Trusted: what the held walk trusts (above); a `vaultCopy` in another process publishing between
-  a prune's or clear's decision and its row change (environment-repository 5.5k); the sweeps
+  Trusted: what the held walk trusts (above); the sweeps
   (`NX:tests/vault-delete-held.test.ts`) also step after Node's JavaScript `realpathSync`, the
   last call of `vaultTarget`'s check.
+- **One account at a time** (environment-repository 5.5k). `vaultCopy`, `vaultRestore`,
+  retention's `vaultDelete` and `vaultClear` hold the account folder's `.vault.lock`
+  (`withConfinedLock` on the held account folder) from their first look at the account to their
+  last row change, so another process's copy (the background round, the CLI) publishes before a
+  prune or clear reads, or after it is done, never between a decision and its act. Retention reads
+  the rows without the lock, then under it acts only while the row is still the one chosen
+  (`copied_at` and its hash) and the folder the one seen; a clear takes every account it clears in
+  one order (by path) before anything changes, reads the rows under the locks, refuses (nothing
+  changed) when a row's account folder appeared after the accounts were listed, and deletes only
+  the rows it read, so a second clear of the same accounts (a conversation's copies are in one
+  account) runs wholly before or after it and its auto-keep opt-out is never set back under another
+  clear; a restore re-reads its row under the lock. A lock untouched for longer than the shared
+  staleness rule (10 s) is taken over as left by a stopped process, so a long copy, restore or
+  clear freshens its locks between steps (only while each is still its own) and asks whether it
+  still holds them right before an act it must not do without them: a copy refuses before and
+  after it publishes (before its row), a restore before the transcript goes back, retention and a
+  clear before each removal (a copy not removed stays with its row). `withConfinedLock`
+  (`packages/app-support`, re-vendored) now makes, judges stale and releases the lock by its plain
+  name inside the held folder (before, a folder swapped for a link had a lock made behind it for a
+  moment, and a stale lock of the same name there removed) and hands its holder `held()` and
+  `freshen()`. Trusted, named rather than closed: two takers that both judged a lock stale can
+  remove the other's fresh one and both go on (the staleness rule is a time; a vault holder's
+  `held()` check before each act narrows it to the instant between the check and the act, and the
+  other callers of `withConfinedLock` keep the pre-existing exposure); a process paused past the
+  staleness window between its last check and its act; the emptied account, provider and vault
+  folders are tidied after the locks are gone, and the empty-folder removal's rename aside and back
+  (5.5j) can leave a copy published meanwhile under the aside name if a third process creates the
+  folder's name in that instant; a row whose account has no folder (nothing to hold) is deleted
+  without the lock, only while it is the row read; a process that does not take the lock (an older
+  Nexus) is not serialised. Tests: `NX:tests/vault-serialised.test.ts` (a copy published at each
+  fs and store step of a prune and of both clears; a first copy into a new account at each step of
+  a full clear; a retention and a clear at each step of a copy; a retention at each step of a
+  restore; a second clear and a copy at each step of a clear), `NX:tests/plain-read.test.ts` (the
+  lock's folder swapped after every step; `held()` and `freshen()` after a takeover).
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 
