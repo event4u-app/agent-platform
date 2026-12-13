@@ -356,7 +356,7 @@ the platform already has.
       starting after the operation was settled refuses and starts nothing; a gone worker fails it; a
       launch within the grace stays running, past it fails; a marker replaced by a link is not followed;
       the grace ends once the pid is recorded; second Codex pass: a marker is put in place whole by a
-      hard link, an empty one is junk) —
+      hard link; third: an empty one is being written for 5 s, then junk) —
       red first: the row stayed, the operation was failed under a live worker, the late worker ran.
       done (2026-12-13) (4) the claim read by path: closed in code. `AE:src/removal-claim.ts` `claimOn`
       reads the admin folder held as the working directory (`inConfined`), reached folder by folder

@@ -657,9 +657,11 @@ it recorded the worker's pid is not ended while that worker lives. The parent
 writes `ops/<op>.launch` (the time) before it starts the worker and deletes it once
 it recorded the worker's pid; while it is there and younger than 30 seconds, and
 no worker named itself yet, a reader leaves the operation running, so a worker
-still starting is not refused. Every marker is read without following a link;
-one that is no plain file, or holds neither a pid nor `settled`, reads as
-`settled`. Events, one JSON line each in `<op>.events.jsonl`:
+still starting is not refused. A marker is put in place whole (written beside it,
+then hard-linked to its name; a file system without hard links creates it
+exclusively and writes it, and an empty one younger than 5 seconds counts as being
+written and decides nothing). Every marker is read without following a link; one
+that is no plain file, or holds neither a pid nor `settled`, reads as `settled`. Events, one JSON line each in `<op>.events.jsonl`:
 `{op, at, step, status: start|done|failed|info, detail}`. Steps in order:
 `render`, `model`, `create`, `data` (only with databases), `start`, `probe`.
 

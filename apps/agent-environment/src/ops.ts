@@ -118,9 +118,22 @@ function readPlain(file: string): string | null {
   }
 }
 
-/** A worker marker's text: a pid or `settled`; anything else (no plain file, empty, junk) reads as `settled`. */
+/** How long an empty marker counts as being written (the fallback without hard links writes it after creating it). */
+const WRITING_MS = 5_000;
+
+/**
+ * A worker marker's text: a pid or `settled`; `""` while an empty one is younger than WRITING_MS (being written);
+ * anything else (no plain file, an older empty one, junk) reads as `settled`.
+ */
 function readMarker(file: string): string {
   const got = readPlain(file);
+  if (got === "") {
+    try {
+      if (Date.now() - fs.lstatSync(file).mtimeMs < WRITING_MS) return "";
+    } catch {
+      // gone meanwhile: settled below, and the caller tries again
+    }
+  }
   return got !== null && (got === SETTLED || /^[1-9][0-9]{0,9}$/.test(got)) ? got : SETTLED;
 }
 
@@ -161,7 +174,9 @@ function markWorker(home: string, id: string, text: string): string | null {
     }
     if (made) return text;
     try {
-      return readMarker(file);
+      const got = readMarker(file);
+      // Being written: neither a worker nor settled yet, so nothing is decided on it.
+      return got === "" ? null : got;
     } catch (e) {
       // A link at its place (ELOOP, or EMLINK on some systems) is no worker; removed meanwhile: try to create it again.
       const code = (e as NodeJS.ErrnoException).code;

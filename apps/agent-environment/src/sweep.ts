@@ -167,8 +167,16 @@ function unrecordedSlots(env: Env): string[] {
   return listSlots(env).map((s) => s.env).filter((id) => ENV_ID.test(id) && !recorded(home, env, id));
 }
 
-/** A record, or anything at its place (one that cannot be read is no absence). */
-const recorded = (home: string, env: Env, id: string): boolean => readState(env, id) !== null || fs.existsSync(path.dirname(layout(home).state(id)));
+/** A record, or anything at its place (one that cannot be read, or looked at, is no absence). */
+function recorded(home: string, env: Env, id: string): boolean {
+  if (readState(env, id) !== null) return true;
+  try {
+    fs.lstatSync(path.dirname(layout(home).state(id)));
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
 
 /**
  * Releases each slot row no record names, under that environment's lock (a start reserves the slot and writes the

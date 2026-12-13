@@ -186,8 +186,12 @@ test("4.8 (3) second review: a worker marker is never seen half-written, and an 
   const f = fixture(t);
   const env = envOf(f);
   const op = createOp(env, "up", "shop.main", new Date(START), undefined, DEAD);
-  fs.writeFileSync(layout(f.home).op(op.id).replace(/\.json$/, ".worker"), "");
-  assert.equal(settle(env, readOp(env, op.id)!, new Date(START)).state, "failed", "an empty marker is no worker");
+  const marker = layout(f.home).op(op.id).replace(/\.json$/, ".worker");
+  fs.writeFileSync(marker, "");
+  assert.equal(settle(env, readOp(env, op.id)!, new Date(START)).state, "running", "an empty marker a moment old is being written (a file system without hard links)");
+  const old = new Date(Date.now() - 10_000);
+  fs.utimesSync(marker, old, old);
+  assert.equal(settle(env, readOp(env, op.id)!, new Date(START)).state, "failed", "an empty marker older than that is no worker");
   const src = fs.readFileSync(path.join(APP_DIR, "src", "ops.ts"), "utf8");
   assert.match(src, /linkSync\(/, "the marker is put in place whole (link), never created empty and written after");
 });
