@@ -117,19 +117,21 @@ against a real engine, then on two machines, then on a real project **left uncha
       with identical inner names and ports, removing A leaves B working; resource accounting read
       at the main container's cgroup (an inner engine reported 0 B per container); teardown leaves
       nothing. Result and the inventory's gaps it closes on the reading page.
+      open (2026-12-13): declared and committed before the run (reading page § 2.2); project B passes P1–P6 in two simulated machines on the owner's Mac (`AE:tests/pair-engine-spike.test.ts`); the consumer subject needs the owner's registry token, `.env` and SSH key file — a run on the owner's machine inside the time-box (until 2026-12-16) decides the verdict.
 - [ ] **2.3 Two modes compared — only when both are credible.** When 2.2 passed: the same stack
       with the same sources and data in both modes, 1, 2 and 4 instances; memory at rest and at the
       build peak, CPU, extra disk, time to a usable preview (cold and warm), leftovers after
       `remove`. Equal function → the cheaper mode wins; better compatibility may win for a project
       despite cost; more than twice the disk → only on explicit choice. No per-project mode is
       offered before this verdict.
-- [ ] **2.4 The matrix, automated.** Two environments, A and B: routes · test data with its own
+- [x] **2.4 The matrix, automated.** Two environments, A and B: routes · test data with its own
       markers · two logins in **one** browser context at the same time (the deciding test for host
       names) · logout in A leaves B · a job from A runs once, in A · a change only in A's tree
       shows only in A (also deletes and renames) · a switch off → on → off · restart · `remove A`
       while B runs · a hand-started copy of B beside A is reported by the collision check · the
       frontend connections (browser → web → login, browser → API, dev server → API, API → DB,
       cache, queue, files, mail) · one deliberately wrong connection that must fail `verified`.
+      done (2026-12-13): `AE:tests/pair-matrix.test.ts` in the CI job; every row passes on project A except the collision check (untouched 3.3) and `verified` (truth 2.2), both `todo`; the concurrent-login row on project B fails as the deciding test predicts (`todo`, untouched 3.2 / room file) — reading page § 2.4.
 - [ ] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
       repository, image IDs, data class, cache cold or warm, time to `verified`, memory peak, disk
       delta, leftovers after `remove`. Ten paired runs per core profile in alternating order;

@@ -209,3 +209,53 @@ before results exist).
     `dev.event4u.environment.simulated` for the spike's names.
 - **Fail = any criterion not met in the time-box, or a subject that needs a change to its
   files to pass.**
+
+### 2.2 — result so far (2026-12-13, first run of the time-box)
+
+Run: `AE_ENGINE_SPIKE=1 node --test dist-test/tests/pair-engine-spike.test.js`
+(`tests/pair-engine-spike.test.ts`), on the owner's Mac, two simulated machines created with the
+machine model's own `SIM_CREATE_SH` (`--memory 3g`), project B copied into each unchanged and
+started as its README says (`docker network create shop-shared`, `docker compose up -d --build`).
+
+| Criterion | Project B | Reading |
+|---|---|---|
+| P1 unmodified Compose file starts | **pass** | 40 s and 42 s to `up -d --build`, cold (both machines pull and build their own images) |
+| P2 services reach each other | **pass** | the dev server's `/api/` answers from `shop-php` through the alias `backend` on the external network, and the nested module is the shared repository's own checkout (`shared 1.0`) — the two defects F2/F3 of the shared-engine mode do not arise, since nothing is rewritten |
+| P3 identical inner names and ports | **pass** | both machines list `shop-php 0.0.0.0:8081->8080`, `shop-node 0.0.0.0:5173->5173` |
+| P4 removing A leaves B | **pass** | `SIM_DESTROY_SH` on A; B's `/api/` answers |
+| P5 memory at the main container's cgroup | **pass** | `memory.current` 310 MiB and 397 MiB, `memory.peak` 492 MiB and 556 MiB (the build); `docker stats` of the main container 193 MiB / 174 MiB; the stack itself inside: 48 MiB and 33 MiB. The inner engine's own disk: 343 MiB per machine (its own images) |
+| P6 teardown leaves nothing | **pass** | no container, volume or network labelled for the spike's names; the base image went with the last machine |
+| Consumer subject | **not run** | its images are built with a registry token as a build argument, it needs its required `.env` and an SSH key file named by a Compose secret (inventory § 2.1): inputs only the owner holds, on the owner's machine. Copying them into a test container is not this lane's to do |
+
+**Verdict: not yet decided.** Project B passes P1–P6; the declaration names two subjects, so the
+spike passes only when the consumer run passes too, inside the time-box (until 2026-12-16). Read
+already: in this mode the per-environment cost is dominated by the inner engine — about 300 MiB
+of memory and 343 MiB of disk per main container before the project's own stack (≈ 40 MiB here)
+— which is what 2.3 must weigh against the shared engine's fidelity gaps.
+
+## 2.4 — the matrix, automated
+
+`tests/pair-matrix.test.ts` (`AE_DOCKER_TESTS=1`, in the CI job beside the fixtures): two
+environments of one project, A and B, from two worktrees of one checkout.
+
+| Row | Fixture | Today |
+|---|---|---|
+| routes: frontend and API answer in both | A | pass |
+| test data with its own markers | A | pass: a note written in A is only in A and the other way round |
+| a job from A runs once, in A | A | pass: `runs = 1`, `done_by` is A's worker container, B's queue never has it |
+| a change only in A's tree shows only in A (edit, delete, rename) | A | pass: through the bind-mounted tree, no restart |
+| a switch off → on → off | A | pass: A's worker leaves and comes back, B's runs throughout |
+| restart (stop, start) | A | pass: data kept, B answers while A is stopped |
+| `remove A` while B runs | A | pass: nothing of A is left, B answers with its data |
+| connections: browser → web, browser → API, API → database, worker → database | A | pass |
+| connections: dev server → API, browser → web → login | B | dev server → API is F3 (U6, `todo` in `pair-project-b.test.ts`); the login row is the next line |
+| two logins in **one** browser context at the same time | B | **`todo`**, fails: both environments are `127.0.0.1` with different ports, a browser keeps one `PHPSESSID` for the host, and the second login (which issues a new session id, as frameworks do) replaces the first. Owed by untouched 3.2 (a cookie name per environment by a mounted setting) or the room file's host names |
+| logout in A leaves B | B | holds with a context per environment (asserted); in one context it is only meaningful once the row above holds |
+| a hand-started copy beside B is reported by the collision check | A | **`todo`**: a container started by hand on B's network with B's alias `api`; `doctor` reports nothing yet (untouched 3.3) |
+| one deliberately wrong connection fails `verified` | A | **`todo`**: `verified` does not exist yet (truth file 2.2); project A's two variants are the wrong connections and are told apart by the driver (F6) |
+| cache, queue, files, mail connections | — | not in either fixture; a fixture case for them is added when the room file or the product roadmap needs the row |
+
+Found on the way: with PHP's defaults (`session.use_strict_mode` off, no new id on login) two
+logins in one context **do** hold — the second environment adopts the first one's unknown session
+id and keeps its own store under it. A fixture that logs in without a new session id would hide
+the collision; project B's login issues a new id, as a framework does.
