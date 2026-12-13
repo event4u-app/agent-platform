@@ -470,10 +470,31 @@ reaches every member's sessions.
       on the refusal or an unreadable pin. Stated limits (contract § The root's identity): a same-user writer of the
       home, a process started inside the swapped folder (the held original is refused as moved), Windows' person's
       act (way out: delete the pin file).
-- [ ] **5.5b Git's own steps** (from 5.5's verdict): measure on Linux (strace) and Windows which of `git worktree add`,
+- [x] **5.5b Git's own steps** (from 5.5's verdict): measure on Linux (strace) and Windows which of `git worktree add`,
       `fetch` and `update-ref` write by absolute path during their run, and whether `GIT_DIR=.` from a held folder
       keeps them relative; record what stays. Closes when each git call 5.5 lists has a measured row (macOS rows in
       5.5's panel record).
+      done (2026-12-13): `scripts/probes/git-midrun.mjs` (logic tested by `tests/git-midrun-probe.test.mjs`) swaps the
+      folder from git's own `reference-transaction` hook (a junction on Windows) for each call, held and by `-C`;
+      `.github/workflows/git-midrun-probe.yml` (manual, non-gating) ran it on ubuntu, windows and macos (git 2.56.1,
+      2.56.1.windows.2, 2.56.1; run 49071475284). 21 rows plus the Linux strace counts in
+      `docs/evidence/git-midrun-2026-12-13.md`. Measured: `GIT_DIR=.` from a held folder keeps the ref and reflog writes
+      relative (strace; held `fetch` and `update-ref -d` leave no change behind the link, their `-C` forms change it on
+      every platform); git's lock files go by absolute path even then (strace, Linux: `<git dir>/./refs/...lock`), so
+      after a swap the lock's commit or unlink reaches the path behind the link (finds nothing there: `fetch` exits 255, `update-ref -d` leaves `b1.lock` and
+      `packed-refs.lock` in the held folder); Windows refuses to rename a held folder (EBUSY), so the held forms have no
+      window there. What stays: the lock paths (5.5e), the add's absolute `GIT_DIR` (5.5e).
+- [ ] **5.5e The tree add's git directory and git's absolute lock paths** (from 5.5b's measurement,
+      `docs/evidence/git-midrun-2026-12-13.md`): (1) `addTreeHeld` (`NX:src/start-choice.ts:531`) holds the tree's
+      parent but passes the git directory as an absolute `GIT_DIR`, so a git directory swapped during the add gets the
+      add's writes there: measured on Linux, Windows and macOS, the branch's reflog `logs/refs/heads/<branch>` is
+      created behind the link (exit 255), and the `worktrees/<id>` entry and the branch are written by that path too
+      (strace); (2) in every held form git takes, commits and rolls back its lock files by an absolute path (strace,
+      Linux; the macOS rows leave the same locks; Windows refuses to rename a held folder), so after a swap a lock
+      of the same name behind the link would be renamed onto its ref there or deleted, and the failed commit leaves
+      its lock in the held folder (a later change of that ref is refused until it goes). Closes when the
+      add's git-directory writes are held (or the swap is shown to have no window) and the lock class is either closed
+      or recorded in ADR-012 with what is trusted, each with a step sweep or a probe row.
 - [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
