@@ -223,7 +223,7 @@ test("treeEnvironments (tree roadmap 4.6): one read-only status call; each envir
     { id: "app.a", state: "ready", tree: "a", trees: { app: { dir: "/r/.worktrees/a", source: "tree" }, api: { dir: "/api/.worktrees/a", source: "tree" } } },
     { id: "app.b", state: "parked", tree: "b", trees: { app: { dir: "/r", source: "main" } } },
     { id: 7, state: "ready" },
-  ], warnings: [] };
+  ], warnings: [], capabilities: ["removal-claim"] };
   const d = deps(() => ({ status: 0, stdout: JSON.stringify(body) }));
   assert.deepEqual(treeEnvironments(d.deps), { kind: "known", list: [
     { id: "app.a", state: "ready", dirs: ["/r/.worktrees/a", "/api/.worktrees/a"], tree: "a" },
@@ -237,11 +237,22 @@ test("treeEnvironments (tree roadmap 4.6): one read-only status call; each envir
   assert.deepEqual(treeEnvironments(deps(() => ({ status: null, stdout: "", timedOut: true })).deps), { kind: "unavailable", reason: "timeout" });
 });
 
+test("treeEnvironments (tree roadmap 4.8 (5)): an Agent Environment whose status names no removal-claim capability is unavailable, never an empty list", async () => {
+  const { treeEnvironments } = await import("../src/environment.js");
+  const list = [{ id: "app.a", state: "ready", tree: "a", trees: { app: { dir: "/r/.worktrees/a", source: "tree" } } }];
+  for (const capabilities of [undefined, [], ["something-else"], "removal-claim", [7]]) {
+    const body = { contract: ENVIRONMENT_CONTRACT, environments: list, warnings: [], ...(capabilities === undefined ? {} : { capabilities }) };
+    assert.deepEqual(treeEnvironments(deps(() => ({ status: 0, stdout: JSON.stringify(body) })).deps), { kind: "unavailable", reason: "no-removal-claim" }, JSON.stringify(capabilities));
+  }
+  const ok = { contract: ENVIRONMENT_CONTRACT, environments: list, warnings: [], capabilities: ["other", "removal-claim"] };
+  assert.equal(treeEnvironments(deps(() => ({ status: 0, stdout: JSON.stringify(ok) })).deps).kind, "known");
+});
+
 test("treeEnvironments (tree roadmap 4.7): the folders a start moving an environment still holds count as its folders", async () => {
   const { treeEnvironments } = await import("../src/environment.js");
   const body = { contract: ENVIRONMENT_CONTRACT, environments: [
     { id: "app.a", state: "starting", tree: "a", trees: { app: { dir: "/r/b", source: "flag" } }, holding: ["/r/.worktrees/a", 3] },
-  ], warnings: [] };
+  ], warnings: [], capabilities: ["removal-claim"] };
   assert.deepEqual(treeEnvironments(deps(() => ({ status: 0, stdout: JSON.stringify(body) })).deps), { kind: "known", list: [
     { id: "app.a", state: "starting", dirs: ["/r/b", "/r/.worktrees/a"], tree: "a" },
   ] });

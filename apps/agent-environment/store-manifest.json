@@ -197,7 +197,7 @@
       "name": "environment-ops",
       "path": ".event4u/environment/ops/<op>.json",
       "root": "home",
-      "format": "json: the operation record; <op>.events.jsonl beside it, one event per line (environment.md § Operations)",
+      "format": "json: the operation record; <op>.events.jsonl beside it, one event per line; <op>.worker beside it, the detached worker's pid or settled, created once; <op>.launch, the time up --detach started its worker, deleted once its pid is recorded (environment.md § Operations)",
       "writer": [
         "src/ops.ts"
       ],

@@ -145,6 +145,8 @@ test("5.3: a member's tree is removed alone, through the claim; the task folder 
 
 test("5.3: a member's tree with changes is kept, never forced, and the task folder and the other member stay", () => {
   const t = taskFolder();
+  // The bytes git checked out: with core.autocrlf (Windows' default) that is `a\r\n`, and writing `a\n` back is a change.
+  const checkedOut = fs.readFileSync(path.join(t.apiTree, "a.txt"));
   fs.writeFileSync(path.join(t.apiTree, "a.txt"), "changed\n");
   const r = removeTree(t.apiTree, { yes: true }, deps());
   assert.equal(r.removed, false);
@@ -152,10 +154,12 @@ test("5.3: a member's tree with changes is kept, never forced, and the task fold
   assert.ok(fs.existsSync(t.apiTree));
   assert.ok(fs.existsSync(t.libTree));
   // A file left in the task folder beside the trees keeps the folder after both trees went.
-  fs.writeFileSync(path.join(t.apiTree, "a.txt"), "a\n");
+  fs.writeFileSync(path.join(t.apiTree, "a.txt"), checkedOut);
   fs.writeFileSync(path.join(t.taskDir, "notes.txt"), "mine\n");
-  assert.equal(removeTree(t.apiTree, { yes: true }, deps()).removed, true);
-  assert.equal(removeTree(t.libTree, { yes: true }, deps()).removed, true);
+  const api = removeTree(t.apiTree, { yes: true }, deps());
+  assert.equal(api.removed, true, api.refused ?? "");
+  const lib = removeTree(t.libTree, { yes: true }, deps());
+  assert.equal(lib.removed, true, lib.refused ?? "");
   assert.equal(fs.readFileSync(path.join(t.taskDir, "notes.txt"), "utf8"), "mine\n", "a folder with anything else in it is never removed");
 });
 

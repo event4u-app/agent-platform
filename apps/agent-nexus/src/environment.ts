@@ -26,6 +26,8 @@ import { findOnPath } from "./tooling.js";
 
 export const ENVIRONMENT_CONTRACT = 1;
 export const ENVIRONMENT_INSTALL = "npm install -g @event4u/agent-environment";
+/** The capability `status --json` names when Agent Environment honours the removal claim; its `REMOVAL_CLAIM_CAPABILITY` is the same (a root test keeps them equal). */
+export const REMOVAL_CLAIM_CAPABILITY = "removal-claim";
 /** A read answers at once; nothing here waits on the container engine. */
 export const READ_TIMEOUT_MS = 10_000;
 /**
@@ -294,7 +296,7 @@ export interface EnvironmentOfTrees {
 
 export type TreeEnvironments =
   | { kind: "absent" }
-  | { kind: "unavailable"; reason: Unavailable }
+  | { kind: "unavailable"; reason: Unavailable | "no-removal-claim" }
   | { kind: "known"; list: EnvironmentOfTrees[] };
 
 /**
@@ -310,6 +312,10 @@ export function treeEnvironments(deps: EnvironmentDeps = {}): TreeEnvironments {
   if (r.kind !== "json") return r;
   if (r.exit !== 0) return { kind: "unavailable", reason: "failed" };
   if (!Array.isArray(r.json.environments)) return { kind: "unavailable", reason: "not-json" };
+  // An Agent Environment that does not honour Nexus's removal claim (older than tree 4.7) would start in a tree while it
+  // is removed, unseen: its list is not trusted, as one that does not answer (tree 4.8 (5)).
+  const caps = r.json.capabilities;
+  if (!Array.isArray(caps) || !caps.includes(REMOVAL_CLAIM_CAPABILITY)) return { kind: "unavailable", reason: "no-removal-claim" };
   const list: EnvironmentOfTrees[] = [];
   for (const e of r.json.environments as unknown[]) {
     if (typeof e !== "object" || e === null) continue;

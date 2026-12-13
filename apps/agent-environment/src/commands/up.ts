@@ -1,7 +1,7 @@
 import { begin, resolveTarget, runUp, pickId } from "../environment.js";
 import { capacityBeforeStart } from "../capacity.js";
 import { EnvError, EXIT, usage } from "../errors.js";
-import { follow, readOp, writeOp, type OpEvent } from "../ops.js";
+import { claimWorker, endLaunch, follow, markLaunch, readOp, writeOp, type OpEvent } from "../ops.js";
 import { loadManifest } from "../manifest.js";
 import { parseSwitchFlags } from "../selection.js";
 import { mustState, readState, RUNNING } from "../state.js";
@@ -43,9 +43,12 @@ export async function upCommand(c: Ctx, kind: "up" | "start"): Promise<number> {
   ensureSupervisor(c.env, c.deps);
   if (c.a.flags.has("detach")) {
     if (!b.joined) {
+      // Marked before the worker starts, so a reader while it names itself does not end the operation (tree 4.8 (3)).
+      markLaunch(c.env, b.op.id, c.deps.now());
       const pid = c.deps.spawnDetached(["__op", b.op.id]);
       const op = readOp(c.env, b.op.id);
       if (op && typeof pid === "number") writeOp(c.env, { ...op, pid }, c.deps.guard);
+      endLaunch(c.env, b.op.id);
     }
     if (!c.json) c.io.out(`follow it: agent-environment up ${id}\n`);
     return EXIT.ok;
@@ -68,6 +71,9 @@ function finish(c: Ctx, id: string, opId: string): number {
 /** The detached worker behind up --detach. */
 export async function opWorker(c: Ctx): Promise<number> {
   const opId = c.a.positional[1] as string;
+  // Named before it is read (tree 4.8 (3)): its parent may be cut off before it records this pid, and a reader that
+  // ended the operation first wins, so the worker then refuses instead of running an operation recorded as failed.
+  if (!claimWorker(c.env, opId, process.pid)) throw usage(`no running operation ${opId}`);
   const op = readOp(c.env, opId);
   if (!op || op.state !== "running") throw usage(`no running operation ${opId}`);
   await runUp(c.env, c.deps, op.env, opId, () => {});

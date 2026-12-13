@@ -326,26 +326,60 @@ the platform already has.
       the contract); every review-driven test proven sensitive by neutralising its mechanism.
 
 - [ ] **4.8 What the removal claim cannot cover yet** (open from 4.7's Codex review).
-      (1) agent-config's `worktree:cleanup apply` takes `--branch`, not a folder: Nexus re-reads that
-      the branch is still checked out in the claimed tree right before it asks, but a branch moved to
-      another tree between that read and agent-config's own inventory is not seen — closes with an
-      `apply` pinned to a path (lands in agent-config's repository, like 5.2). (2) A removal that runs
-      longer than the 5 minutes left of its claim loses it (a start then is not refused) — closes with
-      a claim the removal renews, or an `apply` that reports progress. (3) A rollback cut off between
-      removing a new record and releasing its slot leaves a slot row that only the next `up` of that
-      environment reuses, as does one reserved by a start cut off before its first record, and a
-      `--detach` parent cut off before it records the worker's pid leaves that operation to the pid
-      rule — closes with `sweep` releasing a slot row whose environment has no record. (4) A process
-      that can rewrite the repository's git directory (swap `.git/worktrees` for a link) can hide a
-      claim from Agent Environment, which reads it by path — closes as a stated limit by the owner, or
-      with a held read and the `gitdir` back-pointer checked. (5) An Agent Environment older than
-      4.7 reads no claim and Nexus cannot tell — closes with a capability in `status --json` that
-      Nexus requires, due with the product's first release (it is held back today). (6) Pre-existing,
-      found by the third review: `real()` in `NX:src/worktrees.ts` turns `\` into `/`, so on Linux
-      `/r/a\b` and `/r/a/b` name one row for `removeTree` and the branch-holder check — closes with a
-      platform-aware comparison and a test on a name holding a backslash.
-      Closes when: each is fixed with a test seen red first, or recorded as a stated limit by the owner.
+      Open: (1) agent-config's `worktree:cleanup apply` takes `--branch`, not a folder: Nexus re-reads
+      that the branch is still checked out in the claimed tree right before it asks, but a branch moved
+      to another tree between that read and agent-config's own inventory is not seen — closes with an
+      `apply` pinned to a path (lands in agent-config's repository, like 5.2).
+      Closes when: (1) is fixed with a test seen red first, or recorded as a stated limit by the owner.
       blocked: (1) lands in the agent-config repository through its own process (writer rule; `AC:` is frozen for writers here).
+      done (2026-12-13) (2) a removal longer than its claim: `NX:src/removal-claim.ts`
+      `renewWhileRemoving` runs a worker thread (the removal blocks the main thread in `spawnSync`) that
+      sets the claim's `at` to now every `CLAIM_RENEW_MS` (1 minute), in place, opened without O_CREAT
+      and without following a link, only while the file carries this removal's token; `removeTree`
+      stops it when it returns (also when the claim is kept for a slow agent-config). Chosen over an
+      `apply` reporting progress (agent-config's repository, and Nexus would still need a renewer).
+      Pinned by `NX:tests/worktrees.test.ts` 4.8 (2) (a claim written nine minutes "ago" is renewed
+      while agent-config blocks — red first: its `at` stayed; a kept claim is no longer renewed).
+      done (2026-12-13) (3) slot rows and the `--detach` cut-off: `AE:src/sweep.ts` `releaseUnrecorded`
+      releases a slot row whose environment has no record (nor anything at its place) under that
+      environment's lock taken without waiting, only while the engine lists nothing labelled for it
+      (`sweepDue` counts such rows; action `released`). `AE:src/ops.ts` `ops/<op>.worker`, created once
+      with O_EXCL: the detached worker (`opWorker`) names itself before it takes the operation up, a
+      reader that finds the recorded pid gone writes `settled` before it ends it failed — whoever is
+      first decides; `removeOp` deletes it. Codex review: `up --detach` also writes `ops/<op>.launch`
+      before it starts the worker and deletes it once the worker's pid is recorded, so while it is younger
+      than `LAUNCH_GRACE_MS` (30 s) and no worker named itself a reader leaves the operation running (a
+      worker still starting is not refused); markers are read without following a link, junk reads as
+      `settled`. Pinned by `AE:tests/claim-gaps.test.ts` (released; kept
+      while labelled resources exist or the engine is down; kept while a live process holds the lock;
+      a worker that named itself keeps its operation running although its parent is gone; a worker
+      starting after the operation was settled refuses and starts nothing; a gone worker fails it; a
+      launch within the grace stays running, past it fails; a marker replaced by a link is not followed;
+      the grace ends once the pid is recorded; second Codex pass: a marker is put in place whole by a
+      hard link; third: an empty one is being written for 5 s, then junk) —
+      red first: the row stayed, the operation was failed under a live worker, the late worker ran.
+      done (2026-12-13) (4) the claim read by path: closed in code. `AE:src/removal-claim.ts` `claimOn`
+      reads the admin folder held as the working directory (`inConfined`), reached folder by folder
+      from the real path of the folder holding the git directory with no link on the way, and checks
+      that its `gitdir` names this tree's `.git`; trusted (ADR-012 amendment): that folder's real path,
+      resolved once. Pinned by `AE:tests/claim-gaps.test.ts` (`.git/worktrees` swapped for a link to a
+      copy without the claim refuses; a `.git` file pointed at another tree's admin folder refuses; a
+      plain tree still starts) — red first: both starts ran.
+      done (2026-12-13) (5) the capability: `AE:src/commands/status.ts` `status --json` (list form)
+      carries `capabilities: ["removal-claim"]` (`AE:tests/snapshots/status-empty.json` pins the
+      shape; MCP's `status` passes it through); `NX:src/environment.ts` `treeEnvironments` answers
+      `unavailable` / `no-removal-claim` without it, and `environmentKeeps` keeps the tree naming the
+      update. Contract `AE:docs/contracts/environment.md` § `--json` shapes and § Trees Agent Nexus
+      removes; root `tests/removal-claim.test.mjs` keeps both constants equal. Pinned by
+      `NX:tests/environment-bridge.test.ts` 4.8 (5), `NX:tests/worktrees.test.ts` 4.8 (5),
+      `AE:tests/claim-gaps.test.ts` 4.8 (5) — red first.
+      done (2026-12-13) (6) `real()` in `NX:src/worktrees.ts` keys a path with `pathKey` (on Windows
+      `/` and `\` are one separator and case does not count; elsewhere `\` is part of a name). Sibling
+      search for the `\`→`/` construct in that file: 6 sites (`real`, `inventoryVerdicts`, `treeRows`,
+      `treeKey` now `keyOf`/`pathKey`; `treeMaker` (second Codex pass) and `taskFolderOf` (5.3, merged
+      meanwhile) through `shape`, which normalises only a Windows path).
+      Pinned by `NX:tests/worktrees.test.ts` 4.8 (6) (a tree named `x\y` is not `x/y` for `removeTree`
+      and agent-config's outcome; verdicts keyed apart; maker labels; a task folder's member) — red first.
 
 ## Phase 5 — Written down
 

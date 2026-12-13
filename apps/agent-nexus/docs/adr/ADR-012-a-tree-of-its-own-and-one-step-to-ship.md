@@ -241,6 +241,19 @@ taking the product's environment lock (a `plan` per project to learn the id, and
 product's private lock files). The shared shape is in Agent Environment's contract, § Trees Agent
 Nexus removes.
 
+Amended by tree 4.8 (2026-12-13), each a technical call: a removal renews its claim's `at` every
+minute while it runs, from a worker thread (the removal blocks the main thread in `spawnSync`),
+writing in place without creating or following a link, so a long removal keeps it — chosen over
+an `apply` that reports progress, which lands in agent-config's repository and still needs a
+renewer on Nexus's side. Agent Environment reads the admin folder held as its working directory,
+reached through no link from the real path of the folder holding the git directory, and checks
+git's `gitdir` back-pointer names the tree; so a git directory swapped for a link, or a `.git` file
+pointed at another tree's admin folder, refuses the start instead of hiding the claim. What is
+trusted: the real path of that folder, resolved once (a link above it is followed, as git does).
+Nexus trusts the protocol only when `status --json` names `"removal-claim"` in `capabilities`; an
+older Agent Environment keeps every tree, as one that does not answer. Still open: agent-config's
+`apply` takes a branch, not a folder (tree 4.8 (1), agent-config's repository).
+
 ## Not decided here
 
 - The push passing the harness's seam (harness 2.7) — when that seam exists.

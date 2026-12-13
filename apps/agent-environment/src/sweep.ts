@@ -3,22 +3,26 @@
 // past its retention, marks an operation whose process is gone as failed, and
 // drops finished operation records after a week. An engine error on one
 // environment is reported and the others still go.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import { type Deps, NoLongerDue, removeEnv, stopEnv, underEnvLock } from "./environment.js";
 import { listContainers, listResources, L, type Resource } from "./compose.js";
 import { EnvError, EXIT } from "./errors.js";
-import { type Env } from "./home.js";
+import { type Env, layout, openHome, withLock } from "./home.js";
 import { past } from "./lifetime.js";
 import { oldOps, readOp, removeOp, settle } from "./ops.js";
 import { rebuildLost } from "./rebuild.js";
 import { unshareEnv } from "./share.js";
 import { GATEWAY_SERVICE } from "./gateway.js";
-import { type EnvRecord, listStates, RUNNING, writeState } from "./state.js";
+import { listSlots, releaseSlot } from "./slots.js";
+import { ENV_ID, type EnvRecord, listStates, readState, RUNNING, writeState } from "./state.js";
 
 export const OP_KEEP_MS = 7 * 86_400_000;
 
 export interface SweepAction {
   env: string;
-  action: "stopped" | "removed" | "unshared" | "degraded" | "failed-op" | "error";
+  action: "stopped" | "removed" | "unshared" | "degraded" | "failed-op" | "released" | "error";
   detail: string;
 }
 
@@ -89,6 +93,7 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
       actions.push({ env: rec.id, action: "error", detail: (e as Error).message });
     }
   }
+  for (const a of await releaseUnrecorded(env, deps)) actions.push(a);
   let opsDropped = 0;
   for (const id of oldOps(env, now, OP_KEEP_MS)) {
     removeOp(env, id);
@@ -155,6 +160,54 @@ export async function reconcile(env: Env, deps: Deps, only?: string): Promise<Sw
   return actions;
 }
 
+/** Slot rows whose environment has no record: a start cut off before its first record, or a rollback cut off between removing a new record and releasing its slot (tree 4.8 (3)). */
+function unrecordedSlots(env: Env): string[] {
+  const home = openHome(env, false);
+  if (!home) return [];
+  return listSlots(env).map((s) => s.env).filter((id) => ENV_ID.test(id) && !recorded(home, env, id));
+}
+
+/** A record, or anything at its place (one that cannot be read, or looked at, is no absence). */
+function recorded(home: string, env: Env, id: string): boolean {
+  if (readState(env, id) !== null) return true;
+  try {
+    fs.lstatSync(path.dirname(layout(home).state(id)));
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
+/**
+ * Releases each slot row no record names, under that environment's lock (a start reserves the slot and writes the
+ * record under it, so a held lock is a start between the two and is left alone) and only while the engine has nothing
+ * labelled for it (a record lost while its containers run keeps the port its slot gives; `sweep` rebuilds it). An
+ * engine that does not answer releases nothing.
+ */
+async function releaseUnrecorded(env: Env, deps: Deps): Promise<SweepAction[]> {
+  const rows = unrecordedSlots(env);
+  const home = openHome(env, false);
+  if (!rows.length || !home) return [];
+  let labelled: Set<string>;
+  try {
+    labelled = new Set((await listResources(deps.engine, { owned: true })).map((r) => r.labels[L.id] ?? ""));
+  } catch {
+    return [];
+  }
+  const actions: SweepAction[] = [];
+  for (const id of rows) {
+    if (labelled.has(id)) continue;
+    try {
+      const freed = await withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs: 0 }, async () => (recorded(home, env, id) ? false : releaseSlot(env, id, deps.guard)));
+      if (freed) actions.push({ env: id, action: "released", detail: "its slot, which no record named (a start or its rollback was cut off)" });
+    } catch (e) {
+      if (e instanceof EnvError && e.exit === EXIT.busy) continue;
+      actions.push({ env: id, action: "error", detail: (e as Error).message });
+    }
+  }
+  return actions;
+}
+
 /** Whether any deadline or a dead operation needs sweep's work; lets every command skip the engine otherwise. */
 export function sweepDue(env: Env, now: Date): boolean {
   return listStates(env).some(
@@ -164,5 +217,5 @@ export function sweepDue(env: Env, now: Date): boolean {
       ((RUNNING.includes(rec.state) || rec.state === "failed") && past(rec.clocks.lifetime.deadline, now)) ||
       ((rec.state === "stopped" || rec.state === "parked" || rec.state === "failed") && past(rec.clocks.retention.deadline, now)) ||
       (rec.op !== null && rec.state === "starting"),
-  );
+  ) || unrecordedSlots(env).length > 0;
 }

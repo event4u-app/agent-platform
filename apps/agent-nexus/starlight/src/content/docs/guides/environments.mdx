@@ -70,7 +70,11 @@ installed nothing changes; installed but not answering, the tree stays, because
 whether an environment uses it is unknown. A removal marks the tree before it
 asks Agent Environment, so an `agent-environment up` or `start` that begins
 while the tree is being removed is refused (exit 3) instead of losing its
-folder; start it again once the removal is done or was refused.
+folder; start it again once the removal is done or was refused. The mark is
+renewed while a long removal runs. An Agent Environment too old to honour the
+mark (its `status --json` names no `removal-claim`) keeps every tree as one that
+does not answer, and the reason names the update
+(`npm install -g @event4u/agent-environment`).
 
 ## In the window
 

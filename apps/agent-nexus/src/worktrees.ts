@@ -52,8 +52,8 @@ import { pruneTaskFolder, removeLinkedTree, TREE_BRANCH_PREFIX, TREES_DIR } from
 import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
 import { canonical, pathKey } from "./git-facts.js";
-import { treeEnvironments, type TreeEnvironments } from "./environment.js";
-import { claimStillHeld, dropRemovalClaim, writeRemovalClaim } from "./removal-claim.js";
+import { ENVIRONMENT_INSTALL, REMOVAL_CLAIM_CAPABILITY, treeEnvironments, type TreeEnvironments } from "./environment.js";
+import { claimStillHeld, dropRemovalClaim, renewWhileRemoving, writeRemovalClaim } from "./removal-claim.js";
 
 export type TreeMaker = "nexus" | "nexus-earlier" | "claude" | "agent-config" | "task-folder" | "other";
 export const TREE_MAKERS: readonly TreeMaker[] = ["nexus", "nexus-earlier", "claude", "agent-config", "task-folder", "other"];
@@ -83,6 +83,23 @@ export function parseWorktreeList(out: string): TreeRow[] {
 }
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+/**
+ * A tree's path as a key (agent-config's verdicts, the listing, the round): on Windows `/` and `\` are one separator and
+ * case does not count; elsewhere a `\` is part of a folder name, so `/r/a\b` and `/r/a/b` are two trees (4.8 (6)).
+ */
+const keyOf = (p: string, platform: NodeJS.Platform = process.platform) => {
+  const win = platform === "win32";
+  const trailing = win ? /[\\/]+$/ : /\/+$/;
+  const stripped = p.replace(trailing, "");
+  // A root keeps one separator: `/` is not ``, and on Windows `C:\` is not `C:` (that drive's current folder).
+  const root = stripped === "" || (win && /^[a-z]:$/i.test(stripped));
+  return pathKey(root ? p.replace(trailing, "/") : stripped, platform);
+};
+/**
+ * A path's shape for matching folder names, trailing slashes dropped: a Windows path (on Windows, or spelled with a drive
+ * or a share) reads `\` as `/`; elsewhere a `\` is part of a folder name (4.8 (6)).
+ */
+const shape = (p: string, platform: NodeJS.Platform = process.platform) => (platform === "win32" || /^([a-z]:[\\/]|\\\\)/i.test(p) ? norm(p) : p.replace(/\/+$/, ""));
 /** A path as compared: forward slashes, and a Windows drive or share without case. */
 const cmp = (p: string) => (/^([a-z]:|\/\/[^/])/i.test(p) ? p.toLowerCase() : p);
 
@@ -99,10 +116,10 @@ export interface TaskFolderPlace {
  * root, it must be the same member path, so another member's place is never read as this one's. `root` keeps the
  * spelling of `row.path`. Null for every other tree. Pure.
  */
-export function taskFolderOf(row: Pick<TreeRow, "path" | "branch" | "main">, main: string): TaskFolderPlace | null {
+export function taskFolderOf(row: Pick<TreeRow, "path" | "branch" | "main">, main: string, platform: NodeJS.Platform = process.platform): TaskFolderPlace | null {
   if (row.main || !row.branch?.startsWith(TREE_BRANCH_PREFIX)) return null;
-  const p = norm(row.path);
-  const m = norm(main);
+  const p = shape(row.path, platform);
+  const m = shape(main, platform);
   if (cmp(p).startsWith(`${cmp(m)}/`)) return null;
   const parts = p.split("/");
   for (let i = parts.length - 3; i >= 1; i--) {
@@ -110,17 +127,18 @@ export function taskFolderOf(row: Pick<TreeRow, "path" | "branch" | "main">, mai
     const rootNorm = parts.slice(0, i).join("/");
     const member = parts.slice(i + 2).join("/");
     if (cmp(m).startsWith(`${cmp(rootNorm)}/`) && cmp(m.slice(rootNorm.length + 1)) !== cmp(member)) return null;
-    // norm only turns `\` into `/` and drops trailing slashes, so the root's length is the same in the given spelling.
+    // shape only turns `\` into `/` (Windows) and drops trailing slashes, so the root's length is the same in the given spelling.
     return { root: row.path.slice(0, rootNorm.length), task: parts[i + 1]!, member };
   }
   return null;
 }
 
 /** Who made a tree, from its folder (and in `.worktrees` its branch). See the header. Pure. */
-export function treeMaker(row: TreeRow, main: string): TreeMaker {
+export function treeMaker(row: TreeRow, main: string, platform: NodeJS.Platform = process.platform): TreeMaker {
   if (row.main) return "other";
-  const p = norm(row.path);
-  const m = norm(main);
+  // On Windows git prints `/` and a native path has `\`; elsewhere a `\` is part of a folder name (4.8 (6)).
+  const p = shape(row.path, platform);
+  const m = shape(main, platform);
   const trees = `${m}/${TREES_DIR}/`;
   if (p.startsWith(trees)) {
     const rest = p.slice(trees.length);
@@ -143,7 +161,7 @@ export interface Verdict {
  * fields read are `rows[].path`, `rows[].classification` and `rows[].reasons`
  * (tests/contract/worktree-inventory.test.mjs). Null when it is not that shape. Pure.
  */
-export function inventoryVerdicts(json: string): Map<string, Verdict> | null {
+export function inventoryVerdicts(json: string, platform: NodeJS.Platform = process.platform): Map<string, Verdict> | null {
   let o: unknown;
   try {
     o = JSON.parse(json);
@@ -156,7 +174,7 @@ export function inventoryVerdicts(json: string): Map<string, Verdict> | null {
   for (const r of rows as Record<string, unknown>[]) {
     if (typeof r?.path !== "string" || typeof r.classification !== "string") continue;
     const reasons = Array.isArray(r.reasons) ? r.reasons.filter((x): x is string => typeof x === "string") : [];
-    out.set(norm(r.path), { removable: r.classification === "safe", reasons: r.classification === "live" && !reasons.length ? ["live"] : reasons });
+    out.set(keyOf(r.path, platform), { removable: r.classification === "safe", reasons: r.classification === "live" && !reasons.length ? ["live"] : reasons });
   }
   return out;
 }
@@ -200,7 +218,7 @@ export interface TreeJson extends TreeRow {
 /** The rows with maker, verdict and the environment that keeps a tree. Without agent-config's answer every verdict is `unknown`. */
 export function treeRows(rows: readonly TreeRow[], main: string, verdicts: ReadonlyMap<string, Verdict> | null, sessionsAt: (p: string) => string[] = () => [], environments: EnvironmentsReader = () => ({ kind: "absent" })): TreeJson[] {
   return rows.map((r) => {
-    const v = verdicts?.get(norm(r.path));
+    const v = verdicts?.get(keyOf(r.path));
     const taskFolder = taskFolderOf(r, main);
     const environment = r.main ? null : environmentKeeps(r.path, environments, main, taskFolder?.task);
     // A tree the removal refuses is never listed as removable, whatever agent-config says.
@@ -232,7 +250,7 @@ export function treesCanGo(trees: readonly { path: string }[]): Candidate | null
 // ---------- an archived session's tree (4.5) ----------
 
 /** A tree path as agent-config's verdicts are keyed (`inventoryVerdicts`). */
-export const treeKey = norm;
+export const treeKey = (p: string, platform: NodeJS.Platform = process.platform): string => keyOf(p, platform);
 
 // ---------- a tree an environment still uses (4.6) ----------
 
@@ -269,6 +287,7 @@ export interface EnvironmentKeep {
 export function environmentKeeps(dir: string, read: EnvironmentsReader, main?: string, alsoNamed?: string): EnvironmentKeep | null {
   const envs = read();
   if (envs.kind === "absent") return null;
+  if (envs.kind === "unavailable" && envs.reason === "no-removal-claim") return { reason: `Agent Environment is older than the removal claim (its status names no "${REMOVAL_CLAIM_CAPABILITY}"), so a start in the tree while it is removed would not be refused: update it (\`${ENVIRONMENT_INSTALL}\`)`, environments: [] };
   if (envs.kind === "unavailable") return { reason: `Agent Environment did not answer (${envs.reason}), so whether an environment uses it is unknown: \`agent-environment status\` shows it`, environments: [] };
   const key = pathKey(canonical(dir));
   const below = (d: string) => {
@@ -363,6 +382,8 @@ export interface RemoveDeps {
   step?: (at: "claimed" | "removing") => void;
   /** The clock the claim is written and checked with; tests move it. */
   now?: () => Date;
+  /** How often the claim is renewed while the removal runs (4.8 (2)); tests shorten it. */
+  renewEveryMs?: number;
 }
 
 export interface RemoveResult {
@@ -389,15 +410,22 @@ function mainOf(git: GitRunner, dir: string): string | null {
   const r = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (r.status !== 0) return null;
   const common = r.stdout.trim();
-  return path.basename(common) === ".git" ? path.dirname(common) : null;
+  // git prints forward slashes on Windows; the main checkout is passed on (agent-config's apply, the claim, the result) as a native path.
+  return path.basename(common) === ".git" ? path.resolve(path.dirname(common)) : null;
 }
 
-const real = (p: string) => {
+/**
+ * A tree's folder as `removeTree` compares it: its real path, keyed for the platform (`pathKey`: on Windows `/` and `\`
+ * are one separator and case does not count; elsewhere a `\` is part of a name, so `/r/a\b` is not `/r/a/b`, tree 4.8 (6)).
+ */
+const real = (p: string, platform: NodeJS.Platform = process.platform) => {
+  let r: string;
   try {
-    return norm(fs.realpathSync.native(p));
+    r = fs.realpathSync.native(p);
   } catch {
-    return norm(path.resolve(p));
+    r = path.resolve(p);
   }
+  return pathKey(r, platform);
 };
 
 /** Folders whose ignored contents a build or install makes again; an ignored file under one never keeps a tree. */
@@ -491,11 +519,14 @@ export function removeTree(dir: string, o: { yes: boolean }, deps: RemoveDeps = 
   const claimed = o.yes ? writeRemovalClaim(native, main, now()) : null;
   if (claimed && "busy" in claimed) return { ...at, refused: claimed.busy };
   const claim = claimed && "claim" in claimed ? claimed.claim : null;
+  // Renewed while the removal runs (4.8 (2)), so a removal longer than the claim's window does not lose it.
+  const stopRenewing = claim ? renewWhileRemoving(claim, deps.renewEveryMs) : null;
   if (claim) deps.step?.("claimed");
   const keep = { claim: false };
   try {
     return removeClaimed(o, deps, { git, ac, asked, main, row, native, at, keep, ready: () => (claim ? claimStillHeld(claim, now()) : null) }, claimed && "failed" in claimed ? claimed.failed : null);
   } finally {
+    stopRenewing?.();
     if (claim && !keep.claim) dropRemovalClaim(claim);
   }
 }

@@ -45,6 +45,7 @@ environments/<id>/gateway/default.conf  the gateway's routes
 environments/<id>/env/<service>.env   rendered values (may hold secrets, D9)
 environments/<id>/env/compose.env     values for the model's own ${VAR}
 ops/<op>.json, ops/<op>.events.jsonl  operation records and their events
+ops/<op>.worker, ops/<op>.launch      who runs a detached operation, and its launch while unnamed (§ Operations)
 templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
 setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
 roots/<16 hex>.json                   the pinned device and inode of one environment repository's folder (§ Environment repository)
@@ -646,7 +647,21 @@ before they reach a command.
 ```
 
 `state` is `running`, `done` or `failed`; a running one whose pid is gone is
-failed by the next reader. Events, one JSON line each in `<op>.events.jsonl`:
+failed by the next reader, unless the worker it names lives. `ops/<op>.worker` is
+created once (O_EXCL): the detached worker behind `up --detach` creates it with its
+own pid before it takes the operation up, and a reader that finds the recorded
+pid gone creates it with `settled` before it ends the operation failed. Whoever
+creates it first decides, so a worker never runs an operation a reader already
+ended (it refuses), and an operation whose `--detach` parent was cut off before
+it recorded the worker's pid is not ended while that worker lives. The parent
+writes `ops/<op>.launch` (the time) before it starts the worker and deletes it once
+it recorded the worker's pid; while it is there and younger than 30 seconds, and
+no worker named itself yet, a reader leaves the operation running, so a worker
+still starting is not refused. A marker is put in place whole (written beside it,
+then hard-linked to its name; a file system without hard links creates it
+exclusively and writes it, and an empty one younger than 5 seconds counts as being
+written and decides nothing). Every marker is read without following a link; one
+that is no plain file, or holds neither a pid nor `settled`, reads as `settled`. Events, one JSON line each in `<op>.events.jsonl`:
 `{op, at, step, status: start|done|failed|info, detail}`. Steps in order:
 `render`, `model`, `create`, `data` (only with databases), `start`, `probe`.
 
@@ -663,7 +678,7 @@ while one runs is refused (exit 3).
 | `switch` | `{id, switch, value, was, applied, restarted[], started[], stopped[], state}` |
 | `reset` | `{id, databases[{database, from, copy}], template: {database, built}}` |
 | `caches` | `{caches[{volume, manager}], removed[]}` |
-| `status` | `{environments: [record…], warnings[]}` (every record carries `weight`; `<env> --services` also `switchValues`); with `<env>`: `{environment: record, warnings[]}`; `--tree <name>` (and `--project <id>`) lists only that tree's environments (the Nexus reader, `road-to-environments-started-from-nexus`); an id together with them is a usage error |
+| `status` | `{environments: [record…], warnings[], capabilities[]}` (`capabilities`: the protocols this product honours that Agent Nexus checks, today `["removal-claim"]`, § Trees Agent Nexus removes; every record carries `weight`; `<env> --services` also `switchValues`); with `<env>`: `{environment: record, warnings[]}`; `--tree <name>` (and `--project <id>`) lists only that tree's environments (the Nexus reader, `road-to-environments-started-from-nexus`); an id together with them is a usage error |
 | `lifetime` | `{id, state, clocks, maximum, defaultLifetime, changed[], relabelled, warnings[]}` |
 | `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
 | `url` | `{env, url, state, shared, shareUrl}` |
@@ -677,7 +692,7 @@ while one runs is refused (exit 3).
 | `setup` | `{repository, file, name, members[{name, path, dir, result: cloned\|fetched\|skipped\|failed, reason}], record, ok, unignored[]}`; exit 1 when a member failed |
 | `setup --undo` | `{repository, name, removed[{name, dir}], kept[{name, dir, reason}], record, note}`; `record` is `null` once nothing is left in it |
 | `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
-| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
+| `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|released\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
 | `home` | `{home, exists, stores[{name, path, secrets, delete_path}]}` |
 | `whoami` | `{caller: person\|agent, reason}` |
@@ -740,8 +755,15 @@ with `--read-only`; an engine that does not answer leaves the state as it is. Id
 engine error on one environment is reported and the others go on. Each stop,
 removal, unshare, failed-operation or degraded mark decides again on the record read under
 the environment's lock: one another process changed in between (a clock
-extended, a start) is left alone, with no action reported. Finished
-operation records older than 7 days are dropped.
+extended, a start) is left alone, with no action reported. A slot row whose
+environment has no record (a start cut off between reserving its slot and
+writing its first record, or a rollback cut off between removing a new record
+and releasing its slot) is released (action `released`) under that
+environment's lock, taken without waiting (a held lock is a start between the
+two and is left alone), and only while the engine lists nothing labelled for it
+(a record lost while its containers run keeps the port its slot gives; an engine
+that does not answer releases nothing). Finished operation records older than 7
+days are dropped.
 
 ## Capacity before a start
 
@@ -788,15 +810,27 @@ would lose its folder, so both sides write before they read:
   goes stale and Nexus's own removal is not tried. A file there, unlike one in the tree, does not make git refuse the
   removal. Without `--yes` nothing is claimed. A claim Nexus cannot write keeps the
   tree while Agent Environment is installed; one written whose neighbours cannot be
-  listed is deleted again. Nexus's steps run in the admin folder held as the working
-  directory; Agent Environment reads it by its path.
+  listed is deleted again. While the removal runs Nexus renews its claim every
+  minute, setting `at` to now in the file itself (opened without creating it and
+  without following a link, and only while it still carries this removal's
+  `token`), so a removal longer than the claim's window keeps it; the renewal stops
+  when `removeTree` returns, also when the claim is kept for a slow agent-config.
+  Nexus's steps run in the admin folder held as the working directory.
+- **Nexus trusts the protocol only when `status --json` names it:** its list form
+  carries `capabilities`, and without `"removal-claim"` there (an Agent Environment
+  older than this section) Nexus keeps every tree, as when Agent Environment is
+  installed but does not answer, and names the update.
 - **`up` and `start`** find the admin folder of every linked tree each folder lies in
   first (from each `.git` file on the way up, not only the nearest: a checkout of its
   own inside a tree goes with that tree; a main checkout has none, whatever the
   folder's `source`): a folder that is gone, a linked tree a main checkout still
   registers whose `.git` file is gone, or a `.git` file that cannot be read refuses.
   Then they write the record (`starting`) under the environment's lock, then read
-  every claim file, then whether the admin folder and the tree's `.git` file are still
+  the admin folder held as the working directory, reached folder by folder from the
+  real path of the folder holding the git directory with no link on the way (a git
+  directory or its `worktrees` swapped for a link refuses), with its `gitdir` (git's
+  back-pointer) naming this tree's `.git` (one naming another refuses), then every
+  claim file there, then whether the admin folder and the tree's `.git` file are still
   there (git and Nexus delete the tree before its entry, and the entry's files one by
   one). A claim that holds, an admin folder gone
   meanwhile, or one that cannot be looked at refuses the start with exit 3 and the
@@ -817,15 +851,9 @@ would lose its folder, so both sides write before they read:
 
 Whichever side comes second sees the first: Nexus keeps the tree with 4.6's reason,
 or the start is refused. The claim is the one file of Agent Nexus this product reads;
-it lies in the repository's git directory, not in a store of Nexus. Stated limits
-(open as tree 4.8): agent-config's `apply` takes a branch, so a branch moved to
-another tree between Nexus's check and agent-config's own inventory is not seen; a
-removal that runs longer than the 5 minutes left of its claim loses it; a slot row
-whose record a cut-off rollback removed is reused only by the next `up` of that
-environment (as one reserved by a start cut off before its first record); a process
-that can rewrite the repository's git directory can hide a claim; an Agent
-Environment older than this contract section does not read claims (the product is
-not released; a capability Nexus checks comes with the first release).
+it lies in the repository's git directory, not in a store of Nexus. Stated limit
+(open as tree 4.8 (1)): agent-config's `apply` takes a branch, so a branch moved to
+another tree between Nexus's check and agent-config's own inventory is not seen.
 
 ## Exit codes
 
