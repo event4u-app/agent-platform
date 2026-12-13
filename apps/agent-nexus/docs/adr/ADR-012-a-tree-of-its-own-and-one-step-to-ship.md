@@ -177,9 +177,13 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   emptied by plain names; the walk goes back by `..` and checks the folder it reaches. A link at any
   name is removed as a link, never entered or followed: nothing behind a link swapped in at any
   step (`removeTreeHeld`, `NX:tests/confined-held.test.ts`, whose sweep steps inside the walk).
+  The removed folder must still be the one the aside rename moved before anything in it goes; a
+  remove that stops after part of the folder went leaves the rest under its aside name (cleaned up
+  by `recoverAsides`), never a half-removed folder back under its name. On Windows a read-only file
+  (git's objects) is made writable and removed only while its name is the plain file seen.
   Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
   an empty folder put at that name inside the removed, aside-named tree would be removed instead
-  (environment-repository 5.5f).
+  (environment-repository 5.5f), and on Windows the instant between that re-check and the `chmod`.
 - **The way back from a hold.** On Linux the folder left is held open and returned to through
   `/proc/self/fd/<fd>`. On macOS `chdir("/dev/fd/<fd>")` is refused (`ENOTDIR`, measured with Node
   26 on macOS 26) and Windows has no such path, so there the return is by the folder's path and its
@@ -194,11 +198,14 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   (`registrationLeft`, `MadeWorktree` removal's `left`), never hidden.
 - **A held git directory's own folders.** Git opens `objects`, `refs`, `logs` (and a linked tree's
   common directory) by name after it starts. A git directory holding a link among its entries or
-  below those folders is refused before git starts (`linksBelow`, `gitDirLink`; Nexus's fetches,
-  `worktree add`, `update-ref -d`, Agent Environment's member fetch). Trusted: the moment between
-  that check and git opening a folder, which is git's own run and is measured by
-  environment-repository 5.5b; the sweeps observe steps at the return of a Node call and cannot
-  step inside git's run.
+  below those folders (`reftable` too) is refused, checked in the hold that starts git
+  (`linksBelow` enters each folder held; `gitDirLink`; Nexus's fetches, `worktree add`,
+  `update-ref -d`, Agent Environment's member fetch). Git takes the common directory from a
+  `commondir` file: a standalone `.git` with one is refused, and a linked tree's must name the
+  checked common directory. Trusted: the moment between that check and git opening a folder, which
+  is git's own run (environment-repository 5.5b's measurement, 5.5e); the sweeps observe steps at
+  the return of a Node call and cannot step inside git's run. `worktrees remove`'s own checks
+  before the identity is taken are environment-repository 5.5g.
 
 ## Not decided here
 

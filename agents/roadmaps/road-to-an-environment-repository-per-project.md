@@ -564,15 +564,35 @@ reaches every member's sessions.
       `NX:gui/src/v3/worktrees.test.tsx` (toast en+de), `apps/agent-environment/tests/setup.test.ts` (absent sweep, two
       link cases). What stays is recorded in ADR-012 § The confined removal and the hold: the return on macOS and
       Windows (5.5f), the instant before a now empty folder's `rmdir` (5.5f), and the moment between the link check and
-      git opening a folder, which is git's own run (5.5b).
+      git opening a folder, which is git's own run (5.5b's measurement, 5.5e).
+      review (Codex, read-only, 2026-12-13), fixed with a test each, seen red against the first version: the walk checks
+      the removed folder's identity as the aside rename saw it before it removes anything, and a refused remove puts the
+      entry back only while the name is free and the aside name still holds it; a remove stopped after part of a folder
+      went leaves the rest aside and throws "removed in part", never a half-removed folder under its name; `linksBelow`
+      enters each folder held and checked (a folder swapped during the scan is never read through), and every git call
+      runs its link check in the hold that starts git, after the remote lookups (`gitHeld`/`runGit` `guard`); a
+      `commondir` file is refused in a standalone `.git` (Nexus and Environment) and must name the checked common
+      directory for a linked tree's entry; `reftable` is in the checked set; `removeWorktree` binds its removal to the
+      tree and registration it checked; a registration that could not be read (not missing) is reported, a failed
+      `update-ref -d` says the branch stayed, and a start's rollback and a lost name race append what stayed; the
+      Windows chmod retry runs only while the name is the plain file seen; the hold's descriptor is closed on every way
+      out; `confined-ops`' interrupted-remove test stops the walk itself; snapshots compare bytes. Left as 5.5g:
+      `worktrees remove`'s own checks before the identity is taken (`NX:src/worktrees.ts`, changed concurrently).
 - [ ] **5.5f What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
       and Windows the return from a hold is by the earlier folder's path (Node has no `fchdir`; macOS refuses
       `chdir("/dev/fd/N")`): a path swapped meanwhile ends at the file system's root instead of the folder left; (2) the
       instant between the `lstat` of a now empty folder of a removed tree and its `rmdir` by name, in which an empty
-      folder put there would be removed. Closes when Node offers a held return (`fchdir`, or `chdir` to a descriptor's
+      folder put there would be removed; (3) on Windows, the instant between the re-checked `lstat` of a read-only file
+      whose remove was refused and the `chmod` that makes it writable. Closes when Node offers a held return (`fchdir`, or `chdir` to a descriptor's
       path on macOS) or `rmdir` relative to a descriptor and the hold uses it, with
       `NX:tests/confined-held.test.ts`'s return test asserting the folder left on every platform; re-check on each Node
       major.
+- [ ] **5.5g `worktrees remove`'s checks bound to the tree it removes** (from 5.5d's Codex review): `removeTree`
+      (`NX:src/worktrees.ts`) decides on the listed HEAD (merged) and the ignored files by path before
+      `removeLinkedTree` takes the tree's and its registration's identity, so another linked tree of the same repository
+      put at the path in between is removed on the first tree's checks. Closes when the identity is taken before those
+      checks and passed through (the HEAD bound to it), with a step sweep that puts a second linked tree at the path
+      after every step. Not done in 5.5d because the tree-removal start-claim lane changed `removeTree` at the same time.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
