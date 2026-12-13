@@ -16,7 +16,7 @@ test("up prints an operation id first, then progress lines, and ends ready", asy
   assert.match(lines[0].op, /^op-\d{14}-[0-9a-f]{6}$/);
   assert.equal(lines[0].env, "shop.main");
   assert.equal(lines[0].joined, false);
-  assert.ok(lines.every((l) => l.contract === 1));
+  assert.ok(lines.every((l) => l.contract === 2));
   const steps = lines.filter((l) => l.event === "progress" && l.status === "done").map((l) => l.step);
   assert.deepEqual(steps, ["render", "model", "create", "data", "start", "probe"]);
   const result = lines.at(-1);

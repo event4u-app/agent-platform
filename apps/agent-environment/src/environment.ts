@@ -17,7 +17,7 @@ import { claimOn, claimTargets } from "./removal-claim.js";
 import { BUILT_IN, checkClockValue, checkDuration, type Clock, type Clocks, deadlineOf, endShare, parseDuration, judgeLifetime, type LifetimeRules, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
 import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./manifest.js";
 import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
-import { probeGateway, probeLink, type HttpProbe } from "./probe.js";
+import { type CheckProbe, fetchCheck, probeGateway, probeLink, runChecks, type HttpProbe } from "./probe.js";
 import type { Notifier } from "./notify.js";
 import { type DbCoordinates, readSecrets, removeTreeFiles, renderAll, type RenderResult } from "./render.js";
 import { checkSwitchValue, type ChangeReader, gitChanges, meaningsOf, planSelection, resolveSwitches, type SelectionPlan, type SwitchState } from "./selection.js";
@@ -64,6 +64,8 @@ export interface Deps {
   packageDir?: () => string | null;
   /** How a tree's HEAD and uncommitted work are read (1.2); default: git. */
   heads?: HeadReader;
+  /** How the project's checks are asked (2.2); default: fetch from this machine. */
+  check?: CheckProbe;
 }
 
 export interface Target {
@@ -528,7 +530,23 @@ async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: Co
   results.push(gw);
   info(`gateway ${rec.url}: ${gw.ok ? gw.detail : `broken (${gw.detail})`}`);
   const broken = results.filter((r) => !r.ok);
-  return writeState(env, { ...rec, holding: undefined, links: results, state: broken.length ? "degraded" : "ready", reason: broken.length ? `broken: ${broken.map((b) => `${b.from} → ${b.to}`).join(", ")}` : null }, deps.now(), deps.guard);
+  const at = deps.now().toISOString();
+  // Three statements (2.2): reachable is today's probe; verified is the project's own checks, run only on a reachable environment.
+  const reachable = { ok: broken.length === 0, at, detail: broken.length ? `broken: ${broken.map((b) => `${b.from} → ${b.to}`).join(", ")}` : `every link and the gateway answered` };
+  let verified: EnvRecord["verified"] = null;
+  if (m.checks.length) {
+    if (!reachable.ok) verified = { ok: false, at, checks: [], detail: "not checked: the environment is not reachable" };
+    else {
+      const checks = await runChecks(deps.check ?? fetchCheck, rec.url, m.checks);
+      for (const c of checks) info(`check ${c.path}: ${c.ok ? c.detail : `failed (${c.detail})`}${c.required ? "" : " (optional)"}`);
+      const red = checks.filter((c) => c.required && !c.ok);
+      verified = { ok: red.length === 0, at: deps.now().toISOString(), checks, detail: red.length ? `failed: ${red.map((c) => `${c.path} (${c.detail})`).join(", ")}` : `${checks.filter((c) => c.required).length} required check(s) passed` };
+    }
+  }
+  const failedChecks = verified && !verified.ok && reachable.ok ? verified.checks.filter((c) => c.required && !c.ok) : [];
+  const state = !reachable.ok || failedChecks.length ? "degraded" : "ready";
+  const reason = !reachable.ok ? reachable.detail : failedChecks.length ? `check failed: ${failedChecks.map((c) => `${c.path} (${c.detail})`).join(", ")}` : null;
+  return writeState(env, { ...rec, holding: undefined, links: results, reachable, verified, state, reason }, deps.now(), deps.guard);
 }
 
 /** A step decided on a record read before the lock no longer holds for the record read under it (another process changed it). */

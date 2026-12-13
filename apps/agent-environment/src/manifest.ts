@@ -49,6 +49,20 @@ export interface Route {
   strip: boolean;
 }
 
+/** A check the project names (road-to-an-environment-that-says-what-it-runs 2.1): what a route must answer for the environment to count as verified. */
+export interface Check {
+  path: string;
+  /** HTTP status codes that pass; a redirect passes only when its status is listed (and `location` matches when given). */
+  status: number[];
+  /** Text the answer's body must contain (a marker the right service prints), null: not checked. */
+  text: string | null;
+  /** For a listed redirect: the Location it must point to (a prefix, path or URL), null: any. */
+  location: string | null;
+  timeoutSec: number;
+  /** A required check that fails makes the environment degraded; an optional one is shown only. */
+  required: boolean;
+}
+
 export interface GatewaySpec {
   image: string;
   routes: Route[];
@@ -155,6 +169,8 @@ export interface Manifest {
   /** `class`: synthetic or real, the record's data class derives from it (roadmap 7.5, 8.2); null when the manifest does not say. */
   data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[]; template: TemplateSpec | null; class: DataClass | null };
   links: Link[];
+  /** The project's own checks (2.1); empty: none, the status says "not checked". */
+  checks: Check[];
   switches: Record<string, SwitchSpec>;
   dependencies: Record<string, DependencySpec>;
   effects: EffectsSpec;
@@ -334,7 +350,7 @@ export function parseProjectFile(text: string, dir: string, file = path.join(dir
 }
 
 function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "checks", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -431,6 +447,23 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
     return { from: r.str(o.from, `links[${i}].from`, NAME), to: r.str(o.to, `links[${i}].to`, NAME), probe, timeoutSec: timeout };
   });
 
+  const checks = r.list(top.checks, "checks").map((x, i): Check => {
+    const w = `checks[${i}]`;
+    const o = r.obj(x, w, ["path", "status", "text", "location", "timeout", "required"]);
+    const p = r.str(o.path, `${w}.path`, ROUTE);
+    if (!routes.some((rt) => p === rt.path || p.startsWith(rt.path.endsWith("/") ? rt.path : `${rt.path}/`))) r.bad(`${w}.path`, `${p} is behind no gateway route (routes: ${routes.map((rt) => rt.path).join(", ")})`);
+    const raw = o.status === undefined ? [200] : Array.isArray(o.status) ? o.status : [o.status];
+    const status = raw.map((v) => Number(v));
+    if (!status.length || status.some((n) => !Number.isInteger(n) || n < 100 || n > 599)) r.bad(`${w}.status`, "HTTP status codes, 100 to 599");
+    const timeout = o.timeout === undefined ? 10 : Number(o.timeout);
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 300) r.bad(`${w}.timeout`, "seconds, 1 to 300");
+    const text = o.text === undefined ? null : r.str(o.text, `${w}.text`);
+    if (text !== null && (text.length === 0 || text.length > 200)) r.bad(`${w}.text`, "1 to 200 characters");
+    const location = o.location === undefined ? null : r.str(o.location, `${w}.location`);
+    if (location !== null && !status.some((n) => n >= 300 && n < 400)) r.bad(`${w}.location`, "a location needs a redirect status (3xx) in status");
+    return { path: p, status: [...new Set(status)], text, location, timeoutSec: timeout, required: r.bool(o.required, `${w}.required`, true) };
+  });
+
   const switches = parseSwitches(r, top.switches, top.dev_servers, repo);
   const dependencies: Record<string, DependencySpec> = {};
   for (const [svc, v] of Object.entries(r.map(top.dependencies, "dependencies"))) {
@@ -458,7 +491,7 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, checks, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
 }
 
 function relPath(r: Reader, v: unknown, where: string): string {

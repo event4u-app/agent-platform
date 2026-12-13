@@ -214,7 +214,7 @@ test("the project command: --json view, exit 1 when no environment repository is
   const r = run(home, ["project", "--json"], { cwd: repo });
   assert.equal(r.status, 0, r.stderr);
   const out = json(r);
-  assert.equal(out.contract, 1);
+  assert.equal(out.contract, 2);
   assert.equal(out.name, "shop");
   assert.equal(out.repository, fs.realpathSync.native(repo));
   assert.equal(out.environment, false);

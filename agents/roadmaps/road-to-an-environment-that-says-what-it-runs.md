@@ -106,14 +106,14 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 
 ## Phase 2 — Checks the project names
 
-- [ ] **2.1 `checks` in the manifest.** Per route: path, allowed status codes, expected text or
+- [x] **2.1 `checks` in the manifest.** Per route: path, allowed status codes, expected text or
       marker, timeout, `required: true|false`. Parsed and shown by `init --update` and the
       manifest reference.
-- [ ] **2.2 Three statements.** The record and `--json` carry `sources` (Phase 1 agrees),
+- [x] **2.2 Three statements.** The record and `--json` carry `sources` (Phase 1 agrees),
       `reachable` (today's probe) and `verified` (every required check passed, with time and
       detail). A required check red → `degraded`, never `verified`. A manifest without checks →
       `verified: null`, shown as "not checked". Contract version bumped for strict readers.
-- [ ] **2.3 Negative tests.** 404 at the expected path, 200 from the wrong service, an unexpected
+- [x] **2.3 Negative tests.** 404 at the expected path, 200 from the wrong service, an unexpected
       redirect and a missing required tree each end without `verified`; an expected login
       redirect passes.
 - [ ] **2.4 Every surface.** CLI text, MCP, Agent Environment's window and Nexus show the three

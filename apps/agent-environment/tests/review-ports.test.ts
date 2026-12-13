@@ -104,7 +104,7 @@ test("home lists every store of the home with its path and delete path, and crea
   const r = spawnCli(["home", "--json"], { EVENT4U_ENVIRONMENT_HOME: home });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
-  assert.deepEqual([j.contract, j.home, j.exists], [1, home, false]);
+  assert.deepEqual([j.contract, j.home, j.exists], [2, home, false]);
   const declared = (JSON.parse(fs.readFileSync(path.join(APP_DIR, "store-manifest.json"), "utf8")).stores as { name: string; root: string; path: string }[]).filter((s) => s.root === "home" && s.path.startsWith(".event4u/environment/"));
   assert.deepEqual(j.stores.map((s: any) => s.name), declared.map((s) => s.name));
   for (const s of j.stores) {
@@ -123,9 +123,9 @@ test("--version and help with --json print the JSON contract", (t) => {
   const home = path.join(tempDir(t), "home");
   const v = JSON.parse(spawnCli(["--version", "--json"], { EVENT4U_ENVIRONMENT_HOME: home }).stdout);
   const pkg = JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8"));
-  assert.deepEqual(v, { contract: 1, version: pkg.version });
+  assert.deepEqual(v, { contract: 2, version: pkg.version });
   const h = JSON.parse(spawnCli(["help", "--json"], { EVENT4U_ENVIRONMENT_HOME: home }).stdout);
-  assert.equal(h.contract, 1);
+  assert.equal(h.contract, 2);
   assert.match(h.help, /^usage: agent-environment|agent-environment/);
   assert.equal(fs.existsSync(home), false);
 });

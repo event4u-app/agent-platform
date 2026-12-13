@@ -174,6 +174,8 @@ export interface RunOpts {
   clock?: Clock;
   engine?: FakeEngine;
   http?: Deps["http"];
+  /** The project's checks (2.2); default: no answer (a test that names checks names their answers). */
+  check?: Deps["check"];
   interfaces?: Deps["interfaces"];
   confirm?: Deps["confirm"];
   host?: Deps["host"];
@@ -221,6 +223,7 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
     ...(o.host ? { host: o.host, platform: o.platform ?? "darwin" } : {}),
     ...(o.ssh ? { ssh: o.ssh } : {}),
     ...(o.step ? { step: o.step } : {}),
+    ...(o.check ? { check: o.check } : {}),
   };
 }
 
