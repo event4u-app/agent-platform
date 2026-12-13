@@ -77,8 +77,10 @@ under `actions:` (`test`, `migrate`, anything you name) in that environment's ow
 containers, through its own Compose project; `logs` and `shell` are built in.
 The exit code is the action's, `--json` adds its output. Agents get the same over
 MCP (`environment_howto`, `environment_run`, never a shell), so nobody needs the
-project's own `make test`, which would reach the main stack. Nothing is written
-into the project's tree; to drop an action, remove its key from the manifest.
+project's own `make test`, which would reach the main stack. Agent Environment
+writes nothing into the project's tree for it (what the command itself writes
+through the bind mounts, `--probe-writes` below lists); to drop an action, remove
+its key from the manifest.
 See [the manifest § actions](docs/manifest.md#actions--named-actions).
 
 Before building anything for a project's setup, `agent-environment run <action>

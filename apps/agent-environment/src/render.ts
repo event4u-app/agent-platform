@@ -315,7 +315,14 @@ export function removeTreeFiles(files: readonly TreeFile[]): { removed: string[]
     } catch {
       continue;
     }
-    const untouched = kind === "stub-dir" ? st.isDirectory() && fs.readdirSync(f.path).length === 0 : st.isFile() && hashFile(f.path) === f.sha256;
+    // Recorded through real paths: a folder on the way that is a link now (or another folder) is not touched.
+    let parentReal: string | null = null;
+    try {
+      parentReal = fs.realpathSync.native(path.dirname(f.path));
+    } catch {
+      parentReal = null;
+    }
+    const untouched = parentReal === path.dirname(f.path) && (kind === "stub-dir" ? st.isDirectory() && fs.readdirSync(f.path).length === 0 : st.isFile() && hashFile(f.path) === f.sha256);
     if (!untouched) {
       kept.push(f.path);
       continue;

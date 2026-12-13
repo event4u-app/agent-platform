@@ -53,23 +53,39 @@ export function answerFor(rel: string, ignored: boolean, isDir: boolean, depende
   return { answer: "limit", why: "outside ignored paths: no volume or mount takes it without hiding project files; a named limit until gate-copy decides on a runtime copy" };
 }
 
-/** The tree folders the service's bind mounts come from, with the repository each lies in. */
-function treeBinds(service: Obj, rec: EnvRecord): { source: string; repo: string; root: string }[] {
-  const out: { source: string; repo: string; root: string }[] = [];
+const realOf = (p: string): string => {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+
+/**
+ * The tree folders the service's bind mounts come from, with the repository each lies in, matched by real path (a
+ * link to a tree is the tree). A bind of a folder that holds a tree would hand the container the live tree: refused.
+ */
+function treeBinds(service: Obj, rec: EnvRecord): { source: string; repo: string; root: string; rel: string }[] {
+  const out: { source: string; repo: string; root: string; rel: string }[] = [];
+  const trees = Object.entries(rec.trees).map(([repo, tr]) => ({ repo, root: tr.dir, real: realOf(tr.dir) }));
   for (const v of Array.isArray(service?.volumes) ? service.volumes : []) {
     if (v?.type !== "bind" || typeof v.source !== "string") continue;
-    for (const [repo, tr] of Object.entries(rec.trees)) {
-      if (below(v.source, tr.dir) !== null) {
-        out.push({ source: v.source, repo, root: tr.dir });
-        break;
-      }
+    const src = realOf(v.source);
+    const inside = trees.find((t) => below(src, t.real) !== null);
+    if (inside) {
+      out.push({ source: v.source, repo: inside.repo, root: inside.root, rel: below(src, inside.real) as string });
+      continue;
     }
+    const holds = trees.find((t) => below(t.real, src) !== null);
+    if (holds) throw refused(`${v.source} holds the tree ${holds.root}; mounted as it is it would let the setup write into the live tree, so it is not probed`);
   }
   return out;
 }
 
 export interface ProbeSetup {
   args: string[];
+  /** Removes the probe's own containers, networks and volumes (a Compose project of its own). */
+  down: string[];
   copies: { repo: string; root: string; copy: string }[];
   dir: string;
 }
@@ -100,11 +116,16 @@ export function prepareProbe(env: Env, rec: EnvRecord, t: ComposeTarget, service
     const b = binds.find((x) => x.source === v.source);
     if (!b) continue;
     const c = copies.find((x) => x.repo === b.repo) as ProbeSetup["copies"][number];
-    v.source = path.join(c.copy, below(v.source, b.root) as string);
+    v.source = path.join(c.copy, b.rel);
   }
+  // A Compose project of its own: the environment's named volumes (its data) are fresh ones here, so the setup
+  // never changes what the running environment holds; external ones (the shared download caches) stay.
+  const project = `${t.composeProject}-probe`;
+  ov.name = project;
   const file = path.join(dir, "compose.probe.json");
   writeGuarded("environment.overlay", file, `${JSON.stringify(ov, null, 2)}\n`, guard);
-  return { args: composeArgs({ ...t, overlay: file }, "run", "--rm", "--no-deps", "-T", service, ...command), copies, dir };
+  const pt = { ...t, overlay: file, composeProject: project };
+  return { args: composeArgs(pt, "run", "--rm", "--no-deps", "-T", service, ...command), down: composeArgs(pt, "down", "-v", "--remove-orphans"), copies, dir };
 }
 
 /** Compares the copies before and after and classifies every write; removes the copies. */

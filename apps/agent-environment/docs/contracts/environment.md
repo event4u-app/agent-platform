@@ -822,8 +822,11 @@ them); `null` with `engine` set when the engine did not answer.
 `run [<env>] <action> [<service>]` runs a named action in the environment's
 containers: `docker compose -p <compose project> -f <overlay> --env-file <home>
 --project-directory <tree> exec -T <service> <command>` (`mode: run`: `run --rm
---no-deps -T`, a new one-off container). Nothing is written into a tree: the
-command is the manifest's, the overlay and the env file are the home's. An
+--no-deps -T`, a new one-off container). Agent Environment writes nothing into a
+tree for it: the command is the manifest's, the overlay and the env file are the
+home's. What the command itself writes runs through the environment's bind
+mounts like any process of the project in its containers; `--probe-writes`
+(below) lists those writes before anyone relies on them. An
 environment id is `<project>.<tree>`; an action name has no dot, so the first word
 tells them apart.
 

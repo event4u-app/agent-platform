@@ -6,12 +6,23 @@ import { loadManifestOr, pickId, resolveTarget, target } from "../environment.js
 import { engineDown, refused, usage } from "../errors.js";
 import type { Manifest } from "../manifest.js";
 import { foreign } from "../mcp.js";
+import { redactForWrite } from "../vendor/secret-guard/index.js";
 import { type EnvRecord, mustState, readState, RUNNING } from "../state.js";
 import { fingerprint } from "../fingerprint.js";
 import { prepareProbe, readProbe } from "../probe-writes.js";
 import type { ComposeTarget } from "../compose.js";
 import type { ActionPlan } from "../actions.js";
 import { CONTRACT, type Ctx, targetOptions } from "./context.js";
+
+/** A command argument or a description leaving as data: credentials masked like an action's output. */
+function masked(text: string): string {
+  try {
+    return redactForWrite("mcp-answer", text).text;
+  } catch {
+    return "[withheld: the credential check is not working]";
+  }
+}
+const maskedAction = (a: ActionView): ActionView => ({ ...a, command: a.command.map(masked), description: a.description === null ? null : masked(a.description) });
 
 function manifestOf(rec: EnvRecord): Manifest {
   const m = loadManifestOr(rec);
@@ -46,7 +57,7 @@ export function actionsCommand(c: Ctx): number {
   const url = rec?.url ?? null;
   const shareUrl = rec?.share?.url ?? null;
   const human = `${id}  ${state}${url ? `  ${url}` : ""}${shareUrl ? `  shared at ${shareUrl}` : ""}\n${actions.map(actionLine).join("")}run one with: agent-environment run ${id} <action>\n`;
-  return c.emit({ env: id, state, url, shareUrl, actions }, human);
+  return c.emit({ env: id, state, url, shareUrl, actions: actions.map(maskedAction) }, human);
 }
 
 /** run [<env>] <action> [<service>] [--tail <n>]: a named action in the environment's containers; exits with its code. */
@@ -83,7 +94,7 @@ export async function runCommand(c: Ctx): Promise<number> {
   if (r.code !== 0 && engineUnanswered(r.stderr)) throw engineDown(`the container engine does not answer (${firstLine(r.stderr)})`);
   if (c.json) {
     const output = foreign(`${r.stdout}${r.stderr}`, `environment:${id}${p.service ? `/${p.service}` : ""}`);
-    c.io.out(`${JSON.stringify({ contract: CONTRACT, env: id, action: name, service: p.service, command: p.command, mode: p.mode, exit: r.code, output }, null, 2)}\n`);
+    c.io.out(`${JSON.stringify({ contract: CONTRACT, env: id, action: name, service: p.service, command: p.command.map(masked), mode: p.mode, exit: r.code, output }, null, 2)}\n`);
     return r.code;
   }
   c.io.out(r.stdout);
@@ -105,6 +116,8 @@ async function probeCommand(c: Ctx, rec: EnvRecord, m: Manifest, t: ComposeTarge
   } catch (e) {
     readProbe(setup, before, m, p.service, "");
     throw e;
+  } finally {
+    await c.deps.engine.run(setup.down, { timeoutMs: 300_000 }).catch(() => undefined);
   }
   if (r.code !== 0 && engineUnanswered(r.stderr)) {
     readProbe(setup, before, m, p.service, "");

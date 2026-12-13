@@ -324,6 +324,9 @@ function serverPassword(m: Manifest): string | null {
 
 export type Emit = (e: OpEvent) => void;
 
+const TRIP = "the shared Git state changed";
+const tripMessage = (paths: readonly string[], stopped = true): string => `${TRIP} while the environment started (${paths.join(", ")}); ${stopped ? "the environment is stopped, " : ""}nothing was restored; check what wrote there before starting it again`;
+
 const dbCoordinates = (m: Manifest, rec: EnvRecord): DbCoordinates[] => {
   const server = m.data.server;
   return m.data.databases.map((d) => ({ name: d.name, database: databaseName(rec.project, rec.slot, d.name), host: server?.container ?? "", port: server ? STRATEGIES[server.engine].port : 0 }));
@@ -415,6 +418,8 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     if (op) writeOp(env, { ...op, state, ended: deps.now().toISOString(), error }, deps.guard);
   };
   let current = "load";
+  let gitBefore: Map<string, ReturnType<typeof protectedGitState>> | null = null;
+  const trip = (): string[] => (gitBefore ? tripwire(gitBefore, new Map([...gitBefore.keys()].map((d) => [d, protectedGitState(d)] as const))) : []);
   try {
     const m = loadManifest(rec.manifest);
     const server = m.data.server;
@@ -424,7 +429,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     rec = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, dataClass: dc.class, dataClassSource: dc.source }, deps.now(), deps.guard);
 
     // The tripwire (untouched 1.1): the shared Git state of every tree, read now and again once the containers ran.
-    const gitBefore = new Map(Object.values(rec.trees).map((tr) => [tr.dir, protectedGitState(tr.dir)] as const));
+    gitBefore = new Map(Object.values(rec.trees).map((tr) => [tr.dir, protectedGitState(tr.dir)] as const));
 
     current = "render";
     step(current, "start");
@@ -442,7 +447,8 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     });
     // Recorded first, then made: a crash in between leaves a record `remove` reads, never a file nobody owns.
     rec = writeState(env, { ...rec, files: p.treeRecord }, deps.now(), deps.guard);
-    materialize(p.stubs, p.treeFiles, deps.guard);
+    const made = materialize(p.stubs, p.treeFiles, deps.guard);
+    if (made.notOurs.length) rec = writeState(env, { ...rec, files: rec.files.filter((f) => !made.notOurs.includes(f.path)) }, deps.now(), deps.guard);
     writeGuarded("environment.gateway", layout(home).gatewayConf(id), p.gatewayConf, deps.guard);
     writeGuarded("environment.overlay", p.t.overlay, `${JSON.stringify(p.ov, null, 2)}\n`, deps.guard);
     await validateOverlay(deps.engine, p.t, id);
@@ -488,21 +494,25 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     step(current, "start");
     await must(deps.engine, composeArgs(p.t, "up", "-d", "--remove-orphans"), "starting the containers", { timeoutMs: 1_800_000 });
     step(current, "done");
-    const tripped = tripwire(gitBefore, new Map([...gitBefore.keys()].map((d) => [d, protectedGitState(d)] as const)));
-    if (tripped.length) {
-      // Decision U-D4: the run stops, the evidence stays, the paths are named, nothing is restored on its own.
-      await must(deps.engine, composeArgs(p.t, "stop"), "stopping after a change to the shared Git state", { timeoutMs: 300_000 });
-      throw refused(`the shared Git state changed while the environment started (${tripped.join(", ")}); the environment is stopped, nothing was restored; check what wrote there before starting it again`, { paths: tripped });
-    }
 
     current = "probe";
     step(current, "start");
     rec = await probeAll(env, deps, rec, m, p.t, p.sel, (d) => step(current, "info", d));
+    // Read after readiness too: a service that writes there while it comes up is caught as well.
+    const tripped = trip();
+    if (tripped.length) {
+      // Decision U-D4: the run stops, the evidence stays, the paths are named, nothing is restored on its own.
+      await must(deps.engine, composeArgs(p.t, "stop"), "stopping after a change to the shared Git state", { timeoutMs: 300_000 });
+      throw refused(tripMessage(tripped), { paths: tripped });
+    }
     step(current, rec.state === "ready" ? "done" : "failed", rec.state === "ready" ? `ready at ${rec.url}` : (rec.reason as string));
     finish(rec.state === "ready" ? "done" : "failed", rec.state === "ready" ? null : rec.reason);
     return rec;
   } catch (e) {
-    const msg = e instanceof EngineFailure || e instanceof EnvError ? e.message : `unexpected: ${(e as Error).message}`;
+    let msg = e instanceof EngineFailure || e instanceof EnvError ? e.message : `unexpected: ${(e as Error).message}`;
+    // A start that failed after changing the shared Git state still names it; nothing was restored.
+    const tripped = msg.startsWith(TRIP) ? [] : trip();
+    if (tripped.length) msg = `${msg}; ${tripMessage(tripped, false)}`;
     step(current, "failed", msg);
     // A failed start keeps `holding`: containers of the earlier start may still use those folders until a stop or a start.
     rec = writeState(env, { ...mustState(env, id), state: "failed", reason: `${current}: ${msg}` }, deps.now(), deps.guard);
@@ -694,9 +704,14 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
     const oldEnv = Object.fromEntries(fs.existsSync(renderedDir) ? fs.readdirSync(renderedDir).filter((f) => f.endsWith(".env")).map((f) => [f.slice(0, -4), read(path.join(renderedDir, f))]) : []);
     const oldOv = JSON.parse(read(ovFile) ?? "{}") as Record<string, any>;
     const oldConf = read(layout(home).gatewayConf(id));
+    // Untouched 1.2–1.3: a mounted file's text counts like an env file's (the bind keeps its path, its content changes).
+    const mountTexts = (ov: Record<string, any>, svc: string): string =>
+      JSON.stringify(((ov.services?.[svc]?.volumes ?? []) as Record<string, any>[]).filter((v) => v?.type === "bind" && typeof v.source === "string" && v.source.startsWith(renderedDir)).map((v) => [v.target, read(v.source)]));
+    const oldMounts = Object.fromEntries(Object.keys(oldOv.services ?? {}).map((x) => [x, mountTexts(oldOv, x)]));
     const p = await prepare(env, deps, rec, m, sw, model);
     rec = writeState(env, { ...rec, files: p.treeRecord }, deps.now(), deps.guard);
-    materialize(p.stubs, p.treeFiles, deps.guard);
+    const made = materialize(p.stubs, p.treeFiles, deps.guard);
+    if (made.notOurs.length) rec = writeState(env, { ...rec, files: rec.files.filter((f) => !made.notOurs.includes(f.path)) }, deps.now(), deps.guard);
     const oldSvc = (oldOv.services ?? {}) as Record<string, unknown>;
     const newSvc = p.ov.services as Record<string, unknown>;
     const stopped = Object.keys(oldSvc).filter((x) => !(x in newSvc)).sort();
@@ -706,7 +721,7 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
       .filter((x) => {
         if (x === GATEWAY_SERVICE) return oldConf !== p.gatewayConf || JSON.stringify(oldSvc[x]) !== JSON.stringify(newSvc[x]);
         const envNow = p.rendered.envFiles[x] ? read(p.rendered.envFiles[x] as string) : null;
-        return (oldEnv[x] ?? null) !== envNow || JSON.stringify(oldSvc[x]) !== JSON.stringify(newSvc[x]);
+        return (oldEnv[x] ?? null) !== envNow || JSON.stringify(oldSvc[x]) !== JSON.stringify(newSvc[x]) || oldMounts[x] !== mountTexts(p.ov, x);
       })
       .sort();
     if (stopped.length) await must(deps.engine, composeArgs(t, "rm", "--stop", "--force", ...stopped), `removing ${stopped.join(", ")}`, { timeoutMs: 300_000 });
@@ -716,7 +731,7 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
     await syncJoins(deps, ovFile, rec.composeProject, rec.joined ?? [], p.sel.joins);
     if (started.length) await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", ...started), `starting ${started.join(", ")}`, { timeoutMs: 1_800_000 });
     if (restarted.length) await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", "--force-recreate", ...restarted), `recreating ${restarted.join(", ")}`, { timeoutMs: 1_800_000 });
-    let next = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, joined: p.sel.joins, files: p.treeRecord }, deps.now(), deps.guard);
+    let next = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, joined: p.sel.joins, files: rec.files }, deps.now(), deps.guard);
     next = await probeAll(env, deps, next, m, t, p.sel, () => {});
     return { ...base, applied: true, restarted, started, stopped, state: next.state };
   });

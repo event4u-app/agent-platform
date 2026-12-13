@@ -132,7 +132,8 @@ on the host reads it), is it written into the tree, and then only where `git
 check-ignore` confirms git ignores it, never over a file this environment did not
 write, recorded before it is written and removed by `remove` only while unchanged.
 Otherwise `up` is refused with the file and the reason. `plan` says which way each
-file goes. See [What Agent Environment may touch](contracts/environment.md#what-agent-environment-may-touch).
+file goes as the main checkout's Compose files have it; `up` decides on the tree's
+own resolved model, which wins where a tree changed its bind mounts. See [What Agent Environment may touch](contracts/environment.md#what-agent-environment-may-touch).
 
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
 `{{env.port}}`, `{{env.url}}`, `{{env.compose_project}}`,

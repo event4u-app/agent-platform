@@ -216,6 +216,9 @@ named actions, the profile — lives outside the project.
 - AC-3 U5 and U6 have regression tests that fail on today's code and pass after 2.1 and 2.2.
 - AC-4 An agent can test, migrate, read logs and open a shell in an environment through MCP
   alone, without knowing the project's own commands.
+  *Holds for test, migrate and logs (`environment_howto`, `environment_run`). A shell is not
+  offered over MCP: it is interactive and needs a person's terminal; an agent runs a declared
+  action instead. Recorded as a deviation from this criterion, open for the owner.*
 
 ## Stop rules
 

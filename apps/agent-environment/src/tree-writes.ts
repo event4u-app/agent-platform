@@ -167,17 +167,34 @@ export function stubsFor(points: readonly MountPoint[]): { stubs: TreeFile[]; re
       dirs.push(d);
       d = path.dirname(d);
     }
-    for (const x of dirs) stubs.set(x, { path: x, sha256: "", kind: "stub-dir" });
+    // Every path is recorded through the real path of its nearest existing folder, which must lie in the bind
+    // mount's real folder: a link on the way would make a mount point (and its removal) land outside the tree.
+    const realBase = realOf(d);
+    const realBind = realOf(p.bindSource);
+    if (realBase === null || realBind === null || rest(realBase, realBind) === null) {
+      refusals.push(`${p.service} mounts at ${p.target}, but ${d} leads out of the tree through a link; mount it at a container path outside the tree`);
+      continue;
+    }
+    const real = (x: string): string => path.join(realBase, path.relative(d, x));
+    for (const x of dirs) stubs.set(real(x), { path: real(x), sha256: "", kind: "stub-dir" });
     if (p.file) {
       const ignored = ignoredByGit(p.bindSource, [p.hostPath]);
       if (!ignored?.has(path.resolve(p.hostPath))) {
         refusals.push(`${p.service} mounts a file at ${p.target}; the engine would leave an empty file at ${p.hostPath}, which git ${ignored === null ? "cannot classify" : "would show"}; mount it at a container path outside the tree`);
         continue;
       }
-      stubs.set(p.hostPath, { path: p.hostPath, sha256: sha256(""), kind: "stub-file" });
+      stubs.set(real(p.hostPath), { path: real(p.hostPath), sha256: sha256(""), kind: "stub-file" });
     }
   }
   return { stubs: [...stubs.values()].sort((a, b) => a.path.length - b.path.length), refusals };
+}
+
+function realOf(p: string): string | null {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return null;
+  }
 }
 
 /** The tree files to write (host tools) and the refusals, checked before anything is recorded or written. */
@@ -187,19 +204,34 @@ export function treeFilesFor(tree: readonly FileDelivery[], dirOf: (d: FileDeliv
   for (const d of tree) {
     const why = treeFileRefusal(`env.${d.service}.deliver`, d.treePath, dirOf(d), previous);
     if (why) refusals.push(why);
-    else files.push({ path: d.treePath, sha256: sha256(d.text), kind: "file", text: d.text });
+    else {
+      // Recorded and written through the folder's real path, so `remove` can tell when a link was put in between.
+      const dir = realOf(path.dirname(d.treePath));
+      if (dir === null) refusals.push(`env.${d.service}.deliver: ${path.dirname(d.treePath)} does not exist`);
+      else files.push({ path: path.join(dir, path.basename(d.treePath)), sha256: sha256(d.text), kind: "file", text: d.text });
+    }
   }
   return { files, refusals };
 }
 
-/** Makes the recorded stubs and writes the tree files; call only after they are in the state (a crash leaves a record, never an orphan). */
-export function materialize(stubs: readonly TreeFile[], files: readonly (TreeFile & { text: string })[], guard?: GuardInput): void {
+/**
+ * Makes the recorded stubs and writes the tree files; call only after they are in the state (a crash leaves a record,
+ * never an orphan). Returns the stubs someone else made in between: they are not this environment's, and the caller
+ * takes them out of the record so `remove` never deletes them.
+ */
+export function materialize(stubs: readonly TreeFile[], files: readonly (TreeFile & { text: string })[], guard?: GuardInput): { notOurs: string[] } {
+  const notOurs: string[] = [];
   for (const s of stubs) {
-    if (exists(s.path)) continue;
-    if (s.kind === "stub-dir") fs.mkdirSync(s.path);
-    else fs.writeFileSync(s.path, "", { flag: "wx" });
+    try {
+      if (s.kind === "stub-dir") fs.mkdirSync(s.path);
+      else fs.writeFileSync(s.path, "", { flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      notOurs.push(s.path);
+    }
   }
   for (const f of files) writeGuarded("environment.tree-file", f.path, f.text, guard, false);
+  return { notOurs };
 }
 
 /** Refuses with every reason at once. */

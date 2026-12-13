@@ -329,5 +329,93 @@ test("1.5 run --probe-writes: the setup runs against copies of the trees; every 
   assert.equal(j.probe.gitStep, true, "a step that calls git is listed");
   assert.ok(noDifference(diffFingerprints(before, fingerprint(f.main))), "the developer's tree was never written");
   assert.equal(fs.existsSync(path.join(f.home, "environments", "shop.main", "probe")), false, "the copies are gone");
+  assert.equal(probeArgs[probeArgs.indexOf("-p") + 1], "ae-shop-0-probe", "a Compose project of its own: the environment's volumes are not the probe's");
+  assert.ok(f.engine.calls.some((c) => c.args.includes("ae-shop-0-probe") && c.args.includes("down")), "the probe's own resources are removed");
   assert.equal((await cli(f, ["run", "logs", "--probe-writes"])).code, 2, "a built-in is not probed");
+});
+
+test("1.1 the tripwire also names a change on a start that fails, and one made while the services come up", async (t) => {
+  const f = fixture(t, CLEAN);
+  lived(f.main);
+  const run = f.engine.run.bind(f.engine);
+  f.engine.run = async (args, opts) => {
+    if (args.includes("up") && args.includes("-d")) {
+      fs.writeFileSync(path.join(f.main, ".git", "hooks", "pre-push"), "#!/bin/sh\n");
+      return { code: 1, stdout: "", stderr: "container exited" };
+    }
+    return run(args, opts);
+  };
+  const r = await cli(f, ["up", "--json"]);
+  assert.equal(r.code, 1);
+  assert.match(r.lines().at(-1).reason, /container exited.*the shared Git state changed while the environment started \(.*hooks\/pre-push\); nothing was restored/);
+  const g = fixture(t, CLEAN);
+  lived(g.main);
+  const grun = g.engine.run.bind(g.engine);
+  g.engine.run = async (args, opts) => {
+    // A link probe: the service is up and writes the configuration while it becomes ready.
+    if (args.includes("exec") && args.includes("wget")) fs.appendFileSync(path.join(g.main, ".git", "config"), "[x]\n");
+    return grun(args, opts);
+  };
+  assert.match((await cli(g, ["up", "--json"])).lines().at(-1).reason, /the shared Git state changed .*common git directory config\); the environment is stopped/);
+});
+
+test("1.2 a mount point is never made, nor removed, through a link out of the tree", async (t) => {
+  const f = fixture(t);
+  realGit(f.main, ["api/conf/"]);
+  const outside = path.join(f.root, "outside");
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(f.main, "api", "conf"));
+  const ov = { services: { api: { volumes: [{ type: "bind", source: path.join(f.main, "api"), target: "/app" }, { type: "volume", source: "c", target: "/app/conf/cache" }] } } };
+  const s = stubsFor(mountPointsInTrees(ov, [f.main]));
+  assert.deepEqual(s.stubs, []);
+  assert.match(s.refusals[0] ?? "", /leads out of the tree through a link/);
+  // A recorded mount point whose folder became a link is kept, never removed through it.
+  const { removeTreeFiles } = await import("../src/render.js");
+  fs.mkdirSync(path.join(outside, "cache"));
+  const r = removeTreeFiles([{ path: path.join(f.main, "api", "conf", "cache"), sha256: "", kind: "stub-dir" }]);
+  assert.deepEqual(r.removed, []);
+  assert.ok(fs.existsSync(path.join(outside, "cache")));
+});
+
+test("1.2 a mount point someone else made between the record and the start is taken out of the record, never removed", async (t) => {
+  const f = fixture(t);
+  const { materialize } = await import("../src/tree-writes.js");
+  const dir = path.join(f.main, "api", "node_modules");
+  fs.mkdirSync(dir);
+  assert.deepEqual(materialize([{ path: dir, sha256: "", kind: "stub-dir" }], []).notOurs, [dir]);
+});
+
+test("1.5 a bind of a folder that holds the tree is refused, never probed against the live tree", async (t) => {
+  const f = fixture(t, `${MANIFEST}actions:\n  setup: { service: api, command: [make] }\n`);
+  realGit(f.main);
+  (f.engine.model as Record<string, any>).services.api.volumes.push({ type: "bind", source: f.root, target: "/all" });
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const r = await cli(f, ["run", "setup", "--probe-writes", "--json"]);
+  assert.equal(r.code, 2, "refused");
+  assert.match(r.stdout + r.stderr, /holds the tree .*not probed/);
+});
+
+test("2.3 another service carrying the same alias is not the same wiring; a container's network namespace is outside", () => {
+  const before = { services: { web: { networks: { a: null } }, api: { networks: { a: { aliases: ["backend"] } } }, other: { networks: { a: { aliases: ["backend"] }, b: null } } }, networks: { a: {}, b: {} } };
+  const after = structuredClone(before) as Record<string, any>;
+  after.services.api.networks = { b: { aliases: ["backend"] } };
+  assert.ok(compareWiring(before, after, new Set()).some((p) => /web can no longer reach backend at api/.test(p)));
+  const shared = { services: { web: { network_mode: "container:main-db" } } };
+  assert.ok(compareWiring({ services: { web: {} } }, shared, new Set()).some((p) => /shares the network of the container main-db/.test(p)));
+});
+
+test("1.3 a switch that changes only a mounted file's text recreates the service that mounts it", async (t) => {
+  const f = fixture(t, `${MANIFEST}switches:\n  flags: { off: { web: { X: "0" } }, on: { web: { X: "1" } } }\nmounts:\n  api: [ { target: /etc/flags.ini, text: "flags = {{switch.flags}}" } ]\n`);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const r = (await cli(f, ["switch", "flags", "on", "--json"])).json();
+  assert.ok(r.restarted.includes("api"), JSON.stringify(r));
+});
+
+test("3.1 a credential in an action's command or description is masked in actions --json and run --json", async (t) => {
+  const f = fixture(t, `${MANIFEST}actions:\n  deploy: { service: api, command: [push, --token, "${SECRET}"], description: "uses ${SECRET}" }\n`);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const a = await cli(f, ["actions", "--json"]);
+  assert.ok(!a.stdout.includes(SECRET), a.stdout);
+  const r = await cli(f, ["run", "deploy", "--json"]);
+  assert.ok(!r.stdout.includes(SECRET), r.stdout);
 });

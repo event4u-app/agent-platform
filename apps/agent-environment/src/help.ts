@@ -47,11 +47,11 @@ Commands
                        run a named action in the environment's containers
                        (compose exec, or run --rm for mode: run); exits with the
                        action's code, --json adds its output; only logs and shell
-                       take a service; shell needs a terminal. Nothing is written
-                       into the tree. --probe-writes runs a declared action once
-                       in a new container against copies of the trees and lists
-                       every write it makes there, with its answer (a volume, a
-                       mounted file, or a named limit)
+                       take a service; shell needs a terminal. Agent Environment
+                       writes nothing into the tree for it. --probe-writes runs a
+                       declared action once in a new container against copies of
+                       the trees and lists every write it makes there, with its
+                       answer (a volume, a mounted file, or a named limit)
   doctor               what in the Compose files keeps environments from running
                        side by side, and what on the engine this product does not
                        own; deletes nothing

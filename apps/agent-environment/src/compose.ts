@@ -281,11 +281,15 @@ export function compareWiring(before: Obj, after: Obj, excluded: ReadonlySet<str
     const [from, name] = k.split("→") as [string, string];
     if (excluded.has(from) || via.every((v) => excluded.has(v.owner))) continue;
     if (!(from in (after.services ?? {}))) continue;
-    if (!now.has(k)) out.push(`${from} can no longer reach ${name} (they met on ${[...new Set(via.map((v) => v.network))].join(", ")})`);
+    // The same service must still answer: another one that happens to carry the name is not the same wiring.
+    const owners = new Set((now.get(k) ?? []).map((v) => v.owner));
+    const lost = [...new Set(via.filter((v) => !excluded.has(v.owner) && !owners.has(v.owner)).map((v) => v.owner))];
+    for (const owner of lost) out.push(`${from} can no longer reach ${name}${owner === name ? "" : ` at ${owner}`} (they met on ${[...new Set(via.filter((v) => v.owner === owner).map((v) => v.network))].join(", ")})`);
   }
   const nets: Obj = after.networks ?? {};
   for (const [name, s] of Object.entries((after.services ?? {}) as Obj)) {
     for (const n of networksOf(s as Obj)) if ((nets[n] as Obj | undefined)?.external) out.push(`${name} joins ${n}, a network outside the environment`);
+    if (typeof (s as Obj)?.network_mode === "string" && (s as Obj).network_mode.startsWith("container:")) out.push(`${name} shares the network of the container ${(s as Obj).network_mode.slice(10)}, which is outside the environment`);
   }
   return out;
 }

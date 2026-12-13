@@ -265,7 +265,8 @@ export type EnvironmentSurface = "nexus" | "nexus-tray";
 export type EnvironmentSwitchState = "on" | "off" | "shared" | "own" | "built" | "watch";
 export type EnvironmentSetting = "clock.lifetime" | "clock.retention" | "clock.share" | "clock.warning";
 
-async function runEnvironment(args: string[]): Promise<EnvironmentAnswer> {
+/** `actionResult`: an answer that carries its own `exit` (a named action) is a result, also when that exit is not 0. */
+async function runEnvironment(args: string[], actionResult = false): Promise<EnvironmentAnswer> {
   let out: { code: number | null; stdout?: string; stderr?: string };
   try {
     out = await cli(args).execute();
@@ -275,6 +276,7 @@ async function runEnvironment(args: string[]): Promise<EnvironmentAnswer> {
   const json = spaceJson(out.stdout);
   if (!json) return { ok: false, reason: lacksCommand(out, args) !== null ? "lacking" : out.code === 0 ? "not-json" : "failed", message: "", code: out.code };
   const error = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : null;
+  if (actionResult && !error && typeof json.exit === "number") return { ok: true, value: json };
   if (out.code !== 0 || error) return { ok: false, reason: typeof error?.reason === "string" ? error.reason : "failed", message: typeof error?.message === "string" ? error.message : "", code: out.code, ...(error ? { detail: error } : {}) };
   return { ok: true, value: json };
 }
@@ -338,7 +340,7 @@ export const environmentLogs = (env: string, tail: number, service?: string, mac
 /** `environment actions <env> --machine m --json`: the named actions of an environment and its addresses (untouched 3.1). */
 export const environmentActions = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "actions", env, ...whereArgs(machine), "--json"]);
 /** `environment run <env> <action> --machine m --json`: one named action, never shell; the answer carries its own `exit`. */
-export const environmentRun = (env: string, action: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "run", env, action, ...whereArgs(machine), "--json"]);
+export const environmentRun = (env: string, action: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "run", env, action, ...whereArgs(machine), "--json"], true);
 /** `environment remove <env> --machine m --json`: parks it; its data stays (remove --data is not the window's). */
 export const environmentPark = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, ...whereArgs(machine), "--json"]);
 export const environmentUnshare = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, ...whereArgs(machine), "--json"]);
