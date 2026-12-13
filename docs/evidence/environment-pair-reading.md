@@ -259,3 +259,35 @@ Found on the way: with PHP's defaults (`session.use_strict_mode` off, no new id 
 logins in one context **do** hold — the second environment adopts the first one's unknown session
 id and keeps its own store under it. A fixture that logs in without a new session id would hide
 the collision; project B's login issues a new id, as a framework does.
+
+## 2.5 — measurement rules, and the first ten paired runs
+
+The rules are code: `tests/pair-measure.ts` (what a run records, the alternating order, the
+summary: median and maximum per value, machines never pooled, no percentile) with its own test
+`tests/pair-measure.test.ts`; `tests/pair-measure-run.test.ts` runs them
+(`AE_PAIR_MEASURE=<file.jsonl> AE_PAIR_RUNS=10 AE_PAIR_PROFILES=notes[,shop]`). Each line
+records machine, engine and its limit, base load (load average, running containers), profile,
+commit per repository, image IDs per service, data class, cold or warm, seconds to `ready`,
+memory peak of the environment's containers (sampled with `docker stats` during the start),
+disk delta (`docker system df`, which reports in rounded units) and leftovers after
+`remove --data` by kind, built images included.
+
+**`ready`, not `verified`:** the roadmap asks for time to `verified`, which does not exist yet
+(truth file 2.2); every record names this (`readyMeaning`). When `verified` lands, the same runs
+are repeated with it.
+
+First run: profile `notes` (project A), ten pairs in alternating order, on the owner's Mac
+(OrbStack 29.8.2, 18 CPUs / 15.7 GiB for the engine) **with the owner's own stacks running**
+(25 other containers, load average 14.6 at the first start). Records:
+`PL:docs/evidence/environment-pair-runs-2026-12-13.jsonl`.
+
+| Value (20 starts) | Median | Maximum |
+|---|---|---|
+| seconds to `ready` | 5.6 | 8.1 |
+| memory peak of one environment | 99 MiB | 136 MiB |
+| disk delta per start | 51 MB | 51 MB (the database volume after its setup; `df`'s resolution) |
+| leftovers after `remove --data` | 0 | 0 |
+
+By order: the environment started first in its pair reached `ready` in a median 4.6–4.8 s, the
+second in 5.8–6.3 s (both orders). Profile `shop` (builds) and a Linux machine are not measured
+yet; project B's leftovers include its built images (F5), which the record counts.
