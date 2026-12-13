@@ -7,6 +7,10 @@ import { engineDown, refused, usage } from "../errors.js";
 import type { Manifest } from "../manifest.js";
 import { foreign } from "../mcp.js";
 import { type EnvRecord, mustState, readState, RUNNING } from "../state.js";
+import { fingerprint } from "../fingerprint.js";
+import { prepareProbe, readProbe } from "../probe-writes.js";
+import type { ComposeTarget } from "../compose.js";
+import type { ActionPlan } from "../actions.js";
 import { CONTRACT, type Ctx, targetOptions } from "./context.js";
 
 function manifestOf(rec: EnvRecord): Manifest {
@@ -65,6 +69,7 @@ export async function runCommand(c: Ctx): Promise<number> {
   const p = planAction(m, t, id, name, service, tail);
   if (name !== "logs" && !RUNNING.includes(rec.state)) throw refused(`${id} does not run (state ${rec.state}); start it first: agent-environment start ${id}`);
   const engine = c.deps.engine;
+  if (c.a.flags.has("probe-writes")) return probeCommand(c, rec, m, t, p);
   if (p.interactive) {
     if (c.json || !c.io.tty || !engine.attach) throw refused(`${name} is interactive and needs a terminal: agent-environment run ${id} ${name}${service ? ` ${service}` : ""} at one`);
     return engine.attach(p.args);
@@ -83,5 +88,31 @@ export async function runCommand(c: Ctx): Promise<number> {
   }
   c.io.out(r.stdout);
   if (r.stderr) c.io.err(r.stderr);
+  return r.code;
+}
+
+/**
+ * run <action> --probe-writes (untouched 1.5): the action once in a new one-off container whose tree mounts point at
+ * disposable copies; every write it makes in a tree is listed with its answer. The developer's tree is never mounted.
+ */
+async function probeCommand(c: Ctx, rec: EnvRecord, m: Manifest, t: ComposeTarget, p: ActionPlan): Promise<number> {
+  if (p.interactive || p.service === null || (p.name === "logs" && !(p.name in m.actions))) throw usage(`--probe-writes runs a declared action once against copies of the trees; ${p.name} is ${p.interactive ? "interactive" : "built in"}`);
+  const setup = prepareProbe(c.env, rec, t, p.service, p.command, c.deps.guard);
+  const before = new Map(setup.copies.map((x) => [x.repo, fingerprint(x.copy)] as const));
+  let r: { code: number; stdout: string; stderr: string };
+  try {
+    r = await c.deps.engine.run(setup.args, { timeoutMs: ACTION_TIMEOUT_MS });
+  } catch (e) {
+    readProbe(setup, before, m, p.service, "");
+    throw e;
+  }
+  if (r.code !== 0 && engineUnanswered(r.stderr)) {
+    readProbe(setup, before, m, p.service, "");
+    throw engineDown(`the container engine does not answer (${firstLine(r.stderr)})`);
+  }
+  const report = readProbe(setup, before, m, p.service, `${r.stdout}${r.stderr}`);
+  const human = `${rec.id}: ${p.name} in ${p.service} ran against copies of the trees (exit ${r.code}); the trees themselves were not mounted
+${report.writes.length ? report.writes.map((w) => `  ${w.change.padEnd(8)} ${w.repository}:${w.path}${w.ignored ? " (ignored)" : ""} → ${w.answer}: ${w.why}\n`).join("") : "  no write in a tree\n"}${report.gitStep ? "  a step called git, which a linked worktree's .git cannot answer inside a container; listed, not fixed (the shared Git directory is never mounted)\n" : ""}`;
+  return c.emit({ env: rec.id, action: p.name, service: p.service, exit: r.code, probe: report, output: foreign(`${r.stdout}${r.stderr}`, `environment:${rec.id}/${p.service}`) }, human);
   return r.code;
 }

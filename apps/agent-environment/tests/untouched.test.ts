@@ -294,3 +294,40 @@ test("1.1b the engine leaves empty mount points in a bind-mounted tree", { skip:
   assert.equal(fs.statSync(path.join(f.main, "conf", "settings.conf")).size, 0, "an empty file where the file was mounted");
   assert.deepEqual(fs.readdirSync(path.join(f.main, "node_modules")), [], "an empty folder where the volume was mounted");
 });
+
+test("1.5 run --probe-writes: the setup runs against copies of the trees; every write is listed with its answer; the tree is untouched", async (t) => {
+  const f = fixture(t, `${MANIFEST}actions:\n  setup: { service: api, command: [composer, install] }\n`);
+  fs.writeFileSync(path.join(f.main, "api", "composer.lock"), "{}\n");
+  realGit(f.main, ["api/var/"]);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const before = fingerprint(f.main);
+  const run = f.engine.run.bind(f.engine);
+  let probeArgs: readonly string[] = [];
+  f.engine.run = async (args, opts) => {
+    const ovFile = args[args.indexOf("-f") + 1] as string;
+    if (args.includes("run") && ovFile.endsWith("compose.probe.json")) {
+      probeArgs = args;
+      const ov = JSON.parse(fs.readFileSync(ovFile, "utf8"));
+      const app = ov.services.api.volumes.find((v: any) => v.target === "/app").source as string;
+      fs.mkdirSync(path.join(app, "var", "cache"), { recursive: true });
+      fs.writeFileSync(path.join(app, "var", "cache", "x"), "1");
+      fs.writeFileSync(path.join(app, "composer.lock"), '{"changed": true}\n');
+      fs.writeFileSync(path.join(app, "generated.php"), "<?php\n");
+      return { code: 0, stdout: "fatal: not a git repository (or any of the parent directories): .git\n", stderr: "" };
+    }
+    return run(args, opts);
+  };
+  const r = await cli(f, ["run", "setup", "--probe-writes", "--json"]);
+  assert.equal(r.code, 0, r.stdout);
+  const j = r.json();
+  assert.deepEqual(probeArgs.slice(probeArgs.indexOf("run"), probeArgs.indexOf("run") + 5), ["run", "--rm", "--no-deps", "-T", "api"], "a new one-off container");
+  const byPath = Object.fromEntries(j.probe.writes.map((w: any) => [w.path, w]));
+  assert.deepEqual(Object.keys(byPath).sort(), ["api/composer.lock", "api/generated.php", "api/var"]);
+  assert.deepEqual([byPath["api/var"].change, byPath["api/var"].ignored, byPath["api/var"].answer], ["added", true, "volume"]);
+  assert.deepEqual([byPath["api/composer.lock"].change, byPath["api/composer.lock"].answer], ["changed", "limit"]);
+  assert.deepEqual([byPath["api/generated.php"].ignored, byPath["api/generated.php"].answer], [false, "limit"]);
+  assert.equal(j.probe.gitStep, true, "a step that calls git is listed");
+  assert.ok(noDifference(diffFingerprints(before, fingerprint(f.main))), "the developer's tree was never written");
+  assert.equal(fs.existsSync(path.join(f.home, "environments", "shop.main", "probe")), false, "the copies are gone");
+  assert.equal((await cli(f, ["run", "logs", "--probe-writes"])).code, 2, "a built-in is not probed");
+});

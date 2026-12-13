@@ -625,6 +625,7 @@ export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean,
     out.removed.files.push(...tf.removed);
     out.kept.files.push(...tf.kept);
     fs.rmSync(layout(home).rendered(id), { recursive: true, force: true });
+    fs.rmSync(path.join(layout(home).env(id), "probe"), { recursive: true, force: true });
     fs.rmSync(ov, { force: true });
     fs.rmSync(path.dirname(layout(home).gatewayConf(id)), { recursive: true, force: true });
     if (data) {

@@ -1,7 +1,7 @@
 // Argument parsing shared by every command.
 import { usage } from "./errors.js";
 
-const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo", "preview", "from-window", "update", "reach", "all-machines", "simulated"]);
+const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo", "preview", "from-window", "update", "reach", "all-machines", "simulated", "probe-writes"]);
 const MULTI = new Set(["tree", "switch", "repo", "with", "false-positive"]);
 const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface", "project", "dir", "name", "into", "machine", "ssh", "port", "expect", "tier", "on", "memory", "cpus"]);
 
@@ -59,7 +59,7 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   url: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
   logs: { options: ["manifest", "tree", "tail", "read-only"], positionals: [1, 3] },
   actions: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
-  run: { options: ["manifest", "tree", "tail"], positionals: [2, 4] },
+  run: { options: ["manifest", "tree", "tail", "probe-writes"], positionals: [2, 4] },
   lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for", "preview", "from-window"], positionals: [1, 2] },
   settings: { options: [], positionals: [1, 4] },
   mcp: { options: ["read-only"], positionals: [2, 2] },

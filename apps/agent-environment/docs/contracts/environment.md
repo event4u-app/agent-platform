@@ -817,6 +817,25 @@ tells them apart.
 
 **Way out:** an action is a manifest field; removing the key removes it.
 
+**What a setup writes (untouched 1.5).** `run [<env>] <action> --probe-writes`
+runs a declared action once in a new one-off container (`run --rm --no-deps -T`)
+whose bind mounts of the trees point at disposable copies in
+`<home>/environments/<id>/probe/`, and compares each copy before and after with
+the fingerprint. The developer's tree is never mounted, read-only or otherwise, so
+every write is listed, not only the first one a read-only mount would stop (this
+replaces the read-only mount the roadmap first named; the safety is the same, the
+list is complete). Per path (the topmost new folder, not its content): `change`
+(added, changed, removed), whether git ignores it, and the answer: `volume`
+(installed dependencies, or an ignored folder the setup fills: a volume per
+environment), `mounted-file` (an ignored file: render and mount it), or `limit`
+(outside ignored paths: a named limit until the gate-copy decision on a runtime
+copy). Setup runs inside the container: a linked worktree's `.git` names a host
+folder that does not resolve there, so a step that calls git fails; the output is
+read for it (`gitStep`), and it is listed, never fixed by mounting the shared Git
+directory. The copies are removed when the run ends (a leftover goes with
+`remove`). `--json`: `{ env, action, service, exit, probe: { service, writes:
+[ { repository, path, change, ignored, answer, why } ], gitStep }, output }`.
+
 ## Who may open
 
 A clock or default of `never`, a lifetime past the manifest's maximum, an

@@ -138,12 +138,17 @@ named actions, the profile — lives outside the project.
 - [x] **1.4 Overlay gaps.** Build-time secrets and host key mounts (`~/.ssh`) are dropped from a
       service whose runtime does not need them; a fixture service with both starts without them.
       *Done: `host_keys: [<service>]` keeps them; every other service drops `build.secrets`, `build.ssh`, `.ssh` and SSH-agent binds and `SSH_AUTH_SOCK`.*
-- [ ] **1.5 What a project's setup writes, found before anything is built for it.** The tree
+- [x] **1.5 What a project's setup writes, found before anything is built for it.** The tree
       mounted read-only and the project's setup run once inside the environment: the failing
       writes list exactly what it touches. Answer per path: a volume per environment (as G1.8
       already does), a mounted file, or a named limit. Where setup runs is stated: inside the
       container, where a linked worktree's `.git` file points to a host path; a setup step that
       calls git is listed, never fixed by mounting the shared git directory (U-D4).
+      *Mechanism done: `run [<env>] <action> --probe-writes` (`AE:src/probe-writes.ts`). Changed on the way:
+      the setup runs against disposable copies of the trees in the home instead of a read-only mount of
+      the tree; the developer's tree is still never written, and the list is complete instead of stopping
+      at the first write. Run here on the test fixture only; the runs on the two fixture projects of
+      `road-to-two-environments-side-by-side` and on the owner's project stay with blocker gate-copy.*
 - [ ] **1.6 A runtime copy as an opt-in profile mode (gated).** Gate: 1.5 shows a project's setup
       writing outside ignored paths that volumes cannot take, **and** the engine spike
       (`road-to-two-environments-side-by-side` 2.2) has a result. A private copy of the selected
@@ -179,10 +184,12 @@ named actions, the profile — lives outside the project.
       setting gives each its own session cookie name. Documented for PHP (`session.name`,
       `session.use_strict_mode`) and for one Node framework; the matrix of
       `road-to-two-environments-side-by-side` checks two logins in one browser context.
+      *Open: the PHP and Node examples are in `AE:docs/manifest.md` § Two environments on one host name; the check of two logins in one browser context belongs to the matrix of `road-to-two-environments-side-by-side`, whose fixture projects are not built yet.*
 - [ ] **3.3 Collision check, generic and read-only.** `doctor` reads the engine's networks and
       reports an alias present from more than one Compose project (U-D2), with project, service
       and network; shown in `doctor`, the window and Nexus's session card; off per project. No
       credentials, no second start, no write.
+      *Open: `doctor` reports `alias-collision` (text, `--json`, off with `doctor: { collisions: false }`). Not yet shown in Agent Environment's window (it has no doctor view) or on Nexus's session card (`apps/agent-nexus/src/environment-session.ts` would need a doctor reading, a field on `PlacedEnvironment` and translated card text).*
 - [x] **3.4 One writer per Compose project.** `doctor` reports a Compose project whose working
       folder is an environment's tree and that Agent Environment did not start, and never touches
       it. The README states the rule.

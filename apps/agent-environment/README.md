@@ -76,6 +76,11 @@ project's own `make test`, which would reach the main stack. Nothing is written
 into the project's tree; to drop an action, remove its key from the manifest.
 See [the manifest § actions](docs/manifest.md#actions--named-actions).
 
+Before building anything for a project's setup, `agent-environment run <action>
+--probe-writes` runs it once against copies of the trees and lists every file it
+writes there, with the answer for each (a volume per environment, a mounted file,
+or a named limit). The tree itself is never mounted for this.
+
 ## Environment repository
 
 A project's `<project>-environment` repository holds one `agent-environment.yml`
