@@ -98,9 +98,145 @@ export function readEvents(env: Env, id: string, from = 0): { events: OpEvent[];
   return { events, next: from + Buffer.byteLength(text.slice(0, end)) };
 }
 
-/** A running operation whose process is gone is failed; returns the record as it now stands. */
+/**
+ * Who runs an operation besides the process its record names (tree 4.8 (3)): `ops/<op>.worker`, created once with
+ * O_EXCL. A detached worker creates it with its own pid before it takes the operation up (`claimWorker`); a reader that
+ * finds the recorded process gone creates it with `settled` before it ends the operation failed. Whoever creates it
+ * first decides, so a worker never runs an operation a reader already ended, and an operation whose `--detach` parent
+ * was cut off before it recorded the worker's pid is not ended while that worker lives.
+ */
+const workerFile = (home: string, id: string): string => layout(home).op(id).replace(/\.json$/, ".worker");
+const SETTLED = "settled";
+
+/** A file's text read without following a link or waiting on a pipe; null when it is not a plain file. Throws as open does (ENOENT, ELOOP). */
+function readPlain(file: string): string | null {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** How long an empty marker counts as being written (the fallback without hard links writes it after creating it). */
+const WRITING_MS = 5_000;
+
+/**
+ * A worker marker's text: a pid or `settled`; `""` while an empty one is younger than WRITING_MS (being written);
+ * anything else (no plain file, an older empty one, junk) reads as `settled`.
+ */
+function readMarker(file: string): string {
+  const got = readPlain(file);
+  if (got === "") {
+    try {
+      if (Date.now() - fs.lstatSync(file).mtimeMs < WRITING_MS) return "";
+    } catch {
+      // gone meanwhile: settled below, and the caller tries again
+    }
+  }
+  return got !== null && (got === SETTLED || /^[1-9][0-9]{0,9}$/.test(got)) ? got : SETTLED;
+}
+
+/**
+ * The marker's text, created as `text` when there is none yet; null when it cannot be read or made. Put in place whole:
+ * written to a file of its own first, then hard-linked to the marker's name (which fails when it exists), so no reader
+ * ever sees it created but not yet written.
+ */
+function markWorker(home: string, id: string, text: string): string | null {
+  const file = workerFile(home, id);
+  const exists = (e: unknown) => (e as NodeJS.ErrnoException).code === "EEXIST";
+  for (let i = 0; i < 3; i++) {
+    const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}`;
+    let made: boolean;
+    try {
+      fs.writeFileSync(tmp, text, { flag: "wx", mode: FILE_MODE });
+      try {
+        fs.linkSync(tmp, file);
+        made = true;
+      } catch (e) {
+        if (exists(e)) made = false;
+        else {
+          // A file system without hard links: created exclusively and written at once (a reader in between sees it
+          // empty, which reads as settled; only the creator's own call returns its text).
+          try {
+            fs.writeFileSync(file, text, { flag: "wx", mode: FILE_MODE });
+            made = true;
+          } catch (e2) {
+            if (!exists(e2)) return null;
+            made = false;
+          }
+        }
+      }
+    } catch {
+      return null;
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+    if (made) return text;
+    try {
+      const got = readMarker(file);
+      // Being written: neither a worker nor settled yet, so nothing is decided on it.
+      return got === "" ? null : got;
+    } catch (e) {
+      // A link at its place (ELOOP, or EMLINK on some systems) is no worker; removed meanwhile: try to create it again.
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "ELOOP" || code === "EMLINK") return SETTLED;
+    }
+  }
+  return null;
+}
+
+/**
+ * How long after `up --detach` marked a launch its worker may take to name itself (tree 4.8 (3), Codex review): the
+ * parent may be cut off between starting the worker and recording its pid, and a reader in that moment would otherwise
+ * end an operation whose worker is still starting. Past it, a worker that has not named itself is gone.
+ */
+export const LAUNCH_GRACE_MS = 30_000;
+const launchFile = (home: string, id: string): string => layout(home).op(id).replace(/\.json$/, ".launch");
+
+/** `up --detach` marks the launch before it starts the worker; the time read by `settle` is the one written here. */
+export function markLaunch(env: Env, id: string, now: Date): void {
+  const home = openHome(env) as string;
+  if (!OP_ID.test(id)) return;
+  ensureDir(layout(home).ops);
+  fs.writeFileSync(launchFile(home, id), now.toISOString(), { flag: "wx", mode: FILE_MODE });
+}
+
+/** The parent recorded the worker's pid: the record names it now, so the grace is over. */
+export function endLaunch(env: Env, id: string): void {
+  const home = openHome(env, false);
+  if (home && OP_ID.test(id)) fs.rmSync(launchFile(home, id), { force: true });
+}
+
+/** Whether a launch was marked less than LAUNCH_GRACE_MS before `now` (read without following a link). */
+function launching(home: string, id: string, now: Date): boolean {
+  try {
+    const at = Date.parse(readPlain(launchFile(home, id)) ?? "");
+    return !Number.isNaN(at) && now.getTime() - at < LAUNCH_GRACE_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** A detached worker names itself before it takes `id` up; false when a reader already ended it (or another worker has it). */
+export function claimWorker(env: Env, id: string, pid: number): boolean {
+  const home = openHome(env, false);
+  if (!home || !OP_ID.test(id)) return false;
+  ensureDir(layout(home).ops);
+  return markWorker(home, id, String(pid)) === String(pid);
+}
+
+/** A running operation whose process is gone is failed, unless the worker it names lives; returns the record as it now stands. */
 export function settle(env: Env, rec: OpRecord, now: Date, guard?: GuardInput): OpRecord {
   if (rec.state !== "running" || alive(rec.pid)) return rec;
+  const home = openHome(env, false);
+  if (home && OP_ID.test(rec.id)) {
+    // A worker launched a moment ago may not have named itself yet: it is not ended while it may still be starting.
+    if (!fs.existsSync(workerFile(home, rec.id)) && launching(home, rec.id, now)) return rec;
+    const mark = markWorker(home, rec.id, SETTLED);
+    // A worker that named itself and lives runs it; one that cannot be looked at is not ended on a guess.
+    if (mark === null || (mark !== SETTLED && alive(Number(mark)))) return rec;
+  }
   const next: OpRecord = { ...rec, state: "failed", ended: now.toISOString(), error: `the process running it (${rec.pid}) ended before it finished` };
   writeOp(env, next, guard);
   return next;
@@ -156,4 +292,6 @@ export function removeOp(env: Env, id: string): void {
   if (!home || !OP_ID.test(id)) return;
   fs.rmSync(layout(home).op(id), { force: true });
   fs.rmSync(layout(home).opEvents(id), { force: true });
+  fs.rmSync(workerFile(home, id), { force: true });
+  fs.rmSync(launchFile(home, id), { force: true });
 }

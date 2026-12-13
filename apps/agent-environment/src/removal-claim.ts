@@ -11,10 +11,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { type ConfinedDir, inConfined, stillConfined } from "./vendor/app-support/plain-dir.js";
 
 /** A claim file's name is this, a token, and `.json`; Agent Nexus's `REMOVAL_CLAIM_PREFIX` is the same (a root test keeps them equal). */
 export const REMOVAL_CLAIM_PREFIX = "agent-nexus-removal.";
 const CLAIM_NAME = new RegExp(`^${REMOVAL_CLAIM_PREFIX.replace(/\./g, "\\.")}[^/\\\\]+\\.json$`);
+/** The capability `status --json` names when this product reads claims; Agent Nexus's `REMOVAL_CLAIM_CAPABILITY` is the same (a root test keeps them equal). */
+export const REMOVAL_CLAIM_CAPABILITY = "removal-claim";
 /** How long a claim holds: a removal takes seconds, and Nexus begins none later than half of this after its claim. */
 export const CLAIM_STALE_MS = 10 * 60_000;
 
@@ -130,32 +133,83 @@ function writtenAt(file: string): number {
   }
 }
 
+/** A folder on the way to an admin folder that is a link (or no folder): the claim there cannot be read as the tree's. */
+class NotPlain extends Error {}
+
 /**
- * Why the start must not go on in the tree of `t` at `now`, or null. Read in this order: every claim file in the admin
- * folder (one younger than CLAIM_STALE_MS by its `at`, or by the file's time when it cannot be read, holds), then the
- * admin folder itself (gone: the tree was removed after the start found it). A folder or claim that cannot be looked at
- * for another reason (permissions) holds: a removal is not raced on a guess.
+ * The admin folder `<git dir>/worktrees/<id>` reached folder by folder from the real path of the folder holding the git
+ * directory, each step a plain folder and no link (tree 4.8 (4)): a git directory or its `worktrees` swapped for a link
+ * to a copy without the claim is refused instead of read. `inConfined` then holds it as the working directory, so a
+ * swap after this check redirects nothing either.
+ */
+function heldAdmin(admin: string): ConfinedDir {
+  const gitDir = path.dirname(path.dirname(admin));
+  let dir = fs.realpathSync.native(path.dirname(gitDir));
+  for (const part of [path.basename(gitDir), "worktrees", path.basename(admin)]) {
+    dir = path.join(dir, part);
+    const st = fs.lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new NotPlain(`${dir} is ${st.isSymbolicLink() ? "a link" : "not a folder"}`);
+  }
+  const st = fs.lstatSync(dir, { bigint: true });
+  const held: ConfinedDir = { dir, message: `the admin folder ${admin} changed while it was read`, dev: st.dev, ino: st.ino };
+  if (!stillConfined(held)) throw new NotPlain(`${admin} is reached through a link`);
+  return held;
+}
+
+/**
+ * Why the start must not go on in the tree of `t` at `now`, or null. Read in this order: the admin folder, held and
+ * reached through no link, and its `gitdir` naming this tree's `.git` (git's own back-pointer: a `.git` file pointed at
+ * another tree's admin folder refuses); every claim file in it (one younger than CLAIM_STALE_MS by its `at`, or by the
+ * file's time when it cannot be read, holds); then the admin folder itself (gone: the tree was removed after the start
+ * found it). A folder or claim that cannot be looked at for another reason (permissions) holds: a removal is not raced
+ * on a guess.
  */
 export function claimOn(t: ClaimTarget, now: Date): string | null {
   if ("refused" in t) return t.refused;
   const removing = `Agent Nexus is removing the tree ${t.tree}; start it again once the removal is done or was refused (a mark older than ${CLAIM_STALE_MS / 60_000} minutes no longer holds)`;
   const gone = `the tree ${t.tree} is gone or being removed`;
-  let names: string[];
+  const unsafe = (why: string) => `the git admin folder of the tree ${t.tree} cannot be read safely (${why}), so whether Agent Nexus is removing it is unknown`;
+  let held: ConfinedDir;
   try {
-    names = fs.readdirSync(t.admin).filter((n) => CLAIM_NAME.test(n));
+    held = heldAdmin(t.admin);
   } catch (e) {
+    if (e instanceof NotPlain) return unsafe(e.message);
     return (e as NodeJS.ErrnoException).code === "ENOENT" ? gone : removing;
   }
-  for (const n of names) {
-    let at: number;
-    try {
-      at = writtenAt(path.join(t.admin, n));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
-      return removing;
-    }
-    if (!(now.getTime() - at > CLAIM_STALE_MS)) return removing;
+  let said: string | null;
+  try {
+    said = inConfined(held, (): string | null => {
+      let back: string;
+      try {
+        back = fs.readFileSync("gitdir", "utf8").trim();
+      } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "ENOENT" ? gone : removing;
+      }
+      let mine: string;
+      let named: string;
+      try {
+        mine = fs.realpathSync.native(path.join(t.tree, ".git"));
+        named = fs.realpathSync.native(path.resolve(held.dir, back));
+      } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "ENOENT" ? gone : removing;
+      }
+      if (named !== mine) return unsafe(`it names ${back}, not this tree's .git`);
+      for (const n of fs.readdirSync(".").filter((x) => CLAIM_NAME.test(x))) {
+        let at: number;
+        try {
+          at = writtenAt(n);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+          return removing;
+        }
+        if (!(now.getTime() - at > CLAIM_STALE_MS)) return removing;
+      }
+      return null;
+    });
+  } catch {
+    return removing;
   }
+  if (said !== null) return said;
   // Then the admin folder and the tree's own .git file: git and Nexus delete the tree before its entry, and the entry's
   // files (the claim among them) one by one, so a claim gone with its folder still standing means the tree is gone.
   for (const p of [t.admin, path.join(t.tree, ".git")]) {

@@ -149,7 +149,7 @@ test("mcp serve over stdio answers only JSON-RPC on stdout; mcp without serve is
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => l.id), [1, 2, null]);
-  assert.deepEqual(lines[1].result.structuredContent, { environments: [], warnings: [] });
+  assert.deepEqual(lines[1].result.structuredContent, { environments: [], warnings: [], capabilities: ["removal-claim"] });
   assert.equal(lines[2].error.code, -32700);
   const bad = spawnSync(process.execPath, [CLI, "mcp", "start"], { env: { ...process.env, EVENT4U_ENVIRONMENT_HOME: home }, encoding: "utf8" });
   assert.equal(bad.status, 2);

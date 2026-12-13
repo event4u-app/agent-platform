@@ -35,6 +35,7 @@ import { osNotifier } from "./notify.js";
 import { fetchProbe } from "./probe.js";
 import { hostRunner } from "./share.js";
 import { takeConfirmToken } from "./share-confirm.js";
+import { readSettings } from "./settings.js";
 import { sweep, sweepDue } from "./sweep.js";
 
 export { CONTRACT, type Io };
@@ -92,6 +93,13 @@ async function askTerminal(question: string): Promise<string | null> {
 }
 
 // The supervisor sweeps on its own; mcp serve sweeps per acting call, never for a read.
+/**
+ * The commands a default machine applies to (wherever-they-run 1.3): the ones that act on an
+ * environment. Settings, home, whoami, doctor, caches and sweep always read this machine, so the
+ * default can be read and changed here and this machine's own sweep keeps its own environments.
+ */
+const DEFAULTED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "switch", "reset", "unshare", "share"]);
+
 const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup", "machine", "__ship"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
@@ -173,8 +181,11 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       return EXIT.ok;
     }
     // --machine <name> (roadmap road-to-an-environment-on-another-machine): the command's own options are checked here, the command runs there.
-    const machine = command !== "machine" ? a.one.get("machine") : undefined;
-    if (machine !== undefined) {
+    const given = command !== "machine" ? a.one.get("machine") : undefined;
+    // No --machine: the default machine, for the commands it applies to; `--machine local` is always this one.
+    const chosen = given ?? (DEFAULTED.has(command) && !a.flags.has("all-machines") ? readSettings(io.env).machineDefault : undefined);
+    const machine = chosen === "local" ? undefined : chosen;
+    if (given !== undefined) {
       const own = new Map(a.one);
       own.delete("machine");
       checkCommand(command, { ...a, one: own });
@@ -197,7 +208,7 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       requirePerson(d.caller, command === "lifetime" ? "keeping a share open longer" : "sharing an environment in the network");
       if (confirmToken === undefined || confirmToken === "") throw refused(`the window's confirmation is missing; confirm in the window, or run agent-environment ${command} at a terminal`, { needs: "confirmation" });
     }
-    if (machine !== undefined) return await forwardCommand(c, command, argv);
+    if (machine !== undefined) return await forwardCommand(given === undefined ? { ...c, a: { ...a, one: new Map([...a.one, ["machine", machine]]) } } : c, command, argv);
     // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce; nor does a share preview (8.7).
     if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && !a.flags.has("preview") && sweepDue(io.env, d.now())) {
       const r = await sweep(io.env, d);

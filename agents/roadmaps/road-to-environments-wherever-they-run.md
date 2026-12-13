@@ -59,11 +59,11 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Phase 0 — Reading and boundaries
 
-- [ ] **0.1 Reading page** `PL:docs/evidence/environment-tiers-reading.md`: what each `machine`
+- [x] **0.1 Reading page** `PL:docs/evidence/environment-tiers-reading.md`: what each `machine`
       subcommand does today, what crosses to the host (trees, named secret keys, package), what
       the windows can and cannot do, and the network each tier exposes. Every later step cites it.
       verify: the page exists and names each `machine` subcommand with a file:line.
-- [ ] **0.2 Threat model per tier**, written before any code: who can reach an environment, what
+- [x] **0.2 Threat model per tier**, written before any code: who can reach an environment, what
       a tier-2 LAN share exposes compared with the laptop's, what a window's call may do on a
       remote host (the opening rules across the hop), and what a simulated machine's isolation
       does and does not protect (a container host is not a VM boundary). A tier whose model is
@@ -73,30 +73,34 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Phase 1 — One model of machines
 
-- [ ] **1.1 A machine has a tier.** `machine add <name> --ssh <alias> --tier own-site |
+- [x] **1.1 A machine has a tier.** `machine add <name> --ssh <alias> --tier own-site |
       own-remote | rented` (default `rented`, the safe network rule); `machine list --json`
       reports name, tier, reachability, install state and, when install found it, memory and
       the engine's limits. The laptop is the implicit machine `local` (tier 1).
       verify: a contract test pins `machine list --json`; an existing record without a tier
       reads as `rented`.
-- [ ] **1.2 Network rules follow the tier.** `share` on an `own-site` machine binds the company
+      done (2026-12-13): `AE:src/machine.ts` `Tier`, `checkTier`, `readMachines` (absent → `rented`); `machine add --tier`, `machine list [--reach]` (`reachable`, `memoryMiB`, `reason`, 15 s each). The engine's limits stay in `plan`'s machine verdict (`PL:docs/contracts/machine-capacity.md`), not in `list`. Tests in `AE:tests/machine.test.ts`.
+- [x] **1.2 Network rules follow the tier.** `share` on an `own-site` machine binds the company
       network like the laptop's share (same confirmation, same deadline, same `real` rule);
       on `own-remote` and `rented` it stays `machine connect` only.
       verify: tests for each tier — share refused on `rented`, allowed with confirmation on
       `own-site`; an agent's forwarded call is refused as locally.
-- [ ] **1.3 A default machine.** `machine.default` in the settings (`local` unless set); a
+      done (2026-12-13): `SHARE_TIERS` in `AE:src/commands/machine.ts`: share forwarded to `own-site` only; `--from-window` refused on every machine (the confirmation is a file on the laptop). Tests per tier, plus an agent's forwarded share refused on the host. Mutation-checked: letting `rented` share reds 2 tests.
+- [x] **1.3 A default machine.** `machine.default` in the settings (`local` unless set); a
       command without `--machine` runs there; `--machine local` always reaches the laptop.
       verify: a test that `up` without `--machine` goes to the default; the setting appears in
       `settings --json` with its source.
-- [ ] **1.4 One status across machines.** `status --all-machines --json` reads every installed
+      done (2026-12-13): setting `machine.default` (`AE:src/settings.ts`; a person's act unless `local`), applied in `AE:src/cli.ts` `DEFAULTED` to the commands on an environment only; settings, home, whoami, doctor, caches and sweep stay here.
+- [x] **1.4 One status across machines.** `status --all-machines --json` reads every installed
       machine within a time limit each, labels each environment with its machine, and names a
       machine that did not answer instead of hiding it.
       verify: a test with one answering and one silent machine; the silent one is named, the
       other's environments are listed with `machine`.
+      done (2026-12-13): `readOtherMachines` in `AE:src/commands/machine.ts`, `status --all-machines` in `AE:src/commands/status.ts`; hosts read with `--read-only`; contract § Another machine documents the shape.
 
 ## Phase 2 — Several machines on one server (simulation)
 
-- [ ] **2.1 A simulated machine** on a real machine: `machine add <name> --on <host> --simulated`
+- [x] **2.1 A simulated machine** on a real machine: `machine add <name> --on <host> --simulated`
       creates an isolated container host there (its own engine, its own network, no shared
       volumes with the host's environments) that the product then reaches like any machine.
       The isolation mechanism is chosen in 0.2's model (a nested engine, or a lightweight VM
@@ -104,15 +108,18 @@ so several setups — tier-4 shapes included — can be tried on one server with
       verify: on `hostinger-ac`, two simulated machines each run the fixture project's
       environment at once with distinct databases, ports and logins; neither sees the other's
       containers.
-- [ ] **2.2 Shapes to try**: a simulated machine can be given limits (memory, CPU, disk) and a
+      done (2026-12-13): `AE:src/machine.ts` `simTransport`, `SIM_CREATE_SH`, image `ae-sim-base:2`; `machine add --on --simulated`. Mechanism chosen on measurement (no `/dev/kvm` on hostinger-ac): a nested engine in a privileged container. Real run: two simulated machines, one environment each at once, isolated — `PL:docs/evidence/environment-tiers-reading.md` § Phase 2.
+- [x] **2.2 Shapes to try**: a simulated machine can be given limits (memory, CPU, disk) and a
       network rule, so a small or a large cloud machine, or a tier-2 LAN box, can be tried on
       one server before paying for it.
       verify: an environment on a simulated machine with a memory limit below its need is
       refused by `plan` with the machine verdict, as on a real small machine.
-- [ ] **2.3 Every way in has a way out**: `machine uninstall <name> --data` removes the simulated
+      done (2026-12-13): `--memory`/`--cpus` at add; the machine verdict and `--reach` read the cgroup limit (4096 and 2048 MiB measured, not the host's 31 GiB); the inner engine's memory accounting was missing (0 B) and is fixed in `ae-sim-base:2`, measured on a throwaway container. Not shown live: a start held by a too-small simulated machine — the hold arithmetic is unit-tested (`capacity`), the inputs it needs were measured on the host.
+- [x] **2.3 Every way in has a way out**: `machine uninstall <name> --data` removes the simulated
       host with its engine, network and volumes; the real machine keeps nothing of it.
       verify: after uninstall, the host's engine lists no container, network or volume of the
       simulated machine.
+      done (2026-12-13): `SIM_DESTROY_SH` removes the container, network and volume, and the base images with the last simulated machine; a real machine refuses uninstall and remove while one runs on it. Owner's real run: nothing left on hostinger-ac.
 
 ## Phase 3 — Every surface chooses and shows where
 
@@ -156,7 +163,7 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Open questions
 
-- **OQ-1 (assumed until the owner answers):** "mehrere Cloud Setups simulieren" is read as <!-- md-language-check: ignore -->
+- **OQ-1 (answered 2026-12-13: as assumed, on hostinger-ac):** "mehrere Cloud Setups simulieren" is read as <!-- md-language-check: ignore -->
   several isolated machines on one server (Phase 2), each with its own limits and network rule.
   If the owner meant something else — for example a multi-machine topology for one
   environment — Phase 2 is rewritten before it starts.

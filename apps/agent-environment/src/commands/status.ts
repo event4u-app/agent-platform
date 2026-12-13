@@ -7,9 +7,14 @@ import { mustState, RUNNING, type EnvRecord } from "../state.js";
 import { TREE_NAME } from "../trees.js";
 import { type Weight, weightOfSwitches, weightView } from "../weight.js";
 import { reconcile } from "../sweep.js";
+import { REMOVAL_CLAIM_CAPABILITY } from "../removal-claim.js";
 import { checkSurface, touchSurface, warningsOf } from "../warnings.js";
 import type { Ctx } from "./context.js";
 import { targetOptions } from "./context.js";
+import { readOtherMachines } from "./machine.js";
+
+/** The protocols `status --json` (the list form) names; Agent Nexus requires `removal-claim` before it removes a tree. */
+export const CAPABILITIES: readonly string[] = [REMOVAL_CLAIM_CAPABILITY];
 
 const shareLine = (s: EnvRecord & { share?: { warnings?: string[] } | null }): string =>
   s.share ? `  shared at ${s.share.url} until ${s.share.until} by ${s.share.by} (data ${s.share.dataClass})\n${(s.share.warnings ?? []).map((w) => `  warning: ${w}\n`).join("")}` : "";
@@ -42,12 +47,26 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const tree = trees[0];
   if (tree !== undefined && !TREE_NAME.test(tree)) throw usage(`${JSON.stringify(tree)} is no tree name`);
   if (project !== undefined && !PROJECT_ID.test(project)) throw usage(`${JSON.stringify(project)} is no project id`);
+  if (c.a.flags.has("all-machines")) {
+    if (given !== undefined || tree !== undefined || project !== undefined) throw usage("status --all-machines takes no environment id, --tree or --project");
+    const local = allStates(c.env).map((s) => ({ ...withShare(c, s), machine: "local" }));
+    const localWarnings = warningsOf(local, now, lead).map((w) => ({ ...w, machine: "local" }));
+    const other = await readOtherMachines(c);
+    const environments = [...local, ...other.environments];
+    const warnings = [...localWarnings, ...other.warnings];
+    const machines = [{ machine: "local", tier: "local", answered: true, reason: null }, ...other.machines];
+    const silent = other.machines.filter((m) => !m.answered).map((m) => `machine ${m.machine} did not answer${m.reason ? `: ${m.reason}` : ""}\n`).join("");
+    const text = environments.length ? environments.map((e) => `${String((e as { machine: string }).machine).padEnd(16)} ${row(e as Parameters<typeof row>[0])}`).join("") : "no environments\n";
+    const machineWarnings = (warnings as { message: string; machine: string }[]).map((w) => `warning: ${w.machine}: ${w.message}\n`).join("");
+    return c.emit({ environments, warnings, machines }, `${text}${silent}${machineWarnings}`);
+  }
   if (given === undefined) {
     const all = allStates(c.env)
       .filter((s) => (tree === undefined || s.tree === tree) && (project === undefined || s.project === project))
       .map((s) => withShare(c, s));
     const warnings = warningsOf(all, now, lead);
-    return c.emit({ environments: all, warnings }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
+    // What this product honours that Agent Nexus must know before it trusts it (tree 4.8 (5)): a reader without it keeps every tree.
+    return c.emit({ environments: all, warnings, capabilities: CAPABILITIES }, `${all.length ? all.map(row).join("") : "no environments\n"}${warnText(warnings)}`);
   }
   const rec = mustState(c.env, given);
   const warnings = warningsOf([rec], now, lead);

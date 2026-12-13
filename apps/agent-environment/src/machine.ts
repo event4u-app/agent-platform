@@ -3,6 +3,7 @@
 // the SSH alias and what `machine install` found there. The credential stays in the owner's SSH
 // configuration and agent; nothing of it is stored here.
 import { spawn } from "node:child_process";
+import * as net from "node:net";
 
 import { EnvError, EXIT, failed, notFound, refused, usage } from "./errors.js";
 import type { ExecResult } from "./engine.js";
@@ -40,11 +41,55 @@ export interface Installed {
   docker: boolean;
 }
 
+/**
+ * Where a machine stands (roadmap road-to-environments-wherever-they-run 1.1): an own server in
+ * the company network, an own server elsewhere, or a rented one. The tier decides who may reach
+ * an environment there (1.2); a record without one is `rented`, the rule that exposes least.
+ */
+export type Tier = "own-site" | "own-remote" | "rented";
+export const TIERS: readonly Tier[] = ["own-site", "own-remote", "rented"];
+/** The name `--machine` takes for the laptop itself; never a record. */
+export const LOCAL = "local";
+
+/**
+ * A simulated machine (road-to-environments-wherever-they-run 2.1): a privileged container with its
+ * own container engine on a real machine (`on`), reached through that machine's SSH and
+ * `docker exec`. It isolates environments from each other, not from the host: see
+ * docs/evidence/environment-tiers-reading.md § Simulated machines.
+ */
+export interface Simulated {
+  /** The real machine it runs on. */
+  on: string;
+  container: string;
+  network: string;
+  volume: string;
+  /** Its limits as given at add (`docker run --memory`, `--cpus`); null when none. */
+  memory: string | null;
+  cpus: string | null;
+}
+
 export interface Machine {
   name: string;
   ssh: string;
   added: string;
+  tier: Tier;
   installed: Installed | null;
+  simulated?: Simulated;
+}
+
+/** The names a simulated machine's parts take on its host; one prefix, so the way out finds them. */
+export const simNames = (name: string): Pick<Simulated, "container" | "network" | "volume"> => ({ container: `ae-sim-${name}`, network: `ae-sim-${name}`, volume: `ae-sim-${name}-docker` });
+
+/** `--memory 4g`, `--cpus 2`: the forms docker run takes, checked before anything reaches the host. */
+export function checkSimLimit(flag: "memory" | "cpus", v: string): string {
+  const ok = flag === "memory" ? /^[1-9]\d{0,5}[mg]$/.test(v) : /^(?:[1-9]\d{0,2}|0\.\d{1,2}|[1-9]\d{0,2}\.\d{1,2})$/.test(v);
+  if (!ok) throw usage(flag === "memory" ? "--memory takes a size such as 512m or 4g" : "--cpus takes a number such as 2 or 0.5");
+  return v;
+}
+
+export function checkTier(v: string): Tier {
+  if (!(TIERS as readonly string[]).includes(v)) throw usage(`--tier takes ${TIERS.join(", ")}`);
+  return v as Tier;
 }
 
 interface MachinesFile {
@@ -53,6 +98,7 @@ interface MachinesFile {
 }
 
 export function checkMachineName(name: string): string {
+  if (name === LOCAL) throw usage(`"${LOCAL}" names this machine itself and cannot be a record`);
   if (!MACHINE_NAME.test(name)) throw usage(`${JSON.stringify(name)} is no machine name: lower-case letters, digits and -, at most 40`);
   return name;
 }
@@ -66,7 +112,8 @@ export function readMachines(env: Env): Machine[] {
   const home = openHome(env, false);
   if (!home) return [];
   const f = readJson<MachinesFile>(layout(home).machines);
-  return f && Array.isArray(f.machines) ? f.machines : [];
+  // A record written before tiers existed has none: it reads as `rented`, the rule that exposes least.
+  return f && Array.isArray(f.machines) ? f.machines.map((m) => ({ ...m, tier: (TIERS as readonly string[]).includes(m.tier) ? m.tier : "rented" })) : [];
 }
 
 export function getMachine(env: Env, name: string): Machine {
@@ -123,6 +170,109 @@ export interface SshTransport {
 }
 
 const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30"];
+
+/** Copies one TCP connection to a port on the container's loopback, over standard input and output. */
+const RELAY_JS = `const s=require("net").connect(+process.argv[1],"127.0.0.1");process.stdin.pipe(s);s.pipe(process.stdout);s.on("error",()=>process.exit(1));s.on("close",()=>process.exit(0))`;
+
+/**
+ * How a simulated machine is reached (2.1): every command through `docker exec -i` on its real
+ * machine; a Git push through Git's `ext::` transport into the container; `connect` as one relay
+ * per connection, since an environment's gateway listens on the container's own loopback.
+ */
+export function simTransport(base: SshTransport, hostAlias: string, sim: Pick<Simulated, "container">, node: () => string | null): SshTransport {
+  const inside = (command: string): string => remoteCommand(["docker", "exec", "-i", sim.container, "sh", "-c", command]);
+  return {
+    exec: (_alias, command, opts) => base.exec(hostAlias, inside(command), opts),
+    // ext:: runs this argv locally; %s is the service (receive-pack). No shell reads it on this side.
+    gitUrl: (_alias, p) => `ext::ssh -o BatchMode=yes -o ConnectTimeout=15 -- ${checkAlias(hostAlias)} docker exec -i ${sim.container} git %s ${p}`,
+    // runGit adds ext to the allowed protocols for the push to this URL only (git.ts).
+    gitEnv: () => base.gitEnv(),
+    forward(_alias, local, remote, onErr) {
+      if (base !== realSsh) return base.forward(hostAlias, local, remote, onErr);
+      const nodeBin = node();
+      if (!nodeBin) return Promise.reject(failed(`the simulated machine has no Agent Environment yet; a person runs agent-environment machine install`));
+      return new Promise((resolve, reject) => {
+        const server = net.createServer((sock) => {
+          const child = spawn("ssh", [...SSH_OPTIONS, "--", checkAlias(hostAlias), remoteCommand(["docker", "exec", "-i", sim.container, nodeBin, "-e", RELAY_JS, String(remote)])], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+          sock.pipe(child.stdin);
+          child.stdout.pipe(sock);
+          child.stderr.on("data", (d: Buffer) => onErr(d.toString("utf8")));
+          const end = (): void => {
+            sock.destroy();
+            child.kill("SIGTERM");
+          };
+          sock.on("error", end);
+          sock.on("close", end);
+          child.on("close", () => sock.destroy());
+          child.stdin.on("error", () => {});
+        });
+        server.once("error", reject);
+        const stop = (): void => {
+          server.close();
+        };
+        const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+        for (const s of signals) process.once(s, stop);
+        server.on("close", () => {
+          for (const s of signals) process.removeListener(s, stop);
+          resolve(0);
+        });
+        server.listen(local, "127.0.0.1");
+      });
+    },
+  };
+}
+
+/**
+ * The real machine's half of adding a simulated machine: builds the base image once, then its own
+ * network, its engine's volume and the privileged container, and waits until the inner engine
+ * answers. Arguments: name, memory or "-", cpus or "-". The Dockerfile comes on standard input.
+ */
+export const SIM_CREATE_SH = `set -eu
+NAME="$1"; MEM="$2"; CPUS="$3"
+C="ae-sim-$NAME"
+docker image inspect ae-sim-base:2 >/dev/null 2>&1 || docker build -q -t ae-sim-base:2 - >/dev/null
+if docker container inspect "$C" >/dev/null 2>&1; then echo "a container $C is there already" >&2; exit 1; fi
+docker network create --label dev.event4u.environment.simulated="$NAME" "$C" >/dev/null
+docker volume create --label dev.event4u.environment.simulated="$NAME" "$C-docker" >/dev/null
+set -- --privileged -d --name "$C" --hostname "$NAME" --network "$C" -v "$C-docker:/var/lib/docker" --label dev.event4u.environment.simulated="$NAME" --restart unless-stopped
+[ "$MEM" = "-" ] || set -- "$@" --memory "$MEM"
+[ "$CPUS" = "-" ] || set -- "$@" --cpus "$CPUS"
+docker run "$@" ae-sim-base:2 >/dev/null
+i=0
+until docker exec "$C" docker info >/dev/null 2>&1; do
+  i=$((i+1)); [ "$i" -le 60 ] || { echo "the engine inside $C did not start" >&2; exit 1; }
+  sleep 1
+done
+echo "container=$C"
+`;
+
+/**
+ * The image a simulated machine runs: an engine with Compose, Git and cron for the product's sweep.
+ * On cgroup v2 its start moves itself into a child group and hands every controller down, as the
+ * official docker:dind entrypoint does; without that the inner engine has no memory accounting
+ * (`docker stats` reads 0 B) and the machine verdict could never hold (2.2).
+ */
+export const SIM_IMAGE = "ae-sim-base:2";
+export const SIM_DOCKERFILE = `FROM ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io docker-compose-v2 cron curl ca-certificates xz-utils git tar gzip && rm -rf /var/lib/apt/lists/*
+RUN printf '%s\\n' '#!/bin/sh' 'set -e' 'if [ -f /sys/fs/cgroup/cgroup.controllers ]; then' '  mkdir -p /sys/fs/cgroup/init' '  xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || :' '  sed -e "s/ / +/g" -e "s/^/+/" < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control' 'fi' 'cron' 'exec dockerd' > /usr/local/bin/ae-sim-start && chmod +x /usr/local/bin/ae-sim-start
+CMD ["/usr/local/bin/ae-sim-start"]
+`;
+
+/** The way out of a simulated machine on its real machine: the container, its network and its engine's volume. */
+export const SIM_DESTROY_SH = `set -eu
+C="ae-sim-$1"
+docker rm -f "$C" >/dev/null 2>&1 || true
+docker network rm "$C" >/dev/null 2>&1 || true
+docker volume rm "$C-docker" >/dev/null 2>&1 || true
+left=$(docker ps -a -q --filter label=dev.event4u.environment.simulated="$1"; docker volume ls -q --filter label=dev.event4u.environment.simulated="$1"; docker network ls -q --filter label=dev.event4u.environment.simulated="$1")
+[ -z "$left" ] || { echo "left on the host: $left" >&2; exit 1; }
+# The last simulated machine on this host takes the base images with it, every version.
+if [ -z "$(docker ps -aq --filter label=dev.event4u.environment.simulated)" ]; then
+  for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^ae-sim-base:' || true); do docker rmi "$i" >/dev/null 2>&1 || true; done
+fi
+echo "removed=$C"
+`;
 
 export const realSsh: SshTransport = {
   exec(alias, command, opts = {}) {
