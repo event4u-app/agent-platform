@@ -158,7 +158,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
       publish a database or cache port on `0.0.0.0` / `::`, as a finding with the container and
       port, never a fix. The older reading (`PL:docs/evidence/environment-baseline-reading.md:59`)
       is not today's proof; this line is.
-- [ ] **5.2 Docs.** Manifest reference (`role`, `checks`), contract page (three statements,
+- [x] **5.2 Docs.** Manifest reference (`role`, `checks`), contract page (three statements,
       `sources`, `unknown`), README section "What ready means".
 
 ## Acceptance criteria
