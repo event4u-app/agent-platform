@@ -62,6 +62,7 @@ checkout, else the folder (J2). Nothing has to be set up.
 | `pinned`, `archived`, `order` | Presentation. An archived project takes no part in resolving a folder. |
 | `createdAt` | ISO time. |
 | `startDefaults` | Optional (step 2.1). What the new-session dialog preselects, written only by an explicit `project set-default` — never from the last pick. See below. |
+| `environment` | Optional (environment-repository 4.1). The environment repository the project was imported from: an absolute, normalized folder holding `agent-environment.yml` with a project section. The person's link only; the member list it shares lives in that file. See below. |
 
 ### `startDefaults`
 
@@ -171,6 +172,39 @@ version a hash of that set). **Later** hides it until the set changes; **Import*
 runs `project import-ide <id> --expect <version>`, which refuses when the set
 changed since it was shown. Nothing is registered or granted from IDE files
 unasked.
+
+## An environment repository as a project (environment-repository 4.1)
+
+An environment repository (`<project>-environment`, Agent Environment's
+`agent-environment.yml` with a project section) is imported, never parsed here:
+`project import-environment [<dir>] [--project P] [--name N] [--expect V]` asks
+`agent-environment project --dir <dir> --json` for its members and takes the
+checked-out (`present`) ones as members — into `--project`, else the project
+already linked to it, else a new project named after the file, its `main`
+member main. The others are named (`agent-environment setup` clones them).
+`environment` records the link; the project's name, pins, order and start
+defaults stay personal here. Importing again adds only what is new.
+
+When a stored project's main member lies below such a repository and the
+project has no link, Agent Nexus shows it once as a Needs you › System item
+(subject `project-environment:<id>`, version the first 16 hex characters of
+the SHA-256 of the file's bytes — the version `project init --update` shows).
+**Later** hides it until the file changes; **Import** runs
+`project import-environment --project <id> --expect <version>`, which refuses
+when the file changed since it was shown.
+
+The shared part is edited where it lives: `project share-environment <project>`
+hands the project's repository members below the repository that the file does
+not list to `agent-environment project init --update`, which shows the change;
+`--write --expect <version>` writes it there, appended as text, the rest of the
+file as the person wrote it. The change is left uncommitted in the environment
+repository (`git checkout -- agent-environment.yml` drops it).
+
+The way out: `project remove` drops the project and its link, no folder and no
+file is touched. Errors with `--json`: `environment-absent` (agent-environment
+is not installed; the install line), `environment-refused` (its refusal passed
+on), `no-environment` (no repository above the main member, or no link to
+share through), `no-member`, `changed`.
 
 ## The project's Git (J10, step 3.4)
 

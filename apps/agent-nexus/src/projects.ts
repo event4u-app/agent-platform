@@ -54,6 +54,11 @@ export interface Project {
   createdAt: string;
   /** What the new-session dialog preselects (2.1), set only by an explicit `project set-default`. */
   startDefaults?: StartDefaults;
+  /**
+   * The environment repository the project was imported from (environment-repository 4.1): the
+   * person's link, kept here; the member list itself is shared and lives in that repository's file.
+   */
+  environment?: string;
 }
 
 export const START_TOOLS = ["claude", "codex", "antigravity"] as const;
@@ -129,7 +134,10 @@ export type ProjectErrorCode =
   | "changed"
   | "ambiguous-project"
   | "missing-main"
-  | "bad-value";
+  | "bad-value"
+  | "no-environment"
+  | "environment-absent"
+  | "environment-refused";
 
 export class ProjectError extends Error {
   constructor(readonly code: ProjectErrorCode, message: string) {
@@ -178,6 +186,7 @@ function projectOf(p: unknown): Project | null {
     order: typeof p.order === "number" && Number.isFinite(p.order) ? p.order : 0,
     createdAt: typeof p.createdAt === "string" ? p.createdAt : "",
     ...(isObj(p.startDefaults) ? { startDefaults: startDefaultsOf(p.startDefaults)! } : {}),
+    ...(typeof p.environment === "string" && p.environment ? { environment: p.environment } : {}),
   };
 }
 
@@ -413,6 +422,49 @@ export function createProject(name: string, dirs: readonly string[], opts: Write
     };
     return { projects: [...all, p], result: p };
   }, opts);
+}
+
+/**
+ * An environment repository imported (environment-repository 4.1): into the project `ref`, or a new
+ * one named `name` when `ref` is null. Adds the folders the project does not hold, makes `main` the
+ * main member of a new project, and records the link. Returns the project and the paths added.
+ */
+export function linkEnvironment(
+  ref: string | null,
+  repository: string,
+  dirs: readonly string[],
+  opts: WriteOpts & { name?: string; main?: string; now?: Date } = {},
+): { project: Project; added: string[] } {
+  const repo = normalizePath(repository);
+  const members = dirs.map((d) => memberFor(d));
+  if (ref === null) {
+    if (!members.length) throw new ProjectError("no-member", "a project needs at least one folder");
+    const n = checkName(opts.name ?? path.basename(repo));
+    const mainPath = opts.main ? memberFor(opts.main).path : members[0]!.path;
+    const list = withMembers(members.map((m) => ({ ...m, main: m.path === mainPath })));
+    return mutateProjects((all) => {
+      const p: Project = {
+        id: `p-${crypto.randomBytes(4).toString("hex")}`,
+        name: n,
+        revision: 1,
+        members: list,
+        pinned: false,
+        archived: false,
+        order: all.reduce((max, x) => Math.max(max, x.order + 1), 0),
+        createdAt: (opts.now ?? new Date()).toISOString(),
+        environment: repo,
+      };
+      return { projects: [...all, p], result: { project: p, added: list.map((m) => m.path) } };
+    }, opts);
+  }
+  let added: string[] = [];
+  const project = updateProject(ref, (p) => {
+    const have = new Set(p.members.map((m) => m.path));
+    const fresh = members.filter((m) => !have.has(m.path) && (have.add(m.path), true));
+    added = fresh.map((m) => m.path);
+    return { ...p, members: withMembers([...p.members, ...fresh]), environment: repo };
+  }, opts);
+  return { project, added };
 }
 
 export function renameProject(ref: string, name: string, opts: WriteOpts = {}): Project {

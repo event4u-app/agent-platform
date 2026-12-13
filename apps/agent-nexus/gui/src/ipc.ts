@@ -1149,6 +1149,11 @@ export async function importProjectIde(id: string, version: string): Promise<voi
   await runCli(["project", "import-ide", id, "--expect", version, "--json"]);
 }
 
+/** `project import-environment --project <id> --expect V`: the members of the environment repository the project lies in, added at the version shown (environment-repository 4.1). */
+export async function importProjectEnvironment(id: string, version: string): Promise<void> {
+  await runCli(["project", "import-environment", "--project", id, "--expect", version, "--json"]);
+}
+
 /** One member of a stored project as `project list|show --json` names it (docs/contracts/project.md). */
 export interface ProjectMemberJson {
   kind: "repo" | "folder";

@@ -4,6 +4,7 @@ import type { needs as en } from "../en/needs.js";
 export const needs: { readonly [K in keyof typeof en]: string } = {
   "needs.project.relinked": "Verschobenen Ordner von {project} neu verknüpft",
   "needs.project.imported": "Die von den IDE-Dateien verknüpften Ordner zu {project} hinzugefügt",
+  "needs.project.environmentImported": "Die Mitglieder des Environment-Repositorys in {project} übernommen",
   "needs.proposal.badge": "MCP-Client",
   "needs.proposal.clientHint": "Diesen Namen hat sich der Client selbst gegeben; er beweist nicht, wer es ist",
   "needs.proposal.start": "schlägt vor, eine Sitzung zu starten",
