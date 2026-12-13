@@ -154,7 +154,7 @@ export interface Verdict {
  * fields read are `rows[].path`, `rows[].classification` and `rows[].reasons`
  * (tests/contract/worktree-inventory.test.mjs). Null when it is not that shape. Pure.
  */
-export function inventoryVerdicts(json: string): Map<string, Verdict> | null {
+export function inventoryVerdicts(json: string, platform: NodeJS.Platform = process.platform): Map<string, Verdict> | null {
   let o: unknown;
   try {
     o = JSON.parse(json);
@@ -167,7 +167,7 @@ export function inventoryVerdicts(json: string): Map<string, Verdict> | null {
   for (const r of rows as Record<string, unknown>[]) {
     if (typeof r?.path !== "string" || typeof r.classification !== "string") continue;
     const reasons = Array.isArray(r.reasons) ? r.reasons.filter((x): x is string => typeof x === "string") : [];
-    out.set(keyOf(r.path), { removable: r.classification === "safe", reasons: r.classification === "live" && !reasons.length ? ["live"] : reasons });
+    out.set(keyOf(r.path, platform), { removable: r.classification === "safe", reasons: r.classification === "live" && !reasons.length ? ["live"] : reasons });
   }
   return out;
 }
@@ -243,7 +243,7 @@ export function treesCanGo(trees: readonly { path: string }[]): Candidate | null
 // ---------- an archived session's tree (4.5) ----------
 
 /** A tree path as agent-config's verdicts are keyed (`inventoryVerdicts`). */
-export const treeKey = (p: string): string => keyOf(p);
+export const treeKey = (p: string, platform: NodeJS.Platform = process.platform): string => keyOf(p, platform);
 
 // ---------- a tree an environment still uses (4.6) ----------
 
@@ -403,7 +403,8 @@ function mainOf(git: GitRunner, dir: string): string | null {
   const r = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (r.status !== 0) return null;
   const common = r.stdout.trim();
-  return path.basename(common) === ".git" ? path.dirname(common) : null;
+  // git prints forward slashes on Windows; the main checkout is passed on (agent-config's apply, the claim, the result) as a native path.
+  return path.basename(common) === ".git" ? path.resolve(path.dirname(common)) : null;
 }
 
 /**

@@ -56,9 +56,10 @@ test("inventoryVerdicts: agent-config's safe rows can go, the others say why; no
   });
   const v = inventoryVerdicts(json);
   assert.ok(v);
-  assert.deepEqual(v.get(`${MAIN}/.worktrees/event-store-k3x9`), { removable: true, reasons: [] });
-  assert.deepEqual(v.get(`${MAIN}/.claude/worktrees/quiet-fox`), { removable: false, reasons: ["dirty", "unpushed commits"] });
-  assert.deepEqual(v.get("/code/app.worktrees/claude-20261123-090507"), { removable: false, reasons: ["live session"] });
+  // Keyed for comparison (`treeKey`), never by the spelling: on Windows the key has backslashes and no case.
+  assert.deepEqual(v.get(treeKey(`${MAIN}/.worktrees/event-store-k3x9`)), { removable: true, reasons: [] });
+  assert.deepEqual(v.get(treeKey(`${MAIN}/.claude/worktrees/quiet-fox`)), { removable: false, reasons: ["dirty", "unpushed commits"] });
+  assert.deepEqual(v.get(treeKey("/code/app.worktrees/claude-20261123-090507")), { removable: false, reasons: ["live session"] });
   assert.equal(inventoryVerdicts("not json"), null);
   assert.equal(inventoryVerdicts(JSON.stringify({ rows: "x" })), null);
   assert.equal(inventoryVerdicts(JSON.stringify({ rows: [{ path: 1 }] }))?.size, 0, "a row without the fields read is skipped");
@@ -849,15 +850,27 @@ test("removeTree 4.8 (6): a tree whose folder name holds a backslash is not the 
   assert.equal(viaAc.removed, false, "agent-config's outcome for another path is not this tree's");
 });
 
-test("inventoryVerdicts 4.8 (6): on POSIX a verdict for /r/a\\b is not the verdict for /r/a/b (the listing and the round read it by tree)", { skip: process.platform === "win32" ? "a backslash separates folders on Windows" : false }, () => {
+test("inventoryVerdicts 4.8 (6): on POSIX a verdict for /r/a\\b is not the verdict for /r/a/b (the listing and the round read it by tree)", () => {
   const v = inventoryVerdicts(JSON.stringify({ rows: [
     { path: "/r/.worktrees/a\\b", classification: "safe", reasons: [] },
     { path: "/r/.worktrees/a/b", classification: "review", reasons: ["unpushed"] },
-  ] }))!;
+  ] }), "linux")!;
   assert.equal(v.size, 2);
-  assert.equal(v.get(treeKey("/r/.worktrees/a/b"))?.removable, false);
-  assert.equal(v.get(treeKey("/r/.worktrees/a\\b"))?.removable, true);
-  assert.equal(v.get(treeKey("/r/.worktrees/a/b/"))?.removable, false, "a trailing separator still names the tree");
+  assert.equal(v.get(treeKey("/r/.worktrees/a/b", "linux"))?.removable, false);
+  assert.equal(v.get(treeKey("/r/.worktrees/a\\b", "linux"))?.removable, true);
+  assert.equal(v.get(treeKey("/r/.worktrees/a/b/", "linux"))?.removable, false, "a trailing separator still names the tree");
+});
+
+test("inventoryVerdicts 4.8 (6) Windows CI: agent-config's `C:/…` rows meet Nexus's native `C:\\…` paths, any case, any trailing separator", () => {
+  const v = inventoryVerdicts(JSON.stringify({ rows: [
+    { path: "C:/Users/me/env/.worktrees/t/api", classification: "safe", reasons: [] },
+    { path: "C:/Users/me/env/.worktrees/t/lib", classification: "review", reasons: ["dirty"] },
+  ] }), "win32")!;
+  assert.equal(v.size, 2);
+  assert.deepEqual(v.get(treeKey("C:\\Users\\me\\env\\.worktrees\\t\\api", "win32")), { removable: true, reasons: [] });
+  assert.equal(v.get(treeKey("c:\\users\\ME\\env\\.worktrees\\t\\lib\\", "win32"))?.removable, false);
+  // The key is for comparison only: what is shown or passed on keeps its own spelling.
+  assert.equal(treeKey("C:/Users/me/env/.worktrees/t/api", "win32"), "c:\\users\\me\\env\\.worktrees\\t\\api");
 });
 
 test("treeMaker 4.8 (6) second review: on POSIX a backslash in a folder name is no separator (maker labels)", { skip: process.platform === "win32" ? "a backslash separates folders on Windows" : false }, () => {
