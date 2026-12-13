@@ -650,7 +650,7 @@ reaches every member's sessions.
       put at the path in between is removed on the first tree's checks. Closes when the identity is taken before those
       checks and passed through (the HEAD bound to it), with a step sweep that puts a second linked tree at the path
       after every step. Not done in 5.5d because the tree-removal start-claim lane changed `removeTree` at the same time.
-- [ ] **5.5i A remove stopped part-way, settled by each caller** (from 5.5d's second Codex review, M9): since 5.5d a
+- [x] **5.5i A remove stopped part-way, settled by each caller** (from 5.5d's second Codex review, M9): since 5.5d a
       recursive `removeConfined` that stopped after part of a folder went throws "removed in part" and leaves the rest
       under its aside name (`.<name>.<pid>-<tag>.removing`). Only `recoverAsides` finishes such an entry, and it runs
       on four folders: a provider's profiles (`NX:src/profiles.ts:271`, `:770`), a shared profile (`NX:src/share.ts:193`)
@@ -667,6 +667,36 @@ reaches every member's sessions.
       Closes when each caller either finishes its own folder's aside entries where it already reads the folder (the
       vault and the journal on their next read, the root on the migration's next run) or reports the entry by name in
       its result, each with a test that stops the walk part-way and checks the caller's outcome.
+      done (2026-12-13): a recursive `removeConfined` stopped part-way throws `RemovedInPart` (`packages/app-support`,
+      re-vendored; same message, with `aside`), and `isAside` names an aside entry. Each caller, its test seen red first
+      unless said: the vault (`vaultCopy` runs `recoverAsides` on its account folder; a stale tmp or a replaced copy
+      removed in part no longer aborts the copy, so the new copy is swapped in under the session id and its row stays
+      true; a stopped cleanup never replaces the copy's own error; `vaultRestore` takes every write back on its own and
+      names what could not be taken back in the original error, its code kept; `vaultClear` finishes the account
+      folders' stopped removes first and names what still cannot be removed in `left`, text and `--json`); the file
+      journal (`prune`, so every `begin`, and `clear` run `recoverAsides`; a remove in part no longer throws out of
+      `drop`, `clear`, `prune` or `lock`); the legacy profile migration (`recoverAsides` on the root at its start; the
+      old folder removed in part still counts as moved and keeps the marker unwritten, so the next launch finishes it;
+      an aside entry is never taken for a v1 profile; our own copy in `claude/` removed in part is left for
+      `listProfiles`, untested: the copy makes no folder that cannot be emptied); a start's take-back and `dropTree`
+      already named the aside entry in the start's error and `worktrees remove`'s reason (pinning tests, sensitivity
+      checked by breaking each message), and the failed `worktree add` branch now says a placeholder it could not take
+      back instead of swallowing it (untested: git removes its own empty placeholder); Agent Environment's undo already
+      named the `.removing` entry and the next undo finishes it (pinning test, sensitivity checked). Tests:
+      `NX:tests/confined-held.test.ts` (typed error, `recoverAsides` finishes it), `NX:tests/library.test.ts` (four
+      5.5i cases), `NX:tests/files-ops.test.ts` (two), `NX:tests/migration.test.ts` (one),
+      `NX:tests/partial-remove-start.test.ts` (start take-back, `removeWorktree`), `AE:tests/setup.test.ts` (one). All
+      stop the walk with a folder the process may not write (POSIX, not root; skipped on Windows). Codex read-only review
+      (prompt and verdict recorded): `vaultClear` reported success with a stuck aside entry left, fixed with `left` and
+      a test seen red; a journal test said to not prove "the next begin finishes it", rejected (lifting the permission
+      removes nothing; only `begin`'s `recoverAsides` does). Found on the way: 5.5j.
+- [ ] **5.5j The vault's deletes walk by path** (found by 5.5i): `vaultDelete` (retention, `NX:src/library.ts`) and
+      `vaultClear` remove a copy folder with `fs.rmSync(…, { recursive: true })` by its path after `vaultTarget` checked
+      each folder on the way by `lstat` and `realpath`, so a folder of the vault or of the copy swapped for a link
+      between the check and the walk (or during it) has files deleted behind the link: the defect 5.5d (1) fixed for
+      `removeConfined`. Closes when both remove through the account folder held (`confineDir`/`existingConfined` and a
+      recursive `removeConfined`, its `RemovedInPart` finished by the next copy as 5.5i does), with a step sweep that
+      swaps the account folder and a folder inside the copy for a link after every step.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
