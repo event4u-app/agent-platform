@@ -35,3 +35,8 @@ const SOURCE_KEYS: Record<ClockSource, TKey> = {
 export function sourceText(s: ClockSource): string {
   return t(SOURCE_KEYS[s] ?? "env.source.built-in");
 }
+
+/** A machine's tier in words (wherever-they-run 1.1). */
+export function tierText(tier: string): string {
+  return tier === "own-site" ? t("env.machine.tier.own-site") : tier === "own-remote" ? t("env.machine.tier.own-remote") : t("env.machine.tier.rented");
+}

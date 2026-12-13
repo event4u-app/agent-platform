@@ -4,6 +4,7 @@ export const en = {
   "app.tabs": "Views",
   "app.tab.environments": "Environments",
   "app.tab.start": "Start new",
+  "app.tab.machines": "Machines",
   "app.tab.settings": "Settings",
   "app.refresh": "Refresh",
   "app.loading": "Reading from agent-environment …",

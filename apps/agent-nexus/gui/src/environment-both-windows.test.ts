@@ -13,7 +13,7 @@ const { create } = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("./cli-command.js", () => ({ Command: { create } }));
 
 import { EXTEND_STEP, viewOf } from "./environment-bridge.js";
-import { environmentExtend, environmentStatus } from "./ipc.js";
+import { environmentExtend, environmentStatusAll } from "./ipc.js";
 
 let product = fakeProduct();
 const sent: string[][] = [];
@@ -31,7 +31,8 @@ beforeEach(() => {
 });
 
 async function nexusShows() {
-  const v = viewOf(await environmentStatus());
+  // The window reads every machine (road-to-environments-wherever-they-run 3.2); on one machine, the same reading.
+  const v = viewOf(await environmentStatusAll());
   if (v.kind !== "ok") throw new Error(`Nexus's window shows ${v.kind}`);
   return shown(v.environments);
 }
@@ -41,13 +42,14 @@ const reading = () => truthOf(product.run(["status", "--json"]).stdout);
 describe("Nexus's window and Agent Environment's window, both installed", () => {
   it("one status --json reading: Nexus shows exactly its environments, states and deadlines", async () => {
     expect(await nexusShows()).toEqual(reading());
-    expect(sent).toEqual([["environment", "status", "--json"]]);
+    expect(sent).toEqual([["environment", "status", "--all-machines", "--json"]]);
   });
 
   it("an extend from Nexus is the product's own call, and Nexus's next read shows the later deadline", async () => {
     const before = reading();
     expect((await environmentExtend("shop.main", EXTEND_STEP)).ok).toBe(true);
-    expect(sent.at(-1)).toEqual(["environment", ...extendArgs("shop.main")]);
+    // The product's own call, naming this machine so a default machine never redirects it.
+    expect(sent.at(-1)).toEqual(["environment", ...extendArgs("shop.main").slice(0, -1), "--machine", "local", "--json"]);
     const after = await nexusShows();
     expect(after).toEqual(reading());
     expect(after).not.toEqual(before);

@@ -34,14 +34,16 @@ const aeShows = async () => shown(await listEnvironments());
 describe("Agent Environment's window and Nexus's window, both installed", () => {
   it("one status --json reading: this window shows exactly its environments, states and deadlines", async () => {
     expect(await aeShows()).toEqual(reading());
-    expect(sent).toEqual([["status", "--json"]]);
+    // This window reads every machine (wherever-they-run 3.2); on one machine that is the same reading.
+    expect(sent).toEqual([["status", "--all-machines", "--json"]]);
   });
 
   it("an extend from this window is the product's own call, and the next read shows the later deadline", async () => {
     const before = reading();
     expect(EXTEND_BY).toBe("1h");
     await extend("shop.main");
-    expect(sent.at(-1)).toEqual(extendArgs("shop.main"));
+    // The product's own call, naming this machine so a default machine never redirects it.
+    expect(sent.at(-1)).toEqual([...extendArgs("shop.main").slice(0, -1), "--machine", "local", "--json"]);
     const after = await aeShows();
     expect(after).toEqual(reading());
     expect(Date.parse(after[0]!.lifetime!) - Date.parse(before[0]!.lifetime!)).toBe(3_600_000);

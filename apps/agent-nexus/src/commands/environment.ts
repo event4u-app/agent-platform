@@ -31,7 +31,7 @@ const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
 /** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
 const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off]   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
+const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] [--all-machines] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off] | machine list [--reach] | machine add <name> (--ssh <alias> | --on <machine> --simulated [--memory <n>] [--cpus <n>]) [--tier own-site|own-remote|rented] | machine install|uninstall|remove <name>   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--machine <name>] [--json]";
 
 interface Spec {
   /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
@@ -42,27 +42,29 @@ interface Spec {
 }
 
 const FOLDER = ["dir", "project", "manifest", "tree"];
+/** `--machine <name>` (road-to-environments-wherever-they-run): where the product runs the call; `local` is this machine. */
+const WHERE = "machine";
 const spec = (words: [number, number], values: readonly string[], switches: readonly string[] = [], env = true): Spec => ({ words, env, values, switches });
 
 const SUBS: Readonly<Record<string, Spec>> = {
   version: spec([0, 0], [], [], false),
   /** Nexus's own: whether a session it starts gets its environment in its variables (roadmap 5.1). */
   session: spec([0, 1], [], [], false),
-  status: spec([0, 1], ["tree", "project", "surface"], ["services", "read-only"]),
-  plan: spec([0, 0], [...FOLDER, "for", "switch"], ["read-only"], false),
-  up: spec([0, 1], [...FOLDER, "for", "switch"], ["wait"]),
-  start: spec([0, 1], FOLDER, ["wait"]),
-  stop: spec([0, 1], FOLDER),
-  unshare: spec([0, 1], FOLDER),
-  reset: spec([0, 1], FOLDER),
-  url: spec([0, 1], FOLDER, ["read-only"]),
-  remove: spec([0, 1], FOLDER, ["data"]),
+  status: spec([0, 1], ["tree", "project", "surface", WHERE], ["services", "read-only", "all-machines"]),
+  plan: spec([0, 0], [...FOLDER, "for", "switch", WHERE], ["read-only"], false),
+  up: spec([0, 1], [...FOLDER, "for", "switch", WHERE], ["wait"]),
+  start: spec([0, 1], [...FOLDER, WHERE], ["wait"]),
+  stop: spec([0, 1], [...FOLDER, WHERE]),
+  unshare: spec([0, 1], [...FOLDER, WHERE]),
+  reset: spec([0, 1], [...FOLDER, WHERE]),
+  url: spec([0, 1], [...FOLDER, WHERE], ["read-only"]),
+  remove: spec([0, 1], [...FOLDER, WHERE], ["data"]),
   // --preview (a read) and --from-window (the window's confirmed act, its token in AGENT_ENVIRONMENT_SHARE_CONFIRM,
   // which reaches agent-environment through the inherited environment and is never read here) pass through unchanged.
   share: spec([0, 1], [...FOLDER, "for", "interface"], ["preview", "from-window"]),
-  logs: spec([0, 2], [...FOLDER, "tail"], ["read-only"]),
-  lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for"], ["preview", "from-window"]),
-  switch: spec([2, 3], FOLDER, [], false),
+  logs: spec([0, 2], [...FOLDER, "tail", WHERE], ["read-only"]),
+  lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for", WHERE], ["preview", "from-window"]),
+  switch: spec([2, 3], [...FOLDER, WHERE], [], false),
   doctor: spec([0, 0], ["dir", "project", "manifest"], [], false),
   settings: spec([0, 3], [], [], false),
   whoami: spec([0, 0], [], [], false),
@@ -70,7 +72,11 @@ const SUBS: Readonly<Record<string, Spec>> = {
   home: spec([0, 0], [], [], false),
   // Nexus's own: whether the service sweeps on an interval (src/environment-autosweep.ts); no agent-environment call.
   autosweep: spec([0, 1], [], [], false),
+  /** The product's machines (wherever-they-run 1.1, 2.1, 3.3): list, add, install, uninstall, remove. */
+  machine: spec([1, 2], ["ssh", "tier", "on", "memory", "cpus"], ["reach", "simulated", "data", "force"], false),
 };
+/** The machine sub-commands Nexus passes on; `connect` holds a forward until Ctrl-C, which a bounded call cannot. */
+const MACHINE_SUBS = new Set(["list", "add", "install", "uninstall", "remove"]);
 /** Sub-commands that resolve a manifest and a tree from a folder. */
 const FOLDERED = new Set(Object.entries(SUBS).filter(([, s]) => s.values.includes("dir")).map(([k]) => k));
 
@@ -194,6 +200,13 @@ function plan(argv: readonly string[], cwdOf: () => string = () => process.cwd()
   if (p.sub === "status" && p.values.tree && (p.values.tree.length > 1 || p.values.tree.some((t) => t.includes("=")))) throw new Usage("status --tree takes one tree name");
   // --surface records that a surface is open, so it does not go with --read-only (as the product's own status).
   if (p.sub === "status" && p.values.surface && p.switches.includes("read-only")) throw new Usage("--surface does not go with --read-only");
+  if (p.sub === "status" && p.switches.includes("all-machines") && (p.words[0] !== undefined || project !== undefined || p.values.tree || p.values.machine)) throw new Usage("status --all-machines takes no environment id, --project, --tree or --machine");
+  if (p.sub === "machine") {
+    const what = p.words[0] ?? "";
+    if (what === "connect") throw new Usage("machine connect holds a forward until Ctrl-C; run it with agent-environment machine connect");
+    if (!MACHINE_SUBS.has(what)) throw new Usage("machine takes list, add, install, uninstall or remove");
+    if ((what === "list") !== (p.words.length === 1)) throw new Usage(what === "list" ? "machine list takes no name" : `machine ${what} takes a machine name`);
+  }
 
   const values: Record<string, string | string[]> = {};
   for (const [name, list] of Object.entries(p.values)) {

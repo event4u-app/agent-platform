@@ -28,6 +28,7 @@ export const environments = {
   "environments.settings.taskFolders": "Task folders",
   "environments.settings.taskFoldersDetail": "When a session starts in a member of an environment repository whose build points at other members by a relative path, their worktrees sit side by side in one task folder of the environment repository, so those paths keep working; members the session did not choose get a worktree for the build only. Off by default: each worktree stays in its own repository.",
   "environments.settings.defaults": "Defaults",
+  "environments.settings.machines": "Machines",
   "environments.settings.absent": "Agent Environment is not installed. Install it with",
   "environments.settings.saved": "Defaults saved.",
   "environments.capacity.machineMemory": "The machine is short of memory.",

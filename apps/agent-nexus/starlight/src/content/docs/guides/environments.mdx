@@ -150,6 +150,10 @@ three minutes after it last named itself; until then the window keeps showing th
 warnings, so none is lost in between. A change made in a terminal reaches an open
 window when it comes back to the front.
 
+## On other machines
+
+An environment can run on another machine than this one: an own server in the company network or elsewhere, a rented server, or a simulated machine (a container with its own engine) on one of them. Agent Environment knows them as machines; **Settings › Environments › Machines** lists them, adds one over an SSH host, installs and uninstalls Agent Environment there and sets the default machine. The start dialog then asks where to start, with the default chosen. The overview shows every machine's environments with their machine, and every action on one — stop, extend, park — runs on its own machine. An environment on another machine is reached with `agent-environment machine connect <machine>`, so its card offers no Open, and sharing from the window stays for this machine's environments. Uninstalling a machine here never deletes data: environments there go first with `agent-environment machine uninstall <machine> --data` in a terminal.
+
 ## In the tray
 
 While an environment runs, the tray lists it above its footer: its name, its

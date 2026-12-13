@@ -1,4 +1,4 @@
-import { RUNNING_STATES, type EnvironmentRecord, type EnvWarning } from "../contract.js";
+import { isRemote, RUNNING_STATES, type EnvironmentRecord, type EnvWarning } from "../contract.js";
 import { leftText } from "../format.js";
 import { fmtTime, t, useLang, type TKey } from "../i18n/index.js";
 import { activeClock, msLeft } from "../lifetime.js";
@@ -62,7 +62,7 @@ function ClockLine({ env, now }: { env: EnvironmentRecord; now: Date }) {
 }
 
 function SharingLine({ env }: { env: EnvironmentRecord }) {
-  if (!env.bind.shared) return <p className="text-xs text-muted-foreground">{t("env.card.notShared")}</p>;
+  if (!env.bind.shared) return <p className="text-xs text-muted-foreground">{isRemote(env) ? t("env.card.notSharedThere", { machine: env.machine ?? "" }) : t("env.card.notShared")}</p>;
   const until = env.clocks.share.deadline;
   const who = env.bind.sharedBy;
   const text = until
@@ -94,11 +94,16 @@ export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onE
         </div>
         <StateBadge state={env.state} />
       </header>
+      {isRemote(env) && (
+        <p data-testid="env-machine" className="text-xs text-muted-foreground">
+          {t("env.card.onMachine", { machine: env.machine ?? "" })}
+        </p>
+      )}
       {env.reason && <p className="text-xs text-destructive">{t("env.card.reason", { reason: env.reason })}</p>}
       <div className="flex items-center gap-2 text-xs">
         <span className="text-muted-foreground">{t("env.card.address")}</span>
         <code className="truncate">{env.url}</code>
-        {onOpen && running && (
+        {onOpen && running && !isRemote(env) && (
           <button type="button" className="underline" onClick={() => onOpen(env.url)}>
             {t("env.card.open")}
           </button>

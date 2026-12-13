@@ -28,6 +28,9 @@ struct RawShape {
     id: String,
     windows: Vec<String>,
     args: Vec<RawToken>,
+    /// A call that takes minutes (installing on a machine) names its own limit; else the file's.
+    #[serde(default)]
+    timeout_secs: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +49,7 @@ pub struct Shape {
     pub id: String,
     windows: Vec<String>,
     tokens: Vec<Token>,
+    pub timeout: Option<Duration>,
 }
 
 pub struct Allowlist {
@@ -74,7 +78,7 @@ impl Allowlist {
                     RawToken::Value { v } => class(&v).map(Token::Value),
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            shapes.push(Shape { id: s.id, windows: s.windows, tokens });
+            shapes.push(Shape { id: s.id, windows: s.windows, tokens, timeout: s.timeout_secs.map(Duration::from_secs) });
         }
         Ok(Self { program: raw.program, timeout: Duration::from_secs(raw.timeout_secs), shapes })
     }
@@ -159,11 +163,11 @@ pub fn run(program: &str, args: &[String], timeout: Duration) -> Result<CliOut, 
 #[tauri::command]
 pub async fn environment_cli(window: tauri::Window, args: Vec<String>) -> Result<CliOut, String> {
     let list = allowlist();
-    if list.find(window.label(), &args).is_none() {
+    let Some(shape) = list.find(window.label(), &args) else {
         return Err(format!("refused: {} {}", list.program, args.first().map(String::as_str).unwrap_or("")));
-    }
+    };
     let program = program_name(&list.program);
-    let timeout = list.timeout;
+    let timeout = shape.timeout.unwrap_or(list.timeout);
     tauri::async_runtime::spawn_blocking(move || run(&program, &args, timeout)).await.map_err(|e| e.to_string())?
 }
 
@@ -208,6 +212,15 @@ mod tests {
         let list = Allowlist::parse(ALLOWLIST).unwrap();
         assert_eq!(list.program, "agent-environment");
         assert!(list.timeout.as_secs() > 0);
+    }
+
+    #[test]
+    fn a_long_call_carries_its_own_timeout_and_the_rest_the_file_s() {
+        let list = Allowlist::parse(ALLOWLIST).unwrap();
+        let install = list.shapes.iter().find(|s| s.id == "machine-install").expect("machine-install is listed");
+        assert!(install.timeout.expect("machine-install names its own limit") > list.timeout);
+        let status = list.shapes.iter().find(|s| s.id == "status").expect("status is listed");
+        assert!(status.timeout.is_none());
     }
 
     #[test]
