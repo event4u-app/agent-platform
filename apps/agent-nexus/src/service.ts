@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { ROOT, die } from "./profiles.js";
 import { PIDFILE, readDaemonState, readPid, processAlive } from "./daemon.js";
-import { guardProcessOutput, runDaemon } from "./daemon.js";
+import { daemonLog, guardProcessOutput, runDaemon } from "./daemon.js";
 import { OTHER, SELF, findProduct, guardInstall } from "./other-product.js";
 import { fenceRefusal } from "./ownership.js";
 
@@ -83,9 +83,9 @@ export function schtasksCreateArgs(exec: string, args: string[], label = LABEL):
 
 // ---------- manifest ----------
 
-function readManifestRaw(): { label?: string; files: string[]; invocation: { exec: string; args: string[] } | null } {
+function readManifestRaw(file: string = MANIFEST): { label?: string; files: string[]; invocation: { exec: string; args: string[] } | null } {
   try {
-    const d = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
+    const d = JSON.parse(fs.readFileSync(file, "utf8"));
     const inv = d?.invocation;
     const invocation = inv && typeof inv.exec === "string" && Array.isArray(inv.args) ? { exec: inv.exec, args: inv.args.map(String) } : null;
     return { ...(typeof d?.label === "string" ? { label: d.label } : {}), files: Array.isArray(d?.files) ? d.files : [], invocation };
@@ -259,7 +259,77 @@ export function rotateLog(logFile: string = LOG, capBytes: number = LOG_CAP_BYTE
 export function serviceRun(): void {
   rotateLog();
   guardProcessOutput();
-  void runDaemon({ awaitLock: { heldByStepper: () => switchHoldsDaemonLock() } });
+  void runDaemon(serviceRunOptions());
+}
+
+/** What the registered service's daemon runs with: the lock wait beside Switch, and
+ *  the watch for its own CLI file being uninstalled. */
+export function serviceRunOptions(): { awaitLock: { heldByStepper: () => boolean }; orphan: { script: string; retire: () => void } } {
+  const script = runInvocation().args[0];
+  return {
+    awaitLock: { heldByStepper: () => switchHoldsDaemonLock() },
+    orphan: { script, retire: () => void retireOrphanService(script, daemonLog) },
+  };
+}
+
+/** The service manager as the orphaned daemon uses it. */
+export interface RetireOs {
+  platform: NodeJS.Platform;
+  /** Runs a tool and waits. */
+  run(cmd: string, args: string[]): { status: number | null; out: string };
+  /** Starts a tool and does not wait: `launchctl remove` of its own job signals this very daemon. */
+  runDetached(cmd: string, args: string[]): void;
+}
+
+function machineRetireOs(): RetireOs {
+  return {
+    platform: process.platform,
+    run: (cmd, args) => {
+      const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 15_000 });
+      return { status: r.error ? null : r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    },
+    runDetached: (cmd, args) => spawn(cmd, args, { detached: true, stdio: "ignore" }).unref(),
+  };
+}
+
+/**
+ * The daemon's own CLI file was uninstalled: remove this product's registration
+ * when it runs exactly that file, so the service manager does not restart a
+ * missing script (launchd's KeepAlive would every 10 s) and Agent Switch can run
+ * its own service again. A registration of Switch's, or one re-installed from
+ * another CLI since, is left alone. Disabled and gone, not stopped: the daemon
+ * exits by itself right after, as Switch's step-down does.
+ */
+export function retireOrphanService(script: string, log: (line: string) => void, sys: RetireOs = machineRetireOs(), manifest: string = MANIFEST, exists: (p: string) => boolean = fs.existsSync): "removed" | "kept" | "back" | "not-ours" | "other-cli" | "none" {
+  // Asked again here: a reinstall to the same path can land after the daemon's last check.
+  if (exists(script)) return "back";
+  const m = readManifestRaw(manifest);
+  const owner = manifestOwner(m);
+  if (owner === "none") return "none";
+  if (owner !== "own") return "not-ours";
+  if (m.invocation?.args[0] !== script) return "other-cli";
+  const files = m.files.filter((f) => !f.startsWith("schtasks:"));
+  if (sys.platform === "darwin") {
+    for (const f of files) fs.rmSync(f, { force: true });
+    sys.runDetached("launchctl", ["remove", LABEL]);
+  } else if (sys.platform === "linux") {
+    const off = sys.run("systemctl", ["--user", "disable", SYSTEMD_UNIT]);
+    if (off.status !== 0) {
+      log(`The ${SELF.name} systemd unit ${SYSTEMD_UNIT} was not removed although ${script} is gone: ${off.out.trim() || `systemctl exited ${off.status}`}`);
+      return "kept";
+    }
+    for (const f of files) fs.rmSync(f, { force: true });
+    sys.run("systemctl", ["--user", "daemon-reload"]);
+  } else if (sys.platform === "win32") {
+    const del = sys.run("schtasks", ["/delete", "/tn", LABEL, "/f"]);
+    if (del.status !== 0) {
+      log(`The ${SELF.name} logon task ${LABEL} was not removed although ${script} is gone: ${del.out.trim() || `schtasks exited ${del.status}`}`);
+      return "kept";
+    }
+  }
+  fs.rmSync(manifest, { force: true });
+  log(`Removed the ${SELF.name} service registration: its CLI ${script} is gone.`);
+  return "removed";
 }
 
 /** Whether the daemon lock is held by Agent Switch's CLI, which steps down beside

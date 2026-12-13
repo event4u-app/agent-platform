@@ -140,8 +140,9 @@ export function diffData(before, after) {
   return out;
 }
 
-/** The tracer (`NODE_OPTIONS=--require trace.cjs`) writes one JSON line per Node process. */
-export const TRACER_SOURCE = `try { require("node:fs").appendFileSync(process.env.SBS_TRACE, JSON.stringify({ pid: process.pid, script: process.argv[1] || "" }) + "\\n"); } catch {}\n`;
+/** The tracer (`NODE_OPTIONS=--require trace.cjs`) writes one JSON line per Node process, with the
+ *  script's real path: on Linux and macOS npm starts a global command through a link in its bin folder. */
+export const TRACER_SOURCE = `try { const fs = require("node:fs"); let s = process.argv[1] || ""; try { s = fs.realpathSync(s); } catch {} fs.appendFileSync(process.env.SBS_TRACE, JSON.stringify({ pid: process.pid, script: s }) + "\\n"); } catch {}\n`;
 
 export function tracedScripts(text) {
   const out = [];
@@ -240,6 +241,27 @@ export function doctorShellNote(text) {
   return { ok, detail: `${c.status}: ${c.title}${c.fix ? ` — fix: ${c.fix}` : ""}` };
 }
 
+/** `agent-nexus doctor --json`: its active-cli check (what the shell wrapper calls on each prompt), or null. */
+export function doctorActiveCli(text) {
+  let report;
+  try {
+    report = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const check = (report?.checks ?? []).find((x) => x.id === "active-cli");
+  return check ? { status: check.status, title: check.title } : null;
+}
+
+/** Mean and median of timing samples in whole milliseconds; null without samples. */
+export function timing(samples) {
+  if (!samples.length) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const mid = sorted.length / 2;
+  const median = sorted.length % 2 ? sorted[Math.floor(mid)] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return { n: samples.length, mean: Math.round(samples.reduce((a, b) => a + b, 0) / samples.length), median: Math.round(median) };
+}
+
 const c = (id, name, service = false) => ({ id, name, service });
 const bridgeChecks = (step) => [
   c("bridge-list", `${step} bridge: agent-switch list reaches Nexus`),
@@ -261,6 +283,8 @@ export function plan(scenario, platform) {
       ...(platform === "win32" ? [c("handover", "1.6 Windows: Nexus' logon task, started while Switch's daemon ran, runs within a minute of Switch stepping down", true)] : []),
       ...bridgeChecks("1.1"),
       c("data", "1.1 data unchanged"),
+      c("active-cli-doctor", "5.1 agent-nexus doctor warns exactly when active-cli names Switch's installed CLI"),
+      c("active-cli-repair", "5.1 with active-cli-repair on, a command passed on by Switch points active-cli at Nexus' installed CLI"),
       c("switch-removed", "1.4 Switch removed: the agent-switch command is gone"),
       c("nexus-untouched", "1.4 Switch removed: Nexus' daemon and registration are untouched", true),
       c("nexus-lists", "1.4 Switch removed: agent-nexus list still lists the data"),
@@ -276,6 +300,7 @@ export function plan(scenario, platform) {
       c("nexus-keeps", "1.2 Switch installed: Nexus' daemon keeps running", true),
       ...bridgeChecks("1.2"),
       c("data", "1.2 data unchanged"),
+      c("nexus-retired", "1.3 Nexus removed: its daemon notices its code is gone, removes its registration and exits", true),
       c("switch-alone", "1.3 Nexus removed: agent-switch runs alone again"),
       c("switch-service-back", "1.3 Nexus removed: agent-switch service install brings Switch's service back and its daemon polls", true),
       c("data-after", "1.3 data unchanged"),

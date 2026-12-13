@@ -227,3 +227,18 @@ test("thresholdNotice is inhibited when session protection already warned for th
   assert.equal(D.thresholdNotice("claude/Matze", [{ window: "seven_day", threshold: 90, utilization: 99 }], true), null);
   assert.equal(D.thresholdNotice("claude/Matze", [], false), null);
 });
+
+test("a daemon whose own code is gone retires only after a minute of misses: an upgrade puts the file back within seconds", () => {
+  const gone = () => false;
+  const there = () => true;
+  assert.equal(D.orphanSince("/x/index.js", null, 1_000, there), null);
+  assert.equal(D.orphanSince("/x/index.js", null, 1_000, gone), 1_000);
+  // Still gone: the first miss counts, not the latest.
+  assert.equal(D.orphanSince("/x/index.js", 1_000, 11_000, gone), 1_000);
+  // Back (an npm upgrade replaced it): the count starts over.
+  assert.equal(D.orphanSince("/x/index.js", 1_000, 21_000, there), null);
+  assert.equal(D.orphanDue(null, 999_999), false);
+  assert.equal(D.orphanDue(1_000, 1_000 + 59_999), false);
+  assert.equal(D.orphanDue(1_000, 1_000 + 60_000), true);
+  assert.equal(D.ORPHAN_GRACE_MS, 60_000);
+});
