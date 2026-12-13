@@ -11,18 +11,24 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
-import { confinedAt, confineTaskFolders, excludeTrees, plainFolderIn, removeEmptyConfined, treesRootConfined, TREES_DIR } from "../src/start-choice.js";
+import { confinedAt, confineTaskFolders, copyIncluded, excludeTrees, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, resolveBase, treesRootConfined, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
 import { reserveTaskFolder } from "../src/tree-set.js";
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
+const nodeCp = createRequire(import.meta.url)("node:child_process") as typeof import("node:child_process");
 const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+const WIN = process.platform === "win32";
 
-const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "appendFileSync", "rmSync", "renameSync"] as const;
+const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "appendFileSync", "rmSync", "renameSync", "unlinkSync", "copyFileSync", "chmodSync", "writeFileSync"] as const;
 
-/** Runs `fn`, calling `after(i)` right after the i-th call to a watched fs function returns or throws. Returns how many there were. */
+/**
+ * Runs `fn`, calling `after(i)` right after the i-th call to a watched fs function, or to `spawnSync` (each git call
+ * is one step), returns or throws. Returns how many there were.
+ */
 function stepped(after: (i: number) => void, fn: () => void): number {
   const saved = new Map<string, unknown>(WATCHED.map((k) => [k, nodeFs[k]]));
   const savedNative = nodeFs.realpathSync.native;
+  const savedSpawn = nodeCp.spawnSync;
   let i = 0;
   let inside = false;
   const wrap = <F extends (...a: never[]) => unknown>(real: F): F =>
@@ -42,12 +48,14 @@ function stepped(after: (i: number) => void, fn: () => void): number {
     } as F;
   for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = wrap(saved.get(k) as (...a: never[]) => unknown);
   nodeFs.realpathSync.native = wrap(savedNative);
+  (nodeCp as unknown as Record<string, unknown>).spawnSync = wrap(savedSpawn as (...a: never[]) => unknown);
   syncBuiltinESMExports();
   try {
     fn();
   } finally {
     for (const k of WATCHED) (nodeFs as unknown as Record<string, unknown>)[k] = saved.get(k);
     nodeFs.realpathSync.native = savedNative;
+    (nodeCp as unknown as Record<string, unknown>).spawnSync = savedSpawn;
     syncBuiltinESMExports();
   }
   return i;
@@ -70,42 +78,66 @@ function snapshot(dir: string): string {
   return out.sort().join("|");
 }
 
-function swapForLink(folder: string, elsewhere: string): void {
-  nodeFs.renameSync(folder, `${folder}.moved`);
+/** On Windows a folder held as a working directory, or a folder above it, cannot be renamed: the protection there. */
+const refusedOnWindows = (e: unknown) => WIN && ["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "");
+
+/** Swaps `folder` for a link to `elsewhere`; false when Windows refused (the folder is held) or the operation already removed it. */
+function swapForLink(folder: string, elsewhere: string): boolean {
+  try {
+    nodeFs.renameSync(folder, `${folder}.moved`);
+  } catch (e) {
+    if (refusedOnWindows(e) || (e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
   nodeFs.symlinkSync(elsewhere, folder, "junction");
+  return true;
 }
 
 /**
- * Runs `op` once plainly to count its steps, then once per step k with `swapped(root)` replaced by a link to a
- * victim folder right after step k. Returns the steps after which the victim was left changed, with what changed.
- * Every swap must really have happened: a swap that failed would pass as a refusal.
+ * Runs `op` once plainly to count its steps, then once before step 1 (k = 0) and once per step k with `swapped(root)`
+ * replaced by a link to a victim folder right after step k, and looks at the victim right after the swap and after
+ * every later step, not only at the end: a file or folder that was there for a moment and taken back counts. Returns
+ * every observation in which the victim differed from what it was before.
  */
-function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}): { steps: number; acted: number[]; changes: string[] } {
+function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}): { steps: number; acted: number[]; changes: string[]; swaps: number } {
   const plainRoot = realTmp("nx-tfc-root-");
   setup(plainRoot);
   const steps = stepped(() => {}, () => op(plainRoot));
   const acted: number[] = [];
   const changes: string[] = [];
-  for (let k = 1; k <= steps; k++) {
+  let swaps = 0;
+  for (let k = 0; k <= steps; k++) {
     const root = realTmp("nx-tfc-root-");
     const victim = realTmp("nx-tfc-victim-");
     setup(root);
     fs.writeFileSync(path.join(victim, "theirs"), "theirs");
     victimSeed(victim);
     const before = snapshot(victim);
-    let swappedAt = 0;
+    let did = false;
     let swapFailed: unknown = null;
-    stepped((i) => {
-      if (i === k) {
-        try {
-          swapForLink(swapped(root), victim);
-        } catch (e) {
-          // Recorded, not thrown: thrown here it would reach the operation, which may catch it as a refusal.
-          swapFailed = e;
-          return;
-        }
-        swappedAt = i;
+    const look = (when: string) => {
+      const now = snapshot(victim);
+      if (now !== before) {
+        if (!acted.includes(k)) acted.push(k);
+        // Only what differs: `-` an entry gone or changed, `+` an entry new or changed.
+        const was = new Set(before.split("|"));
+        const is = new Set(now.split("|"));
+        const diff = [...[...was].filter((e) => !is.has(e)).map((e) => `-${e.slice(0, 120)}`), ...[...is].filter((e) => !was.has(e)).map((e) => `+${e.slice(0, 120)}`)];
+        changes.push(`${k} (${when}): ${diff.join(" ")}`);
       }
+    };
+    const swap = () => {
+      try {
+        did = swapForLink(swapped(root), victim);
+      } catch (e) {
+        // Recorded, not thrown: thrown here it would reach the operation, which may catch it as a refusal.
+        swapFailed = e;
+      }
+    };
+    if (k === 0) swap();
+    stepped((i) => {
+      if (i === k) swap();
+      if (did) look(`step ${i}`);
     }, () => {
       try {
         op(root);
@@ -114,14 +146,12 @@ function sweep(setup: (root: string) => void, swapped: (root: string) => string,
       }
     });
     assert.equal(swapFailed, null, `the swap after step ${k} failed: ${String(swapFailed)}`);
-    if (swappedAt !== k) continue; // this run took fewer steps (it refused earlier): nothing was swapped, nothing to judge
-    const after = snapshot(victim);
-    if (after !== before) {
-      acted.push(k);
-      changes.push(`${k}: ${before} -> ${after}`);
+    if (did) {
+      swaps++;
+      look("the end");
     }
   }
-  return { steps, acted, changes };
+  return { steps, acted, changes, swaps };
 }
 
 /** Empty folders named like what the operations make, so a take-back that removes by name would show. */
@@ -131,7 +161,7 @@ function seedEmpty(...names: string[]): (victim: string) => void {
   };
 }
 
-const openHandleSkip = { skip: process.platform === "win32" ? "Windows refuses to rename a folder while a file in it is open, so this swap cannot happen there" : false };
+const openHandleSkip = { skip: WIN ? "Windows refuses to rename a folder while a file in it is open, so this swap cannot happen there" : false };
 
 function gitInit(dir: string): void {
   const r = spawnSync("git", ["init", "-q", dir], { encoding: "utf8" });
@@ -241,20 +271,7 @@ test("reserveTaskFolder: the first start owns the name, the second is told it ex
   assert.match(reserveTaskFolder(linked, path.join(linked, TREES_DIR, "task")) ?? "", /symbolic link/);
 });
 
-/**
- * The exclusive mkdir is one call Node cannot confine (no mkdirat): a swap between its last check and the mkdir gets
- * one empty folder behind the link, never anything else and never a removal (environment-repository 5.5). Each
- * changed step must be exactly that.
- */
-function onlyTheMkdirWindow(r: { changes: string[] }, name: string): void {
-  assert.ok(r.changes.length <= 1, r.changes.join("\n"));
-  for (const c of r.changes) {
-    const [, before, after] = /^\d+: (.*) -> (.*)$/.exec(c)!;
-    assert.deepEqual(after!.split("|").sort(), [...before!.split("|"), `${name}/`].sort(), c);
-  }
-}
-
-test("reserveTaskFolder: .worktrees swapped for a link after any step changes nothing behind it but the one mkdir window", () => {
+test("reserveTaskFolder: .worktrees swapped for a link before or after any step changes nothing behind it, at any moment", () => {
   const r = sweep(
     (root) => fs.mkdirSync(path.join(root, TREES_DIR)),
     (root) => path.join(root, TREES_DIR),
@@ -263,10 +280,10 @@ test("reserveTaskFolder: .worktrees swapped for a link after any step changes no
     },
   );
   assert.ok(r.steps >= 3, `${r.steps} steps`);
-  onlyTheMkdirWindow(r, "task");
+  assert.deepEqual(r.changes, []);
 });
 
-test("reserveTaskFolder: the environment repository swapped for a link after any step changes nothing behind it but the one mkdir window", () => {
+test("reserveTaskFolder: the environment repository swapped for a link before or after any step changes nothing behind it, at any moment", () => {
   const r = sweep(
     (root) => fs.mkdirSync(path.join(root, "env")),
     (root) => path.join(root, "env"),
@@ -275,7 +292,7 @@ test("reserveTaskFolder: the environment repository swapped for a link after any
     },
     seedEmpty(TREES_DIR),
   );
-  onlyTheMkdirWindow(r, path.join(TREES_DIR, "task"));
+  assert.deepEqual(r.changes, []);
 });
 
 // ---- removing an empty folder ----
@@ -327,16 +344,15 @@ test("plainFolderIn: an existing folder is returned in its spelling on disk", ()
 test("plainFolderIn: a folder another start made in the same moment is used, never replaced", () => {
   const root = realTmp("nx-tfc-env-");
   const c = confinedAt(root, "linked");
-  // The other start's mkdir lands right after this call's temp folder is made.
+  // The other start's mkdir lands right before this call's own mkdir.
   const realMkdir = nodeFs.mkdirSync;
   let theirs: bigint | null = null;
   (nodeFs as unknown as Record<string, unknown>).mkdirSync = function (this: unknown, ...a: unknown[]) {
-    const out = (realMkdir as (...x: unknown[]) => unknown).apply(this, a);
     if (theirs === null) {
       realMkdir(path.join(root, "shared"));
       theirs = fs.lstatSync(path.join(root, "shared"), { bigint: true }).ino;
     }
-    return out;
+    return (realMkdir as (...x: unknown[]) => unknown).apply(this, a);
   };
   syncBuiltinESMExports();
   let sub;
@@ -378,4 +394,273 @@ test("removeEmptyConfined: a folder with anything in it is never moved aside", (
   }
   assert.equal(renamed, 0);
   assert.ok(fs.lstatSync(path.join(root, "task", "member")).isDirectory());
+});
+
+// ---- the git-driven writes (environment-repository 5.5): every git call is one step of the sweep ----
+
+const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
+
+/** A repository `<root>/app` with one commit, an ignored `.env`, `config/*.json` and a `.worktreeinclude` listing them. */
+function appRepo(root: string): string {
+  const repo = path.join(root, "app");
+  fs.mkdirSync(path.join(repo, "config"), { recursive: true });
+  const g = (...a: string[]) => assert.equal(spawnSync("git", ["-C", repo, ...GIT_ID, ...a], { encoding: "utf8" }).status, 0, a.join(" "));
+  g("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, ".gitignore"), ".env\nconfig/*.json\n");
+  fs.writeFileSync(path.join(repo, ".worktreeinclude"), ".env\nconfig/*.json\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "a");
+  g("add", ".");
+  g("commit", "-qm", "init");
+  fs.writeFileSync(path.join(repo, ".env"), "ours env");
+  fs.writeFileSync(path.join(repo, "config", "local.json"), "{}");
+  fs.mkdirSync(path.join(repo, TREES_DIR));
+  return repo;
+}
+
+test("newWorktree: .worktrees swapped for a link before or after any step, git calls included, gets no tree behind it", () => {
+  const r = sweep(appRepo, (root) => path.join(root, "app", TREES_DIR), (root) => {
+    newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
+  }, seedEmpty("t1"));
+  assert.ok(r.steps >= 10, `${r.steps} steps`);
+  assert.ok(WIN || r.swaps === r.steps + 1, `${r.swaps} of ${r.steps + 1} swaps happened`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("newWorktree: with no swap the tree is made at its name, registered there, on its branch, with the included files", () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const m = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  assert.equal(m.dir, path.join(repo, TREES_DIR, "t1"));
+  assert.deepEqual(m.copied.sort(), [".env", "config/local.json"]);
+  assert.equal(fs.readFileSync(path.join(m.dir, ".env"), "utf8"), "ours env");
+  const list = spawnSync("git", ["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout;
+  assert.match(list.replace(/\\/g, "/"), new RegExp(`worktree ${m.dir.replace(/\\/g, "/").replace(/[.*+?^${}()|[\]]/g, "\\$&")}\\n`));
+  assert.equal(spawnSync("git", ["-C", m.dir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).stdout.trim(), "worktree-t1");
+  assert.deepEqual(fs.readdirSync(path.join(repo, TREES_DIR)), ["t1"], "no staging folder left behind");
+});
+
+test("newWorktree: the repository folder swapped for a link before or after any step gets no tree behind it", () => {
+  const r = sweep(appRepo, (root) => path.join(root, "app"), (root) => {
+    newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
+  }, seedEmpty(path.join(TREES_DIR, "t1")));
+  assert.deepEqual(r.changes, []);
+});
+
+test("copyIncluded: the new tree swapped for a link before or after any step gets no included file behind it", () => {
+  const made = new Map<string, string>();
+  const r = sweep(
+    (root) => {
+      const repo = appRepo(root);
+      const tree = path.join(repo, TREES_DIR, "t1");
+      assert.equal(spawnSync("git", ["-C", repo, "worktree", "add", "-q", tree], { encoding: "utf8" }).status, 0);
+      made.set(root, repo);
+    },
+    (root) => path.join(root, "app", TREES_DIR, "t1"),
+    (root) => {
+      copyIncluded(made.get(root)!, path.join(root, "app", TREES_DIR, "t1"));
+    },
+    seedEmpty("config"),
+  );
+  assert.ok(r.steps >= 4, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("copyIncluded: a folder inside the new tree swapped for a link before or after any step gets no file behind it", () => {
+  const made = new Map<string, string>();
+  const r = sweep(
+    (root) => {
+      const repo = appRepo(root);
+      const tree = path.join(repo, TREES_DIR, "t1");
+      assert.equal(spawnSync("git", ["-C", repo, "worktree", "add", "-q", tree], { encoding: "utf8" }).status, 0);
+      fs.mkdirSync(path.join(tree, "config"));
+      made.set(root, repo);
+    },
+    (root) => path.join(root, "app", TREES_DIR, "t1", "config"),
+    (root) => {
+      copyIncluded(made.get(root)!, path.join(root, "app", TREES_DIR, "t1"));
+    },
+  );
+  assert.deepEqual(r.changes, []);
+});
+
+/** A repository with a pristine tree `t1` made by newWorktree, for removeWorktree. */
+function withTree(made: Map<string, MadeWorktree>): (root: string) => void {
+  return (root) => {
+    const repo = appRepo(root);
+    fs.rmSync(path.join(repo, ".worktreeinclude"));
+    made.set(root, newWorktree(repo, "claude", { name: "t1", base: "here" }));
+  };
+}
+
+test("removeWorktree: .worktrees swapped for a link before or after any step deletes nothing behind it", () => {
+  const made = new Map<string, MadeWorktree>();
+  const r = sweep(withTree(made), (root) => path.join(root, "app", TREES_DIR), (root) => {
+    removeWorktree(made.get(root)!);
+  }, (victim) => {
+    // A full copy of the tree, its .git file included, so a removal by path would find a clean tree to delete there.
+    fs.cpSync([...made.values()].at(-1)!.dir, path.join(victim, "t1"), { recursive: true });
+  });
+  assert.ok(r.steps >= 4, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("removeWorktree: the git directory swapped for a link before or after any step deletes no branch behind it", () => {
+  const made = new Map<string, MadeWorktree>();
+  const r = sweep(withTree(made), (root) => path.join(root, "app", ".git"), (root) => {
+    removeWorktree(made.get(root)!);
+  }, (victim) => {
+    // A full copy of the git directory: the same branch at the same commit, so a compare-and-delete by path would
+    // delete it there.
+    const m = [...made.values()].at(-1)!;
+    fs.cpSync(path.join(path.dirname(path.dirname(m.dir)), ".git"), victim, { recursive: true });
+  });
+  assert.deepEqual(r.changes, []);
+});
+
+test("removeWorktree: with no swap the pristine tree, its registration and its branch go; a changed tree stays", () => {
+  const made = new Map<string, MadeWorktree>();
+  const root = realTmp("nx-tfc-root-");
+  withTree(made)(root);
+  const m = made.get(root)!;
+  const repo = path.join(root, "app");
+  assert.deepEqual(removeWorktree(m), { removed: true });
+  assert.equal(fs.existsSync(m.dir), false);
+  assert.deepEqual(fs.readdirSync(path.join(repo, TREES_DIR)), []);
+  assert.doesNotMatch(spawnSync("git", ["-C", repo, "worktree", "list"], { encoding: "utf8" }).stdout, /t1/);
+  assert.notEqual(spawnSync("git", ["-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/worktree-t1"]).status, 0);
+  const again = newWorktree(repo, "claude", { name: "t2", base: "here" });
+  fs.writeFileSync(path.join(again.dir, "new.txt"), "work");
+  assert.equal(removeWorktree(again).removed, false);
+  assert.ok(fs.existsSync(path.join(again.dir, "new.txt")));
+});
+
+test("removeWorktree: a locked tree stays, as git keeps it", () => {
+  const made = new Map<string, MadeWorktree>();
+  const root = realTmp("nx-tfc-root-");
+  withTree(made)(root);
+  const m = made.get(root)!;
+  assert.equal(spawnSync("git", ["-C", path.join(root, "app"), "worktree", "lock", m.dir]).status, 0);
+  const r = removeWorktree(m);
+  assert.equal(r.removed, false);
+  assert.ok(fs.existsSync(path.join(m.dir, "a.txt")));
+});
+
+test("resolveBase: the git directory swapped for a link before or after any step gets no fetched ref or object behind it", () => {
+  const r = sweep(
+    (root) => {
+      const repo = appRepo(root);
+      const bare = path.join(root, "origin.git");
+      assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", bare]).status, 0);
+      for (const a of [["remote", "add", "origin", bare], ["push", "-q", "origin", "main"], ["remote", "set-head", "origin", "main"]]) assert.equal(spawnSync("git", ["-C", repo, ...a]).status, 0);
+    },
+    (root) => path.join(root, "app", ".git"),
+    (root) => {
+      resolveBase(path.join(root, "app"), "fresh");
+    },
+    (victim) => {
+      assert.equal(spawnSync("git", ["init", "-q", "--bare", victim]).status, 0);
+    },
+  );
+  assert.deepEqual(r.changes, []);
+});
+
+/** An environment folder `<root>/env` with `.worktrees` and a member repository `<root>/app`. */
+function envWithMember(root: string): void {
+  appRepo(root);
+  fs.mkdirSync(path.join(root, "env", TREES_DIR), { recursive: true });
+}
+
+const taskTree = (root: string) => newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here", at: { root: path.join(root, "env"), memberPath: "apps/web" } });
+
+test("a task folder tree: .worktrees of the environment swapped for a link before or after any step gets no tree behind it", () => {
+  const r = sweep(envWithMember, (root) => path.join(root, "env", TREES_DIR), (root) => {
+    taskTree(root);
+  }, seedEmpty(path.join("t1", "apps")));
+  assert.ok(r.steps >= 10, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("a task folder tree: with no swap it sits at its member path, registered there, and its removal takes it and its empty folders", () => {
+  const root = realTmp("nx-tfc-root-");
+  envWithMember(root);
+  const m = taskTree(root);
+  assert.equal(m.dir, path.join(root, "env", TREES_DIR, "t1", "apps", "web"));
+  assert.ok(fs.existsSync(path.join(m.dir, "a.txt")));
+  assert.match(spawnSync("git", ["-C", path.join(root, "app"), "worktree", "list"], { encoding: "utf8" }).stdout.replace(/\\/g, "/"), /env\/\.worktrees\/t1\/apps\/web/);
+  assert.deepEqual(removeWorktree(m), { removed: true });
+  assert.deepEqual(fs.readdirSync(path.join(root, "env", TREES_DIR)), []);
+});
+
+test("a task folder tree: the member's place swapped for a link before or after any step of the removal deletes nothing behind it", () => {
+  const made = new Map<string, MadeWorktree>();
+  const r = sweep((root) => {
+    envWithMember(root);
+    made.set(root, taskTree(root));
+  }, (root) => path.join(root, "env", TREES_DIR, "t1", "apps"), (root) => {
+    removeWorktree(made.get(root)!);
+  }, (victim) => {
+    fs.cpSync([...made.values()].at(-1)!.dir, path.join(victim, "web"), { recursive: true });
+  });
+  assert.ok(WIN || r.swaps > r.steps / 2, `${r.swaps} of ${r.steps + 1} swaps happened`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("removeWorktree: a file written into the tree right after its state was read keeps the tree (checked again right before the removal)", () => {
+  const made = new Map<string, MadeWorktree>();
+  const root = realTmp("nx-tfc-root-");
+  withTree(made)(root);
+  const m = made.get(root)!;
+  const realSpawn = nodeCp.spawnSync;
+  let wrote = false;
+  let statusReads = 0;
+  (nodeCp as unknown as Record<string, unknown>).spawnSync = function (this: unknown, ...a: unknown[]) {
+    const out = (realSpawn as (...x: unknown[]) => unknown).apply(this, a);
+    const args = a[1] as string[];
+    if (args.includes("status")) statusReads++;
+    // After the first read, which finds the tree pristine: only the read right before the removal can see it.
+    if (!wrote && args.includes("status")) {
+      wrote = true;
+      fs.writeFileSync(path.join(m.dir, "late.txt"), "work in progress");
+    }
+    return out;
+  };
+  syncBuiltinESMExports();
+  let r;
+  try {
+    r = removeWorktree(m);
+  } finally {
+    (nodeCp as unknown as Record<string, unknown>).spawnSync = realSpawn;
+    syncBuiltinESMExports();
+  }
+  assert.ok(wrote);
+  assert.equal(statusReads, 2, "the first read found it pristine, the second (right before the removal) refused it");
+  assert.equal(r.removed, false);
+  assert.equal(fs.readFileSync(path.join(m.dir, "late.txt"), "utf8"), "work in progress");
+});
+
+test("newWorktree: .worktrees swapped for a link DURING git's own run (by its reference-transaction hook) gets no tree behind it", { skip: WIN ? "the swap renames a folder git holds open, which Windows refuses" : false }, () => {
+  const root = realTmp("nx-tfc-root-");
+  const repo = appRepo(root);
+  const victim = realTmp("nx-tfc-victim-");
+  fs.writeFileSync(path.join(victim, "theirs"), "theirs");
+  fs.mkdirSync(path.join(victim, "t1"));
+  const trees = path.join(repo, TREES_DIR);
+  const flag = path.join(root, "swapped");
+  // The repository's own hooks folder, whatever a global core.hooksPath says.
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", path.join(repo, ".git", "hooks")]).status, 0);
+  // The hook runs inside git's transaction that creates the branch, before git checks the tree out.
+  fs.writeFileSync(path.join(repo, ".git", "hooks", "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n[ -e '${flag}' ] && exit 0\n: > '${flag}'\nmv '${trees}' '${trees}.moved' && ln -s '${victim}' '${trees}'\nexit 0\n`, { mode: 0o755 });
+  const before = snapshot(victim);
+  let made: MadeWorktree | null = null;
+  try {
+    made = newWorktree(repo, "claude", { name: "t1", base: "here" });
+  } catch {
+    /* refused: the folder it was given changed while git ran */
+  }
+  assert.ok(fs.existsSync(flag), "the hook swapped the folder");
+  assert.equal(made, null, "a tree whose folder changed while it was made is refused");
+  assert.equal(snapshot(victim), before);
+  // Whatever git made stays in the repository's own (moved) folder, never behind the link.
+  const listed = spawnSync("git", ["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout;
+  assert.ok(!listed.includes(victim), listed);
 });

@@ -14,6 +14,7 @@ import { ProposalStore, proposalsDir } from "../src/link/proposals.js";
 import { ShotStore, shotsDir } from "../src/link/shots.js";
 import { cleanupBrief, handoffDir, sweepBriefs, writeBrief } from "../src/handoff.js";
 import { ROOT } from "../src/profiles.js";
+const heldSkip = { skip: process.platform === "win32" ? "the write runs inside the folder held as the working directory, which Windows refuses to rename (tests/confined-held.test.ts measures that refusal), so this swap cannot happen there" : false };
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
 const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -54,7 +55,9 @@ async function swappedOn<T>(names: readonly Patched[], under: string, match: Reg
   let done = false;
   for (const [name, orig] of real) {
     fsAny[name] = function (this: unknown, p: unknown, ...rest: unknown[]) {
-      if (!done && typeof p === "string" && p.startsWith(under) && match.test(p)) {
+      // A plain name is resolved against the working directory: the confined write opens it inside the held folder.
+      const abs = typeof p === "string" ? path.resolve(p) : null;
+      if (!done && abs !== null && abs.startsWith(under) && match.test(abs)) {
         done = true;
         swap();
       }
@@ -83,7 +86,7 @@ const DAY = 24 * 3_600_000;
 
 
 for (const folder of ["mcp", path.join("mcp", "proposals")]) {
-  test(`a proposal is not written behind ${folder} swapped for a link after the check`, async () => {
+  test(`a proposal is not written behind ${folder} swapped for a link after the check`, heldSkip, async () => {
     const root = realTmp("asw-more-root-");
     const elsewhere = realTmp("asw-more-elsewhere-");
     fs.mkdirSync(path.join(elsewhere, "proposals"));
@@ -96,7 +99,7 @@ for (const folder of ["mcp", path.join("mcp", "proposals")]) {
   });
 }
 
-test("a proposal in the state root's own store is not written behind mcp/ swapped for a link", async () => {
+test("a proposal in the state root's own store is not written behind mcp/ swapped for a link", heldSkip, async () => {
   const elsewhere = realTmp("asw-more-elsewhere-");
   fs.mkdirSync(path.join(elsewhere, "proposals"));
   fs.mkdirSync(proposalsDir(), { recursive: true });
@@ -152,7 +155,7 @@ test("pruning proposals does not delete behind proposals/ swapped for a link aft
 
 
 for (const folder of ["mcp", path.join("mcp", "shots")]) {
-  test(`a screenshot ask is not written behind ${folder} swapped for a link after the check`, async () => {
+  test(`a screenshot ask is not written behind ${folder} swapped for a link after the check`, heldSkip, async () => {
     const root = realTmp("asw-more-root-");
     const elsewhere = realTmp("asw-more-elsewhere-");
     fs.mkdirSync(path.join(elsewhere, "shots"));
@@ -165,7 +168,7 @@ for (const folder of ["mcp", path.join("mcp", "shots")]) {
   });
 }
 
-test("a screenshot decision is not written behind shots/ swapped for a link after the check", async () => {
+test("a screenshot decision is not written behind shots/ swapped for a link after the check", heldSkip, async () => {
   const root = realTmp("asw-more-root-");
   const elsewhere = realTmp("asw-more-elsewhere-");
   const store = new ShotStore(shotsDir(root));
@@ -219,7 +222,7 @@ test("pruning screenshot asks does not delete behind shots/ swapped for a link a
 
 
 for (const folder of [".agent-switch", path.join(".agent-switch", "handoff")]) {
-  test(`a handoff brief is not written behind ${folder} swapped for a link after the check`, async () => {
+  test(`a handoff brief is not written behind ${folder} swapped for a link after the check`, heldSkip, async () => {
     const cfg = realTmp("asw-more-cfg-");
     const elsewhere = realTmp("asw-more-elsewhere-");
     fs.mkdirSync(path.join(elsewhere, "handoff"));
