@@ -12,7 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 
 import { Store, storeFile } from "../src/store/store.js";
 import { openDriver, openDriverSync, StoreUnavailable } from "../src/store/driver.js";
-import { keepOptedOut, vaultClear, vaultCopy, vaultEntry, vaultLockFile, vaultPrune, vaultRestore, VaultBusy } from "../src/library.js";
+import { keepOptedOut, updateLibrary, vaultClear, vaultCopy, vaultEntry, vaultLockFile, vaultPrune, vaultRestore, VaultBusy, VaultSkipped } from "../src/library.js";
 import { realTmp, stepped } from "./step-sweep.js";
 
 const skip = await openDriver(":memory:").then(
@@ -192,7 +192,10 @@ for (const [what, op] of [["retention", prune], ["vaultClear of the account", cl
         agree(store, root, `${what}, copy published after step ${k}`);
         if (op === clearAll) agree(store, root, `${what}, first copy of another account published after step ${k}`, OTHER);
         // A copy published while retention ran is younger than its rule: whatever retention decided before, it stays.
-        if (op === prune && published) assert.notEqual(vaultEntry(store, KEY)?.copiedAt ?? "gone", "2026-01-01T00:00:00.000Z", `after step ${k}: the fresh copy was pruned on the old row's decision`);
+        if (op === prune && published) {
+          const row = vaultEntry(store, KEY);
+          assert.ok(row && row.copiedAt !== "2026-01-01T00:00:00.000Z", `after step ${k}: the fresh copy was pruned on the old row's decision`);
+        }
         store.db.run("DELETE FROM vault WHERE key = ?", OTHER);
       }
       // Both happened: copies landed outside the operation's hold, and were refused inside it.
@@ -200,6 +203,38 @@ for (const [what, op] of [["retention", prune], ["vaultClear of the account", cl
     });
   });
 }
+
+test("vaultClear: tidying the emptied provider folder never strands another account's copy published meanwhile", { skip }, async () => {
+  await withStore((store) => {
+    const SECOND = `claude/other/${ID}`;
+    const THIRD = `claude/third/${ID}`;
+    const plain = realTmp("nx-vlock-tidy-count-");
+    seeded(store, plain);
+    const steps = steppedWithStore(store, () => {}, () => clear(store, plain));
+    for (let k = 1; k < steps; k++) {
+      store.db.run("DELETE FROM vault");
+      const root = realTmp("nx-vlock-tidy-");
+      const files = seeded(store, root);
+      // Two other processes publish the first copy of two other accounts of the same provider, one step apart: the
+      // second recreates the provider folder should the clear have moved it away in between.
+      const outcomes: string[] = [];
+      steppedWithStore(store, (i) => {
+        if (i === k) outcomes.push(other("copy", store, root, files, SECOND));
+        if (i === k + 1) outcomes.push(other("copy", store, root, files, THIRD));
+      }, () => {
+        try {
+          clear(store, root);
+        } catch {
+          /* refused */
+        }
+      });
+      for (const [key, o] of [[SECOND, outcomes[0]], [THIRD, outcomes[1]]] as const) {
+        agree(store, root, `tidy, step ${k}`, key);
+        if (o === "published") assert.ok(vaultEntry(store, key), `after step ${k}: ${key} was published and must stay`);
+      }
+    }
+  });
+});
 
 test("vaultClear: a clear whose copy was refused does not set back an auto-keep opt-out a clear in another process relied on", { skip }, async () => {
   await withStore((store) => {
@@ -344,6 +379,45 @@ test("a copy started from inside a retention or clear that holds the account is 
       }, () => op(store, root));
       assert.equal(outcomes.length, 1, `${what}: the lock was seen held`);
       assert.ok(outcomes[0] instanceof VaultBusy, `${what}: ${String(outcomes[0])}`);
+    }
+  });
+});
+
+test("a copy's onlyIf is asked once the account's lock is held; false copies nothing (VaultSkipped)", { skip }, async () => {
+  await withStore((store) => {
+    const root = realTmp("nx-vlock-onlyif-");
+    const files = seeded(store, root);
+    const before = vaultEntry(store, KEY);
+    const lock = vaultLockFile(store, root, "claude", "work");
+    let askedHeld: boolean | null = null;
+    fs.writeFileSync(files.transcript, "changed\n");
+    assert.throws(() => vaultCopy(store, root, KEY, files, { onlyIf: () => ((askedHeld = !lockFree(lock)), false) }), VaultSkipped);
+    assert.equal(askedHeld, true, "asked while the lock was held");
+    assert.deepEqual(vaultEntry(store, KEY), before, "nothing published");
+    assert.equal(fs.readFileSync(path.join(copyDir(root), "transcript.jsonl"), "utf8"), "first\n");
+    assert.deepEqual(fs.readdirSync(account(root)), [ID], "no staging folder left");
+    vaultCopy(store, root, KEY, files, { onlyIf: () => true });
+    assert.equal(fs.readFileSync(path.join(copyDir(root), "transcript.jsonl"), "utf8"), "changed\n");
+  });
+});
+
+test("retention: a session pinned at any step before retention takes the account's lock keeps its copy", { skip }, async () => {
+  await withStore((store) => {
+    const plain = realTmp("nx-vlock-pin-count-");
+    seeded(store, plain);
+    const lock = vaultLockFile(store, plain, "claude", "work");
+    let firstHeld = 0;
+    const steps = steppedWithStore(store, (i) => void (!firstHeld && !lockFree(lock) && (firstHeld = i)), () => prune(store, plain));
+    assert.ok(firstHeld > 1, `the lock is first held after step ${firstHeld} of ${steps}`);
+    for (let k = 0; k < firstHeld; k++) {
+      store.db.run("DELETE FROM vault");
+      store.db.run("DELETE FROM library");
+      const root = realTmp("nx-vlock-pin-");
+      seeded(store, root);
+      const pin = () => void updateLibrary(store, KEY, { pinned: true });
+      if (k === 0) pin();
+      steppedWithStore(store, (i) => i === k && pin(), () => prune(store, root));
+      assert.ok(vaultEntry(store, KEY) && fs.existsSync(path.join(copyDir(root), "transcript.jsonl")), `pinned after step ${k}: the copy stays`);
     }
   });
 });

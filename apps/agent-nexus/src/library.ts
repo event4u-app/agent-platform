@@ -33,7 +33,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { confineBelow, confineDir, copyTreeConfined, inConfined, recoverAsides, removeConfined, RemovedInPart, renameConfined, stillConfined, writeConfined, type ConfinedDir, type EntryIdentity } from "./plain-dir.js";
-import { existingConfined, listConfined, readConfined } from "./plain-read.js";
+import { existingConfined, readConfined } from "./plain-read.js";
 import { claudeProjectsRoot } from "./sessions.js";
 import { openDriverSync } from "./store/driver.js";
 import type { Store } from "./store/store.js";
@@ -222,6 +222,17 @@ export interface VaultLockOptions {
   lockWaitMs?: number;
 }
 
+export interface VaultCopyOptions extends VaultLockOptions {
+  /**
+   * Asked again once the account's lock is held: false and nothing is copied (`VaultSkipped`). A copy decided before a
+   * clear released the session (the background round's "still kept?") is not made after it.
+   */
+  onlyIf?: () => boolean;
+}
+
+/** A copy whose `onlyIf` no longer held once the account's lock was taken: nothing was copied. */
+export class VaultSkipped extends Error {}
+
 /**
  * The account's lock (environment-repository 5.5k): `BEGIN IMMEDIATE` held on a small SQLite file of its own beside the
  * store (`<store>/vault-locks/<hash of the vault's real path and the account>.db`, which never holds a row). The OS
@@ -405,7 +416,7 @@ function sourceFolder(a: Anchor | null, p: string, what: string): ConfinedDir | 
  * hash, then swapped in — an interrupted copy never replaces a good one. The
  * originals are never touched, and read only as they stand below their profile.
  */
-export function vaultCopy(store: Store, root: string, key: string, files: SessionFiles, opts: VaultLockOptions = {}): { bytes: number; sha256: string } {
+export function vaultCopy(store: Store, root: string, key: string, files: SessionFiles, opts: VaultCopyOptions = {}): { bytes: number; sha256: string } {
   vaultDir(root, key); // checks the key's parts
   const [provider, account] = key.split("/") as [string, string, string];
   const anchors = sessionAnchors(files);
@@ -416,7 +427,17 @@ export function vaultCopy(store: Store, root: string, key: string, files: Sessio
   // The whole copy runs under the account's lock (5.5k): its folder (and the interrupted copy a clear would remove) only
   // exists while no retention or clear of the account acts, so neither decides on one copy's row and removes another
   // copy's folder, and a copy started from inside one of them in this process is refused before it touches anything.
-  return withAccountLock(store, root, provider, account, () => copyHeld(store, root, key, files, { from, sessionFrom, historyFrom, anchors }), opts.lockWaitMs ?? LOCK_WAIT_MS);
+  return withAccountLock(
+    store,
+    root,
+    provider,
+    account,
+    () => {
+      if (opts.onlyIf && !opts.onlyIf()) throw new VaultSkipped(`${key} is no longer kept; not copied`);
+      return copyHeld(store, root, key, files, { from, sessionFrom, historyFrom, anchors });
+    },
+    opts.lockWaitMs ?? LOCK_WAIT_MS,
+  );
 }
 
 function copyHeld(
@@ -669,16 +690,18 @@ function removeCopy(acc: ConfinedDir, name: string, expect: EntryIdentity): { do
   }
 }
 
-/** `<parent>/<name>` when it is an empty plain folder, removed through the held parent; anything else stays. */
+/**
+ * `<parent>/<name>` when it is an empty folder, removed by its plain name inside the held parent; anything else stays.
+ * One `rmdir`, which the file system refuses for a folder that is not empty and for a link: never moved aside first, so a
+ * copy another account published into it meanwhile is never carried off with it (5.5k).
+ */
 function removeIfEmpty(parent: ConfinedDir | null, name: string): void {
   // Tidying only: it never stops the caller from settling what it removed.
   try {
     if (!parent) return;
-    const sub = existingConfined(parent.dir, [name], deletedOnly);
-    if (!sub || listConfined(sub).length) return;
-    removeConfined(parent, name, { emptyFolder: true, expect: sub });
+    inConfined(parent, () => fs.rmdirSync(name));
   } catch {
-    // filled meanwhile, or already gone
+    // filled meanwhile, a link, or already gone
   }
 }
 
@@ -687,7 +710,7 @@ function removeIfEmpty(parent: ConfinedDir | null, name: string): void {
  * it was chosen, and its row, only while it is the row chosen (`copiedAt`). False: refused (a link on the way, another
  * copy put there since, or the folder could not be removed).
  */
-function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentity, chosen: VaultRow, waitMs: number): boolean {
+function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentity, chosen: VaultRow, waitMs: number, keptNow: () => boolean): boolean {
   try {
     vaultDir(root, key); // checks the key's parts
   } catch {
@@ -697,6 +720,8 @@ function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentit
   const settle = (): boolean => {
     // The row as it was chosen: a copy published since (a newer row, or none) is decided again next round (5.5k).
     const now = store.db.get<{ copied_at: string; sha256: string; bytes: number }>("SELECT copied_at, sha256, bytes FROM vault WHERE key = ?", key);
+    // Kept since it was chosen (pinned meanwhile): not pruned.
+    if (keptNow()) return false;
     if (!now || now.copied_at !== chosen.copiedAt || Number(now.bytes) !== chosen.bytes || (chosen.sha256 !== undefined && now.sha256 !== chosen.sha256)) return false;
     let dir: string | null;
     try {
@@ -739,7 +764,8 @@ export function vaultPrune(store: Store, root: string, rule: VaultRetention, now
   let bytes = 0;
   for (const key of retentionPlan(rows, keep, rule, nowMs)) {
     const row = rows.find((r) => r.key === key)!;
-    if (!vaultDelete(store, root, key, seen.get(key)!, row, opts.lockWaitMs ?? PRUNE_WAIT_MS)) continue;
+    const keptNow = () => kept(libraryEntry(store, key)) || kept(conversationEntry(store, conversationOf(key)));
+    if (!vaultDelete(store, root, key, seen.get(key)!, row, opts.lockWaitMs ?? PRUNE_WAIT_MS, keptNow)) continue;
     removed.push(key);
     bytes += rows.find((r) => r.key === key)?.bytes ?? 0;
   }
