@@ -35,6 +35,8 @@
  *     byte for byte the main checkout's file (sha-256, files up to 16 MiB).
  *     Anything else keeps the tree, and the refusal names the files, never
  *     their contents.
+ * Both are decided on one tree: it is taken first (`bindLinkedTree`, 5.5h) and
+ * read in its hold, and the removal is of that tree only.
  * Removal never deletes a branch, never removes a locked tree or the main
  * checkout, never prunes. A merged Nexus-made branch goes only by its own,
  * separately confirmed act (`deleteMergedBranch`, second pass 3.4): `git branch
@@ -48,7 +50,8 @@ import * as path from "node:path";
 
 import type { Candidate } from "./attention.js";
 import { resolveBinary } from "./providers.js";
-import { pruneTaskFolder, removeLinkedTree, TREE_BRANCH_PREFIX, TREES_DIR } from "./start-choice.js";
+import { bindLinkedTree, pruneTaskFolder, removeLinkedTree, TREE_BRANCH_PREFIX, TREES_DIR, type BoundTree } from "./start-choice.js";
+import { inConfined } from "./plain-dir.js";
 import { githubRepo, prsForHead, type Cache as PrCache } from "./pr-facts.js";
 import type { SessionGitRow } from "./commands/pr.js";
 import { canonical, pathKey } from "./git-facts.js";
@@ -455,14 +458,29 @@ function sha(file: string): string | null {
   }
 }
 
+/** `sha` of a file in the held tree, by its path relative to the tree (5.5h): a tree swapped at its path is never read. */
+const heldSha = (held: BoundTree, rel: string): string | null => {
+  try {
+    return inConfined(held.tree, () => sha(rel));
+  } catch {
+    return null;
+  }
+};
+
 /**
  * The ignored files in `tree` that the removal would delete and that
  * cannot be made again (see the header), by name; null when git cannot say,
  * which keeps the tree too. Never reads a file beyond hashing it.
  */
-export function unreproducibleIgnored(git: GitRunner, tree: string, main: string): string[] | null {
+export function unreproducibleIgnored(git: GitRunner, tree: string, main: string, held?: BoundTree): string[] | null {
   const regenerable = (rel: string) => rel.split("/").filter(Boolean).some((seg) => REGENERABLE.has(seg)) || REGENERABLE_FILES.has(path.posix.basename(rel));
-  const top = lsIgnored(git, tree, ["--exclude-standard", "--directory"]);
+  // With `held` (5.5h) the tree is read in its hold, the one tree `worktrees remove` took, never by its path.
+  const inTree = (extra: string[]) => {
+    if (!held) return lsIgnored(git, tree, extra);
+    const r = held.read("ls-files", "-z", "--others", "--ignored", ...extra);
+    return r && r.status === 0 ? r.stdout.split("\0").filter(Boolean) : null;
+  };
+  const top = inTree(["--exclude-standard", "--directory"]);
   if (!top) return null;
   const files: string[] = [];
   for (const rel of top) {
@@ -472,7 +490,7 @@ export function unreproducibleIgnored(git: GitRunner, tree: string, main: string
       continue;
     }
     // A folder git collapsed: its own files decide, so a copied file inside it can still be told apart.
-    const inner = lsIgnored(git, tree, ["--exclude-standard", "--", rel]);
+    const inner = inTree(["--exclude-standard", "--", rel]);
     if (!inner) return null;
     files.push(...(inner.length ? inner.filter((f) => !regenerable(f)) : [rel]));
   }
@@ -481,7 +499,7 @@ export function unreproducibleIgnored(git: GitRunner, tree: string, main: string
   const included = fs.existsSync(list) ? new Set(lsIgnored(git, main, [`--exclude-from=${list}`]) ?? []) : new Set<string>();
   return files.filter((rel) => {
     if (!included.has(rel)) return true;
-    const mine = sha(path.join(tree, rel));
+    const mine = held ? heldSha(held, rel) : sha(path.join(tree, rel));
     return mine === null || mine !== sha(path.join(main, rel));
   });
 }
@@ -587,17 +605,23 @@ function removeClaimed(
     }
     // No answer from agent-config: Nexus's own rule below.
   }
-  const tip = row.head;
-  const onRemote = tip ? git(main, ["for-each-ref", "--format=%(refname)", "--contains", tip, "refs/remotes"]).stdout.split("\n").some(Boolean) : false;
-  if (!onRemote && !(tip && deps.mergedHead?.(tip))) return { ...at, refused: "not merged: its commits are on no remote branch, and no merged PR has its head (another local branch is no proof)" };
-  const keep = unreproducibleIgnored(git, row.path, main);
+  // The tree, its registration and its HEAD are taken before anything is decided on them (5.5h): the merged check is
+  // of the HEAD read in the held tree, the ignored files are listed and hashed there, and the removal is of that tree
+  // only, so another tree put at the path meanwhile is refused, never removed on this one's checks.
+  const bound = bindLinkedTree(native, main);
+  if (typeof bound === "string") return { ...at, refused: bound };
+  if (bound.head === null || bound.head !== row.head?.toLowerCase()) return { ...at, refused: `${native} changed since the trees were listed; ask again` };
+  const tip = bound.head;
+  const onRemote = git(main, ["for-each-ref", "--format=%(refname)", "--contains", tip, "refs/remotes"]).stdout.split("\n").some(Boolean);
+  if (!onRemote && !deps.mergedHead?.(tip)) return { ...at, refused: "not merged: its commits are on no remote branch, and no merged PR has its head (another local branch is no proof)" };
+  const keep = unreproducibleIgnored(git, row.path, main, bound);
   if (keep === null) return { ...at, refused: "git could not list its ignored files, and the removal would delete them" };
   if (keep.length) return { ...at, refused: `it holds ignored files that cannot be made again, and the removal would delete them: ${namesOf(keep)}. Move or delete them yourself, then ask again` };
   if (!o.yes) return { ...at, plan };
   const late = ready();
   if (late) return { ...at, refused: late };
   let left: string | undefined;
-  const said = removeLinkedTree(native, main, (why) => (left = why));
+  const said = removeLinkedTree(native, main, (why) => (left = why), bound);
   if (said !== null) {
     deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });
     return { ...at, refused: said };
