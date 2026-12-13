@@ -322,6 +322,15 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   crash, or a failed row write) is 5.5n. Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
   prunes after every fs step and store call of a prune, a clear and a restore, including a first
   copy into an account the whole vault's clear has not seen; a holder killed outright).
+- **A stopped rename put back** (environment-repository 5.5l). `recoverAsides` runs each pass
+  inside the folder held: it lists it, looks at each aside entry and puts a stopped rename's entry
+  back (a hard link and the aside name's removal for a file, a new link for a link, a rename for a
+  folder) by plain names, and checks right before each step on the aside entry that it is still the
+  entry it looked at (device and inode); another entry put at the aside name since is kept, never
+  put back in its place. A folder swapped for a link during a pass has nothing renamed, linked or
+  unlinked behind it (`NX:tests/confined-held.test.ts`, the 5.5l sweep steps after every call of a
+  pass, `linkSync`, `symlinkSync` and `readlinkSync` included). Trusted: what the hold trusts
+  (above), and the instant between that identity check and the step itself, inside the held folder.
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 
