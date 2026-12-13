@@ -10,6 +10,8 @@ import {
   formatRow,
   formatReport,
   incompleteCases,
+  lockCalls,
+  formatLockReport,
   CASES,
 } from "../scripts/probes/git-midrun.mjs";
 
@@ -143,4 +145,49 @@ test("the probe measures Nexus' two-phase tree add of 5.5e, each phase with the 
     assert.equal(c.swapped, "<main>/.git");
     assert.match(c.form, /^held <main>\/\.git.*GIT_DIR=\./);
   }
+});
+
+test("the lock view keeps only git's calls on *.lock paths after the swap, split by base and by commit/rollback vs take", () => {
+  const log = [
+    '100 execve("/usr/bin/git", ["git", "update-ref"], 0x1 /* 3 vars */) = 0',
+    '100 openat(AT_FDCWD, "/T/main/.git/refs/heads/b1.lock", O_RDWR|O_CREAT|O_EXCL, 0666) = 3',
+    '101 execve("/usr/bin/node", ["node", "swap.mjs"], 0x1 /* 3 vars */) = 0',
+    '101 rename("/T/main/.git", "/T/main/.git.moved") = 0',
+    '100 openat(AT_FDCWD, "packed-refs.lock", O_RDWR|O_CREAT|O_EXCL, 0666) = 4',
+    '100 unlink("/T/main/.git/refs/heads/b1") = 0',
+    '100 rename("/T/main/.git/refs/heads/b1.lock", "/T/main/.git/refs/heads/b1") = 0',
+    '100 unlinkat(AT_FDCWD, "packed-refs.lock", 0) = 0',
+    '100 unlinkat(7, "x.lock", 0) = 0',
+    '101 unlink("/T/main/.git/hook.lock") = 0',
+  ].join("\n");
+  const l = lockCalls(summarizeStrace(log, "/T", "/T/main/.git"));
+  assert.deepEqual(l.commit, { abs: 1, cwd: 1, fd: 1 }, "rename/unlink of a lock: one absolute, one relative, one by descriptor");
+  assert.deepEqual(l.take, { abs: 0, cwd: 1, fd: 0 }, "opening a lock after the swap");
+  assert.deepEqual(l.calls, [
+    "openat cwd packed-refs.lock",
+    "rename abs <t>/main/.git/refs/heads/b1.lock",
+    "unlinkat cwd packed-refs.lock",
+    "unlinkat fd x.lock",
+  ]);
+  assert.equal(l.absolute, true);
+  const clean = lockCalls(summarizeStrace(log.split("\n").filter((x) => !x.includes('rename("/T/main/.git/refs')).join("\n"), "/T", "/T/main/.git"));
+  assert.equal(clean.absolute, false, "relative or descriptor-based lock calls are not the absolute call 5.5f waits on");
+  assert.equal(lockCalls(undefined), undefined, "no trace, no lock view");
+});
+
+test("the lock report gives one row per case and the line 5.5f's record takes, naming git's version", () => {
+  const trace = (commit) => ({ swapSeen: true, before: { abs: 0, cwd: 0, fd: 0 }, after: { abs: 0, cwd: 0, fd: 0 }, afterPaths: [], afterLocks: commit });
+  const results = [
+    { id: "update-ref-held", swap: "swapped", strace: trace(["rename abs <t>/main/.git/refs/heads/b1.lock"]) },
+    { id: "fetch-held", swap: "swapped", strace: trace(["unlinkat cwd refs/remotes/origin/main.lock"]) },
+    { id: "worktree-add-held", swap: "refused EBUSY x", strace: undefined },
+  ];
+  const text = formatLockReport(results, { os: "Linux", git: "git version 2.56.1", node: "v24.0.0" });
+  assert.match(text, /^\| case \| swap \| lock rename\/unlink after the swap \(abs \/ cwd \/ fd\) \| lock taken after the swap \(abs \/ cwd \/ fd\) \|$/m);
+  assert.match(text, /^\| update-ref-held \| swapped \| 1 \/ 0 \/ 0 \| 0 \/ 0 \/ 0 \|$/m);
+  assert.match(text, /^\| fetch-held \| swapped \| 0 \/ 1 \/ 0 \| 0 \/ 0 \/ 0 \|$/m);
+  assert.match(text, /^\| worktree-add-held \| refused EBUSY x \| no trace \| no trace \|$/m);
+  assert.match(text, /^absolute lock rename\/unlink after swap: yes, git 2\.56\.1$/m);
+  const none = formatLockReport([results[1]], { os: "Linux", git: "git version 2.57.0.rc0.3.gabc", node: "v24" });
+  assert.match(none, /^absolute lock rename\/unlink after swap: no, git 2\.57\.0\.rc0\.3\.gabc$/m);
 });

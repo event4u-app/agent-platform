@@ -11,7 +11,10 @@
 // does, with GIT_DIR given) and by path (`git -C <main>`, the form before 5.5). `--strace` (Linux) runs every call
 // under strace and prints, per call, git's writes before and after the swap by what their path is relative to.
 //
-//   node scripts/probes/git-midrun.mjs [--strace] [--keep]
+//   node scripts/probes/git-midrun.mjs [--strace | --locks] [--keep]
+//
+// `--locks` (Linux, implies `--strace`) prints only git's calls on lock files after the swap and the line
+// env-repository 5.5f's record takes: "absolute lock rename/unlink after swap: yes|no, git X.Y".
 //
 // Plain Node >= 22.18, no dependencies. Exit 0 whatever was measured (the rows are the result), 1 when a case could
 // not be measured (setup failed, the hook never swapped, a trace is missing); the report is written either way.
@@ -108,6 +111,7 @@ export function summarizeStrace(text, root, swap) {
   const before = { abs: 0, cwd: 0, fd: 0 };
   const after = { abs: 0, cwd: 0, fd: 0 };
   const afterPaths = [];
+  const afterLocks = [];
   let swapSeen = false;
   for (const line of text.split(/\r?\n/)) {
     const entries = parseStraceLine(line);
@@ -125,10 +129,52 @@ export function summarizeStrace(text, root, swap) {
         const shown = root && e.path.startsWith(root) ? `<t>${e.path.slice(root.length)}` : e.path;
         const key = `${e.call} ${e.base} ${shown}`;
         if (!afterPaths.includes(key)) afterPaths.push(key);
+        if (e.path.endsWith(".lock") && !afterLocks.includes(key)) afterLocks.push(key);
       }
     }
   }
-  return { swapSeen, before, after, afterPaths };
+  return { swapSeen, before, after, afterPaths, afterLocks };
+}
+
+/**
+ * git's distinct calls on a `*.lock` path after the swap (env-repository 5.5f): `commit` counts the renames and
+ * unlinks (committing or rolling back a lock), `take` the opens and links (taking one), each by base. `absolute` is
+ * what 5.5f waits on: whether any commit or rollback named its lock by an absolute path.
+ */
+export function lockCalls(summary) {
+  if (!summary) return undefined;
+  const commit = { abs: 0, cwd: 0, fd: 0 };
+  const take = { abs: 0, cwd: 0, fd: 0 };
+  const calls = summary.afterLocks ?? [];
+  for (const c of calls) {
+    const [call, base] = c.split(" ");
+    (call.startsWith("rename") || call.startsWith("unlink") ? commit : take)[base] += 1;
+  }
+  return { commit, take, calls, absolute: commit.abs > 0 };
+}
+
+const gitShort = (v) => v.replace(/^git version\s+/, "").trim();
+const triple = (c) => `${c.abs} / ${c.cwd} / ${c.fd}`;
+
+/** The `--locks` report: per case git's lock calls after the swap, then the one line 5.5f's record takes. */
+export function formatLockReport(results, meta) {
+  const views = results.map((r) => ({ r, l: lockCalls(r.strace) }));
+  const absolute = views.some(({ l }) => l?.absolute);
+  const lines = [
+    `# git lock calls after the swap — ${meta.os}, ${meta.git}, node ${meta.node}`,
+    "",
+    "| case | swap | lock rename/unlink after the swap (abs / cwd / fd) | lock taken after the swap (abs / cwd / fd) |",
+    "|---|---|---|---|",
+    ...views.map(({ r, l }) => `| ${r.id} | ${r.swap} | ${l ? triple(l.commit) : "no trace"} | ${l ? triple(l.take) : "no trace"} |`),
+    "",
+  ];
+  for (const { r, l } of views) {
+    if (!l?.calls.length) continue;
+    lines.push(`- ${r.id}:`);
+    for (const c of l.calls.slice(0, 40)) lines.push(`    ${c}`);
+  }
+  lines.push("", `absolute lock rename/unlink after swap: ${absolute ? "yes" : "no"}, git ${gitShort(meta.git)}`, "");
+  return lines.join("\n");
 }
 
 /** Why a run is not a complete measurement (a refused swap is an answer, a swap never attempted is not). */
@@ -340,7 +386,8 @@ function runCase(c, { strace, keep, traceDir }) {
 }
 
 function main(argv) {
-  const strace = argv.includes("--strace");
+  const locks = argv.includes("--locks");
+  const strace = locks || argv.includes("--strace");
   const keep = argv.includes("--keep");
   if (strace && spawnSync("strace", ["-V"], { encoding: "utf8" }).status !== 0) {
     console.error("--strace needs strace on PATH (Linux)");
@@ -357,8 +404,9 @@ function main(argv) {
       results.push({ ...c, status: null, stderr: String(e.message).slice(0, 400), swap: "not reached", victim: { added: [], removed: [], changed: [] }, moved: [], setupError: true });
     }
   }
-  process.stdout.write(formatReport(results, meta));
-  if (strace) {
+  if (locks) process.stdout.write(formatLockReport(results, meta));
+  else process.stdout.write(formatReport(results, meta));
+  if (strace && !locks) {
     const lines = ["", "## strace: git's pathname writes after the swap, by base (abs = absolute path, cwd = relative to the working directory, fd = relative to a directory descriptor)", ""];
     for (const r of results) {
       if (!r.strace) continue;
