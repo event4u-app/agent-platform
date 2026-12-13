@@ -13,7 +13,7 @@ import { GATEWAY_SERVICE, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
 import { checkFolderPin } from "./root-pin.js";
-import { claimOn, claimTarget } from "./removal-claim.js";
+import { claimOn, claimTargets } from "./removal-claim.js";
 import { BUILT_IN, checkClockValue, checkDuration, type Clock, type Clocks, deadlineOf, endShare, parseDuration, judgeLifetime, type LifetimeRules, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
 import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./manifest.js";
 import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
@@ -230,12 +230,11 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
     }
     // Tree 4.7: where Agent Nexus's removal claim on each folder would be, found now; read after the record is written,
     // so a removal that reads status after its claim sees this start, or this start sees the claim (or the tree gone).
-    const targets = Object.values(rec.trees)
-      .map((tr) => claimTarget(tr.dir, tr.source))
-      .filter((tg) => tg !== null);
+    const targets = Object.values(rec.trees).flatMap((tr) => claimTargets(tr.dir));
     // A folder the environment leaves stays named until this start ends, so a removal never sees it unnamed meanwhile.
     const kept = new Set(Object.values(rec.trees).map((tr) => tr.dir));
-    const holding = existing ? [...new Set(Object.values(existing.trees).map((tr) => tr.dir))].filter((d) => !kept.has(d)) : [];
+    // Accumulated: a retry after a failed move still holds what the start before it held.
+    const holding = existing ? [...new Set([...(existing.holding ?? []), ...Object.values(existing.trees).map((tr) => tr.dir)])].filter((d) => !kept.has(d)) : [];
     const plain: EnvRecord = { ...rec };
     delete plain.holding;
     const op = createOp(env, kind, id, now, deps.guard);

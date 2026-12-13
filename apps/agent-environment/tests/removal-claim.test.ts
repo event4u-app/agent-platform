@@ -191,3 +191,59 @@ test("4.7: a running operation no record points at, whose process is gone, ends 
   assert.equal(readOp(env, op.id)?.state, "failed");
   assert.deepEqual(oldOps(env, new Date(START + 1000 + 61_000), 60_000), [op.id]);
 });
+
+test("4.7: a claim gone while its admin folder still stands, with the tree's .git file gone, refuses (git deletes the tree first)", async (t) => {
+  const f = fixture(t);
+  const tree = linkedTree(f, "feat");
+  const r = await cli(f, ["up", "--tree", "feat"], {
+    step: (at) => {
+      if (at !== "recorded") return;
+      fs.rmSync(path.join(tree.dir, ".git"));
+    },
+  });
+  assert.equal(r.code, 3, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /is gone or being removed/);
+});
+
+test("4.7: a checkout of its own inside a linked tree is checked against the tree around it too", async (t) => {
+  const f = fixture(t);
+  const tree = linkedTree(f, "feat");
+  const vendor = path.join(tree.dir, "vendor");
+  fs.mkdirSync(path.join(vendor, ".git"), { recursive: true });
+  claim(tree.admin);
+  const r = await cli(f, ["up", "--tree", "feat", "--tree", `main=${vendor}`]);
+  assert.equal(r.code, 3, r.stdout + r.stderr);
+});
+
+test("4.7: a retry after a failed move still holds what the failed start held", async (t) => {
+  const f = fixture(t);
+  const a = linkedTree(f, "a");
+  const b = linkedTree(f, "b");
+  assert.equal((await cli(f, ["up", "--tree", "feat", "--tree", `main=${a.dir}`])).code, 0);
+  assert.equal((await cli(f, ["stop", "shop.feat"])).code, 0);
+  // As a failed move to b leaves it: the trees name b, holding still names a.
+  const file = path.join(f.home, "environments", "shop.feat", "state.json");
+  const rec = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...rec, state: "failed", trees: { main: { dir: b.dir, source: "flag" } }, holding: [a.dir] }));
+  let during: string[] | undefined;
+  const r = await cli(f, ["up", "--tree", "feat", "--tree", `main=${b.dir}`], {
+    step: (at) => {
+      if (at === "recorded") during = JSON.parse(fs.readFileSync(file, "utf8")).holding;
+    },
+  });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual(during, [a.dir]);
+});
+
+test("4.7: sweep ends a starting record whose operation another pass already ended failed", async (t) => {
+  const f = fixture(t);
+  assert.equal((await cli(f, ["up"])).code, 0);
+  const env = { EVENT4U_ENVIRONMENT_HOME: f.home };
+  const op = createOp(env, "up", "shop.main", new Date(START), undefined, 2147483646);
+  oldOps(env, new Date(START + 1000), 60_000);
+  assert.equal(readOp(env, op.id)?.state, "failed");
+  const file = path.join(f.home, "environments", "shop.main", "state.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), state: "starting", op: op.id }));
+  assert.equal((await cli(f, ["sweep", "--json"])).code, 0);
+  assert.equal((await cli(f, ["status", "shop.main", "--json"])).json().environment.state, "failed");
+});

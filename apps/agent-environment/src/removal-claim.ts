@@ -11,43 +11,97 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { gitTreeOf } from "./home.js";
-import type { TreeSource } from "./state.js";
 
 /** A claim file's name is this, a token, and `.json`; Agent Nexus's `REMOVAL_CLAIM_PREFIX` is the same (a root test keeps them equal). */
 export const REMOVAL_CLAIM_PREFIX = "agent-nexus-removal.";
-const CLAIM_NAME = /^agent-nexus-removal\.[^/\\]+\.json$/;
+const CLAIM_NAME = new RegExp(`^${REMOVAL_CLAIM_PREFIX.replace(/\./g, "\\.")}[^/\\\\]+\\.json$`);
 /** How long a claim holds: a removal takes seconds, and Nexus begins none later than half of this after its claim. */
 export const CLAIM_STALE_MS = 10 * 60_000;
 
-/** Where the claims on the linked tree a folder lies in are, found before the start's record is written. */
+/** Where the claims on one linked tree a folder lies in are, found before the start's record is written. */
 export type ClaimTarget = { tree: string; admin: string } | { refused: string };
 
-/**
- * The linked tree `dir` lies in and its admin folder, from its `.git` file; null for a main checkout or no tree. A
- * folder that is gone, a `.worktrees/<name>` tree (`source` `tree`) whose own `.git` file is gone, or a `.git` file that
- * cannot be read refuses: the tree may be being removed.
- */
-export function claimTarget(dir: string, source: TreeSource): ClaimTarget | null {
-  if (!fs.existsSync(dir)) return { refused: `the folder ${dir} is gone or being removed` };
-  const tree = gitTreeOf(dir);
-  const ownGit = path.join(dir, ".git");
-  if (source === "tree" && (tree !== fs.realpathSync.native(dir) || !lexists(ownGit))) return { refused: `the tree ${dir} is gone or being removed (its .git file is gone)` };
-  if (!tree) return null;
-  const dotGit = path.join(tree, ".git");
-  let text: string;
+/** A `.git` file read without following a link or waiting on a pipe; null when it is not a plain file. */
+function readGitFile(file: string): string | null {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
-    if (!fs.lstatSync(dotGit).isFile()) return null;
-    text = fs.readFileSync(dotGit, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { refused: `the tree ${tree} is gone or being removed (its .git file is gone)` };
-    return { refused: `the .git file of ${tree} cannot be read, so whether Agent Nexus is removing it is unknown` };
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, "utf8") : null;
+  } finally {
+    fs.closeSync(fd);
   }
-  const m = /^gitdir: (.+?)\s*$/m.exec(text);
-  if (!m) return null;
-  const admin = path.resolve(tree, m[1]!);
-  if (path.basename(path.dirname(admin)) !== "worktrees") return null;
-  return { tree, admin };
+}
+
+/**
+ * A linked tree the main checkout `main` still registers (`.git/worktrees/<id>/gitdir`) at `dir` or a folder between
+ * them, whose `.git` file is gone: a tree being removed (git's removal and Nexus's delete the tree before its entry).
+ */
+function registeredWithoutGit(main: string, real: string): string | null {
+  const admins = path.join(main, ".git", "worktrees");
+  let ids: string[];
+  try {
+    ids = fs.readdirSync(admins);
+  } catch {
+    return null;
+  }
+  for (const id of ids) {
+    let named: string;
+    try {
+      named = path.dirname(path.resolve(admins, id, fs.readFileSync(path.join(admins, id, "gitdir"), "utf8").trim()));
+    } catch {
+      continue;
+    }
+    const inside = real === named || real.startsWith(named.endsWith(path.sep) ? named : named + path.sep);
+    if (inside && named !== main && !lexists(path.join(named, ".git"))) return named;
+  }
+  return null;
+}
+
+/**
+ * Every linked tree `dir` lies in, nearest first, with its admin folder from its `.git` file — not only the nearest
+ * checkout: a repository inside a tree (a vendored checkout) goes when that tree goes. A main checkout carries no claim.
+ * A folder that is gone, a linked tree a main checkout still registers whose `.git` file is gone, or a `.git` file that
+ * cannot be read refuses: the tree may be being removed. The folder's `source` says nothing here (a manifest may name a
+ * linked tree as a repository's main checkout).
+ */
+export function claimTargets(dir: string): ClaimTarget[] {
+  if (!fs.existsSync(dir)) return [{ refused: `the folder ${dir} is gone or being removed` }];
+  const real = fs.realpathSync.native(dir);
+  const out: ClaimTarget[] = [];
+  for (let d = real; ; ) {
+    const dotGit = path.join(d, ".git");
+    let st: fs.Stats | null = null;
+    try {
+      st = fs.lstatSync(dotGit);
+    } catch {
+      st = null;
+    }
+    if (st?.isDirectory()) {
+      const halfGone = registeredWithoutGit(d, real);
+      if (halfGone) out.push({ refused: `the tree ${halfGone} is gone or being removed (its .git file is gone)` });
+    } else if (st) {
+      let text: string | null;
+      try {
+        text = readGitFile(dotGit);
+      } catch {
+        text = null;
+      }
+      const m = text === null ? null : /^gitdir: (.+?)\s*$/m.exec(text);
+      if (text === null) out.push({ refused: `the .git file of ${d} cannot be read, so whether Agent Nexus is removing it is unknown` });
+      else if (m && path.basename(path.dirname(path.resolve(d, m[1]!))) === "worktrees") out.push({ tree: d, admin: path.resolve(d, m[1]!) });
+    }
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return out;
+}
+
+function lstatDir(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function lexists(p: string): boolean {
@@ -102,10 +156,14 @@ export function claimOn(t: ClaimTarget, now: Date): string | null {
     }
     if (!(now.getTime() - at > CLAIM_STALE_MS)) return removing;
   }
-  try {
-    if (!fs.lstatSync(t.admin).isDirectory()) return gone;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT" ? gone : removing;
+  // Then the admin folder and the tree's own .git file: git and Nexus delete the tree before its entry, and the entry's
+  // files (the claim among them) one by one, so a claim gone with its folder still standing means the tree is gone.
+  for (const p of [t.admin, path.join(t.tree, ".git")]) {
+    try {
+      fs.lstatSync(p);
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "ENOENT" ? gone : removing;
+    }
   }
   return null;
 }

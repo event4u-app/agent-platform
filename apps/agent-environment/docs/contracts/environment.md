@@ -784,17 +784,21 @@ would lose its folder, so both sides write before they read:
   out in the claimed tree. `git worktree remove` and Nexus's own removal delete the
   admin folder with the tree, so a claim never outlives it; on every refusal Nexus
   deletes its own file. When agent-config does not answer in time its git may still
-  be removing the tree: the claim stays until it goes stale and Nexus's own removal
-  is not tried. A file there, unlike one in the tree, does not make git refuse the
+  be removing the tree (also when it ended by a signal): the claim stays until it
+  goes stale and Nexus's own removal is not tried. A file there, unlike one in the tree, does not make git refuse the
   removal. Without `--yes` nothing is claimed. A claim Nexus cannot write keeps the
-  tree while Agent Environment is installed. Every step runs in the admin folder held
-  as the working directory.
-- **`up` and `start`** find each tree folder's admin folder first (the linked tree a
-  folder lies in, from its `.git` file; a main checkout has none, whatever the
-  folder's `source`): a folder that is gone, a `.worktrees/<name>` tree without its
-  own `.git` file, or a `.git` file that cannot be read refuses. Then they write the
-  record (`starting`) under the environment's lock, then read every claim file, then
-  whether the admin folder is still there. A claim that holds, an admin folder gone
+  tree while Agent Environment is installed; one written whose neighbours cannot be
+  listed is deleted again. Nexus's steps run in the admin folder held as the working
+  directory; Agent Environment reads it by its path.
+- **`up` and `start`** find the admin folder of every linked tree each folder lies in
+  first (from each `.git` file on the way up, not only the nearest: a checkout of its
+  own inside a tree goes with that tree; a main checkout has none, whatever the
+  folder's `source`): a folder that is gone, a linked tree a main checkout still
+  registers whose `.git` file is gone, or a `.git` file that cannot be read refuses.
+  Then they write the record (`starting`) under the environment's lock, then read
+  every claim file, then whether the admin folder and the tree's `.git` file are still
+  there (git and Nexus delete the tree before its entry, and the entry's files one by
+  one). A claim that holds, an admin folder gone
   meanwhile, or one that cannot be looked at refuses the start with exit 3 and the
   reason. The record is taken back first (a new one removed and its slot released, an
   existing one written back as it was read, only `updated` changed), then the
@@ -802,8 +806,10 @@ would lose its folder, so both sides write before they read:
   environment to other folders names the folders it leaves in `holding` until it ends
   ready or degraded, or the environment is stopped or parked; a failed start keeps
   it, because containers of the earlier start may still use those folders. Nexus
-  counts `holding` as the record's folders. A running operation whose process is gone
-  ends failed when `sweep` looks, also one no record points at.
+  counts `holding` as the record's folders; a retry keeps what the start before it
+  held. A running operation whose process is gone ends failed when `sweep` looks,
+  also one no record points at, and a `starting` record whose operation ended failed
+  ends failed too.
 - **Stale rule.** A claim holds for 10 minutes after its `at` (the file's time when
   it cannot be read), and no longer. No process id frees it earlier: the removal may
   run in a child process (agent-config's git) that outlives Nexus. A claim that
@@ -816,9 +822,10 @@ it lies in the repository's git directory, not in a store of Nexus. Stated limit
 another tree between Nexus's check and agent-config's own inventory is not seen; a
 removal that runs longer than the 5 minutes left of its claim loses it; a slot row
 whose record a cut-off rollback removed is reused only by the next `up` of that
-environment; a `--tree <repo>=<dir>` folder whose tree is half removed but still has
-its `.git` file elsewhere is read as what it lies in; a process that can rewrite the
-repository's git directory can hide a claim.
+environment (as one reserved by a start cut off before its first record); a process
+that can rewrite the repository's git directory can hide a claim; an Agent
+Environment older than this contract section does not read claims (the product is
+not released; a capability Nexus checks comes with the first release).
 
 ## Exit codes
 
