@@ -27,7 +27,7 @@ import { RunningOn, runningOn } from "./running-on.js";
 
 /** The model popover opened from the limits popover sits to its right (352 + 320 + 12 + 11). */
 const LIMITS_MODEL_X = 695;
-import { answeredThere, NeedsZone, PROJECT_DRIFT, PROJECT_RELINK, type AwayDigest, type NeedItem } from "./needs.js";
+import { answeredThere, NeedsZone, PROJECT_DRIFT, PROJECT_ENVIRONMENT, PROJECT_RELINK, type AwayDigest, type NeedItem } from "./needs.js";
 import { limitToOpen, markLimitOpened, openedLimits, wasOpened } from "./adapter/limit-auto.js";
 import { accountOfKey } from "../vm/switch-requests.js";
 import { HistorySheet } from "./history.js";
@@ -905,8 +905,8 @@ export function V3Window({
     else if (n.kind === "update" && n.subject === "worktrees" && slots.worktrees) openPage("worktrees");
     // The one-time offer of a tree of its own for new sessions (CLI `needs`, subject `worktree-default`): Turn on acts.
     else if (n.kind === "update" && n.subject === "worktree-default") act({ type: "need", item: n });
-    // A stored project's offer to re-link a moved member or import IDE-linked folders (CLI `needs`, projects 1.4/1.5): acts.
-    else if (n.kind === "update" && (n.subject.startsWith(PROJECT_RELINK) || n.subject.startsWith(PROJECT_DRIFT))) act({ type: "need", item: n });
+    // A stored project's offer to re-link a moved member, import IDE-linked folders or its environment repository's members (CLI `needs`, projects 1.4/1.5, environment-repository 4.1): acts.
+    else if (n.kind === "update" && (n.subject.startsWith(PROJECT_RELINK) || n.subject.startsWith(PROJECT_DRIFT) || n.subject.startsWith(PROJECT_ENVIRONMENT))) act({ type: "need", item: n });
     // Requests a door was refused (CLI `needs`, subject `remote-refused`, voice roadmap 6.2): shown under Settings › Remote.
     else if (n.kind === "update" && n.subject === "remote-refused") (setSection("Remote"), openPage("settings"));
     else if (n.kind === "update") openPage("tools");

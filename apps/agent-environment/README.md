@@ -70,6 +70,7 @@ section is the manifest above without `version` and `project`. Planned in
 |---|---|
 | `project [--dir <dir>]` | finds the environment repository above this folder (past each member's `.git`) and lists its members with their state; reads only |
 | `project init [--repo [<name>=]<dir>]… [--write [--into <dir>]]` | proposes a project section from a folder of checkouts, their remotes and branches; runs nothing |
+| `project init --update [--write --expect <version>]` | shows the members an existing file does not list and what differs on disk; `--write` adds them at the version shown, the rest of the file stays as written (the change is yours to commit) |
 | `setup [--with <member>]…` | clones every missing member at its place, fetches clean present ones, never touches one with changes |
 | `setup --undo` | removes only what `setup` cloned, and only members with nothing local; names every member it keeps |
 
@@ -141,5 +142,5 @@ a member it keeps stays in its record — commit, push or delete it, then undo
 again), then
 `rm -rf "$EVENT4U_ENVIRONMENT_HOME"` (default `~/.event4u/environment`;
 `agent-environment home` lists what is in it), delete `agent-environment.yml`
-where `init` or `project init --write` wrote it if you no longer want it, then
+where `init` or `project init --write` wrote it (members `--update` added are lines in it: `git checkout -- agent-environment.yml` in the environment repository drops an uncommitted update) if you no longer want it, then
 `npm uninstall -g @event4u/agent-environment`.

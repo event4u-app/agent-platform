@@ -272,9 +272,21 @@ reaches every member's sessions.
 
 ## Phase 4 — Readers
 
-- [ ] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
+- [x] **4.1 Nexus imports an environment repository** as a project; its shared parts are edited
       there (as a change to commit), personal parts stay in `projects.json`.
-      ready (rescreen 2026-12-12): the reader (`agent-environment project --json`, 1.2) and the bridge (`NX:src/environment.ts:188`, env-from-nexus 1.1–1.3, #158) are both on main. For the shared parts, `agent-environment project init --write` (`AE:src/commands/project.ts:38-45`) creates the file but refuses to replace one; the step adds an update path there (Agent Environment is in this repository, not frozen).
+      done: 2026-12-13. Agent Environment: `project init --update [--write --expect V]` appends the members an
+      existing file lacks to `project.members` as text (comments, order, quoting and the block's line ends stay;
+      `main`, modules and the environment section untouched), reports a differing remote or branch without
+      rewriting it, and writes only at the version shown — the file is moved aside, re-checked and published where
+      no file is, so an edit landing at any point stays (`AE:tests/project-update.test.ts`, each seen red first).
+      Nexus: `project import-environment [<dir>] [--project P] [--name N] [--expect V]` reads the members through
+      the bridge (`agent-environment project --json`), takes the checked-out ones, names the rest, and records the
+      link as `environment` in projects.json; `project share-environment <project> [--write --expect V]` hands the
+      members the file lacks to `project init --update`, leaving the change to commit there; a Needs-you offer
+      (`project-environment:<id>`, version = the file's hash) imports at the version shown from the window
+      (allowlist + cases, en/de toast); `project remove` is the way back (`NX:tests/environment-import.test.ts`,
+      `NX:tests/environment-import-cli.test.ts`, `gui/src/v3/adapter/actions.test.ts`, `gui/src/cli-allowlist.test.ts`).
+      No setting: both are acts a person starts; nothing runs unasked.
 - [x] **4.2 Agent Environment** reads its manifest from the same file (environment 1.5).
       done: 2026-12-12, `plan` and `doctor` without `--manifest` read the environment repository's file when the
       folder has none; `init` without `--into` writes into it and adds the environment section to a file with
