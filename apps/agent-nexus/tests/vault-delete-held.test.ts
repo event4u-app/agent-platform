@@ -303,3 +303,65 @@ test("vaultClear: a pinned copy whose removal is refused stays pinned, is not re
     assert.deepEqual([r?.removed, r?.released], [[], []]);
   });
 });
+
+/** Runs `fn` with the rename of the copy folder out of its name refused (`EPERM`), as Windows refuses a busy folder. */
+function renameRefused(fn: () => void): void {
+  const realRename = nodeFs.renameSync;
+  nodeFs.renameSync = function (this: unknown, ...a: Parameters<typeof fs.renameSync>) {
+    if (a[0] === ID) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${ID}'`), { code: "EPERM" });
+    return realRename.apply(this, a);
+  } as typeof fs.renameSync;
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    nodeFs.renameSync = realRename;
+    syncBuiltinESMExports();
+  }
+}
+
+test("vaultClear: a copy whose removal is refused keeps its row, its pin and the auto-keep setting it had, on every platform", { skip }, async () => {
+  await withStore((store, source) => {
+    for (const before of ["pinned", "opted out"] as const) {
+      const root = realTmp("nx-vault-refused-");
+      withCopy(store, source)(root);
+      updateLibrary(store, KEY, { pinned: before === "pinned" });
+      if (before === "opted out") vaultClear(store, realTmp("nx-vault-empty-"), { provider: "claude", account: "work" }); // opts KEY out, removes nothing here
+      withCopy(store, source)(root);
+      const optedOut = keepOptedOut(store, KEY);
+      let r: ReturnType<typeof vaultClear> | null = null;
+      renameRefused(() => {
+        r = vaultClear(store, root, { provider: "claude", account: "work" });
+      });
+      const res = r as ReturnType<typeof vaultClear> | null;
+      assert.deepEqual([res?.removed, res?.released], [[], []], before);
+      assert.ok(res?.left?.some((l) => l.endsWith(path.join("work", ID))), `${before}: ${JSON.stringify(res)}`);
+      assert.ok(fs.existsSync(path.join(copyDir(root), "transcript.jsonl")), before);
+      assert.ok(vaultEntry(store, KEY), before);
+      assert.equal(kept(libraryEntry(store, KEY)), before === "pinned", before);
+      assert.equal(keepOptedOut(store, KEY), optedOut, `${before}: the opt-out is what it was`);
+    }
+  });
+});
+
+test("vaultClear: a conversation one of whose parts went and one stayed is released and opted out", { skip }, async () => {
+  await withStore((store, source) => {
+    const root = realTmp("nx-vault-parts-");
+    const other = "claude/work/7b2c-other";
+    withCopy(store, source)(root);
+    fs.mkdirSync(path.join(account(root), "7b2c-other"));
+    fs.writeFileSync(path.join(account(root), "7b2c-other", "manifest.json"), JSON.stringify({ key: other }));
+    store.db.run("INSERT OR REPLACE INTO vault (key, path, sha256, bytes, copied_at, source_mtime) VALUES (?, ?, 'x', 5, '2026-01-01T00:00:00.000Z', 0)", other, path.join(account(root), "7b2c-other"));
+    const conv = () => ({ root: KEY, parts: [KEY, other] });
+    updateLibrary(store, KEY, { pinned: true });
+    let r: ReturnType<typeof vaultClear> | null = null;
+    renameRefused(() => {
+      r = vaultClear(store, root, { provider: "claude", account: "work" }, conv);
+    });
+    const res = r as ReturnType<typeof vaultClear> | null;
+    assert.deepEqual(res?.removed, [other]);
+    assert.deepEqual(res?.released, [KEY], "a part went, so its conversation is released");
+    assert.equal(keepOptedOut(store, KEY), true);
+    assert.ok(vaultEntry(store, KEY) && !vaultEntry(store, other));
+  });
+});

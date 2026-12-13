@@ -742,13 +742,17 @@ reaches every member's sessions.
       sweep never landing during the walk). Second pass: the opt-out kept for a refused copy, fixed with a test; the
       pinned test's Windows refusal, skipped there with the reason; the account renamed before the clear takes it
       rejected (an account gone before the clear looked is a missing copy to it, as before, and its rows are stale);
-      two new steps below.
+      two new steps below. Third pass (the changes after the second, prompt and answer recorded): the opt-out set back
+      under a concurrent clear, added to 5.5k; the refused-copy settings untested on Windows, now tested on every
+      platform with a refused rename (both earlier settings, and a conversation one part of which went), seen red with
+      the set-back neutralised.
 - [ ] **5.5k The vault's copy, retention and clear serialised per account** (from 5.5j's second Codex review): a
       `vaultCopy` in another process (the background round and the CLI) that publishes a new copy and writes its row
       between retention's read of the rows and its identity check has the new folder removed on the old row's decision
       (the new row stays, pointing at nothing); one that publishes between `vaultClear`'s removal and its row delete
-      keeps the new folder while the clear deletes its row and releases its pin. Both predate 5.5j (the old code removed
-      whatever was at the name). Closes when copy, restore, retention and clear of one account run under one lock (the
+      keeps the new folder while the clear deletes its row and releases its pin; and (third review pass) a clear whose
+      copy is refused sets back an auto-keep opt-out that a concurrent clear of the same conversation relied on. The first
+      two predate 5.5j (the old code removed whatever was at the name). Closes when copy, restore, retention and clear of one account run under one lock (the
       vendored `withConfinedLock` in the held account folder, or a store transaction both sides take), with a test that
       publishes a copy at each step of a prune and of a clear and checks folder and row agree after.
 - [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
