@@ -454,6 +454,11 @@ mod tests {
 
     const ID: &str = "shop.main";
     const UNTIL: &str = "2026-12-12T10:30:00.000Z";
+    // `Path::is_absolute` needs a drive on Windows; the parser runs there too, before the command's own refusal.
+    #[cfg(windows)]
+    const CONFIRM_DIR: &str = r"C:\p\.agent-environment\share-confirm";
+    #[cfg(not(windows))]
+    const CONFIRM_DIR: &str = "/home/p/.agent-environment/share-confirm";
 
     fn req(operation: Operation) -> Request {
         Request { id: ID.into(), operation, minutes: 30, iface: None }
@@ -465,7 +470,7 @@ mod tests {
             "address": "192.168.1.5", "interface": "en0", "url": "http://192.168.1.5:8443/", "until": UNTIL,
             "capped": false, "current": if operation == "share-for" { serde_json::json!("2026-12-12T10:10:00.000Z") } else { serde_json::Value::Null },
             "instance": if operation == "share-for" { "2026-12-12T09:55:00.000Z" } else { "2026-12-12T09:00:00.000Z" },
-            "confirm": { "dir": "/home/p/.agent-environment/share-confirm", "env": CONFIRM_ENV, "maxAgeMs": 60000 }
+            "confirm": { "dir": CONFIRM_DIR, "env": CONFIRM_ENV, "maxAgeMs": 60000 }
         })
     }
 
