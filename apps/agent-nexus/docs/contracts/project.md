@@ -239,7 +239,10 @@ tool or window action runs it.
 every member, read **on call** (no cache, no watcher). `<project>` is the id or
 the name. The only action is `--fetch <member>`: `git fetch` in that one member
 (`<member>` is its path, its folder name, or `main`), before the read. No pull,
-no fast-forward, no write to any working tree.
+no fast-forward, no write to any working tree. The fetch runs in the member's own
+git directory held as git's working directory, reached from the member folder by
+plain names, so a member or git directory swapped for a link is refused and gets
+nothing; submodules are not fetched (environment-repository 5.5c).
 
 ```json
 {

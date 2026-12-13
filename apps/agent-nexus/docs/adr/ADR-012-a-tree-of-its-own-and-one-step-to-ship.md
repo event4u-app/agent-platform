@@ -57,9 +57,10 @@ carries no branch in a handoff brief, because `gitFacts` read `.git/HEAD` as a f
    `not done` or `unknown`; a second run resumes from the first stage not done. Nothing outward runs
    twice without a second confirmation.
 9. **Removal exists once.** With agent-config installed, Nexus asks its proven set (ADR-295 there).
-   Without it, Nexus removes one clean, merged tree per confirmation with `git worktree remove`
-   without force. Nexus never deletes a branch, never removes a locked tree, never runs
-   `git worktree prune`.
+   Without it, Nexus removes one clean, merged tree per confirmation as `git worktree remove`
+   without force would (since environment-repository 5.5c through confined removes, not by git,
+   which deletes by the registered path). Nexus never deletes a branch, never removes a locked
+   tree, never runs `git worktree prune`.
 10. **Over MCP, `ship` is a plan.** The read tier returns the preview; no MCP verb executes it.
 11. **No ports, databases or containers per tree** from Nexus; that is agent-config's recipe.
 
