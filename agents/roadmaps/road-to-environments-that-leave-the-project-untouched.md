@@ -96,16 +96,18 @@ named actions, the profile — lives outside the project.
 
 ## Phase 0 — The principle, written down
 
-- [ ] **0.1 The handover list is gone.** The product roadmap's "To the project's repositories"
+- [x] **0.1 The handover list is gone.** The product roadmap's "To the project's repositories"
       is replaced by "What the wrapper does" (one row per measured item) and a separate list of
       non-binding hints. *Done in this round's PR; ticked when the PR merges.*
-- [ ] **0.2 The contract states it.** The environment contract (`PL:docs/contracts/`) gets a
+      *Merged with PR #201.*
+- [x] **0.2 The contract states it.** The environment contract (`PL:docs/contracts/`) gets a
       section "What Agent Environment may touch": the allowed and not-allowed table above, the
       `git status` floor, the hint list. Manifest reference and README link it.
+      *Done: § What Agent Environment may touch in `AE:docs/contracts/environment.md`, linked from the manifest reference and the README (the environment contract lives with the product, not under `PL:docs/contracts/`).*
 
 ## Phase 1 — The tree stays clean
 
-- [ ] **1.1 The fingerprint test first.** A test helper records, for a tree and its git
+- [x] **1.1 The fingerprint test first.** A test helper records, for a tree and its git
       directory, before and after a run: every path with type, content hash, mode and link target,
       including ignored and untracked files; hooks, git config, index and the shared
       `info/exclude`. A fixture tree carries a local config, an ignored file, an untracked file,
@@ -113,12 +115,14 @@ named actions, the profile — lives outside the project.
       `remove` leaves no difference; during a run only the declared writes appear. Proven
       sensitive: a deliberate write makes it fail. Its scope and blind spots are stated in the
       test's header. On a developer's checkout it runs as a tripwire around `up` and `remove`.
-- [ ] **1.1b Mount points in the tree, measured.** Today the dependency volumes (`node_modules`,
+      *Done: `AE:src/fingerprint.ts` (scope and blind spots in its header) and `AE:tests/untouched.test.ts`; on a developer's checkout the tripwire reads the protected Git state around `up` and stops the run on a change; `remove` runs no project code and only takes back the files it recorded, so it gets no tripwire of its own. AC-1 on the two fixture projects of the side-by-side file waits for them.*
+- [x] **1.1b Mount points in the tree, measured.** Today the dependency volumes (`node_modules`,
       `vendor`) are mounted inside the bind-mounted tree (`AE:src/compose.ts:80, 164-175`); the
       engine may create empty mount points for them on the host side. Measured on macOS and Linux
       for a volume and for a file mount; if a stub appears in a path git does not ignore, it is a
       finding against 1.1 with the answer (a path outside the tree, or a named limit).
-- [ ] **1.2 Mount, not write.** (Shape per U-D1.) Rendered env and config files are mounted into
+      *Measured 2026-12-13: macOS (OrbStack, engine 29.8.2) and Linux (engine 27.5.1, local filesystem in a privileged container): both a file mount and a volume below a bind-mounted folder leave empty mount points (and their missing parent folders) on the host after the container ends; on Linux they belong to root, so the developer cannot remove them without root. A file stub git does not ignore shows in `git status`. Answer: the environment makes each missing mount point itself first (a file only where git ignores it, else refused), records it, and `remove` takes it back while empty (`AE:src/tree-writes.ts`). Gated regression test with `AE_DOCKER_TESTS=1`.*
+- [x] **1.2 Mount, not write.** (Shape per U-D1.) Rendered env and config files are mounted into
       the containers by default. A file in the tree exists only for a host-side tool that needs
       it, only when `git check-ignore` confirms git ignores it, never over an existing file Agent
       Environment did not create (ignored is a git classification, not a licence to overwrite),
@@ -126,11 +130,14 @@ named actions, the profile — lives outside the project.
       crash in between does not delete a person's replacement; otherwise the start is refused
       with the file and the reason. Existing manifests that rely
       on a tree file keep working and are marked in `plan`.
-- [ ] **1.3 `mounts` in the manifest.** Any rendered file to a container path, values from the
+      *Done: a file delivery a bind mount holds is mounted from the home; otherwise, or with `host: true`, a tree file under the stated rules; `plan` says which (`files`).*
+- [x] **1.3 `mounts` in the manifest.** Any rendered file to a container path, values from the
       renderer, per service; no value in a diagnosis, log or `--json`. Documentation examples:
       PHP session settings, a Node config file, a Python settings file.
-- [ ] **1.4 Overlay gaps.** Build-time secrets and host key mounts (`~/.ssh`) are dropped from a
+      *Done: `mounts: { <service>: [ { target, text | template, repository } ] }`.*
+- [x] **1.4 Overlay gaps.** Build-time secrets and host key mounts (`~/.ssh`) are dropped from a
       service whose runtime does not need them; a fixture service with both starts without them.
+      *Done: `host_keys: [<service>]` keeps them; every other service drops `build.secrets`, `build.ssh`, `.ssh` and SSH-agent binds and `SSH_AUTH_SOCK`.*
 - [ ] **1.5 What a project's setup writes, found before anything is built for it.** The tree
       mounted read-only and the project's setup run once inside the environment: the failing
       writes list exactly what it touches. Answer per path: a volume per environment (as G1.8
@@ -145,19 +152,22 @@ named actions, the profile — lives outside the project.
       <!-- blocked-by: gate-copy -->
 ## Phase 2 — The transform keeps the project's wiring
 
-- [ ] **2.1 One tree per path, whatever the order.** `retarget` picks the explicit repository
+- [x] **2.1 One tree per path, whatever the order.** `retarget` picks the explicit repository
       mapping first, otherwise the most specific matching root; equal candidates are refused.
       Regression test: U5's case in both key orders, for a bind mount and a build context, gives
       the same tree. *corrected-from-reproduction.*
-- [ ] **2.2 External networks become per-environment networks, aliases kept.** Each external
+      *Done. There is no explicit per-path mapping in the manifest; a path already inside a tree counts as explicit, then the most specific root.*
+- [x] **2.2 External networks become per-environment networks, aliases kept.** Each external
       network of the project becomes one network of the environment with the same aliases, so
       services that met over it still meet; a network a project expects to exist outside its
       stack and that nothing in the environment provides is named in `plan`. Regression test:
       U6's model keeps `backend` reachable from web. *corrected-from-reproduction.*
-- [ ] **2.3 The wiring is compared before the start.** From the resolved original model and the
+      *Done; `plan` names an external network only one service of the environment joins (`networks`).*
+- [x] **2.3 The wiring is compared before the start.** From the resolved original model and the
       overlay: every pair of services that could reach each other by name before still can; no
       service reaches a network outside the environment. A difference stops `up` with the pair
       and the network.
+      *Done: `compareWiring` runs inside the overlay, so `up` and `switch` stop before anything is created.*
 
 ## Phase 3 — No way past the environment, and no project change to get there
 

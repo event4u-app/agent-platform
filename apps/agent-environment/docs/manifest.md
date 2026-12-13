@@ -27,6 +27,8 @@ init` proposes one.
 | `lifetime` | no | the global setting, else 8h / 7d / 2h | `{ lifetime, retention, share }`: each a duration (`30m`, `8h`, `7d`), an ISO time, or `never` (`never` is refused for `share`). |
 | `forbidden_hosts` | no | none | Hosts no rendered value may point at (the main stack's domain, production). |
 | `debug_keys` | no | none | Keys that turn debug pages on (`APP_DEBUG`). A share warns while one is on. |
+| `mounts` | no | none | Rendered files mounted read-only at a container path, per service (below). Nothing is written into a tree. |
+| `host_keys` | no | none | Services whose running container needs the host's keys; every other service starts without build secrets, build SSH forwarding, `~/.ssh` mounts and the SSH agent (below). |
 
 ## `repositories`
 
@@ -51,8 +53,14 @@ compose:
 ```
 
 The files are read with `docker compose config --no-interpolate` and turned into
-one environment's model: no published port but the gateway's, no fixed names, no
-external networks, `restart: "no"`, ownership labels on everything.
+one environment's model: no published port but the gateway's, no fixed names,
+every external network turned into a network of this environment with the same
+aliases (so services that met over it still meet, and nothing outside joins it),
+`restart: "no"`, ownership labels on everything. Bind sources and build contexts
+of nested repositories go to the tree of the most specific repository that holds
+them, whatever the order of `repositories`. Before the start the wiring is
+compared: every service that reached another by name in the project's model still
+does; a lost pair stops `up` with the pair and the network.
 
 ## `gateway`
 
@@ -81,7 +89,7 @@ env:
       DB_DATABASE: "{{db.main.name}}"
       SESSION_COOKIE: "shop_{{env.slot}}"
     secrets: [STRIPE_KEY]
-    deliver: environment     # default; or { file: <path in the tree> }
+    deliver: environment     # default; or { file: <path in the tree> }, or { file: <path>, host: true }
 ```
 
 The template, then `values` over it, then `secrets` (read by the product from the
@@ -90,9 +98,77 @@ value pointing at another stack on this machine (loopback with another port,
 `host.docker.internal`, a `forbidden_hosts` entry) is refused. A file delivery
 carries no secrets.
 
+**A file delivery is mounted, not written.** When a bind mount of the service holds
+the file's path in the tree (`./api:/app` holds `api/.env.local`), the rendered
+file stays in the home and is mounted read-only at the matching container path
+(`/app/.env.local`). Only when no bind mount holds it, or with `host: true` (a tool
+on the host reads it), is it written into the tree, and then only where `git
+check-ignore` confirms git ignores it, never over a file this environment did not
+write, recorded before it is written and removed by `remove` only while unchanged.
+Otherwise `up` is refused with the file and the reason. `plan` says which way each
+file goes. See [What Agent Environment may touch](contracts/environment.md#what-agent-environment-may-touch).
+
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
 `{{env.port}}`, `{{env.url}}`, `{{env.compose_project}}`,
 `{{db.<name>.name|host|port}}`, `{{switch.<name>}}`.
+
+## `mounts` — rendered files at a container path
+
+```yaml
+mounts:
+  php:                                             # PHP: session settings per environment
+    - { target: /usr/local/etc/php/conf.d/zz-session.ini, text: "session.name = {{env.prefix}}_sess\n" }
+  web:                                             # Node: a config file from a template in the tree
+    - { target: /etc/app/config.json, repository: web, template: deploy/config.tpl.json }
+  api:                                             # Python: a settings module
+    - { target: /app/settings_local.py, text: "BASE_URL = '{{env.url}}'\n" }
+```
+
+Each entry is rendered with the same placeholders as `env` values (`text`, or a
+`template` file read from a repository's tree) into the home and mounted read-only
+at `target`. The forbidden-hosts check applies. No value appears in a diagnosis, a
+log or `--json`; `plan` lists the targets. A target below a bind-mounted tree
+(`/app/...` above) needs an empty mount point there: the engine would make it
+itself, as root on Linux, so the environment makes it first, only where git ignores
+the path, and `remove` takes it back while it is empty. A target outside every
+tree needs nothing in the tree. Take the key away to stop mounting.
+
+### Two environments on one host name: a session each
+
+Every environment answers on `127.0.0.1:<its port>`. Browsers keep cookies per host
+name, not per port, so two environments of one project share a session cookie
+unless each names its own. A mounted setting does that without a change to the
+project:
+
+```yaml
+mounts:
+  php:   # PHP: one session cookie per environment; an unknown session id is refused
+    - target: /usr/local/etc/php/conf.d/zz-agent-environment-session.ini
+      text: "session.name = {{env.prefix}}_sess\nsession.use_strict_mode = 1\n"
+  web:   # Node with the `config` package: config/local.json overrides the shipped files
+    - target: /app/config/local.json
+      text: '{ "session": { "name": "{{env.prefix}}_sid" } }'
+```
+
+The Node example works where the application takes its cookie name from its
+configuration (express-session's `name` option read from `config`); an
+application that hard-codes the name cannot be separated by a mount, and host
+names per environment are the answer then. `/app/config/local.json` lies in the
+bind-mounted tree, so its empty mount point is made only where git ignores
+`config/local.json` (the `config` package's convention); otherwise `up` refuses
+and says so. `{{env.prefix}}` is
+`ae_<project>_<slot>`, unique per environment on this machine.
+
+## `host_keys`
+
+```yaml
+host_keys: [deploy]
+```
+
+Every service not listed starts without `build.secrets`, `build.ssh`, a bind mount
+of a `.ssh` folder or of the SSH agent's socket, and `SSH_AUTH_SOCK`: an
+environment of a tree has no reason to carry the developer's keys. List a service
+here only when its running container needs them.
 
 ## `data`
 

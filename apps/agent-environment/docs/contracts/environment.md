@@ -105,7 +105,7 @@ env:                             # service → EnvSpec
       DB_HOST: "{{db.main.host}}"
       DB_DATABASE: "{{db.main.name}}"
     secrets: [STRIPE_KEY]        # read from the main checkout's .env
-    deliver: environment         # default; or { file: <path in the tree> } (no secrets then)
+    deliver: environment         # default; or { file: <path in the tree>, host: false } (no secrets then): mounted, see § What Agent Environment may touch
 data:
   server: { engine: postgres, container: shop-postgres, user: postgres, password_secret: DB_ROOT_PASSWORD, template: shop_template }
   #       engine: postgres | mysql | mariadb; copy: server-side (default) | dump, mysql and mariadb only
@@ -144,6 +144,9 @@ outbound:                        # 7.4
 lifetime: { lifetime: 8h, retention: 7d, share: 2h, maximum: 3d }   # maximum: the longest one run lasts for an agent
 forbidden_hosts: [shop.example.com]
 debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sharing)
+mounts:                          # untouched 1.3: rendered files, mounted read-only; nothing in a tree
+  php: [ { target: /usr/local/etc/php/conf.d/zz-session.ini, text: "session.name = {{env.prefix}}_sess\n" } ]
+host_keys: [deploy]              # untouched 1.4: only these keep ~/.ssh, the SSH agent, build secrets and build ssh
 ```
 
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
@@ -607,19 +610,78 @@ until `up` starts it on loopback.
 A resource without the id, project, tree and slot labels stays an orphan:
 listed, never removed.
 
+## What Agent Environment may touch
+
+A developer keeps developing and running a project exactly as before. Agent
+Environment starts copies of it **without a change to a tracked file of the
+project, without a file in the tree that `git status` would show, and without a
+request to the project's maintainers**. Everything an environment needs lives
+outside the project.
+
+| Allowed (the wrapper) | Not allowed |
+|---|---|
+| the overlay, outside the tree (in the home) | a change to a versioned file of a project |
+| rendered values as `env_file` from the home | a new versioned file |
+| files mounted into a container (`mounts`, a file delivery a bind mount holds) | overwriting or shadowing a project's Makefile |
+| commands and arguments the wrapper calls (named actions) | a commit, PR or ticket to a project repository as a precondition |
+| a volume per environment | a file in the tree that `git status` shows as new or changed |
+
+**The `git status` floor.** The only things an environment may leave in a tree,
+and only while it exists, are: a tree file for a host-side tool where `git
+check-ignore` confirms git ignores it and no file was there that this environment
+did not write; and the empty mount points the engine needs for a volume or a file
+mounted below a bind-mounted tree, made by the environment before the engine would
+make them (the engine creates them as root on Linux, measured on macOS and Linux,
+untouched 1.1b), a file only where git ignores it, a folder anywhere (git shows no
+empty folder). Each is recorded in the state before it is made; `remove` takes
+each back only while it is unchanged (a hash for a file, empty for a mount point),
+and names what it keeps.
+
+**The shared Git directory is protected state.** Hooks, configuration, the index
+and `info/exclude` of a tree's shared Git directory (and a linked worktree's own
+index and configuration) are read before `up` and again after the containers
+started. A change stops the run: the environment is stopped, the paths are named,
+nothing is restored on its own.
+
+**Proof.** The fingerprint (`src/fingerprint.ts`) records every path of a tree
+with type, mode, content hash or link target, ignored and untracked files
+included, plus the protected Git state. The acceptance test runs `up`, work and
+`remove` on a disposable clone and finds no difference; during the run only the
+recorded writes appear. Its blind spots are stated in the file's header
+(timestamps, owners, extended attributes, reads, a write that restores the same
+bytes, anything outside the tree and its Git directory).
+
+**Non-binding hints.** Where a project could make an environment's life easier
+(a line in its `.gitignore` for a host tool's file, a session setting read from the
+environment), the hint is named in the refusal or the docs and never cited as a
+precondition. A step that would need a project change is re-planned as a wrapper
+answer or filed as such a hint.
+
 ## The overlay
 
 `docker compose -f <files> --env-file env/compose.env --project-directory <dir>
 config --format json --no-interpolate` reads the project's model; no value of a
 tree's `.env` reaches the home. The overlay is that whole model, changed:
 `name` set to the Compose project; `container_name`, `ports`, `external_links`
-and `deploy.restart_policy` removed; `restart: "no"`; external networks left
-out (a service left without one joins `default`); the `name` of every network
+and `deploy.restart_policy` removed; `restart: "no"`; each external network
+becomes a network of the environment (no `external`, no `name`), and every
+service keeps its place and its aliases on it, so names that resolved before
+still resolve and nothing outside the environment is on it; an external network
+only one service of the environment joins (its peers lived outside the stack) is
+named in `plan` under `networks`; bind sources and build contexts under a
+repository's main checkout move to the tree of the most specific repository that
+holds them (two repositories with the same root are refused); the wiring is then
+compared with the project's model, and a pair of services that no longer reach
+each other, or a service on a network outside the environment, stops `up`
+before anything is created; the `name` of every network
 and volume removed so Compose names them by the project; labels added;
 `data.databases[].replaces` services and the `depends_on` entries naming them
 removed; a rendered env file added as `env_file` and its keys removed from the
 service's own `environment:`; the gateway `ae-gateway` added, publishing
-`127.0.0.1:<port>:80`. `network_mode: host` is refused. Started with `docker
+`127.0.0.1:<port>:80`. `network_mode: host` is refused. `mounts` and the file
+deliveries a bind mount holds are added as read-only binds from the home; every
+service not in `host_keys` loses `build.secrets`, `build.ssh`, binds of a `.ssh`
+folder or the SSH agent's socket, and `SSH_AUTH_SOCK`. Started with `docker
 compose -p <project> -f compose.overlay.json --env-file env/compose.env
 --project-directory <dir>` after `config` read the overlay back and found no
 published port but the gateway's, no fixed name and a label on every service,

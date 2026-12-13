@@ -58,7 +58,9 @@ manifest, `agent-environment.yml`, sits in the project's environment repository
 (`<main>-environment` beside the main checkout) or in the main checkout, and says
 what Compose cannot: the repositories, the Compose files, the gateway's routes,
 the values each service gets, the secret keys, the shared database server and the
-links that prove the parts reach each other.
+links that prove the parts reach each other. It never changes the project: no
+tracked file, no file `git status` would show, no request to its maintainers
+([What Agent Environment may touch](docs/contracts/environment.md#what-agent-environment-may-touch)).
 
 ## Environment repository
 
@@ -85,7 +87,8 @@ only a project section.
 `up` reserves a slot (port 47100 + slot), renders each service's values into the
 home, reads the project's Compose model and turns it into one environment's
 (`ae-<project>-<slot>`, no published port but the gateway's on 127.0.0.1, no fixed
-names, no shared external networks, labels on everything), makes the databases
+names, external networks turned into the environment's own with their aliases,
+labels on everything), makes the databases
 from the template, starts it, and probes every link. It is `ready` only then.
 
 Three clocks keep it from running forever: the lifetime stops it (8 h), the
