@@ -6,17 +6,17 @@
  */
 
 import { useState } from "react";
-import { Overview } from "@event4u/environment-ui";
+import { Overview, type ShareCredential } from "@event4u/environment-ui";
 
 import { t } from "../i18n/index.js";
 import type { EnvironmentView } from "../environment-bridge.js";
 import type { EnvironmentActions } from "./adapter/environments.js";
-import { WiredCard } from "./environment-cards.js";
+import { EnvironmentEditor, WiredCard } from "./environment-cards.js";
 import { PageBody } from "./pages.js";
 
 export const ENVIRONMENT_INSTALL_COMMAND = "npm install -g @event4u/agent-environment";
 
-export function EnvironmentsPage({ view, now, busy, actions }: { view: EnvironmentView; now: Date; busy: ReadonlySet<string>; actions: EnvironmentActions }) {
+export function EnvironmentsPage({ view, now, busy, actions, credentials = {} }: { view: EnvironmentView; now: Date; busy: ReadonlySet<string>; actions: EnvironmentActions; credentials?: Readonly<Record<string, ShareCredential>> }) {
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <PageBody title={t("environments.page.title")} sub={t("environments.page.sub")}>
@@ -38,7 +38,10 @@ export function EnvironmentsPage({ view, now, busy, actions }: { view: Environme
           {(() => {
             const env = current(view, selected);
             return env ? (
-              <WiredCard key={env.id} env={env} now={now} busy={busy} actions={actions} />
+              <div className="flex flex-col gap-1.5">
+                <WiredCard key={env.id} env={env} now={now} busy={busy} actions={actions} />
+                <EnvironmentEditor env={env} now={now} busy={busy.has(env.id)} actions={actions} credential={credentials[env.id]} />
+              </div>
             ) : null;
           })()}
         </div>

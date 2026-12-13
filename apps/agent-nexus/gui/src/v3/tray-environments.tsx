@@ -8,8 +8,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Copy, Plus, Square } from "lucide-react";
-import { RUNNING_STATES, leftText, msLeft, type EnvironmentRecord } from "@event4u/environment-ui";
+import { AlertTriangle, Copy, Plus, Link2Off, Share2, Square } from "lucide-react";
+import { RUNNING_STATES, ShareCredentialPanel, leftText, msLeft, shareCredentialOf, type EnvironmentRecord, type ShareCredential } from "@event4u/environment-ui";
 
 import * as ipc from "../ipc.js";
 import { t } from "../i18n/index.js";
@@ -23,6 +23,9 @@ export interface TrayEnvironmentsIo {
   status(): Promise<ipc.EnvironmentAnswer>;
   stop(id: string): Promise<ipc.EnvironmentAnswer>;
   extend(id: string, by: string): Promise<ipc.EnvironmentAnswer>;
+  /** Shares for 30 minutes after the app's own dialog; the tray's one native call, the same as the window's. */
+  share?(id: string): Promise<ipc.EnvironmentAnswer>;
+  unshare?(id: string): Promise<ipc.EnvironmentAnswer>;
 }
 
 /** The tray's calls, all on its allowlist (cli-allowlist.json, window "tray"). */
@@ -30,6 +33,8 @@ export const TRAY_ENVIRONMENTS_IO: TrayEnvironmentsIo = {
   status: () => ipc.environmentStatus(),
   stop: ipc.environmentStop,
   extend: ipc.environmentExtend,
+  share: (id) => ipc.environmentShare(id, "share", 30),
+  unshare: (id) => ipc.environmentUnshare(id),
 };
 
 /** The running environments of a reading; none while the product is absent, too old or not answering. Pure. */
@@ -50,6 +55,17 @@ export interface TrayEnvironmentsState {
   copy(id: string, url: string): void;
   stop(id: string): Promise<void>;
   extend(id: string): Promise<void>;
+  share(id: string): Promise<void>;
+  unshare(id: string): Promise<void>;
+  /** The credential a share just handed out, by environment: kept in memory only, shown once. */
+  credentials: Readonly<Record<string, ShareCredential>>;
+  dismissCredential(id: string): void;
+}
+
+function without(c: Readonly<Record<string, ShareCredential>>, id: string): Readonly<Record<string, ShareCredential>> {
+  if (!(id in c)) return c;
+  const { [id]: _gone, ...rest } = c;
+  return rest;
 }
 
 /** The tray's reading: once when mounted and once per `tick` (the tray shown again), and after each action. */
@@ -59,6 +75,7 @@ export function useTrayEnvironments(io: TrayEnvironmentsIo = TRAY_ENVIRONMENTS_I
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [copied, setCopied] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<Readonly<Record<string, ShareCredential>>>({});
   const asked = useRef(0);
   const live = useRef(true);
   const inFlight = useRef(new Set<string>());
@@ -75,8 +92,14 @@ export function useTrayEnvironments(io: TrayEnvironmentsIo = TRAY_ENVIRONMENTS_I
     const mine = ++asked.current;
     const answer = await ioRef.current.status();
     if (!live.current || mine !== asked.current) return;
-    setView(viewOf(answer));
+    const next = viewOf(answer);
+    setView(next);
     setNow(new Date());
+    // A credential outlives nothing: once the reading says the environment is not shared (or gone), it goes.
+    if (next.kind === "ok") {
+      const shared = new Set(next.environments.filter((e) => e.bind.shared).map((e) => e.id));
+      setCredentials((c) => (Object.keys(c).every((id) => shared.has(id)) ? c : Object.fromEntries(Object.entries(c).filter(([id]) => shared.has(id)))));
+    }
   }, []);
 
   useEffect(() => void read(), [read, tick]);
@@ -95,7 +118,9 @@ export function useTrayEnvironments(io: TrayEnvironmentsIo = TRAY_ENVIRONMENTS_I
       setError(null);
       try {
         const a = await call();
-        if (!a.ok && live.current) setError(t("v3tray.env.failed", { message: a.message || a.reason }));
+        // A dialog the person did not confirm is their answer; the app's own refusal already speaks the tray's language.
+        if (!a.ok && live.current && a.reason === "refused" && a.message) setError(a.message);
+        else if (!a.ok && live.current && a.reason !== "cancelled") setError(t("v3tray.env.failed", { message: a.message || a.reason }));
       } catch (e) {
         if (live.current) setError(t("v3tray.env.failed", { message: e instanceof Error ? e.message : String(e) }));
       } finally {
@@ -130,12 +155,33 @@ export function useTrayEnvironments(io: TrayEnvironmentsIo = TRAY_ENVIRONMENTS_I
   const stop = useCallback((id: string) => run(id, () => ioRef.current.stop(id)), [run]);
   const extend = useCallback((id: string) => run(id, () => ioRef.current.extend(id, EXTEND_STEP)), [run]);
 
+  const dismissCredential = useCallback((id: string) => setCredentials((c) => without(c, id)), []);
+  const share = useCallback(
+    (id: string) =>
+      run(id, async () => {
+        const a = await (ioRef.current.share ?? TRAY_ENVIRONMENTS_IO.share!)(id);
+        const credential = a.ok ? shareCredentialOf(a.value) : null;
+        if (credential && live.current) setCredentials((c) => ({ ...c, [id]: credential }));
+        return a;
+      }),
+    [run],
+  );
+  const unshare = useCallback(
+    (id: string) =>
+      run(id, async () => {
+        const a = await (ioRef.current.unshare ?? TRAY_ENVIRONMENTS_IO.unshare!)(id);
+        if (a.ok && live.current) setCredentials((c) => without(c, id));
+        return a;
+      }),
+    [run],
+  );
+
   const envs = useMemo(() => runningOf(view), [view]);
   const warned = useMemo(
     () => new Set(view.kind === "ok" ? view.warnings.filter((w) => w.clock === "lifetime").map((w) => w.env) : []),
     [view],
   );
-  return { envs, warned, now, busy, copied, error, copy, stop, extend };
+  return { envs, warned, now, busy, copied, error, credentials, copy, stop, extend, share, unshare, dismissCredential };
 }
 
 const iconButton =
@@ -149,6 +195,7 @@ export function TrayEnvironments({
   busy,
   copied,
   error,
+  credentials = {},
   on,
 }: {
   envs: readonly EnvironmentRecord[];
@@ -157,7 +204,8 @@ export function TrayEnvironments({
   busy: ReadonlySet<string>;
   copied: string | null;
   error: string | null;
-  on: { copy: (url: string, id: string) => void; extend: (id: string) => void; stop: (id: string) => void };
+  credentials?: Readonly<Record<string, ShareCredential>>;
+  on: { dismissCredential?: (id: string) => void; copy: (url: string, id: string) => void; extend: (id: string) => void; stop: (id: string) => void; share?: (id: string) => void; unshare?: (id: string) => void };
 }) {
   if (envs.length === 0) return null;
   return (
@@ -171,7 +219,7 @@ export function TrayEnvironments({
           // Kept indefinitely (no deadline): there is nothing to extend, the product would refuse it.
           const endless = left === null;
           return (
-            <li key={e.id} className="flex items-center gap-2 rounded-md border border-ac-line bg-ac-bg px-2 py-1.5">
+            <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-md border border-ac-line bg-ac-bg px-2 py-1.5">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[12px] font-medium text-ac-text">{e.id}</span>
@@ -201,9 +249,24 @@ export function TrayEnvironments({
               <button type="button" className={iconButton} disabled={isBusy || endless} aria-label={t("v3tray.env.extend", { env: e.id })} title={t("v3tray.env.extend", { env: e.id })} onClick={() => on.extend(e.id)}>
                 <Plus aria-hidden className="size-3.5" />
               </button>
+              {!e.bind.shared && on.share && (
+                <button type="button" className={iconButton} disabled={isBusy} aria-label={t("v3tray.env.share", { env: e.id })} title={t("v3tray.env.share", { env: e.id })} onClick={() => on.share?.(e.id)}>
+                  <Share2 aria-hidden className="size-3.5" />
+                </button>
+              )}
+              {e.bind.shared && on.unshare && (
+                <button type="button" className={iconButton} disabled={isBusy} aria-label={t("v3tray.env.unshare", { env: e.id })} title={t("v3tray.env.unshare", { env: e.id })} onClick={() => on.unshare?.(e.id)}>
+                  <Link2Off aria-hidden className="size-3.5" />
+                </button>
+              )}
               <button type="button" className={iconButton} disabled={isBusy} aria-label={t("v3tray.env.stop", { env: e.id })} title={t("v3tray.env.stop", { env: e.id })} onClick={() => on.stop(e.id)}>
                 <Square aria-hidden className="size-3" />
               </button>
+              {e.bind.shared && credentials[e.id] && (
+                <div className="w-full">
+                  <ShareCredentialPanel credential={credentials[e.id]!} onDismiss={() => on.dismissCredential?.(e.id)} />
+                </div>
+              )}
             </li>
           );
         })}

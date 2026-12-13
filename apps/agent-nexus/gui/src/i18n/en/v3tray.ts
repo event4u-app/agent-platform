@@ -12,5 +12,7 @@ export const v3tray = {
   "v3tray.env.copied": "Copied",
   "v3tray.env.extend": "Extend {env} by 1 h",
   "v3tray.env.stop": "Stop {env}",
+  "v3tray.env.share": "Share {env}…",
+  "v3tray.env.unshare": "Stop sharing {env}",
   "v3tray.env.failed": "That did not work: {message}",
 } as const;

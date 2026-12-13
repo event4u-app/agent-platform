@@ -42,6 +42,8 @@ const COMMANDS: &[&str] = &[
     "voice_tone",
     "voice_state",
     "crowd_start",
+    "environment_share",
+    "environment_keep_forever",
     "read_exchange_file",
 ];
 

@@ -11,6 +11,7 @@ mod ac;
 mod browsers;
 mod cli;
 mod crowd_confirm;
+mod env_share_confirm;
 mod exchange_file;
 mod image_file;
 mod image_save;
@@ -196,7 +197,7 @@ fn main() {
         // Desktop notifications (usage-fetch failures, successful auto-switches).
         // The GUI falls back to its in-window bell/flyout when permission is denied.
         .plugin(tauri_plugin_notification::init())
-        // Native message dialogs, used from Rust only (crowd_confirm.rs): no
+        // Native message dialogs, used from Rust only (crowd_confirm.rs, env_share_confirm.rs): no
         // capability grants `dialog:*`, so no page script reaches the plugin.
         .plugin(tauri_plugin_dialog::init())
         // Launch-at-login toggle (Settings → General). LaunchAgent on macOS.
@@ -252,6 +253,8 @@ fn main() {
             voice::voice_tone,
             voice::voice_state,
             crowd_confirm::crowd_start,
+            env_share_confirm::environment_share,
+            env_share_confirm::environment_keep_forever,
             exchange_file::read_exchange_file
         ])
         .on_window_event(|window, event| {

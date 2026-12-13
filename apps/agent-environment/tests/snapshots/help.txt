@@ -48,11 +48,21 @@ Commands
                        interface's address, behind a new credential printed
                        once, until the share clock ends (2h; 30m for real
                        data; never past the lifetime). Plain HTTP
+  share [<env>] --preview [--for <d>] [--interface <name|address>]
+                       the facts a share would have: data class, the resolved
+                       address and the absolute deadline; any caller, changes
+                       nothing, no sweep
+  share [<env>] --for <ISO> --interface <address> --from-window
+                       the act a window confirmed: its one-time proof (token in
+                       $AGENT_ENVIRONMENT_SHARE_CONFIRM) replaces the typed name
   unshare [<env>]      back to 127.0.0.1 only; the credential is deleted
   lifetime [<env>] [--for <d>] [--extend <d>] [--keep <d>] [--share-for <d>]
                        the three clocks with their source and deadline; --for
                        sets the lifetime, --extend moves the running deadline,
-                       --keep sets the retention, --share-for the share
+                       --keep sets the retention, --share-for the share;
+                       --share-for with --preview (the facts of a lengthening)
+                       or --from-window (a window's proof, --share-for <ISO>),
+                       alone and only while shared
   settings [get <key> | set <key> <value> | unset <key>]
                        the global defaults clock.lifetime, clock.retention,
                        clock.share, clock.warning, ports.base and slots.max; a
@@ -150,8 +160,8 @@ A person's act (no agent marker, no agent program among the parents): a lifetime
 or default of never; a lifetime past the manifest's lifetime.maximum; an
 agent's second extension when there is no maximum, or one longer than the
 default lifetime; remove --data; reset; share (every data class; data of class
-real, declared or derived, also asks to type the environment's name), and
-keeping a running share open longer. Stopping, switching and unshare are open
+real, declared or derived, also asks to type the environment's name, or a
+window's one-time confirmation), and keeping a running share open longer. Stopping, switching and unshare are open
 to everyone.
 
 Data: a database per environment in one shared server, copied from a template

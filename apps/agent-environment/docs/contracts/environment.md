@@ -46,6 +46,7 @@ environments/<id>/env/compose.env     values for the model's own ${VAR}
 ops/<op>.json, ops/<op>.events.jsonl  operation records and their events
 templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
 setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
+share-confirm/<id>.json               a window's one-time confirmation of a share, consumed by it (§ Sharing)
 ```
 
 **Secrets (D9).** The manifest names secret keys; this process reads their values
@@ -666,8 +667,11 @@ Agent Nexus's (D11): none of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`,
 agent program (`claude`, `codex`, or either one's npm package) is among the
 process's parents in the process table (`ps -ax -o pid=,ppid=,args=`). A table
 that cannot be read (Windows, no `ps`) counts as an agent. A terminal is not
-required: a window the person started is a person. The typed confirmation of a
-`real` share still needs a terminal (§ Sharing). No flag claims to be a person.
+required: a window the person started is a person. The confirmation of a `real`
+share is typed at a terminal, or given in a window as a one-time proof (§ Sharing,
+roadmap 8.7); `--from-window` runs this check first and is refused below an agent,
+and with an unreadable process table (so on Windows today), before any proof is
+read. No flag claims to be a person, and no flag replaces the proof.
 `agent-environment whoami --json` answers `{caller: person|agent, reason}`
 without a sweep and without writing anything. Stopping, `unshare`, and `remove` without
 `--data`, are open to every caller. `sweep` removing after the retention is not a caller's act:
@@ -738,7 +742,7 @@ the same data (A4); the person's machine and its other ports (A5).
 | # | Abuse case | Control | Negative test |
 |---|---|---|---|
 | T1 | An agent session (or a script it starts) shares an environment, or shares `real` data | `share` requires a person for every data class (no agent marker, no agent among the parents; § Who may open); no flag claims to be a person | agent share → exit 2, nothing bound; share under an agent program, or with an unreadable process table → exit 2 |
-| T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a typed confirmation on the terminal that names the data class, the plain-HTTP limit and the deadline; no flag replaces the prompt; a class derived from a template made by hand, or no recorded class, counts as `real` | real share without the typed id → exit 2, still on loopback |
+| T2 | `real` data goes out over plain HTTP without anyone deciding it | a `real` share needs a person's confirmation that names the data class, the plain-HTTP limit and the deadline: the id typed on the terminal, or a window's dialog on the facts of `share --preview` with a one-time proof per act (8.7, T10–T22); no flag replaces either; a class derived from a template made by hand, or no recorded class, counts as `real` | real share without the typed id → exit 2, still on loopback; `--from-window` without a valid proof → exit 2, still on loopback |
 | T3 | A share outlives its deadline (forgotten, the person left) | a share clock always runs (`never` refused), defaults 2h, 30m for `real`, never past the lifetime; `sweep` (before every command, and the supervisor) rebinds to loopback and deletes the credential; a stop ends the share | share past its deadline → after the next command, bound to 127.0.0.1, credential file gone |
 | T4 | Anyone on the network opens the share (no protection), or guesses the credential | HTTP basic auth on the network-facing listener; a credential of 144 random bits per share, rotated on every share, shown once, never stored in plain text (only a salted hash in the declared secret store, `env/share.htpasswd`); after the rebind the product requests the share address and rolls the share back if it answers without asking | unauthenticated request → 401 (fake: the gateway config; real engine: the address) |
 | T5 | The network scans the machine and reaches the database or cache | no service but the gateway publishes a port (overlay, checked before every start and every rebind); the shared database server is reached only over the environment's own networks | after `share`, the overlay publishes only the gateway's port, on the chosen address |
@@ -746,18 +750,44 @@ the same data (A4); the person's machine and its other ports (A5).
 | T7 | Debug pages (stack traces, environment dumps) reach a colleague | `debug_keys` in the manifest; a share warns while one of them is on in the rendered values, and `status` keeps warning while it is shared | `share` with `APP_DEBUG=true` prints the warning |
 | T8 | The person's own browser loses the environment, or has to log in to it | the gateway listens twice: loopback without a credential (container port 80) and the shared address with one (container port 81); a share on `0.0.0.0` has only the protected listener | — |
 | T9 | The product changes the firewall, or a share silently does not work | `doctor` reads the firewall state (read only) and checks each share: address still on its interface, the address asks for access; nothing on the firewall is changed | — |
+| T10 | An agent (or a script it starts) confirms a share as if from a window | `--from-window` runs the person check (§ Who may open) before a proof is read, and before the sweep (T15): an agent marker, an agent among the parents, or an unreadable process table → exit 2 | agent caller (marker, agent parent, unreadable table) with a valid proof and token → exit 2 (`needs: person`), the proof file untouched; the same for a lengthening |
+| T11 | A page script, or a process without the token, claims a confirmation | the token (32 random bytes, 64 hex characters) exists only in `AGENT_ENVIRONMENT_SHARE_CONFIRM` of the one act; the CLI reads it once at start and deletes it from its environment on every command, so docker compose never inherits it; only its sha-256 is on disk; a token that does not match leaves the file in place; `--from-window` without the token is refused | `--from-window` without a token, without a proof, with a wrong token → exit 2 (`needs: confirmation`), the wrong token leaves the file; the variable is gone after every command |
+| T12 | A proof confirms something other than what the person saw: replayed, another environment, another class, address or deadline, or facts that changed since the dialog | the proof binds the operation (`share` / `share-for`), the environment id, the run or share it was shown for (`instance`, T18), the effective data class, the resolved address and the absolute deadline; the act carries `--for <ISO>` and `--interface <address>`, so nothing is recomputed after the dialog; the facts are recomputed from the record read under the environment's lock and the proof is consumed against them, once (atomic rename, one read, delete) | mismatched operation, environment, class, address or deadline, a replayed proof, a lifetime cut or an address moved since the preview → exit 2; for `share` the gateway stays on 127.0.0.1 with no credential; a refused lengthening keeps the share's binding, credential and deadline |
+| T13 | An old confirmation is used later | a proof lives at most 60 s, enforced when it is consumed — `now` is read right before the consume, not when the facts were first read (T21) — (`expires − created ≤ 60000`, `now < expires`, `created ≤ now + 5 s`), whatever the file says; expired and unreadable files are swept after each check | a proof created 61 s ago, or one that would live longer than 60 s → exit 2 |
+| T14 | A planted link redirects the proof | `share-confirm/` must be a plain folder (lstat, never followed); the proof is opened `O_NOFOLLOW`, must be a regular file of at most 4 KiB, and is claimed by renaming it inside that folder | a symlinked folder, a proof that is a symlink → exit 2 |
+| T15 | A refused window act changes state anyway | on `--from-window` the person check and the token's presence run before the sweep every acting command runs first, so a refused call takes no share back, deletes no credential and stops nothing, here or in another environment | an agent's `--from-window` share or lengthening, or one without a token, while a share's deadline has passed → exit 2, no `sweep:` line, the share and its credential as they were |
+| T16 | A confirmed share listens past the deadline the person saw | a window share needs at least 60 s between the consume and `until`, else exit 2 (`needs: confirmation`); after the rebind and the probe, a deadline that has passed takes the share back to 127.0.0.1 and drops its credential, and the act fails | `until` 30 s away → exit 2, still on loopback; a rebind that outlasts `until` → exit 1, back on 127.0.0.1, no credential |
+| T17 | A window opens the gateway on every network the machine is on | `--from-window` with an all-interface `--interface` (`0.0.0.0`, `::`), or facts that resolve to one, is refused before anything is bound; every interface is a terminal act | `--from-window --interface 0.0.0.0` or `::` with a matching proof → exit 2, still on loopback |
+| T18 | An open dialog confirms a different run or share under the same id | the preview names `instance` and the proof must carry it: for `share` the run's start (`clocks.lifetime.started`, the record's `created` when none is recorded), for `share-for` the running share's `since` | a proof from before a stop and a new start, or from before an unshare and a new share → exit 2; the new share keeps its deadline |
+| T19 | Another user steers the proof folder | an existing `share-confirm/` must be a real folder owned by this user with no group or other bits (mode & 077 = 0), for the consumer as for the window; owner and mode are not read on Windows, where the window does not share | a 0755 folder → exit 2 (`not private`) |
+| T20 | A planted FIFO holds the act (and the environment's lock) | the proof is lstat-ed as a regular file before it is opened, and opened `O_NONBLOCK` with `O_NOFOLLOW`, so a FIFO is refused at once, never waited on | a FIFO at the proof's path → refused promptly |
+| T21 | A stalled read lets an expired proof through | see T13: the consume reads the clock itself | a read of the facts that outlasts the proof → exit 2 (`expired`) |
+| T22 | A window's deadline outlives its share | the window's absolute deadline sets only this share's deadline; the share setting (`clocks.share` value and source) stays as it was, for `share` and for a lengthening | after a window share and a window lengthening, `unshare`, and that time passing, a plain `share <id>` succeeds without `--for` |
 
 **Stated limits.** Plain HTTP: the credential and every page travel unencrypted
 on the network, and features that need a secure context (`crypto.randomUUID()`,
 clipboard, service workers) do not work for the colleague (0.7). Basic auth has
 no lockout; the credential's length is the control. Whoever is on the same
 network and sees the traffic of a share sees the credential; that is the reason
-for the short `real` clock and the per-share confirmation.
+for the short `real` clock and the per-share confirmation. The window path
+(8.7) has the terminal path's residual: a same-user process outside every
+agent's tree can write a proof and set the token, as it can type the id on a pty
+today; only an operating-system identity would close that. A proof is not bound
+to the window that wrote it, only to the facts and the token. For the same
+reason a same-user process can race the proof folder between its checks and the
+rename (swap it for a symlink, T19's checks are by path), or read the token from
+a process's environment while the act runs (Linux `/proc/<pid>/environ` of the
+window or the act): that is the residual of forging a proof, not a new one, and
+the person check still refuses it below an agent.
 
 ## Sharing (roadmap Phase 8)
 
 ```
 agent-environment share [<env>] [--for <d>] [--interface <name|address>]
+agent-environment share [<env>] --preview [--for <d>] [--interface <name|address>]
+agent-environment share [<env>] --for <ISO> --interface <address> --from-window
+agent-environment lifetime [<env>] --share-for <d> --preview
+agent-environment lifetime [<env>] --share-for <ISO> --from-window
 agent-environment unshare [<env>]
 ```
 
@@ -787,6 +817,50 @@ nothing about what caches and queues hold. A record without a class counts as
 naming the data class, the plain-HTTP limit and the deadline, for the
 environment id to be typed. Anything else refuses (exit 2).
 
+**Confirmed in a window** (roadmap 8.7). A window confirms a share, or the
+lengthening of a running one, instead of the terminal:
+
+1. *Preview.* `share --preview` (and `lifetime --share-for <d> --preview`, only
+   while shared; `--preview` goes with `--share-for` alone) answers the facts of
+   the proposed act and changes nothing: no write, no sweep, no lock, no person
+   check, any caller. `address` is the resolved bind address (never only an
+   interface name; for a lengthening the running share's); `until` is the
+   absolute deadline the act would set, after the 30m `real` cap when `--for` is
+   absent and after the lifetime's; `current` is the running share's deadline or
+   `null`; `instance` names what the dialog is shown for — the run's start for
+   a share, the running share's `since` for a lengthening. A preview of an
+   environment whose lifetime has run out is refused.
+2. *Dialog.* The window names those facts (environment, data class, plain HTTP,
+   address, deadline); only its act-labelled button counts.
+3. *Proof.* It writes `share-confirm/<id>.json` (0600 in a 0700 folder):
+   `{schema: 1, operation: share|share-for, env, instance, dataClass, address,
+   until, created, expires, sha256}`, `expires − created ≤ 60000` ms, `sha256`
+   the hex digest of a 64-hex-character token, `instance` copied from the
+   preview. An existing folder must be a real folder of this user with no group
+   or other bits.
+4. *Act.* It runs `share <id> --for <until> --interface <address> --from-window`
+   (or `lifetime <id> --share-for <until> --from-window`, with no other change)
+   with the token only in `AGENT_ENVIRONMENT_SHARE_CONFIRM`. `--from-window`
+   needs an absolute `--for` / `--share-for` and, for `share`, `--interface`
+   (else exit 2), so nothing is recomputed after the dialog. An all-interface
+   `--interface` (`0.0.0.0`, `::`) is refused with `--from-window`.
+
+The act checks, in this order, before the sweep: the person (§ Who may open);
+the token present; then, under the environment's lock, the facts recomputed from
+the record read there (operation, environment id, instance, effective data
+class, resolved address, absolute deadline after the caps) against the proof,
+which is consumed once, its age judged at that moment. A share needs at least
+60 s left then; a deadline that passes while the gateway is rebound takes the
+share back to 127.0.0.1. The window's deadline is the share's alone: the share
+setting (`clocks.share` value and source) stays as it was. Any
+of them missing or different → exit 2 (`needs: person` or `needs: confirmation`),
+nothing bound and nothing written. The terminal prompt is never asked on this
+path. One proof per act, for every data class. Unchanged: the typed id without
+the flag, `never` refused, basic auth on the network listener, a fresh
+credential per `share`, the rollback when the address answers without asking,
+the deadline's rebind to loopback, a lengthening keeps the share's credential,
+`unshare` open to all.
+
 The credential: user `ae`, a fresh 24-character password per share, printed once
 (human text and `--json`), stored only as a salted SHA-1 (`{SSHA}`) in
 `environments/<id>/env/share.htpasswd`, deleted by `unshare`, by the deadline,
@@ -806,6 +880,7 @@ recomputed on read (debug keys on, address gone or changed).
 | Command | `--json` answer |
 |---|---|
 | `share` | `{id, url, address, interface, user, password, until, by, dataClass, notices[], warnings[], probe}` |
+| `share --preview`, `lifetime --share-for <d> --preview` | `{id, operation: share\|share-for, dataClass, dataClassDeclared, address, interface, url, until, capped, current, instance, confirm: {dir, env: "AGENT_ENVIRONMENT_SHARE_CONFIRM", maxAgeMs: 60000}}` (`confirm.dir`: the absolute `<home>/share-confirm`, which may not exist yet) |
 | `unshare` | `{id, url, shared: false, was}` (`was`: the share that ended, or `null`) |
 | `url` | adds `shareUrl` (`null` unless shared) |
 

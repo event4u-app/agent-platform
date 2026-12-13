@@ -439,7 +439,7 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
 - [x] **8.5 Shown wherever the environment is shown**: shared, until when, by whom.
 - [x] **8.6 Diagnostics**: firewall, wrong interface, changed address. Nothing is changed on the
       person's firewall by the product.
-- [ ] **8.7 A `real` share confirmed in a window** (asked by Agent Nexus, `NX:` roadmap
+- [x] **8.7 A `real` share confirmed in a window** (asked by Agent Nexus, `NX:` roadmap
       road-to-environments-started-from-nexus 2.3): `share` and the lengthening of a running
       `real` share (`lifetime --share-for`) also accept a confirmation a window gives, as a
       one-time proof the webview cannot forge (the pattern of Nexus's crowd 2.4,
@@ -474,6 +474,7 @@ variables, and every other Nexus surface. Its entry condition is this file's Pha
       (61 s), replayed, symlinked and mismatched (operation, class, address, deadline) proof —
       each exit 2; for `share` the gateway stays on 127.0.0.1, for a refused lengthening the
       running share keeps its binding, credential and deadline; the terminal paths unchanged.
+      done (2026-12-12): `share --preview` / `lifetime --share-for … --preview` (read-only, any caller: id, data class, resolved address, absolute deadline, `instance`, `confirm.dir`); `--from-window` acts take an absolute `--for`/`--share-for` and `--interface <address>`, check the person first (before the sweep, before any proof is read), then consume a one-time proof (`AE:src/share-confirm.ts`: operation, id, class, address, deadline and the run/share `instance`; 60 s, 0600 in a private 0700 folder, symlink/FIFO refused, atomic claim, token from `AGENT_ENVIRONMENT_SHARE_CONFIRM` deleted at CLI start) recomputed under the environment's lock; a window share never binds every interface, needs 60 s left and is rolled back if its deadline passed during the rebind; a window act never records its deadline as the share clock's value. Contract § Who may open, threat model T2/T10–T22, stated limits (same-user residual) and § Sharing. Pinned by `AE:tests/share-confirm.test.ts` 24 (each seen red; the agent check, the replay guard and the instance comparison neutralised → red), `share.test.ts`, `lifetime.test.ts`, `help.test.ts`; review (Codex) findings fixed in the same change.
 
 ## Phase 9 — A second project
 

@@ -153,6 +153,24 @@
       "session_text": false
     },
     {
+      "name": "environment-share-confirm",
+      "path": ".event4u/environment/share-confirm/<project>.<tree>.json",
+      "root": "home",
+      "format": "json: {schema: 1, operation: share|share-for, env, dataClass, address, until, created, expires, sha256}: a window's one-time confirmation of a share; only the token's sha-256, never the token",
+      "writer": ["src/share-confirm.ts"],
+      "readers": ["src/share-confirm.ts"],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "consumed (renamed, read once, deleted) by the share it confirms; an expired or unreadable file is swept at the next confirmed share; the window removes its own proof when the act returns; everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "Written by a window (Agent Nexus, 0600 in a 0700 folder) right before it runs the act with the token in AGENT_ENVIRONMENT_SHARE_CONFIRM; it holds the token's digest and the share's facts, never a secret value. This product only claims it (atomic rename to .<id>.<pid>.<hex>.claimed), reads it once, deletes it, and sweeps expired files (environment.md § Sharing)."
+      },
+      "markers": ["share-confirm"],
+      "session_text": false
+    },
+    {
       "name": "environment-tree-files",
       "path": "<repository tree>/<env.<service>.deliver.file>",
       "root": "workspace",

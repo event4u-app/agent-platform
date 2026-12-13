@@ -93,8 +93,44 @@ with an older Agent Environment the parts come from the trees, without a state),
 offers each switch with the values it takes (on or off, built or watch, off,
 shared or own) and has **Logs** for the whole environment and for each part,
 showing the newest 200 lines under the card. The start dialog shows the expected
-memory of the plan when Agent Environment prints one. For now sharing, removing data and a lifetime of `never` stay terminal
-acts.
+memory of the plan when Agent Environment prints one. Removing data stays a terminal act.
+
+## Edit while it runs
+
+Under the card of a running environment the window has an editor. It can
+**extend by one step** (one hour), set an **end time** (a date and time that has
+not passed yet; the window refuses a time in the past), **keep running until you
+stop it**, **stop now**, and set how long a stopped environment is **kept after
+it stops** (the retention, before it is removed with its data). Each act asks
+Agent Environment, reads the state again, and shows a refusal as a notice in the
+window's language. Only one act runs per environment at a time.
+
+**Keep running until I stop it** and every share ask first in a dialog of the
+app itself, not in the window, so a page script cannot set them:
+
+- **Share for 15 min / Share for 30 min** (while it is not shared): the dialog
+  names the environment, its data class (for a `real` one: customer data may be
+  on its pages), the address and the time the share would end, and says that the
+  connection is plain HTTP, so whoever sees the traffic sees the password and
+  the pages. Only the button that names the act counts; closing the dialog or
+  pressing Escape does nothing.
+- **15 / 30 more minutes from now** (while it is shared): the same dialog, with
+  the new end time. The time counts from now, not from the old end.
+- **Stop sharing** needs no dialog.
+
+A share from the window lasts at most 30 minutes, and the window never shares
+on every interface of the machine. It also needs at least a minute of the
+environment's lifetime left. For a longer share, use `agent-environment share`
+in a terminal.
+
+After a new share the window and the tray show its address, user and password,
+each with a copy button, and the time it ends. They are shown only once: they
+stay in memory, disappear when you dismiss them or the environment is no longer
+shared, and are never written down or logged. A new share makes a new password.
+Lengthening a share keeps its password and shows none.
+
+Sharing and keeping an environment running indefinitely are not available on
+Windows yet, because Agent Environment cannot tell a person from an agent there.
 
 ## Warnings
 
@@ -112,7 +148,8 @@ window when it comes back to the front.
 While an environment runs, the tray lists it above its footer: its name, its
 address and the time left (marked once a lifetime warning is due). Each row can
 copy the address, extend the environment by one hour (not one kept without an
-end) and stop it. The tray reads `agent-environment status` each time you open
+end), stop it, and share it (**Share…**, for 30 minutes, after the same dialog
+as in the window) or, while it is shared, **stop sharing** it. The tray reads `agent-environment status` each time you open
 it and after an extend or a stop, never on a timer of its own; with no
 environment running, or Agent Environment absent, the tray shows nothing new.
 Opening the tray does not hold back Agent Environment's own desktop warning.
@@ -126,7 +163,8 @@ agent in a session cannot set a lifetime of `never`, extend past the project's
 maximum, share an environment or delete its data. Agent Nexus passes your
 environment on unchanged, so a command an agent runs through Agent Nexus is
 still an agent's. The desktop app may run only the calls listed in its
-allowlist; sharing, deleting data and a lifetime of `never` are not on it.
+allowlist; deleting data is not on it. Sharing and a lifetime of `never` are
+not on it either: the app runs them itself, only after its own dialog.
 
 ## In a session's variables
 
@@ -190,4 +228,5 @@ Turn it off again with `agent-nexus environment autosweep off`;
 Everything an environment start makes is Agent Environment's and is removed with
 `agent-nexus environment remove <env> --data` (or `agent-environment remove <env> --data`;
 without `--data` both only park it).
+A share ends by itself, with **Stop sharing** in the window or tray, or with `agent-nexus environment unshare <env>`.
 Agent Nexus adds no file or process of its own for it; its one setting, the service sweep above, is off until you turn it on.

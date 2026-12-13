@@ -31,7 +31,7 @@ const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
 /** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
 const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> | logs <env> [<service>] | lifetime <env> | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off]   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
+const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off]   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
 
 interface Spec {
   /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
@@ -57,9 +57,11 @@ const SUBS: Readonly<Record<string, Spec>> = {
   reset: spec([0, 1], FOLDER),
   url: spec([0, 1], FOLDER, ["read-only"]),
   remove: spec([0, 1], FOLDER, ["data"]),
-  share: spec([0, 1], [...FOLDER, "for", "interface"]),
+  // --preview (a read) and --from-window (the window's confirmed act, its token in AGENT_ENVIRONMENT_SHARE_CONFIRM,
+  // which reaches agent-environment through the inherited environment and is never read here) pass through unchanged.
+  share: spec([0, 1], [...FOLDER, "for", "interface"], ["preview", "from-window"]),
   logs: spec([0, 2], [...FOLDER, "tail"], ["read-only"]),
-  lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for"]),
+  lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for"], ["preview", "from-window"]),
   switch: spec([2, 3], FOLDER, [], false),
   doctor: spec([0, 0], ["dir", "project", "manifest"], [], false),
   settings: spec([0, 3], [], [], false),
