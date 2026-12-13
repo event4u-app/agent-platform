@@ -812,6 +812,139 @@
         "--json"
       ],
       "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "actions",
+        "shop.main",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "tray",
+      "args": [
+        "actions",
+        "shop.main",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "test",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "logs",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "shells",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "sh",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "shell",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "a shell needs a terminal; the window never opens one"
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "test",
+        "api",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "only the declared service; logs of one service are the logs call"
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "--manifest=/etc/x",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "run",
+        "shop.main",
+        "Test",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
+    },
+    {
+      "window": "tray",
+      "args": [
+        "run",
+        "shop.main",
+        "test",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false
     }
   ]
 }

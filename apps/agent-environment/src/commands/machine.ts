@@ -52,7 +52,7 @@ const transport = (c: Ctx, m?: Machine): SshTransport => {
 };
 
 /** The commands `--machine` forwards. `share` goes only to an `own-site` machine (SHARE_TIERS). */
-export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "settings", "doctor", "sweep", "unshare", "switch", "reset", "caches", "whoami", "home"]);
+export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "settings", "doctor", "sweep", "unshare", "switch", "reset", "caches", "whoami", "home", "actions", "run"]);
 /**
  * The tiers whose network a share may bind (roadmap road-to-environments-wherever-they-run 1.2): an
  * own server in the company network has the laptop's audience. An own server elsewhere and a rented
@@ -72,7 +72,7 @@ export const REACH_TIMEOUT_MS = 15_000;
 /** Forwarded commands that read the project's files: its trees are sent first when the folder has a manifest. */
 const SENDS = new Set(["plan", "up", "start", "doctor", "switch"]);
 /** Forwarded commands whose environment, when not named, is the one of this folder. */
-const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs", "share"]);
+const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs", "share", "actions", "run"]);
 
 export async function machineCommand(c: Ctx): Promise<number> {
   const sub = c.a.positional[1];
@@ -349,13 +349,15 @@ export async function forwardCommand(c: Ctx, command: string, argv: readonly str
     // A window's confirmation is a proof file on this laptop; the host cannot read it.
     if (c.a.flags.has("from-window")) throw refused(`a window's share confirms on this laptop; share on machine ${m.name} at a terminal: agent-environment share <env> --machine ${m.name}`);
   } else if (!FORWARDED.has(command)) throw usage(`${command} takes no --machine`);
+  // The forward carries output, not a terminal: an interactive action runs on the machine itself.
+  if (command === "run" && c.a.positional.some((p, i) => i > 0 && p === "shell")) throw refused(`a shell needs a terminal, which --machine does not carry; open a terminal on machine ${m.name} and run agent-environment run <env> shell there`);
   const inst = mustBeInstalled(m);
   const t = transport(c, m);
   const rest = dropMachine(argv);
   const vars: Record<string, string> = c.deps.caller.person ? {} : { [FORWARDED_AGENT]: "1" };
   let cwd: string | undefined;
   let args = rest;
-  const explicitEnv = command === "logs" ? c.a.positional.length >= 3 : c.a.positional.length >= 2;
+  const explicitEnv = command === "logs" ? c.a.positional.length >= 3 : command === "run" ? (c.a.positional[1] ?? "").includes(".") : c.a.positional.length >= 2;
   const manifestFile = c.a.one.get("manifest");
   let hasManifest = false;
   try {

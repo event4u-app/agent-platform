@@ -1,0 +1,87 @@
+import * as fs from "node:fs";
+
+import { ACTION_TIMEOUT_MS, actionsOf, type ActionView, planAction } from "../actions.js";
+import { engineUnanswered, firstLine } from "../engine.js";
+import { loadManifestOr, pickId, resolveTarget, target } from "../environment.js";
+import { engineDown, refused, usage } from "../errors.js";
+import type { Manifest } from "../manifest.js";
+import { foreign } from "../mcp.js";
+import { type EnvRecord, mustState, readState, RUNNING } from "../state.js";
+import { CONTRACT, type Ctx, targetOptions } from "./context.js";
+
+function manifestOf(rec: EnvRecord): Manifest {
+  const m = loadManifestOr(rec);
+  if (!m) throw refused(`the manifest of ${rec.id} (${rec.manifest}) cannot be read`);
+  return m;
+}
+
+const actionLine = (a: ActionView): string => {
+  const where = a.name === "logs" && a.builtIn ? "every service, or the one named" : `${a.service}: ${a.command.join(" ")}${a.mode === "run" ? " (a new container)" : ""}`;
+  const note = a.builtIn ? (a.interactive ? " (built in; a terminal)" : " (built in)") : a.interactive ? " (a terminal)" : "";
+  return `  ${a.name.padEnd(12)} ${where}${note}${a.description ? `  — ${a.description}` : ""}\n`;
+};
+
+/** actions [<env>]: the named actions of an environment and its addresses; reads only. */
+export function actionsCommand(c: Ctx): number {
+  const given = c.a.positional[1];
+  let id: string;
+  let rec: EnvRecord | null;
+  let m: Manifest;
+  if (given !== undefined) {
+    rec = mustState(c.env, given);
+    id = given;
+    m = manifestOf(rec);
+  } else {
+    const t = resolveTarget(c.deps, targetOptions(c));
+    id = t.id;
+    m = t.manifest;
+    rec = readState(c.env, id);
+  }
+  const actions = actionsOf(m);
+  const state = rec?.state ?? "absent";
+  const url = rec?.url ?? null;
+  const shareUrl = rec?.share?.url ?? null;
+  const human = `${id}  ${state}${url ? `  ${url}` : ""}${shareUrl ? `  shared at ${shareUrl}` : ""}\n${actions.map(actionLine).join("")}run one with: agent-environment run ${id} <action>\n`;
+  return c.emit({ env: id, state, url, shareUrl, actions }, human);
+}
+
+/** run [<env>] <action> [<service>] [--tail <n>]: a named action in the environment's containers; exits with its code. */
+export async function runCommand(c: Ctx): Promise<number> {
+  const rest = c.a.positional.slice(1);
+  // An environment id is <project>.<tree>; an action name has no dot.
+  const explicit = rest[0] !== undefined && rest[0].includes(".");
+  const [given, name, service] = explicit ? rest : [undefined, rest[0], rest[1]];
+  if (name === undefined) throw usage("usage: agent-environment run takes an action: run [<env>] <action> [<service>]");
+  if (rest.length > (explicit ? 3 : 2)) throw usage(`usage: agent-environment run takes no ${JSON.stringify(rest.at(-1))}; run [<env>] <action> [<service>]`);
+  const tailArg = c.a.one.get("tail");
+  if (tailArg !== undefined && name !== "logs") throw usage("--tail goes with the logs action alone");
+  const tail = Number(tailArg ?? "200");
+  if (!Number.isInteger(tail) || tail < 1 || tail > 100_000) throw usage("--tail takes a number of lines, 1 to 100000");
+  const id = pickId(c.deps, given, targetOptions(c));
+  const rec = mustState(c.env, id);
+  const m = manifestOf(rec);
+  const t = target(c.env, rec, m);
+  if (!fs.existsSync(t.overlay)) throw refused(`${id} has no containers (state ${rec.state}); start it: agent-environment up`);
+  const p = planAction(m, t, id, name, service, tail);
+  if (name !== "logs" && !RUNNING.includes(rec.state)) throw refused(`${id} does not run (state ${rec.state}); start it first: agent-environment start ${id}`);
+  const engine = c.deps.engine;
+  if (p.interactive) {
+    if (c.json || !c.io.tty || !engine.attach) throw refused(`${name} is interactive and needs a terminal: agent-environment run ${id} ${name}${service ? ` ${service}` : ""} at one`);
+    return engine.attach(p.args);
+  }
+  // A person at a terminal follows the action as it runs.
+  if (!c.json && c.io.tty && engine.attach) {
+    c.io.err(`agent-environment: ${id}: ${name}${p.service ? ` in ${p.service}` : ""}${p.command.length ? `: ${p.command.join(" ")}` : ""}\n`);
+    return engine.attach(p.args);
+  }
+  const r = await engine.run(p.args, { timeoutMs: ACTION_TIMEOUT_MS });
+  if (r.code !== 0 && engineUnanswered(r.stderr)) throw engineDown(`the container engine does not answer (${firstLine(r.stderr)})`);
+  if (c.json) {
+    const output = foreign(`${r.stdout}${r.stderr}`, `environment:${id}${p.service ? `/${p.service}` : ""}`);
+    c.io.out(`${JSON.stringify({ contract: CONTRACT, env: id, action: name, service: p.service, command: p.command, mode: p.mode, exit: r.code, output }, null, 2)}\n`);
+    return r.code;
+  }
+  c.io.out(r.stdout);
+  if (r.stderr) c.io.err(r.stderr);
+  return r.code;
+}

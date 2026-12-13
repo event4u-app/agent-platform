@@ -22,6 +22,9 @@ agent-environment up --for 4h --detach  # a lifetime, and return after the opera
 agent-environment status                # every environment with its state and deadline
 agent-environment url                   # http://127.0.0.1:<port>/
 agent-environment logs shop.main web --tail 100
+agent-environment actions               # the named actions of this tree's environment and its address
+agent-environment run test              # a named action in the environment's containers; exits with its code
+agent-environment run shop.main shell   # a shell in the browser's entry service (a terminal)
 agent-environment stop                  # stop; slot, data and address stay
 agent-environment start shop.main       # the same address again
 agent-environment remove                # containers go, data and slot stay
@@ -61,6 +64,17 @@ the values each service gets, the secret keys, the shared database server and th
 links that prove the parts reach each other. It never changes the project: no
 tracked file, no file `git status` would show, no request to its maintainers
 ([What Agent Environment may touch](docs/contracts/environment.md#what-agent-environment-may-touch)).
+
+## Named actions
+
+`agent-environment run [<env>] <action>` runs a command the manifest declares
+under `actions:` (`test`, `migrate`, anything you name) in that environment's own
+containers, through its own Compose project; `logs` and `shell` are built in.
+The exit code is the action's, `--json` adds its output. Agents get the same over
+MCP (`environment_howto`, `environment_run`, never a shell), so nobody needs the
+project's own `make test`, which would reach the main stack. Nothing is written
+into the project's tree; to drop an action, remove its key from the manifest.
+See [the manifest § actions](docs/manifest.md#actions--named-actions).
 
 ## Environment repository
 

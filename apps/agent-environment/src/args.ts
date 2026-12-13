@@ -58,6 +58,8 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   status: { options: ["services", "read-only", "surface", "tree", "project", "all-machines"], positionals: [1, 2] },
   url: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
   logs: { options: ["manifest", "tree", "tail", "read-only"], positionals: [1, 3] },
+  actions: { options: ["manifest", "tree", "read-only"], positionals: [1, 2] },
+  run: { options: ["manifest", "tree", "tail"], positionals: [2, 4] },
   lifetime: { options: ["manifest", "tree", "for", "extend", "keep", "share-for", "preview", "from-window"], positionals: [1, 2] },
   settings: { options: [], positionals: [1, 4] },
   mcp: { options: ["read-only"], positionals: [2, 2] },

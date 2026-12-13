@@ -147,6 +147,10 @@ debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sha
 mounts:                          # untouched 1.3: rendered files, mounted read-only; nothing in a tree
   php: [ { target: /usr/local/etc/php/conf.d/zz-session.ini, text: "session.name = {{env.prefix}}_sess\n" } ]
 host_keys: [deploy]              # untouched 1.4: only these keep ~/.ssh, the SSH agent, build secrets and build ssh
+actions:                         # untouched 3.1: run [<env>] <name> (§ Named actions)
+  test: { service: api, command: [vendor/bin/phpunit], description: The test suite }
+  migrate: { service: api, command: "php artisan migrate --force", mode: run }   # mode: exec (default) | run (a new one-off container)
+  shell: { service: api, command: bash }   # optional: overrides the built-in shell (sh in the browser's entry)
 ```
 
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
@@ -745,6 +749,8 @@ while one runs is refused (exit 3).
 | `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
 | `url` | `{env, url, state, shared, shareUrl}` |
 | `logs` | `{env, service, logs}` |
+| `actions` | `{env, state, url, shareUrl, actions[{name, service, command[], mode, description, builtIn, interactive}]}`; `state` is `absent` and `url` `null` before the first `up` |
+| `run` | `{env, action, service, command[], mode, exit, output: {foreign, source, text, truncated}}`; the process exits with `exit`, the action's own code; a refusal is `{error}` as always |
 | `stop` | `{id, state, retentionDeadline}` |
 | `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
 | `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`; + `appended: true` when the environment section was added to an environment repository's file, `project` then its `name`) |
@@ -780,6 +786,36 @@ list), `env-file-in-tree` (a service requires a `.env` a fresh tree lacks),
 `builds-image` (a build without an image tag). `notOwned`
 lists containers, volumes and networks without the label (sweep never touches
 them); `null` with `engine` set when the engine did not answer.
+
+## Named actions (road-to-environments-that-leave-the-project-untouched 3.1)
+
+`run [<env>] <action> [<service>]` runs a named action in the environment's
+containers: `docker compose -p <compose project> -f <overlay> --env-file <home>
+--project-directory <tree> exec -T <service> <command>` (`mode: run`: `run --rm
+--no-deps -T`, a new one-off container). Nothing is written into a tree: the
+command is the manifest's, the overlay and the env file are the home's. An
+environment id is `<project>.<tree>`; an action name has no dot, so the first word
+tells them apart.
+
+- **Declared** under `actions:` (§ The manifest): a service and a command. Only
+  those run; an unknown name is refused with the list. A declared action runs
+  where the manifest says and takes no service.
+- **Built in:** `logs [<service>] [--tail <n>]` (`compose logs`, as `logs`) and
+  `shell [<service>]` (`compose exec <service> sh` on this terminal; default service:
+  `actions.shell.service`, else the first gateway route's). Declaring either
+  replaces it.
+- **Running state:** every action but `logs` needs a running environment
+  (`starting`, `ready`, `degraded`); otherwise exit 2 with `start <env>`.
+- **Exit code:** the action's own, so `run test && …` works; `--json` carries it
+  as `exit`, beside the output as a foreign field (masked, newest 4,000
+  characters). A person at a terminal follows the output as it runs; elsewhere it
+  is captured, at most one hour.
+- **shell** needs a terminal: refused with `--json`, without one, over MCP and with
+  `--machine` (the forward carries output, not a terminal).
+- `actions [<env>]` reads the declared and built-in actions and the addresses,
+  with or without a running environment; `--read-only` like `url`.
+
+**Way out:** an action is a manifest field; removing the key removes it.
 
 ## Who may open
 
@@ -1123,9 +1159,11 @@ rules of § Opening rules are refused exactly as for an agent in a terminal.
 | `environment_status {env?}` | `status [<env>] --read-only` | 0 |
 | `url_get {env?}` | `url [<env>] --read-only` | 0 |
 | `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
+| `environment_howto {env?}` | `actions [<env>] --read-only`: the named actions (service, command, mode, built in or declared) and the addresses | 0 |
 | `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
 | `environment_stop {}` | `stop` | 2 |
 | `environment_toggle {name, value}` | `switch <env> <name> <value>` (`on\|off`, `off\|shared\|own`, `built\|watch`); recreates only what changes, refuses an impossible selection | 2 |
+| `environment_run {action, service?}` | `run <env> <action> [<service>]`: its `exit` and its output as a foreign field; a non-zero exit is a result, not `isError`; `shell` is refused (a person's terminal) | 2 |
 | `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
 
 The acting tools take no environment id and no tree: they act on the
@@ -1160,7 +1198,10 @@ It never reads a file of the home, never a store of Agent Nexus, and starts no
 engine of its own. It asks `whoami --json` and offers a lifetime of `never` (an
 `up --for never`) only when the answer is `person` (§ Who may open); the CLI
 decides again on every call. `remove --data` and `share` are not on its list:
-the window does not offer them.
+the window does not offer them. It lists the selected environment's named actions
+(`actions <env> --json`) and runs one (`run <env> <action> --json`, the action's
+exit code and output shown); `shell` is never on its list (the allowlist's `ACTION`
+class leaves that word out) and the window names the terminal command instead.
 
 Both windows draw the same views from `packages/environment-ui`, whose types
 mirror the shapes above; a change to a shape here changes them in the same change.
@@ -1200,8 +1241,8 @@ account cannot reach the container engine is installed and reported (`docker: fa
 the command that fixes it.
 
 **`--machine <name>`** runs `plan`, `up`, `start`, `stop`, `remove`, `status`, `url`, `logs`,
-`lifetime`, `settings`, `doctor`, `sweep`, `unshare`, `switch`, `reset`, `caches`, `whoami` and
-`home` on the machine; their output, `--json` answers and exit codes are the host's own,
+`actions`, `run` (never `shell`), `lifetime`, `settings`, `doctor`, `sweep`, `unshare`, `switch`,
+`reset`, `caches`, `whoami` and `home` on the machine; their output, `--json` answers and exit codes are the host's own,
 unchanged. `share` is forwarded only to an `own-site` machine, whose network is the company
 network as on the laptop (1.2); on `own-remote` and `rented` it is refused (exit 2, `tier`), and
 `share --from-window` is refused on every machine, because a window's confirmation is a proof file
@@ -1225,7 +1266,7 @@ simulated machine runs on it.
 
 **Default machine (1.3).** The setting `machine.default` (`local` unless set; setting it to
 anything but `local` is a person's act) is where `plan`, `up`, `start`, `stop`, `remove`,
-`status`, `url`, `logs`, `lifetime`, `switch`, `reset`, `unshare` and `share` run without
+`status`, `url`, `logs`, `actions`, `run`, `lifetime`, `switch`, `reset`, `unshare` and `share` run without
 `--machine`. `settings`, `home`, `whoami`, `doctor`, `caches` and `sweep` always run here, so the
 default is read and changed here and this machine's sweep keeps its own environments.
 `--machine local` always runs here.
@@ -1259,8 +1300,9 @@ default machine applies.
   empty when none is set, so a key removed on the laptop is gone there too. They travel on SSH's
   standard input, never in a command line. A value with `'` or a line break is refused. The host
   writes no file whose path leads out of the project, by name or through a link.
-- `stop`, `remove`, `url`, `lifetime`, `unshare` and `logs` without an environment, run from a
-  project folder, are sent with the folder's environment id.
+- `stop`, `remove`, `url`, `lifetime`, `unshare`, `logs`, `actions` and `run` without an
+  environment, run from a project folder, are sent with the folder's environment id. `run
+  … shell` is refused: the forward carries output, not a terminal.
 - A call whose caller is not a person carries `AGENT_ENVIRONMENT_FORWARDED_FOR_AGENT=1`, an agent
   marker (§ Who may open), on the sending steps as on the command, so the host refuses it what it
   refuses an agent here.

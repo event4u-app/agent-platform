@@ -171,7 +171,7 @@ named actions, the profile — lives outside the project.
 
 ## Phase 3 — No way past the environment, and no project change to get there
 
-- [ ] **3.1 Named actions.** `agent-env run <id> test | migrate | logs | shell | <name>` runs in
+- [x] **3.1 Named actions.** `agent-env run <id> test | migrate | logs | shell | <name>` runs in
       the environment's containers; the actions are declared in the manifest (command, service);
       MCP `environment.howto` (actions, addresses) and `environment.run`; Nexus allowlist rows; a
       person can run them from the window. Nothing is written into the tree for this.

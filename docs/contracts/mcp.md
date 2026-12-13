@@ -33,12 +33,16 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`, `run`, `howto`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
 already call (link contract 1, R10); a new tool takes a real verb. A new verb
-enters this list in the same change as the tool that needs it.
+enters this list in the same change as the tool that needs it. `howto` is the
+one later exception: `environment_howto` is the name the environment roadmap
+(untouched 3.1) gives the read an agent asks before it runs anything, and the
+name says what it answers better than `environment_list` would; `run` came with
+`environment_run`.
 
 The catalog (S-D11) uses the product as its area: `nexus_find`, `nexus_read`,
 `nexus_propose`, `nexus_act`. Each catalog tool carries the annotations of the
@@ -454,20 +458,24 @@ can do nothing the command line does not, and the caller is always an agent
 lifetime of `never`, sharing and removing data are refused there, not merely
 absent here.
 
-- **Reads (tier 0).** `environment_plan`, `environment_status`, `url_get` and
-  `logs_read` run their command with `--read-only`: no sweep, no write, no engine
-  call but the logs. They take an environment id (`<project>.<tree>`), default the
+- **Reads (tier 0).** `environment_plan`, `environment_status`, `url_get`,
+  `logs_read` and `environment_howto` (the named actions and the addresses) run
+  their command with `--read-only`: no sweep, no write, no engine call but the
+  logs. They take an environment id (`<project>.<tree>`), default the
   one of the server's folder. Log lines are foreign fields with `source:
   "environment:<id>[/<service>]"`, masked, cut from the start so the newest lines
   stay. `environment_status` carries the warnings (environment.md § Warnings).
 - **Acting (tier 2, own scope).** `environment_start` (`up --detach`: an
   operation id at once), `environment_stop`, `environment_toggle` (`switch <env>
-  <name> <value>`: on|off, off|shared|own, built|watch) and `lifetime_extend` (`lifetime --extend`, within OQ-7: up to
+  <name> <value>`: on|off, off|shared|own, built|watch), `environment_run` (`run
+  <env> <action> [<service>]`: a named action, its exit code and its output as a
+  foreign field; a failing action is a result, not `isError`; `shell` is refused,
+  it needs a person's terminal) and `lifetime_extend` (`lifetime --extend`, within OQ-7: up to
   the project's maximum, or once by the default lifetime) act only on the
   environment of the folder the server runs in: none takes an id or a tree, and
   an unknown argument refuses the call. An argument never becomes an option (a
   value starting with `-` is refused).
-- **`--read-only` (5.4).** The reviewer's door: the four reads alone, its own
+- **`--read-only` (5.4).** The reviewer's door: the five reads alone, its own
   instructions, and an acting tool's call answers `isError: true`. A reviewer
   that needs an environment of its own runs the full server in its own tree.
 - **Never over MCP:** `share`, `remove` (with or without data), `reset`, a
@@ -516,9 +524,11 @@ counted in for the 12-tool budget (§ Budgets).
 | `environment_status` | 0 | `environment` | environment | environment 5.1: states, deadlines, warnings; `--read-only`, no sweep |
 | `url_get` | 0 | `environment` | environment | environment 5.1, 5.4: the address |
 | `logs_read` | 0 | `environment` | environment | environment 5.1, 5.4: the last lines, foreign, newest kept |
+| `environment_howto` | 0 | `environment` | environment | untouched 3.1: the named actions (service, command) and the addresses; `--read-only`, no engine call |
 | `environment_start` | 2 | `environment` | environment | environment 5.1: `up --detach` for the server's folder only; no `never` |
 | `environment_stop` | 2 | `environment` | environment | environment 5.1: the server's folder only; slot, data and address stay |
 | `environment_toggle` | 2 | `environment` | environment | environment 5.1: a manifest switch of the server's folder (`switch`, roadmap Phase 6) |
+| `environment_run` | 2 | `environment` | environment | untouched 3.1: one named action in the server's folder's environment; output foreign; never `shell` |
 | `lifetime_extend` | 2 | `environment` | environment | environment 5.1, OQ-7: later only, within the project's maximum or once by the default |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |
 | `account_add` | never | — | — | accounts |
@@ -592,9 +602,9 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`); Environment 8, 4 with `--read-only` (group `environment`) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on; Environment 3,462 bytes, 1,727 with `--read-only` |
-| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes; Space 433 bytes; Environment 418, 289 with `--read-only` |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`); Environment 10, 5 with `--read-only` (group `environment`) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on; Environment 4,764 bytes, 2,278 with `--read-only` |
+| `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes; Space 433 bytes; Environment 637, 312 with `--read-only` |
 
 The test asks Nexus with no switches and with every group set `mcp serve`
 accepts (with every group the list would be over 14,000 bytes, which is why
