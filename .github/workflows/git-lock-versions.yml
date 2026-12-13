@@ -2,7 +2,7 @@
 # absolute path after a held folder was swapped for a link mid-run? The step closes when some git does not, so this
 # runs the probe (scripts/probes/git-midrun.mjs --locks, under strace) against the runner's git, the latest release
 # tag and master, both built from source. Nothing requires this workflow; each job writes its verdict line
-# ("absolute lock rename/unlink after swap: yes|no, git X.Y") to the job summary and uploads its report.
+# ("absolute lock rename/unlink after swap: yes|no|unmeasured (…), git X.Y") to the job summary and uploads its report.
 name: git lock calls across versions (env-repository 5.5f)
 
 on:
@@ -44,7 +44,10 @@ jobs:
           if [ "$WHICH" = master ]; then
             ref=master
           else
-            ref=$(git ls-remote --tags --sort=-v:refname https://github.com/git/git 'v*' | grep -v -e '-rc' -e '\^{}' | head -1 | sed 's#.*refs/tags/##')
+            # Whole listing first, then filters that read to the end: no early-exiting reader under pipefail.
+            tags=$(git ls-remote --tags --sort=-v:refname https://github.com/git/git 'v*')
+            ref=$(printf '%s\n' "$tags" | grep -v -e '-rc' -e '\^{}' | sed -n '1s#.*refs/tags/##p')
+            [ -n "$ref" ] || { echo "no release tag found"; exit 1; }
           fi
           echo "building git $ref"
           git clone -q --depth 1 --branch "$ref" https://github.com/git/git "$RUNNER_TEMP/git-src"

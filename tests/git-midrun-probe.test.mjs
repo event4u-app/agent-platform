@@ -191,3 +191,14 @@ test("the lock report gives one row per case and the line 5.5f's record takes, n
   const none = formatLockReport([results[1]], { os: "Linux", git: "git version 2.57.0.rc0.3.gabc", node: "v24" });
   assert.match(none, /^absolute lock rename\/unlink after swap: no, git 2\.57\.0\.rc0\.3\.gabc$/m);
 });
+
+test("the lock verdict says no only when every case swapped under a trace; otherwise it names what was not measured", () => {
+  const trace = (locks, swapSeen = true) => ({ swapSeen, before: { abs: 0, cwd: 0, fd: 0 }, after: { abs: 0, cwd: 0, fd: 0 }, afterPaths: [], afterLocks: locks });
+  const meta = { os: "Linux", git: "git version 2.56.1", node: "v24" };
+  const ok = { id: "fetch-held", swap: "swapped", strace: trace(["unlinkat cwd x.lock"]) };
+  assert.match(formatLockReport([ok], meta), /^absolute lock rename\/unlink after swap: no, git 2\.56\.1$/m);
+  const gaps = [ok, { id: "a", swap: "not reached", strace: trace([], false) }, { id: "b", swap: "swapped", strace: undefined }];
+  assert.match(formatLockReport(gaps, meta), /^absolute lock rename\/unlink after swap: unmeasured \(a, b\), git 2\.56\.1$/m);
+  const yes = [...gaps, { id: "c", swap: "swapped", strace: trace(["rename abs <t>/x.lock"]) }];
+  assert.match(formatLockReport(yes, meta), /^absolute lock rename\/unlink after swap: yes, git 2\.56\.1$/m, "one absolute call is an answer even when other cases are missing");
+});

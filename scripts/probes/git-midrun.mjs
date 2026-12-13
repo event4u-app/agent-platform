@@ -14,7 +14,7 @@
 //   node scripts/probes/git-midrun.mjs [--strace | --locks] [--keep]
 //
 // `--locks` (Linux, implies `--strace`) prints only git's calls on lock files after the swap and the line
-// env-repository 5.5f's record takes: "absolute lock rename/unlink after swap: yes|no, git X.Y".
+// env-repository 5.5f's record takes: "absolute lock rename/unlink after swap: yes|no|unmeasured (…), git X.Y".
 //
 // Plain Node >= 22.18, no dependencies. Exit 0 whatever was measured (the rows are the result), 1 when a case could
 // not be measured (setup failed, the hook never swapped, a trace is missing); the report is written either way.
@@ -160,6 +160,9 @@ const triple = (c) => `${c.abs} / ${c.cwd} / ${c.fd}`;
 export function formatLockReport(results, meta) {
   const views = results.map((r) => ({ r, l: lockCalls(r.strace) }));
   const absolute = views.some(({ l }) => l?.absolute);
+  // "no" is an answer only when every case swapped under a trace; a gap is named, never read as "no".
+  const unmeasured = views.filter(({ r, l }) => !l || !r.strace.swapSeen).map(({ r }) => r.id);
+  const verdict = absolute ? "yes" : unmeasured.length ? `unmeasured (${unmeasured.join(", ")})` : "no";
   const lines = [
     `# git lock calls after the swap — ${meta.os}, ${meta.git}, node ${meta.node}`,
     "",
@@ -173,7 +176,7 @@ export function formatLockReport(results, meta) {
     lines.push(`- ${r.id}:`);
     for (const c of l.calls.slice(0, 40)) lines.push(`    ${c}`);
   }
-  lines.push("", `absolute lock rename/unlink after swap: ${absolute ? "yes" : "no"}, git ${gitShort(meta.git)}`, "");
+  lines.push("", `absolute lock rename/unlink after swap: ${verdict}, git ${gitShort(meta.git)}`, "");
   return lines.join("\n");
 }
 
