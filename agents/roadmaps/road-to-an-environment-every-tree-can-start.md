@@ -28,6 +28,15 @@ relates:
   - slug: road-to-agent-config-in-the-platform
     relation: waits-on
     note: "The agent-side rule (handover H1) is an agent-config change until writer freeze 6.2."
+  - slug: road-to-an-environment-that-says-what-it-runs
+    relation: informs
+    note: "Round inbox-2026-12-j: `ready` (2.8), the capacity reading and the tree fallback say less than a reader assumes; that file makes them say what runs (sources / reachable / verified, unknown on an incomplete reading)."
+  - slug: road-to-two-galawork-environments-side-by-side
+    relation: informs
+    note: "Round inbox-2026-12-j: Phase 0 here measured one environment; that file runs two against a control group and the second-checkout data-loss chain."
+  - slug: road-to-an-environment-with-its-own-room-and-name
+    relation: informs
+    note: "Round inbox-2026-12-j: this file's Deferred row 'a host-level gateway with a name per environment' moved there, behind gate G-name; names, wrappers, own images, an engine per environment and leases are gated phases there."
 ---
 
 # Road to an environment every tree can start
@@ -56,6 +65,11 @@ relates:
 > repo root. Tree facts verified at `ca7462b08`. Session and machine facts are draft B's and
 > were not re-read; they are marked as such. External systems the drafts studied are described,
 > not named (AGENTS.md § External sources).
+>
+> **Arrivals:** 2 — latest `inbox-2026-12-j` (2026-12-13); earlier: `inbox-2026-12-i`
+> (codenames only). The second round did not repeat a demand; it compared this product with a
+> colleague's Galawork instance manager and found what `ready` and capacity do not yet say
+> (§ What round `-j` found).
 
 ## Goal
 
@@ -129,6 +143,21 @@ are installed.
 - **T9 A new folder under `apps/` joins the workspace** (`pnpm-workspace.yaml`, `apps/*`).
 - **T10 agent-config is not edited from here** until cutover 6.2 (`AGENTS.md:96-97`).
 - **T11 Nothing owns this yet.** See § Estate reconciliation.
+
+## What round `-j` found (verified at `2d89878f53`)
+
+The product exists now; round `inbox-2026-12-j` read it against a colleague's Galawork instance
+manager and two independent final drafts. The defects stay in this product, the work went to
+three new files so this one can close:
+
+| Finding | Evidence | Now owned by |
+|---|---|---|
+| `ready` counts a 404 as answered | `AE:src/probe.ts:21` | `road-to-an-environment-that-says-what-it-runs` Phase 2 |
+| A missing tree silently runs the main checkout | `AE:src/trees.ts:26` | same file, 1.1 |
+| Capacity sees only own containers, halves on a missing stats line, `switch` is unchecked | `AE:src/capacity.ts:119-131`, `AE:src/commands/switch.ts:10` | same file, Phase 3 |
+| A second Galawork checkout started by hand may reach the main stack's customer DB (`--fresh`) — derived, not run | galawork-api's `AGENTS.md`, `Makefile`, `.env.example` (read by the drafts) | `road-to-two-galawork-environments-side-by-side` Phase 0 |
+| Path routing shares cookies between environments; the handover G2's cookie and `/api/` items exist only because of it | `AE:src/gateway.ts:2`, reading page § G1/G2 | `road-to-an-environment-with-its-own-room-and-name` Phase 1 (gated); G2 stays until host mode is proven |
+| Already fixed before the round closed: Nexus's native share and keep-forever dialogs named no machine | PR #196 | — |
 
 ## What the sessions and the machine say (draft B, not re-read here)
 
@@ -623,7 +652,7 @@ and `agent-env` with the classes harness step 1.13 assigns.
 
 | Item | Trigger |
 |---|---|
-| A host-level gateway with a name per environment and trusted certificates | a project that cannot be made single-origin, or a feature the colleague needs that requires a secure context (0.7) |
+| A host-level gateway with a name per environment and trusted certificates | moved to `road-to-an-environment-with-its-own-room-and-name` Phase 1, gate G-name (the reference matrix's concurrent-login row fails on the path profile, or a secure context is needed) |
 | Idle stop | the reading page shows running environments nobody touched for most of their lifetime |
 | An agent sandbox as a place to run the environment | unattended runs on code the owner does not trust |
 | A development-container file as a provider target | a named user who works in one |
@@ -641,7 +670,7 @@ and `agent-env` with the classes harness step 1.13 assigns.
 | The engine restarts containers by their own restart policy after a reboot | an expired environment is up again | the overlay sets the restart policy; 3.6 |
 | Env values are readable through the engine | a secret reaches an agent | development credentials only; forbidden-host guard; stated limit (X7) |
 | A shared environment shows real customer data | a data-protection incident | data class; a person's act with a confirmation per share; 30 min share clock; access protection; never an agent (OQ-3) |
-| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3 |
+| Two environments in one browser share cookies on one host name | a login in one acts in the other | a cookie name per environment (G2); checked in 0.3; the concurrent-login row of `road-to-two-galawork-environments-side-by-side` 2.2 decides whether host names follow |
 | The state file and the engine disagree | wrong status, wrong cleanup | labels decide what runs, the file decides what is reserved; `doctor` shows both |
 | Copy at volume level does not exist on this engine | 7.2 has no fast path | 0.5 decides before anything is planned on it |
 | The product grows a service | breaks "no permanent service" | the supervisor ends with the last environment; a test holds it |

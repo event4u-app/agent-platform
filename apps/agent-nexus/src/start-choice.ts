@@ -968,14 +968,27 @@ function dropTree(parent: ConfinedDir, entry: string, git: ConfinedDir | null, b
 }
 
 /**
- * Removes the linked tree `dir` of the repository whose main checkout is `main` as `git worktree remove` without force
- * would (environment-repository 5.5c, `worktrees remove`): kept when locked, holding a submodule, or with modified or
- * untracked files; ignored files go with it. Git deletes by the registered path; here the tree and its entry in the git
- * directory go through the confined removes (`dropTree`) and the state is read in the held tree, so a folder or the git
- * directory swapped for a link meanwhile has nothing removed behind it. The branch stays. Returns why it stayed, or null;
- * a registration that stayed after the tree went (5.5d) is passed to `onLeft`.
+ * A linked tree as `removeLinkedTree` checks it, taken once (environment-repository 5.5h): the held git directory, the
+ * tree's parent and the tree itself, its entry in `<git directory>/worktrees/` (validated as git validates it, its
+ * identity read around that check) and its HEAD, read in the held tree. `worktrees remove` takes it before it decides
+ * on the HEAD (merged) and the ignored files and passes it to `removeLinkedTree`, so every check and the removal are of
+ * one tree: another tree put at the path in between is refused, never removed on this one's checks.
  */
-export function removeLinkedTree(dir: string, main: string, onLeft?: (why: string) => void): string | null {
+export interface BoundTree {
+  readonly gitDir: ConfinedDir;
+  readonly parent: ConfinedDir;
+  readonly tree: ConfinedDir;
+  readonly id: string;
+  readonly admin: string;
+  readonly registered: EntryIdentity;
+  /** The tree's HEAD commit (lowercase hex), read in the held tree; null when git could not say. */
+  readonly head: string | null;
+  /** A read-only git call in the held tree (its .git file the repository, the tree itself the work tree); null when the hold failed. */
+  readonly read: (...a: string[]) => { status: number | null; stdout: string; stderr: string } | null;
+}
+
+/** Takes the linked tree `dir` of the repository whose main checkout is `main` (`BoundTree`); a string says why it is refused. */
+export function bindLinkedTree(dir: string, main: string): BoundTree | string {
   let gitDir: ConfinedDir | null;
   let parent: ConfinedDir;
   let tree: ConfinedDir;
@@ -1004,7 +1017,6 @@ export function removeLinkedTree(dir: string, main: string, onLeft?: (why: strin
   } catch {
     return "its registration in the git directory could not be read";
   }
-  if (lexists(path.join(at.admin, "locked"))) return "it is locked (git worktree unlock)";
   // In the held tree, its .git file naming the repository (GIT_DIR=.git) and the tree itself the work tree
   // (GIT_WORK_TREE=., as git sets it, so a core.worktree setting cannot point the reads elsewhere); reads only.
   const read = (...a: string[]) => {
@@ -1014,6 +1026,34 @@ export function removeLinkedTree(dir: string, main: string, onLeft?: (why: strin
       return null;
     }
   };
+  const h = read("rev-parse", "--verify", "--quiet", "HEAD^{commit}");
+  const head = h && h.status === 0 && /^[0-9a-f]{40,64}$/i.test(h.stdout.trim()) ? h.stdout.trim().toLowerCase() : null;
+  return { gitDir, parent, tree, id: at.id, admin: at.admin, registered, head, read };
+}
+
+/** Whether two takes of a linked tree are of the same tree, registration, git directory and HEAD. */
+const sameBound = (a: BoundTree, b: BoundTree) =>
+  a.tree.dev === b.tree.dev && a.tree.ino === b.tree.ino && a.parent.dev === b.parent.dev && a.parent.ino === b.parent.ino &&
+  a.gitDir.dev === b.gitDir.dev && a.gitDir.ino === b.gitDir.ino && a.id === b.id &&
+  a.registered.dev === b.registered.dev && a.registered.ino === b.registered.ino && a.head !== null && a.head === b.head;
+
+/**
+ * Removes the linked tree `dir` of the repository whose main checkout is `main` as `git worktree remove` without force
+ * would (environment-repository 5.5c, `worktrees remove`): kept when locked, holding a submodule, or with modified or
+ * untracked files; ignored files go with it. Git deletes by the registered path; here the tree and its entry in the git
+ * directory go through the confined removes (`dropTree`) and the state is read in the held tree, so a folder or the git
+ * directory swapped for a link meanwhile has nothing removed behind it. With `bound` (the tree as the caller checked
+ * it, 5.5h) a tree, registration or HEAD other than that one is kept. The branch stays. Returns why it stayed, or null;
+ * a registration that stayed after the tree went (5.5d) is passed to `onLeft`.
+ */
+export function removeLinkedTree(dir: string, main: string, onLeft?: (why: string) => void, bound?: BoundTree): string | null {
+  const now = bindLinkedTree(dir, main);
+  if (typeof now === "string") return now;
+  if (bound && !sameBound(bound, now)) return `${dir} changed while it was checked; it stays`;
+  const { gitDir, parent, tree, registered, read } = now;
+  const at = { id: now.id, admin: now.admin };
+  const entry = path.basename(dir);
+  if (lexists(path.join(at.admin, "locked"))) return "it is locked (git worktree unlock)";
   // A tree that names another folder as its work tree (core.worktree) is kept: the ignored-file check before this one
   // read that folder, and git worktree remove would remove this one.
   const elsewhere = read("config", "--get", "core.worktree");

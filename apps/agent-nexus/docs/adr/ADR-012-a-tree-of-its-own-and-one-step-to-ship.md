@@ -266,8 +266,15 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   the checked common directory, read as git reads it (trailing CR/LF only, joined without folding
   `..`). The scan looks at every folder it entered once more when it ends. Trusted: the moment between that check and git opening a folder, which
   is git's own run (environment-repository 5.5b's measurement, 5.5e); the sweeps observe steps at
-  the return of a Node call and cannot step inside git's run. `worktrees remove`'s own checks
-  before the identity is taken are environment-repository 5.5h.
+  the return of a Node call and cannot step inside git's run.
+- **`worktrees remove`'s checks bound to the tree** (environment-repository 5.5h). Nexus's own
+  removal takes the tree, its parent, its `worktrees/<id>` entry and its HEAD (read in the held
+  tree, and equal to the listed HEAD) before it decides anything (`bindLinkedTree`); the merged
+  check is of that HEAD, the ignored files are listed and hashed in the held tree, and
+  `removeLinkedTree` refuses when a fresh take differs from the one passed in. Another linked tree
+  put at the path at any step, or there for one step and moved back, is refused, never removed on
+  the first tree's checks. Trusted: a file below the tree reached through a folder of the tree
+  swapped for a link while it is hashed (read only; the removal walk removes a link as a link).
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 

@@ -644,12 +644,24 @@ reaches every member's sessions.
       path on macOS) or `rmdir` relative to a descriptor and the hold uses it, with
       `NX:tests/confined-held.test.ts`'s return test asserting the folder left on every platform; re-check on each Node
       major.
-- [ ] **5.5h `worktrees remove`'s checks bound to the tree it removes** (from 5.5d's Codex review): `removeTree`
+- [x] **5.5h `worktrees remove`'s checks bound to the tree it removes** (from 5.5d's Codex review): `removeTree`
       (`NX:src/worktrees.ts`) decides on the listed HEAD (merged) and the ignored files by path before
       `removeLinkedTree` takes the tree's and its registration's identity, so another linked tree of the same repository
       put at the path in between is removed on the first tree's checks. Closes when the identity is taken before those
       checks and passed through (the HEAD bound to it), with a step sweep that puts a second linked tree at the path
       after every step. Not done in 5.5d because the tree-removal start-claim lane changed `removeTree` at the same time.
+      done (2026-12-13): `bindLinkedTree` (`NX:src/start-choice.ts`) takes the held git directory, the tree's parent,
+      the tree, its `worktrees/<id>` entry (validated as before, identity read around the check) and its HEAD read in the
+      held tree; `removeTree`'s own rule takes it before anything is decided, refuses a HEAD other than the listed one,
+      checks the merge on that HEAD, lists and hashes the ignored files in the held tree (`unreproducibleIgnored`'s
+      `held`), and passes it to `removeLinkedTree`, which refuses when a fresh take differs (tree, parent, git
+      directory, entry or HEAD). Seen red first: the second tree was removed after steps 56–80 of 216; with the final
+      compare neutralised after 99–127; with the held listing neutralised the swap-and-back sweep lost the first tree's
+      ignored file. The outcome stays `refused` (CLI text, `--json`, the window's existing "kept" toast with the
+      reason, MCP unchanged in shape). Recorded in ADR-012 § The confined removal and the hold. Tests:
+      `NX:tests/held-writes-swapped-tree.test.ts` (a second linked tree, unmerged and with an ignored file, moved to the
+      path after every step), `NX:tests/held-writes-swapped-back.test.ts` (the second tree there for one step, the first
+      moved back). Codex read-only review: no findings.
 - [x] **5.5i A remove stopped part-way, settled by each caller** (from 5.5d's second Codex review, M9): since 5.5d a
       recursive `removeConfined` that stopped after part of a folder went throws "removed in part" and leaves the rest
       under its aside name (`.<name>.<pid>-<tag>.removing`). Only `recoverAsides` finishes such an entry, and it runs
