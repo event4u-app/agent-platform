@@ -162,3 +162,21 @@ Reopened by the owner: the projects roadmap's non-goal "no team-shared project f
 deferred "project file committed to the main repository". Answered by the owner: ADR-012's
 proposed amendment (option B). Blocker found: agent-config's root walk stops at a member's `.git`
 (W-H1); settings layer (W-H2) and agents layout (W-H3) are agent-config handovers too.
+
+## Round j — owner questions (2026-12-13)
+
+| Id | Question | Recommendation | Roadmap |
+|---|---|---|---|
+| OQ-J1 | A guard in galawork-api: `migrate:customers --fresh` refused when the customer DB is not in its own Compose project, and one `AGENTS.md` line | yes, once the read-only check (Galawork 0.1) confirms the chain | Galawork reference |
+| OQ-J2 | Invite GS's author to the comparison and a small `details` PR to GS | yes; without it, observe read-only | Galawork reference, room and name |
+| OQ-J3 | A wildcard zone in the company DNS and a certificate for it | not before host mode is proven locally | room and name |
+| OQ-J4 | Is Safari a required browser in the team? | treat as yes until answered; `path` stays the default | room and name |
+| OQ-J5 | "Eight": eight previews or eight fully active development stacks? | decide after the profile table (Galawork 3.1) | Galawork reference |
+
+Not asked again: real customer data in the LAN (answered 2026-12-11, round `-i` OQ-3).
+
+Defects found in the tree (round j): `ready` counts a 404 (`AE:src/probe.ts:21`); a missing tree
+silently runs `main` (`AE:src/trees.ts:26`); capacity counts only own containers and halves on a
+missing stats line (`AE:src/capacity.ts:119-131`); `switch` and a heavier profile skip capacity
+(`AE:src/commands/switch.ts:10`, `AE:src/commands/up.ts:32`). Risk added: a second Galawork
+checkout started by hand may reach the main stack's customer DB — derived, measured read-only first.

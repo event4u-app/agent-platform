@@ -193,3 +193,18 @@ from a parent folder) and Phase 1 (contract, reader) need nothing else; `setup` 
 move of agents folders waits on agent-config's handover W-H1 (writer freeze 6.2). Agent
 Environment's manifest lookup (its 1.5) uses the environment repository's reader once Phase 1 is green and the
 main repository until then, so neither roadmap blocks the other.
+
+## 8. Environments that say what they run (round `inbox-2026-12-j`)
+
+| Stage | Roadmap | Waits on |
+|---|---|---|
+| Phase 0 — read-only chain check, forbidden hosts, warning | Galawork reference | a second Galawork checkout on the owner's machine |
+| Phases 1–2 — sources, three statements | truth | nothing |
+| Phase 3 — capacity, in shadow | truth | nothing; agents obey it after gate G2 |
+| Phases 1–2 — first start, matrix on two machines, named actions | Galawork reference | truth Phases 1–3 |
+| Upstream guard in galawork-api | Galawork reference 0.4 | OQ-J1 |
+| Control group with GS's author | Galawork reference 2.1 | OQ-J2 (read-only fallback) |
+| Name, wrapper, own images, engine, leases | room and name | each its own gate, fed by gate G2 |
+
+Parallel lanes: Galawork Phase 0 and truth Phases 1–2 touch different code and can run at once.
+The product roadmap's own two open steps (0.7 second device, 11.3 both windows) stay the owner's.
