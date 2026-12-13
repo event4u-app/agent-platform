@@ -70,25 +70,30 @@ against a real engine, then on two machines, then on a real project **left uncha
 
 ## Phase 0 — Fixture projects the platform brings
 
-- [ ] **0.1 Project A.** A small HTTP frontend, an API, a database and a worker in plain Compose.
+- [x] **0.1 Project A.** A small HTTP frontend, an API, a database and a worker in plain Compose.
       Two variants for the negative tests: one answers 404 at the expected path, one answers 200
       from the wrong service (`AE:src/probe.ts:21` accepts both today).
-- [ ] **0.2 Project B.** Two repositories, a nested module, fixed service names, a deliberately
+      done (2026-12-13): `AE:tests/fixtures/project-a` with both variants; the driver tells them apart, AE still calls them `ready` (F6, `todo` until the truth file's 2.2) — `PL:docs/evidence/environment-pair-reading.md` § Phase 0.
+- [x] **0.2 Project B.** Two repositories, a nested module, fixed service names, a deliberately
       shared external test network plus a private network, a service alias on the shared network,
       local config files, a nested start command, a build and live reload; a PHP part with the
       default session cookie and a Node part with a dev server proxying to a fixed address. The
       shared test network is created by the test and belongs only to it.
-- [ ] **0.3 In CI against a real engine.** Both fixtures start under Agent Environment on a Linux
+      done (2026-12-13): `AE:tests/fixtures/project-b` + `project-b-shared` (cloned to `modules/shared` by the driver); network, alias, local config, nested start, two builds, `node --watch`, PHP session — reading page § Phase 0.
+- [x] **0.3 In CI against a real engine.** Both fixtures start under Agent Environment on a Linux
       runner; the fingerprint test of the untouched file (1.1) runs before and after.
-- [ ] **0.4 Reproduced defects as fixtures.** The two defects reproduced in round `-k`
+      done (2026-12-13): `PL:.github/workflows/environment-engine.yml` runs `AE:tests/pair-project-{a,b}.test.ts` with the fingerprint (`AE:tests/tree-fingerprint.ts`) before, during and after; A is clean, B's mount-point stub (F2) runs as a `todo` until untouched 2.1.
+- [x] **0.4 Reproduced defects as fixtures.** The two defects reproduced in round `-k`
       (nested-repository order, lost alias) are cases of Project B; the forbidden-host refusal is
       proven against a decoy main stack started by the test.
+      done (2026-12-13): both defects are `todo` cases of `AE:tests/pair-project-b.test.ts` (F2/U5 wider than first written, F3/U6); the refusal and the decoy's unreachability by name are asserted, by address on Linux only (F4).
 
 ## Phase 1 — A first start survives
 
-- [ ] **1.1 Synthetic first start.** Empty volume, test profile: setup runs once; a second start
+- [x] **1.1 Synthetic first start.** Empty volume, test profile: setup runs once; a second start
       on the existing volume works too. Every fault on the way is recorded on the reading page
       with a wrapper answer or a named limit (R2).
+      done (2026-12-13): project A sets up once, keeps its data over stop/start and remove/up (`AE:tests/pair-project-a.test.ts`); faults F1–F6 with their answers on the reading page § Phase 1.
 - [ ] **1.2 Setup, start, check, repair are four acts.** A normal `up` never repeats the whole
       setup; a failed component is repaired by name, the others stay; no re-seed without a stated
       reason. After an abort between reservation and start, during setup, and after setup, a
@@ -97,12 +102,13 @@ against a real engine, then on two machines, then on a real project **left uncha
 
 ## Phase 2 — Two side by side
 
-- [ ] **2.1 Inventory first.** After the transform fixes of
+- [x] **2.1 Inventory first.** After the transform fixes of
       `road-to-environments-that-leave-the-project-untouched` (2.1–2.2), list per fixture and for
       the owner's project (read only) what the shared-engine mode cannot keep as written: engine
       socket mounts, `network_mode: host`, fixed container names a script relies on, volumes
       shared with another stack, networks expected outside the stack, setup steps that start
       containers themselves. One row per feature: kept, kept by the overlay, or a gap.
+      done (2026-12-13): reading page § 2.1 — A 0 gaps, B 3 (all closed by untouched 2.1–2.2), consumer 7 manifest/source gaps + 2 build gaps; taken before the transform fixes (K2 order), each row says what changes after them. Found: the overlay passes `~/.ssh`, secret files and a socket mount through (untouched 1.4).
 - [ ] **2.2 The engine spike, time-boxed.** Separate main containers were the owner's own
       expectation, so the mode is tried, not left to a gate nobody measures. Declared before it
       runs: a time-box of three working days; the subjects (fixture B and the owner's project,
