@@ -51,10 +51,12 @@ jobs:
           fi
           git clone -q --depth 1 --branch "$ref" https://github.com/git/git "$RUNNER_TEMP/git-src"
           # A shallow clone has no tags, so master's `git --version` is git's built-in default; the commit names it.
-          echo "built from $ref at $(git -C "$RUNNER_TEMP/git-src" rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "built from $ref at $(git -C "$RUNNER_TEMP/git-src" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY" > "build-${{ matrix.git }}.txt"
           make -s -C "$RUNNER_TEMP/git-src" -j"$(nproc)" prefix="$HOME/git" NO_TCLTK=1 install
           echo "$HOME/git/bin" >> "$GITHUB_PATH"
-      - run: git --version
+      - run: |
+          git --version | tee -a "build-${{ matrix.git }}.txt"
+          echo "run ${{ github.run_id }}, workflow commit ${{ github.sha }}" >> "build-${{ matrix.git }}.txt"
       - run: node scripts/probes/git-midrun.mjs --locks > "locks-${{ matrix.git }}.md"
       - if: always()
         run: |
@@ -66,5 +68,6 @@ jobs:
           name: git-lock-${{ matrix.git }}
           path: |
             locks-*.md
+            build-*.txt
             strace/
           if-no-files-found: error

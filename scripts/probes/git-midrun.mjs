@@ -137,8 +137,9 @@ export function summarizeStrace(text, root, swap) {
 }
 
 /**
- * git's distinct calls on a `*.lock` path after the swap (env-repository 5.5f): `commit` counts the renames and
- * unlinks (committing or rolling back a lock), `take` the opens and links (taking one), each by base. `absolute` is
+ * git's distinct calls on a `*.lock` path after the swap (env-repository 5.5f), one per call, base and path (a repeat of
+ * the same call on the same path counts once): `commit` counts the renames and unlinks (committing or rolling back a
+ * lock), `take` the opens and links (taking one), each by base; any other write on a lock path is listed, not counted. `absolute` is
  * what 5.5f waits on: whether any commit or rollback named its lock by an absolute path.
  */
 export function lockCalls(summary) {
@@ -148,7 +149,8 @@ export function lockCalls(summary) {
   const calls = summary.afterLocks ?? [];
   for (const c of calls) {
     const [call, base] = c.split(" ");
-    (call.startsWith("rename") || call.startsWith("unlink") ? commit : take)[base] += 1;
+    if (call.startsWith("rename") || call.startsWith("unlink")) commit[base] += 1;
+    else if (call.startsWith("open") || call === "creat" || call.startsWith("link")) take[base] += 1;
   }
   return { commit, take, calls, absolute: commit.abs > 0 };
 }
@@ -166,7 +168,7 @@ export function formatLockReport(results, meta) {
   const lines = [
     `# git lock calls after the swap — ${meta.os}, ${meta.git}, node ${meta.node}`,
     "",
-    "| case | swap | lock rename/unlink after the swap (abs / cwd / fd) | lock taken after the swap (abs / cwd / fd) |",
+    "| case | swap | distinct lock rename/unlink after the swap (abs / cwd / fd) | distinct lock open/link after the swap (abs / cwd / fd) |",
     "|---|---|---|---|",
     ...views.map(({ r, l }) => `| ${r.id} | ${r.swap} | ${l ? triple(l.commit) : "no trace"} | ${l ? triple(l.take) : "no trace"} |`),
     "",

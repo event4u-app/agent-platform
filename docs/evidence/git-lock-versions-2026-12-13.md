@@ -8,14 +8,15 @@ when that lands.
 
 Probe: `scripts/probes/git-midrun.mjs --locks` (logic in `tests/git-midrun-probe.test.mjs`), the same nine cases as
 `docs/evidence/git-midrun-2026-12-13.md`, under strace, printing only git's calls on `*.lock` paths after the swap.
-"Commit" = rename or unlink of a lock (committing or rolling it back), "take" = opening one; each by base (abs = an
+Counts are distinct (call, base, path) triples, a repeat of the same call on the same path counted once.
+"Commit" = rename or unlink of a lock (committing or rolling it back), "take" = opening or linking one; each by base (abs = an
 absolute path, cwd = relative to the working directory, fd = relative to a directory descriptor). Workflow:
 `.github/workflows/git-lock-versions.yml`, ubuntu-latest, weekly (Mondays 05:00 UTC) and on dispatch; run
 49105004125 of PR #193, Node 24.
 
 ## Record
 
-| git | how it got there | swaps | lock commit after swap (abs / cwd / fd, all cases) | absolute lock rename/unlink after swap |
+| git | how it got there | swaps | distinct lock commit calls after swap (abs / cwd / fd, all cases) | absolute lock rename/unlink after swap |
 |---|---|---|---|---|
 | 2.56.1 (latest release tag `v2.56.1`) | built from source | 9 / 9 | 31 / 0 / 0 | yes, git 2.56.1 |
 | master `effcdde351` (reports `2.98.0-rc1`, git's built-in default: the shallow clone has no tags) | built from source | 9 / 9 | 29 / 0 / 0 | yes, git master |

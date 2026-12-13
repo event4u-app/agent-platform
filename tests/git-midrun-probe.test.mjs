@@ -183,7 +183,7 @@ test("the lock report gives one row per case and the line 5.5f's record takes, n
     { id: "worktree-add-held", swap: "refused EBUSY x", strace: undefined },
   ];
   const text = formatLockReport(results, { os: "Linux", git: "git version 2.56.1", node: "v24.0.0" });
-  assert.match(text, /^\| case \| swap \| lock rename\/unlink after the swap \(abs \/ cwd \/ fd\) \| lock taken after the swap \(abs \/ cwd \/ fd\) \|$/m);
+  assert.match(text, /^\| case \| swap \| distinct lock rename\/unlink after the swap \(abs \/ cwd \/ fd\) \| distinct lock open\/link after the swap \(abs \/ cwd \/ fd\) \|$/m);
   assert.match(text, /^\| update-ref-held \| swapped \| 1 \/ 0 \/ 0 \| 0 \/ 0 \/ 0 \|$/m);
   assert.match(text, /^\| fetch-held \| swapped \| 0 \/ 1 \/ 0 \| 0 \/ 0 \/ 0 \|$/m);
   assert.match(text, /^\| worktree-add-held \| refused EBUSY x \| no trace \| no trace \|$/m);
@@ -201,4 +201,11 @@ test("the lock verdict says no only when every case swapped under a trace; other
   assert.match(formatLockReport(gaps, meta), /^absolute lock rename\/unlink after swap: unmeasured \(a, b\), git 2\.56\.1$/m);
   const yes = [...gaps, { id: "c", swap: "swapped", strace: trace(["rename abs <t>/x.lock"]) }];
   assert.match(formatLockReport(yes, meta), /^absolute lock rename\/unlink after swap: yes, git 2\.56\.1$/m, "one absolute call is an answer even when other cases are missing");
+});
+
+test("only opens and links of a lock count as taking it; another write on a lock path is listed, not counted", () => {
+  const l = lockCalls({ afterLocks: ["truncate abs <t>/x.lock", "rmdir cwd y.lock", "openat abs <t>/z.lock", "linkat fd w.lock"] });
+  assert.deepEqual(l.take, { abs: 1, cwd: 0, fd: 1 });
+  assert.deepEqual(l.commit, { abs: 0, cwd: 0, fd: 0 });
+  assert.equal(l.calls.length, 4, "every lock call stays listed");
 });
