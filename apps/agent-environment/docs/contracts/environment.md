@@ -1085,10 +1085,17 @@ this product and its window know no session.
 
 A Linux host runs the same product; the laptop forwards commands to it over the owner's own SSH.
 
-**Machines.** `machine add <name> --ssh <alias>` stores the name, the alias (a `Host` of the
-owner's SSH configuration; letters, digits, `.`, `_`, `-`, never starting with `-`) and, after
+**Machines.** `machine add <name> --ssh <alias> [--tier own-site|own-remote|rented]` stores the
+name, the alias (a `Host` of the owner's SSH configuration; letters, digits, `.`, `_`, `-`, never
+starting with `-`), the **tier** (road-to-environments-wherever-they-run 1.1: `own-site`, an own
+server in the company network; `own-remote`, an own server elsewhere; `rented`, a rented server;
+default `rented`, and a record without one reads as `rented`) and, after
 `machine install <name>`, what the host is: `{ at, version, user, home, runtime, bin, arch,
 docker }`. They live in `machines.json` in the home (`{ "schema": 1, "machines": [...] }`).
+`local` is no record: it names this machine. `machine list --json` gives `{ machines }`, each
+with its `tier`; with `--reach` each also carries `reachable`, `memoryMiB` (a Linux host's
+`MemTotal`, else `null`) and `reason` (why it did not answer, else `null`), read with a 15 s
+limit each.
 Nothing of the credential is stored; every call is `ssh -o BatchMode=yes -o ConnectTimeout=15
 -- <alias> <command>` and never asks, and the host key is checked as the owner's SSH
 configuration says.
@@ -1105,9 +1112,25 @@ the command that fixes it.
 **`--machine <name>`** runs `plan`, `up`, `start`, `stop`, `remove`, `status`, `url`, `logs`,
 `lifetime`, `settings`, `doctor`, `sweep`, `unshare`, `switch`, `reset`, `caches`, `whoami` and
 `home` on the machine; their output, `--json` answers and exit codes are the host's own,
-unchanged. Any other command with `--machine` is refused (exit 2); `share` names why: on a
-rented host the host's network is the internet. Exit 1 with `needs: "ssh"` when the host does
-not answer, with `needs: "install"` before `machine install`.
+unchanged. `share` is forwarded only to an `own-site` machine, whose network is the company
+network as on the laptop (1.2); on `own-remote` and `rented` it is refused (exit 2, `tier`), and
+`share --from-window` is refused on every machine, because a window's confirmation is a proof file
+on the laptop. Any other command with `--machine` is refused (exit 2). Exit 1 with `needs: "ssh"`
+when the host does not answer, with `needs: "install"` before `machine install`.
+
+**Default machine (1.3).** The setting `machine.default` (`local` unless set; setting it to
+anything but `local` is a person's act) is where `plan`, `up`, `start`, `stop`, `remove`,
+`status`, `url`, `logs`, `lifetime`, `switch`, `reset`, `unshare` and `share` run without
+`--machine`. `settings`, `home`, `whoami`, `doctor`, `caches` and `sweep` always run here, so the
+default is read and changed here and this machine's sweep keeps its own environments.
+`--machine local` always runs here.
+
+**`status --all-machines` (1.4)** reads this machine's environments and every installed
+machine's (`status --json --read-only` there, 15 s each, at once) and answers `{ environments,
+warnings, machines }`: each environment and warning carries `machine` (`local` for this one);
+`machines` lists `{ machine, tier, answered, reason }` for every machine read, so one that did not
+answer is named, never left out. It takes no environment id, `--tree` or `--project`, and no
+default machine applies.
 
 - `plan`, `up`, `start`, `doctor` and `switch` run from a folder with a manifest **send the trees
   first** (`up <env>` and `start <env>` naming an environment send nothing; `reset` never sends,

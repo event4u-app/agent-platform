@@ -73,26 +73,30 @@ so several setups — tier-4 shapes included — can be tried on one server with
 
 ## Phase 1 — One model of machines
 
-- [ ] **1.1 A machine has a tier.** `machine add <name> --ssh <alias> --tier own-site |
+- [x] **1.1 A machine has a tier.** `machine add <name> --ssh <alias> --tier own-site |
       own-remote | rented` (default `rented`, the safe network rule); `machine list --json`
       reports name, tier, reachability, install state and, when install found it, memory and
       the engine's limits. The laptop is the implicit machine `local` (tier 1).
       verify: a contract test pins `machine list --json`; an existing record without a tier
       reads as `rented`.
-- [ ] **1.2 Network rules follow the tier.** `share` on an `own-site` machine binds the company
+      done (2026-12-13): `AE:src/machine.ts` `Tier`, `checkTier`, `readMachines` (absent → `rented`); `machine add --tier`, `machine list [--reach]` (`reachable`, `memoryMiB`, `reason`, 15 s each). The engine's limits stay in `plan`'s machine verdict (`PL:docs/contracts/machine-capacity.md`), not in `list`. Tests in `AE:tests/machine.test.ts`.
+- [x] **1.2 Network rules follow the tier.** `share` on an `own-site` machine binds the company
       network like the laptop's share (same confirmation, same deadline, same `real` rule);
       on `own-remote` and `rented` it stays `machine connect` only.
       verify: tests for each tier — share refused on `rented`, allowed with confirmation on
       `own-site`; an agent's forwarded call is refused as locally.
-- [ ] **1.3 A default machine.** `machine.default` in the settings (`local` unless set); a
+      done (2026-12-13): `SHARE_TIERS` in `AE:src/commands/machine.ts`: share forwarded to `own-site` only; `--from-window` refused on every machine (the confirmation is a file on the laptop). Tests per tier, plus an agent's forwarded share refused on the host. Mutation-checked: letting `rented` share reds 2 tests.
+- [x] **1.3 A default machine.** `machine.default` in the settings (`local` unless set); a
       command without `--machine` runs there; `--machine local` always reaches the laptop.
       verify: a test that `up` without `--machine` goes to the default; the setting appears in
       `settings --json` with its source.
-- [ ] **1.4 One status across machines.** `status --all-machines --json` reads every installed
+      done (2026-12-13): setting `machine.default` (`AE:src/settings.ts`; a person's act unless `local`), applied in `AE:src/cli.ts` `DEFAULTED` to the commands on an environment only; settings, home, whoami, doctor, caches and sweep stay here.
+- [x] **1.4 One status across machines.** `status --all-machines --json` reads every installed
       machine within a time limit each, labels each environment with its machine, and names a
       machine that did not answer instead of hiding it.
       verify: a test with one answering and one silent machine; the silent one is named, the
       other's environments are listed with `machine`.
+      done (2026-12-13): `readOtherMachines` in `AE:src/commands/machine.ts`, `status --all-machines` in `AE:src/commands/status.ts`; hosts read with `--read-only`; contract § Another machine documents the shape.
 
 ## Phase 2 — Several machines on one server (simulation)
 
