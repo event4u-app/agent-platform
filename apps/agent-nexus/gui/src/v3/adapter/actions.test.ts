@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { CliLacksCommand, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ProposalReceipt } from "../../ipc.js";
+import { CliLacksCommand, ProjectCliError, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ProposalReceipt } from "../../ipc.js";
 import type { SessionRow } from "../../transforms.js";
 import { emptyViewModel } from "../../vm/load.js";
 import type { NeedItem } from "../needs.js";
@@ -271,6 +271,21 @@ describe("dispatchV3", () => {
     expect(d.ipc.importProjectEnvironment).toHaveBeenCalledWith("p-1a2b3c4d", "00ff00ff00ff00ff");
     await waitFor(() => expect(d.toast).toHaveBeenCalledWith({ tone: "ok", text: t("needs.project.environmentImported", { project: "Shop" }) }));
     await waitFor(() => expect(d.refresh).toHaveBeenCalled());
+  });
+
+  it("an environment repository that is not the folder Agent Environment pinned is named as such, never imported (5.5a)", async () => {
+    for (const lang of ["en", "de"] as const) {
+      setLangForTests(lang);
+      const d = deps();
+      d.ipc.importProjectEnvironment = vi.fn(async () => {
+        throw new ProjectCliError("environment-pin-mismatch", "the environment repository pinned at /old is now at /new");
+      });
+      await dispatchV3({ type: "need", item: need({ id: "e", kind: "update", subject: "project-environment:p-1a2b3c4d", who: "Shop", verb: "Import", version: "00ff00ff00ff00ff" }) }, d);
+      await waitFor(() => expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: t("needs.project.environmentPinMismatch", { project: "Shop" }) }));
+      expect(t("needs.project.environmentPinMismatch", { project: "Shop" })).toMatch(/agent-environment project pin/);
+      expect(d.toast).not.toHaveBeenCalledWith(expect.objectContaining({ tone: "ok" }));
+    }
+    setLangForTests("en");
   });
 
   it("start: a thinking level the tool does not have is not sent; Antigravity gets no model", async () => {

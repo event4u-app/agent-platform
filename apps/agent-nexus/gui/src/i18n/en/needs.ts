@@ -3,6 +3,7 @@ export const needs = {
   "needs.project.relinked": "Re-linked the moved folder of {project}",
   "needs.project.imported": "Added the folders the IDE files link to {project}",
   "needs.project.environmentImported": "Imported the environment repository's members into {project}",
+  "needs.project.environmentPinMismatch": "Nothing imported into {project}: its environment repository is not the folder Agent Environment pinned (it was moved or replaced, or a folder above it is now a link). If you did that yourself, run agent-environment project pin in it; agent-environment project unpin drops the pin.",
   "needs.proposal.badge": "MCP client",
   "needs.proposal.clientHint": "The client chose this name itself; it does not prove who it is",
   "needs.proposal.start": "proposes to start a session",

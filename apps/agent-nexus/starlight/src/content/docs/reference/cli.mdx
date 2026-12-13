@@ -502,6 +502,12 @@ prints the setting (`--json`: `{ taskFolders }`).
   the read does not know still breaks, and says so only at build time.
 - `.worktrees/` is kept out of the environment repository's `git status`
   through its `info/exclude`. A link on the task folder's way is refused.
+- The environment repository is checked against the folder Agent Environment
+  pinned for it (`agent-environment setup` pins on its first run, `project pin`
+  after a move): `project --json` carries the pin, and a start refuses a root
+  that is another folder now, also one reached because a folder above it was
+  swapped for a link: such a start makes no tree at all and stops. A
+  repository never pinned is used as its path reaches it.
 - Way out: `task-folders off` puts every later tree back in its own
   repository; a tree in a task folder is removed like any other
   (`git -C <member> worktree remove <dir>`), and a tree a failed start takes

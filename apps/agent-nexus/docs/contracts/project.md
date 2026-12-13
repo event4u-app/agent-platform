@@ -203,8 +203,13 @@ repository (`git checkout -- agent-environment.yml` drops it).
 The way out: `project remove` drops the project and its link, no folder and no
 file is touched. Errors with `--json`: `environment-absent` (agent-environment
 is not installed; the install line), `environment-refused` (its refusal passed
-on), `no-environment` (no repository above the main member, or no link to
-share through), `no-member`, `changed`.
+on), `environment-pin-mismatch` (the product refused because the repository is
+not the folder it pinned: moved, replaced, or a folder above it swapped for a
+link, environment-repository 5.5a; the message carries the product's
+`agent-environment project pin --dir …` and `… project unpin --dir …`, both a
+person's act there, and the window shows it as its own toast),
+`no-environment` (no repository above the main member, or no link to share
+through), `no-member`, `changed`.
 
 ## Setting up an environment repository (environment-repository 2.1b)
 
@@ -226,8 +231,10 @@ outcome. The way out: `project setup <dir> --undo` removes only what setup
 cloned and names what it kept and why. Errors: `environment-absent`,
 `bad-value` (a folder and `--project` together, or `--undo` with `--with`),
 `environment-refused` (the product's refusal or no answer, including no
-environment repository above `<dir>`), `no-environment` (`--project` lies in
-none).
+environment repository above `<dir>`), `environment-pin-mismatch` (the
+repository is not the folder the product pinned; with its way back, as
+above), `no-environment` (`--project` lies in none). The product's first
+`setup` in a repository pins its folder (its contract § The root's identity).
 
 Who may: whoever runs the CLI; the caller's environment travels with the call
 and the product applies its own rule (`setup` is open to every caller there). No `remote rpc` method, MCP

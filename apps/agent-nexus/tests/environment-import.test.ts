@@ -141,6 +141,18 @@ test("import refuses: agent-environment absent, its refusal passed on, no member
   assert.equal(readProjects(file).projects.length, 1, "nothing written by any refusal");
 });
 
+test("5.5a: a repository Agent Environment pinned whose folder is not the pinned one is its own refusal, with the way back, nothing written", () => {
+  const root = tmp();
+  const file = path.join(root, "projects.json");
+  const { repo } = envRepo(root);
+  const pinned = fake(() => ({ status: 2, json: { contract: 1, error: { exit: 2, code: "root-pin-mismatch", kind: "moved", repository: "/new/shop-environment", message: "the environment repository pinned at /old/shop-environment is now at /new/shop-environment; nothing in it is read.", repin: "agent-environment project pin --dir /new/shop-environment", unpin: "agent-environment project unpin --dir /old/shop-environment" } } }));
+  assert.throws(
+    () => importEnvironment({ dir: repo }, { file, deps: pinned.deps }),
+    (e: unknown) => e instanceof ProjectError && e.code === "environment-pin-mismatch" && /pinned at \/old\/shop-environment/.test(e.message) && /agent-environment project pin --dir \/new\/shop-environment/.test(e.message) && /agent-environment project unpin --dir \/old\/shop-environment/.test(e.message),
+  );
+  assert.equal(readProjects(file).projects.length, 0);
+});
+
 test("share: members the project holds below the repository but the file lacks go to `project init --update`; with --write at the version shown", () => {
   const root = tmp();
   const file = path.join(root, "projects.json");

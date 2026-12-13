@@ -146,6 +146,13 @@ test("the text form prints the product's strings inert: terminal controls and bi
   assert.doesNotMatch(undo, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
 });
 
+test("5.5a: setup refused because the repository is not the pinned folder: its own code, with the way back", () => {
+  const { repo } = envRepo(tmp());
+  const pinned = fake(() => ({ status: 2, json: { contract: 1, error: { exit: 2, code: "root-pin-mismatch", kind: "moved", repository: "/new/shop-environment", message: "the environment repository pinned at /old/shop-environment is now at /new/shop-environment; nothing in it is read.", repin: "agent-environment project pin --dir /new/shop-environment", unpin: "agent-environment project unpin --dir /old/shop-environment" } } }));
+  for (const undo of [false, true])
+    assert.throws(() => setupEnvironment({ dir: repo, with: [], undo }, { deps: pinned.deps }), (e: unknown) => e instanceof ProjectError && e.code === "environment-pin-mismatch" && /agent-environment project pin --dir/.test(e.message));
+});
+
 test("--undo with --with is refused here, before any call: undo removes what setup cloned, whatever was switched on", () => {
   const { repo } = envRepo(tmp());
   const f = fake(() => ({ status: 0, json: {} }));

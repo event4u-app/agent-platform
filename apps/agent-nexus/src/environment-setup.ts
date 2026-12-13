@@ -14,7 +14,7 @@
 import * as path from "node:path";
 
 import { callEnvironment, ENVIRONMENT_INSTALL, environmentArgs, type EnvironmentDeps } from "./environment.js";
-import { environmentRepositoryAbove, ENVIRONMENT_FILE } from "./environment-import.js";
+import { environmentRepositoryAbove, ENVIRONMENT_FILE, pinMismatch } from "./environment-import.js";
 import { findProject, ProjectError, readProjects } from "./projects.js";
 import { printable } from "./vendor/harness/later.js";
 
@@ -59,6 +59,8 @@ export function setupEnvironment(input: SetupInput, opts: { file?: string; deps?
   if (r.kind === "unavailable") throw new ProjectError("environment-refused", `agent-environment did not answer (${r.reason})`);
   // A failed member is exit 1 with every member's outcome; exit 1 with an error (no repository found) is a refusal.
   if (r.exit === 0 || (r.exit === 1 && !input.undo && Array.isArray(r.json.members))) return { exit: r.exit, json: r.json };
+  const pinned = pinMismatch(r.json);
+  if (pinned) throw pinned;
   const e = r.json.error as { message?: unknown } | undefined;
   throw new ProjectError("environment-refused", `agent-environment refused: ${typeof e?.message === "string" ? printable(e.message, Number.POSITIVE_INFINITY) : `exit ${r.exit}`}`);
 }

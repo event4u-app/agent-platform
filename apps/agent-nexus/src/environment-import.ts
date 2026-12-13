@@ -19,6 +19,7 @@ import * as path from "node:path";
 import type { Candidate } from "./attention.js";
 import { callEnvironment, ENVIRONMENT_INSTALL, environmentArgs, type EnvironmentDeps } from "./environment.js";
 import { normalizePath } from "./mappings.js";
+import { printable } from "./vendor/harness/later.js";
 import { findProject, linkEnvironment, memberFor, ProjectError, readProjects, type Project, type WriteOpts } from "./projects.js";
 
 export const ENVIRONMENT_FILE = "agent-environment.yml";
@@ -104,11 +105,26 @@ export interface EnvironmentView {
   members: EnvironmentMember[];
 }
 
+/**
+ * Agent Environment's refusal of a repository whose folder is not the one it pinned (environment-repository 5.5a), as
+ * its own error: the product's message with the two commands that resolve it (both a person's act there), or null for
+ * any other answer.
+ */
+export function pinMismatch(json: Record<string, unknown>, after = ""): ProjectError | null {
+  const e = json.error as { code?: unknown; message?: unknown; repin?: unknown; unpin?: unknown } | undefined;
+  if (!e || e.code !== "root-pin-mismatch") return null;
+  const text = (v: unknown) => (typeof v === "string" ? printable(v, Number.POSITIVE_INFINITY) : "");
+  const ways = [text(e.repin) && `if you moved or replaced it yourself, run ${text(e.repin)}`, text(e.unpin) && `to drop the pin: ${text(e.unpin)}`].filter(Boolean).join("; ");
+  return new ProjectError("environment-pin-mismatch", `agent-environment refused: ${text(e.message)}${ways ? ` (${ways})` : ""}${after}`);
+}
+
 function reply(args: string[], cwd: string, deps: EnvironmentDeps): Record<string, unknown> {
   const r = callEnvironment(args, { ...deps, cwd });
   if (r.kind === "absent") throw new ProjectError("environment-absent", `agent-environment is not installed; it reads the environment repository. Install it: ${ENVIRONMENT_INSTALL}`);
   if (r.kind === "unavailable") throw new ProjectError("environment-refused", `agent-environment did not answer (${r.reason}); nothing was written`);
   if (r.exit !== 0) {
+    const pinned = pinMismatch(r.json, "; nothing was written");
+    if (pinned) throw pinned;
     const e = r.json.error as { message?: unknown } | undefined;
     throw new ProjectError("environment-refused", `agent-environment refused: ${typeof e?.message === "string" ? e.message : `exit ${r.exit}`}; nothing was written`);
   }
