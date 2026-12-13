@@ -610,7 +610,7 @@ mod tests {
         assert_eq!(refuse(other, Operation::Share).unwrap_err(), refusal("en", "refuse_other", &[("id", ID.into())]));
         assert!(refuse(answer("share"), Operation::ShareFor).is_err(), "another operation");
         assert!(refuse(answer("share-for"), Operation::Share).is_err(), "another operation");
-        for (key, bad) in [("dir", serde_json::json!("relative/share-confirm")), ("dir", serde_json::json!("")), ("env", serde_json::json!("AGENT_NEXUS_CROWD_CONFIRM")), ("dir", serde_json::json!("/a\u{0}b"))] {
+        for (key, bad) in [("dir", serde_json::json!("relative/share-confirm")), ("dir", serde_json::json!("")), ("env", serde_json::json!("AGENT_NEXUS_CROWD_CONFIRM")), ("dir", serde_json::json!(format!("{CONFIRM_DIR}\u{0}b")))] {
             let mut v = answer("share");
             v["confirm"][key] = bad.clone();
             assert_eq!(refuse(v, Operation::Share).unwrap_err(), refusal("en", "refuse_confirm", &[]), "{key} {bad}");

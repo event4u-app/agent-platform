@@ -31,7 +31,7 @@ const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
 /** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
 const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window] | logs <env> [<service>] | lifetime <env> [--preview | --from-window] | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off]   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
+const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off]   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--json]";
 
 interface Spec {
   /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
