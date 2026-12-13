@@ -18,6 +18,7 @@ import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
 import { treeDefaultFor } from "./worktree-default.js";
 import { fetched } from "./provenance.js";
 import { PLAIN_CHOICE } from "./choice-token.js";
+import { appendConfined, stillConfined, type ConfinedDir } from "./plain-dir.js";
 
 /** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
 export const FETCHED = fetched("git remote: the base branch a new worktree starts from");
@@ -244,29 +245,100 @@ function checkTreeRoot(main: string, root: string): void {
   if (top.status === 0 && real(top.stdout.trim()) !== real(main)) throw new Error(`refused: ${root} belongs to another repository (${top.stdout.trim()}); move it away or start with --worktree off`);
 }
 
-/** Keeps `.worktrees/` out of `git status` through the repository's own exclude file, once, and only when nothing ignores it yet. */
-function excludeTrees(main: string): void {
+/**
+ * Keeps `.worktrees/` out of `git status` through the repository's own exclude file, once, and only when nothing
+ * ignores it yet. `info/` is a plain folder of the git directory and the line goes in through the confined append:
+ * a link at `info/` or at the file, or either swapped for one meanwhile, gets nothing (the tree is still made; git
+ * status may show it).
+ */
+export function excludeTrees(main: string): void {
   if (spawnSync("git", ["-C", main, "check-ignore", "-q", `${TREES_DIR}/`], { encoding: "utf8", timeout: 30_000 }).status === 0) return;
   const common = spawnSync("git", ["-C", main, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 30_000 }).stdout.trim();
   if (!common) return;
-  const file = path.join(common, "info", "exclude");
-  // A link here could point anywhere: never written through (the tree is still made; git status may show it).
-  const isLink = (p: string) => {
-    try {
-      return fs.lstatSync(p).isSymbolicLink();
-    } catch {
-      return false;
-    }
-  };
-  if (isLink(path.dirname(file)) || isLink(file)) return;
+  const skipped = (why: string) => logDebug({ kind: "action", what: "worktree-exclude", ok: false, detail: { why } });
+  let info: ConfinedDir;
+  try {
+    info = plainFolderIn(confinedAt(common, `refused: ${common} is a symbolic link`), "info", `refused: ${path.join(common, "info")} is a symbolic link`);
+  } catch (e) {
+    return skipped((e as Error).message);
+  }
+  const file = path.join(info.dir, "exclude");
   let text = "";
   try {
+    if (fs.lstatSync(file).isSymbolicLink()) return skipped(`${file} is a symbolic link`);
     text = fs.readFileSync(file, "utf8");
-  } catch {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return skipped((e as Error).message);
   }
   if (text.split(/\r?\n/).includes(`/${TREES_DIR}/`)) return;
-  fs.appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}/${TREES_DIR}/\n`);
+  try {
+    appendConfined(info, "exclude", `${text && !text.endsWith("\n") ? "\n" : ""}/${TREES_DIR}/\n`);
+  } catch (e) {
+    skipped((e as Error).message);
+  }
+}
+
+/** `dir` itself as a checked folder (its real path, device and inode), without making anything; a link at `dir` is refused. */
+function confinedAt(dir: string, message: string): ConfinedDir {
+  // The real path first: a link swapped in after it is seen by the lstat of the name, or of the real path.
+  const real = fs.realpathSync.native(dir);
+  if (fs.lstatSync(dir).isSymbolicLink()) throw new Error(message);
+  const st = fs.lstatSync(real, { bigint: true });
+  if (!st.isDirectory()) throw new Error(`refused: ${dir} is not a folder`);
+  return { dir: real, message, dev: st.dev, ino: st.ino };
+}
+
+/**
+ * `<c.dir>/<name>` as a plain folder, made when missing (`exclusive`: it must not exist). `c` is checked before and
+ * after the mkdir; when it moved meanwhile, the folder this call made is removed again (only when it is still the
+ * same empty folder) and it throws. Remaining window, as Node has no mkdirat: `c` swapped for a link right after the
+ * mkdir and before the folder is looked at, to a place that already holds an empty folder of this name, has that
+ * empty folder removed.
+ */
+export function plainFolderIn(c: ConfinedDir, name: string, message: string, o: { exclusive?: boolean } = {}): ConfinedDir {
+  if (!name || name !== path.basename(name) || name === "." || name === "..") throw new Error(`${JSON.stringify(name)} is not a plain folder name`);
+  const dir = path.join(c.dir, name);
+  const moved = () => new Error(`${c.message} (the folder changed while a folder was made in it; nothing was left there)`);
+  if (!stillConfined(c)) throw moved();
+  let made = false;
+  try {
+    fs.mkdirSync(dir);
+    made = true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    if (!stillConfined(c)) throw moved();
+    if (o.exclusive) throw e;
+  }
+  let st: fs.BigIntStats | undefined;
+  try {
+    st = fs.lstatSync(dir, { bigint: true });
+  } catch {
+    /* gone, or the parent moved: decided below */
+  }
+  if (!stillConfined(c)) {
+    if (made && st?.isDirectory()) takeBackFolder(dir, st);
+    throw moved();
+  }
+  if (!st) throw new Error(`refused: ${dir} vanished while it was made`);
+  if (st.isSymbolicLink()) throw new Error(message);
+  if (!st.isDirectory()) throw new Error(`refused: ${dir} is not a folder`);
+  return { dir, message, dev: st.dev, ino: st.ino };
+}
+
+/** Removes the folder at `dir` when it is still the one `mine` saw and empty; never anything else. */
+function takeBackFolder(dir: string, mine: fs.BigIntStats): void {
+  try {
+    const now = fs.lstatSync(dir, { bigint: true });
+    if (now.isDirectory() && now.dev === mine.dev && now.ino === mine.ino) fs.rmdirSync(dir);
+  } catch {
+    /* nothing more can be taken back; the move is reported */
+  }
+}
+
+/** `<main>/.worktrees` as a plain folder of the repository, made when missing; a link there, or a swap meanwhile, is refused. */
+export function treesRootConfined(main: string): ConfinedDir {
+  const message = (d: string) => `refused: ${d} is a symbolic link; a tree is made only in a real folder of the repository`;
+  return plainFolderIn(confinedAt(main, message(main)), TREES_DIR, message(path.join(main, TREES_DIR)));
 }
 
 /**
@@ -297,8 +369,10 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     const branch = `${TREE_BRANCH_PREFIX}${name}`;
     if (lexists(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`refused: ${dir} is a symbolic link; a tree is made only in a real folder of the repository`);
     if (lexists(dir) || git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) continue;
-    fs.mkdirSync(root, { recursive: true });
+    const trees = treesRootConfined(main);
     excludeTrees(main);
+    // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before.
+    if (!stillConfined(trees)) throw new Error(`${trees.message} (the folder changed before the tree was made)`);
     // --no-track: a tree's branch never pushes to the trunk it started from by itself.
     const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.commit || from.ref);
     if (add.status === 0) return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...copyIncluded(top, dir) };
@@ -325,22 +399,17 @@ export function taskTreeDir(root: string, name: string, memberPath: string): str
  * Makes each missing folder from `root` down to `dir`, refusing a link or a non-folder on the way,
  * so nothing git or a person could redirect carries a tree out of the environment repository.
  */
-function realFoldersDown(root: string, dir: string): void {
+/**
+ * Makes each missing folder from `root` down to `dir` as a plain folder below the root's real path, refusing a link
+ * or a non-folder on the way and a swap meanwhile, so nothing git or a person could redirect carries a tree out of
+ * the environment repository. Returns the checked `dir`.
+ */
+export function confineTaskFolders(root: string, dir: string): ConfinedDir {
   const rel = path.relative(root, dir);
   if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`refused: ${dir} is not below ${root}`);
-  let at = root;
-  for (const part of rel.split(path.sep)) {
-    at = path.join(at, part);
-    let st: fs.Stats | null = null;
-    try {
-      st = fs.lstatSync(at);
-    } catch {
-      fs.mkdirSync(at);
-      continue;
-    }
-    if (st.isSymbolicLink()) throw new Error(`refused: ${at} is a symbolic link; a task folder is made only of real folders`);
-    if (!st.isDirectory()) throw new Error(`refused: ${at} is not a folder`);
-  }
+  let c = confinedAt(root, `refused: ${root} is a symbolic link`);
+  for (const part of rel.split(path.sep)) c = plainFolderIn(c, part, `refused: ${path.join(c.dir, part)} is a symbolic link; a task folder is made only of real folders`);
+  return c;
 }
 
 /** Keeps `.worktrees/` out of the environment repository's own status, when it is a git repository of its own. */
@@ -362,8 +431,10 @@ function newTaskTree(cwd: string, o: TreeOptions, at: { root: string; memberPath
   if (git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) throw new Error(`the branch ${branch} exists already`);
   const prefix = git("rev-parse", "--show-prefix").stdout.trim();
   const from = resolveBase(cwd, o.base ?? "fresh", o.fetchTimeoutMs);
-  realFoldersDown(at.root, path.dirname(dir));
+  const folder = confineTaskFolders(at.root, path.dirname(dir));
   excludeTaskFolders(at.root);
+  // git acts by path from here on and cannot be confined from Node: the folder is checked once more right before.
+  if (!stillConfined(folder)) throw new Error(`${folder.message} (the folder changed before the tree was made)`);
   const add = git("worktree", "add", "-q", "--no-track", "-b", branch, dir, from.commit || from.ref);
   if (add.status !== 0) throw new Error(`could not make a worktree: ${(add.stderr || add.stdout).trim()}`);
   return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...copyIncluded(top, dir), taskFolder: { root: at.root, dir: path.join(at.root, TREES_DIR, name) } };

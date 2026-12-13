@@ -23,7 +23,7 @@ import * as path from "node:path";
 
 import { canonical, pathKey } from "./git-facts.js";
 import type { ProviderId } from "./providers.js";
-import { checkTreeName, gitToplevel, mainCheckout, madeLine, newWorktree, removeWorktree, taskTreeDir, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type TreeBase } from "./start-choice.js";
+import { checkTreeName, confineTaskFolders, gitToplevel, mainCheckout, madeLine, newWorktree, plainFolderIn, removeWorktree, taskTreeDir, treeName, TREES_DIR, TREE_BRANCH_PREFIX, type MadeWorktree, type TreeBase } from "./start-choice.js";
 import { taskFolderLine, type TaskFolder, type TaskFolderResolver } from "./task-folder.js";
 
 export interface TreeSetOptions {
@@ -98,7 +98,7 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
   // A task folder is the whole task's: one that exists already is another task's, never shared.
   const taskDir = deps.taskFolder ? path.join(deps.taskFolder.root, TREES_DIR, name) : null;
   // Reserved by creating it: of two starts with one name, only the one whose mkdir succeeds owns it.
-  const folderTaken = taskDir !== null ? reserve(deps.taskFolder!.root, taskDir) : null;
+  const folderTaken = taskDir !== null ? reserveTaskFolder(deps.taskFolder!.root, taskDir) : null;
   for (const repo of checkouts) {
     const key = pathKey(canonical(repo));
     if (seen.has(key)) continue;
@@ -136,21 +136,19 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
   return { name, made, missing };
 }
 
-/** Creates `<root>/.worktrees/<name>` exclusively; null when this start owns it now, else why not. */
-function reserve(root: string, taskDir: string): string | null {
-  const trees = path.dirname(taskDir);
+/**
+ * Creates `<root>/.worktrees/<name>` exclusively, as plain folders below the root's real path (a link on the way, or
+ * one swapped in meanwhile, gets nothing made behind it); null when this start owns it now, else why not.
+ */
+export function reserveTaskFolder(root: string, taskDir: string): string | null {
   try {
-    if (fs.lstatSync(root).isSymbolicLink()) return `refused: ${root} is a symbolic link`;
-    try {
-      if (fs.lstatSync(trees).isSymbolicLink()) return `refused: ${trees} is a symbolic link; a task folder is made only of real folders`;
-    } catch {
-      // recursive: another start making it at the same moment is no failure (no EEXIST).
-      fs.mkdirSync(trees, { recursive: true });
-    }
-    fs.mkdirSync(taskDir);
+    const trees = confineTaskFolders(root, path.dirname(taskDir));
+    plainFolderIn(trees, path.basename(taskDir), `refused: ${taskDir} is a symbolic link; a task folder is made only of real folders`, { exclusive: true });
     return null;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EEXIST" ? `the task folder ${taskDir} exists already` : `refused: ${taskDir} could not be made (${(e as Error).message})`;
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return `the task folder ${taskDir} exists already`;
+    const why = (e as Error).message;
+    return why.startsWith("refused:") ? why : `refused: ${taskDir} could not be made (${why})`;
   }
 }
 
