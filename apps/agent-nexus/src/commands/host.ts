@@ -34,6 +34,7 @@ import { findTranscript, lastPermissionMode, settingsDefaultMode } from "../brid
 import { endRefusal } from "../vendor/agent-core/index.js";
 import { resolveStart, startReach } from "../project-resolve.js";
 import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
+import { resolveTaskFolder } from "../task-folder.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 import { PUBLIC_LEG_SETTING, readPublicLeg, removeSessionBrowser, sessionBrowserArgs, STALE_SESSION_BROWSER_MS, sweepSessionBrowsers } from "../agent-seat-session.js";
 
@@ -159,7 +160,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
           // The tree is named after the task: the title asked for, else the first prompt.
           const task = typeof flags.title === "string" ? flags.title : typeof flags.prompt === "string" ? flags.prompt : undefined;
           // J8: a start that reaches several checkouts gets a tree in each (one name), the start tree first.
-          trees = startTrees(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) }, reachBefore?.reach);
+          trees = startTrees(asked, providerId, { ...treeOptions(flags), ...(task !== undefined ? { task } : {}) }, reachBefore?.reach, { taskFolder: resolveTaskFolder });
           made = trees.start;
           for (const l of trees.lines) console.error(l);
         }

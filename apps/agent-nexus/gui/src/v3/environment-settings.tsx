@@ -24,6 +24,7 @@ export function EnvironmentSettings() {
       </Group>
       <Group title={t("environments.settings.sessionGroup")}>
         <EnvironmentSessionRow />
+        <TaskFoldersRow />
       </Group>
       <Group title={t("environments.settings.defaults")}>
         <EnvironmentDefaults />
@@ -129,13 +130,31 @@ export function EnvironmentSessionRow({ read = ipc.getEnvironmentSession, write 
   );
 }
 
-/** The `environment autosweep` switch: the Agent Nexus service sweeps Agent Environment every five minutes. Read again each
- *  time the page opens; a CLI without the command (null, older-cli.ts) or one that cannot answer leaves it disabled.
- *  One write at a time: the switch waits for it, and a refused write shows what it was. */
+/** The `environment autosweep` switch: the Agent Nexus service sweeps Agent Environment every five minutes. */
 export function EnvironmentAutosweepRow({
   read = ipc.environmentAutosweep,
   write = ipc.setEnvironmentAutosweep,
 }: { read?: () => Promise<boolean | null>; write?: (on: boolean) => Promise<void> } = {}) {
+  return <CliSwitchRow read={read} write={write} title={t("environments.settings.autosweep")} detail={t("environments.settings.autosweepDetail")} />;
+}
+
+/** The `worktree-default task-folders` switch: the trees of linked members of one environment repository sit side by side. */
+export function TaskFoldersRow({
+  read = ipc.taskFolders,
+  write = ipc.setTaskFolders,
+}: { read?: () => Promise<boolean | null>; write?: (on: boolean) => Promise<void> } = {}) {
+  return <CliSwitchRow read={read} write={write} title={t("environments.settings.taskFolders")} detail={t("environments.settings.taskFoldersDetail")} />;
+}
+
+/** A switch over one CLI setting, read again each time the page opens; a CLI without the command (null, older-cli.ts) or
+ *  one that cannot answer leaves it disabled. One write at a time: the switch waits for it, and a refused write shows
+ *  what it was. */
+function CliSwitchRow({
+  read,
+  write,
+  title,
+  detail,
+}: { read: () => Promise<boolean | null>; write: (on: boolean) => Promise<void>; title: string; detail: string }) {
   const run = useRun();
   const [value, setValue] = useState<boolean | null>(null);
   const [writing, setWriting] = useState(false);
@@ -165,8 +184,8 @@ export function EnvironmentAutosweepRow({
     }
   }
   return (
-    <Row title={t("environments.settings.autosweep")} detail={t("environments.settings.autosweepDetail")}>
-      <Switch label={t("environments.settings.autosweep")} checked={value === true} disabled={value === null || writing} onChange={(v) => void toggle(v)} />
+    <Row title={title} detail={detail}>
+      <Switch label={title} checked={value === true} disabled={value === null || writing} onChange={(v) => void toggle(v)} />
     </Row>
   );
 }

@@ -161,6 +161,22 @@ test("worktree-default on|off for one repository, and --all; a plain status says
   assert.deepEqual([all.on, all.source, all.install, all.offer], [true, "install", "on", "none"], "a new installation was never offered anything");
 });
 
+test("worktree-default task-folders: off by default, on and off stored, status names it; a wrong value is refused", () => {
+  const { repo: r } = repo();
+  const home = tmp();
+  assert.equal(JSON.parse(cli(home, ["status", "--cwd", r, "--json"], home).stdout).taskFolders, "off");
+  const on = cli(home, ["task-folders", "on", "--json"], home);
+  assert.equal(on.status, 0, on.stderr);
+  assert.deepEqual(JSON.parse(on.stdout), { ok: true, taskFolders: "on" });
+  assert.equal(JSON.parse(cli(home, ["status", "--cwd", r, "--json"], home).stdout).taskFolders, "on");
+  assert.match(cli(home, ["status", "--cwd", r], home).stdout, /Task folders: on/);
+  const off = cli(home, ["task-folders", "off"], home);
+  assert.match(off.stdout, /each repository's own \.worktrees/);
+  assert.equal(JSON.parse(cli(home, ["task-folders", "--json"], home).stdout).taskFolders, "off");
+  assert.notEqual(cli(home, ["task-folders", "maybe"], home).status, 0);
+  assert.notEqual(cli(home, ["task-folders", "on", "--all"], home).status, 0);
+});
+
 test("worktree-default refuses what it cannot do: no value, a folder outside git, --all with --cwd", () => {
   const home = tmp();
   assert.notEqual(cli(home, ["maybe"], home).status, 0);

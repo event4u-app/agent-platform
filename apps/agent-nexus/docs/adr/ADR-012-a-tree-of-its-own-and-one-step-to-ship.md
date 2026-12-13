@@ -82,8 +82,21 @@ carries no branch in a handoff brief, because `gitFacts` read `.git/HEAD` as a f
   only where the reached members point at each other. Where a project has no environment
   repository, the members' common parent stays the parent, as written below. Built by that
   roadmap's Phase 5; decision 1 stays the default.
-- **Status:** Proposed. **Owner decides**; nothing below is built, and decision 1 stands until
-  the owner answers. Written for the Deferred row "a mirrored task folder" of
+- **Status:** Accepted (2026-12-13), option B as answered above, built by
+  `road-to-an-environment-repository-per-project` 5.1 + 5.2: `src/sibling-references.ts` reads
+  the reached members' tracked Composer `path` repositories, npm `file:` dependencies and compose
+  files; `src/task-folder.ts` asks Agent Environment (`agent-environment project --json`) for the
+  environment repository; `src/tree-set.ts` puts the members' trees at
+  `<environment repository>/.worktrees/<task>/<member path>`. Behind the setting
+  `agent-nexus worktree-default task-folders on|off`, **off unless turned on** (the owner's
+  "configurable, default off"), so decision 1 stays the default everywhere until a person turns it
+  on. A start in one member also gets trees of the members its build points at, for the build
+  only: they stay out of the session's recorded reach (AI council 2026-12-13, option A, both
+  seats; record `agents/runtime/council/responses/2026-12-13-erdetect-reach.md`, gitignored).
+  Not built: the per-project setting that forces either shape (one installation-wide switch
+  instead); the common-parent fallback the owner answer names for a project without an
+  environment repository (such a start keeps decision 1 and says why); and the registration for
+  the Worktrees view, ship and removal (5.3). Originally proposed (2026-12-07) for the Deferred row "a mirrored task folder" of
   `agents/roadmaps/road-to-projects-that-know-their-repositories.md`, triggered by its step 0.1.
 
 **Context.** Step 0.1 of that roadmap read the owner's projects (2 projects, 20 member

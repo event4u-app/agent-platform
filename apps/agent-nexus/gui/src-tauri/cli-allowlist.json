@@ -345,6 +345,8 @@
     { "id": "crowd-ramp-off", "windows": ["main"], "args": ["crowd", "ramp", "off"] },
     { "id": "worktree-default-status", "windows": ["main"], "args": ["worktree-default", "status", "--cwd", { "v": "PATH" }, "--json"] },
     { "id": "worktree-default-all", "windows": ["main"], "args": ["worktree-default", { "one": ["on", "off"] }, "--all", "--json"] },
+    { "id": "worktree-default-task-folders", "windows": ["main"], "args": ["worktree-default", "task-folders", "--json"] },
+    { "id": "worktree-default-task-folders-set", "windows": ["main"], "args": ["worktree-default", "task-folders", { "one": ["on", "off"] }, "--json"] },
     { "id": "project-relink-auto", "windows": ["main"], "args": ["project", "relink", { "v": "PROJECT" }, "--auto", "--expect", { "v": "OFFER" }, "--json"] },
     { "id": "project-import-ide", "windows": ["main"], "args": ["project", "import-ide", { "v": "PROJECT" }, "--expect", { "v": "OFFER" }, "--json"] },
     { "id": "project-import-environment", "windows": ["main"], "args": ["project", "import-environment", "--project", { "v": "PROJECT" }, "--expect", { "v": "OFFER" }, "--json"] },
