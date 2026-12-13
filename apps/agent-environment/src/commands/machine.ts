@@ -59,6 +59,14 @@ export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "stat
  * one stand on the internet: reach them with `machine connect`.
  */
 export const SHARE_TIERS: ReadonlySet<string> = new Set(["own-site"]);
+/**
+ * A host's memory in kB for `machine list --reach`: its MemTotal, or its cgroup's memory.max when that
+ * is smaller — a simulated machine started with --memory reads its limit, not its real machine's memory.
+ */
+const REACH_MEMORY_SH = `t=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || true)
+m=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || true)
+case "$m" in ""|max|*[!0-9]*) echo "$t" ;; *) k=$((m / 1024)); if [ -z "$t" ] || [ "$k" -lt "$t" ]; then echo "$k"; else echo "$t"; fi ;; esac`;
+
 /** How long `machine list --reach` waits for one machine. */
 export const REACH_TIMEOUT_MS = 15_000;
 /** Forwarded commands that read the project's files: its trees are sent first when the folder has a manifest. */
@@ -140,7 +148,7 @@ export async function machineCommand(c: Ctx): Promise<number> {
 async function reach(c: Ctx, m: Machine): Promise<{ reachable: boolean; memoryMiB: number | null; reason: string | null }> {
   let r;
   try {
-    r = await transport(c, m).exec(m.ssh, remoteCommand(["sh", "-c", "awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || true"]), { timeoutMs: REACH_TIMEOUT_MS });
+    r = await transport(c, m).exec(m.ssh, remoteCommand(["sh", "-c", REACH_MEMORY_SH]), { timeoutMs: REACH_TIMEOUT_MS });
   } catch (e) {
     return { reachable: false, memoryMiB: null, reason: (e as Error).message };
   }
@@ -420,7 +428,10 @@ async function send(c: Ctx, m: Machine, inst: Installed, vars: Readonly<Record<s
     if (!dest) throw failed(`machine ${m.name} prepared no store for ${tree.rel}`);
     // The URL maps to itself, so no url.*.insteadOf or pushInsteadOf of the person's Git configuration sends it elsewhere.
     const url = t.gitUrl(m.ssh, dest);
-    const push = runGit(["-c", `url.${url}.insteadOf=${url}`, "-c", `url.${url}.pushInsteadOf=${url}`, "push", "--force", "--quiet", url, `${snap.commit}:${refFor(tree.rel)}`], { cwd: tree.dir, env: { ...c.env, ...t.gitEnv() } });
+    // A simulated machine's URL is an ext:: command line: Git's config keys take no spaces, and no insteadOf of the
+    // person's names that exact command, so only an ssh URL carries the guard.
+    const guard = /\s/.test(url) ? [] : ["-c", `url.${url}.insteadOf=${url}`, "-c", `url.${url}.pushInsteadOf=${url}`];
+    const push = runGit([...guard, "push", "--force", "--quiet", url, `${snap.commit}:${refFor(tree.rel)}`], { cwd: tree.dir, env: { ...c.env, ...t.gitEnv() }, ...(url.startsWith("ext::") ? { alsoProtocol: "ext" as const } : {}) });
     if (push.status !== 0) throw failed(`sending ${tree.rel} to machine ${m.name}: ${firstLine(push.stderr)}`);
     trees.push({ rel: tree.rel, store: key, commit: snap.commit });
   }

@@ -185,7 +185,8 @@ export function simTransport(base: SshTransport, hostAlias: string, sim: Pick<Si
     exec: (_alias, command, opts) => base.exec(hostAlias, inside(command), opts),
     // ext:: runs this argv locally; %s is the service (receive-pack). No shell reads it on this side.
     gitUrl: (_alias, p) => `ext::ssh -o BatchMode=yes -o ConnectTimeout=15 -- ${checkAlias(hostAlias)} docker exec -i ${sim.container} git %s ${p}`,
-    gitEnv: () => ({ ...base.gitEnv(), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.ext.allow", GIT_CONFIG_VALUE_0: "always" }),
+    // runGit adds ext to the allowed protocols for the push to this URL only (git.ts).
+    gitEnv: () => base.gitEnv(),
     forward(_alias, local, remote, onErr) {
       if (base !== realSsh) return base.forward(hostAlias, local, remote, onErr);
       const nodeBin = node();
@@ -229,14 +230,14 @@ export function simTransport(base: SshTransport, hostAlias: string, sim: Pick<Si
 export const SIM_CREATE_SH = `set -eu
 NAME="$1"; MEM="$2"; CPUS="$3"
 C="ae-sim-$NAME"
-docker image inspect ae-sim-base:1 >/dev/null 2>&1 || docker build -q -t ae-sim-base:1 - >/dev/null
+docker image inspect ae-sim-base:2 >/dev/null 2>&1 || docker build -q -t ae-sim-base:2 - >/dev/null
 if docker container inspect "$C" >/dev/null 2>&1; then echo "a container $C is there already" >&2; exit 1; fi
 docker network create --label dev.event4u.environment.simulated="$NAME" "$C" >/dev/null
 docker volume create --label dev.event4u.environment.simulated="$NAME" "$C-docker" >/dev/null
 set -- --privileged -d --name "$C" --hostname "$NAME" --network "$C" -v "$C-docker:/var/lib/docker" --label dev.event4u.environment.simulated="$NAME" --restart unless-stopped
 [ "$MEM" = "-" ] || set -- "$@" --memory "$MEM"
 [ "$CPUS" = "-" ] || set -- "$@" --cpus "$CPUS"
-docker run "$@" ae-sim-base:1 >/dev/null
+docker run "$@" ae-sim-base:2 >/dev/null
 i=0
 until docker exec "$C" docker info >/dev/null 2>&1; do
   i=$((i+1)); [ "$i" -le 60 ] || { echo "the engine inside $C did not start" >&2; exit 1; }
@@ -245,10 +246,17 @@ done
 echo "container=$C"
 `;
 
-/** The image a simulated machine runs: an engine with Compose, Git and cron for the product's sweep. */
+/**
+ * The image a simulated machine runs: an engine with Compose, Git and cron for the product's sweep.
+ * On cgroup v2 its start moves itself into a child group and hands every controller down, as the
+ * official docker:dind entrypoint does; without that the inner engine has no memory accounting
+ * (`docker stats` reads 0 B) and the machine verdict could never hold (2.2).
+ */
+export const SIM_IMAGE = "ae-sim-base:2";
 export const SIM_DOCKERFILE = `FROM ubuntu:24.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io docker-compose-v2 cron curl ca-certificates xz-utils git tar gzip && rm -rf /var/lib/apt/lists/*
-CMD ["sh", "-c", "cron && exec dockerd"]
+RUN printf '%s\\n' '#!/bin/sh' 'set -e' 'if [ -f /sys/fs/cgroup/cgroup.controllers ]; then' '  mkdir -p /sys/fs/cgroup/init' '  xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || :' '  sed -e "s/ / +/g" -e "s/^/+/" < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control' 'fi' 'cron' 'exec dockerd' > /usr/local/bin/ae-sim-start && chmod +x /usr/local/bin/ae-sim-start
+CMD ["/usr/local/bin/ae-sim-start"]
 `;
 
 /** The way out of a simulated machine on its real machine: the container, its network and its engine's volume. */
@@ -259,6 +267,10 @@ docker network rm "$C" >/dev/null 2>&1 || true
 docker volume rm "$C-docker" >/dev/null 2>&1 || true
 left=$(docker ps -a -q --filter label=dev.event4u.environment.simulated="$1"; docker volume ls -q --filter label=dev.event4u.environment.simulated="$1"; docker network ls -q --filter label=dev.event4u.environment.simulated="$1")
 [ -z "$left" ] || { echo "left on the host: $left" >&2; exit 1; }
+# The last simulated machine on this host takes the base images with it, every version.
+if [ -z "$(docker ps -aq --filter label=dev.event4u.environment.simulated)" ]; then
+  for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^ae-sim-base:' || true); do docker rmi "$i" >/dev/null 2>&1 || true; done
+fi
 echo "removed=$C"
 `;
 

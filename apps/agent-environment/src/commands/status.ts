@@ -53,7 +53,8 @@ export async function statusCommand(c: Ctx): Promise<number> {
     const machines = [{ machine: "local", tier: "local", answered: true, reason: null }, ...other.machines];
     const silent = other.machines.filter((m) => !m.answered).map((m) => `machine ${m.machine} did not answer${m.reason ? `: ${m.reason}` : ""}\n`).join("");
     const text = environments.length ? environments.map((e) => `${String((e as { machine: string }).machine).padEnd(16)} ${row(e as Parameters<typeof row>[0])}`).join("") : "no environments\n";
-    return c.emit({ environments, warnings, machines }, `${text}${silent}${warnText(warnings as { message: string }[])}`);
+    const machineWarnings = (warnings as { message: string; machine: string }[]).map((w) => `warning: ${w.machine}: ${w.message}\n`).join("");
+    return c.emit({ environments, warnings, machines }, `${text}${silent}${machineWarnings}`);
   }
   if (given === undefined) {
     const all = allStates(c.env)

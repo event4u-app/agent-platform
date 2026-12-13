@@ -411,7 +411,7 @@ test("machine add --simulated: a person's act on a real machine, its limits chec
   assert.equal(add.code, 0, add.stderr);
   const call = r.calls[0] as { alias: string; command: string; input: string };
   assert.equal(call.alias, "big-host");
-  assert.match(call.command, /docker run "\$@" ae-sim-base:1/);
+  assert.match(call.command, /docker run "\$@" ae-sim-base:2/);
   assert.match(call.command, /--privileged/);
   assert.match(call.command, /'s1' '2g' '1\.5'$/);
   assert.match(call.input, /^FROM ubuntu:24\.04/, "the image comes on standard input");
@@ -431,7 +431,7 @@ test("a simulated machine is reached through its real machine: docker exec, a Gi
   assert.equal(words[6], `cd '/x y' && 'agent-environment' 'status' '--json'`, "the inner command reaches the container's shell unchanged");
   assert.equal(c.input, "in");
   assert.equal(t.gitUrl("ignored", "/root/store/a"), "ext::ssh -o BatchMode=yes -o ConnectTimeout=15 -- big-host docker exec -i ae-sim-s1 git %s /root/store/a");
-  assert.deepEqual(t.gitEnv(), { GIT_SSH_COMMAND: "ssh", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.ext.allow", GIT_CONFIG_VALUE_0: "always" });
+  assert.deepEqual(t.gitEnv(), { GIT_SSH_COMMAND: "ssh" }, "ext is allowed per push in runGit, never in the environment");
 });
 
 test("the way out: uninstall --data removes a simulated machine's container, network and volume; its real machine waits for it", async (t) => {
