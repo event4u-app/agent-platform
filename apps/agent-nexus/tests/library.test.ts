@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 
 import { Store, storeFile } from "../src/store/store.js";
 import { openDriver, StoreUnavailable } from "../src/store/driver.js";
+import { confineDir, removeConfined, RemovedInPart } from "../src/plain-dir.js";
 import { updateLibrary, libraryEntry, libraryAll, searchSessions, keptState, cleanupPeriodDays, vaultCopy, vaultEntry, vaultRestore, vaultDir, vaultBytes, kept, vaultClear, vaultPrune, retentionPlan, vaultRetention, DEFAULT_VAULT_RETENTION, keepOptedOut } from "../src/library.js";
 
 const skip = await openDriver(":memory:").then(
@@ -121,6 +123,144 @@ function sessionFiles(cfg: string, id: string, body: string) {
   fs.writeFileSync(files.transcript, body);
   return files;
 }
+
+const noChmod = process.platform === "win32" || process.getuid?.() === 0 ? "needs a folder the process may not write (POSIX, not root)" : false;
+const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
+
+/** `a/f` and `z/f` below `dir`, `z` not writable: a recursive remove of `dir` goes part-way, then stops. */
+function stuck(dir: string): void {
+  for (const d of ["a", "z"]) {
+    fs.mkdirSync(path.join(dir, d), { recursive: true });
+    fs.writeFileSync(path.join(dir, d, "f"), "x");
+  }
+  fs.chmodSync(path.join(dir, "z"), 0o500);
+}
+/** Lifts `stuck` on every entry of `dir`, under its name or an aside name. */
+function lift(dir: string): void {
+  for (const n of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    try {
+      fs.chmodSync(path.join(dir, n, "z"), 0o700);
+    } catch {
+      /* not one */
+    }
+  }
+}
+const asides = (dir: string) => fs.readdirSync(dir).filter((n) => n.endsWith(".removing"));
+
+test("vaultCopy (5.5i): replacing a copy whose removal stops part-way still swaps the new copy in; the next copy finishes the rest", { skip: skip || noChmod }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  const key = "claude/work/8888-part";
+  const acc = path.join(root, "vault", "claude", "work");
+  try {
+    const files = sessionFiles(path.join(root, "cfg"), "8888-part", "old\n");
+    vaultCopy(store, root, key, files);
+    const dir = vaultDir(root, key);
+    stuck(dir);
+    fs.writeFileSync(files.transcript, "new\n");
+    const r = vaultCopy(store, root, key, files);
+    assert.equal(fs.readFileSync(path.join(dir, "transcript.jsonl"), "utf8"), "new\n");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).sha256, r.sha256);
+    assert.equal(vaultEntry(store, key)!.sha256, r.sha256);
+    assert.equal(asides(acc).length, 1, fs.readdirSync(acc).join(", "));
+    lift(acc);
+    vaultCopy(store, root, key, files);
+    assert.deepEqual(asides(acc), []);
+  } finally {
+    lift(acc);
+    store.close();
+  }
+});
+
+test("vaultCopy (5.5i): a stopped remove left in the account folder is finished by the next copy there", { skip: skip || noChmod }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  const acc = path.join(root, "vault", "claude", "work");
+  try {
+    const files = sessionFiles(path.join(root, "cfg"), "8889-left", "x\n");
+    vaultCopy(store, root, "claude/work/8889-left", files);
+    stuck(path.join(acc, "junk"));
+    const c = confineDir(root, ["vault", "claude", "work"], (d) => `${d} is a link`);
+    assert.throws(() => removeConfined(c, "junk", { recursive: true }), RemovedInPart);
+    assert.equal(asides(acc).length, 1);
+    lift(acc);
+    vaultCopy(store, root, "claude/work/8889-left", files);
+    assert.deepEqual(asides(acc), []);
+  } finally {
+    lift(acc);
+    store.close();
+  }
+});
+
+test("vaultClear (5.5i): a stopped remove in an account folder is finished before the account is cleared", { skip: skip || noChmod }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  const acc = path.join(root, "vault", "claude", "work");
+  try {
+    vaultCopy(store, root, "claude/work/8890-clr", sessionFiles(path.join(root, "cfg"), "8890-clr", "x\n"));
+    stuck(path.join(acc, "junk"));
+    assert.throws(() => removeConfined(confineDir(root, ["vault", "claude", "work"], (d) => `${d} is a link`), "junk", { recursive: true }), RemovedInPart);
+    const aside = fs.readdirSync(acc).find((n) => n.endsWith(".removing"))!;
+    // Still not removable: the clear says where the rest stays, never a silent success (5.5i review).
+    const stuckClear = vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.deepEqual(stuckClear.removed, ["claude/work/8890-clr"]);
+    assert.deepEqual(stuckClear.left, [path.join(fs.realpathSync.native(acc), aside)]);
+    vaultCopy(store, root, "claude/work/8890-clr", sessionFiles(path.join(root, "cfg"), "8890-clr", "x\n"));
+    lift(acc);
+    const clear = vaultClear(store, root, { provider: "claude", account: "work" });
+    assert.deepEqual(clear.removed, ["claude/work/8890-clr"]);
+    assert.equal("left" in clear, false);
+    assert.equal(fs.existsSync(acc), false, fs.existsSync(acc) ? fs.readdirSync(acc).join(", ") : "");
+  } finally {
+    lift(acc);
+    store.close();
+  }
+});
+
+test("vaultRestore (5.5i): a take-back that stops part-way is named in the original error, and the other writes are still taken back", { skip: skip || noChmod }, async () => {
+  const root = tmp();
+  const store = await Store.open(storeFile(root));
+  const key = "claude/work/9999-back";
+  const files = sessionFiles(path.join(root, "cfg"), "9999-back", "t\n");
+  const project = path.dirname(files.transcript);
+  const realOpen = nodeFs.openSync;
+  try {
+    stuck(files.sessionDir);
+    fs.chmodSync(path.join(files.sessionDir, "z"), 0o700);
+    fs.mkdirSync(files.fileHistory, { recursive: true });
+    fs.writeFileSync(path.join(files.fileHistory, "v1"), "old");
+    vaultCopy(store, root, key, files);
+    fs.rmSync(files.transcript);
+    fs.rmSync(files.sessionDir, { recursive: true });
+    fs.rmSync(files.fileHistory, { recursive: true });
+    // A dangling link at the transcript's name: its exclusive write meets EEXIST after the folders went back.
+    fs.symlinkSync(path.join(root, "nowhere"), files.transcript);
+    (nodeFs as { openSync: unknown }).openSync = function (this: unknown, ...a: unknown[]) {
+      // Just before the transcript is written, the restored session folder becomes one a remove stops in.
+      if (a[0] === path.basename(files.transcript)) fs.chmodSync(path.join(files.sessionDir, "z"), 0o500);
+      return (realOpen as (...x: unknown[]) => number).apply(this, a);
+    };
+    syncBuiltinESMExports();
+    assert.throws(
+      () => vaultRestore(store, key, files),
+      (e: NodeJS.ErrnoException) => {
+        assert.equal(e.code, "EEXIST");
+        const aside = asides(project)[0];
+        assert.ok(aside, fs.readdirSync(project).join(", "));
+        assert.match(e.message, /could not be taken back: .*removed in part/);
+        assert.ok(e.message.includes(aside), e.message);
+        return true;
+      },
+    );
+    assert.equal(fs.existsSync(files.fileHistory), false, "the file history written after it was still taken back");
+    assert.equal(fs.existsSync(files.sessionDir), false);
+  } finally {
+    (nodeFs as { openSync: unknown }).openSync = realOpen;
+    syncBuiltinESMExports();
+    lift(project);
+    store.close();
+  }
+});
 
 test("retentionPlan: unkept copies past the age go, then the oldest unkept until the size fits; kept copies never", () => {
   const now = Date.UTC(2026, 11, 5);
