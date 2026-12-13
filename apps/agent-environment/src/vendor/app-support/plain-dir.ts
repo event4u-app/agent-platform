@@ -659,10 +659,12 @@ export interface Recovered {
  * empty folder made there in that moment. Both names holding one file is a put-back stopped halfway, or one
  * another sweep is doing right now: the aside name is removed. A file linked
  * back that is not the file seen (the aside name swapped meanwhile) is unlinked
- * again and kept. Up to four passes, so an aside of an aside unwinds too. The
- * folder is checked before each entry, by path as every call here: a folder
- * swapped for a link in between acts in the link's target, and only on an entry
- * there carrying the same random name.
+ * again and kept. Up to four passes, so an aside of an aside unwinds too. Each
+ * pass runs inside `c` held as the working directory (`inConfined`,
+ * environment-repository 5.5l): the listing and every step on an entry are by
+ * plain names, so a folder swapped for a link during a pass has nothing renamed,
+ * linked or unlinked behind it, and the aside entry is checked to be the entry
+ * looked at (device and inode) right before each step that acts on it.
  */
 export function recoverAsides(c: ConfinedDir): Recovered {
   const out: Recovered = { restored: [], kept: [], removed: [], failed: [] };
@@ -671,68 +673,86 @@ export function recoverAsides(c: ConfinedDir): Recovered {
     out.kept = [];
     out.failed = [];
     if (!stillConfined(c)) break;
-    let names: string[];
-    try {
-      names = fs.readdirSync(c.dir).sort();
-    } catch {
-      break;
-    }
-    let again = false;
-    for (const entry of names) {
-      const a = parseAside(entry);
-      if (!a || !noCallOf(a.pid)) continue;
-      if (!stillConfined(c)) return out;
-      const aside = path.join(c.dir, entry);
-      try {
-        const st = fs.lstatSync(aside, { bigint: true });
-        if (a.step === "removing" || (a.step === "unlinking" && !st.isDirectory())) {
-          // Only the entry the stopped remove moved there (its tag records its inode); anything else stays.
-          if (!tagFits(a.tag, st)) {
-            out.failed.push(entry);
-            continue;
-          }
-          // By the plain name in the held folder, a folder's entries one held folder at a time (5.5d).
-          const done = heldOrNull(c, () => {
-            if (a.step === "removing") removeTreeHeldTop(c, entry, { removed: false }, { dev: st.dev, ino: st.ino });
-            else fs.rmSync(entry, { force: true });
-            return true;
-          });
-          if (done === null) return out;
-          out.removed.push(a.name);
-          continue;
-        }
-        const put = putBack(c, aside, a.name, st);
-        if (put === "kept") out.kept.push(entry);
-        else {
-          out.restored.push(a.name);
-          again = true;
-        }
-      } catch {
-        out.failed.push(entry);
-      }
-    }
+    const again = heldOrNull(c, () => recoverPass(c, out));
     // Another pass only when one may help: something went back (it may be an aside itself, or free a kept name).
     if (!again || (out.kept.length === 0 && !out.restored.some((n) => parseAside(n)))) break;
   }
   return out;
 }
 
+/** One pass of `recoverAsides`, inside `c` held: plain names only. True when something went back. */
+function recoverPass(c: ConfinedDir, out: Recovered): boolean {
+  let names: string[];
+  try {
+    names = fs.readdirSync(".").sort();
+  } catch {
+    return false;
+  }
+  let again = false;
+  for (const entry of names) {
+    const a = parseAside(entry);
+    if (!a || !noCallOf(a.pid)) continue;
+    try {
+      const st = fs.lstatSync(entry, { bigint: true });
+      if (a.step === "removing" || (a.step === "unlinking" && !st.isDirectory())) {
+        // Only the entry the stopped remove moved there (its tag records its inode); anything else stays.
+        if (!tagFits(a.tag, st)) {
+          out.failed.push(entry);
+          continue;
+        }
+        // A folder's entries one held folder at a time (5.5d).
+        if (a.step === "removing") removeTreeHeldTop(c, entry, { removed: false }, { dev: st.dev, ino: st.ino });
+        else if (sameEntry(entry, st)) fs.rmSync(entry, { force: true });
+        else {
+          out.failed.push(entry);
+          continue;
+        }
+        out.removed.push(a.name);
+        continue;
+      }
+      const put = putBack(entry, a.name, st);
+      if (put === "kept") out.kept.push(entry);
+      else {
+        out.restored.push(a.name);
+        again = true;
+      }
+    } catch {
+      out.failed.push(entry);
+    }
+  }
+  return again;
+}
+
 const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
-function unlinkIfThere(p: string): void {
+/** The entry at plain name `at` is the one seen as `st` (device and inode); false when it is gone or another. */
+function sameEntry(at: string, st: { dev: bigint; ino: bigint }): boolean {
   try {
-    fs.unlinkSync(p);
+    const now = fs.lstatSync(at, { bigint: true });
+    return now.dev === st.dev && now.ino === st.ino;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes the aside name `aside` only while it still is the entry seen as `st`; anything put there since stays. */
+function unlinkIfSame(aside: string, st: { dev: bigint; ino: bigint }): void {
+  if (!sameEntry(aside, st)) return;
+  try {
+    fs.unlinkSync(aside);
   } catch (e) {
     if (code(e) !== "ENOENT") throw e;
   }
 }
 
-/** Puts `aside` (seen as `st`) back under `name` without replacing anything there. */
-function putBack(c: ConfinedDir, aside: string, name: string, st: fs.BigIntStats): "restored" | "kept" {
-  const at = path.join(c.dir, name);
+/**
+ * Puts the aside entry `aside` (seen as `st`) back under `name` without replacing anything there. Both are plain names
+ * in the folder held by the caller (`recoverPass`); every step that acts on `aside` first checks it still is `st`.
+ */
+function putBack(aside: string, name: string, st: fs.BigIntStats): "restored" | "kept" {
   const there = (): fs.BigIntStats | null => {
     try {
-      return fs.lstatSync(at, { bigint: true });
+      return fs.lstatSync(name, { bigint: true });
     } catch (e) {
       if (code(e) === "ENOENT") return null;
       throw e;
@@ -741,17 +761,18 @@ function putBack(c: ConfinedDir, aside: string, name: string, st: fs.BigIntStats
   const same = (s: fs.BigIntStats | null) => !!s && s.dev === st.dev && s.ino === st.ino;
   const now = there();
   if (same(now)) {
-    unlinkIfThere(aside);
+    unlinkIfSame(aside, st);
     return "restored";
   }
   if (now) return "kept";
+  if (!sameEntry(aside, st)) return "kept";
   if (st.isFile()) {
     try {
-      fs.linkSync(aside, at);
+      fs.linkSync(aside, name);
     } catch (e) {
       if (code(e) === "EEXIST") {
         if (!same(there())) return "kept";
-        unlinkIfThere(aside);
+        unlinkIfSame(aside, st);
         return "restored";
       }
       // No hard links here (exFAT on Windows says EISDIR, others EPERM / ENOTSUP / EXDEV): the entry stays aside
@@ -769,29 +790,37 @@ function putBack(c: ConfinedDir, aside: string, name: string, st: fs.BigIntStats
       } catch {
         /* nothing reachable through it any more */
       }
-      if (linked && reached && linked.dev === reached.dev && linked.ino === reached.ino) unlinkIfThere(at);
+      if (linked && reached && linked.dev === reached.dev && linked.ino === reached.ino) {
+        try {
+          fs.unlinkSync(name);
+        } catch (e) {
+          if (code(e) !== "ENOENT") throw e;
+        }
+      }
       return "kept";
     }
-    unlinkIfThere(aside);
+    unlinkIfSame(aside, st);
     return "restored";
   }
   if (st.isSymbolicLink() && process.platform !== "win32") {
+    const target = fs.readlinkSync(aside);
+    if (!sameEntry(aside, st)) return "kept";
     try {
-      fs.symlinkSync(fs.readlinkSync(aside), at);
+      fs.symlinkSync(target, name);
     } catch (e) {
       if (code(e) === "EEXIST") return "kept";
       throw e;
     }
-    unlinkIfThere(aside);
+    unlinkIfSame(aside, st);
     return "restored";
   }
   // A folder: a rename after the name was seen free. A rename never replaces a folder with content (and on Windows
   // no folder at all), nor, for a folder, a file; only an empty folder made at the name in that moment is replaced,
   // which holds nothing. A link on Windows (Node cannot tell a junction's type from its target here): the same
   // rename, and a file made at the name in that moment is replaced.
-  if (there()) return "kept";
+  if (there() || !sameEntry(aside, st)) return "kept";
   try {
-    fs.renameSync(aside, at);
+    fs.renameSync(aside, name);
   } catch (e) {
     if (code(e) === "EEXIST" || code(e) === "EPERM" || code(e) === "ENOTEMPTY") return "kept";
     throw e;
