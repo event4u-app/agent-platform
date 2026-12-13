@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
+  <title>Agent Environment: two runtime modes and how one is chosen</title>
+  <defs>
+    <marker id="tm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect width="960" height="420" rx="14" fill="#f7f8fa"/>
+  <text x="480" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#1f2937">Two runtime modes, chosen by measurement</text>
+  <text x="480" y="54" text-anchor="middle" font-size="12" fill="#6b7280">council K2: inventory first, a time-boxed engine spike, a cost verdict only when both modes are credible</text>
+
+  <!-- shared engine -->
+  <rect x="30" y="76" width="430" height="170" rx="10" fill="#eff6ff" stroke="#2563eb"/>
+  <text x="245" y="98" text-anchor="middle" font-size="14" font-weight="600" fill="#1e3a8a">Shared engine (default)</text>
+  <rect x="50" y="112" width="180" height="70" rx="8" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="140" y="134" text-anchor="middle" fill="#1e40af">environment A</text>
+  <text x="140" y="154" text-anchor="middle" font-size="11" fill="#1e40af">own Compose project</text>
+  <text x="140" y="170" text-anchor="middle" font-size="11" fill="#1e40af">own networks, same aliases</text>
+  <rect x="260" y="112" width="180" height="70" rx="8" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="350" y="134" text-anchor="middle" fill="#1e40af">environment B</text>
+  <text x="350" y="154" text-anchor="middle" font-size="11" fill="#1e40af">own Compose project</text>
+  <text x="350" y="170" text-anchor="middle" font-size="11" fill="#1e40af">own networks, same aliases</text>
+  <text x="245" y="206" text-anchor="middle" font-size="11" fill="#1e3a8a">cheaper · names and ports rewritten by the overlay</text>
+  <text x="245" y="226" text-anchor="middle" font-size="11" fill="#1e3a8a">limit: scripts that need fixed global names or the socket</text>
+
+  <!-- engine per environment -->
+  <rect x="500" y="76" width="430" height="170" rx="10" fill="#fff7ed" stroke="#ea580c"/>
+  <text x="715" y="98" text-anchor="middle" font-size="14" font-weight="600" fill="#7c2d12">Engine per environment (spike)</text>
+  <rect x="520" y="112" width="180" height="70" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="610" y="134" text-anchor="middle" fill="#9a3412">main container A</text>
+  <text x="610" y="154" text-anchor="middle" font-size="11" fill="#9a3412">own engine inside</text>
+  <text x="610" y="170" text-anchor="middle" font-size="11" fill="#9a3412">Compose as written</text>
+  <rect x="730" y="112" width="180" height="70" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="820" y="134" text-anchor="middle" fill="#9a3412">main container B</text>
+  <text x="820" y="154" text-anchor="middle" font-size="11" fill="#9a3412">own engine inside</text>
+  <text x="820" y="170" text-anchor="middle" font-size="11" fill="#9a3412">same inner names, ports</text>
+  <text x="715" y="206" text-anchor="middle" font-size="11" fill="#7c2d12">closest to the project as written · more memory, disk</text>
+  <text x="715" y="226" text-anchor="middle" font-size="11" fill="#7c2d12">memory limit required · Linux only with Sysbox</text>
+
+  <!-- decision path -->
+  <rect x="30" y="272" width="160" height="60" rx="8" fill="#ffffff" stroke="#9ca3af"/>
+  <text x="110" y="296" text-anchor="middle" font-weight="600" fill="#374151">2.1 Inventory</text>
+  <text x="110" y="314" text-anchor="middle" font-size="11" fill="#4b5563">what shared cannot keep</text>
+  <rect x="230" y="272" width="160" height="60" rx="8" fill="#ffffff" stroke="#9ca3af"/>
+  <text x="310" y="296" text-anchor="middle" font-weight="600" fill="#374151">2.2 Engine spike</text>
+  <text x="310" y="314" text-anchor="middle" font-size="11" fill="#4b5563">3 days · pass/fail declared</text>
+  <rect x="430" y="272" width="160" height="60" rx="8" fill="#ffffff" stroke="#9ca3af"/>
+  <text x="510" y="296" text-anchor="middle" font-weight="600" fill="#374151">2.3 Compare</text>
+  <text x="510" y="314" text-anchor="middle" font-size="11" fill="#4b5563">1, 2, 4 instances</text>
+  <rect x="630" y="272" width="140" height="60" rx="8" fill="#ecfdf5" stroke="#059669"/>
+  <text x="700" y="296" text-anchor="middle" font-weight="600" fill="#064e3b">shared wins</text>
+  <text x="700" y="314" text-anchor="middle" font-size="11" fill="#065f46">equal function</text>
+  <rect x="790" y="272" width="140" height="60" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <text x="860" y="296" text-anchor="middle" font-weight="600" fill="#78350f">engine for a project</text>
+  <text x="860" y="314" text-anchor="middle" font-size="11" fill="#78350f">better fit, chosen</text>
+  <line x1="190" y1="302" x2="228" y2="302" stroke="#6b7280" stroke-width="1.5" marker-end="url(#tm)"/>
+  <line x1="390" y1="302" x2="428" y2="302" stroke="#6b7280" stroke-width="1.5" marker-end="url(#tm)"/>
+  <line x1="590" y1="302" x2="628" y2="302" stroke="#6b7280" stroke-width="1.5" marker-end="url(#tm)"/>
+  <path d="M590,320 C700,360 800,360 858,334" fill="none" stroke="#6b7280" stroke-width="1.5" marker-end="url(#tm)"/>
+  <text x="480" y="378" text-anchor="middle" font-size="11" fill="#6b7280">more than twice the disk → only on explicit choice · a failed spike closes the engine tier</text>
+  <text x="480" y="402" text-anchor="middle" font-size="11" fill="#6b7280">road-to-two-environments-side-by-side · Phase 2 · room and name Phase 4 (gated)</text>
+</svg>

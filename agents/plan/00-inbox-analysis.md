@@ -270,20 +270,20 @@ in the round's intake note.
 |---|---|---|
 | `chat.txt` | transcript | 2 owner turns (deep analysis of the platform and of GS, learn/use/adapt, three loops; then a deep loop ×3 to a final roadmap) and the two assistants' summaries |
 | chain one, v4 | supplied plan | risk first: name, hand, room taken from GS; replace GS after parity |
-| chain one, master v7 | supplied plan, declares lineage (v4 + chain two's v1 and v2) | 18 claims checked; galawork-api guard first; daemon conditional |
+| chain one, master v7 | supplied plan, declares lineage (v4 + chain two's v1 and v2) | 18 claims checked; consumer-api guard first; daemon conditional |
 | chain two, v1 → v2 | supplied plans (revision set) | v1 without access to GS, v2 with it: truth before comfort, one writer |
 | chain two, final v5 | supplied plan, declares lineage (v1, v2, v4, the chat) | packages A/B/C (20–35 person-days); partial stats reproduced; three upstream fixes judged one by one |
 
 Revision-set diff: the earlier revisions (v4, v1, v2) were read by their headings; every heading
 maps to a row of a final draft's own provenance table (master Appendix B, v5's consolidation
-note), except v1's "decision tree for GS" (→ Galawork 2.1) and v2's "automatic return across tools"
+note), except v1's "decision tree for GS" (→ Consumer 2.1) and v2's "automatic return across tools"
 (I3, **declined**: one writer per environment).
 
 | Bucket | Extracted | Disposition |
 |---|---:|---|
 | owner demands | 7 (+4 in the invocation: new roadmaps, adjust the old one, a plan with diagrams, ship in a worktree) | deep analysis, learn/use/adapt, roadmap, invocation items: adopted · the loops: already satisfied by the drafts · "as a download": no-demand (a chat delivery) |
-| claims | 30 (master B1–B18, v5's 12) | 13 checked here: 11 hold, 1 never true (`render.ts` writes tree files), 1 already fixed (Nexus native dialogs, PR #196) · 17 about galawork-api, galawork-web and GS: derived, marked as such, settled by Galawork Phase 0–1 |
-| draft items | master 33 steps · v5 9 packages, 6 options, 3 first PRs | all mapped onto 17 truth steps, 12 Galawork steps, 15 room steps and 7 deferred rows · declined: generated `GNUmakefile`, three blanket upstream PRs, a pool that keeps data, an importer, cross-tool automatic return |
+| claims | 30 (master B1–B18, v5's 12) | 13 checked here: 11 hold, 1 never true (`render.ts` writes tree files), 1 already fixed (Nexus native dialogs, PR #196) · 17 about consumer-api, consumer-web and GS: derived, marked as such, settled by Consumer Phase 0–1 |
+| draft items | master 33 steps · v5 9 packages, 6 options, 3 first PRs | all mapped onto 17 truth steps, 12 Consumer steps, 15 room steps and 7 deferred rows · declined: generated `GNUmakefile`, three blanket upstream PRs, a pool that keeps data, an importer, cross-tool automatic return |
 | owner questions | master OQ-M-1…7 · v5 6 | consolidated to OQ-J1…5; OQ-M-5 (real data in the LAN) already answered 2026-12-11 |
 
 Conflicts: four, put to the council (2 of 2 seats, nothing billed): D1 measure the chain
@@ -294,7 +294,47 @@ Passes: pass 2 against the open finals added 3 rows (the never-true tree-write c
 fixed, OQ-M-5 already answered) and the council added 2 (the `@@server_uuid` read-only check, the
 one-line `AGENTS.md` note) · pass 3: 0 adopted-not-found · anchors unaccounted: 0.
 
-Landed: `road-to-an-environment-that-says-what-it-runs`, `road-to-two-galawork-environments-side-by-side`,
+Landed: `road-to-an-environment-that-says-what-it-runs`, `road-to-two-environments-side-by-side`,
 `road-to-an-environment-with-its-own-room-and-name` (all new, platform root) · the product roadmap
 amended (relates, arrivals, a findings section, its host-gateway Deferred row moved, a risk row) ·
 plan [27](27-an-environment-with-its-own-room-and-name.md), two graphics.
+
+## 12. Round `-k` — the owner's correction: projects stay untouched (2026-12-13)
+
+Scope: one folder named by the owner ("wirklich nur diese" — `--no-related`), renamed to the <!-- md-language-check: ignore -->
+opaque `inbox-2026-12-k` before reading and consumed into `agents/tmp.old/inbox-2026-12-k/`; one
+topic, three files, about 69 KB — one pass, no lanes. The source is named once, `ENC1:`
+encrypted, in the round's intake note. Not joined: one other inbox folder, unrelated by name.
+
+| File | Genre | Role |
+|---|---|---|
+| `chat.txt` | transcript | 3 owner turns (the PR to review; "neither rebuild the project nor use the tool — only what we can use"; "nothing in the projects rebuilt, a wrapper is fine, separate main containers should do it, deep loop ×3") and 6 assistant turns (two reviews of PR #199, two corrections, two final summaries) |
+| master v3 | supplied plan | the 18 handover items checked one by one, none needs a project change; generic collision check; mounts; fixtures |
+| v6 | supplied plan | zero change: a private runtime copy, two runtime modes compared early, two transform defects reproduced, test projects A and B, 9–15 / 21–35 person-days |
+
+Anchors: 10 chat blocks (3 owner turns walked, each produced rows; the first, a bare PR link, is
+context — `no-demand`); master 18 headings, 24 steps, 51 ids; v6 15 headings, no checkboxes.
+
+| Bucket | Extracted | Disposition |
+|---|---:|---|
+| owner demands | 6 in the chat + 1 earlier the same day (no company name in the tree) + 1 mid-run (ship the name removal with this PR) + the invocation (new roadmaps, adjust the old, a plan with diagrams, worktree, PR, merge) | adopted: all. Constraints landed as acceptance floors (untouched § Constraints, side by side § Constraints, room § Constraints); "separate main containers" as a tested assumption (side by side 2.2); the deep loops: already satisfied by the drafts |
+| agent-written instructions | 9 (the "what I would write to the agent" block) | adopted: 8 · corrected: "existing source references may stay as provenance" — kept as provenance, but without the company's name (the owner's rule outranks the draft) |
+| claims | 27 (master tables and appendix, v6 round tables, the two reviews) | 13 checked here: 11 hold, 2 reproduced (`retarget` order, alias loss); 1 partly (H1 "already delivered": delivered, not applied, D18) · 9 about the owner's project: derived, moot since every step using them is gone · 2 external (Docker DNS behaviour on a shared network; a database flavour's identity variable): unverifiable here, moot |
+| draft items | master 24 steps · v6 7 packages, 5 runtime cases, 5 counter-checks · the 16-feature list with priorities | all mapped (plan 28 § 4) · priority departures named: six source-P1 features (host names, allocation, reservations, orphan detection, own images, activity clocks) stay gated, by round `-j`'s council decisions; nothing source-P0 is gated |
+| conflicts | 2 | council (2 of 2, nothing billed): K1 (c) unanimous, K2 split, chair decided with the owner's words; dissent recorded ([28](28-environments-that-leave-the-project-untouched.md) § 5) |
+| steps to reproduce | 4 | reproduced: 2 (both transform defects, offline on AE compiled from `9e52c1cd9c`, no Docker) · SVG overflow: confirmed by text-width estimate (no renderer installed), fixed · DNS probes against the owner's stack: out of bound and moot |
+
+Passes: pass 1 over the two drafts and the owner turns · pass 2 against the open chat added 26
+rows (the 9-line instruction block, the 16-feature priority list, and the mount-point risk the
+council raised) · pass 3: every `adopted` row found in an emitted file; 0 adopted-not-found ·
+anchors unaccounted: 0.
+
+Landed: `road-to-environments-that-leave-the-project-untouched` (new) · `road-to-two-environments-side-by-side`
+(rewritten generic, renamed) · `road-to-an-environment-with-its-own-room-and-name` (Phase 6,
+OQ-J2 and the tool's rows removed; wrapper outside the tree; engine gate reads the spike) ·
+`road-to-an-environment-that-says-what-it-runs` (two regression cases) · the product roadmap
+(handover list to the projects replaced, a findings section, arrivals 3) · plan
+[28](28-environments-that-leave-the-project-untouched.md) with two graphics, 27 marked as
+corrected · the company name replaced by the codename "consumer" across the plan, the
+roadmaps and the baseline evidence; one graphic's two overflowing lines wrapped.
+

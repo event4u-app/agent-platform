@@ -14,7 +14,7 @@
   <text x="165" y="106" text-anchor="middle" font-weight="600" fill="#7f1d1d">today</text>
   <text x="165" y="130" text-anchor="middle" fill="#7f1d1d">tree missing → main, silently</text>
   <text x="165" y="150" text-anchor="middle" fill="#7f1d1d">404 → ready</text>
-  <text x="165" y="170" text-anchor="middle" fill="#7f1d1d">one stats line lost → estimate halved</text>
+  <text x="165" y="170" text-anchor="middle" font-size="12" fill="#7f1d1d">one stats line lost → estimate halved</text>
   <text x="165" y="190" text-anchor="middle" fill="#7f1d1d">switch → no capacity check</text>
 
   <line x1="295" y1="140" x2="345" y2="140" stroke="#6b7280" stroke-width="2" marker-end="url(#a3)"/>
@@ -41,12 +41,14 @@
   <text x="830" y="188" text-anchor="middle" font-size="11" fill="#14532d">required red → degraded</text>
 
   <!-- capacity -->
-  <rect x="350" y="230" width="570" height="130" rx="10" fill="#fef3c7" stroke="#d97706"/>
-  <text x="635" y="256" text-anchor="middle" font-weight="600" fill="#78350f">capacity that counts everything</text>
-  <text x="635" y="282" text-anchor="middle" fill="#78350f">available = limit × 0.90 − observed total − starts not yet visible</text>
-  <text x="635" y="304" text-anchor="middle" fill="#78350f">limit = the smallest of engine, host, simulated machine · total = the whole engine, not only own containers</text>
-  <text x="635" y="326" text-anchor="middle" fill="#78350f">missing, duplicate or unreadable lines → unknown · switch and a heavier profile are checked like a start</text>
-  <text x="635" y="348" text-anchor="middle" font-size="11" fill="#78350f">shadow first: old and new verdict side by side · a person's start never waits</text>
+  <rect x="350" y="226" width="570" height="148" rx="10" fill="#fef3c7" stroke="#d97706"/>
+  <text x="635" y="250" text-anchor="middle" font-weight="600" fill="#78350f">capacity that counts everything</text>
+  <text x="635" y="272" text-anchor="middle" font-size="12" fill="#78350f">available = limit × 0.90 − observed total − starts not yet visible</text>
+  <text x="635" y="290" text-anchor="middle" font-size="12" fill="#78350f">limit = the smallest of engine, host, simulated machine</text>
+  <text x="635" y="308" text-anchor="middle" font-size="12" fill="#78350f">total = the whole engine, not only own containers</text>
+  <text x="635" y="326" text-anchor="middle" font-size="12" fill="#78350f">missing, duplicate or unreadable lines → unknown</text>
+  <text x="635" y="344" text-anchor="middle" font-size="12" fill="#78350f">switch and a heavier profile are checked like a start</text>
+  <text x="635" y="364" text-anchor="middle" font-size="11" fill="#78350f">shadow first: old and new verdict side by side · a person's start never waits</text>
 
   <rect x="40" y="230" width="250" height="130" rx="10" fill="#ffffff" stroke="#9ca3af"/>
   <text x="165" y="256" text-anchor="middle" font-weight="600" fill="#1f2937">every surface the same</text>

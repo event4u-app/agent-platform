@@ -14,7 +14,7 @@
 spawning; boards that show the recorded run and packs for looks; verified against
 `main@085ea0bb8`) and `inbox-2026-12-i` (Agent Environment: a running copy of a project per
 tree, its own app and driven from Nexus, with a lifetime; verified against `main@ca7462b08`) and
-`inbox-2026-12-j` (Agent Environment against a colleague's Galawork instance manager: truth before
+`inbox-2026-12-j` (Agent Environment against a colleague's Consumer instance manager: truth before
 comfort, two environments as the reference, name, hand and room behind gates; verified against
 `main@2d89878f53`).
 **Nothing here is implemented.** The executable work
@@ -48,7 +48,8 @@ comfort, two environments as the reference, name, hand and room behind gates; ve
 | 5o | [24-boards-that-show-what-the-run-recorded.md](24-boards-that-show-what-the-run-recorded.md) | **boards that show what the run recorded** — the arena is a recorded fight nobody reads yet; council history; packs that carry only looks |
 | 5p | [25-an-environment-every-tree-can-start.md](25-an-environment-every-tree-can-start.md) | **an environment every tree can start** — Agent Environment as its own app: eight linked copies side by side, gps off by default, one address per copy, three clocks for its lifetime, driven from Nexus; all eleven owner questions answered |
 | 5q | [26-an-environment-repository-per-project.md](26-an-environment-repository-per-project.md) | **an environment repository per project** — `<project>-environment` with one `agent-environment.yml`: members, modules, the environment; agents folders and shared settings when agent-config is used; `agent-env setup` gives every repository in one step; task folders where members point at each other |
-| 5r | [27-an-environment-with-its-own-room-and-name.md](27-an-environment-with-its-own-room-and-name.md) | **an environment with its own room and name** — what a colleague's Galawork instance manager teaches; `ready` split into sources / reachable / verified, capacity that counts the whole engine, a read-only check of the second-checkout data-loss chain, two Galawork environments as the reference, names, wrappers, own images, an engine per environment and leases each behind a gate |
+| 5r | [27-an-environment-with-its-own-room-and-name.md](27-an-environment-with-its-own-room-and-name.md) | **an environment with its own room and name** — what a colleague's Consumer instance manager teaches; `ready` split into sources / reachable / verified, capacity that counts the whole engine, a read-only check of the second-checkout data-loss chain, two Consumer environments as the reference, names, wrappers, own images, an engine per environment and leases each behind a gate |
+| 5s | [28-environments-that-leave-the-project-untouched.md](28-environments-that-leave-the-project-untouched.md) | **environments that leave the project untouched** — the owner's correction of plan 27: no change to a project, no use of the reference tool; the handover list to the projects replaced by what the wrapper does; a clean-tree floor proven on a disposable clone; two reproduced transform defects; fixture projects as the gate; an engine spike for separate main containers |
 | 6 | [00-inbox-analysis.md](00-inbox-analysis.md) | how this plan was derived: triage, ledgers, verification, what was dropped and why |
 
 ## The roadmaps this plan sits on
@@ -76,7 +77,7 @@ comfort, two environments as the reference, name, hand and room behind gates; ve
 | Environments in Nexus | `NX: road-to-environments-started-from-nexus` (done, archived: `apps/agent-nexus/agents/roadmaps/archive/road-to-environments-started-from-nexus.md`) | **new** (round `-i`) |
 | Environment repository | [`road-to-an-environment-repository-per-project`](../roadmaps/road-to-an-environment-repository-per-project.md) | **new** (owner answers OQ-4, WQ-1…5, round `-i`); projects roadmap's shared-file row re-pointed; ADR-012 amendment answered (B) |
 | Environment truth | [`road-to-an-environment-that-says-what-it-runs`](../roadmaps/road-to-an-environment-that-says-what-it-runs.md) | **new** (round `-j`); product roadmap's `ready` and capacity amended |
-| Galawork reference | [`road-to-two-galawork-environments-side-by-side`](../roadmaps/road-to-two-galawork-environments-side-by-side.md) | **new** (round `-j`); second-checkout chain, control group, matrix on two machines |
+| Consumer reference | [`road-to-two-environments-side-by-side`](../roadmaps/road-to-two-environments-side-by-side.md) | **new** (round `-j`); second-checkout chain, control group, matrix on two machines |
 | Room and name | [`road-to-an-environment-with-its-own-room-and-name`](../roadmaps/road-to-an-environment-with-its-own-room-and-name.md) | **new** (round `-j`); takes the product roadmap's host-gateway Deferred row; every phase gated |
 | Worktree birth | `AC: road-to-a-worktree-that-boots-ready` (agent-config repository) | existing, Phase 6 added |
 | Gate for all | [`road-to-one-harness-under-every-product`](../roadmaps/road-to-one-harness-under-every-product.md) | existing, extended |

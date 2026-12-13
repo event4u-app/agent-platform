@@ -10,7 +10,7 @@ the roadmap that names a default or a threshold cites this page.
   ran as Compose projects `ae-phase0-1` and `ae-phase0-2` (plus one helper volume and one helper
   network with the same prefix). All of it was removed at the end (`down -v`, then a check that
   no container, volume or network with the prefix or label remains). No existing container,
-  volume, network or image was changed, and no file in a Galawork repository was written: both
+  volume, network or image was changed, and no file in a Consumer repository was written: both
   repositories were mounted **read-only**.
 - No `.env` value was read. Env values were written from the `.env.example` key names and the
   Compose files; the one secret-shaped value (the application key) was generated per environment,
@@ -25,10 +25,10 @@ the roadmap that names a default or a threshold cites this page.
 
 ## 0.1 What runs now (measured, listed only)
 
-Galawork's own Compose projects are the API, web and gps repositories (plus two unrelated
-Galawork repositories with their own projects). Everything below belongs to none of them.
+Consumer's own Compose projects are the API, web and gps repositories (plus two unrelated
+Consumer repositories with their own projects). Everything below belongs to none of them.
 
-**Galawork-shaped instances built by hand** (all on the one shared external network):
+**Consumer-shaped instances built by hand** (all on the one shared external network):
 
 | Instance | Containers | Age | State | Published ports |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ container (dependency caches, one container-in-container store, three per-checko
 other project, a scratch node-modules pair from 18 days ago).
 
 **Networks:** 17. Only the shared external network has members (24 containers); 13 user
-networks have no member, among them both Galawork projects' own default networks.
+networks have no member, among them both Consumer projects' own default networks.
 
 **Disk:** images 107.6 GB (65.8 GB reclaimable), build cache 49.5 GB (25.6 GB), volumes 26.3 GB.
 
@@ -67,7 +67,7 @@ of this roadmap.
 
 ## 0.2 One environment by hand (measured: done)
 
-One Compose file in the scratch folder starts one complete Galawork environment from the
+One Compose file in the scratch folder starts one complete Consumer environment from the
 existing images: database, cache, API PHP, API queue worker (Horizon), API web server, web PHP,
 web web server and a gateway. No container names, no external network, `restart: "no"`, every
 part labelled, and **one** published port: the gateway on loopback, routing by path.

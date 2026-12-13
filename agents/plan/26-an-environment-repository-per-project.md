@@ -21,7 +21,7 @@
 | one repository per project as the standard | `<project>-environment`, owned by Agent Environment |
 | one file | `agent-environment.yml`: a `project` section (members, modules) and an `environment` section |
 | agents folders out of the product repositories, `CLAUDE.md` / `AGENTS.md` stay | Phase 3, after the inventory and agent-config's W-H1 |
-| modules and packages mapped | `agents/<member>/<member path>/` (e.g. `agents/galawork-api/app/Modules/DailyReport/`) |
+| modules and packages mapped | `agents/<member>/<member path>/` (e.g. `agents/consumer-api/app/Modules/DailyReport/`) |
 | shared settings | a layer of their own: user-global → environment repository → member |
 | check out, one step | `agent-env setup`, `--undo` as the way out |
 | clean up what an agents folder holds; `tmp` → `inbox` | Phase 6, a handover to agent-config's layout contract |
@@ -31,7 +31,7 @@
 
 Read by name only on 2026-12-11:
 
-- 11 module agents folders under `galawork-api/app/Modules/`. Two folders named `agents` in
+- 11 module agents folders under `consumer-api/app/Modules/`. Two folders named `agents` in
   `javascript` packages hold code, not agent material — the inventory tells them apart by content.
 - Whole `agents/` trees copied under `.tmp/` (8 in api, 5 in web) — the clutter Phase 0.1 marks
   for deletion.
@@ -44,7 +44,7 @@ Read by name only on 2026-12-11:
 
 ```mermaid
 flowchart TB
-  F[(galawork-environment<br/>agent-environment.yml)]
+  F[(consumer-environment<br/>agent-environment.yml)]
   F --> P[project section<br/>members · main · modules]
   F --> E[environment section<br/>switches · routes · lifetime]
   P --> S[agent-env setup<br/>clones every member]

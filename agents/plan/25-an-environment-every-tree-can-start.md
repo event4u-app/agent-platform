@@ -28,7 +28,7 @@
 | switch parts on and off, gps off by default | product Phase 6, AC-3 |
 | api + web + javascript (+ gps) linked, env files present | manifest + renderer + link probe (Phase 2); `ready` only when every edge answered |
 | open it in the browser; a colleague by address and port | one gateway per environment (Phase 2), sharing with access protection and a deadline (Phase 8) |
-| fits Galawork, variable for others, little setup | `init` proposes the manifest from Compose files (1.5); a second project (Phase 9) |
+| fits Consumer, variable for others, little setup | `init` proposes the manifest from Compose files (1.5); a second project (Phase 9) |
 | quickly local, later the cloud | Compose first; another machine and the cloud deferred with a trigger (Phase 10) |
 | its own application, usable without Nexus | `apps/agent-environment`, CLI + MCP (Phases 1–3, 5); own window (Phase 11) |
 | integrated into Nexus like Switch: start, end, manage | the Nexus roadmap, all six phases |
@@ -128,7 +128,7 @@ Phase 0 is two environments of the real project by hand, before any product code
 in the plan (defaults, weights, how many fit) comes from its reading page. The shortest path to
 "runs locally, linked, shareable, gps off" is Phases 0–3, then 6 and 8.
 
-## 7. What Galawork changes once
+## 7. What Consumer changes once
 
 | # | Change | Why |
 |---|---|---|

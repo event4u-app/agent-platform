@@ -1,0 +1,202 @@
+---
+complexity: structural
+status: open
+tree_pin: 9e52c1cd9c
+origin: analyze:inbox
+relates:
+  - slug: road-to-an-environment-every-tree-can-start
+    relation: amends
+    note: "Its Phase 0 measured one environment by hand on the owner's project; this file proves two side by side, first on fixture projects the platform brings, then on a real project left unchanged."
+  - slug: road-to-an-environment-that-says-what-it-runs
+    relation: depends-on
+    note: "Gate G-pair counts only once `verified`, the source record and the capacity reading of that file exist (its Phases 1–3)."
+  - slug: road-to-environments-that-leave-the-project-untouched
+    relation: depends-on
+    note: "The fixtures here are that file's acceptance instrument; the matrix needs its transform fixes (2.1–2.2), mounts (1.3) and named actions (3.1)."
+  - slug: road-to-an-environment-with-its-own-room-and-name
+    relation: informs
+    note: "The matrix (2.4) is the deciding test for host names; the engine spike and the mode comparison (2.2–2.3) decide whether its engine tier is built."
+---
+
+# Road to two environments side by side
+
+> **Source:** `agents/tmp.old/inbox-2026-12-j/` (round `-j`, the first version of this file) and
+> `agents/tmp.old/inbox-2026-12-k/` (round `-k`, 2026-12-13, which made it generic). Plans:
+> [`27`](../plan/27-an-environment-with-its-own-room-and-name.md),
+> [`28`](../plan/28-environments-that-leave-the-project-untouched.md).
+>
+> **Arrivals:** 2 — latest `inbox-2026-12-k` (2026-12-13); earlier: `inbox-2026-12-j`
+> (codenames only). Round `-k` removed every step that changed the owner's project or used the
+> external reference tool: the upstream guard (old 0.4) and its owner question OQ-J1, upstream
+> tickets per setup fault (old 1.1), the reference tool as a control group (old 2.1) and OQ-J2.
+> The project-specific data-loss check (old 0.1) became the generic collision check of
+> `road-to-environments-that-leave-the-project-untouched` 3.3, which needs no credentials and no
+> database query (and so no answer to whether one database flavour knows `@@server_uuid`).
+>
+> **Pin:** `main@9e52c1cd9c`. `AE:` = `apps/agent-environment/`, `PL:` = repository root.
+
+## Goal
+
+Two developers open the same project on two branches. Each sees their own change and their own
+test data; logging out in one leaves the other logged in; a job started in A runs once, in A;
+removing A leaves B untouched. Proven first on two fixture projects the platform brings, in CI
+against a real engine, then on two machines, then on a real project **left unchanged**.
+
+## Constraints (acceptance floor)
+
+- No project is changed for this file, the fixtures included: they carry nothing specific to
+  Agent Environment; the test driver and every expectation live outside them.
+- Tests use synthetic data only. No step runs a destructive migration or a seed against a
+  database it has not proven to be its own.
+- No external tool is installed, compared against or required.
+- Standalone first: the second-machine acceptance installs only Agent Environment and its
+  stated runtime requirements; Nexus and MCP then read the same state.
+- The owner's answer of 2026-12-11 stands: a person may share an environment with real data, one
+  confirmation per share. Acceptance here runs on synthetic data.
+
+## Non-goals
+
+- Changing, patching or ticketing any project repository.
+- Host routing, a wrapper, an engine per environment as products — `road-to-an-environment-with-its-own-room-and-name`, each gated on this file.
+
+## Decisions
+
+| ID | Decision | By | Why | Revisit if |
+|---|---|---|---|---|
+| R2 | Setup faults found on first start are tested one by one; each gets a wrapper answer or a named limit, never an upstream ticket | round `-j` council D4 (b), narrowed by the owner 2026-12-13 | the project is not changed | — |
+| R3 | Named actions before any file in a tree (now `road-to-environments-that-leave-the-project-untouched` 3.1) | round `-j` council D2 (c) | — | the room file's gate fires |
+| R4 | An inventory of what the shared-engine mode cannot keep (2.1), then a time-boxed engine spike with pass/fail declared before it runs (2.2), whatever the inventory finds; a cost comparison only once both modes are credible (2.3); the engine tier as a product stays gated (room file Phase 4) | council K2, 2026-12-13: both seats for inventory first, a bounded spike and no per-project promise before results; split on whether the spike waits for a gap. Chair: it does not, because the owner named separate main containers as the way — leaving the mode untested would decide against the owner without telling them. Dissent (seat B): prototype only on a concrete gap | the owner's expectation is tested, at a bounded cost | the spike fails its pass criteria, or the inventory shows no gap and the spike shows no fidelity gain |
+| R5 | The real project is a touchstone after the fixtures, never the gate; a failure there becomes a wrapper fix or a named limit | agent, from both final drafts | the owner's project stays unchanged and is not an acceptance dependency | — |
+
+## Phase 0 — Fixture projects the platform brings
+
+- [ ] **0.1 Project A.** A small HTTP frontend, an API, a database and a worker in plain Compose.
+      Two variants for the negative tests: one answers 404 at the expected path, one answers 200
+      from the wrong service (`AE:src/probe.ts:21` accepts both today).
+- [ ] **0.2 Project B.** Two repositories, a nested module, fixed service names, a deliberately
+      shared external test network plus a private network, a service alias on the shared network,
+      local config files, a nested start command, a build and live reload; a PHP part with the
+      default session cookie and a Node part with a dev server proxying to a fixed address. The
+      shared test network is created by the test and belongs only to it.
+- [ ] **0.3 In CI against a real engine.** Both fixtures start under Agent Environment on a Linux
+      runner; the fingerprint test of the untouched file (1.1) runs before and after.
+- [ ] **0.4 Reproduced defects as fixtures.** The two defects reproduced in round `-k`
+      (nested-repository order, lost alias) are cases of Project B; the forbidden-host refusal is
+      proven against a decoy main stack started by the test.
+
+## Phase 1 — A first start survives
+
+- [ ] **1.1 Synthetic first start.** Empty volume, test profile: setup runs once; a second start
+      on the existing volume works too. Every fault on the way is recorded on the reading page
+      with a wrapper answer or a named limit (R2).
+- [ ] **1.2 Setup, start, check, repair are four acts.** A normal `up` never repeats the whole
+      setup; a failed component is repaired by name, the others stay; no re-seed without a stated
+      reason. After an abort between reservation and start, during setup, and after setup, a
+      reopen continues from its own state; an unclear data initialisation is checked, never run
+      blindly a second time.
+
+## Phase 2 — Two side by side
+
+- [ ] **2.1 Inventory first.** After the transform fixes of
+      `road-to-environments-that-leave-the-project-untouched` (2.1–2.2), list per fixture and for
+      the owner's project (read only) what the shared-engine mode cannot keep as written: engine
+      socket mounts, `network_mode: host`, fixed container names a script relies on, volumes
+      shared with another stack, networks expected outside the stack, setup steps that start
+      containers themselves. One row per feature: kept, kept by the overlay, or a gap.
+- [ ] **2.2 The engine spike, time-boxed.** Separate main containers were the owner's own
+      expectation, so the mode is tried, not left to a gate nobody measures. Declared before it
+      runs: a time-box of three working days; the subjects (fixture B and the owner's project,
+      both unchanged); pass = the unmodified Compose files start inside a nested engine on the
+      machine model's simulated machine, the services reach each other, two such environments run
+      with identical inner names and ports, removing A leaves B working; resource accounting read
+      at the main container's cgroup (an inner engine reported 0 B per container); teardown leaves
+      nothing. Result and the inventory's gaps it closes on the reading page.
+- [ ] **2.3 Two modes compared — only when both are credible.** When 2.2 passed: the same stack
+      with the same sources and data in both modes, 1, 2 and 4 instances; memory at rest and at the
+      build peak, CPU, extra disk, time to a usable preview (cold and warm), leftovers after
+      `remove`. Equal function → the cheaper mode wins; better compatibility may win for a project
+      despite cost; more than twice the disk → only on explicit choice. No per-project mode is
+      offered before this verdict.
+- [ ] **2.4 The matrix, automated.** Two environments, A and B: routes · test data with its own
+      markers · two logins in **one** browser context at the same time (the deciding test for host
+      names) · logout in A leaves B · a job from A runs once, in A · a change only in A's tree
+      shows only in A (also deletes and renames) · a switch off → on → off · restart · `remove A`
+      while B runs · a hand-started copy of B beside A is reported by the collision check · the
+      frontend connections (browser → web → login, browser → API, dev server → API, API → DB,
+      cache, queue, files, mail) · one deliberately wrong connection that must fail `verified`.
+- [ ] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
+      repository, image IDs, data class, cache cold or warm, time to `verified`, memory peak, disk
+      delta, leftovers after `remove`. Ten paired runs per core profile in alternating order;
+      median and maximum; no p95 from ten runs.
+- [ ] **2.6 Gate G-pair.** 2.4 passes on both fixtures in CI and on two machines (the owner's Mac
+      and one machine of the machine model) with `road-to-an-environment-that-says-what-it-runs`
+      Phases 1–3 in place. The result names which room-file gates fired.
+
+## Phase 3 — A real project, unchanged
+
+- [ ] **3.1 The touchstone.** The same matrix once, by hand, on the owner's own project and
+      machine: project unchanged, synthetic data, Agent Environment's own start (never the
+      project's start target). A failing row becomes a wrapper fix in this estate or a named
+      limit on the reading page, never a project patch (R5).
+
+## Phase 4 — How many
+
+- [ ] **4.1 Profiles for "eight".** From 2.3 and 2.5: how many environments fit with two in
+      `watch` and the rest on built assets, with and without workers, per mode and per measured
+      engine; a mixed-load run of six previews and two active watch environments; eight fully
+      active stacks qualified separately. Published as a table on the reading page. Which mix
+      counts as "eight" is OQ-J5. No hardware upgrade is assumed.
+
+## Acceptance criteria
+
+- AC-1 Both fixtures start, pass the matrix and leave the fingerprint unchanged, in CI.
+- AC-2 No Agent Environment start can reach a forbidden host or a network outside its environment.
+- AC-3 2.4 passes on two machines, including the concurrent-login row.
+- AC-4 2.1 and 2.2 have a recorded result; 2.3 a verdict per mode, including the cases a mode does not support.
+
+## Stop rules
+
+1. Wrong revision, foreign test data, a job in the wrong environment, lost work or a falsely
+   green required check → the stage stops for new starts at once.
+2. Any change to a project file during a run (fingerprint test) → the run is void.
+3. Nothing here touches a main checkout or its data; `remove` removes only what the run created.
+
+## Risk register
+
+| Risk | Effect | Answer |
+|---|---|---|
+| The fixtures miss a case the real project has | green in CI, red at the touchstone | 3.1 records the case and turns it into a fixture case |
+| The second machine differs in engine limit | numbers not comparable | 2.5 records the limit; compare per machine, never pooled |
+| A nested engine reports 0 B per container (seen on a simulated machine) | capacity of that mode unreadable | the truth file's 3.1 reports `unknown`; the mode's cost is measured from the outer engine |
+| CI runners lack nested virtualisation | the engine mode cannot run in CI | that mode runs on the machine model's test host; CI covers the shared-engine mode |
+
+## Surfaces
+
+| Surface | Change |
+|---|---|
+| CI | a job with a real engine for both fixtures |
+| Docs | reading page (2.1–2.3, 2.5, 3.1, 4.1), fixture README |
+| CLI, MCP, Nexus, windows | none new here — the actions and warnings are the untouched file's |
+
+**Way out:** the fixtures are test data in this repository; the CI job is removed with them;
+the reading page is evidence, nothing to remove.
+
+## Owner decisions
+
+| ID | Question | Options | Recommendation |
+|---|---|---|---|
+| OQ-J5 | "Eight": eight previews, or eight fully active development stacks? | 1 six previews and two in `watch` · 2 eight in `watch` · 3 decide after 4.1 | 3 |
+
+Dropped in round `-k`: OQ-J1 (a guard in the owner's project) and OQ-J2 (the reference tool's
+author) — both would change or use something outside the platform.
+
+## Estate reconciliation
+
+- Rewritten in place (round `-k`), renamed from the round `-j` slug that named the owner's
+  project; all links follow.
+- Moved out: named actions and the warning to `road-to-environments-that-leave-the-project-untouched`
+  (3.1, 3.3).
+- Searched before writing: `grep -rlF -e "fixture project" -e "mode comparison" -e "side by side"
+  -- agents/roadmaps/*.md agents/roadmaps/later agents/roadmaps/stubs` — only this file and the
+  room file's references to it.
+- Not created: an upstream patch, a ticket, a control group with another tool.

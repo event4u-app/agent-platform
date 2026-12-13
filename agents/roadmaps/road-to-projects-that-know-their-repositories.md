@@ -136,7 +136,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
 
 ## Phase 0 — Probes and counts (no product code)
 
-- [x] **0.1 The owner's projects as they are.** For each real project (e.g. galawork: api, web,
+- [x] **0.1 The owner's projects as they are.** For each real project (e.g. consumer: api, web,
       javascript, infrastructure): members, the main one, and every sibling-relative reference
       (Composer `path` repositories, compose files, tsconfig `paths`/references, npm `file:`
       links, CI scripts). Output: a table and a yes/no on the mirrored-layout trigger.

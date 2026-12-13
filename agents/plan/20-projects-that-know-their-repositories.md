@@ -127,8 +127,8 @@ sequenceDiagram
   autonumber
   actor Owner
   participant Sheet as Ship sheet
-  participant A as galawork-api
-  participant W as galawork-web
+  participant A as consumer-api
+  participant W as consumer-web
   participant J as javascript
   Owner->>Sheet: Ship… (3 repositories ticked)
   Sheet->>Sheet: one bound preview per repo<br/>order: known deps first, else as shown

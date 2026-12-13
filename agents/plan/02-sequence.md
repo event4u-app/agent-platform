@@ -176,7 +176,7 @@ The agent-config share ([22 §5](22-what-the-videos-brought.md)) runs in AC's ow
 
 | Stage | Roadmap | Waits on |
 |---|---|---|
-| Phase 0 — two environments of the real project by hand, reading page | environment | G1 in the Galawork repositories; nothing in this repository |
+| Phase 0 — two environments of the real project by hand, reading page | environment | G1 in the Consumer repositories; nothing in this repository |
 | Phases 1–3 — CLI, one environment start to gone, three clocks | environment | Phase 0 numbers for the defaults (OQ-1); harness 1.13 lands with the contract (1.4) |
 | Nexus 1–2 — bridge and window | NX environments | environment Phase 2 green |
 | Phase 5 — MCP for agents | environment | Phase 2; H1 waits on writer freeze 6.2 |
@@ -198,13 +198,32 @@ main repository until then, so neither roadmap blocks the other.
 
 | Stage | Roadmap | Waits on |
 |---|---|---|
-| Phase 0 — read-only chain check, forbidden hosts, warning | Galawork reference | a second Galawork checkout on the owner's machine |
+| Phase 0 — read-only chain check, forbidden hosts, warning | Consumer reference | a second Consumer checkout on the owner's machine |
 | Phases 1–2 — sources, three statements | truth | nothing |
 | Phase 3 — capacity, in shadow | truth | nothing; agents obey it after gate G2 |
-| Phases 1–2 — first start, matrix on two machines, named actions | Galawork reference | truth Phases 1–3 |
-| Upstream guard in galawork-api | Galawork reference 0.4 | OQ-J1 |
-| Control group with GS's author | Galawork reference 2.1 | OQ-J2 (read-only fallback) |
+| Phases 1–2 — first start, matrix on two machines, named actions | Consumer reference | truth Phases 1–3 |
+| Upstream guard in consumer-api | Consumer reference 0.4 | OQ-J1 |
+| Control group with GS's author | Consumer reference 2.1 | OQ-J2 (read-only fallback) |
 | Name, wrapper, own images, engine, leases | room and name | each its own gate, fed by gate G2 |
 
-Parallel lanes: Galawork Phase 0 and truth Phases 1–2 touch different code and can run at once.
+Parallel lanes: Consumer Phase 0 and truth Phases 1–2 touch different code and can run at once.
 The product roadmap's own two open steps (0.7 second device, 11.3 both windows) stay the owner's.
+
+## 9. Environments that leave the project untouched (round `inbox-2026-12-k`)
+
+Round `-k` corrected section 8: the upstream guard and the control group are gone (their rows
+above are history). The order now:
+
+| Stage | Roadmap | Waits on |
+|---|---|---|
+| Phase 0 — fixture projects A and B, CI with a real engine | side by side | nothing |
+| Phases 0–2 — the principle, a clean tree, the transform fixed | untouched | the fixtures for acceptance |
+| Phases 1–3 — sources, three statements, capacity | truth | nothing |
+| Phases 3–4 — named actions, collision check, profile outside the repositories | untouched | nothing |
+| 2.1–2.3 — inventory, three-day engine spike, mode comparison | side by side | untouched 2.1–2.2 |
+| 2.4–2.6 — matrix on two machines, gate G-pair | side by side | truth Phases 1–3, untouched Phase 3 |
+| Phase 3 — the owner's project, unchanged | side by side | gate G-pair |
+| Runtime copy, names, wrapper, own images, engine tier, leases | untouched 1.6, room and name | each its own gate |
+
+Parallel lanes: the fixtures, untouched Phases 0–2 and truth Phases 1–2 touch different code
+and can run at once. Nothing waits on an owner answer except OQ-J3–J5, which gate no step.

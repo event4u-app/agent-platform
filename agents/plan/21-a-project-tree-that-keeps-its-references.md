@@ -35,14 +35,14 @@ and the Shelf rolls files back to HEAD, so it is not an undo for a move (`shelf.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ galawork ▾   Sessions  All  Worktrees  Runs                 Needs you (2)   │
+│ consumer ▾   Sessions  All  Worktrees  Runs                 Needs you (2)   │
 ├──────────────────────┬───────────────────────────────────────────────────────┤
 │ PROJECT  [session ▾] │  app/Services/Billing/InvoiceMailer.php  (read-only) │
-│ ▾ ★ galawork-api     │  ───────────────────────────────────────────────────  │
+│ ▾ ★ consumer-api     │  ───────────────────────────────────────────────────  │
 │   worktree-gw-4821 ✎ │   1  <?php                                            │
 │   ▸ app              │   2  namespace App\Services\Billing;                  │
 │   ▸ config           │   …                                                   │
-│ ▾   galawork-web     │                                                       │
+│ ▾   consumer-web     │                                                       │
 │   main  (not reached)│  [Open in PhpStorm]  [Find usages]  [Move…]          │
 │   ▸ resources        │                                                       │
 │ ▸   javascript       │                                                       │
