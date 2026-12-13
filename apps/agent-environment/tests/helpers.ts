@@ -176,6 +176,8 @@ export interface RunOpts {
   /** Collects every detached start (`__op <id>`, `__supervise`). */
   spawned?: string[][];
   notifier?: Deps["notifier"];
+  /** How another machine is reached (machine.test.ts's stand-in). */
+  ssh?: Deps["ssh"];
 }
 
 export interface Result {
@@ -210,6 +212,7 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
     interfaces: o.interfaces ?? (() => ({ lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }], en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }] })),
     ...(o.confirm ? { confirm: o.confirm } : {}),
     ...(o.host ? { host: o.host, platform: o.platform ?? "darwin" } : {}),
+    ...(o.ssh ? { ssh: o.ssh } : {}),
   };
 }
 
