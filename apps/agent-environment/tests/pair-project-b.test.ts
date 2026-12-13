@@ -211,13 +211,18 @@ test("0.4 a value pointing at a decoy main stack is refused; the decoy is out of
   const control = await ae.engine.run(["run", "--rm", "--network", network, "busybox:1.36", "sh", "-c", `wget -q -T 5 -O- http://shop-php:8080/ && wget -q -T 5 -O- http://backend:8080/ && wget -q -T 5 -O- http://${decoyIp}:8080/`], { timeoutMs: 120_000 });
   assert.equal(control.code, 0, `the decoy answers on its own network: ${control.stderr}`);
   assert.match(control.stdout, /"service":"shop-php"/);
-  // Names: the lookup itself must say "no such name" (node's resolver, present in the frontend's image).
+  // Names: the environment's resolver answers for its own service, and has no answer for the decoy's name or
+  // alias (ENOTFOUND on one engine, EAI_AGAIN where the embedded DNS forwards an unknown name upstream).
   const lookup = (name: string): Promise<{ code: number; out: string }> =>
-    execIn(ae.engine, node, ["node", "-e", `require("node:dns").lookup(${JSON.stringify(name)}, (e, a) => { console.log(e ? e.code : a); process.exit(e && e.code === "ENOTFOUND" ? 0 : 1); })`]);
-  for (const name of ["shop-php", "backend"]) {
-    const r = await lookup(name);
-    assert.equal(r.code, 0, `${name} resolves from the environment: ${r.out}`);
-  }
+    execIn(ae.engine, node, ["node", "-e", `require("node:dns").lookup(${JSON.stringify(name)}, (e, a) => { console.log(e ? e.code : a); process.exit(e ? 3 : 0); })`]);
+  const own = await lookup("node");
+  assert.equal(own.code, 0, `the environment resolves its own service: ${own.out}`);
+  const decoyName = await lookup("shop-php");
+  assert.equal(decoyName.code, 3, `the decoy's container name resolves from the environment: ${decoyName.out}`);
+  assert.match(decoyName.out, /^(ENOTFOUND|EAI_AGAIN|ENODATA)$/);
+  // `backend` is the environment's own alias once untouched 2.2 keeps it; it must never be the decoy's.
+  const alias = await lookup("backend");
+  assert.ok(alias.code === 3 || alias.out !== decoyIp, `backend resolves to the decoy: ${alias.out}`);
   const byAddress = await execIn(ae.engine, node, ["wget", "-q", "-T", "3", "-O-", `http://${decoyIp}:8080/`]);
   // Separate bridge networks are isolated by the engine on Linux. A desktop engine (measured: OrbStack on macOS)
   // routes between them, so there a network of its own keeps names apart but not addresses: a named limit on the
