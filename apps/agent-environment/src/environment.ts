@@ -28,6 +28,7 @@ import type { SshTransport } from "./machine.js";
 import { type Weight, weightOfPlan, weightView } from "./weight.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
+import { readMarkers } from "./assets.js";
 import { buildSources, gitHeads, type HeadReader, mountSources, movedHeads, repositorySources, type SourceRecord } from "./source-record.js";
 import { requireTrees, resolveTrees, treeRecord } from "./trees.js";
 import { bindingFor, type Confirm, dataClassOf as shareClassOf, dropCredential, type HostRunner, type Interfaces } from "./share.js";
@@ -543,10 +544,13 @@ async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: Co
       verified = { ok: red.length === 0, at: deps.now().toISOString(), checks, detail: red.length ? `failed: ${red.map((c) => `${c.path} (${c.detail})`).join(", ")}` : `${checks.filter((c) => c.required).length} required check(s) passed` };
     }
   }
+  // 1.4: which commit the built assets come from, read through the gateway once; a watcher is never read.
+  const assets = reachable.ok ? await readMarkers(deps.check ?? fetchCheck, rec.url, m, rec.switches, rec.sources?.repositories ?? []) : [];
+  for (const a of assets) if (a.state !== "watch") info(`assets ${a.switch}: ${a.detail}`);
   const failedChecks = verified && !verified.ok && reachable.ok ? verified.checks.filter((c) => c.required && !c.ok) : [];
   const state = !reachable.ok || failedChecks.length ? "degraded" : "ready";
   const reason = !reachable.ok ? reachable.detail : failedChecks.length ? `check failed: ${failedChecks.map((c) => `${c.path} (${c.detail})`).join(", ")}` : null;
-  return writeState(env, { ...rec, holding: undefined, links: results, reachable, verified, state, reason }, deps.now(), deps.guard);
+  return writeState(env, { ...rec, holding: undefined, links: results, reachable, verified, ...(assets.length ? { assets } : {}), state, reason }, deps.now(), deps.guard);
 }
 
 /** A step decided on a record read before the lock no longer holds for the record read under it (another process changed it). */

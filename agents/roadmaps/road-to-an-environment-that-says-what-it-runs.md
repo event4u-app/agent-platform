@@ -101,7 +101,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 - [x] **1.3 What was built.** Per service with a `build`: the Dockerfile's digest, the lockfiles'
       digests and the image ID the container runs, in `sources`. A test changes the Dockerfile in
       tree A: A's record changes, B's does not.
-- [ ] **1.4 Assets.** A build marker (commit and time the assets were built from) is read
+- [x] **1.4 Assets.** A build marker (commit and time the assets were built from) is read
       through the gateway and shown; `watch` changes never loop a restart.
 
 ## Phase 2 — Checks the project names

@@ -96,7 +96,8 @@ function statementLines(v: EnvRecord): string {
   const reach = v.reachable ? (v.reachable.ok ? `yes, at ${v.reachable.at}` : `no — ${v.reachable.detail}`) : "not probed";
   const ver = v.verified === null || v.verified === undefined ? "not checked (the manifest names no checks)" : v.verified.ok ? `yes, ${v.verified.detail}, at ${v.verified.at}` : `no — ${v.verified.detail}`;
   const failed = v.verified?.checks.filter((c) => !c.ok).map((c) => `    check ${c.path}${c.required ? "" : " (optional)"}: ${c.detail}`) ?? [];
-  return `  sources    ${sources}\n  reachable  ${reach}\n  verified   ${ver}\n${failed.map((l) => `${l}\n`).join("")}`;
+  const assets = (v.assets ?? []).map((a) => `  assets     ${a.switch} (${a.state}): ${a.detail}${a.builtAt ? `, at ${a.builtAt}` : ""}\n`).join("");
+  return `  sources    ${sources}\n  reachable  ${reach}\n  verified   ${ver}\n${failed.map((l) => `${l}\n`).join("")}${assets}`;
 }
 
 export function urlCommand(c: Ctx): number {

@@ -132,6 +132,8 @@ export interface SwitchSpec {
   /** dev: the repository whose tree is compared, and the front-end paths in it. */
   repository: string | null;
   paths: string[];
+  /** dev: a path behind the gateway where the built assets say which commit and time they were built from (1.4); null: not read. */
+  marker?: string | null;
 }
 
 export const ENGAGED: Readonly<Record<SwitchSpec["kind"], readonly string[]>> = { switch: ["on"], stack: ["shared", "own"], dev: ["watch"] };
@@ -551,7 +553,7 @@ function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | 
     if (!NAME.test(k)) r.bad("dev_servers", `${JSON.stringify(k)} is no name`);
     if (k in out) r.bad("dev_servers", `${k} is also a switch`);
     const w = `dev_servers.${k}`;
-    const o = r.obj(v, w, ["repository", "paths", "services", "watch", "built", "requires"]);
+    const o = r.obj(v, w, ["repository", "paths", "services", "watch", "built", "requires", "marker"]);
     const paths = r.list(o.paths, `${w}.paths`).map((p, i) => relPath(r, p, `${w}.paths[${i}]`));
     if (!paths.length) r.bad(`${w}.paths`, "name the front-end paths whose change gives this tree its own watcher");
     const services = r.list(o.services, `${w}.services`).map((s, i) => r.str(s, `${w}.services[${i}]`, NAME));
@@ -566,6 +568,7 @@ function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | 
       requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
       repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`),
       paths,
+      marker: o.marker === undefined ? null : r.str(o.marker, `${w}.marker`, ROUTE),
     };
   }
   const owner = new Map<string, string>();

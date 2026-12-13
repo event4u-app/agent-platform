@@ -9,6 +9,7 @@ import type { GuardInput } from "./guard.js";
 import type { Clocks } from "./lifetime.js";
 import type { DataClass, DbEngine } from "./manifest.js";
 import type { SwitchSource } from "./selection.js";
+import type { AssetMarker } from "./assets.js";
 import type { CheckResult } from "./probe.js";
 import type { SourceRecord } from "./source-record.js";
 
@@ -48,6 +49,8 @@ export interface EnvRecord {
   /** The names of the secrets rendered, never their values. */
   secretKeys: string[];
   links: LinkResult[];
+  /** 1.4: per dev server the commit and time its built assets come from, read through the gateway. */
+  assets?: AssetMarker[];
   /** 2.2: every link and the gateway answered (today's probe), with when. Absent on a record written before. */
   reachable?: { ok: boolean; at: string; detail: string };
   /** 2.2: every required check the manifest names passed; null: the manifest names none ("not checked"). Absent on a record written before. */
