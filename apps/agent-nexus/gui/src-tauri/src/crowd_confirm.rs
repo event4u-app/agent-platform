@@ -100,7 +100,7 @@ pub fn sha256_hex(s: &str) -> String {
     hex(&Sha256::digest(s.as_bytes()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -212,7 +212,7 @@ pub fn is_yes(result: &MessageDialogResult, start: &str) -> bool {
 
 /// A fact as one plain line: control, line-separating and direction-changing or invisible
 /// characters become `?`.
-fn plain_line(s: &str) -> String {
+pub(crate) fn plain_line(s: &str) -> String {
     s.chars()
         .map(|c| {
             let hidden = c.is_control()
@@ -263,6 +263,8 @@ pub fn message(run: &Run, lang: &str) -> String {
 pub enum ProofError {
     Link,
     NotFolder,
+    /// An existing folder someone else owns, or one others may read or write.
+    Unsafe,
     Io(String),
 }
 
@@ -271,9 +273,29 @@ impl ProofError {
         match self {
             ProofError::Link => refusal(lang, "refuse_folder_link", &[]),
             ProofError::NotFolder => refusal(lang, "refuse_folder_kind", &[]),
+            ProofError::Unsafe => refusal(lang, "refuse_folder_unsafe", &[]),
             ProofError::Io(e) => refusal(lang, "error_proof", &[("error", e.clone())]),
         }
     }
+}
+
+/// The effective uid of this process.
+#[cfg(unix)]
+pub fn current_uid() -> u32 {
+    // The always-linked libc symbol, as ac.rs does for kill: no libc crate dependency.
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    unsafe { geteuid() }
+}
+
+/// A proof folder is used only when this user owns it and nobody else may read, write or enter it.
+#[cfg(unix)]
+pub fn private_folder(owner: u32, mode: u32, me: u32) -> Result<(), ProofError> {
+    if owner != me || mode & 0o077 != 0 {
+        return Err(ProofError::Unsafe);
+    }
+    Ok(())
 }
 
 /// Writes `<dir>/<id>.json` readable by this user only, through a temp file and a rename.
@@ -287,6 +309,8 @@ pub fn write_proof(dir: &Path, id: &str, json: &str) -> Result<PathBuf, ProofErr
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(io(e)),
     };
+    // Created private from the start; an existing folder is checked, never chmodded into shape
+    // (a chmod by path would follow a folder swapped for a link in between).
     if !not_linked(dir)? {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -296,7 +320,11 @@ pub fn write_proof(dir: &Path, id: &str, json: &str) -> Result<PathBuf, ProofErr
     }
     not_linked(dir)?;
     #[cfg(unix)]
-    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(io)?;
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::symlink_metadata(dir).map_err(io)?;
+        private_folder(m.uid(), m.mode(), current_uid())?;
+    }
 
     let mut nonce = [0u8; 8];
     getrandom::getrandom(&mut nonce).map_err(|e| ProofError::Io(e.to_string()))?;

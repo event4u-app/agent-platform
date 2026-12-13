@@ -26,6 +26,7 @@
     "refuse_home": "The home folder could not be found.",
     "refuse_folder_link": "The confirmation folder is a link, so nothing was written.",
     "refuse_folder_kind": "The confirmation folder is not a folder.",
+    "refuse_folder_unsafe": "The confirmation folder belongs to someone else or others may open it, so nothing was written.",
     "error_proof": "The confirmation could not be written: {error}",
     "error_cli": "The app could not run agent-nexus: {error}"
   },
@@ -56,6 +57,7 @@
     "refuse_home": "Dein Home-Ordner wurde nicht gefunden.",
     "refuse_folder_link": "Der Bestätigungsordner ist ein Link, deshalb wurde nichts geschrieben.",
     "refuse_folder_kind": "Der Bestätigungsordner ist kein Ordner.",
+    "refuse_folder_unsafe": "Der Bestätigungsordner gehört jemand anderem oder andere können ihn öffnen, deshalb wurde nichts geschrieben.",
     "error_proof": "Die Bestätigung konnte nicht geschrieben werden: {error}",
     "error_cli": "Die App konnte agent-nexus nicht ausführen: {error}"
   }

@@ -11,4 +11,6 @@ export { LifetimePicker, type LifetimePickerProps } from "./components/LifetimeP
 export { Overview, type OverviewProps } from "./components/Overview.js";
 export { SettingsPage, type SettingsPageProps } from "./components/SettingsPage.js";
 export { StartDialog, type StartDialogProps, type StartRequest } from "./components/StartDialog.js";
+export { RunningEditor, type RunningEditorProps } from "./components/RunningEditor.js";
 export { StateBadge } from "./components/StateBadge.js";
+export { ShareCredentialPanel, type ShareCredentialPanelProps } from "./components/ShareCredentialPanel.js";

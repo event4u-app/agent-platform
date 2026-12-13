@@ -204,7 +204,9 @@ describe("EnvironmentCards, parts, switches and logs (2.1)", () => {
 
   it("offers no switch and no logs when the io has no call for them", async () => {
     await within_(fakeIo(ok([withSwitch])), <EnvironmentCards envs={[withSwitch as never]} />);
-    expect(screen.queryByRole("combobox")).toBeNull();
+    // The card's own switches; the running-environment editor below it (2.3) has a retention select of its own.
+    const card = screen.getByRole("region");
+    expect(within(card).queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Logs" })).toBeNull();
   });
 });

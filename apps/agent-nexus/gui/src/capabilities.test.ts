@@ -62,6 +62,8 @@ const MAIN = [
   "cli_spawn",
   "cli_write",
   "crowd_start",
+  "environment_keep_forever",
+  "environment_share",
   "image_export",
   "image_read",
   "image_save",
@@ -88,7 +90,7 @@ const MAIN = [
   "voice_stop",
   "voice_tone",
 ];
-const TRAY = ["cli_execute", "show_window", "tray_hide", "tray_resize", "voice_mute", "voice_state"];
+const TRAY = ["cli_execute", "environment_share", "show_window", "tray_hide", "tray_resize", "voice_mute", "voice_state"];
 const PET = ["pet_hide", "pet_reset_position", "show_window", "voice_state"];
 const allow = (commands: string[]) => commands.map((c) => `allow-${c.replace(/_/g, "-")}`);
 
@@ -170,6 +172,13 @@ describe("Nexus capabilities", () => {
     expect(holders.map((c) => c.identifier)).toEqual(["default"]);
     expect(holders[0]!.windows).toEqual(["main"]);
     for (const c of capabilities) expect(ids(c).filter((p) => p.startsWith("dialog:")), c.identifier).toEqual([]);
+  });
+
+  it("the main window and the tray may share an environment through the native confirmation; only the main window keeps one indefinitely (environments 2.3)", () => {
+    const holders = (p: string) => capabilities.filter((c) => ids(c).includes(p)).flatMap((c) => c.windows ?? []).sort();
+    expect(holders("allow-environment-share")).toEqual(["main", "tray"]);
+    expect(holders("allow-environment-keep-forever")).toEqual(["main"]);
+    expect(PET).not.toContain("environment_share");
   });
 
   it("only the main window may read a match exchange file; the tray, the pet and any other window may not (boards 2.2)", () => {

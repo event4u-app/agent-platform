@@ -200,7 +200,7 @@ fn refused(program: &str, args: &[String]) -> String {
 }
 
 use gate::admit;
-pub use gate::{native_crowd_show, native_crowd_start};
+pub use gate::{native_crowd_show, native_crowd_start, native_env_keep_forever, native_env_share, native_env_share_for, native_env_share_for_preview, native_env_share_preview, Admitted};
 
 /// The only way to a process: `admit` checks the call and returns an
 /// `Admitted`, and only an `Admitted` builds the command.
@@ -259,6 +259,87 @@ mod gate {
         let mut a = native(&["crowd", "answer", id, "--start", "--from-window"]);
         a.env = Some((crate::crowd_confirm::CONFIRM_ENV, token));
         Ok(a)
+    }
+
+    fn env_checked(id: &str) -> Result<(), String> {
+        if crate::env_share_confirm::valid_env_id(id) {
+            Ok(())
+        } else {
+            Err("refused: not an environment id".into())
+        }
+    }
+
+    fn minutes_checked(minutes: u32) -> Result<String, String> {
+        if (1..=crate::env_share_confirm::MAX_MINUTES).contains(&minutes) {
+            Ok(format!("{minutes}m"))
+        } else {
+            Err("refused: the window shares for 1 to 30 minutes".into())
+        }
+    }
+
+    /// `agent-nexus environment share <id> --preview --for <N>m [--interface <i>] --json`, run by the
+    /// app itself (env_share_confirm.rs), never by a window: it reads what a share would set.
+    pub fn native_env_share_preview(id: &str, minutes: u32, iface: Option<&str>) -> Result<Admitted, String> {
+        env_checked(id)?;
+        let span = minutes_checked(minutes)?;
+        let mut args = vec!["environment", "share", id, "--preview", "--for", &span];
+        if let Some(i) = iface {
+            if !crate::env_share_confirm::valid_iface(i) {
+                return Err("refused: not an interface or address".into());
+            }
+            args.extend(["--interface", i]);
+        }
+        args.push("--json");
+        Ok(native(&args))
+    }
+
+    /// `agent-nexus environment lifetime <id> --share-for <N>m --preview --json` (the app's own call).
+    pub fn native_env_share_for_preview(id: &str, minutes: u32) -> Result<Admitted, String> {
+        env_checked(id)?;
+        let span = minutes_checked(minutes)?;
+        Ok(native(&["environment", "lifetime", id, "--share-for", &span, "--preview", "--json"]))
+    }
+
+    /// The confirmed share's environment: the token in agent-environment's variable, nowhere else.
+    fn env_confirmed(mut a: Admitted, token: String) -> Result<Admitted, String> {
+        if !(token.len() == 64 && token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+            return Err("refused: not a confirmation token".into());
+        }
+        a.env = Some((crate::env_share_confirm::CONFIRM_ENV, token));
+        Ok(a)
+    }
+
+    fn until_checked(until: &str) -> Result<(), String> {
+        if crate::env_share_confirm::valid_until(until) {
+            Ok(())
+        } else {
+            Err("refused: not an absolute deadline".into())
+        }
+    }
+
+    /// `agent-nexus environment share <id> --for <until> --interface <address> --from-window --json`
+    /// with the token the native dialog produced; the facts are the preview's absolute ones.
+    pub fn native_env_share(id: &str, until: &str, address: &str, token: String) -> Result<Admitted, String> {
+        env_checked(id)?;
+        until_checked(until)?;
+        if !crate::env_share_confirm::valid_iface(address) {
+            return Err("refused: not an address".into());
+        }
+        env_confirmed(native(&["environment", "share", id, "--for", until, "--interface", address, "--from-window", "--json"]), token)
+    }
+
+    /// `agent-nexus environment lifetime <id> --share-for <until> --from-window --json` with the token.
+    pub fn native_env_share_for(id: &str, until: &str, token: String) -> Result<Admitted, String> {
+        env_checked(id)?;
+        until_checked(until)?;
+        env_confirmed(native(&["environment", "lifetime", id, "--share-for", until, "--from-window", "--json"]), token)
+    }
+
+    /// `agent-nexus environment lifetime <id> --for never --json`, only after the native dialog's act
+    /// button (env_share_confirm.rs): the generic allowlist never carries `never`.
+    pub fn native_env_keep_forever(id: &str) -> Result<Admitted, String> {
+        env_checked(id)?;
+        Ok(native(&["environment", "lifetime", id, "--for", "never", "--json"]))
     }
 
     impl Admitted {
@@ -504,13 +585,55 @@ mod tests {
         }
         assert!(gate::native_crowd_start(id, "short".into()).is_err(), "a token is 64 lower-case hex characters");
 
-        let src = include_str!("cli.rs");
+        let src = include_str!("cli.rs").replace("\r\n", "\n");
         let prod = &src[..src.find("#[cfg(test)]").unwrap()];
-        assert_eq!(prod.matches("env = Some(").count(), 1, "one constructor sets an environment");
+        assert_eq!(prod.matches("env = Some(").count(), 2, "two constructors set an environment");
         assert_eq!(prod.matches("env: Some(").count(), 0);
-        let at = prod.find("env = Some(").unwrap();
+        let mut at = prod.match_indices("env = Some(").map(|(i, _)| i);
+        let (crowd, share) = (at.next().unwrap(), at.next().unwrap());
         let start_fn = prod.find("pub fn native_crowd_start").expect("the native start constructor");
-        assert!(at > start_fn && prod[start_fn..at].matches("pub fn ").count() == 1, "and it is the native start");
+        assert!(crowd > start_fn && prod[start_fn..crowd].matches("fn ").count() == 1, "the native crowd start");
+        let share_fn = prod.find("fn env_confirmed(").expect("the share confirmation");
+        assert!(share > share_fn && prod[share_fn..share].matches("fn ").count() == 1, "and the share's confirmed act");
+        assert_eq!(prod.matches("env_confirmed(native(").count(), 2, "used by the share and the longer share only");
+    }
+
+    #[test]
+    fn env_share_native_calls_check_their_values_and_only_the_acts_carry_the_token() {
+        let id = "shop.main";
+        let until = "2026-12-12T10:30:00.000Z";
+        let token = "cd".repeat(32);
+        for a in [gate::native_env_share_preview(id, 15, Some("en0")).unwrap(), gate::native_env_share_for_preview(id, 30).unwrap(), gate::native_env_keep_forever(id).unwrap()] {
+            assert_eq!(a.env(), None, "{:?}", a.args());
+            assert!(a.args().iter().all(|x| x != "--from-window"));
+        }
+        assert_eq!(gate::native_env_keep_forever(id).unwrap().args(), &s(&["environment", "lifetime", id, "--for", "never", "--json"])[..]);
+        let share = gate::native_env_share(id, until, "192.168.1.5", token.clone()).unwrap();
+        assert_eq!(share.env(), Some(("AGENT_ENVIRONMENT_SHARE_CONFIRM", token.as_str())));
+        let longer = gate::native_env_share_for(id, until, token.clone()).unwrap();
+        assert_eq!(longer.env(), Some(("AGENT_ENVIRONMENT_SHARE_CONFIRM", token.as_str())));
+        for bad in ["Shop.main", "shop", "shop.main\n", "--from-window", "../x", ""] {
+            assert!(gate::native_env_share_preview(bad, 15, None).is_err(), "{bad:?}");
+            assert!(gate::native_env_share_for_preview(bad, 15).is_err(), "{bad:?}");
+            assert!(gate::native_env_share(bad, until, "192.168.1.5", token.clone()).is_err(), "{bad:?}");
+            assert!(gate::native_env_share_for(bad, until, token.clone()).is_err(), "{bad:?}");
+            assert!(gate::native_env_keep_forever(bad).is_err(), "{bad:?}");
+        }
+        for m in [0, 31, 600] {
+            assert!(gate::native_env_share_preview(id, m, None).is_err(), "{m}");
+            assert!(gate::native_env_share_for_preview(id, m).is_err(), "{m}");
+        }
+        assert!(gate::native_env_share_preview(id, 15, Some("--from-window")).is_err());
+        assert!(gate::native_env_share(id, "30m", "192.168.1.5", token.clone()).is_err(), "only an absolute deadline");
+        assert!(gate::native_env_share(id, until, "-x", token.clone()).is_err());
+        assert!(gate::native_env_share(id, until, "192.168.1.5", "short".into()).is_err());
+        assert!(gate::native_env_share_for(id, until, "AB".repeat(32)).is_err(), "lower-case hex only");
+        // The generic path refuses every one of these shapes, whatever the window.
+        for w in ["main", "tray"] {
+            for args in [share.args().to_vec(), longer.args().to_vec(), gate::native_env_share_preview(id, 15, None).unwrap().args().to_vec(), gate::native_env_share_for_preview(id, 15).unwrap().args().to_vec(), gate::native_env_keep_forever(id).unwrap().args().to_vec()] {
+                assert!(admit(w, "agent-nexus", false, &args, None).is_err(), "{w} {args:?}");
+            }
+        }
     }
 
     #[test]
