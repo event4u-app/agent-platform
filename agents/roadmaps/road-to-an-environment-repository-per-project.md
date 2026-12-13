@@ -494,7 +494,7 @@ reaches every member's sessions.
       after a swap the lock's commit or unlink reaches the path behind the link (finds nothing there: `fetch` exits 255, `update-ref -d` leaves `b1.lock` and
       `packed-refs.lock` in the held folder); Windows refuses to rename a held folder (EBUSY), so the held forms have no
       window there. What stays: the lock paths (5.5e), the add's absolute `GIT_DIR` (5.5e).
-- [ ] **5.5e The tree add's git directory and git's absolute lock paths** (from 5.5b's measurement,
+- [x] **5.5e The tree add's git directory and git's absolute lock paths** (from 5.5b's measurement,
       `docs/evidence/git-midrun-2026-12-13.md`): (1) `addTreeHeld` (`NX:src/start-choice.ts:531`) holds the tree's
       parent but passes the git directory as an absolute `GIT_DIR`, so a git directory swapped during the add gets the
       add's writes there: measured on Linux, Windows and macOS, the branch's reflog `logs/refs/heads/<branch>` is
@@ -505,6 +505,32 @@ reaches every member's sessions.
       its lock in the held folder (a later change of that ref is refused until it goes). Closes when the
       add's git-directory writes are held (or the swap is shown to have no window) and the lock class is either closed
       or recorded in ADR-012 with what is trusted, each with a step sweep or a probe row.
+      done (2026-12-13): (1) `addTreeHeld` makes the add in two held phases: `git worktree add --no-checkout` in the
+      held git directory (`GIT_DIR=.`, git's placeholder under a random name there, removed), the tree folder under a
+      random name in the held parent with its `.git` and the entry's `gitdir` written by the confined write, the
+      checkout as `read-tree --reset -u HEAD` in the held entry (`GIT_DIR=.`; no ref update, where `reset --hard` moved
+      HEAD/ORIG_HEAD behind a link swapped in after the index), the rename into place, `post-checkout` in the tree
+      (`git hook run`, on git before 2.36 the hook file, `hookDirect`); a git directory that is a link is refused.
+      Probe rows `worktree-add-5.5e-entry` and `-checkout` (run 49081280124 of PR #186): stayed on Linux and macOS,
+      no swap on Windows (EBUSY/EPERM); Linux strace: after the swap only the lock calls are absolute
+      (`docs/evidence/git-midrun-2026-12-13.md` § The tree add of 5.5e). (2) Recorded in ADR-012 § The tree add's git
+      directory and git's lock files: what is trusted (no swap of the git directory while git holds a lock, no lock of
+      the same name behind such a link); every held git call that writes a ref looks again when git returns
+      (`gitHeld(...).changed`) and refuses or reports: the add, the `fresh` fetch, the removal's branch delete,
+      `project git --fetch`, Agent Environment's `setup` member fetch. What stays open: 5.5f. Tests:
+      `NX:tests/task-folder-confined.test.ts` (the git directory swept before/after every step of a plain and a task
+      tree add, red first; swapped during the branch's transaction, during the checkout by a smudge filter, a
+      checkout hook that must never run (red under `reset --hard`); the lock class pinned; post-checkout once / failing
+      / `hookDirect`; the removal's and the `fresh` fetch's mid-run swaps), `NX:tests/held-writes-elsewhere.test.ts`
+      (member fetch), `AE:tests/setup.test.ts` (5.5e), `tests/git-midrun-probe.test.mjs`. Codex read-only review:
+      two medium findings (hook on git before 2.36; a phase-1 swap's leftovers unnamed), both fixed with tests.
+- [ ] **5.5f Git's lock files by their full path** (from 5.5e, ADR-012 § The tree add's git directory and git's lock
+      files): git takes, commits and rolls back a lock file by an absolute path even in a held folder, so a folder
+      swapped for a link while git holds a lock in it has a lock of the same name behind the link renamed onto its ref
+      or index, or deleted; Nexus and Agent Environment detect the swap after git returns and refuse or report, they
+      cannot stop that one rename or unlink. Closes when git can name its lock files relative to its working directory
+      or a descriptor (a git option or release, measured by `scripts/probes/git-midrun.mjs` with no absolute lock call
+      after the swap), or when these writes no longer go through git.
 - [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
@@ -573,8 +599,8 @@ reaches every member's sessions.
       after every step, entry left reported for `removeTree` and `removeWorktree`, six git-directory link cases),
       `NX:gui/src/v3/worktrees.test.tsx` (toast en+de), `apps/agent-environment/tests/setup.test.ts` (absent sweep, two
       link cases). What stays is recorded in ADR-012 § The confined removal and the hold: the return on macOS and
-      Windows (5.5f), the instant before a now empty folder's `rmdir` (5.5f), and the moment between the link check and
-      git opening a folder, which is git's own run (5.5b's measurement, 5.5e).
+      Windows (5.5g), the instant before a now empty folder's `rmdir` (5.5g), and the moment between the link check and
+      git opening a folder, which is git's own run (5.5b's measurement, 5.5e). First
       review (Codex, read-only, 2026-12-13), fixed with a test each, seen red against the first version: the walk checks
       the removed folder's identity as the aside rename saw it before it removes anything, and a refused remove puts the
       entry back only while the name is free and the aside name still holds it; a remove stopped after part of a folder
@@ -586,13 +612,16 @@ reaches every member's sessions.
       tree and registration it checked; a registration that could not be read (not missing) is reported, a failed
       `update-ref -d` says the branch stayed, and a start's rollback and a lost name race append what stayed; the
       Windows chmod retry runs only while the name is the plain file seen; the hold's descriptor is closed on every way
-      out; `confined-ops`' interrupted-remove test stops the walk itself; snapshots compare bytes. Left as 5.5g:
-      `worktrees remove`'s own checks before the identity is taken (`NX:src/worktrees.ts`, changed concurrently).
+      out; `confined-ops`' interrupted-remove test stops the walk itself; snapshots compare bytes. Left as 5.5h:
+      `worktrees remove`'s own checks before the identity is taken (`NX:src/worktrees.ts`, changed concurrently). Left as
+      5.5i: settling a remove stopped part-way in each caller.
       Second pass, fixed with a test each: a start refuses a checkout whose `.git` holds a `commondir` (git and `worktree
       list` would name the other repository, which got the tree) and `commonDir` checks git's answer against the
       checkout's own `.git` (`gitDirAt` never takes an empty answer as the folder itself); `commondir` and `gitdir` are
       read as git reads them (trailing CR/LF only, joined without folding `..`), so a trailing space names a different
-      folder; `worktree repair` runs only while the new tree and its `.git` are the plain folder and file the add made;
+      folder; `worktree repair` runs only while the new tree and its `.git` are the plain folder and file the add made
+      (since 5.5e the add runs no repair: its `worktree add` and `read-tree` run the same link check, and its take-back
+      is bound to what it made);
       an aside name's tag records the moved entry's inode, and `recoverAsides` and Environment's undo finish a stopped
       remove only on that entry (an entry left by an earlier version is kept and reported); a hold inside a hold that
       cannot get back stops the outer one, and a git call checks its hold again after its guard; `linksBelow` looks at
@@ -601,7 +630,7 @@ reaches every member's sessions.
       during the branch delete is said; a lost name race whose half-made tree stayed stops the start, named; Environment's
       origin and clean checks read the held `.git` and its own parent, and its undo removes a member and a stranded
       removing entry by the held walk (it used `rmSync` by path, the same defect as (1)).
-- [ ] **5.5f What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
+- [ ] **5.5g What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
       and Windows the return from a hold is by the earlier folder's path (Node has no `fchdir`; macOS refuses
       `chdir("/dev/fd/N")`): a path swapped meanwhile ends at the file system's root instead of the folder left; (2) the
       instant between the `lstat` of a now empty folder of a removed tree and its `rmdir` by name, in which an empty
@@ -610,12 +639,29 @@ reaches every member's sessions.
       path on macOS) or `rmdir` relative to a descriptor and the hold uses it, with
       `NX:tests/confined-held.test.ts`'s return test asserting the folder left on every platform; re-check on each Node
       major.
-- [ ] **5.5g `worktrees remove`'s checks bound to the tree it removes** (from 5.5d's Codex review): `removeTree`
+- [ ] **5.5h `worktrees remove`'s checks bound to the tree it removes** (from 5.5d's Codex review): `removeTree`
       (`NX:src/worktrees.ts`) decides on the listed HEAD (merged) and the ignored files by path before
       `removeLinkedTree` takes the tree's and its registration's identity, so another linked tree of the same repository
       put at the path in between is removed on the first tree's checks. Closes when the identity is taken before those
       checks and passed through (the HEAD bound to it), with a step sweep that puts a second linked tree at the path
       after every step. Not done in 5.5d because the tree-removal start-claim lane changed `removeTree` at the same time.
+- [ ] **5.5i A remove stopped part-way, settled by each caller** (from 5.5d's second Codex review, M9): since 5.5d a
+      recursive `removeConfined` that stopped after part of a folder went throws "removed in part" and leaves the rest
+      under its aside name (`.<name>.<pid>-<tag>.removing`). Only `recoverAsides` finishes such an entry, and it runs
+      on four folders: a provider's profiles (`NX:src/profiles.ts:271`, `:770`), a shared profile (`NX:src/share.ts:193`)
+      and the held store (`NX:src/store-guard-io.ts:85`, `SW:src/store-guard-io.ts:86`). Every other caller drops or
+      rethrows the error, and the rest stays aside with nothing to finish it or say it is there:
+      the vault (`NX:src/library.ts:314`, `:334`, `:337`: a replaced copy removed in part leaves the session without a
+      copy, under no name, while its row stays; `:405` a restore's take-back), the file journal
+      (`NX:src/files/journal.ts:158`, `:261`, `:317`, `:323`, `:391`, `:396`), the legacy profile migration's old
+      folder in the root (`NX:src/profiles.ts:1008`; `:992` is in `<root>/claude`, which `listProfiles` recovers),
+      a start's take-back of a half-made tree (`NX:src/start-choice.ts:670`, `:688`, `:725`; reported in the start's
+      error, never finished) and `dropTree` (`:930`, `:941`; reported as kept or left), and Agent Environment's undo
+      (`AE:src/setup.ts:716`, `:777`; reported). Evidence: `NX:tests/confined-held.test.ts` "a removal stopped
+      part-way leaves the rest aside" shows the `.removing` entry staying; no caller above calls `recoverAsides` on its folder (`grep -rn recoverAsides(`).
+      Closes when each caller either finishes its own folder's aside entries where it already reads the folder (the
+      vault and the journal on their next read, the root on the migration's next run) or reports the entry by name in
+      its result, each with a test that stops the walk part-way and checks the caller's outcome.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 

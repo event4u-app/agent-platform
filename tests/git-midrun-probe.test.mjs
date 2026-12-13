@@ -135,3 +135,12 @@ test("the probe measures each git call 5.5 lists, held (GIT_DIR) and by path (-C
   }
   assert.equal(new Set(CASES.map((c) => c.id)).size, CASES.length, "ids are unique");
 });
+
+test("the probe measures Nexus' two-phase tree add of 5.5e, each phase with the git directory swapped", () => {
+  const add = CASES.filter((c) => c.id.startsWith("worktree-add-5.5e-"));
+  assert.deepEqual(add.map((c) => c.id).sort(), ["worktree-add-5.5e-checkout", "worktree-add-5.5e-entry"]);
+  for (const c of add) {
+    assert.equal(c.swapped, "<main>/.git");
+    assert.match(c.form, /^held <main>\/\.git.*GIT_DIR=\./);
+  }
+});

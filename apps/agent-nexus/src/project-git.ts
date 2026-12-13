@@ -15,7 +15,7 @@ import { normalizePath } from "./mappings.js";
 import { inConfined, type ConfinedDir } from "./plain-dir.js";
 import { ProjectError, type Member, type Project } from "./projects.js";
 import { fetched } from "./provenance.js";
-import { confinedAt, gitDirLink, gitHeld, GIT_WRITES, plainFolderIn } from "./start-choice.js";
+import { changedWhileGitRan, confinedAt, gitDirLink, gitHeld, GIT_WRITES, plainFolderIn } from "./start-choice.js";
 
 /** `--fetch` brings refs from a member's remote: outside content (8.1). */
 export const FETCHED = fetched("git remote: one project member's refs (project git --fetch)");
@@ -164,7 +164,7 @@ export function fetchMember(m: Member): { member: string; ok: boolean; error?: s
   } catch (e) {
     return { member: m.path, ok: false, error: (e as Error).message };
   }
-  let r: { status: number | null; stderr?: string; error?: Error };
+  let r: { status: number | null; stderr?: string; error?: Error; changed?: boolean };
   try {
     // A remote given as a relative folder is resolved from git's working directory, here the git directory, not the
     // member: it is refused rather than fetched from somewhere else.
@@ -179,6 +179,7 @@ export function fetchMember(m: Member): { member: string; ok: boolean; error?: s
   } catch (e) {
     return { member: m.path, ok: false, error: (e as Error).message };
   }
+  if (r.changed) return { member: m.path, ok: false, error: changedWhileGitRan(held, "fetched") };
   if (r.status === 0) return { member: m.path, ok: true };
   const last = (r.stderr ?? "").trim().split(/\r?\n/).filter(Boolean).pop() ?? (r.error ? r.error.message : `git exited ${r.status}`);
   return { member: m.path, ok: false, error: last.replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s/]*@/gi, "$1") };

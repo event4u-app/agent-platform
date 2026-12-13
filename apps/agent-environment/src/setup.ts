@@ -381,6 +381,9 @@ function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcom
     if (e instanceof EnvError) throw e;
     return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
   }
+  // Swapped while git ran (5.5e): git's own writes stayed in the held .git, but git names its lock files by their full
+  // path, so this fetch is never reported as done.
+  if (!stillConfined(held)) return { result: "failed", reason: `${held.dir} changed while git fetched; git names its lock files by their full path, so a lock file of the same name behind the link may have been renamed onto its ref there or deleted (ADR-012 of Agent Nexus, Git's lock files)` };
   return r.status === 0 ? { result: "fetched", reason: null } : { result: "failed", reason: firstLine(r.stderr) };
 }
 

@@ -179,6 +179,48 @@ what Windows gives for a 128-bit file id, not checked here). A file system witho
   stable index (`ino` 0, as FAT/exFAT may give) has nothing to pin; Agent Environment pins nothing
   there and says so for `project pin`.
 
+## The tree add's git directory and git's lock files (environment-repository 5.5e, 2026-12-13)
+
+**The add, held in both folders.** `git worktree add` writes into two folders: the tree and the
+git directory. One process holds one working directory, so a start splits the add
+(`addTreeHeld`). The branch, its reflog and the tree's entry `worktrees/<id>` are made by
+`git worktree add --no-checkout` in the git directory held, `GIT_DIR=.`. The tree folder is made in its
+parent held, under a random name. The two files that link tree and entry are written by the
+confined write, as `git worktree repair` would. The checkout is `read-tree --reset -u HEAD` in the
+entry held, `GIT_DIR=.`: it writes the index and the files and no ref, where `reset --hard` (what
+`worktree add` runs) also moves HEAD and ORIG_HEAD, and that update reached an entry behind a link
+swapped in after the index. Then one rename by plain names places the tree, and `post-checkout` runs
+in it (`git hook run`; on git before 2.36 the hook file itself, as git would start it); a tree the
+hook moved or swapped for a link is refused, never handed to the session. A git directory that is a link is refused (before 5.5e such a repository got a tree with no
+pin). Evidence: the 5.5e rows of `docs/evidence/git-midrun-2026-12-13.md`, and the step sweeps and
+mid-run swaps in `tests/task-folder-confined.test.ts`.
+
+**What stays trusted: git's lock files.** Git names a lock file by its full path, made absolute
+when it takes the lock, even under `GIT_DIR=.` (strace, Linux; the macOS rows leave the same
+locks; Windows refuses to rename a held folder). Its commit (a rename onto the ref or the index)
+and its rollback (an unlink) go by that path. So when the folder git writes in is swapped for a
+link *while git runs*, between taking a lock and committing it:
+
+- a file of the lock's name behind the link is renamed onto its ref or index there, or deleted.
+  Pinned by the test "git's lock file of the same name behind the link is committed there";
+- git's own lock stays in the held (moved) folder, and a later change of that ref is refused until
+  someone removes it. So does whatever else the call made there (a new branch, its reflog, a tree's
+  entry): the moved folder is reached only by a path now, and Nexus takes nothing back by a path.
+
+Nothing else git writes in these calls goes by an absolute path (the strace rows). Nexus cannot
+stop that one rename or unlink. Node has no `renameat`, git takes no descriptor, and a native helper
+(the panel's option (b)) would not reach inside git's own run either. What Nexus does: every held
+git call that writes a ref looks again when git returns (`gitHeld(...).changed`). If the folder
+is not the one it held, the step is refused or reported, never taken as done. The tree add then
+takes back what it made in reach, the `fresh` fetch refuses the start, a removal reports that its
+branch delete ran in a swapped folder, and a project's member fetch (Nexus' `project git --fetch`
+and Agent Environment's `setup`) fails with that reason. Each names this section. What is trusted,
+then: **that no one swaps the git directory while git holds a lock in it, and that no lock of the
+same name waits behind such a link.** Whoever can do that runs as the person, inside the person's
+own repository, at that moment. *Revisit-if:* git gains a way to
+name lock files relative to the working directory or a descriptor, or Nexus stops driving git for
+these writes. Roadmap step 5.5f keeps this open until then.
+
 ## The confined removal and the hold (environment-repository 5.5d, 2026-12-13)
 
 Node has `chdir` but no `fchdir`, `openat`, `unlinkat` or `mkdirat`. The writes around a tree
@@ -191,7 +233,7 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   step (`removeTreeHeld`, `NX:tests/confined-held.test.ts`, whose sweep steps inside the walk).
   The removed folder must still be the one the aside rename moved before anything in it goes; a
   remove that stops after part of the folder went leaves the rest under its aside name (cleaned up
-  by `recoverAsides`), never a half-removed folder back under its name. On Windows a read-only file
+  by `recoverAsides`, which only some callers run: environment-repository 5.5i), never a half-removed folder back under its name. On Windows a read-only file
   (git's objects) is made writable and removed only while its name is the plain file seen. An
   aside name's tag records the low 32 bits of the moved entry's inode: a stopped remove is finished
   (`recoverAsides`, Agent Environment's undo) only on that entry, and one left by an earlier version
@@ -200,18 +242,18 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   the outer folder stops the outer one.
   Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
   an empty folder put at that name inside the removed, aside-named tree would be removed instead
-  (environment-repository 5.5f), and on Windows the instant between that re-check and the `chmod`.
+  (environment-repository 5.5g), and on Windows the instant between that re-check and the `chmod`.
 - **The way back from a hold.** On Linux the folder left is held open and returned to through
   `/proc/self/fd/<fd>`. On macOS `chdir("/dev/fd/<fd>")` is refused (`ENOTDIR`, measured with Node
   26 on macOS 26) and Windows has no such path, so there the return is by the folder's path and its
   identity is checked after: a path that now reaches another folder (the earlier one swapped for a
   link while the hold ran) makes the file system's root the working directory, never that folder.
   Trusted there: nothing is done in the earlier folder after the return; the cost is that a process
-  whose working directory was swapped ends at `/` (or the drive's root) (environment-repository 5.5f). Windows refuses to rename
+  whose working directory was swapped ends at `/` (or the drive's root) (environment-repository 5.5g). Windows refuses to rename
   the held folder and the folders above it, so a swap during the hold itself cannot happen there.
 - **Bound to what was checked.** A remove may be given the identity the caller checked
   (`removeConfined(…, {expect})`); the tree and its `worktrees/<id>` entry are removed only while
-  each is the folder checked (`dropTree`), and an entry that stays after the tree went is reported
+  each is the folder checked (`dropTree`, and the tree add's own take-back), and an entry that stays after the tree went is reported
   (`registrationLeft`, `MadeWorktree` removal's `left`), never hidden.
 - **A held git directory's own folders.** Git opens `objects`, `refs`, `logs` (and a linked tree's
   common directory) by name after it starts. A git directory holding a link among its entries or
@@ -224,7 +266,7 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   `..`). The scan looks at every folder it entered once more when it ends. Trusted: the moment between that check and git opening a folder, which
   is git's own run (environment-repository 5.5b's measurement, 5.5e); the sweeps observe steps at
   the return of a Node call and cannot step inside git's run. `worktrees remove`'s own checks
-  before the identity is taken are environment-repository 5.5g.
+  before the identity is taken are environment-repository 5.5h.
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 
