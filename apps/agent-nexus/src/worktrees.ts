@@ -87,7 +87,14 @@ const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
  * A tree's path as a key (agent-config's verdicts, the listing, the round): on Windows `/` and `\` are one separator and
  * case does not count; elsewhere a `\` is part of a folder name, so `/r/a\b` and `/r/a/b` are two trees (4.8 (6)).
  */
-const keyOf = (p: string, platform: NodeJS.Platform = process.platform) => pathKey(p.replace(platform === "win32" ? /[\\/]+$/ : /\/+$/, ""), platform);
+const keyOf = (p: string, platform: NodeJS.Platform = process.platform) => {
+  const win = platform === "win32";
+  const trailing = win ? /[\\/]+$/ : /\/+$/;
+  const stripped = p.replace(trailing, "");
+  // A root keeps one separator: `/` is not ``, and on Windows `C:\` is not `C:` (that drive's current folder).
+  const root = stripped === "" || (win && /^[a-z]:$/i.test(stripped));
+  return pathKey(root ? p.replace(trailing, "/") : stripped, platform);
+};
 /**
  * A path's shape for matching folder names, trailing slashes dropped: a Windows path (on Windows, or spelled with a drive
  * or a share) reads `\` as `/`; elsewhere a `\` is part of a folder name (4.8 (6)).

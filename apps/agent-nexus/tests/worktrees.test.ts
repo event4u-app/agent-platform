@@ -869,6 +869,12 @@ test("inventoryVerdicts 4.8 (6) Windows CI: agent-config's `C:/…` rows meet Ne
   assert.equal(v.size, 2);
   assert.deepEqual(v.get(treeKey("C:\\Users\\me\\env\\.worktrees\\t\\api", "win32")), { removable: true, reasons: [] });
   assert.equal(v.get(treeKey("c:\\users\\ME\\env\\.worktrees\\t\\lib\\", "win32"))?.removable, false);
+  // Review finding (Codex): dropping trailing separators never strips a root down to nothing or to a bare drive.
+  assert.notEqual(treeKey("/", "win32"), treeKey("C:\\Users\\me\\env\\.worktrees\\t\\api", "win32"));
+  assert.equal(treeKey("/", "win32"), "\\");
+  assert.equal(treeKey("//", "linux"), "/");
+  assert.equal(treeKey("C:\\", "win32"), "c:\\", "C: alone names the drive's current folder, not its root");
+  assert.equal(treeKey("C:/", "win32"), treeKey("c:\\\\", "win32"));
   // The key is for comparison only: what is shown or passed on keeps its own spelling.
   assert.equal(treeKey("C:/Users/me/env/.worktrees/t/api", "win32"), "c:\\users\\me\\env\\.worktrees\\t\\api");
 });
