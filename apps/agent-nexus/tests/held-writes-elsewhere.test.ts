@@ -61,7 +61,7 @@ test("removeTree: with no swap the clean tree and its registration go, its branc
   assert.equal(fs.existsSync(m.dir), false);
   const repo = path.join(root, "app");
   assert.doesNotMatch(ok(repo, "worktree", "list"), /t1/);
-  assert.deepEqual(fs.readdirSync(path.join(repo, ".git", "worktrees")), []);
+  assert.equal(fs.existsSync(path.join(repo, ".git", "worktrees")), false, "the empty worktrees/ goes, as git removes it");
   assert.equal(ok(repo, "branch", "--list", m.branch).replace(/^[*+ ]+/, ""), m.branch, "the branch is never deleted");
   assert.equal(calls.some((a) => a.startsWith("worktree remove")), false, calls.join("\n"));
 });
@@ -78,6 +78,35 @@ test("removeTree: a tree with a submodule's git folder in its entry stays, as gi
   assert.equal(r.removed, false);
   assert.match(r.refused ?? "", /submodule/);
   assert.ok(fs.existsSync(path.join(m.dir, "a.txt")));
+});
+
+test("removeTree: a tree whose .git file names another tree's registration stays, and that registration too", () => {
+  const made = new Map<string, MadeWorktree>();
+  const root = realTmp("nx-held-");
+  withTree(made)(root);
+  const a = made.get(root)!;
+  const b = newWorktree(path.join(root, "app"), "claude", { name: "t2", base: "here" });
+  fs.writeFileSync(path.join(a.dir, ".git"), fs.readFileSync(path.join(b.dir, ".git"), "utf8"));
+  const r = removeTree(a.dir, { yes: true }, removeDeps());
+  assert.equal(r.removed, false);
+  assert.match(r.refused ?? "", /names another tree/);
+  assert.ok(fs.existsSync(path.join(a.dir, "a.txt")));
+  assert.match(ok(path.join(root, "app"), "worktree", "list"), /t2/);
+});
+
+test("removeTree: core.worktree set for the tree cannot point the cleanliness check at a clean copy", () => {
+  const made = new Map<string, MadeWorktree>();
+  const root = realTmp("nx-held-");
+  withTree(made)(root);
+  const m = made.get(root)!;
+  const clean = path.join(root, "clean");
+  fs.cpSync(m.dir, clean, { recursive: true });
+  ok(path.join(root, "app"), "config", "extensions.worktreeConfig", "true");
+  ok(m.dir, "config", "--worktree", "core.worktree", clean);
+  fs.writeFileSync(path.join(m.dir, "a.txt"), "changed");
+  const r = removeTree(m.dir, { yes: true }, removeDeps());
+  assert.equal(r.removed, false, "an edited tree stays");
+  assert.equal(fs.readFileSync(path.join(m.dir, "a.txt"), "utf8"), "changed");
 });
 
 test("removeTree: the tree's folder (.worktrees) swapped for a link before or after any step deletes nothing behind it", () => {
@@ -98,6 +127,8 @@ test("removeTree: the tree itself swapped for a link before or after any step de
     removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
   }, (victim) => {
     fs.cpSync([...made.values()].at(-1)!.dir, victim, { recursive: true, force: true });
+    // Only the copy: an untracked marker would give a removal by path a reason to refuse.
+    fs.rmSync(path.join(victim, "theirs"));
   });
   assert.deepEqual(r.changes, []);
 });
@@ -157,6 +188,18 @@ test("fetchMember: a member that is a linked tree is fetched in its own entry of
   const r = fetchMember(m);
   assert.equal(r.ok, false);
   assert.match(r.error ?? "", /symbolic link/);
+});
+
+test("fetchMember: a remote given as a relative folder is refused, not resolved from the git directory", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const dir = path.join(root, "member");
+  ok(dir, "remote", "set-url", "origin", "../origin.git");
+  const before = ok(dir, "rev-parse", "origin/main");
+  const r = fetchMember(member(root));
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /relative folder/);
+  assert.equal(ok(dir, "rev-parse", "origin/main"), before);
 });
 
 test("fetchMember: the member's git directory swapped for a link before or after any step gets no ref or object behind it", () => {
