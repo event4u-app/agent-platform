@@ -19,7 +19,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { confineBelow, confineDir, copyTreeConfined, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
+import { confineBelow, confineDir, copyTreeConfined, recoverAsides, removeConfined, RemovedInPart, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "../plain-dir.js";
 import { existingConfined, listConfined, readConfined, readConfinedText } from "../plain-read.js";
 import { FileRefused } from "./paths.js";
 import type { TreeHash } from "./hash.js";
@@ -155,7 +155,7 @@ export class Journal {
       this.save(e);
       return e;
     } catch (err) {
-      removeConfined(jc, id, { recursive: true });
+      this.removeIn(jc, id);
       throw err;
     }
   }
@@ -258,7 +258,16 @@ export class Journal {
   private remove(id: string): void {
     this.entryDir(id);
     const jc = this.found();
-    if (jc) removeConfined(jc, id, { recursive: true });
+    if (jc) this.removeIn(jc, id);
+  }
+
+  /** A recursive remove whose stopped rest is left aside: the name is free, and the next prune finishes it. */
+  private removeIn(jc: ConfinedDir, name: string): void {
+    try {
+      removeConfined(jc, name, { recursive: true });
+    } catch (e) {
+      if (!(e instanceof RemovedInPart)) throw e;
+    }
   }
 
   drop(id: string, waitMs = 3000): void {
@@ -289,6 +298,8 @@ export class Journal {
   }
 
   private clearLocked(): number {
+    const jc = this.found();
+    if (jc) recoverAsides(jc);
     let n = 0;
     for (const e of this.list()) {
       if (e.state === "applying" || e.state === "undoing" || e.state === "prepared") continue;
@@ -307,6 +318,7 @@ export class Journal {
   prune(now = Date.now()): void {
     const jc = this.found();
     if (!jc) return;
+    recoverAsides(jc);
     const old = (ms: number) => now - ms > KEEP_DAYS * 86_400_000;
     for (const n of listConfined(jc)) {
       if (!/^[0-9]{13}-[0-9a-f]{8}$/.test(n)) continue;
@@ -314,13 +326,13 @@ export class Journal {
       const entry = this.found(n);
       const text = entry && readConfinedText(entry, "entry.json");
       if (!entry || !present(path.join(entry.dir, "entry.json"))) {
-        if (now - created > 60_000) removeConfined(jc, n, { recursive: true });
+        if (now - created > 60_000) this.removeIn(jc, n);
         continue;
       }
       try {
         JSON.parse(text ?? "");
       } catch {
-        if (old(created)) removeConfined(jc, n, { recursive: true });
+        if (old(created)) this.removeIn(jc, n);
       }
     }
     const all = this.list();
@@ -388,12 +400,12 @@ export class Journal {
           if (!stillConfined(jc)) throw moved();
           continue; // another contender took it aside first
         }
-        if (lockIsStale(jc, aside)) removeConfined(jc, aside, { recursive: true });
+        if (lockIsStale(jc, aside)) this.removeIn(jc, aside);
         else {
           try {
             renameConfined(jc, aside, ".lock");
           } catch {
-            removeConfined(jc, aside, { recursive: true });
+            this.removeIn(jc, aside);
           }
         }
         continue;
