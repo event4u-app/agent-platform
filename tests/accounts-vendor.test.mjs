@@ -1,4 +1,4 @@
-// Each product carries the shared account layer (keychain, credentials, locks)
+// Each product carries the shared account layer (keychain, credentials, locks, session pin)
 // as a generated copy of packages/accounts (step 6.3, R5: bundled at build time,
 // never a runtime dependency). The copy may differ from the package only in its
 // header and import specifiers, and each product's src/<module>.ts stays a thin
@@ -14,7 +14,7 @@ import { drift, TARGET, vendored, write } from "../packages/accounts/bin/vendor.
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch"];
-const MODULES = ["agy-keychain", "credentials", "keychain", "locks"];
+const MODULES = ["agy-keychain", "credentials", "keychain", "locks", "session-pin"];
 
 const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 

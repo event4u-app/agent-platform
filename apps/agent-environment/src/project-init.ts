@@ -1,7 +1,9 @@
 // `project init`: reads a project's checkouts and proposes the project section of agent-environment.yml
 // (environment-repository roadmap 2.3). Reads Git's own files, starts no process, never copies a credential.
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isMap, type Node, parseDocument } from "yaml";
 
 import { refused, usage } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
@@ -18,7 +20,18 @@ export interface ProjectInitInput {
   readonly write: boolean;
   readonly guard: GuardInput;
   readonly falsePositive: readonly number[];
+  /** An existing file gains the members it does not list (roadmap 4.1); everything else in it stays as written. */
+  readonly update?: boolean;
+  /** With `update` and `write`: the version the proposal was shown at; a file changed since is refused. */
+  readonly expect?: string;
+  /** Tests only: runs between the last version check and the replace, where another writer could land. */
+  readonly beforeReplace?: () => void;
 }
+
+/** What `--update` would change: a member to add, or one whose checkout differs from the file (shown, never written). */
+export type ProjectInitChange =
+  | { readonly change: "add"; readonly member: string; readonly path: string }
+  | { readonly change: "differs"; readonly member: string; readonly path: string; readonly key: "remote" | "branch"; readonly file: string | null; readonly disk: string };
 
 export interface ProjectInitMember {
   readonly name: string;
@@ -36,6 +49,10 @@ export interface ProjectInitResult {
   readonly members: readonly ProjectInitMember[];
   readonly undecided: readonly { readonly key: string; readonly reason: string }[];
   readonly read: readonly string[];
+  /** Only with `--update`: the existing file's version (what `--expect` takes) and the changes. */
+  readonly update?: true;
+  readonly version?: string;
+  readonly changes?: readonly ProjectInitChange[];
 }
 
 /** The branch names `setup` may pass to Git (the manifest's own rule). */
@@ -151,8 +168,8 @@ export function projectInit(input: ProjectInitInput): ProjectInitResult {
     seen.add(n);
   });
 
-  const name = input.name ?? path.basename(targetDir).toLowerCase().replace(/-environment$/, "");
-  if (!PROJECT_ID.test(name)) throw usage(`${JSON.stringify(name)} is no project id (${PROJECT_ID.source}); name it: --name <id>`);
+  if (input.update && input.name !== undefined) throw usage("project init --update keeps the file's name; it takes no --name");
+  if (!input.update && input.expect !== undefined) throw usage("--expect is the version --update showed; it goes with --update --write");
 
   const undecided: { key: string; reason: string }[] = [];
   const read: string[] = [];
@@ -188,6 +205,11 @@ export function projectInit(input: ProjectInitInput): ProjectInitResult {
     return { name: n, path: rel, remote, branch };
   });
 
+  if (input.update) return projectUpdate(input, targetDir, target, members, undecided, read);
+
+  const name = input.name ?? path.basename(targetDir).toLowerCase().replace(/-environment$/, "");
+  if (!PROJECT_ID.test(name)) throw usage(`${JSON.stringify(name)} is no project id (${PROJECT_ID.source}); name it: --name <id>`);
+
   const L: string[] = ["schema: 1", `name: ${q(name)}`, "project:", `  main: ${q((members[0] as ProjectInitMember).name)}`, "  members:"];
   for (const m of members) {
     L.push(`    ${q(m.name)}:`, `      path: ${q(m.path)}`);
@@ -217,13 +239,152 @@ export function projectInit(input: ProjectInitInput): ProjectInitResult {
   return result(true);
 }
 
+/** The version `--update` shows and `--expect` checks: the file's bytes, nothing else. */
+export function fileVersion(text: string): string {
+  return crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+/** The existing file's text; a symlink, a missing file or one without a project section is refused. */
+function existingProjectFile(target: string): string {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(target);
+  } catch {
+    const dir = path.dirname(target);
+    const aside = fs.readdirSync(dir).filter((n) => n.startsWith(`.${MANIFEST_FILE}.`) && n.endsWith(".old"));
+    if (aside.length)
+      throw refused(`${target} is missing and an update that stopped half-way left it at ${aside.map((n) => path.join(dir, n)).join(", ")}; rename it back to ${MANIFEST_FILE}, then run again`, { target, kept: aside.map((n) => path.join(dir, n)) });
+    throw usage(`no ${MANIFEST_FILE} to update in ${dir}; run project init without --update to propose one`);
+  }
+  if (st.isSymbolicLink()) throw refused(`${target} is a symlink; project init --update writes only a file of its own`, { target });
+  if (!st.isFile()) throw refused(`${target} is not a file`, { target });
+  return fs.readFileSync(target, "utf8");
+}
+
+/**
+ * `--update`: the file as the person wrote it, with the members it does not list yet appended to
+ * `project.members` as text (comments, order, quoting and line ends stay). A member whose checkout
+ * differs from the file is reported, never rewritten; main, modules and the environment section are
+ * never touched. Written only at the version shown, replacing the file in one rename.
+ */
+function projectUpdate(
+  input: ProjectInitInput,
+  targetDir: string,
+  target: string,
+  onDisk: readonly ProjectInitMember[],
+  undecidedAll: readonly { key: string; reason: string }[],
+  read: readonly string[],
+): ProjectInitResult {
+  const text = existingProjectFile(target);
+  const version = fileVersion(text);
+  const parsed = parseProjectFile(text.replace(/\r\n/g, "\n"), targetDir);
+  if (!parsed.file) throw refused(`${target} is no valid project file: ${parsed.errors.map((e) => `${e.key}: ${e.message}`).join("; ")}`, { target, errors: parsed.errors });
+  const project = parsed.file.project;
+  if (!project) throw usage(`${target} has no project section to update; project init --update adds members to one`);
+
+  const byPath = new Map(Object.entries(project.members).map(([n, m]) => [m.path, n] as const));
+  const changes: ProjectInitChange[] = [];
+  const added: ProjectInitMember[] = [];
+  for (const m of onDisk) {
+    const known = byPath.get(m.path);
+    if (known !== undefined) {
+      const f = project.members[known] as { remote?: string; branch?: string };
+      if (m.remote !== null && (f.remote ?? null) !== m.remote) changes.push({ change: "differs", member: known, path: m.path, key: "remote", file: f.remote ?? null, disk: m.remote });
+      if (m.branch !== null && (f.branch ?? null) !== m.branch) changes.push({ change: "differs", member: known, path: m.path, key: "branch", file: f.branch ?? null, disk: m.branch });
+      continue;
+    }
+    if (Object.hasOwn(project.members, m.name)) throw usage(`member name ${m.name} is already used by ${target} for ${(project.members[m.name] as { path: string }).path}; name this one: --repo <name>=<dir>`);
+    added.push(m);
+    changes.push({ change: "add", member: m.name, path: m.path });
+  }
+
+  let yaml = text;
+  if (added.length) {
+    const doc = parseDocument(text, { prettyErrors: false });
+    const section = doc.get("project", true);
+    const members = isMap(section) ? section.get("members", true) : undefined;
+    if (!isMap(members) || members.flow || !members.range || !members.items.length) throw refused(`${target}: project.members is not a block mapping; add the members by hand`, { target });
+    const firstKey = members.items[0]?.key as Node | undefined;
+    const keyAt = firstKey?.range?.[0] ?? members.range[0];
+    const indent = " ".repeat(keyAt - (text.lastIndexOf("\n", keyAt - 1) + 1));
+    const L: string[] = [];
+    for (const m of added) {
+      L.push(`${indent}${q(m.name)}:`, `${indent}  path: ${q(m.path)}`);
+      if (m.remote !== null) L.push(`${indent}  remote: ${JSON.stringify(m.remote)}`);
+      if (m.branch !== null) L.push(`${indent}  branch: ${q(m.branch)}`);
+    }
+    const at = members.range[1];
+    const before = text.slice(0, at);
+    // The line end of the members block's last line (a file may mix them; the block's own is kept).
+    const nl = before.lastIndexOf("\n");
+    const eol = nl > 0 && before[nl - 1] === "\r" ? "\r\n" : "\n";
+    const lead = before.endsWith("\n") ? "" : eol;
+    yaml = `${before}${lead}${L.join(eol)}${eol}${text.slice(at)}`;
+    const check = parseProjectFile(yaml.replace(/\r\n/g, "\n"), targetDir);
+    if (!check.file?.project) throw refused(`the updated file does not parse: ${check.errors.map((e) => `${e.key}: ${e.message}`).join("; ")}`, { target });
+  }
+
+  const addedNames = new Set(added.map((m) => m.name));
+  const undecided = undecidedAll.filter((u) => addedNames.has(u.key.split(".")[2] as string));
+  const result = (written: boolean): ProjectInitResult => ({ name: parsed.file!.name, target, written, yaml, members: added, undecided, read: [...read].sort(), update: true, version, changes });
+  if (!input.write) return result(false);
+  if (input.expect === undefined) throw usage(`project init --update --write writes only what was shown: pass --expect ${version}`);
+  if (input.expect !== version) throw refused(`${target} changed since it was shown (version ${version}, not ${input.expect}); nothing was written. Run project init --update again`, { target, version });
+  if (!added.length) return result(false);
+
+  guardCheck("environment.manifest", yaml, input.guard, input.falsePositive);
+  const tmp = path.join(targetDir, `.${MANIFEST_FILE}.${process.pid}.${Date.now().toString(36)}.tmp`);
+  const old = path.join(targetDir, `.${MANIFEST_FILE}.${process.pid}.${Date.now().toString(36)}.old`);
+  const changed = () => refused(`${target} changed while it was being updated; nothing was written`, { target });
+  try {
+    fs.writeFileSync(tmp, yaml, { flag: "wx" });
+    if (fileVersion(existingProjectFile(target)) !== version) throw changed();
+    input.beforeReplace?.();
+    // Never a rename over the file: it is moved aside (taking whatever is there at that instant), checked
+    // again, and the new text is published only where no file is. An edit that lands at any point stays.
+    fs.renameSync(target, old);
+    if (fileVersion(fs.readFileSync(old, "utf8")) !== version) {
+      restore(old, target);
+      throw changed();
+    }
+    try {
+      publishExclusive(tmp, target);
+    } catch (e) {
+      restore(old, target);
+      throw (e as { exit?: number }).exit === 2 ? changed() : e;
+    }
+    fs.rmSync(old, { force: true });
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  return result(true);
+}
+
+/**
+ * Put the moved-aside file back. When someone wrote a new file there meanwhile, theirs stays and the
+ * moved-aside one is kept beside it, named in the error, never deleted.
+ */
+function restore(old: string, target: string): void {
+  try {
+    publishExclusive(old, target);
+    fs.rmSync(old, { force: true });
+  } catch {
+    throw refused(`${target} was written by someone else while it was being updated; nothing of this update was written, and the file as it was is kept at ${old}`, { target, kept: old });
+  }
+}
+
 const LINK_FALLBACK = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EOPNOTSUPP"]);
 
 /**
  * Put `tmp` at `target` without ever replacing a file: a hard link, else (where
  * links are unsupported) an exclusive copy. Either way an existing target is refused.
  */
-export function publishExclusive(tmp: string, target: string, link: (from: string, to: string) => void = fs.linkSync): void {
+export function publishExclusive(
+  tmp: string,
+  target: string,
+  link: (from: string, to: string) => void = fs.linkSync,
+  copy: (from: string, to: string) => void = (from, to) => fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL),
+): void {
   const exists = (): never => {
     throw refused(`${target} exists; project init never replaces a file`, { target });
   };
@@ -234,14 +395,24 @@ export function publishExclusive(tmp: string, target: string, link: (from: strin
     if (code === "EEXIST") exists();
     if (!LINK_FALLBACK.has(code)) throw e;
     try {
-      fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
+      copy(tmp, target);
     } catch (c) {
       if ((c as NodeJS.ErrnoException).code === "EEXIST") exists();
+      // The copy was exclusive, so a file at the target now is the half this copy wrote: it goes.
+      fs.rmSync(target, { force: true });
       throw c;
     }
   }
 }
 
 export function projectInitText(r: ProjectInitResult): string {
-  return `${r.yaml}${r.written ? `written ${r.target}` : `(nothing written; run again with --write to write ${r.target})`}\n`;
+  if (!r.update) return `${r.yaml}${r.written ? `written ${r.target}` : `(nothing written; run again with --write to write ${r.target})`}\n`;
+  const lines = (r.changes ?? []).map((c) => (c.change === "add" ? `  add ${c.member} (${c.path})` : `  ${c.member} differs: ${c.key} is ${c.file ?? "not set"} in the file, ${c.disk} on disk (not changed)`));
+  const adds = (r.changes ?? []).some((c) => c.change === "add");
+  const tail = r.written
+    ? `written ${r.target}; the change is yours to commit in the environment repository`
+    : adds
+      ? `(nothing written; to write it: project init --update --write --expect ${r.version})`
+      : "(nothing to add)";
+  return `${r.yaml}\n${r.target} (version ${r.version})\n${lines.length ? `${lines.join("\n")}\n` : ""}${tail}\n`;
 }

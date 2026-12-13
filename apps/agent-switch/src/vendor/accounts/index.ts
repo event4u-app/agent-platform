@@ -6,3 +6,4 @@ export * from './keychain.js';
 export * from './agy-keychain.js';
 export * from './credentials.js';
 export * from './locks.js';
+export * from './session-pin.js';

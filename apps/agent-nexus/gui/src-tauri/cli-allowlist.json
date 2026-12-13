@@ -349,6 +349,7 @@
     { "id": "worktree-default-task-folders-set", "windows": ["main"], "args": ["worktree-default", "task-folders", { "one": ["on", "off"] }, "--json"] },
     { "id": "project-relink-auto", "windows": ["main"], "args": ["project", "relink", { "v": "PROJECT" }, "--auto", "--expect", { "v": "OFFER" }, "--json"] },
     { "id": "project-import-ide", "windows": ["main"], "args": ["project", "import-ide", { "v": "PROJECT" }, "--expect", { "v": "OFFER" }, "--json"] },
+    { "id": "project-import-environment", "windows": ["main"], "args": ["project", "import-environment", "--project", { "v": "PROJECT" }, "--expect", { "v": "OFFER" }, "--json"] },
     { "id": "project-list", "windows": ["main"], "args": ["project", "list", "--json"] },
     { "id": "project-show", "windows": ["main"], "args": ["project", "show", { "v": "PROJECT" }, "--json"] },
     { "id": "project-resolve-start", "windows": ["main"], "args": ["project", "resolve", { "opt": [{ "v": "PATH" }] }, "--project", { "v": "PROJECT" }, "--json"] },
