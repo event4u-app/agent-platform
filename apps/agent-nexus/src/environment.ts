@@ -313,9 +313,11 @@ export function treeEnvironments(deps: EnvironmentDeps = {}): TreeEnvironments {
   const list: EnvironmentOfTrees[] = [];
   for (const e of r.json.environments as unknown[]) {
     if (typeof e !== "object" || e === null) continue;
-    const { id, state, trees, tree } = e as { id?: unknown; state?: unknown; trees?: unknown; tree?: unknown };
+    const { id, state, trees, tree, holding } = e as { id?: unknown; state?: unknown; trees?: unknown; tree?: unknown; holding?: unknown };
     if (typeof id !== "string" || typeof state !== "string") continue;
     const dirs = typeof trees === "object" && trees !== null ? Object.values(trees as Record<string, unknown>).flatMap((t) => (typeof t === "object" && t !== null && typeof (t as { dir?: unknown }).dir === "string" ? [(t as { dir: string }).dir] : [])) : [];
+    // The folders a start moving the environment elsewhere still holds until it ends (tree 4.7): they keep their tree too.
+    if (Array.isArray(holding)) for (const h of holding) if (typeof h === "string") dirs.push(h);
     list.push({ id, state, dirs, ...(typeof tree === "string" ? { tree } : {}) });
   }
   return { kind: "known", list };

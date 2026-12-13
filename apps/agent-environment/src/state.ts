@@ -35,6 +35,8 @@ export interface EnvRecord {
   state: EnvState;
   reason: string | null;
   trees: Record<string, { dir: string; source: TreeSource }>;
+  /** Folders an earlier start used that this start leaves, named until it ends (tree 4.7): a removal keeps them meanwhile. */
+  holding?: string[];
   clocks: Clocks;
   databases: { name: string; database: string; engine: DbEngine; server: string }[];
   /** Files written into a tree (a file delivery), with the hash they were written with. */

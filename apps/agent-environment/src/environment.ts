@@ -13,6 +13,7 @@ import { GATEWAY_SERVICE, nginxConf } from "./gateway.js";
 import type { GuardInput } from "./guard.js";
 import { type Env, layout, openHome, withLock, writeGuarded } from "./home.js";
 import { checkFolderPin } from "./root-pin.js";
+import { claimOn, claimTargets } from "./removal-claim.js";
 import { BUILT_IN, checkClockValue, checkDuration, type Clock, type Clocks, deadlineOf, endShare, parseDuration, judgeLifetime, type LifetimeRules, resolveClocks, restartLifetime, startRetention } from "./lifetime.js";
 import { findManifest, loadManifest, mainRepo, type Manifest, treeOf } from "./manifest.js";
 import { activeOp, appendEvent, createOp, type OpEvent, type OpRecord, readOp, removeOp, writeOp } from "./ops.js";
@@ -32,6 +33,8 @@ import { bindingFor, type Confirm, dataClassOf as shareClassOf, dropCredential, 
 import { confirmDir, consumeProof } from "./share-confirm.js";
 
 export interface Deps {
+  /** Tests only: called inside a start once its record is written, before the removal claims are read (tree 4.7). */
+  step?: (at: "recorded") => void;
   engine: Engine;
   now(): Date;
   sleep(ms: number): Promise<void>;
@@ -163,6 +166,8 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
   return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs: 15_000 }, async () => {
     const now = deps.now();
     const existing = readState(env, id);
+    // The record as read, for a start refused below (tree 4.7): what follows changes parts of `existing` in place.
+    const before = existing ? structuredClone(existing) : null;
     const running = activeOp(env, existing?.op ?? null, now, deps.guard);
     if (running && existing) {
       if (running.kind === "up" || running.kind === "start") return { op: running, joined: true, record: existing };
@@ -223,8 +228,30 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
       }
       rec = { ...rec, switches: values, switchSources: sources };
     }
+    // Tree 4.7: where Agent Nexus's removal claim on each folder would be, found now; read after the record is written,
+    // so a removal that reads status after its claim sees this start, or this start sees the claim (or the tree gone).
+    const targets = Object.values(rec.trees).flatMap((tr) => claimTargets(tr.dir));
+    // A folder the environment leaves stays named until this start ends, so a removal never sees it unnamed meanwhile.
+    const kept = new Set(Object.values(rec.trees).map((tr) => tr.dir));
+    // Accumulated: a retry after a failed move still holds what the start before it held.
+    const holding = existing ? [...new Set([...(existing.holding ?? []), ...Object.values(existing.trees).map((tr) => tr.dir)])].filter((d) => !kept.has(d)) : [];
+    const plain: EnvRecord = { ...rec };
+    delete plain.holding;
     const op = createOp(env, kind, id, now, deps.guard);
-    rec = writeState(env, { ...rec, op: op.id }, now, deps.guard);
+    rec = writeState(env, { ...plain, op: op.id, ...(holding.length ? { holding } : {}) }, now, deps.guard);
+    deps.step?.("recorded");
+    const refusal = targets.map((tg) => claimOn(tg, now)).find((why) => why !== null);
+    if (refusal) {
+      // The record first, then the operation: a start cut off in between leaves a running operation whose process is
+      // gone, which every reader settles as failed, never a `starting` record no reader repairs.
+      if (before) writeState(env, before, now, deps.guard);
+      else {
+        removeStateDir(env, id);
+        await releaseSlot(env, id, deps.guard);
+      }
+      writeOp(env, { ...op, state: "failed", ended: now.toISOString(), error: refusal }, deps.guard);
+      throw busy(`${id} is not started: ${refusal}`);
+    }
     return { op, joined: false, record: rec };
   });
 }
@@ -413,6 +440,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
   } catch (e) {
     const msg = e instanceof EngineFailure || e instanceof EnvError ? e.message : `unexpected: ${(e as Error).message}`;
     step(current, "failed", msg);
+    // A failed start keeps `holding`: containers of the earlier start may still use those folders until a stop or a start.
     rec = writeState(env, { ...mustState(env, id), state: "failed", reason: `${current}: ${msg}` }, deps.now(), deps.guard);
     finish("failed", msg);
     return rec;
@@ -433,7 +461,7 @@ async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: Co
   results.push(gw);
   info(`gateway ${rec.url}: ${gw.ok ? gw.detail : `broken (${gw.detail})`}`);
   const broken = results.filter((r) => !r.ok);
-  return writeState(env, { ...rec, links: results, state: broken.length ? "degraded" : "ready", reason: broken.length ? `broken: ${broken.map((b) => `${b.from} → ${b.to}`).join(", ")}` : null }, deps.now(), deps.guard);
+  return writeState(env, { ...rec, holding: undefined, links: results, state: broken.length ? "degraded" : "ready", reason: broken.length ? `broken: ${broken.map((b) => `${b.from} → ${b.to}`).join(", ")}` : null }, deps.now(), deps.guard);
 }
 
 /** A step decided on a record read before the lock no longer holds for the record read under it (another process changed it). */
@@ -477,7 +505,7 @@ export async function stopEnv(env: Env, deps: Deps, id: string, reason: string, 
     const clocks = endShare(rec.state === "stopped" || rec.state === "parked" ? rec.clocks : startRetention(rec.clocks, now));
     // A stop ends a share: a start never reopens the network on its own.
     dropCredential(env, id);
-    const next = writeState(env, { ...rec, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks, bind: { address: "127.0.0.1", shared: false }, share: null }, now, deps.guard);
+    const next = writeState(env, { ...rec, holding: undefined, state: rec.state === "parked" ? "parked" : "stopped", reason, clocks, bind: { address: "127.0.0.1", shared: false }, share: null }, now, deps.guard);
     return { id, state: next.state, retentionDeadline: next.clocks.retention.deadline };
   }, still);
 }
@@ -544,7 +572,7 @@ export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean,
       if (m && !listStates(env).some((s) => s.project === rec.project)) out.removed.databases.push(...(await dropTemplates(env, deps.engine, m, serverPassword(m))));
     } else {
       out.kept.slot = rec.slot;
-      writeState(env, { ...rec, state: "parked", reason: "removed without its data", bind: { address: "127.0.0.1", shared: false }, share: null, files: tf.kept.map((p) => rec.files.find((f) => f.path === p)).filter((f): f is { path: string; sha256: string } => !!f), links: [], op: null, clocks: endShare(startRetention(rec.clocks, deps.now())) }, deps.now(), deps.guard);
+      writeState(env, { ...rec, holding: undefined, state: "parked", reason: "removed without its data", bind: { address: "127.0.0.1", shared: false }, share: null, files: tf.kept.map((p) => rec.files.find((f) => f.path === p)).filter((f): f is { path: string; sha256: string } => !!f), links: [], op: null, clocks: endShare(startRetention(rec.clocks, deps.now())) }, deps.now(), deps.guard);
     }
     return out;
   }, still);

@@ -201,11 +201,32 @@ git call that writes a ref looks again when git returns (`gitHeld(...).changed`)
 is not the one it held, the step is refused or reported, never taken as done. The tree add then
 takes back what it made in reach, the `fresh` fetch refuses the start, a removal reports that its
 branch delete ran in a swapped folder, and a project's member fetch (Nexus' `project git --fetch`
-and Agent Environment's `setup`) fails with that reason. Each names this section. What is trusted, then: **that no one swaps the git directory while git holds a
-lock in it, and that no lock of the same name waits behind such a link.** Whoever can do that runs
-as the person, inside the person's own repository, at that moment. *Revisit-if:* git gains a way to
+and Agent Environment's `setup`) fails with that reason. Each names this section. What is trusted,
+then: **that no one swaps the git directory while git holds a lock in it, and that no lock of the
+same name waits behind such a link.** Whoever can do that runs as the person, inside the person's
+own repository, at that moment. *Revisit-if:* git gains a way to
 name lock files relative to the working directory or a descriptor, or Nexus stops driving git for
 these writes. Roadmap step 5.5f keeps this open until then.
+
+## A removal claims the tree first (tree 4.7, 2026-12-13)
+
+Decision 9 gained 4.6's rule: a tree an environment of Agent Environment still uses stays. Its read
+and the removal are two steps, and a start between them lost its folder. Taken as the technical
+call the roadmap recorded (option (a)): before the read, each removal creates its own claim file
+in the tree's git admin folder (`<main>/.git/worktrees/<id>/agent-nexus-removal.<token>.json`),
+and Agent Environment's `up`/`start` writes its record before it reads the claims and refuses with
+exit 3 while one holds (or the admin folder is gone). Whichever comes second sees the first. The
+admin folder goes with the tree; Nexus deletes its own file on every refusal; a claim holds for ten
+minutes and no longer, and another removal's live claim refuses a second removal of the same tree.
+Nexus begins the removal only within five minutes of its claim, agent-config's `apply` only while
+the branch is still checked out in the claimed tree, and keeps the claim when agent-config does not
+answer in time. A start that moves an environment to other folders names the ones it leaves
+(`holding`). A claim Nexus cannot write keeps the tree while Agent Environment is installed. What
+stays open is tree roadmap 4.8. Rejected: `git worktree lock` as the claim (agent-config's `apply`
+and decision 9 refuse a locked tree, so the lock would have to go before the removal) and Nexus
+taking the product's environment lock (a `plan` per project to learn the id, and a coupling to the
+product's private lock files). The shared shape is in Agent Environment's contract, § Trees Agent
+Nexus removes.
 
 ## Not decided here
 
