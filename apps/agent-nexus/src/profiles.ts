@@ -13,7 +13,7 @@ import { START_STRATEGIES, type StartStrategy } from "./start-strategy.js";
 import { parseQuietHours } from "./quiet-hours.js";
 import { readPinAt } from "./account-pin.js";
 import { refuseSecrets } from "./store-guard.js";
-import { confineBelow, confineDir, copyTreeConfined, recoverAsides, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { confineBelow, confineDir, copyTreeConfined, isAside, recoverAsides, RemovedInPart, removeConfined, renameConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
 import { existingConfined, removeConfined as removeHeldFile, withConfinedLock } from "./plain-read.js";
 
 export const HOME = os.homedir();
@@ -937,8 +937,11 @@ export function migrateLegacyLayout(store: CredentialStore = credentialStore()):
 function migrateLocked(root: ConfinedDir, store: CredentialStore): string[] {
   if (fs.existsSync(LAYOUT_MARKER)) return []; // the launch that held the lock finished it
   const moved: string[] = [];
-  // A v1 profile is a plain folder with a plain config below the root; a link at either is not one.
-  const legacy = (name: string) => !isProviderId(name) && existingConfined(ROOT, [name, "config"], keptBelowRoot) !== null;
+  // An old folder whose removal stopped part-way on an earlier run is finished here (environment-repository 5.5i); one
+  // that still cannot be keeps the marker unwritten, so the next launch tries again.
+  let unfinished = recoverAsides(root).failed.some((n) => n.endsWith(".removing"));
+  // A v1 profile is a plain folder with a plain config below the root; a link at either is not one, nor an aside entry.
+  const legacy = (name: string) => !isProviderId(name) && !isAside(name) && existingConfined(ROOT, [name, "config"], keptBelowRoot) !== null;
   for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
     if (!entry.isDirectory() || !legacy(entry.name)) continue; // provider-scoped, or not a v1 profile dir
     const oldProfile = path.join(ROOT, entry.name);
@@ -989,7 +992,12 @@ function migrateLocked(root: ConfinedDir, store: CredentialStore): string[] {
       copied = false;
     }
     if (!copied) {
-      if (isMine()) removeConfined(claude, entry.name, { recursive: true }); // verify failed → abort this one, only our own copy
+      try {
+        if (isMine()) removeConfined(claude, entry.name, { recursive: true }); // verify failed → abort this one, only our own copy
+      } catch (e) {
+        // The rest stays aside in claude/, where listProfiles finishes it.
+        if (!(e instanceof RemovedInPart)) throw e;
+      }
       continue;
     }
     const newConfig = path.join(newProfile, "config");
@@ -1005,14 +1013,20 @@ function migrateLocked(root: ConfinedDir, store: CredentialStore): string[] {
     }
 
     store.removeEntry(oldConfig); // drop the stale old-path keychain entry (darwin)
-    removeConfined(root, entry.name, { recursive: true });
+    try {
+      removeConfined(root, entry.name, { recursive: true });
+    } catch (e) {
+      // The profile is copied; the rest of its old folder stays aside until the next run finishes it.
+      if (!(e instanceof RemovedInPart)) throw e;
+      unfinished = true;
+    }
     moved.push(entry.name);
   }
 
   // Drop the marker only when no legacy profile dir remains (a name clash may
   // have left one for the user to resolve — then re-scan next time).
   const stillLegacy = fs.readdirSync(ROOT, { withFileTypes: true }).some((e) => e.isDirectory() && legacy(e.name));
-  if (!stillLegacy) {
+  if (!stillLegacy && !unfinished) {
     try {
       fs.writeFileSync(LAYOUT_MARKER, "2\n", { mode: 0o600 });
     } catch {
