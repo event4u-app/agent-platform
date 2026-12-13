@@ -1,5 +1,5 @@
 // The database per environment on the real engine, only with AE_DOCKER_TESTS=1:
-// a MariaDB 11 server of its own (the engine Galawork runs), a template built by
+// a MariaDB 11 server of its own (the engine the consumer project runs), a template built by
 // a one-off seed container, two environments with their own copy, a reset, and
 // nothing left after remove --data. It touches only what it created: its server
 // container by name, and resources carrying its environments' labels.

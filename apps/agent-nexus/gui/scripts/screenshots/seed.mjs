@@ -20,7 +20,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-export const PROJECTS = ["agent-config", "agent-switch", "galawork-api", "data-helpers"];
+export const PROJECTS = ["agent-config", "agent-switch", "consumer-api", "data-helpers"];
 
 function b64url(o) {
   return Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -129,7 +129,7 @@ export const SESSIONS = [
   },
   {
     profile: "work",
-    project: "galawork-api",
+    project: "consumer-api",
     id: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
     summary: "Invoice export: paginate results",
     live: false,
@@ -253,7 +253,7 @@ export function seedHome(cliPath, now = Date.now()) {
 
   run("map", `pool:${pool.id}`, path.join(home, "dev", "agent-config"));
   run("map", "side", path.join(home, "dev", "agent-switch"));
-  run("map", "work", path.join(home, "dev", "galawork-api"), "--provider", "codex");
+  run("map", "work", path.join(home, "dev", "consumer-api"), "--provider", "codex");
   run("map", "personal", path.join(home, "dev", "data-helpers"));
 
   run("protection", "set", "claude/work", "--on", "--threshold", "95");

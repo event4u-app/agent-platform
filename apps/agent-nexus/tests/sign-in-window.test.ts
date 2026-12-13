@@ -23,7 +23,7 @@ test("the escape carries the URL base64-encoded, so nothing in it can end the es
   assert.ok(m, JSON.stringify(e));
   assert.equal(Buffer.from(m[1]!, "base64").toString("utf8"), url);
   assert.equal(signInEscape("close"), `\x1b]${SIGN_IN_OSC};close;\x07`);
-  assert.equal(signInEscape("hint", "mathias.b@galawork.de"), `\x1b]${SIGN_IN_OSC};hint;${Buffer.from("mathias.b@galawork.de").toString("base64")}\x07`);
+  assert.equal(signInEscape("hint", "dev@example.com"), `\x1b]${SIGN_IN_OSC};hint;${Buffer.from("dev@example.com").toString("base64")}\x07`);
 });
 
 test("the $BROWSER wrapper hands the page to the app as the same escape and returns at once", { skip: process.platform === "win32" }, () => {
