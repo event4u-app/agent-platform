@@ -13,7 +13,7 @@ import { type Env, exists, homePath, openHome, realOrPlanned, writeGuarded } fro
 import { MANIFEST_FILE, remoteProblem } from "./manifest.js";
 import { type EnvironmentRepository, findEnvironmentRepository, type MemberView, projectView, within } from "./project.js";
 import { pinOnFirstSetup, type RootPin } from "./root-pin.js";
-import { asideConfined, type ConfinedDir, stillConfined } from "./vendor/app-support/plain-dir.js";
+import { asideConfined, type ConfinedDir, linksBelow, stillConfined } from "./vendor/app-support/plain-dir.js";
 
 const STORE = "setups";
 
@@ -356,6 +356,15 @@ function fetchChecked(env: Env, m: MemberView, root: ConfinedDir | null): Outcom
   // At the member's own place: a .git that is a link to another repository's .git below the root resolves to a plain
   // folder too, and is refused here.
   if (!held || !root || !atOwnPlace(root, m.path, held)) return { result: "skipped", reason: "its .git is reached through a link or is no longer below the environment repository; setup never fetches it" };
+  // Git opens the git directory's objects, refs and logs by name and would write behind a link there (5.5d); a check
+  // of the moment before git starts, what changes while it runs is git's own run (5.5b).
+  let links: string[];
+  try {
+    links = linksBelow(held, ["objects", "refs", "logs"]);
+  } catch {
+    return { result: "skipped", reason: "its .git changed before the fetch; setup never fetches it" };
+  }
+  if (links.length) return { result: "skipped", reason: `its .git holds a link (${links[0]}), and git would write behind it; setup never fetches it` };
   // origin by name: a bare `git fetch` contacts the remote the current branch tracks, which was never checked.
   let r;
   try {

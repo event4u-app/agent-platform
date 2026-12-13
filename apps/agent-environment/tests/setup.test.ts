@@ -919,7 +919,7 @@ test("2.2c review: a stopped removal undo cannot finish keeps its member in the 
  * (relative to the repository) is swapped for a link to a copy of itself before setup's first step (k = 0) and after
  * step k, for every k. Returns the steps after which the copy out there was changed.
  */
-function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; swaps: number; threw: string[] } {
+function fetchSweep(t: T, swapped: string, mode: "link" | "absent" = "link"): { steps: number; acted: number[]; swaps: number; threw: string[] } {
   const b = box(t);
   const api = remote(b, "api");
   let n = 0;
@@ -954,7 +954,8 @@ function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; sw
         if (process.platform === "win32" && ["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) return;
         throw e;
       }
-      dirLink(outside, at);
+      // "absent" (5.5d): the name stays empty, so a step that finds no folder there is swept too.
+      if (mode === "link") dirLink(outside, at);
       did = true;
     };
     if (k === 0) swap();
@@ -989,6 +990,38 @@ test("5.5c: the member's folder swapped for a link before or after any step of s
   assert.deepEqual(r.acted, [], `steps that changed the folder out there: ${r.acted.join(", ")} of ${r.steps}`);
   assert.deepEqual(r.threw, []);
 });
+
+test("5.5d: the member's .git or folder moved away (its name left empty) before or after any step of setup ends no setup", (t) => {
+  for (const at of ["api/.git", "api"]) {
+    const r = fetchSweep(t, at, "absent");
+    assert.ok(r.swaps > 0, `${at}: ${r.steps} steps`);
+    assert.deepEqual(r.threw, [], at);
+  }
+});
+
+for (const sub of ["objects", "refs/remotes"]) {
+  test(`5.5d: the member's .git/${sub} swapped for a link before setup gets nothing fetched behind it, and the member is not fetched`, (t) => {
+    if (!linksAvailable(t)) return t.skip("directory links are not available here");
+    const b = box(t);
+    const api = remote(b, "api");
+    const repo = envRepo(b, member("api", "api", api.url));
+    assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+    fs.writeFileSync(path.join(api.work, "NEW"), "new\n");
+    git(b, api.work, "add", ".");
+    git(b, api.work, "commit", "-q", "-m", "new");
+    git(b, api.work, "push", "-q", "origin", "main");
+    const at = path.join(repo, "api", ".git", ...sub.split("/"));
+    const outside = path.join(b.root, "outside");
+    fs.cpSync(at, outside, { recursive: true });
+    fs.renameSync(at, `${at}.moved`);
+    dirLink(outside, at);
+    const before = tree(outside);
+    const out = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+    assert.equal(tree(outside), before, "the link's target changed");
+    assert.notEqual(out?.result, "fetched");
+    assert.match(out?.reason ?? "", /link/);
+  });
+}
 
 test("5.5c review: a member whose .git is a link to another repository's .git below the root is not fetched there", (t) => {
   if (!linksAvailable(t)) return t.skip("directory links are not available here");
