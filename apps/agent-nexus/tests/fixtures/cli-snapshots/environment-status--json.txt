@@ -1,5 +1,5 @@
 {
-  "contract": 1,
+  "contract": 2,
   "installed": false,
   "install": "npm install -g @event4u/agent-environment",
   "environments": [],
