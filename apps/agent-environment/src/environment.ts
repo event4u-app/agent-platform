@@ -28,7 +28,8 @@ import type { SshTransport } from "./machine.js";
 import { type Weight, weightOfPlan, weightView } from "./weight.js";
 import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
-import { resolveTrees } from "./trees.js";
+import { buildSources, gitHeads, type HeadReader, mountSources, movedHeads, repositorySources, type SourceRecord } from "./source-record.js";
+import { requireTrees, resolveTrees, treeRecord } from "./trees.js";
 import { bindingFor, type Confirm, dataClassOf as shareClassOf, dropCredential, type HostRunner, type Interfaces } from "./share.js";
 import { confirmDir, consumeProof } from "./share-confirm.js";
 
@@ -61,6 +62,8 @@ export interface Deps {
   pins?: Env;
   /** The folder of this package (machine install sends it). */
   packageDir?: () => string | null;
+  /** How a tree's HEAD and uncommitted work are read (1.2); default: git. */
+  heads?: HeadReader;
 }
 
 export interface Target {
@@ -89,7 +92,7 @@ export interface PlanView {
   port: number;
   url: string;
   composeProject: string;
-  parts: { repository: string; dir: string; source: string }[];
+  parts: { repository: string; dir: string; source: string; role: string; missing?: true }[];
   services: string[];
   routes: { path: string; service: string; port: number }[];
   databases: { name: string; database: string; template: string; server: string }[];
@@ -104,6 +107,13 @@ export interface PlanView {
   dataClassSource: string;
   template: { inputs: string[]; build: string } | null;
   effects: ReturnType<typeof effectsView>;
+  /** Per repository what would run (1.2): folder, origin, HEAD, dirtiness, role. */
+  sources: SourceRecord["repositories"];
+}
+
+/** Each repository's role; a manifest that cannot be read leaves every one required. */
+function rolesOf(m: Manifest | null): Record<string, "required" | "dependency"> {
+  return m ? Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, r.role ?? "required"])) : {};
 }
 
 /** The opening rules of a project's lifetime (roadmap 3.7). */
@@ -133,7 +143,7 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
     port,
     url: `http://127.0.0.1:${port}/`,
     composeProject: composeProjectName(t.manifest.project, slot),
-    parts: Object.entries(trees).map(([repository, v]) => ({ repository, dir: v.dir, source: v.source })),
+    parts: Object.entries(trees).map(([repository, v]) => ({ repository, dir: v.dir, source: v.source, role: v.role, ...(v.missing ? { missing: true } : {}) })),
     services: services.filter((x) => !sel.leftOut.includes(x)),
     routes: t.manifest.gateway.routes.filter((r) => !sel.leftOut.includes(r.service)).map((r) => ({ path: r.path, service: r.service, port: r.port })),
     databases: t.manifest.data.databases.map((d) => ({ name: d.name, database: databaseName(t.manifest.project, slot, d.name), template: t.manifest.data.server?.template ?? "", server: t.manifest.data.server?.container ?? "" })),
@@ -148,6 +158,7 @@ export function plan(env: Env, deps: Deps, t: Target, forFlag: string | undefine
     dataClassSource: dc.source,
     template: t.manifest.data.template ? { inputs: t.manifest.data.template.inputs, build: `${t.manifest.data.template.build.service}: ${t.manifest.data.template.build.command.join(" ")}` } : null,
     effects: effectsView(t.manifest),
+    sources: repositorySources(treeRecord(trees), rolesOf(t.manifest), deps.heads ?? gitHeads),
   };
 }
 
@@ -186,12 +197,20 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
         clocks.share = existing.clocks.share;
         clocks.retention.deadline = null;
       }
-      rec = { ...existing, clocks, state: "starting", reason: null, trees: t && t.id === id ? resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd) : existing.trees };
+      let trees = existing.trees;
+      if (t && t.id === id) {
+        const resolved = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
+        requireTrees(t.manifest, t.tree, resolved);
+        trees = treeRecord(resolved);
+      }
+      rec = { ...existing, clocks, state: "starting", reason: null, trees };
     } else {
       if (!t) throw failed(`no environment ${id}`);
+      const resolved = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
+      requireTrees(t.manifest, t.tree, resolved);
+      const trees = treeRecord(resolved);
       const slot = await reserveSlot(env, id, now, deps.guard);
       const port = portOf(env, slot);
-      const trees = resolveTrees(t.manifest, t.tree, t.treeDirs, deps.cwd);
       rec = {
         schema: 1,
         id,
@@ -228,6 +247,9 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
       }
       rec = { ...rec, switches: values, switchSources: sources };
     }
+    // What runs (1.2): read now, before the start; runUp reads it again before the containers start.
+    const roleManifest = t && t.id === id ? t.manifest : existing ? loadManifestOr(existing) : null;
+    rec = { ...rec, sources: { repositories: repositorySources(rec.trees, rolesOf(roleManifest), deps.heads ?? gitHeads), mounts: rec.sources?.mounts ?? [], builds: rec.sources?.builds ?? [], plannedAt: now.toISOString() } };
     // Tree 4.7: where Agent Nexus's removal claim on each folder would be, found now; read after the record is written,
     // so a removal that reads status after its claim sees this start, or this start sees the claim (or the tree gone).
     const targets = Object.values(rec.trees).flatMap((tr) => claimTargets(tr.dir));
@@ -388,6 +410,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     writeGuarded("environment.gateway", layout(home).gatewayConf(id), p.gatewayConf, deps.guard);
     writeGuarded("environment.overlay", p.t.overlay, `${JSON.stringify(p.ov, null, 2)}\n`, deps.guard);
     await validateOverlay(deps.engine, p.t, id);
+    rec = writeState(env, { ...rec, sources: withRendered(rec, p.ov.services) }, deps.now(), deps.guard);
     step(current, "done", `${Object.keys(p.ov.services).length} service(s), gateway on 127.0.0.1:${rec.port}${bound.share ? `, shared on ${bound.share.address} until ${bound.share.until}` : ""}${p.sel.leftOut.length ? `; left out by switches: ${p.sel.leftOut.join(", ")}` : ""}`);
 
     current = "create";
@@ -428,7 +451,20 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
 
     current = "start";
     step(current, "start");
-    await must(deps.engine, composeArgs(p.t, "up", "-d", "--remove-orphans"), "starting the containers", { timeoutMs: 1_800_000 });
+    // A tree whose HEAD moved since the plan is planned again (1.2): the start runs what the record names.
+    const heads = repositorySources(rec.trees, rolesOf(m), deps.heads ?? gitHeads);
+    const moved = movedHeads(rec.sources?.repositories ?? [], heads);
+    let started = p;
+    if (moved.length) {
+      step(current, "info", `HEAD moved in ${moved.join(", ")} since the plan; planned again`);
+      started = await prepare(env, deps, rec, m, sw);
+      writeGuarded("environment.gateway", layout(home).gatewayConf(id), started.gatewayConf, deps.guard);
+      writeGuarded("environment.overlay", started.t.overlay, `${JSON.stringify(started.ov, null, 2)}\n`, deps.guard);
+      await validateOverlay(deps.engine, started.t, id);
+    }
+    rec = writeState(env, { ...rec, sources: { ...withRendered(rec, started.ov.services), repositories: heads, plannedAt: moved.length ? deps.now().toISOString() : (rec.sources?.plannedAt ?? deps.now().toISOString()) } }, deps.now(), deps.guard);
+    await must(deps.engine, composeArgs(started.t, "up", "-d", "--remove-orphans"), "starting the containers", { timeoutMs: 1_800_000 });
+    rec = writeState(env, { ...rec, sources: { ...(rec.sources as SourceRecord), builds: await withImages(deps, started.t, (rec.sources as SourceRecord).builds) } }, deps.now(), deps.guard);
     step(current, "done");
 
     current = "probe";
@@ -444,6 +480,37 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     rec = writeState(env, { ...mustState(env, id), state: "failed", reason: `${current}: ${msg}` }, deps.now(), deps.guard);
     finish("failed", msg);
     return rec;
+  }
+}
+
+/** The record's sources with the rendered services' binds, build contexts and build inputs. */
+function withRendered(rec: EnvRecord, services: Record<string, any>): SourceRecord {
+  const trees = Object.fromEntries(Object.entries(rec.trees).map(([k, v]) => [k, { dir: v.dir }]));
+  return { repositories: rec.sources?.repositories ?? [], plannedAt: rec.sources?.plannedAt ?? new Date(0).toISOString(), mounts: mountSources(services, trees), builds: buildSources(services) };
+}
+
+/** The image each built service's container runs (1.3); a service the engine does not name keeps null. */
+async function withImages(deps: Deps, t: ComposeTarget, builds: SourceRecord["builds"]): Promise<SourceRecord["builds"]> {
+  if (!builds.length) return builds;
+  try {
+    const ps = await deps.engine.run(composeArgs(t, "ps", "-a", "--format", "json"));
+    if (ps.code !== 0) return builds;
+    const rows = ps.stdout.trim().startsWith("[") ? (JSON.parse(ps.stdout) as Record<string, unknown>[]) : ps.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    const ids = new Map(rows.map((r) => [String(r.Service ?? ""), String(r.ID ?? "")]));
+    const out = [];
+    for (const b of builds) {
+      const cid = ids.get(b.service);
+      if (!cid) {
+        out.push(b);
+        continue;
+      }
+      const i = await deps.engine.run(["inspect", "--format", "{{.Image}}", cid]);
+      const image = i.code === 0 && /^sha256:[0-9a-f]{64}$/.test(i.stdout.trim()) ? i.stdout.trim() : null;
+      out.push({ ...b, image });
+    }
+    return out;
+  } catch {
+    return builds;
   }
 }
 

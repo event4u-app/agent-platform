@@ -9,6 +9,7 @@ import type { GuardInput } from "./guard.js";
 import type { Clocks } from "./lifetime.js";
 import type { DataClass, DbEngine } from "./manifest.js";
 import type { SwitchSource } from "./selection.js";
+import type { SourceRecord } from "./source-record.js";
 
 export type EnvState = "starting" | "ready" | "degraded" | "failed" | "stopped" | "parked";
 export const RUNNING: readonly EnvState[] = ["starting", "ready", "degraded"];
@@ -35,6 +36,8 @@ export interface EnvRecord {
   state: EnvState;
   reason: string | null;
   trees: Record<string, { dir: string; source: TreeSource }>;
+  /** What runs (road-to-an-environment-that-says-what-it-runs 1.2): per repository its folder, origin, HEAD, dirtiness and role; per bind and build the tree it maps to; per build its digests. Absent on a record written before. */
+  sources?: SourceRecord;
   /** Folders an earlier start used that this start leaves, named until it ends (tree 4.7): a removal keeps them meanwhile. */
   holding?: string[];
   clocks: Clocks;

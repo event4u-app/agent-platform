@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { bytesOf, readMachine, verdictFile } from "../src/capacity.js";
-import { cli, type Fixture, fixture, START } from "./helpers.js";
+import { cli, type Fixture, fixture, mkTree, START } from "./helpers.js";
 
 const AGENT = { CLAUDECODE: "1" };
 const GiB = 1024 ** 3;
@@ -85,6 +85,7 @@ test("the engine's own reading: an agent's start that would not fit in the engin
   const f = fixture(t);
   f.engine.databases.add("shop_template");
   f.engine.memTotal = 4 * GiB;
+  mkTree(f, "two");
   assert.equal((await cli(f, ["up", "--json"], { env: AGENT })).code, 0, "nothing runs yet: fits");
   for (const c of f.engine.containers.values()) if (c.state === "running") f.engine.memUsage.set(c.name, "1GiB");
   const before = f.engine.containers.size;
@@ -109,6 +110,7 @@ test("bytesOf reads docker's units", () => {
 test("status --tree <name> [--project <id>] lists that tree's environments only", async (t) => {
   const f = fixture(t);
   f.engine.databases.add("shop_template");
+  mkTree(f, "two");
   assert.equal((await cli(f, ["up"])).code, 0);
   assert.equal((await cli(f, ["up", "--tree", "two"])).code, 0);
   const ids = async (args: string[]) => ((await cli(f, ["status", ...args, "--json"])).json().environments as { id: string }[]).map((e) => e.id);

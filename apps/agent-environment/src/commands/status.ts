@@ -72,10 +72,20 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const warnings = warningsOf([rec], now, lead);
   const v = withShare(c, await statusOf(c.env, c.deps, rec, c.a.flags.has("services")));
   const human = `${row(v)}  tree ${v.tree}, slot ${v.slot}, compose project ${v.composeProject}
-${Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n")}
+${sourceLines(v)}
 ${v.weight ? `  expected memory ≈ ${v.weight.memoryMiB} MiB\n` : ""}${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
 `;
   return c.emit({ environment: v, warnings }, `${human}${warnText(warnings)}`);
+}
+
+/** Per repository: folder, origin, HEAD and dirtiness (1.2); per built service its Dockerfile and image (1.3). A record written before 1.2 shows its trees. */
+function sourceLines(v: EnvRecord): string {
+  const src = v.sources;
+  if (!src?.repositories.length) return Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n");
+  const origin = (o: string): string => (o === "main" ? "main checkout" : o === "tree" ? "tree" : "--tree");
+  const repos = src.repositories.map((r) => `  ${r.repository}: ${r.path} (${origin(r.origin)}${r.role === "dependency" ? ", dependency" : ""}) ${r.head ? `at ${r.head.slice(0, 12)}${r.dirty ? ", uncommitted changes" : ""}` : "HEAD unknown"}`);
+  const builds = src.builds.map((b) => `  build ${b.service}: ${b.dockerfile} ${b.dockerfileDigest ? b.dockerfileDigest.slice(0, 12) : "missing"}${Object.keys(b.lockfiles).length ? `, ${Object.keys(b.lockfiles).join(", ")}` : ""}${b.image ? `; image ${b.image.replace(/^sha256:/, "").slice(0, 12)}` : ""}`);
+  return [...repos, ...builds].join("\n");
 }
 
 export function urlCommand(c: Ctx): number {

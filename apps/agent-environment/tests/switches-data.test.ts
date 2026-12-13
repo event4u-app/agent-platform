@@ -85,9 +85,15 @@ test("up leaves out what is switched off, says what the others see, and builds t
   assert.deepEqual(s.template, { database: tpl, key: s.template.key, copy: "template" });
   assert.equal(f.engine.volumes.get("ae-cache-npm")?.labels["dev.event4u.environment.cache"], "npm", "the shared npm cache exists, labelled as a cache");
 
+  // A tree is a copy of the checkout: the same seed keys the same template.
+  const copyTree = (name: string): void => {
+    for (const e of fs.readdirSync(f.main)) if (e !== ".worktrees") fs.cpSync(path.join(f.main, e), path.join(f.main, ".worktrees", name, e), { recursive: true });
+  };
+  copyTree("feat");
   assert.equal((await cli(f, ["up", "--tree", "feat"])).code, 0);
   assert.equal(f.engine.builds.length, 1, "a second environment copies the same template");
   fs.writeFileSync(path.join(f.main, "database", "seed.sql"), "INSERT INTO users VALUES (2);\n");
+  copyTree("other");
   assert.equal((await cli(f, ["up", "--tree", "other"])).code, 0);
   assert.equal(f.engine.builds.length, 2, "a changed seed builds a new template");
   assert.notEqual(f.engine.builds[1], tpl);

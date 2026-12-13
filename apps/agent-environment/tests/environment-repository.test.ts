@@ -73,7 +73,7 @@ test("1.1: the environment section is this product's manifest; without repositor
   assert.deepEqual(p.errors, []);
   const m = parseManifest(text, path.join(dir, MANIFEST_FILE));
   assert.equal(m.project, "shop");
-  assert.deepEqual(m.repositories, { api: { path: path.join(dir, "shop-api"), main: true }, web: { path: path.join(dir, "shop-web"), main: false } });
+  assert.deepEqual(m.repositories, { api: { path: path.join(dir, "shop-api"), main: true, role: "required" }, web: { path: path.join(dir, "shop-web"), main: false, role: "required" } });
   assert.equal(m.compose.repository, "api");
   assert.equal(m.projectSection?.main, "api");
 });

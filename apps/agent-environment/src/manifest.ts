@@ -23,7 +23,12 @@ export interface Repository {
   /** Absolute path of the main checkout. */
   path: string;
   main: boolean;
+  /** required (default): a start without its tree is refused; dependency: may run from the main checkout. */
+  role: RepositoryRole;
 }
+
+export type RepositoryRole = "required" | "dependency";
+export const REPOSITORY_ROLES: readonly RepositoryRole[] = ["required", "dependency"];
 
 export type Delivery = { kind: "environment" } | { kind: "file"; path: string };
 
@@ -337,10 +342,12 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
   const repositories: Record<string, Repository> = {};
   for (const [k, v] of Object.entries(r.map(top.repositories, "repositories"))) {
     if (!NAME.test(k)) r.bad("repositories", `${JSON.stringify(k)} is no repository name`);
-    const o = r.obj(v, `repositories.${k}`, ["path", "main"]);
-    repositories[k] = { path: path.resolve(dir, r.str(o.path, `repositories.${k}.path`)), main: r.bool(o.main, `repositories.${k}.main`, false) };
+    const o = r.obj(v, `repositories.${k}`, ["path", "main", "role"]);
+    const role = o.role === undefined ? "required" : r.str(o.role, `repositories.${k}.role`);
+    if (!(REPOSITORY_ROLES as readonly string[]).includes(role)) r.bad(`repositories.${k}.role`, `required or dependency, not ${JSON.stringify(role)}`);
+    repositories[k] = { path: path.resolve(dir, r.str(o.path, `repositories.${k}.path`)), main: r.bool(o.main, `repositories.${k}.main`, false), role: role as RepositoryRole };
   }
-  if (Object.keys(repositories).length === 0) repositories.main = { path: dir, main: true };
+  if (Object.keys(repositories).length === 0) repositories.main = { path: dir, main: true, role: "required" };
   const mains = Object.entries(repositories).filter(([, v]) => v.main);
   if (Object.keys(repositories).length === 1 && mains.length === 0) (Object.values(repositories)[0] as Repository).main = true;
   else if (mains.length !== 1) r.bad("repositories", "exactly one repository is main: true");

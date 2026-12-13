@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { cli, filesBelow, fixture, SECRET, START } from "./helpers.js";
+import { cli, filesBelow, fixture, mkTree, SECRET, START } from "./helpers.js";
 
 test("up prints an operation id first, then progress lines, and ends ready", async (t) => {
   const f = fixture(t);
@@ -184,6 +184,7 @@ test("an operation whose process is gone is failed by the next call", async (t) 
 test("eight environments take eight slots and ports; names never collide", async (t) => {
   const f = fixture(t);
   const ports = new Set<number>();
+  mkTree(f, ...Array.from({ length: 8 }, (_, i) => `t${i}`));
   for (let i = 0; i < 8; i++) {
     const r = await cli(f, ["up", "--tree", `t${i}`, "--json"]);
     assert.equal(r.code, 0, r.stderr);
@@ -197,6 +198,7 @@ test("eight environments take eight slots and ports; names never collide", async
 
 test("the lifetime: --for, the manifest, then the built-in; never is a person's act", async (t) => {
   const f = fixture(t);
+  mkTree(f, "x");
   const four = (await cli(f, ["up", "--for", "4h", "--json"])).lines().at(-1);
   assert.equal(four.lifetime.value, "4h");
   assert.equal(four.lifetime.source, "flag");

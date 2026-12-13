@@ -88,17 +88,17 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 
 ## Phase 1 — Sources
 
-- [ ] **1.1 Fail closed on a missing tree.** The manifest gains `repositories.<key>.role:
+- [x] **1.1 Fail closed on a missing tree.** The manifest gains `repositories.<key>.role:
       required | dependency` (default `required`). A `required` repository whose tree is
       missing stops `up` with exit `usage` and names the tree; a `dependency` may run from the
       main checkout and says so. Test: two repositories, one tree missing → refused; the
       dependency on `main` → started with `source: main` shown.
-- [ ] **1.2 The source record.** Plan and result name, per repository: path, origin
+- [x] **1.2 The source record.** Plan and result name, per repository: path, origin
       (`flag` / `tree` / `main`), `HEAD`, dirty yes/no, role. `status --json` carries it as
       `sources`; a tree whose `HEAD` changed between plan and start is planned again. With nested
       repositories the record names, per bind source and build context, the tree it was mapped to
       — the same in either key order (`road-to-environments-that-leave-the-project-untouched` 2.1).
-- [ ] **1.3 What was built.** Per service with a `build`: the Dockerfile's digest, the lockfiles'
+- [x] **1.3 What was built.** Per service with a `build`: the Dockerfile's digest, the lockfiles'
       digests and the image ID the container runs, in `sources`. A test changes the Dockerfile in
       tree A: A's record changes, B's does not.
 - [ ] **1.4 Assets.** A build marker (commit and time the assets were built from) is read

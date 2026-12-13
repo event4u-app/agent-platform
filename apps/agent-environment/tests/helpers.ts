@@ -155,6 +155,11 @@ export function fixture(t: { after: (fn: () => void) => void }, manifest = MANIF
   return { root, main, home: path.join(root, "home"), engine: new FakeEngine(modelFor(main)) };
 }
 
+/** `<main>/.worktrees/<name>` for each name: a start of that tree runs from it (a missing tree refuses the start). */
+export function mkTree(f: Fixture, ...names: string[]): void {
+  for (const n of names) fs.mkdirSync(path.join(f.main, ".worktrees", n, "api"), { recursive: true });
+}
+
 export interface Clock {
   t: number;
 }
