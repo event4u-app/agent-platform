@@ -9,7 +9,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
-import { appendConfined, asideConfined, confineDir, inConfined, removeConfined, renameConfined, writeConfined, type ConfinedDir } from "../src/plain-dir.js";
+import { appendConfined, asideConfined, confineDir, inConfined, linksBelow, recoverAsides, removeConfined, renameConfined, writeConfined, type ConfinedDir } from "../src/plain-dir.js";
+import { spawnSync } from "node:child_process";
 
 const nodeFs = createRequire(import.meta.url)("node:fs") as typeof fs;
 const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -234,4 +235,441 @@ test("asideConfined: still returns the aside path in a plain folder, and nothing
   const aside = asideConfined(c, "x");
   assert.ok(aside && path.dirname(aside) === c.dir);
   assert.deepEqual(fs.readdirSync(c.dir), [path.basename(aside!)]);
+});
+
+// environment-repository 5.5d (1): a recursive remove walks the entries below the removed folder one folder at a time,
+// each held as the working directory, instead of Node's rmSync walking them by path. A sweep can therefore step inside
+// the walk: a descendant folder swapped for a link while the walk is in it, or before it reaches it, gets nothing
+// removed behind the link.
+
+/** The removed folder as it stands right now: `task`, or its aside name while the remove runs; null when gone. */
+function removedNow(s: string): string | null {
+  const n = fs.readdirSync(s).find((e) => e === "task" || /^\.task\.\d+-[0-9a-f]{16}\.removing$/.test(e));
+  return n === undefined ? null : path.join(s, n);
+}
+
+function filesBelow(d: string): number {
+  let n = 0;
+  for (const e of fs.readdirSync(d, { withFileTypes: true })) n += e.isDirectory() ? filesBelow(path.join(d, e.name)) : 1;
+  return n;
+}
+
+test("removeConfined recursive (5.5d): a descendant swapped for a link after any step of the walk, also inside it, has nothing removed behind it", () => {
+  const layout = (t: string) => {
+    fs.mkdirSync(path.join(t, "a", "deep"), { recursive: true });
+    fs.mkdirSync(path.join(t, "b"));
+    fs.writeFileSync(path.join(t, "a", "f1"), "ours");
+    fs.writeFileSync(path.join(t, "a", "f2"), "ours");
+    fs.writeFileSync(path.join(t, "a", "deep", "g"), "ours");
+    fs.writeFileSync(path.join(t, "b", "h"), "ours");
+  };
+  const plainRoot = realTmp("nx-held-root-");
+  const plain = confineDir(plainRoot, ["s"], msg);
+  layout(path.join(plain.dir, "task"));
+  const steps = stepped(() => {}, () => removeConfined(plain, "task", { recursive: true }));
+  assert.deepEqual(fs.readdirSync(plain.dir), [], "without a swap the tree goes whole");
+  const seen: string[] = [];
+  let inside = 0;
+  let swapped = 0;
+  for (let k = 0; k <= steps; k++) {
+    const root = realTmp("nx-held-root-");
+    const victim = realTmp("nx-held-victim-");
+    const c = confineDir(root, ["s"], msg);
+    fs.mkdirSync(path.join(c.dir, "task"));
+    layout(path.join(c.dir, "task"));
+    fs.mkdirSync(path.join(victim, "deep"));
+    fs.writeFileSync(path.join(victim, "f1"), "theirs");
+    fs.writeFileSync(path.join(victim, "f2"), "theirs");
+    fs.writeFileSync(path.join(victim, "deep", "g"), "theirs");
+    const before = snapshot(victim);
+    let did = false;
+    const swap = () => {
+      const t = removedNow(c.dir);
+      if (!t || !fs.existsSync(path.join(t, "a")) || fs.lstatSync(path.join(t, "a")).isSymbolicLink()) return;
+      // Inside the walk: the removed folder is there and some of its files are gone already.
+      const within = filesBelow(t) < 4;
+      try {
+        fs.renameSync(path.join(t, "a"), path.join(t, "a.moved"));
+        fs.symlinkSync(victim, path.join(t, "a"), "junction");
+        did = true;
+        if (within) inside++;
+      } catch (e) {
+        // Windows: `a` or a folder above it is held by the walk at that moment; the refusal is the protection there.
+        if (!refusedOnWindows(e)) throw e;
+        if (within) inside++;
+      }
+    };
+    stepped((i) => {
+      if (i === k && !did) swap();
+      if (did) {
+        const now = snapshot(victim);
+        if (now !== before) seen.push(`swap after ${k}, step ${i}: ${now}`);
+      }
+    }, () => {
+      try {
+        removeConfined(c, "task", { recursive: true });
+      } catch {
+        /* a refusal is a fine outcome */
+      }
+    });
+    if (did) swapped++;
+    const now = snapshot(victim);
+    if (now !== before) seen.push(`swap after ${k}, the end: ${now}`);
+  }
+  assert.ok(inside > 0, `no step of the ${steps} falls inside the walk below the removed folder`);
+  // Every swap before the walk reaches `a` succeeds on Windows too (nothing holds it then): at least one there as well.
+  assert.ok(swapped > 0, "no swap happened");
+  assert.deepEqual(seen, []);
+});
+
+test("inConfined (5.5d 3): the earlier working directory swapped for a link while the hold ran is never returned to behind the link", () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  const victim = realTmp("nx-held-victim-");
+  const home = path.join(realTmp("nx-held-home-"), "cwd");
+  fs.mkdirSync(home);
+  const original = fs.statSync(home, { bigint: true });
+  const saved = process.cwd();
+  process.chdir(home);
+  try {
+    inConfined(c, () => {
+      fs.renameSync(home, `${home}.moved`);
+      fs.symlinkSync(victim, home, "junction");
+    });
+    const here = fs.statSync(".", { bigint: true });
+    const v = fs.statSync(victim, { bigint: true });
+    assert.ok(!(here.dev === v.dev && here.ino === v.ino), "the working directory is the link's target");
+    // Linux returns by the held folder (/proc/self/fd); elsewhere Node has no way back to a held folder, and the
+    // working directory becomes the file system's root instead of whatever the path reaches now.
+    if (process.platform === "linux") assert.ok(here.dev === original.dev && here.ino === original.ino, "Linux returns to the folder it left");
+    else assert.equal(process.cwd(), path.parse(home).root);
+  } finally {
+    process.chdir(saved);
+  }
+});
+
+test("removeConfined recursive (5.5d review 1): another folder put at the aside name after the aside rename is never removed", () => {
+  const plainRoot = realTmp("nx-held-root-");
+  const plain = confineDir(plainRoot, ["s"], msg);
+  fs.mkdirSync(path.join(plain.dir, "task", "a"), { recursive: true });
+  const steps = stepped(() => {}, () => removeConfined(plain, "task", { recursive: true }));
+  const lost: number[] = [];
+  let replaced = 0;
+  for (let k = 1; k <= steps; k++) {
+    const root = realTmp("nx-held-root-");
+    const c = confineDir(root, ["s"], msg);
+    fs.mkdirSync(path.join(c.dir, "task", "a"), { recursive: true });
+    fs.writeFileSync(path.join(c.dir, "task", "a", "f"), "ours");
+    let at: string | null = null;
+    stepped((i) => {
+      if (i !== k || at !== null) return;
+      const t = removedNow(c.dir);
+      if (!t || path.basename(t) === "task") return;
+      try {
+        fs.renameSync(t, path.join(c.dir, "ours-moved"));
+      } catch (e) {
+        if (refusedOnWindows(e)) return;
+        throw e;
+      }
+      fs.mkdirSync(t);
+      fs.writeFileSync(path.join(t, "theirs"), "theirs");
+      at = t;
+    }, () => {
+      try {
+        removeConfined(c, "task", { recursive: true });
+      } catch {
+        /* a refusal is a fine outcome */
+      }
+    });
+    if (at === null) continue;
+    replaced++;
+    // A later cleanup of stopped removes must leave it too.
+    recoverAsides(c);
+    // Never removed: it stays at the aside name, or a put-back moved it to the name.
+    if (!fs.existsSync(path.join(at, "theirs")) && !fs.existsSync(path.join(c.dir, "task", "theirs"))) lost.push(k);
+  }
+  assert.ok(replaced > 0, `${steps} steps`);
+  assert.deepEqual(lost, [], `the folder put at the aside name was removed after steps ${lost.join(", ")}`);
+});
+
+test("linksBelow (5.5d review 5): a folder swapped for a link during the scan is never read through", () => {
+  const plainRoot = realTmp("nx-held-root-");
+  const plain = confineDir(plainRoot, ["g"], msg);
+  fs.mkdirSync(path.join(plain.dir, "refs", "remotes", "origin"), { recursive: true });
+  fs.mkdirSync(path.join(plain.dir, "refs", "heads"), { recursive: true });
+  const steps = stepped(() => {}, () => linksBelow(plain, ["refs"]));
+  const seen: string[] = [];
+  let swaps = 0;
+  for (let k = 1; k <= steps; k++) {
+    const root = realTmp("nx-held-root-");
+    const c = confineDir(root, ["g"], msg);
+    fs.mkdirSync(path.join(c.dir, "refs", "remotes", "origin"), { recursive: true });
+    fs.mkdirSync(path.join(c.dir, "refs", "heads"), { recursive: true });
+    const victim = realTmp("nx-held-victim-");
+    // A link inside the victim: a scan reading through the swapped folder would report it.
+    fs.symlinkSync(realTmp("nx-held-far-"), path.join(victim, "inside-victim"), "junction");
+    let did = false;
+    let out: string[] | null = null;
+    let readVictim = false;
+    // Any listing of the victim's folder, whatever the call returns afterwards (entering it and backing out is the
+    // refusal itself; reading it is the defect).
+    const realList = nodeFs.readdirSync;
+    (nodeFs as { readdirSync: unknown }).readdirSync = function (this: unknown, ...a: unknown[]) {
+      try {
+        if (a[0] === "." && fs.realpathSync.native(".") === victim) readVictim = true;
+      } catch {
+        /* the working directory is gone */
+      }
+      return (realList as (...x: unknown[]) => unknown).apply(this, a);
+    };
+    syncBuiltinESMExports();
+    stepped((i) => {
+      if (i !== k || did) return;
+      const at = path.join(c.dir, "refs", "remotes");
+      try {
+        fs.renameSync(at, `${at}.moved`);
+        fs.symlinkSync(victim, at, "junction");
+        did = true;
+      } catch (e) {
+        if (!refusedOnWindows(e)) throw e;
+      }
+    }, () => {
+      try {
+        out = linksBelow(c, ["refs"]);
+      } catch {
+        /* a folder changed during the scan: a fine outcome */
+      }
+    });
+    nodeFs.readdirSync = realList;
+    syncBuiltinESMExports();
+    if (did) swaps++;
+    const result = out as string[] | null;
+    if (readVictim || (result && result.some((p) => p.includes("inside-victim")))) seen.push(`step ${k}: ${result?.join(", ") ?? "threw"}${readVictim ? " (read the victim)" : ""}`);
+  }
+  assert.ok(WIN || swaps > 0, "no swap happened");
+  assert.deepEqual(seen, []);
+});
+
+const noChmod = WIN || process.getuid?.() === 0;
+
+test("removeConfined recursive (5.5d review 7): a removal stopped part-way leaves the rest aside, never back under its name", { skip: noChmod ? "needs a folder the process may not write (POSIX, not root)" : false }, () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  fs.mkdirSync(path.join(c.dir, "task", "a"), { recursive: true });
+  fs.mkdirSync(path.join(c.dir, "task", "z"), { recursive: true });
+  fs.writeFileSync(path.join(c.dir, "task", "a", "f"), "x");
+  fs.writeFileSync(path.join(c.dir, "task", "z", "f"), "x");
+  // `a` goes first (readdir order is not promised: both are tried), `z` cannot be emptied.
+  fs.chmodSync(path.join(c.dir, "task", "z"), 0o500);
+  try {
+    assert.throws(() => removeConfined(c, "task", { recursive: true }), /removed in part/);
+    assert.equal(fs.existsSync(path.join(c.dir, "task")), false, "a half-removed folder is back under its name");
+    const aside = fs.readdirSync(c.dir).find((n) => n.endsWith(".removing"));
+    assert.ok(aside, fs.readdirSync(c.dir).join(", "));
+    fs.chmodSync(path.join(c.dir, aside!, "z"), 0o700);
+  } finally {
+    for (const n of fs.readdirSync(c.dir)) {
+      try {
+        fs.chmodSync(path.join(c.dir, n, "z"), 0o700);
+      } catch {
+        /* gone */
+      }
+    }
+  }
+});
+
+test("removeConfined recursive (5.5d): a refusal before anything went puts the folder back, unless the name was taken", { skip: noChmod ? "needs a folder the process may not write (POSIX, not root)" : false }, () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  fs.mkdirSync(path.join(c.dir, "task"));
+  fs.writeFileSync(path.join(c.dir, "task", "f"), "x");
+  fs.chmodSync(path.join(c.dir, "task"), 0o500);
+  try {
+    assert.throws(() => removeConfined(c, "task", { recursive: true }));
+    assert.equal(fs.readFileSync(path.join(c.dir, "task", "f"), "utf8"), "x");
+  } finally {
+    fs.chmodSync(path.join(c.dir, "task"), 0o700);
+  }
+});
+
+test("removeConfined recursive (5.5d): a read-only file below is removed (Windows refuses it until it is writable)", () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  fs.mkdirSync(path.join(c.dir, "task", "objects"), { recursive: true });
+  fs.writeFileSync(path.join(c.dir, "task", "objects", "ab"), "x");
+  fs.chmodSync(path.join(c.dir, "task", "objects", "ab"), 0o444);
+  assert.equal(removeConfined(c, "task", { recursive: true }), true);
+  assert.deepEqual(fs.readdirSync(c.dir), []);
+});
+
+test("removeConfined recursive on Windows (5.5d review 6): a read-only file swapped for a link before the retry keeps the link's target read-only", { skip: WIN ? false : "Windows only: the chmod retry exists there" }, (t) => {
+  const root = realTmp("nx-held-");
+  // Measured on windows-latest (Node 22.17 and 24, PR #189): libuv's unlink clears the read-only attribute itself, so
+  // the refused unlink this retry answers does not happen there. Checked here, not assumed.
+  const probe = path.join(root, "probe");
+  fs.writeFileSync(probe, "x");
+  fs.chmodSync(probe, 0o444);
+  try {
+    fs.unlinkSync(probe);
+    return t.skip("this Windows removes a read-only file with unlink itself (libuv): the chmod retry is never reached");
+  } catch {
+    fs.chmodSync(probe, 0o666);
+    fs.unlinkSync(probe);
+  }
+  const c = confineDir(root, ["s"], msg);
+  fs.mkdirSync(path.join(c.dir, "task"));
+  fs.writeFileSync(path.join(c.dir, "task", "ro"), "x");
+  fs.chmodSync(path.join(c.dir, "task", "ro"), 0o444);
+  const far = path.join(realTmp("nx-held-far-"), "theirs");
+  fs.writeFileSync(far, "theirs");
+  fs.chmodSync(far, 0o444);
+  // The swap at exactly the refused unlink: the file goes (made writable by the test) and a link to `far` takes its name.
+  const real = nodeFs.unlinkSync;
+  let swapped = "no" as "yes" | "no-symlink" | "no";
+  (nodeFs as { unlinkSync: unknown }).unlinkSync = function (this: unknown, p: fs.PathLike) {
+    try {
+      return real.call(this, p);
+    } catch (e) {
+      if (swapped === "no" && String(p) === "ro" && (e as NodeJS.ErrnoException).code === "EPERM") {
+        real.call(this, (fs.chmodSync("ro", 0o666), "ro"));
+        try {
+          fs.symlinkSync(far, "ro", "file");
+          swapped = "yes";
+        } catch {
+          swapped = "no-symlink";
+        }
+      }
+      throw e;
+    }
+  };
+  syncBuiltinESMExports();
+  try {
+    try {
+      removeConfined(c, "task", { recursive: true });
+    } catch {
+      /* a refusal is a fine outcome */
+    }
+  } finally {
+    nodeFs.unlinkSync = real;
+    syncBuiltinESMExports();
+  }
+  if (swapped === "no-symlink") return t.skip("file links need a privilege this runner does not have");
+  assert.equal(swapped, "yes", "the refused unlink was never reached");
+  assert.equal(fs.statSync(far).mode & 0o200, 0, "the link's target was made writable");
+});
+
+test("recoverAsides (5.5d review 4): a removing entry whose tag records another inode is never removed", () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid!;
+  const planted = path.join(c.dir, `.d.${gone}-0123456789abcdef.removing`);
+  fs.mkdirSync(planted);
+  fs.writeFileSync(path.join(planted, "f"), "theirs");
+  const r = recoverAsides(c);
+  assert.deepEqual(r.removed, []);
+  assert.deepEqual(r.failed, [path.basename(planted)]);
+  assert.equal(fs.readFileSync(path.join(planted, "f"), "utf8"), "theirs");
+});
+
+test("inConfined (5.5d review 7): a hold inside a hold that cannot get back to the outer one stops it", () => {
+  const outerRoot = realTmp("nx-held-");
+  const outer = confineDir(outerRoot, ["o"], msg);
+  const inner = confineDir(realTmp("nx-held-"), ["i"], msg);
+  const victim = realTmp("nx-held-victim-");
+  let after = false;
+  const run = () =>
+    inConfined(outer, () => {
+      inConfined(inner, () => {
+        fs.renameSync(outer.dir, `${outer.dir}.moved`);
+        fs.symlinkSync(victim, outer.dir, "junction");
+      });
+      after = true;
+      fs.writeFileSync("x", "y");
+    });
+  if (process.platform === "linux") {
+    // Linux returns to the outer folder by its descriptor wherever it was moved: the outer hold goes on there.
+    run();
+    assert.equal(fs.readFileSync(path.join(`${outer.dir}.moved`, "x"), "utf8"), "y");
+  } else {
+    assert.throws(run, /changed while a folder was held inside it/);
+    assert.equal(after, false);
+  }
+  assert.deepEqual(fs.readdirSync(victim), []);
+});
+
+test("linksBelow (5.5d review 8): a folder already scanned and swapped for a link before the scan ends is refused", () => {
+  const mk = (d: string) => {
+    for (const p of ["objects/ab", "refs/heads", "logs/refs"]) fs.mkdirSync(path.join(d, ...p.split("/")), { recursive: true });
+  };
+  const plainRoot = realTmp("nx-held-root-");
+  const plain = confineDir(plainRoot, ["g"], msg);
+  mk(plain.dir);
+  // The step of the scan's last look at `objects`: a swap after it is the moment before git starts that ADR-012 trusts.
+  let lastArg: unknown = null;
+  let finalLook = 0;
+  const realLstat = nodeFs.lstatSync;
+  (nodeFs as { lstatSync: unknown }).lstatSync = function (this: unknown, ...a: unknown[]) {
+    lastArg = a[0];
+    return (realLstat as (...x: unknown[]) => unknown).apply(this, a);
+  };
+  syncBuiltinESMExports();
+  let steps: number;
+  try {
+    steps = stepped((i) => {
+      if (lastArg === "objects") finalLook = i;
+    }, () => linksBelow(plain, ["objects", "refs", "logs"]));
+  } finally {
+    (nodeFs as { lstatSync: unknown }).lstatSync = realLstat;
+    syncBuiltinESMExports();
+  }
+  assert.ok(finalLook > 0);
+  const missed: number[] = [];
+  let swaps = 0;
+  for (let k = 1; k <= steps; k++) {
+    const root = realTmp("nx-held-root-");
+    const c = confineDir(root, ["g"], msg);
+    mk(c.dir);
+    const victim = realTmp("nx-held-victim-");
+    let did = false;
+    let out: string[] | null = null;
+    stepped((i) => {
+      if (i !== k || did) return;
+      const at = path.join(c.dir, "objects");
+      try {
+        fs.renameSync(at, `${at}.moved`);
+        fs.symlinkSync(victim, at, "junction");
+        did = true;
+      } catch (e) {
+        if (!refusedOnWindows(e)) throw e;
+      }
+    }, () => {
+      try {
+        out = linksBelow(c, ["objects", "refs", "logs"]);
+      } catch {
+        out = null;
+      }
+    });
+    if (!did) continue;
+    swaps++;
+    const result = out as string[] | null;
+    // Returned clean while `objects` is a link: missed.
+    if (result && !result.includes("objects") && k < finalLook) missed.push(k);
+  }
+  assert.ok(WIN || swaps > 0, "no swap happened");
+  assert.deepEqual(missed, [], `a clean answer with objects swapped after steps ${missed.join(", ")} (its last look: step ${finalLook} of ${steps})`);
+});
+
+test("removeConfined recursive (5.5d review 10): a file whose name is not UTF-8 is removed; a folder so named stops the walk", { skip: process.platform === "linux" ? false : "only Linux file systems take names that are not UTF-8" }, () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  const raw = Buffer.from([0x66, 0xff, 0x66]);
+  fs.mkdirSync(path.join(c.dir, "task"));
+  fs.writeFileSync(Buffer.concat([Buffer.from(path.join(c.dir, "task") + path.sep), raw]), "x");
+  // A sibling spelled like the decoded name: never acted on in place of the raw one.
+  fs.writeFileSync(path.join(c.dir, "task", raw.toString("utf8")), "sibling");
+  assert.equal(removeConfined(c, "task", { recursive: true }), true);
+  assert.deepEqual(fs.readdirSync(c.dir), []);
+  fs.mkdirSync(path.join(c.dir, "task2"));
+  fs.mkdirSync(Buffer.concat([Buffer.from(path.join(c.dir, "task2") + path.sep), raw]));
+  assert.throws(() => removeConfined(c, "task2", { recursive: true }), /not UTF-8/);
 });

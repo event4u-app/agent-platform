@@ -50,6 +50,7 @@ export const worktrees = {
   "worktrees.confirm.ok": "Remove",
   "worktrees.toast.removed": "Removed {path}; its branch stays.",
   "worktrees.toast.kept": "Kept {path}: {reason}",
+  "worktrees.toast.registrationLeft": "Removed {path}, but {reason}.",
   "worktrees.env.lead": "Stays · an environment uses it",
   "worktrees.env.item": "{id} ({state})",
   "worktrees.env.noAnswer": "Agent Environment did not answer",

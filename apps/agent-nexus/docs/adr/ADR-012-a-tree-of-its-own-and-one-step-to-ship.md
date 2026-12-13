@@ -221,6 +221,54 @@ own repository, at that moment. *Revisit-if:* git gains a way to
 name lock files relative to the working directory or a descriptor, or Nexus stops driving git for
 these writes. Roadmap step 5.5f keeps this open until then.
 
+## The confined removal and the hold (environment-repository 5.5d, 2026-12-13)
+
+Node has `chdir` but no `fchdir`, `openat`, `unlinkat` or `mkdirat`. The writes around a tree
+reach a folder only as the process's working directory (`inConfined`, 5.5); what that leaves:
+
+- **A removed folder's descendants** are removed one folder at a time, each entered by its plain
+  name from the held folder above, checked to be the folder `lstat` saw (device and inode), and
+  emptied by plain names; the walk goes back by `..` and checks the folder it reaches. A link at any
+  name is removed as a link, never entered or followed: nothing behind a link swapped in at any
+  step (`removeTreeHeld`, `NX:tests/confined-held.test.ts`, whose sweep steps inside the walk).
+  The removed folder must still be the one the aside rename moved before anything in it goes; a
+  remove that stops after part of the folder went leaves the rest under its aside name (cleaned up
+  by `recoverAsides`, which only some callers run: environment-repository 5.5i), never a half-removed folder back under its name. On Windows a read-only file
+  (git's objects) is made writable and removed only while its name is the plain file seen. An
+  aside name's tag records the low 32 bits of the moved entry's inode: a stopped remove is finished
+  (`recoverAsides`, Agent Environment's undo) only on that entry, and one left by an earlier version
+  is kept and reported. A file whose name is not UTF-8 is removed by its bytes; a folder so named
+  stops the walk (`process.chdir` takes only a string). A hold inside a hold that cannot get back to
+  the outer folder stops the outer one.
+  Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
+  an empty folder put at that name inside the removed, aside-named tree would be removed instead
+  (environment-repository 5.5g), and on Windows the instant between that re-check and the `chmod` (not reached on windows-latest with Node
+  22.17 or 24, whose unlink removes a read-only file itself).
+- **The way back from a hold.** On Linux the folder left is held open and returned to through
+  `/proc/self/fd/<fd>`. On macOS `chdir("/dev/fd/<fd>")` is refused (`ENOTDIR`, measured with Node
+  26 on macOS 26) and Windows has no such path, so there the return is by the folder's path and its
+  identity is checked after: a path that now reaches another folder (the earlier one swapped for a
+  link while the hold ran) makes the file system's root the working directory, never that folder.
+  Trusted there: nothing is done in the earlier folder after the return; the cost is that a process
+  whose working directory was swapped ends at `/` (or the drive's root) (environment-repository 5.5g). Windows refuses to rename
+  the held folder and the folders above it, so a swap during the hold itself cannot happen there.
+- **Bound to what was checked.** A remove may be given the identity the caller checked
+  (`removeConfined(…, {expect})`); the tree and its `worktrees/<id>` entry are removed only while
+  each is the folder checked (`dropTree`, and the tree add's own take-back), and an entry that stays after the tree went is reported
+  (`registrationLeft`, `MadeWorktree` removal's `left`), never hidden.
+- **A held git directory's own folders.** Git opens `objects`, `refs`, `logs` (and a linked tree's
+  common directory) by name after it starts. A git directory holding a link among its entries or
+  below those folders (`reftable` too) is refused, checked in the hold that starts git
+  (`linksBelow` enters each folder held; `gitDirLink`; Nexus's fetches, `worktree add`,
+  `update-ref -d`, Agent Environment's member fetch). Git takes the common directory from a
+  `commondir` file: a standalone `.git` with one is refused (a start in such a checkout too, before
+  `worktree list` names the other repository as its main checkout), and a linked tree's must name
+  the checked common directory, read as git reads it (trailing CR/LF only, joined without folding
+  `..`). The scan looks at every folder it entered once more when it ends. Trusted: the moment between that check and git opening a folder, which
+  is git's own run (environment-repository 5.5b's measurement, 5.5e); the sweeps observe steps at
+  the return of a Node call and cannot step inside git's run. `worktrees remove`'s own checks
+  before the identity is taken are environment-repository 5.5h.
+
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 
 Decision 9 gained 4.6's rule: a tree an environment of Agent Environment still uses stays. Its read

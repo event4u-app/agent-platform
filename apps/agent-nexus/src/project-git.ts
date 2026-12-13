@@ -15,7 +15,7 @@ import { normalizePath } from "./mappings.js";
 import { inConfined, type ConfinedDir } from "./plain-dir.js";
 import { ProjectError, type Member, type Project } from "./projects.js";
 import { fetched } from "./provenance.js";
-import { changedWhileGitRan, confinedAt, gitHeld, plainFolderIn } from "./start-choice.js";
+import { changedWhileGitRan, confinedAt, gitDirLink, gitHeld, GIT_WRITES, plainFolderIn } from "./start-choice.js";
 
 /** `--fetch` brings refs from a member's remote: outside content (8.1). */
 export const FETCHED = fetched("git remote: one project member's refs (project git --fetch)");
@@ -123,7 +123,7 @@ export function pickMember(p: Project, ref: string): Member {
  * member folder, or for a linked tree `<common>/worktrees/<id>` by plain names from its repository's git directory. A
  * link at the member, at the git directory or on the way to a linked tree's entry is refused. Throws why.
  */
-function memberGitDir(dir: string): ConfinedDir {
+function memberGitDir(dir: string): { held: ConfinedDir; common: ConfinedDir | null } {
   const member = confinedAt(dir, `refused: ${dir} is a symbolic link`);
   // The .git entry read in the held member, not asked of git, which names a linked tree's git directory by its target.
   const file = inConfined(member, () => {
@@ -132,16 +132,16 @@ function memberGitDir(dir: string): ConfinedDir {
     if (!st.isFile()) throw new Error(`refused: ${path.join(member.dir, ".git")} is a symbolic link`);
     return fs.readFileSync(".git", "utf8");
   });
-  if (file === null) return plainFolderIn(member, ".git", `refused: ${path.join(member.dir, ".git")} is a symbolic link`, { mode: "existing" });
+  if (file === null) return { held: plainFolderIn(member, ".git", `refused: ${path.join(member.dir, ".git")} is a symbolic link`, { mode: "existing" }), common: null };
   const named = /^gitdir: (.+?)\s*$/m.exec(file)?.[1];
   if (!named) throw new Error(`${path.join(member.dir, ".git")} names no git directory`);
   const abs = path.resolve(member.dir, named);
   const there = (p: string) => plainFolderIn(confinedAt(path.dirname(p), `refused: ${path.dirname(p)} is a symbolic link`), path.basename(p), `refused: ${p} is a symbolic link`, { mode: "existing" });
   // A git directory kept elsewhere (`--separate-git-dir`), or a linked tree's entry `<common>/worktrees/<id>`.
-  if (path.basename(path.dirname(abs)) !== "worktrees") return there(abs);
-  const common = path.dirname(path.dirname(abs));
-  const worktrees = plainFolderIn(there(common), "worktrees", `refused: ${path.join(common, "worktrees")} is a symbolic link`, { mode: "existing" });
-  return plainFolderIn(worktrees, path.basename(abs), `refused: ${abs} is a symbolic link`, { mode: "existing" });
+  if (path.basename(path.dirname(abs)) !== "worktrees") return { held: there(abs), common: null };
+  const common = there(path.dirname(path.dirname(abs)));
+  const worktrees = plainFolderIn(common, "worktrees", `refused: ${path.join(common.dir, "worktrees")} is a symbolic link`, { mode: "existing" });
+  return { held: plainFolderIn(worktrees, path.basename(abs), `refused: ${abs} is a symbolic link`, { mode: "existing" }), common };
 }
 
 /**
@@ -153,8 +153,14 @@ function memberGitDir(dir: string): ConfinedDir {
 export function fetchMember(m: Member): { member: string; ok: boolean; error?: string } {
   if (!fs.existsSync(m.path)) return { member: m.path, ok: false, error: "the folder is not there" };
   let held: ConfinedDir;
+  let guard: () => string | null;
   try {
-    held = memberGitDir(m.path);
+    const at = memberGitDir(m.path);
+    held = at.held;
+    // Git writes objects and refs by name in the git directory (a linked tree's in its repository's, which its
+    // commondir must name): a link there would take them behind it (environment-repository 5.5d). Checked in the hold
+    // that starts the fetch, after the remote lookups.
+    guard = () => gitDirLink(held, at.common ? ["logs"] : GIT_WRITES, at.common ?? undefined) ?? (at.common ? gitDirLink(at.common) : null);
   } catch (e) {
     return { member: m.path, ok: false, error: (e as Error).message };
   }
@@ -167,7 +173,9 @@ export function fetchMember(m: Member): { member: string; ok: boolean; error?: s
     const urls = names.map((n) => gitHeld(held, ["ls-remote", "--get-url", n], ".").stdout.trim()).filter(Boolean);
     const relative = urls.find((u) => !path.isAbsolute(u) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(u) && !/^[^/]+:/.test(u));
     if (relative) return { member: m.path, ok: false, error: `its remote ${relative} is a relative folder; run git fetch in the member yourself` };
-    r = gitHeld(held, ["fetch", "--quiet", "--prune", "--no-recurse-submodules"], ".", FETCH_TIMEOUT_MS);
+    const f = gitHeld(held, ["fetch", "--quiet", "--prune", "--no-recurse-submodules"], ".", FETCH_TIMEOUT_MS, undefined, guard);
+    if (f.refused) return { member: m.path, ok: false, error: f.refused };
+    r = f;
   } catch (e) {
     return { member: m.path, ok: false, error: (e as Error).message };
   }

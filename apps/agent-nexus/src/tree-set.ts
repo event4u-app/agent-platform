@@ -126,8 +126,8 @@ export function newTreeSet(checkouts: readonly string[], providerId: ProviderId,
       const tree = make(repo, providerId, { name, ...(o.base ? { base: o.base } : {}), ...(o.fetchTimeoutMs !== undefined ? { fetchTimeoutMs: o.fetchTimeoutMs } : {}), ...(memberPath !== null ? { at: { root: deps.taskFolder!.root, memberPath, ...(deps.taskFolder!.pin ? { pin: deps.taskFolder!.pin } : {}) } } : {}) });
       if (tree.name !== name) {
         // Lost a race for the name: a tree under another name would not belong to the set.
-        removeWorktree(tree);
-        missing.push({ repo, why: `the name ${name} was taken meanwhile` });
+        const back = removeWorktree(tree);
+        missing.push({ repo, why: `the name ${name} was taken meanwhile${back.removed ? (back.left ? `; ${back.left}` : "") : `; the tree made as ${tree.dir} stayed (${back.why})`}` });
       } else made.push(tree);
     } catch (e) {
       missing.push({ repo, why: (e as Error).message });

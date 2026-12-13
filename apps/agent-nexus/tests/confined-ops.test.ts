@@ -461,18 +461,26 @@ test("recoverAsides: a remove stopped between its two steps is finished, never p
   fs.mkdirSync(path.join(c.dir, "d"));
   fs.writeFileSync(path.join(c.dir, "d", "inside"), "y");
   fs.writeFileSync(path.join(c.dir, "g"), "z");
-  // The process stops right after the first rename: neither the remove nor any rename after it happens.
+  // The process stops right after the first rename: neither the remove nor any rename after it happens. A file's
+  // remove is one rmSync; a folder's is a held walk (5.5d), stopped at its first listing.
   const stopRm = (fn: () => void) => {
     const real = nodeFs.rmSync;
-    (nodeFs as { rmSync: unknown }).rmSync = () => {
+    const realList = nodeFs.readdirSync;
+    let stops = 0;
+    const stop = () => {
+      stops++;
       throw Object.assign(new Error("stopped"), { code: "ESTOPPED" });
     };
+    (nodeFs as { rmSync: unknown }).rmSync = stop;
+    (nodeFs as { readdirSync: unknown }).readdirSync = stop;
     try {
       stoppedAfterFirstRename(fn);
     } finally {
       nodeFs.rmSync = real;
+      nodeFs.readdirSync = realList;
       syncBuiltinESMExports();
     }
+    assert.ok(stops > 0, "the remove was never reached");
   };
   stopRm(() => removeConfined(c, "f"));
   stopRm(() => removeConfined(c, "d", { recursive: true }));

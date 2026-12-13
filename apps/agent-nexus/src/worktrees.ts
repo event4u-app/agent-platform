@@ -401,6 +401,8 @@ export interface RemoveResult {
   nexusBranch?: boolean;
   /** When removed: the tree's head, the tip the app passes to `delete-branch --tip`. */
   head?: string;
+  /** When removed but its registration in the git directory (`worktrees/<id>`) could not be: why (git's `worktree prune` removes it). */
+  registrationLeft?: string;
   /** Refused because environments use the tree (4.6): which, so the app can offer to stop them first; empty when Agent Environment did not answer. */
   environments?: { id: string; state: string }[];
 }
@@ -594,15 +596,16 @@ function removeClaimed(
   if (!o.yes) return { ...at, plan };
   const late = ready();
   if (late) return { ...at, refused: late };
-  const said = removeLinkedTree(native, main);
+  let left: string | undefined;
+  const said = removeLinkedTree(native, main, (why) => (left = why));
   if (said !== null) {
     deps.record?.({ path: native, branch: row.branch, action: "worktree kept", reason: said, ok: false });
     return { ...at, refused: said };
   }
   // A task-folder tree (5.3): the folders its removal emptied go too, up to the task folder, never one with anything in it.
   if (taskFolder) pruneTaskFolder({ dir: native, taskFolder: { root: path.resolve(taskFolder.root) } });
-  deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: "clean and merged, asked in Agent Nexus", ok: true });
-  return { ...at, removed: true, ...gone(main, row, madeHere) };
+  deps.record?.({ path: native, branch: row.branch, action: "worktree removed", reason: left ? `clean and merged, asked in Agent Nexus; ${left}` : "clean and merged, asked in Agent Nexus", ok: true });
+  return { ...at, removed: true, ...gone(main, row, madeHere), ...(left ? { registrationLeft: left } : {}) };
 }
 
 /**

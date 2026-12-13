@@ -10,37 +10,10 @@ import { spawnSync } from "node:child_process";
 
 import { fetchMember } from "../src/project-git.js";
 import type { Member } from "../src/projects.js";
-import { newWorktree, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
+import { newWorktree, removeWorktree, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
 import { removeTree, type RemoveDeps } from "../src/worktrees.js";
-import { realTmp, swapDuringGit, sweep, WIN } from "./step-sweep.js";
-
-const ok = (cwd: string, ...a: string[]) => {
-  const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
-  assert.equal(r.status, 0, `git ${a.join(" ")}: ${r.stderr}`);
-  return r.stdout.trim();
-};
-
-/** `<root>/app` with one commit pushed to `<root>/origin.git`. */
-function appWithOrigin(root: string): string {
-  const repo = path.join(root, "app");
-  fs.mkdirSync(repo);
-  ok(repo, "init", "-q", "-b", "main");
-  fs.writeFileSync(path.join(repo, "a.txt"), "a");
-  ok(repo, "add", ".");
-  ok(repo, "commit", "-qm", "init");
-  assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", path.join(root, "origin.git")]).status, 0);
-  ok(repo, "remote", "add", "origin", path.join(root, "origin.git"));
-  ok(repo, "push", "-q", "origin", "main");
-  return repo;
-}
-
-// No agent-config, no environment product: Nexus's own removal runs, and nothing of the person's state is read.
-const removeDeps = (): RemoveDeps => ({ ac: null, mergedHead: () => false, environments: () => ({ kind: "absent" as const }) });
-
-/** A repository whose tree `t1` (made by a start, its tip on the remote) `removeTree` removes. */
-function withTree(made: Map<string, MadeWorktree>): (root: string) => void {
-  return (root) => made.set(root, newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" }));
-}
+import { realTmp, stepped, swapDuringGit, sweep, WIN } from "./step-sweep.js";
+import { adminOf, appWithOrigin, ok, removeDeps, withTree } from "./held-writes-fixtures.js";
 
 test("removeTree: with no swap the clean tree and its registration go, its branch stays, and git worktree remove is never run", () => {
   const made = new Map<string, MadeWorktree>();
@@ -113,42 +86,43 @@ test("removeTree: core.worktree set for the tree cannot point the cleanliness ch
   assert.equal(fs.readFileSync(path.join(m.dir, ".git-local-only"), "utf8"), "mine");
 });
 
-test("removeTree: the tree's folder (.worktrees) swapped for a link before or after any step deletes nothing behind it", () => {
+// environment-repository 5.5d (5): the removal acts on the tree and the registration it checked, never on a plain
+// folder or another registration put at either name since; (2) a registration that could not be removed is reported.
+
+const cannotChmod = process.platform === "win32" || process.getuid?.() === 0;
+
+test("removeTree (5.5d 2): a registration that cannot be removed is reported with the removal, not hidden", { skip: cannotChmod ? "needs a folder the process may not write (POSIX, not root)" : false }, () => {
   const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => path.join(root, "app", TREES_DIR), (root) => {
-    removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-  }, (victim) => {
-    // A full copy of the tree, its .git file included, so a removal by the registered path finds a clean tree there.
-    fs.cpSync([...made.values()].at(-1)!.dir, path.join(victim, "t1"), { recursive: true });
-  });
-  assert.ok(r.swaps > 0 && r.steps >= 6, `${r.steps} steps, ${r.swaps} swaps`);
-  assert.deepEqual(r.changes, []);
+  const root = realTmp("nx-held-");
+  withTree(made)(root);
+  const m = made.get(root)!;
+  const admin = adminOf(m);
+  const worktrees = path.dirname(admin);
+  fs.chmodSync(worktrees, 0o500);
+  try {
+    const r = removeTree(m.dir, { yes: true }, removeDeps());
+    assert.equal(r.removed, true, r.refused ?? "");
+    assert.equal(fs.existsSync(m.dir), false);
+    assert.ok(fs.existsSync(admin), "the registration stayed, as the test arranged");
+    assert.match(r.registrationLeft ?? "", /registration/);
+  } finally {
+    fs.chmodSync(worktrees, 0o700);
+  }
 });
 
-test("removeTree: the tree itself swapped for a link before or after any step deletes nothing behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => made.get(root)!.dir, (root) => {
-    removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-  }, (victim) => {
-    fs.cpSync([...made.values()].at(-1)!.dir, victim, { recursive: true, force: true });
-    // Only the copy: an untracked marker would give a removal by path a reason to refuse.
-    fs.rmSync(path.join(victim, "theirs"));
-  });
-  assert.ok(r.swaps > 0, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
-});
-
-test("removeTree: the git directory swapped for a link before or after any step deletes no tree entry behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => path.join(root, "app", ".git"), (root) => {
-    removeTree(made.get(root)!.dir, { yes: true }, removeDeps());
-  }, (victim) => {
-    // A full copy of the git directory, the tree's entry in worktrees/ included.
-    const m = [...made.values()].at(-1)!;
-    fs.cpSync(path.join(path.dirname(path.dirname(m.dir)), ".git"), victim, { recursive: true });
-  });
-  assert.ok(r.swaps > 0, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
+test("removeWorktree (5.5d 2): a registration that cannot be removed is reported", { skip: cannotChmod ? "needs a folder the process may not write (POSIX, not root)" : false }, () => {
+  const root = realTmp("nx-held-");
+  const m = newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" });
+  const worktrees = path.dirname(adminOf(m));
+  fs.chmodSync(worktrees, 0o500);
+  try {
+    const r = removeWorktree(m);
+    assert.equal(r.removed, true, r.removed ? "" : r.why);
+    assert.equal(fs.existsSync(m.dir), false);
+    assert.match(r.removed ? r.left ?? "" : "", /registration/);
+  } finally {
+    fs.chmodSync(worktrees, 0o700);
+  }
 });
 
 // ---- the project's member fetch ----
@@ -238,6 +212,233 @@ test("fetchMember: a remote rewritten by url.<base>.insteadOf into a relative fo
   const r = fetchMember(member(root));
   assert.equal(r.ok, false);
   assert.match(r.error ?? "", /relative folder/);
+});
+
+// environment-repository 5.5d (4): a held git directory's own folders (objects, refs/…) swapped for a link before git
+// starts would take git's writes behind the link, as git opens them by name. A git directory holding a link is refused
+// before git runs; what git does while it runs is 5.5b's.
+
+/** Swaps `<gitDir>/<sub>` for a link to a copy of itself; returns the copy, to compare after. */
+function swapInGitDir(gitDir: string, sub: string): string {
+  const at = path.join(gitDir, ...sub.split("/"));
+  const copy = realTmp("nx-held-victim-");
+  fs.cpSync(at, copy, { recursive: true, force: true });
+  fs.renameSync(at, `${at}.moved`);
+  fs.symlinkSync(copy, at, "junction");
+  return copy;
+}
+
+const shot = (d: string): string => {
+  const out: string[] = [];
+  const walk = (p: string) => {
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+      const q = path.join(p, e.name);
+      if (e.isDirectory()) walk(q);
+      out.push(`${path.relative(d, q)}${e.isDirectory() ? "/" : `=${fs.readFileSync(q).toString("base64")}`}`);
+    }
+  };
+  walk(d);
+  return out.sort().join("|");
+};
+
+for (const sub of ["objects", "refs/remotes"]) {
+  test(`fetchMember (5.5d 4): the member's ${sub} swapped for a link before git starts gets nothing fetched behind it`, () => {
+    const root = realTmp("nx-held-");
+    memberBehind(root);
+    const copy = swapInGitDir(path.join(root, "member", ".git"), sub);
+    const before = shot(copy);
+    const r = fetchMember(member(root));
+    assert.equal(shot(copy), before, "the link's target changed");
+    assert.equal(r.ok, false);
+    assert.match(r.error ?? "", /link/);
+  });
+}
+
+test("fetchMember (5.5d 4): a linked tree's common git directory holding a link is refused too", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const copy = swapInGitDir(path.join(root, "member", ".git"), "refs/remotes");
+  const before = shot(copy);
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(shot(copy), before, "the link's target changed");
+  assert.equal(r.ok, false);
+});
+
+test("newWorktree fresh (5.5d 4): the repository's refs/remotes swapped for a link gets no fetched ref behind it, and no tree is made", () => {
+  const root = realTmp("nx-held-");
+  const repo = appWithOrigin(root);
+  const copy = swapInGitDir(path.join(repo, ".git"), "refs/remotes");
+  const before = shot(copy);
+  assert.throws(() => newWorktree(repo, "claude", { name: "t1", base: "fresh" }), /link/);
+  assert.equal(shot(copy), before);
+  assert.equal(fs.existsSync(path.join(repo, TREES_DIR, "t1")), false);
+});
+
+test("newWorktree (5.5d 4): the repository's refs/heads swapped for a link gets no new branch behind it", () => {
+  const root = realTmp("nx-held-");
+  const repo = appWithOrigin(root);
+  const copy = swapInGitDir(path.join(repo, ".git"), "refs/heads");
+  const before = shot(copy);
+  assert.throws(() => newWorktree(repo, "claude", { name: "t1", base: "here" }), /link/);
+  assert.equal(shot(copy), before);
+});
+
+test("removeWorktree (5.5d 4): refs/heads swapped for a link after the tree was made keeps the branch behind it, and says the branch stayed", () => {
+  const root = realTmp("nx-held-");
+  const m = newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" });
+  const copy = swapInGitDir(path.join(root, "app", ".git"), "refs/heads");
+  const before = shot(copy);
+  const r = removeWorktree(m);
+  assert.equal(shot(copy), before, "the branch behind the link was deleted");
+  assert.equal(r.removed, true, r.removed ? "" : r.why);
+  assert.match(r.removed ? r.left ?? "" : "", /branch/);
+});
+
+// 5.5d review: git takes the common directory from a `commondir` file, and a reftable repository keeps its refs below
+// `reftable/`; a failed branch delete is said, never dropped.
+
+test("fetchMember (5.5d review 3): a member's .git with a commondir file naming another repository is refused, and that repository gets nothing", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const other = path.join(root, "other");
+  ok(root, "clone", "-q", path.join(root, "origin.git"), other);
+  ok(other, "reset", "-q", "--hard", "HEAD~1");
+  ok(other, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const before = shot(path.join(other, ".git", "refs"));
+  fs.writeFileSync(path.join(root, "member", ".git", "commondir"), path.join(other, ".git"));
+  const r = fetchMember(member(root));
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /commondir/);
+  assert.equal(shot(path.join(other, ".git", "refs")), before);
+});
+
+test("fetchMember (5.5d review 3): a linked tree whose commondir names another repository is refused", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const other = path.join(root, "other");
+  ok(root, "clone", "-q", path.join(root, "origin.git"), other);
+  const admin = /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(tree, ".git"), "utf8"))![1]!;
+  fs.writeFileSync(path.join(admin, "commondir"), path.join(other, ".git"));
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /commondir/);
+});
+
+test("fetchMember: a linked tree's own entry still fetches (its commondir names its repository)", () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(r.ok, true, r.error);
+});
+
+const reftable = spawnSync("git", ["init", "-q", "--ref-format=reftable", realTmp("nx-held-rt-")]).status === 0;
+
+test("fetchMember (5.5d review 4): a reftable repository's tables.list as a link is refused", { skip: reftable ? false : "this git has no reftable" }, () => {
+  const root = realTmp("nx-held-");
+  appWithOrigin(root);
+  ok(root, "clone", "-q", "--ref-format=reftable", path.join(root, "origin.git"), path.join(root, "member"));
+  const list = path.join(root, "member", ".git", "reftable", "tables.list");
+  const copy = path.join(realTmp("nx-held-victim-"), "tables.list");
+  fs.copyFileSync(list, copy);
+  fs.rmSync(list);
+  fs.symlinkSync(copy, list, "file");
+  const before = fs.readFileSync(copy, "utf8");
+  const r = fetchMember(member(root));
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /link/);
+  assert.equal(fs.readFileSync(copy, "utf8"), before);
+});
+
+test("removeWorktree (5.5d review 8): a branch delete git refuses (a lock on the branch) is said, not dropped", () => {
+  const root = realTmp("nx-held-");
+  const m = newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" });
+  fs.writeFileSync(path.join(root, "app", ".git", "refs", "heads", `${m.branch}.lock`), "");
+  const r = removeWorktree(m);
+  assert.equal(r.removed, true, r.removed ? "" : r.why);
+  assert.match(r.removed ? r.left ?? "" : "", new RegExp(`branch ${m.branch} stayed`));
+});
+
+// 5.5d second review: the repository git names, the commondir git reads, the repair's own tree, a registration
+// checked as missing.
+
+test("newWorktree (5.5d review H1): a checkout whose .git holds a commondir naming another repository makes no tree there", () => {
+  const root = realTmp("nx-held-");
+  const repo = appWithOrigin(root);
+  const other = path.join(root, "other");
+  ok(root, "clone", "-q", path.join(root, "origin.git"), other);
+  const before = shot(path.join(other, ".git"));
+  fs.writeFileSync(path.join(repo, ".git", "commondir"), path.join(other, ".git"));
+  assert.throws(() => newWorktree(repo, "claude", { name: "t1", base: "here" }));
+  assert.equal(shot(path.join(other, ".git")), before, "the other repository changed");
+});
+
+test("fetchMember (5.5d review H2): a linked tree's commondir with a trailing space names a different folder, and is refused", { skip: process.platform === "win32" ? "Windows names cannot end in a space" : false }, () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const tree = path.join(root, "member-tree");
+  ok(path.join(root, "member"), "worktree", "add", "-q", tree, "-b", "side");
+  const common = path.join(root, "member", ".git");
+  // The folder git would use: the name with its space, a copy of the common directory.
+  fs.cpSync(common, `${common} `, { recursive: true });
+  const before = shot(`${common} `);
+  const admin = /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(tree, ".git"), "utf8"))![1]!;
+  fs.writeFileSync(path.join(admin, "commondir"), `${common} \n`);
+  const r = fetchMember({ kind: "repo", path: tree, remote: null, main: false });
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /commondir/);
+  assert.equal(shot(`${common} `), before);
+});
+
+test("newWorktree (5.5d review H3): the new tree's .git swapped for a link before git records it is refused, and the link's target is not rewritten", () => {
+  const root = realTmp("nx-held-");
+  const repo = appWithOrigin(root);
+  const decoy = path.join(realTmp("nx-held-victim-"), "gitfile");
+  fs.writeFileSync(decoy, "gitdir: /nowhere\n");
+  const at = path.join(repo, TREES_DIR, "t1", ".git");
+  let did = false;
+  stepped(() => {
+    if (did) return;
+    try {
+      if (!fs.lstatSync(at).isFile()) return;
+    } catch {
+      return;
+    }
+    fs.rmSync(at);
+    fs.symlinkSync(decoy, at, "file");
+    did = true;
+  }, () => {
+    try {
+      newWorktree(repo, "claude", { name: "t1", base: "here" });
+    } catch {
+      /* a refusal is the outcome asked for */
+    }
+  });
+  assert.ok(did, "the tree's .git never appeared");
+  assert.equal(fs.readFileSync(decoy, "utf8"), "gitdir: /nowhere\n");
+});
+
+test("removeWorktree (5.5d review H5): another folder put at the registration after removeWorktree checked it is never removed", () => {
+  const root = realTmp("nx-held-");
+  const m = newWorktree(appWithOrigin(root), "claude", { name: "t1", base: "here" });
+  const admin = adminOf(m);
+  let did = false;
+  stepped(() => {
+    if (did || !new Error().stack?.includes("dropTree")) return;
+    fs.renameSync(admin, `${admin}.moved`);
+    fs.mkdirSync(admin);
+    fs.writeFileSync(path.join(admin, "theirs"), "theirs");
+    did = true;
+  }, () => {
+    removeWorktree(m);
+  });
+  assert.ok(did);
+  assert.equal(fs.readFileSync(path.join(admin, "theirs"), "utf8"), "theirs");
 });
 
 test("fetchMember: the member's git directory swapped DURING git's fetch is reported with what it may have cost", { skip: WIN ? "the swap renames a folder git holds open, which Windows refuses" : false }, () => {

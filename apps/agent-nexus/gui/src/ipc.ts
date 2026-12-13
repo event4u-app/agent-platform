@@ -3428,6 +3428,8 @@ export interface WorktreeRemoval {
   nexusBranch?: boolean;
   /** When removed: the tree's head, the tip `delete-branch --tip` binds the deletion to. */
   head?: string;
+  /** When removed but its registration in the git directory stayed: why, in the CLI's words (environment-repository 5.5d). */
+  registrationLeft?: string;
 }
 
 /** `worktrees remove <path> --yes --json`: one tree, never its branch, never with force; `refused` is git's or agent-config's own words. */

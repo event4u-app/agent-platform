@@ -866,6 +866,9 @@ test("2.2c review: the repository itself swapped for a link after any step of un
 // A pid no system hands out (above Linux's pid_max): its process is gone.
 const DEAD = 4194305 + 7;
 
+/** The tag a stopped undo's aside name carries for the folder at `p`: 8 random hex digits and its inode's low 32 bits. */
+const tagOf = (p: string): string => `01234567${(fs.lstatSync(p, { bigint: true }).ino & 0xffffffffn).toString(16).padStart(8, "0")}`;
+
 test("2.2c: undo finishes what a stopped undo left of a recorded member, and leaves every other aside-shaped entry alone", (t) => {
   const b = box(t);
   const repo = envRepo(b, ["api", "web", "cut"].map((n) => member(n, `group/${n}`, remote(b, n).url)).join(""));
@@ -873,7 +876,8 @@ test("2.2c: undo finishes what a stopped undo left of a recorded member, and lea
   const group = path.join(repo, "group");
   fs.writeFileSync(path.join(group, "web", "mine"), "mine\n");
   fs.renameSync(path.join(group, "web"), path.join(group, `.web.${DEAD}-0123456789abcdef.aside`));
-  fs.renameSync(path.join(group, "cut"), path.join(group, `.cut.${DEAD}-0123456789abcdef.removing`));
+  // As a stopped undo leaves it: the tag's last 8 hex digits record the moved folder's inode (5.5d review).
+  fs.renameSync(path.join(group, "cut"), path.join(group, `.cut.${DEAD}-${tagOf(path.join(group, "cut"))}.removing`));
   const other = path.join(group, `.notes.${DEAD}-fedcba9876543210.removing`);
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, "f"), "not undo's\n");
@@ -886,13 +890,27 @@ test("2.2c: undo finishes what a stopped undo left of a recorded member, and lea
   assert.deepEqual(JSON.parse(read(recordFile(b, repo))).cloned.map((c: { member: string }) => c.member), ["web"]);
 });
 
+test("5.5d review: a stopped undo's removing entry whose tag records another folder is never removed", (t) => {
+  const b = box(t);
+  const repo = envRepo(b, member("cut", "group/cut", remote(b, "cut").url));
+  setup({ env: b.env, start: repo, with: [], guard: guardWrite });
+  const group = path.join(repo, "group");
+  // A folder put at a removing name of a recorded member: its tag does not record its inode.
+  const planted = path.join(group, `.cut.${DEAD}-0123456789abcdef.removing`);
+  fs.mkdirSync(planted);
+  fs.writeFileSync(path.join(planted, "f"), "not undo's\n");
+  const u = undoSetup({ env: b.env, start: repo, guard: guardWrite });
+  assert.equal(read(path.join(planted, "f")), "not undo's\n");
+  assert.match(byName(u.kept).cut?.reason ?? "", /not the entry undo moved there/);
+});
+
 test("2.2c review: a stopped removal undo cannot finish keeps its member in the record", (t) => {
   if (process.platform === "win32") return t.skip("a folder's mode does not stop a removal on Windows");
   if (process.getuid?.() === 0) return t.skip("root removes regardless of a folder's mode");
   const b = box(t);
   const repo = envRepo(b, member("cut", "group/cut", remote(b, "cut").url));
   setup({ env: b.env, start: repo, with: [], guard: guardWrite });
-  const stranded = path.join(repo, "group", `.cut.${DEAD}-0123456789abcdef.removing`);
+  const stranded = path.join(repo, "group", `.cut.${DEAD}-${tagOf(path.join(repo, "group", "cut"))}.removing`);
   fs.renameSync(path.join(repo, "group", "cut"), stranded);
   const locked = path.join(stranded, "locked");
   fs.mkdirSync(locked);
@@ -919,7 +937,7 @@ test("2.2c review: a stopped removal undo cannot finish keeps its member in the 
  * (relative to the repository) is swapped for a link to a copy of itself before setup's first step (k = 0) and after
  * step k, for every k. Returns the steps after which the copy out there was changed.
  */
-function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; swaps: number; threw: string[] } {
+function fetchSweep(t: T, swapped: string, mode: "link" | "absent" = "link"): { steps: number; acted: number[]; swaps: number; threw: string[] } {
   const b = box(t);
   const api = remote(b, "api");
   let n = 0;
@@ -954,7 +972,8 @@ function fetchSweep(t: T, swapped: string): { steps: number; acted: number[]; sw
         if (process.platform === "win32" && ["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) return;
         throw e;
       }
-      dirLink(outside, at);
+      // "absent" (5.5d): the name stays empty, so a step that finds no folder there is swept too.
+      if (mode === "link") dirLink(outside, at);
       did = true;
     };
     if (k === 0) swap();
@@ -988,6 +1007,59 @@ test("5.5c: the member's folder swapped for a link before or after any step of s
   assert.ok(r.swaps > 0, `${r.steps} steps`);
   assert.deepEqual(r.acted, [], `steps that changed the folder out there: ${r.acted.join(", ")} of ${r.steps}`);
   assert.deepEqual(r.threw, []);
+});
+
+test("5.5d: the member's .git or folder moved away (its name left empty) before or after any step of setup ends no setup", (t) => {
+  for (const at of ["api/.git", "api"]) {
+    const r = fetchSweep(t, at, "absent");
+    assert.ok(r.swaps > 0, `${at}: ${r.steps} steps`);
+    assert.deepEqual(r.threw, [], at);
+  }
+});
+
+for (const sub of ["objects", "refs/remotes"]) {
+  test(`5.5d: the member's .git/${sub} swapped for a link before setup gets nothing fetched behind it, and the member is not fetched`, (t) => {
+    if (!linksAvailable(t)) return t.skip("directory links are not available here");
+    const b = box(t);
+    const api = remote(b, "api");
+    const repo = envRepo(b, member("api", "api", api.url));
+    assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+    fs.writeFileSync(path.join(api.work, "NEW"), "new\n");
+    git(b, api.work, "add", ".");
+    git(b, api.work, "commit", "-q", "-m", "new");
+    git(b, api.work, "push", "-q", "origin", "main");
+    const at = path.join(repo, "api", ".git", ...sub.split("/"));
+    const outside = path.join(b.root, "outside");
+    fs.cpSync(at, outside, { recursive: true });
+    fs.renameSync(at, `${at}.moved`);
+    dirLink(outside, at);
+    const before = tree(outside);
+    const out = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+    assert.equal(tree(outside), before, "the link's target changed");
+    assert.notEqual(out?.result, "fetched");
+    assert.match(out?.reason ?? "", /link/);
+  });
+}
+
+test("5.5d review: a member's .git with a commondir file naming another repository is not fetched, and that repository gets nothing", (t) => {
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+  fs.writeFileSync(path.join(api.work, "NEW"), "new\n");
+  git(b, api.work, "add", ".");
+  git(b, api.work, "commit", "-q", "-m", "new");
+  git(b, api.work, "push", "-q", "origin", "main");
+  const other = path.join(b.root, "other");
+  git(b, b.root, "clone", "-q", api.url, other);
+  git(b, other, "reset", "-q", "--hard", "HEAD~1");
+  git(b, other, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const before = tree(path.join(other, ".git", "refs"));
+  fs.writeFileSync(path.join(repo, "api", ".git", "commondir"), path.join(other, ".git"));
+  const out = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+  assert.notEqual(out?.result, "fetched");
+  assert.match(out?.reason ?? "", /commondir/);
+  assert.equal(tree(path.join(other, ".git", "refs")), before);
 });
 
 test("5.5c review: a member whose .git is a link to another repository's .git below the root is not fetched there", (t) => {

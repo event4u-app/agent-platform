@@ -18,7 +18,7 @@ import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
 import { treeDefaultFor } from "./worktree-default.js";
 import { fetched } from "./provenance.js";
 import { PLAIN_CHOICE } from "./choice-token.js";
-import { appendConfined, inConfined, removeConfined, stillConfined, writeConfined, type ConfinedDir } from "./plain-dir.js";
+import { appendConfined, inConfined, linksBelow, removeConfined, stillConfined, writeConfined, type ConfinedDir, type EntryIdentity } from "./plain-dir.js";
 
 /** 8.1: what this module reads from outside is untrusted (src/provenance.ts). */
 export const FETCHED = fetched("git remote: the base branch a new worktree starts from");
@@ -234,7 +234,7 @@ export function resolveBase(cwd: string, asked: TreeBase, timeoutMs = FETCH_TIME
   if (got && got === sha(`refs/remotes/${ref}`)) return { asked, ref, commit: got, how: "fetched", note: `from ${ref}, fetched just now` };
   // The git directory swapped while git fetched: nothing read through its path now is the repository's own.
   if (fetched.changed) throw new Error(`refused: ${fetched.changed}`);
-  const why = fetched.error ? `the fetch took longer than ${Math.round(timeoutMs / 1000)} s` : "the fetch failed";
+  const why = fetched.refused ?? (fetched.error ? `the fetch took longer than ${Math.round(timeoutMs / 1000)} s` : "the fetch failed");
   if (has(branch)) return { asked, ref, commit: sha(`refs/remotes/${ref}`), how: "cached", note: `from the cached ${ref} (${why})` };
   return head(`${why} and there is no cached ${ref}`);
 }
@@ -246,7 +246,58 @@ export function resolveBase(cwd: string, asked: TreeBase, timeoutMs = FETCH_TIME
  */
 function commonDir(cwd: string): string {
   const out = spawnSync("git", ["-C", cwd, "rev-parse", "--git-common-dir"], { encoding: "utf8", timeout: 30_000 }).stdout.trim();
-  return out ? path.resolve(cwd, out) : "";
+  if (!out) return "";
+  const named = path.resolve(cwd, out);
+  return ownCommonDir(cwd, named) ? named : "";
+}
+
+/** A value git reads from `.git`, `gitdir` or `commondir`: trailing CR and LF go, nothing else (git's own rule). */
+const gitFileValue = (text: string): string => text.replace(/[\r\n]+$/, "");
+
+/** The real path `rel` reaches from `base` as git joins them (no lexical `..` folding); null when it does not resolve. */
+function gitJoinReal(base: string, rel: string): string | null {
+  try {
+    return fs.realpathSync.native(path.isAbsolute(rel) ? rel : `${base}${path.sep}${rel}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The common directory git named for `cwd` is the checkout's own (5.5d review): `<top>/.git` with no `commondir` file of
+ * its own, or for a linked tree the folder its entry's `commondir` names (or the entry itself without one). Git follows
+ * a `commondir` file in a plain `.git` too, which would send every write of this repository to another one.
+ */
+function ownCommonDir(cwd: string, named: string): boolean {
+  const realNamed = gitJoinReal(named, ".");
+  if (realNamed === null) return false;
+  const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 30_000 }).stdout.trim();
+  // A bare repository: its own directory, with no commondir.
+  if (!top) return !lexists(path.join(named, "commondir"));
+  const dotGit = path.join(top, ".git");
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(dotGit);
+  } catch {
+    return false;
+  }
+  if (st.isDirectory()) return !lexists(path.join(dotGit, "commondir")) && gitJoinReal(dotGit, ".") === realNamed;
+  if (!st.isFile()) return false;
+  let entry: string;
+  try {
+    const m = /^gitdir: (.*)$/.exec(gitFileValue(fs.readFileSync(dotGit, "utf8")).split("\n")[0]!);
+    if (!m) return false;
+    entry = path.isAbsolute(m[1]!) ? m[1]! : `${top}${path.sep}${m[1]!}`;
+  } catch {
+    return false;
+  }
+  let cd: string | null = null;
+  try {
+    cd = gitFileValue(fs.readFileSync(path.join(entry, "commondir"), "utf8"));
+  } catch {
+    /* no commondir: the entry is its own common directory */
+  }
+  return (cd === null ? gitJoinReal(entry, ".") : gitJoinReal(entry, cd)) === realNamed;
 }
 
 /** Git's environment for a call in a held folder: only the `GIT_DIR` given says which repository, nothing inherited. */
@@ -263,12 +314,23 @@ function heldGitEnv(gitDir: string): NodeJS.ProcessEnv {
  * Git's writes relative to the held folder stayed in it, but git names its lock files by their full path
  * (`GIT_LOCKS_NOTE`), so a caller that wrote a ref refuses or reports instead of going on.
  */
-export function gitHeld(c: ConfinedDir, args: string[], gitDir: string, timeout = 30_000, workTree?: string): ReturnType<typeof spawnSync> & { stdout: string; stderr: string; changed: boolean } {
+export function gitHeld(c: ConfinedDir, args: string[], gitDir: string, timeout = 30_000, workTree?: string, guard?: () => string | null): ReturnType<typeof spawnSync> & { stdout: string; stderr: string; changed: boolean; refused?: string } {
   const env = heldGitEnv(gitDir);
   if (workTree !== undefined) env.GIT_WORK_TREE = workTree;
-  // A large buffer: a clean tree's index listing must not be refused for its size.
-  const r = inConfined(c, () => spawnSync("git", args, { encoding: "utf8", timeout, env, maxBuffer: 1024 * 1024 * 1024 }));
-  return Object.assign(r, { changed: !stillConfined(c) });
+  const r = inConfined(c, () => {
+    // Checked in the same hold that starts git, right before it starts (5.5d): a refusal starts nothing; after the check
+    // the working directory must still be the held folder (a hold inside it came back to it).
+    let refused = guard?.() ?? null;
+    if (refused === null && guard) {
+      const here = fs.lstatSync(".", { bigint: true });
+      if (here.dev !== c.dev || here.ino !== c.ino) refused = `refused: ${c.dir} changed before git started`;
+    }
+    if (refused !== null) return { pid: 0, output: [], stdout: "", stderr: refused, status: 1, signal: null, refused } as ReturnType<typeof spawnSync> & { stdout: string; stderr: string; refused: string };
+    // A large buffer: a clean tree's index listing must not be refused for its size.
+    return spawnSync("git", args, { encoding: "utf8", timeout, env, maxBuffer: 1024 * 1024 * 1024 }) as ReturnType<typeof spawnSync> & { stdout: string; stderr: string; refused?: string };
+  });
+  // A refused call started nothing: there is no run for the folder to have changed in.
+  return Object.assign(r, { changed: r.refused === undefined && !stillConfined(c) });
 }
 
 /** What a folder swapped while git wrote a ref in it may have cost (environment-repository 5.5e, ADR-012 § Git's lock files). */
@@ -286,8 +348,42 @@ function pinnedGitDir(pin: NonNullable<MadeWorktree["gitDir"]>): ConfinedDir {
   return c;
 }
 
+/** The folders of a git directory git opens by name to write: its objects, refs and logs (5.5d). */
+export const GIT_WRITES: readonly string[] = ["objects", "refs", "logs", "reftable"];
+
+/**
+ * Why git must not run in the held git directory `c`: a link among its entries or below `below` (git opens those by
+ * name, and would write behind the link, environment-repository 5.5d), or `c` changed; null when there is none. A check
+ * of the moment before git starts: what changes while git runs is git's own run (5.5b).
+ */
+export function gitDirLink(c: ConfinedDir, below: readonly string[] = GIT_WRITES, common?: ConfinedDir): string | null {
+  try {
+    const found = linksBelow(c, below);
+    if (found.length) return `refused: ${path.join(c.dir, ...found[0]!.split("/"))} is a link, and git would write behind it`;
+    // Git takes the common directory from a `commondir` file: only a linked tree's entry has one, and it must name the
+    // checked `common` (a regular file naming another repository would send objects and refs there).
+    const named = inConfined(c, () => {
+      let st: fs.Stats;
+      try {
+        st = fs.lstatSync("commondir");
+      } catch {
+        return null;
+      }
+      if (!st.isFile()) return "";
+      return gitFileValue(fs.readFileSync("commondir", "utf8"));
+    });
+    if (named === null) return common ? `refused: ${c.dir} has no commondir naming ${common.dir}` : null;
+    if (!common) return `refused: ${path.join(c.dir, "commondir")} names another git directory, which git would write in`;
+    const real = named ? gitJoinReal(c.dir, named) : null;
+    if (real !== common.dir || !stillConfined(common)) return `refused: ${path.join(c.dir, "commondir")} names ${named || "nothing"}, not ${common.dir}`;
+    return null;
+  } catch {
+    return `refused: ${c.dir} changed before git started`;
+  }
+}
+
 /** The `fresh` fetch in the repository's own git directory, held (GIT_DIR=.), with the FETCH_HEAD it wrote. */
-function fetchHeld(cwd: string, args: string[], timeoutMs: number): { status: number | null; error?: Error; head: string; changed?: string } {
+function fetchHeld(cwd: string, args: string[], timeoutMs: number): { status: number | null; error?: Error; head: string; refused?: string; changed?: string } {
   let c: ConfinedDir;
   try {
     const common = commonDir(cwd);
@@ -296,7 +392,8 @@ function fetchHeld(cwd: string, args: string[], timeoutMs: number): { status: nu
   } catch {
     return { status: 1, head: "" };
   }
-  const r = gitHeld(c, args, ".", timeoutMs);
+  const r = gitHeld(c, args, ".", timeoutMs, undefined, () => gitDirLink(c));
+  if (r.refused) return { status: 1, head: "", refused: r.refused };
   if (r.changed) return { status: r.status ?? 1, head: "", changed: changedWhileGitRan(c, "fetched") };
   if (r.status !== 0) return { status: r.status, ...(r.error ? { error: r.error } : {}), head: "" };
   const head = gitHeld(c, ["rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"], ".");
@@ -494,6 +591,13 @@ export function treesRootConfined(main: string): ConfinedDir {
  * Throws with git's reason when it cannot be made.
  */
 export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions = {}): MadeWorktree {
+  // The start's own repository first: a commondir file in its .git makes git (and `worktree list`) name another
+  // repository, whose checkout would get the tree (5.5d review).
+  if (!commonDir(cwd)) {
+    // Outside any repository this says so (gitToplevel throws); inside one, the git directory is not its own.
+    gitToplevel(cwd);
+    throw new Error(`could not make a worktree: ${cwd} has no git directory of its own (a commondir file there names another one)`);
+  }
   if (o.at) return newTaskTree(cwd, o, o.at);
   const git = (...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
   const top = gitToplevel(cwd);
@@ -513,10 +617,15 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
     excludeTrees(main);
     // Looked up again once: another start may have made the folder at the same moment.
     if (!stillConfined(trees)) trees = treesRootConfined(main);
-    const gitDir = heldGitDir(commonDir(main));
+    // A checkout whose `.git` holds a `commondir` naming another repository has no git directory of its own (5.5d).
+    const common = commonDir(main);
+    if (!common) throw new Error(`could not make a worktree: ${main} has no git directory of its own (a commondir file there names another one)`);
+    const gitDir = heldGitDir(common);
     const add = addTreeHeld(trees, name, branch, from.commit || from.ref, gitDir);
     if (add.ok) return { cwd: nearestIn(dir, prefix), dir, branch, name, base: from, ...withPin(gitDir), ...copyIncluded(top, add.tree) };
     // Another start took this name between the check and the add: try the next one.
+    // A lost race whose half-made tree could not be taken back stops here, named, rather than being left behind unsaid.
+    if (!add.ok && add.leftover) throw new Error(`could not make a worktree: ${add.why}`);
     if (add.taken || lexists(dir) || git("show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0) continue;
     throw new Error(`could not make a worktree: ${add.why}`);
   }
@@ -547,10 +656,13 @@ const gitPathText = (p: string) => (process.platform === "win32" ? p.replace(/\\
  * never replaced: everything made is taken back (`taken`). What stays trusted is git's lock files, which git names by
  * an absolute path even then (ADR-012 § Git's lock files).
  */
-function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: string, git: ConfinedDir): { ok: true; tree: ConfinedDir } | { ok: false; taken: boolean; why: string } {
+function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: string, git: ConfinedDir): { ok: true; tree: ConfinedDir } | { ok: false; taken: boolean; why: string; leftover?: string } {
   const tmp = `.mk-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   // --no-track: a tree's branch never pushes to the trunk it started from by itself.
-  const add = gitHeld(git, ["worktree", "add", "-q", "--no-checkout", "--no-track", "-b", branch, tmp, start], ".");
+  // git makes the branch, its reflog and the tree's entry by name in the git directory: a link there is refused (5.5d),
+  // checked in the hold that starts git.
+  const add = gitHeld(git, ["worktree", "add", "-q", "--no-checkout", "--no-track", "-b", branch, tmp, start], ".", 30_000, undefined, () => gitDirLink(git, [...GIT_WRITES, "worktrees"]));
+  if (add.refused) return { ok: false, taken: false, why: add.refused };
   // What git made (the branch, its reflog, the entry) is in the moved folder, which is reached only by a path now.
   if (add.changed) return { ok: false, taken: false, why: `${changedWhileGitRan(git, "made the branch")}; what git made stays in the moved git directory` };
   if (add.status !== 0) {
@@ -564,28 +676,39 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
   const commit = gitHeld(git, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], ".").stdout.trim();
   let worktrees: ConfinedDir | null = null;
   let id = "";
+  let entry: EntryIdentity | undefined;
   let staged: ConfinedDir | null = null;
   let placedAs = "";
-  const undo = (why: string, taken = false): { ok: false; taken: boolean; why: string } => {
-    for (const [c, n] of [[parent, placedAs || (staged ? tmp : "")], [git, tmp]] as const) {
-      if (!n) continue;
+  // Every take-back is bound to what this add made (5.5d): a folder put at a name since is left, and so is anything a
+  // remove could not take back; both are said (`leftover`), never dropped.
+  const undo = (why: string, taken = false): { ok: false; taken: boolean; why: string; leftover?: string } => {
+    const left: string[] = [];
+    const drop = (c: ConfinedDir, n: string, expect?: EntryIdentity) => {
       try {
-        removeConfined(c, n, { recursive: true });
-      } catch {
-        /* a folder changed meanwhile keeps what is in it */
+        if (!removeConfined(c, n, { recursive: true, ...(expect ? { expect } : {}) })) left.push(`${path.join(c.dir, n)} stayed (its folder changed while it was taken back)`);
+      } catch (e) {
+        // A remove stopped part-way says where the rest is (its aside name, environment-repository 5.5i).
+        left.push(`${path.join(c.dir, n)} could not be taken back: ${(e as Error).message}`);
       }
+    };
+    const at = placedAs || (staged ? tmp : "");
+    if (at) drop(parent, at, staged ?? undefined);
+    // git's placeholder under the random name: gone already once the tree was staged.
+    drop(git, tmp);
+    if (worktrees && id) drop(worktrees, id, entry);
+    if (commit) {
+      let r: { status: number | null; stdout: string; stderr: string; refused?: string; changed?: boolean };
+      try {
+        r = gitHeld(git, ["update-ref", "-d", `refs/heads/${branch}`, commit], ".", 30_000, undefined, () => gitDirLink(git));
+      } catch (e) {
+        r = { status: 1, stdout: "", stderr: "", refused: `${git.dir} changed before git started (${(e as Error).message})` };
+      }
+      if (r.changed) left.push(changedWhileGitRan(git, `deleted ${branch}`));
+      else if (r.status !== 0) left.push(`its branch ${branch} stayed (${(r.refused ?? (r.stderr || r.stdout || `git exited ${r.status}`)).trim()})`);
     }
-    try {
-      if (worktrees && id) removeConfined(worktrees, id, { recursive: true });
-    } catch {
-      /* left for git worktree prune */
-    }
-    try {
-      if (commit) gitHeld(git, ["update-ref", "-d", `refs/heads/${branch}`, commit], ".");
-    } catch {
-      /* the git directory moved: the branch stays in it, nothing is deleted behind a link */
-    }
-    return { ok: false, taken, why };
+    if (!left.length) return { ok: false, taken, why };
+    const leftover = left.join("; ");
+    return { ok: false, taken, why: `${why}; ${leftover}`, leftover };
   };
   let admin: ConfinedDir;
   try {
@@ -595,6 +718,7 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
     id = at.id;
     worktrees = plainFolderIn(git, "worktrees", `refused: ${path.join(git.dir, "worktrees")} is a symbolic link`, { mode: "existing" });
     admin = plainFolderIn(worktrees, id, `refused: ${path.join(worktrees.dir, id)} is a symbolic link`, { mode: "existing" });
+    entry = { dev: admin.dev, ino: admin.ino };
     writeConfined(admin, "locked", "initializing\n", { mode: 0o644 });
     staged = plainFolderIn(parent, tmp, `refused: ${path.join(parent.dir, tmp)} is a symbolic link`, { mode: "exclusive" });
     writeConfined(staged, ".git", `gitdir: ${gitPathText(admin.dir)}\n`, { mode: 0o644 });
@@ -603,7 +727,11 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
   } catch (e) {
     return undo((e as Error).message);
   }
-  const checkout = gitHeld(admin, ["read-tree", "--reset", "-u", "--no-recurse-submodules", "HEAD"], ".", 30_000, staged.dir);
+  // read-tree writes the entry's index by name, and reads through its commondir: a link there, or a commondir naming
+  // another repository, is refused before git starts (5.5d).
+  const heldAdmin = admin;
+  const checkout = gitHeld(admin, ["read-tree", "--reset", "-u", "--no-recurse-submodules", "HEAD"], ".", 30_000, staged.dir, () => gitDirLink(heldAdmin, [], git));
+  if (checkout.refused) return undo(checkout.refused);
   if (checkout.changed) return undo(changedWhileGitRan(admin, "checked the tree out"));
   if (checkout.status !== 0) return undo(`git could not check the new tree out: ${(checkout.stderr || checkout.stdout).trim()}`);
   const stagedTree = staged;
@@ -735,6 +863,8 @@ function adminId(tree: ConfinedDir): { id: string; admin: string } | null {
 
 /** The git directory `gitDir` (relative to `parent` or absolute) checked now; null when it is a link or missing. */
 function gitDirAt(parent: ConfinedDir, gitDir: string): ConfinedDir | null {
+  // No git directory of its own (commonDir refused the one git named): never the folder itself.
+  if (!gitDir) return null;
   const dir = path.resolve(parent.dir, gitDir);
   try {
     return confinedAt(dir, `refused: ${dir} is a symbolic link`);
@@ -743,49 +873,94 @@ function gitDirAt(parent: ConfinedDir, gitDir: string): ConfinedDir | null {
   }
 }
 
+/** An entry's identity (device and inode) as `lstat` sees it at its own name now; null when it is missing or a link. */
+function folderIdentity(p: string): EntryIdentity | null {
+  try {
+    const st = fs.lstatSync(p, { bigint: true });
+    return st.isDirectory() ? { dev: st.dev, ino: st.ino } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What `dropTree` did: `kept` says why the tree stayed; `left` why its registration or branch stayed after the tree
+ * went; `unclean` that the branch delete ran in a git directory swapped while git ran (5.5e), so the removal is not done.
+ */
+type Dropped = { kept: string } | { kept: null; left?: string; unclean?: string };
+
 /**
  * Removes the tree `<parent>/<entry>` a start made, its entry in the git directory and its branch (compare-and-delete
  * at `commit`), every step confined: the tree by the vendored recursive remove in the held `parent`, the entry by the
  * same in the held `<git directory>/worktrees`, the branch by `update-ref -d` in the held git directory (GIT_DIR=.).
- * Nothing is removed behind a folder swapped for a link. Returns why something stayed, or null.
+ * Nothing is removed behind a folder swapped for a link. Each remove is bound to the folder checked here, or by the
+ * caller (`expect`): a plain folder or another registration put at either name since is left (environment-repository
+ * 5.5d). An entry that stays after the tree went is said in `left` (git's `worktree prune` removes it later).
  */
-function dropTree(parent: ConfinedDir, entry: string, git: ConfinedDir | null, branch: string, commit: string, expect?: { tree: ConfinedDir; id: string }): string | null {
+function dropTree(parent: ConfinedDir, entry: string, git: ConfinedDir | null, branch: string, commit: string, expect?: { tree: ConfinedDir; id: string; entry?: EntryIdentity | null }): Dropped {
   let tree: ConfinedDir;
   try {
     tree = plainFolderIn(parent, entry, `refused: ${path.join(parent.dir, entry)} is a symbolic link`, { mode: "existing" });
   } catch (e) {
-    return (e as Error).message;
+    return { kept: (e as Error).message };
   }
   const at = adminId(tree);
   // The folder and the registration checked by the caller, not another one put at the name since.
-  if (expect && (tree.dev !== expect.tree.dev || tree.ino !== expect.tree.ino || at?.id !== expect.id)) return `${path.join(parent.dir, entry)} changed while it was checked`;
+  if (expect && (tree.dev !== expect.tree.dev || tree.ino !== expect.tree.ino || at?.id !== expect.id)) return { kept: `${path.join(parent.dir, entry)} changed while it was checked` };
   let worktrees: ConfinedDir | null = null;
   try {
     if (git) worktrees = plainFolderIn(git, "worktrees", `refused: ${path.join(git.dir, "worktrees")} is a symbolic link`, { mode: "existing" });
   } catch {
-    /* no entry to remove there, or not reachable without a link: the tree still goes; git prunes a stale entry itself */
+    /* no entry to remove there, or not reachable without a link: said below when the entry is there */
   }
-  if (at && worktrees) {
+  let there = false;
+  let registered: EntryIdentity | null = null;
+  if (at) {
     let real: string | null = null;
+    let unread = false;
     try {
       real = fs.realpathSync.native(at.admin);
-    } catch {
-      /* the entry is gone already */
+    } catch (e) {
+      // Gone already is no registration left; anything else (no access, a loop) may be one, and is said below.
+      unread = (e as NodeJS.ErrnoException).code !== "ENOENT";
     }
-    if (real !== null && path.dirname(real) !== worktrees.dir) return `the tree's .git file points outside ${worktrees.dir}`;
+    if (real !== null && worktrees && path.dirname(real) !== worktrees.dir) return { kept: `the tree's .git file points outside ${worktrees.dir}` };
+    there = real !== null || unread;
+    // A caller that checked the registration and found none means none: an entry seen only now is not removed.
+    if (expect && "entry" in expect && !expect.entry) there = false;
+    if (there && worktrees) registered = expect?.entry ?? folderIdentity(path.join(worktrees.dir, at.id));
   }
   try {
-    if (!removeConfined(parent, entry, { recursive: true })) return `${path.join(parent.dir, entry)} changed while it was removed`;
+    if (!removeConfined(parent, entry, { recursive: true, expect: tree })) return { kept: `${path.join(parent.dir, entry)} changed while it was removed` };
   } catch (e) {
-    return (e as Error).message;
+    return { kept: (e as Error).message };
   }
-  try {
-    if (at && worktrees) removeConfined(worktrees, at.id, { recursive: true });
-  } catch {
-    /* left for git worktree prune */
+  let left: string | undefined;
+  if (at && there) {
+    const why = (reason: string) => `its registration ${path.join(git?.dir ?? "", "worktrees", at.id)} stayed (${reason}); git worktree prune removes it`;
+    if (!worktrees) left = why("the git directory's worktrees folder is a link or could not be read");
+    else if (!registered) left = why("it is not a folder");
+    else {
+      try {
+        if (!removeConfined(worktrees, at.id, { recursive: true, expect: registered })) left = why("the git directory changed while it was removed");
+      } catch (e) {
+        left = why((e as Error).message);
+      }
+    }
   }
-  if (git && commit && gitHeld(git, ["update-ref", "-d", `refs/heads/${branch}`, commit], ".").changed) return `the tree went, but ${changedWhileGitRan(git, `deleted ${branch}`)}`;
-  return null;
+  if (git && commit) {
+    // update-ref finds the branch by name below refs/ and logs/: a link there is never deleted behind (5.5d), checked in
+    // the hold that starts git. A refusal or git's own failure leaves the branch, and says so.
+    let r: { status: number | null; stdout: string; stderr: string; refused?: string; changed?: boolean };
+    try {
+      r = gitHeld(git, ["update-ref", "-d", `refs/heads/${branch}`, commit], ".", 30_000, undefined, () => gitDirLink(git));
+    } catch (e) {
+      r = { status: 1, stdout: "", stderr: "", refused: `${git.dir} changed before git started (${(e as Error).message})` };
+    }
+    if (r.changed) return { kept: null, ...(left === undefined ? {} : { left }), unclean: `the tree went, but ${changedWhileGitRan(git, `deleted ${branch}`)}` };
+    if (r.status !== 0) left = [left, `its branch ${branch} stayed (${(r.refused ?? (r.stderr || r.stdout || `git exited ${r.status}`)).trim()})`].filter(Boolean).join("; ");
+  }
+  return left === undefined ? { kept: null } : { kept: null, left };
 }
 
 /**
@@ -793,9 +968,10 @@ function dropTree(parent: ConfinedDir, entry: string, git: ConfinedDir | null, b
  * would (environment-repository 5.5c, `worktrees remove`): kept when locked, holding a submodule, or with modified or
  * untracked files; ignored files go with it. Git deletes by the registered path; here the tree and its entry in the git
  * directory go through the confined removes (`dropTree`) and the state is read in the held tree, so a folder or the git
- * directory swapped for a link meanwhile has nothing removed behind it. The branch stays. Returns why it stayed, or null.
+ * directory swapped for a link meanwhile has nothing removed behind it. The branch stays. Returns why it stayed, or null;
+ * a registration that stayed after the tree went (5.5d) is passed to `onLeft`.
  */
-export function removeLinkedTree(dir: string, main: string): string | null {
+export function removeLinkedTree(dir: string, main: string, onLeft?: (why: string) => void): string | null {
   let gitDir: ConfinedDir | null;
   let parent: ConfinedDir;
   let tree: ConfinedDir;
@@ -810,11 +986,17 @@ export function removeLinkedTree(dir: string, main: string): string | null {
   }
   const at = adminId(tree);
   if (!at) return "it is not a linked tree of this repository (no .git file)";
-  // As git validates it: the entry is in this repository's worktrees/ and names this tree's .git file back.
+  // As git validates it: the entry is in this repository's worktrees/ and names this tree's .git file back. The
+  // entry's identity is read around that check: the removal acts on this entry only (5.5d).
+  const registered = folderIdentity(path.join(gitDir.dir, "worktrees", at.id));
   try {
-    if (path.dirname(fs.realpathSync.native(at.admin)) !== path.join(gitDir.dir, "worktrees")) return `the tree's .git file points outside ${path.join(gitDir.dir, "worktrees")}`;
+    if (!registered) throw new Error("no entry");
+    // Exactly `worktrees/<id>`, not another entry an alias at that name reaches.
+    if (fs.realpathSync.native(at.admin) !== path.join(gitDir.dir, "worktrees", at.id)) return `the tree's .git file points outside ${path.join(gitDir.dir, "worktrees")}, or not to its own entry`;
     const back = fs.readFileSync(path.join(at.admin, "gitdir"), "utf8").trim();
     if (fs.realpathSync.native(path.resolve(at.admin, back)) !== path.join(tree.dir, ".git")) return "its registration in the git directory names another tree";
+    const after = folderIdentity(path.join(gitDir.dir, "worktrees", at.id));
+    if (!after || after.dev !== registered.dev || after.ino !== registered.ino) return "its registration in the git directory changed while it was checked";
   } catch {
     return "its registration in the git directory could not be read";
   }
@@ -839,8 +1021,9 @@ export function removeLinkedTree(dir: string, main: string): string | null {
   if (!status || status.status !== 0) return "its state could not be read";
   if (status.stdout.trim()) return `'${dir}' contains modified or untracked files; it stays`;
   if (!stillConfined(gitDir) || !stillConfined(parent)) return `${dir} changed while it was checked`;
-  const why = dropTree(parent, entry, gitDir, "", "", { tree, id: at.id });
-  if (why !== null) return why;
+  const dropped = dropTree(parent, entry, gitDir, "", "", { tree, id: at.id, entry: registered });
+  if (dropped.kept !== null) return dropped.kept;
+  if (dropped.left) onLeft?.(dropped.left);
   // As git: an empty worktrees/ left by the last linked tree goes too.
   try {
     removeEmptyConfined(gitDir, "worktrees");
@@ -1072,7 +1255,7 @@ export function mainCheckout(cwd: string): string | null {
  * link meanwhile has nothing removed behind it (environment-repository 5.5).
  * Otherwise the tree and its branch stay, and `why` says what is in it.
  */
-export function removeWorktree(w: MadeWorktree): { removed: true } | { removed: false; why: string } {
+export function removeWorktree(w: MadeWorktree): { removed: true; left?: string } | { removed: false; why: string } {
   const main = mainCheckout(w.dir);
   const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", timeout: 30_000 });
   if (!main) return { removed: false, why: "its main checkout was not found" };
@@ -1113,15 +1296,18 @@ export function removeWorktree(w: MadeWorktree): { removed: true } | { removed: 
   // As git: a locked tree, or one with a submodule checked out, is kept unless forced, and this never forces.
   if (lexists(path.join(at.admin, "locked"))) return { removed: false, why: "it is locked (git worktree unlock)" };
   if (lexists(path.join(at.admin, "modules"))) return { removed: false, why: "it has submodules" };
+  // The registration as checked here: the removal acts on it only (5.5d); missing, the tree still goes.
+  const registered = folderIdentity(path.join(gitDir.dir, "worktrees", at.id));
   if (!stillConfined(gitDir)) return { removed: false, why: `${gitDir.dir} changed while the tree was checked` };
   // Read again right before the removal: a change made while the checks above ran keeps the tree. What is written in
   // the moment between this read and the removal is lost, as with `git worktree remove`, which checks then deletes too.
   const again = git(w.dir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all");
   if (again.status !== 0 || again.stdout.trim()) return { removed: false, why: again.status !== 0 ? "its state could not be read" : "it has changes" };
-  const why = dropTree(parent, entry, gitDir, w.branch, w.base.commit);
-  if (why !== null) return { removed: false, why };
+  const dropped = dropTree(parent, entry, gitDir, w.branch, w.base.commit, { tree, id: at.id, entry: registered });
+  if (dropped.kept !== null) return { removed: false, why: dropped.kept };
+  if (dropped.unclean) return { removed: false, why: dropped.left ? `${dropped.unclean}; ${dropped.left}` : dropped.unclean };
   pruneTaskFolder(w);
-  return { removed: true };
+  return dropped.left ? { removed: true, left: dropped.left } : { removed: true };
 }
 
 /** The checked folder a made tree sits in: `<main>/.worktrees`, or its place in a task folder; throws on a link. */
