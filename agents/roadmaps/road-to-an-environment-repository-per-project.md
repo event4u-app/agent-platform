@@ -393,6 +393,49 @@ reaches every member's sessions.
       roadmaps closed this class elsewhere). Closes when one option is chosen (AI council), built, and a step sweep
       shows nothing behind a link swapped in after each step of each write above; the vendored append is changed in
       `packages/app-support` and re-vendored.
+      decided (2026-12-13, panel: Claude Opus on another profile + Codex, each alone, two rounds; prompts, answers,
+      probes and verdict in `agents/runtime/council/panel-tree-writes-confined/`, gitignored): round 1 split (seat A a
+      fourth option (d), seat B (b)); between rounds it was measured that a folder held as the process's working
+      directory takes relative fs calls and a child git there after a swap (macOS), and that today's `git -C main
+      update-ref -d` deleted a victim's ref behind a git directory swapped during git's run while the held form did
+      not; round 2 agreed: **(d) held working directory** for the reservation, the temp mkdir, the aside rename, the
+      append and `copyIncluded`; **(a)+(d)** for both tree adds; an own confined removal instead of `git worktree
+      remove`; (d) for the fetch and `update-ref -d`; an identity pin for the root; **no native helper (b) needed**.
+      progress (2026-12-13, built): `packages/app-support` `inConfined` (chdir into the checked folder, device/inode
+      checked after, back in `finally`; re-vendored into Nexus, Switch and Environment): the confined write, append,
+      aside rename, rename and remove act by plain names inside the hold, so nothing exists behind a swapped link at any
+      moment (closes the append create/take-back and the aside transient). `NX:src/start-choice.ts`: `plainFolderIn`
+      makes, reserves (exclusive) and reads folders inside the hold, no random temp folder (closes the reservation
+      mkdir and the temp-folder transient); `addTreeHeld` runs `git worktree add` from the held parent under a random
+      one-part name, renames it in by plain names (never replacing a name taken meanwhile) and runs `git worktree
+      repair` (closes both adds); `copyIncluded` makes folders by `plainFolderIn` and copies by the confined exclusive
+      copy, source opened without following a link (closes `copyIncluded`); `removeWorktree` removes the tree, its
+      `worktrees/<id>` entry and its branch through the confined removes and `update-ref -d` in the held git directory,
+      keeps git's refusals (locked, submodules) and checks the git directory against the pin the tree was made with
+      (`MadeWorktree.gitDir`) (closes the removal and the branch delete); the `fresh` fetch runs in the held git
+      directory (closes the fetch); the git directory is asked without `--path-format=absolute`, which resolved a
+      linked `.git` to its target. Tests: `NX:tests/confined-held.test.ts` (the hold; on Windows the held folder and
+      its parent refuse a rename; transient sweeps of append, aside, rename, write), `NX:tests/task-folder-confined.test.ts`
+      (every sweep now swaps also before the first step, counts every git call as a step and looks after every later
+      step: reservation, `.worktrees`, task folders, both adds, `copyIncluded`, removal of a plain and a task-folder
+      tree, the fetch — all show nothing behind the link); store sweeps' swap triggers resolve the plain name.
+      remaining (why 5.5 stays open): (1) the root itself — a parent of the repository or environment root swapped
+      before its real path is first read is trusted (no option closes it; the panel's answer is an identity pin, and a
+      plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
+      would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
+      (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
+- [ ] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
+      where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
+      or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
+      first read is refused for the environment repository, and the plain case is recorded.
+- [ ] **5.5b Git's own steps** (from 5.5's verdict): measure on Linux (strace) and Windows which of `git worktree add`,
+      `fetch` and `update-ref` write by absolute path during their run, and whether `GIT_DIR=.` from a held folder
+      keeps them relative; record what stays. Closes when each git call 5.5 lists has a measured row (macOS rows in
+      5.5's panel record).
+- [ ] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
+      `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
+      Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
+      when each runs through the held form (or records why not) with a step sweep.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
