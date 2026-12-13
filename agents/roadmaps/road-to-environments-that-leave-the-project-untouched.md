@@ -82,7 +82,7 @@ named actions, the profile — lives outside the project.
 | U5 | With nested repositories, the tree a bind source maps to depends on key order | **reproduced** — `/src/lib/x` → `/trees/a/lib/x` or `/trees/b/x` | `AE:src/compose.ts:83-90` (`retarget`) |
 | U6 | Removing an external network loses an alias when a service also sits on a private network | **reproduced** — web ends on `default`, api on `private` only, alias `backend` gone; the two no longer meet | `AE:src/compose.ts:129, 162-168` |
 | U7 | Several DNS answers for one name can be legitimate replicas | **holds** (Compose scaling) — a collision is one alias from **more than one Compose project** | v6, Compose docs |
-| U8 | `ship` refuses an absolute repository path and needs the manifest's folder to be in git | **holds** | `AE:src/ship.ts:66-69, 84` |
+| U8 | `ship` refuses an absolute repository path and needs the manifest's folder to be in git | **holds** at the pin; answered by 4.2 for a profile outside Git (a manifest in Git keeps the refusal) | `AE:src/ship.ts:66-69, 84` |
 | U9 | An agent has no named action to run tests or migrations inside an environment | **holds** — MCP offers plan, up, status, url, logs, switch, stop | product roadmap 5.1 |
 
 ## Decisions
@@ -196,14 +196,18 @@ named actions, the profile — lives outside the project.
 
 ## Phase 4 — A profile outside every repository
 
-- [ ] **4.1 The profile is found from the folder.** A mapping in the platform's home (working
+- [x] **4.1 The profile is found from the folder.** A mapping in the platform's home (working
       folder → manifest), resolved from any subfolder, used identically by CLI, MCP, the window
       and Nexus; an environment repository (`road-to-an-environment-repository-per-project`) stays
       one option, not a requirement.
-- [ ] **4.2 A profile travels without git.** For a remote machine: the profile goes as a
+- [x] **4.2 A profile travels without git.** For a remote machine: the profile goes as a
       versioned package with logical repository names and relative paths; absolute local paths
       stay local; before a start the target compares the input and the paths. Today `ship` needs
       the manifest's folder in git (U8).
+      *Done: `AE:src/profile.ts`, `src/ship-profile.ts`; order in `findManifest` is `--manifest`,
+      folder walk, profile, environment repository beside. Stated limit: a profile outside Git is a
+      flat manifest (a project file there is refused), and it needs `compose.repository` plus a
+      `repository` on every `env` entry that reads a template or delivers a file.*
 
 ## Acceptance criteria
 

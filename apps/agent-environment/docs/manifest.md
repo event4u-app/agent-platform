@@ -8,8 +8,29 @@ schema is in [`contracts/environment.md`](contracts/environment.md) § The
 manifest; this page explains each key.
 
 Where it is found: `--manifest <file>`, else in the current folder or one above,
-else in `<checkout>-environment/` beside the main checkout. `agent-environment
-init` proposes one.
+else from a profile, else in `<checkout>-environment/` beside the main checkout.
+`agent-environment init` proposes one.
+
+**A profile** keeps the manifest outside the project, so the project needs no file
+of its own: `agent-environment profile set ~/profiles/shop.yml --folder ~/code/shop`
+runs `~/code/shop` and every folder below it from that file (the most specific
+mapped folder wins; a manifest in the folder itself still wins over it).
+`profile list` shows the mappings, `profile unset --folder ~/code/shop` removes
+one. A profile names this machine's paths, so its `repositories.*.path` may be
+absolute and it never goes into a repository:
+
+```yaml
+repositories:
+  shop: { path: /home/me/code/shop, main: true }
+compose:
+  repository: shop
+  files: [compose.yml]
+```
+
+For another machine (`--machine`), a profile outside Git goes as a package of
+logical repository names and paths relative to the trees sent; it then needs
+`compose.repository`, and a `repository` on every `env` entry that reads a
+template or delivers a file, because its own folder does not travel.
 
 ## Top level
 
@@ -42,7 +63,8 @@ repositories:
   web: { path: ../shop-web }
 ```
 
-`path` is the main checkout, relative to the manifest. Exactly one is `main`.
+`path` is the main checkout, relative to the manifest (absolute in a profile outside
+every repository, above). Exactly one is `main`.
 For a tree name, each repository runs from `--tree <repo>=<dir>`, else
 `<path>/.worktrees/<tree>` when it exists, else its main checkout.
 

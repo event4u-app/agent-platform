@@ -554,6 +554,55 @@
       "note": "Only on a machine. The trees sit at the same paths relative to each other as on the laptop, so the manifest's repository paths resolve there unchanged."
     },
     {
+      "name": "environment-profiles",
+      "path": ".event4u/environment/profiles.json",
+      "root": "home",
+      "format": "json: {schema: 1, profiles: [{folder, manifest, set}]}: a working folder and the manifest it runs from, both this machine's real paths",
+      "writer": [
+        "src/profile.ts"
+      ],
+      "readers": [
+        "src/profile.ts",
+        "src/manifest.ts",
+        "src/commands/profile.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment profile unset [--folder <dir>] removes one (the manifest file itself stays); everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "profiles.json"
+      ],
+      "session_text": false,
+      "note": "Profiles outside every repository (road-to-environments-that-leave-the-project-untouched 4.1): found from any subfolder, the most specific folder winning; a manifest in the folder walk wins over it. Written under profiles.lock through writeGuarded (store environment.profiles)."
+    },
+    {
+      "name": "environment-machine-profiles",
+      "path": ".event4u/environment/sources/.profiles/<project>/agent-environment.yml",
+      "root": "home",
+      "format": "yaml: the laptop's profile outside Git as sent in its package, repository paths relative to this file",
+      "writer": [
+        "src/ship-profile.ts"
+      ],
+      "readers": [
+        "src/ship.ts",
+        "src/manifest.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment machine uninstall <name> on the laptop removes the machine's whole home",
+      "hosts": "linux",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        ".profiles"
+      ],
+      "session_text": false,
+      "note": "Only on a machine (4.2). Beside the trees, never inside one; written after the package was compared with the trees sent, through writeGuarded (store environment.machine-profiles), and taken back when it does not load."
+    },
+    {
       "name": "webview-storage",
       "path": "Library/WebKit/com.event4u.agent-environment/",
       "root": "home",

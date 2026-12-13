@@ -50,6 +50,8 @@ templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
 setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
 roots/<16 hex>.json                   the pinned device and inode of one environment repository's folder (§ Environment repository)
 share-confirm/<id>.json               a window's one-time confirmation of a share, consumed by it (§ Sharing)
+profiles.json, profiles.lock          working folder → manifest kept outside the project (§ Profiles) and its lock
+sources/.profiles/<project>/agent-environment.yml  on a machine: a profile the laptop sent as a package (§ Another machine)
 ```
 
 **Secrets (D9).** The manifest names secret keys; this process reads their values
@@ -73,7 +75,8 @@ live pid is waited for (15 s), then refused with exit 3.
 the root workspace pins; the one runtime dependency: `init` and `doctor` read the
 project's own Compose files, which use the full YAML language). An unknown key is
 refused, never ignored. Found by `--manifest`, else in the folder or a folder
-above (an environment repository's file above a member is found this way), else in
+above (an environment repository's file above a member is found this way), else
+from the profile the home maps the folder to (§ Profiles), else in
 `<main>-environment/` beside the main checkout of the folder's repository. An
 environment repository's file holds the manifest as its `environment` section
 (§ Environment repository); a file with only a project section is refused by
@@ -169,6 +172,32 @@ its key, when it holds an `http(s)` address on loopback with a port other than t
 environment's own, the engine's host alias (`host.docker.internal`), or a host in
 `forbidden_hosts` or below it. A value with a line break or a single quote is
 refused (an env file cannot carry it unchanged).
+
+## Profiles (road-to-environments-that-leave-the-project-untouched 4.1)
+
+A project that carries no `agent-environment.yml` runs from a **profile**: a manifest file kept
+outside every repository, which the home maps a working folder to. `profiles.json` holds
+`{ "schema": 1, "profiles": [{ folder, manifest, set }] }`, folder and manifest as this machine's
+real paths; written under `profiles.lock` through the secret guard. A profile names this
+machine's paths, so it never goes into a repository; an environment repository stays one option,
+not a requirement.
+
+- **Found** for a folder and every folder below it; when several mapped folders hold the current
+  one, the most specific (longest) wins. A folder reached through a link matches by its real path
+  too. The order: `--manifest`, then an `agent-environment.yml` in the folder or above (what a
+  person sees in the folder is never silently shadowed), then the profile (this machine's own
+  choice), then `<main>-environment/` beside the checkout. A profile whose manifest file is gone
+  is refused with exit 2 and the commands that repair it. CLI, MCP, the window and Nexus reach
+  the product through the CLI and resolve it identically.
+- `profile set <manifest> [--folder <dir>]` (both relative to the current folder; `--folder`
+  defaults to it): the folder must exist and the manifest must load, else exit 2 and nothing is
+  written; setting a folder again replaces its entry. `--json`: `{profile: {folder, manifest,
+  set}, replaced: {…} | null}`.
+- `profile list`: `{profiles: [{folder, manifest, set, exists, applies}]}`; `exists`: the
+  manifest file is there; `applies`: it is the profile for the current folder.
+- `profile unset [--folder <dir>]` removes the entry of exactly that folder; the manifest file
+  stays. `--json`: `{removed: {folder, manifest, set}}`; exit 1 when the folder has none.
+- **Way out:** `profile unset`, or removing the home.
 
 ## Environment repository
 
@@ -763,6 +792,7 @@ while one runs is refused (exit 3).
 | `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|released\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
 | `home` | `{home, exists, stores[{name, path, secrets, delete_path}]}` |
+| `profile list`, `set`, `unset` | § Profiles |
 | `whoami` | `{caller: person\|agent, reason}` |
 | `--version` | `{version}`; `help`: `{help}` |
 | any error | `{error: {exit, message, …}}` |
@@ -1311,8 +1341,23 @@ default machine applies.
   `*.template`, `*.defaults`), is left out and named. The person's index, branch and files are
   not changed. The command then runs in the host's copy of the folder with `--manifest` and
   `--tree` pointing there; `--tree <repo>=<dir>` is rewritten to the host's copy of `<dir>`.
-  Refused before anything is sent: a manifest whose `repositories.*.path` is absolute (it would
-  point at the laptop there), and `--read-only` (sending writes to the host).
+  Refused before anything is sent: a manifest in Git whose `repositories.*.path` is absolute (it
+  would point at the laptop there), and `--read-only` (sending writes to the host).
+- **A profile outside Git** (4.2; § Profiles) is not a tree and does not need one. It goes in
+  the checkout input as a versioned package, `profile: { version: 1, text, repositories }`:
+  `repositories` maps each logical repository name to its path relative to the folder every
+  sent tree lies below (`.` for that folder), and `text` is the manifest with exactly those
+  paths; no absolute laptop path crosses. Refused on the laptop before anything is sent: a
+  project file outside Git, a profile without `compose.repository`, and an `env.*` or
+  `compose.env` without `repository` that reads a template or delivers a file (each would read
+  the profile's own folder, which does not travel). Before it checks anything out, the host
+  compares: the package version (another one is refused with `needs: "same-version"`), the
+  project name, every repository path below the project and among the trees sent, and the text
+  naming exactly the package's repositories and paths; any difference is refused and nothing is
+  written. It then writes the profile to `<home>/sources/.profiles/<project>/agent-environment.yml`,
+  beside the trees and never inside one, with each path relative to that file, takes it back
+  when it does not load, and answers its path as `manifest`; the forwarded command's
+  `--manifest` points there. The trees still travel by snapshot as above.
 - The secret keys the manifest names (`env.*.secrets`, `compose.env.secrets`,
   `data.server.password_secret`), and only those, are read from the laptop's `.env` of each
   main checkout and written to the host's copy as `KEY='value'` (mode 0600), on every send and

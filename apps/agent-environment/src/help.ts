@@ -9,8 +9,10 @@ An environment is the pair (project, tree), named <project>.<tree>; the main
 checkouts are the tree main. Its manifest, agent-environment.yml, lives in the
 project's environment repository (the folder above whose agent-environment.yml
 has a project section, else <main>-environment beside the main checkout), else
-in the main checkout. The project section lists the member repositories;
-setup clones them below the environment repository.
+in the main checkout. A project that carries none runs from a profile: a
+manifest kept outside every repository that the home maps the folder to
+(profile set). The project section lists the member repositories; setup
+clones them below the environment repository.
 
 Commands
   init [--out <dir|file>] [--force] [--print]
@@ -117,6 +119,15 @@ Commands
                        a person's act
   project unpin [--dir <dir>]
                        remove that pin (a person's act)
+  profile list         the folders the home maps to a manifest kept outside the
+                       project, and which one applies here
+  profile set <manifest> [--folder <dir>]
+                       run <dir> (default: this folder) and every folder below
+                       it from <manifest>, a file with this machine's paths;
+                       the most specific folder wins; a manifest in the folder
+                       itself, and --manifest, still win
+  profile unset [--folder <dir>]
+                       remove that mapping; the manifest file stays
   setup [--dir <dir>] [--with <member>]...
                        clone every missing member at its place, fetch clean
                        present ones; never touches a member with changes; an
@@ -179,8 +190,11 @@ Options
                        home, actions, run (never shell). From a project folder
                        its trees go first, by Git (one snapshot commit each, no
                        history, uncommitted and untracked work included, a .env
-                       never), with the secret
-                       keys the manifest names on standard input. share runs
+                       never), with the secret keys the manifest names on
+                       standard input. A profile outside Git goes as a package:
+                       its repositories by name, their paths relative to the
+                       trees sent; the machine compares it with the trees before
+                       it writes. share runs
                        only on an own-site machine (an own-remote or rented
                        host's network is the internet). --machine local is
                        this machine. Without --machine, the commands on an

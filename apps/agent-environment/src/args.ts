@@ -3,7 +3,7 @@ import { usage } from "./errors.js";
 
 const BOOLEAN = new Set(["json", "help", "version", "detach", "data", "force", "print", "services", "read-only", "remove", "write", "undo", "preview", "from-window", "update", "reach", "all-machines", "simulated", "probe-writes"]);
 const MULTI = new Set(["tree", "switch", "repo", "with", "false-positive"]);
-const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface", "project", "dir", "name", "into", "machine", "ssh", "port", "expect", "tier", "on", "memory", "cpus"]);
+const VALUE = new Set(["manifest", "for", "out", "tail", "interface", "extend", "keep", "share-for", "surface", "project", "dir", "name", "into", "machine", "ssh", "port", "expect", "tier", "on", "memory", "cpus", "folder"]);
 
 export interface Args {
   readonly positional: string[];
@@ -79,6 +79,7 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   setup: { options: ["dir", "with", "undo"], positionals: [1, 1] },
   machine: { options: ["ssh", "data", "force", "port", "tier", "reach", "on", "simulated", "memory", "cpus"], positionals: [2, 4] },
   __ship: { options: [], positionals: [2, 2] },
+  profile: { options: ["folder"], positionals: [2, 3] },
 };
 
 export function checkCommand(command: string, a: Args): void {

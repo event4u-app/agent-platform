@@ -73,7 +73,7 @@ export interface Target {
 }
 
 export function resolveTarget(deps: Deps, opts: { manifest?: string; tree?: string | null; treeDirs?: Record<string, string> }): Target {
-  const file = findManifest(deps.cwd, opts.manifest);
+  const file = findManifest(deps.cwd, opts.manifest, deps.pins);
   // A manifest in a pinned environment repository whose folder is another one now is never read (roadmap 5.5a).
   if (deps.pins) checkFolderPin(deps.pins, path.dirname(file));
   const manifest = loadManifest(file);
