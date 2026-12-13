@@ -178,6 +178,8 @@ export interface RunOpts {
   notifier?: Deps["notifier"];
   /** How another machine is reached (machine.test.ts's stand-in). */
   ssh?: Deps["ssh"];
+  /** Tests only: a point inside a start (tree 4.7). */
+  step?: Deps["step"];
 }
 
 export interface Result {
@@ -213,6 +215,7 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
     ...(o.confirm ? { confirm: o.confirm } : {}),
     ...(o.host ? { host: o.host, platform: o.platform ?? "darwin" } : {}),
     ...(o.ssh ? { ssh: o.ssh } : {}),
+    ...(o.step ? { step: o.step } : {}),
   };
 }
 

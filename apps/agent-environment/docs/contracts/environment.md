@@ -25,7 +25,8 @@ one line in `package.json` `bin`.
 ## The home
 
 `$EVENT4U_ENVIRONMENT_HOME`, else `~/.event4u/environment/`. Folders 0700, files
-0600 on POSIX. It never reads a store of Agent Nexus. Every store is declared in
+0600 on POSIX. It never reads a store of Agent Nexus (the removal claim lies in a
+repository's git directory: § Trees Agent Nexus removes). Every store is declared in
 `store-manifest.json` with its delete path; `agent-environment home --json`
 lists them (`{home, exists, stores[{name, path, secrets, delete_path}]}`) and
 creates nothing. The home is never inside a Git work tree: it holds rendered
@@ -361,7 +362,8 @@ Database `ae_<project>_<slot>_<name>`. Address `http://127.0.0.1:<port>/`.
 ### State record (`status --json` → `environment`)
 
 `schema, id, project, tree, slot, port, composeProject, manifest, url, state,
-reason, trees{repo: {dir, source: flag|tree|main}}, clocks, databases[{name,
+reason, trees{repo: {dir, source: flag|tree|main}}, holding[] (only after a start
+that left folders: § Trees Agent Nexus removes), clocks, databases[{name,
 database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
 links[{from, to, ok, detail}], switches{name: state}, switchSources{name: {source,
 detail}}, joined[], dataClass, dataClassSource, template{database, key, copy},
@@ -765,11 +767,71 @@ is refused with exit 3, `needs: "capacity"` and both readings in
 starts, the `accepted` line carries `capacity: {verdict, wouldHold[], machine,
 engine}`, and stderr says what would have held it.
 
+## Trees Agent Nexus removes (road-to-a-tree-of-its-own-and-one-step-to-ship 4.7)
+
+Agent Nexus keeps a linked tree an environment's record names (its 4.6 rule reads
+`status --json --read-only`). A start that begins between that read and the removal
+would lose its folder, so both sides write before they read:
+
+- **Agent Nexus** creates its own claim file in the tree's git admin folder,
+  `<main>/.git/worktrees/<id>/agent-nexus-removal.<token>.json`
+  (`{schema: 1, by: "agent-nexus", pid, host, at, token, tree}`), then reads
+  `status`, then removes. One file per removal, never replaced or renamed: a removal
+  that finds another removal's claim that still holds drops its own and is refused;
+  stale ones it deletes. Nexus begins the removal (agent-config's `apply` or its own)
+  only while its file is still there and at most 5 minutes old, and agent-config's
+  `apply`, which picks the tree by branch, only while that branch is still checked
+  out in the claimed tree. `git worktree remove` and Nexus's own removal delete the
+  admin folder with the tree, so a claim never outlives it; on every refusal Nexus
+  deletes its own file. When agent-config does not answer in time its git may still
+  be removing the tree (also when it ended by a signal): the claim stays until it
+  goes stale and Nexus's own removal is not tried. A file there, unlike one in the tree, does not make git refuse the
+  removal. Without `--yes` nothing is claimed. A claim Nexus cannot write keeps the
+  tree while Agent Environment is installed; one written whose neighbours cannot be
+  listed is deleted again. Nexus's steps run in the admin folder held as the working
+  directory; Agent Environment reads it by its path.
+- **`up` and `start`** find the admin folder of every linked tree each folder lies in
+  first (from each `.git` file on the way up, not only the nearest: a checkout of its
+  own inside a tree goes with that tree; a main checkout has none, whatever the
+  folder's `source`): a folder that is gone, a linked tree a main checkout still
+  registers whose `.git` file is gone, or a `.git` file that cannot be read refuses.
+  Then they write the record (`starting`) under the environment's lock, then read
+  every claim file, then whether the admin folder and the tree's `.git` file are still
+  there (git and Nexus delete the tree before its entry, and the entry's files one by
+  one). A claim that holds, an admin folder gone
+  meanwhile, or one that cannot be looked at refuses the start with exit 3 and the
+  reason. The record is taken back first (a new one removed and its slot released, an
+  existing one written back as it was read, only `updated` changed), then the
+  operation ends failed. Nothing is started. A start that moves an existing
+  environment to other folders names the folders it leaves in `holding` until it ends
+  ready or degraded, or the environment is stopped or parked; a failed start keeps
+  it, because containers of the earlier start may still use those folders. Nexus
+  counts `holding` as the record's folders; a retry keeps what the start before it
+  held. A running operation whose process is gone ends failed when `sweep` looks,
+  also one no record points at, and a `starting` record whose operation ended failed
+  ends failed too.
+- **Stale rule.** A claim holds for 10 minutes after its `at` (the file's time when
+  it cannot be read), and no longer. No process id frees it earlier: the removal may
+  run in a child process (agent-config's git) that outlives Nexus. A claim that
+  cannot be read holds while it is young; one that cannot be looked at at all holds.
+
+Whichever side comes second sees the first: Nexus keeps the tree with 4.6's reason,
+or the start is refused. The claim is the one file of Agent Nexus this product reads;
+it lies in the repository's git directory, not in a store of Nexus. Stated limits
+(open as tree 4.8): agent-config's `apply` takes a branch, so a branch moved to
+another tree between Nexus's check and agent-config's own inventory is not seen; a
+removal that runs longer than the 5 minutes left of its claim loses it; a slot row
+whose record a cut-off rollback removed is reused only by the next `up` of that
+environment (as one reserved by a start cut off before its first record); a process
+that can rewrite the repository's git directory can hide a claim; an Agent
+Environment older than this contract section does not read claims (the product is
+not released; a capability Nexus checks comes with the first release).
+
 ## Exit codes
 
 0 ok · 1 failed, not ready, not found, doctor findings · 2 usage or refused ·
-3 busy (a lock held by another live process, an operation running, or an agent's
-start held on capacity) · 4 refused
+3 busy (a lock held by another live process, an operation running, an agent's
+start held on capacity, or a start in a tree Agent Nexus is removing) · 4 refused
 by the secret guard · 5 the container engine does not answer.
 
 ## Sharing — threat model (roadmap Phase 8)
@@ -1016,7 +1078,7 @@ With Agent Nexus installed as well, both windows show the same environments and
 deadlines because both read this CLI; an edit in one shows in the other on its
 next read. **Nexus is where environments meet sessions**: which session works in
 which environment, and the environment's address in a session's variables, live
-there (`apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md`);
+there (`apps/agent-nexus/agents/roadmaps/archive/road-to-environments-started-from-nexus.md`, done and archived);
 this product and its window know no session.
 
 ## Another machine (road-to-an-environment-on-another-machine)

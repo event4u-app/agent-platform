@@ -259,7 +259,7 @@ and un-sharing are open to every caller.
 ## What the round changed against the consolidation
 
 - **Own window restored** (X14, Phase 11, AC-12): an owner demand may not be declined by the run.
-- **Nexus phase moved** to `NX:agents/roadmaps/road-to-environments-started-from-nexus.md`
+- **Nexus phase moved** to `NX:agents/roadmaps/archive/road-to-environments-started-from-nexus.md` (done, archived 2026-12-13)
   (its owner is Nexus); the former 4.1–4.10 and 5.3 live there.
 - **Classifier rows** moved to the harness roadmap's step 1.13, which owns `classify.ts`.
 - **Tree removal** goes through the tree roadmap's one removal rule (its new step 4.6), not a
@@ -387,7 +387,7 @@ and un-sharing are open to every caller.
 
 ## Agent Nexus — in its own roadmap (the former Phase 4)
 
-Lives in `NX:agents/roadmaps/road-to-environments-started-from-nexus.md`: bridge, pass-through
+Lives in `NX:agents/roadmaps/archive/road-to-environments-started-from-nexus.md` (done, archived 2026-12-13): bridge, pass-through
 commands, environment cards, start dialog with the lifetime picker, overview, settings page,
 tray, the service's `sweep`, capacity through `admit`, the session's environment in its
 variables, and every other Nexus surface. Its entry condition is this file's Phase 2 green.
@@ -501,11 +501,11 @@ once and are moved, not drawn twice.
 - [x] **11.2 `AE:gui/`** in the shape of `apps/agent-switch/gui/`: a small window and a tray
       that call the same CLI (`--json`), never a second engine. verify: the window shows an
       environment that the CLI started, and the CLI sees one the window started.
-- [x] **11.3 Both installed**: the two windows show the same environments and deadlines; an
+- [ ] **11.3 Both installed**: the two windows show the same environments and deadlines; an
       edit in one is visible in the other on its next read. Nexus stays the place where
       environments meet sessions; the own window never reads a Nexus store.
-      ready (rescreen 2026-12-13): the `nexus-window` blocker is resolved (record below). Both windows read the same CLI: Nexus's card `NX:gui/src/v3/environment-cards.tsx:51` and this product's `AE:gui/src/App.tsx:124` both extend, and both parse `status --json` with `packages/environment-ui` (`parseStatus`). Doable here: a contract test that one `status --json` reading gives the same ids and deadlines through both windows' adapters and that an extend shows in the next read of both. The side-by-side look at two installed windows stays a person's.
-      done (2026-12-13): `NX:gui/src/environment-windows-agree.test.ts` runs one `status --json` answer through both windows' readers (`parseStatus`, this product's window; `viewOf`, Nexus's) and gets the same ids, states, addresses and all three deadlines; both send the same `lifetime <env> --extend 1h`, and the next read shows the moved deadline in both; another contract is refused by both. Mutation-checked: a `viewOf` that drops the share deadline reds 2 of 4. Nexus GUI suite 312 files / 4101 tests green. The look of two installed windows side by side stays a person's.
+      contract part done (2026-12-13): one stand-in `agent-environment` (`packages/environment-ui/src/testing.ts`, exported as `@event4u/environment-ui/testing`: three environments, `status --json` and `lifetime <env> --extend <d> --json` as the contract says, `truthOf` = the raw JSON read with no adapter) drives each window's real adapter. `NX:gui/src/environment-both-windows.test.ts` (Nexus: `environmentStatus` → `viewOf`) and `AE:gui/src/both-windows.test.ts` (AE: `listEnvironments` → `parseStatus`, through its allowlist) each show exactly `truthOf` of the same reading — ids, states, the three deadlines; each window's Extend is the same product call (`extendArgs`, one hour; Nexus with its `environment` prefix); that call, sent to the stand-in, is in the next read of both — by composition, since no test may import both windows (`scripts/check-boundaries.mjs`), so the one shared product state is the stand-in's and the real product's own `lifetime --extend` stays covered by AE's CLI tests; a refused extend changes nothing. 4 + 4 tests, plus 4 for the stand-in (`packages/environment-ui/src/testing.test.ts`); sensitivity seen by mutation (Nexus's step to 2h and a dropped share deadline in `viewOf`: 3 red; AE's step to 2h: 1 red). The own window reads no Nexus store: `AE:gui/src/ipc.ts` calls only `environment_cli`.
+      remaining: a person's look at the two installed windows side by side (open one environment in both, extend it in one, see it in the other on its next read) — see blocker `two-installed-windows`.
 - [x] **11.4 Every surface for the new app**: languages (English, German), three platforms,
       stores, what the app may run, a way to remove the app and everything it made, docs.
 
@@ -521,11 +521,19 @@ once and are moved, not drawn twice.
 
 ### blocker: nexus-window
 
-- **Status:** resolved (rescreen 2026-12-13): Nexus's Phase 2 is all `[x]` on main (`NX:agents/roadmaps/road-to-environments-started-from-nexus.md`, 2.3 with #170), built from `packages/environment-ui`; both cards have Extend (`NX:gui/src/v3/environment-cards.tsx:51`, `AE:gui/src/App.tsx:124`). 11.3's own check is now doable.
+- **Status:** resolved (rescreen 2026-12-13): Nexus's Phase 2 is all `[x]` on main (`NX:agents/roadmaps/archive/road-to-environments-started-from-nexus.md` (done, archived 2026-12-13), 2.3 with #170), built from `packages/environment-ui`; both cards have Extend (`NX:gui/src/v3/environment-cards.tsx:51`, `AE:gui/src/App.tsx:124`). 11.3's own check is now doable.
 - **Owner:** `road-to-environments-started-from-nexus` (Nexus roadmap, Phase 2)
 - **Blocks:** 11.3
 - **What to do:** build Nexus's window phase from `packages/environment-ui` (D15), then open the same environment in both windows, extend it in one and read it in the other.
 - **Resolved when:** both windows show the same environments and deadlines and an edit in one is visible in the other on its next read.
+
+### blocker: two-installed-windows
+
+- **Status:** open
+- **Owner:** the owner — a person with Agent Nexus and Agent Environment installed on one machine
+- **Blocks:** 11.3
+- **What to do:** install both apps, start one environment, open it in both windows, press Extend in one and check that the other shows the later deadline on its next read; then the other way round. Record what differed under 11.3.
+- **Resolved when:** 11.3 records that look, with what differed (or "nothing").
 
 ## Acceptance criteria
 

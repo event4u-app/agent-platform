@@ -154,3 +154,18 @@ export function seedEmpty(...names: string[]): (victim: string) => void {
 }
 
 export const openHandleSkip = { skip: WIN ? "Windows refuses to rename a folder while a file in it is open, so this swap cannot happen there" : false };
+
+/**
+ * Arms `repo`'s hooks (through `core.hooksPath`, a folder outside the git directory) so that git's own
+ * reference-transaction hook, on its first `prepared` call, swaps `folder` for a link to `victim`: the swap happens
+ * DURING git's run, inside its ref transaction (environment-repository 5.5b/5.5e). Returns the flag file the hook
+ * writes when it swapped. POSIX only (a shell hook renaming a folder git holds, which Windows refuses).
+ */
+export function swapDuringGit(repo: string, folder: string, victim: string, hooksDir: string): string {
+  fs.mkdirSync(hooksDir, { recursive: true });
+  const flag = path.join(hooksDir, "swapped");
+  const r = nodeCp.spawnSync("git", ["-C", repo, "config", "core.hooksPath", hooksDir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  fs.writeFileSync(path.join(hooksDir, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n[ -e '${flag}' ] && exit 0\n: > '${flag}'\nmv '${folder}' '${folder}.moved' && ln -s '${victim}' '${folder}'\nexit 0\n`, { mode: 0o755 });
+  return flag;
+}

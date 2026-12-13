@@ -69,7 +69,7 @@ tree, its own app and driven from Nexus, with a lifetime; verified against `main
 | Boards | [`NX: road-to-boards-that-show-what-the-run-recorded`](../../apps/agent-nexus/agents/roadmaps/road-to-boards-that-show-what-the-run-recorded.md) | **new** (round `-vz`); swarm 4.6 note |
 | Packs | [`NX: road-to-packs-that-carry-only-looks`](../../apps/agent-nexus/agents/roadmaps/road-to-packs-that-carry-only-looks.md) | **new** (round `-vz`); skins (`later/`) re-pointed |
 | Environments | [`road-to-an-environment-every-tree-can-start`](../roadmaps/road-to-an-environment-every-tree-can-start.md) | **new** (round `-i`); harness 1.13, spawn 1.5, tree 4.6 added |
-| Environments in Nexus | [`NX: road-to-environments-started-from-nexus`](../../apps/agent-nexus/agents/roadmaps/road-to-environments-started-from-nexus.md) | **new** (round `-i`) |
+| Environments in Nexus | `NX: road-to-environments-started-from-nexus` (done, archived: `apps/agent-nexus/agents/roadmaps/archive/road-to-environments-started-from-nexus.md`) | **new** (round `-i`) |
 | Environment repository | [`road-to-an-environment-repository-per-project`](../roadmaps/road-to-an-environment-repository-per-project.md) | **new** (owner answers OQ-4, WQ-1…5, round `-i`); projects roadmap's shared-file row re-pointed; ADR-012 amendment answered (B) |
 | Worktree birth | `AC: road-to-a-worktree-that-boots-ready` (agent-config repository) | existing, Phase 6 added |
 | Gate for all | [`road-to-one-harness-under-every-product`](../roadmaps/road-to-one-harness-under-every-product.md) | existing, extended |

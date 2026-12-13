@@ -1034,3 +1034,27 @@ test("5.5c review: a member whose folder is spelled in another case on a case-in
   assert.equal(r?.result, "fetched", r?.reason ?? "");
   assert.equal(git(b, path.join(repo, "API"), "rev-parse", "origin/main"), newer);
 });
+
+// Step 5.5e: git names its lock files by their full path even in the held .git, so a .git swapped for a link WHILE git
+// fetches may have a lock file of the same name renamed onto its ref or deleted out there (ADR-012 in Agent Nexus,
+// Git's lock files). Setup cannot stop that one rename; it looks again when git returns and never reports a fetch then.
+test("5.5e: the member's .git swapped for a link DURING git's fetch is reported as failed with what it may have cost", (t) => {
+  if (process.platform === "win32") return t.skip("the swap renames a folder git holds open, which Windows refuses");
+  const b = box(t);
+  const api = remote(b, "api");
+  const repo = envRepo(b, member("api", "api", api.url));
+  assert.equal(setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0]?.result, "cloned");
+  pushCommit(b, api);
+  const common = path.join(repo, "api", ".git");
+  const outside = path.join(b.root, "outside");
+  fs.cpSync(common, outside, { recursive: true });
+  const hooks = path.join(b.root, "hooks");
+  fs.mkdirSync(hooks);
+  const flag = path.join(hooks, "swapped");
+  git(b, path.join(repo, "api"), "config", "core.hooksPath", hooks);
+  fs.writeFileSync(path.join(hooks, "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n[ -e '${flag}' ] && exit 0\n: > '${flag}'\nmv '${common}' '${common}.moved' && ln -s '${outside}' '${common}'\nexit 0\n`, { mode: 0o755 });
+  const r = setup({ env: b.env, start: repo, with: [], guard: guardWrite }).members[0];
+  assert.ok(fs.existsSync(flag), "the hook swapped the .git");
+  assert.equal(r?.result, "failed", r?.reason ?? "");
+  assert.match(r?.reason ?? "", /changed while git fetched; git names its lock files by their full path/);
+});

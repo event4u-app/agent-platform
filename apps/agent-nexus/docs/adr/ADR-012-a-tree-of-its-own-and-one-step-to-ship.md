@@ -132,6 +132,18 @@ detection misses a build-relevant reference in a real project, which argues for 
 agent-config repository, like the rest of its side); whether a task folder may sit somewhere
 other than the members' common parent.
 
+**Registration as built (environment-repository 5.3, Nexus half, 2026-12-13).** The task folder is
+not written to a Nexus store: it is read from the tree itself, as every other maker is (Context),
+so there is no new store, writer or way out. A tree of a member's repository at
+`<root>/.worktrees/<task>/<member path>` on `worktree-<task>`, outside the member's checkout (and,
+when the member's checkout lies below that root, at that member's own path), is the maker
+`task-folder` (`src/worktrees.ts` `taskFolderOf`). The Worktrees view and `worktrees` group such
+trees by task folder; removal stays decision 9 for one member's tree (claim, environment check, never
+forced), and the last removal also takes the folders it emptied up to the task folder through the
+confined removes; ship is per member as decisions 7 and 8 already are, each member's tree being its
+own repository. agent-config's cleanup root (W-H1) is still open: with agent-config installed its
+`apply` still decides for a task-folder tree.
+
 ## The root's identity (environment-repository 5.5a, 2026-12-13)
 
 Every write around a tree is confined below a root folder whose real path is read from a path
@@ -166,6 +178,68 @@ that target from a real folder (the 5.5 panel: no option (a)–(d) closes it; an
 what Windows gives for a 128-bit file id, not checked here). A file system without a
   stable index (`ino` 0, as FAT/exFAT may give) has nothing to pin; Agent Environment pins nothing
   there and says so for `project pin`.
+
+## The tree add's git directory and git's lock files (environment-repository 5.5e, 2026-12-13)
+
+**The add, held in both folders.** `git worktree add` writes into two folders: the tree and the
+git directory. One process holds one working directory, so a start splits the add
+(`addTreeHeld`). The branch, its reflog and the tree's entry `worktrees/<id>` are made by
+`git worktree add --no-checkout` in the git directory held, `GIT_DIR=.`. The tree folder is made in its
+parent held, under a random name. The two files that link tree and entry are written by the
+confined write, as `git worktree repair` would. The checkout is `read-tree --reset -u HEAD` in the
+entry held, `GIT_DIR=.`: it writes the index and the files and no ref, where `reset --hard` (what
+`worktree add` runs) also moves HEAD and ORIG_HEAD, and that update reached an entry behind a link
+swapped in after the index. Then one rename by plain names places the tree, and `post-checkout` runs
+in it (`git hook run`; on git before 2.36 the hook file itself, as git would start it); a tree the
+hook moved or swapped for a link is refused, never handed to the session. A git directory that is a link is refused (before 5.5e such a repository got a tree with no
+pin). Evidence: the 5.5e rows of `docs/evidence/git-midrun-2026-12-13.md`, and the step sweeps and
+mid-run swaps in `tests/task-folder-confined.test.ts`.
+
+**What stays trusted: git's lock files.** Git names a lock file by its full path, made absolute
+when it takes the lock, even under `GIT_DIR=.` (strace, Linux; the macOS rows leave the same
+locks; Windows refuses to rename a held folder). Its commit (a rename onto the ref or the index)
+and its rollback (an unlink) go by that path. So when the folder git writes in is swapped for a
+link *while git runs*, between taking a lock and committing it:
+
+- a file of the lock's name behind the link is renamed onto its ref or index there, or deleted.
+  Pinned by the test "git's lock file of the same name behind the link is committed there";
+- git's own lock stays in the held (moved) folder, and a later change of that ref is refused until
+  someone removes it. So does whatever else the call made there (a new branch, its reflog, a tree's
+  entry): the moved folder is reached only by a path now, and Nexus takes nothing back by a path.
+
+Nothing else git writes in these calls goes by an absolute path (the strace rows). Nexus cannot
+stop that one rename or unlink. Node has no `renameat`, git takes no descriptor, and a native helper
+(the panel's option (b)) would not reach inside git's own run either. What Nexus does: every held
+git call that writes a ref looks again when git returns (`gitHeld(...).changed`). If the folder
+is not the one it held, the step is refused or reported, never taken as done. The tree add then
+takes back what it made in reach, the `fresh` fetch refuses the start, a removal reports that its
+branch delete ran in a swapped folder, and a project's member fetch (Nexus' `project git --fetch`
+and Agent Environment's `setup`) fails with that reason. Each names this section. What is trusted,
+then: **that no one swaps the git directory while git holds a lock in it, and that no lock of the
+same name waits behind such a link.** Whoever can do that runs as the person, inside the person's
+own repository, at that moment. *Revisit-if:* git gains a way to
+name lock files relative to the working directory or a descriptor, or Nexus stops driving git for
+these writes. Roadmap step 5.5f keeps this open until then.
+
+## A removal claims the tree first (tree 4.7, 2026-12-13)
+
+Decision 9 gained 4.6's rule: a tree an environment of Agent Environment still uses stays. Its read
+and the removal are two steps, and a start between them lost its folder. Taken as the technical
+call the roadmap recorded (option (a)): before the read, each removal creates its own claim file
+in the tree's git admin folder (`<main>/.git/worktrees/<id>/agent-nexus-removal.<token>.json`),
+and Agent Environment's `up`/`start` writes its record before it reads the claims and refuses with
+exit 3 while one holds (or the admin folder is gone). Whichever comes second sees the first. The
+admin folder goes with the tree; Nexus deletes its own file on every refusal; a claim holds for ten
+minutes and no longer, and another removal's live claim refuses a second removal of the same tree.
+Nexus begins the removal only within five minutes of its claim, agent-config's `apply` only while
+the branch is still checked out in the claimed tree, and keeps the claim when agent-config does not
+answer in time. A start that moves an environment to other folders names the ones it leaves
+(`holding`). A claim Nexus cannot write keeps the tree while Agent Environment is installed. What
+stays open is tree roadmap 4.8. Rejected: `git worktree lock` as the claim (agent-config's `apply`
+and decision 9 refuse a locked tree, so the lock would have to go before the removal) and Nexus
+taking the product's environment lock (a `plan` per project to learn the id, and a coupling to the
+product's private lock files). The shared shape is in Agent Environment's contract, § Trees Agent
+Nexus removes.
 
 ## Not decided here
 

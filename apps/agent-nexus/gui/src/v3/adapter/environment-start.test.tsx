@@ -182,6 +182,11 @@ describe("a tree's start (review finding: the tree, not main)", () => {
     expect(treePlaceOf(MAIN, "/Users/me/shop.worktrees/my tree!")).toEqual({ dir: MAIN, tree: "my-tree-" });
   });
 
+  it("a task-folder tree (environment-repository 5.3) is named by its task, not by its member folder, so every member's start is the task's", () => {
+    expect(treePlaceOf("/env/team/api", "/env/.worktrees/task-one/team/api", "task-one")).toEqual({ dir: "/env/team/api", tree: "task-one" });
+    expect(treePlaceOf("/env/lib", "/env/.worktrees/task-one/lib", "task-one")).toEqual({ dir: "/env/lib", tree: "task-one" });
+  });
+
   it("a sibling-layout tree: the plan is asked again with the main repository in the tree's folder, and the dialog names the plan's id", async () => {
     const first = planAnswer({ id: "shop.feature-x", parts: parts(MAIN, "main") });
     const second = planAnswer({ id: "shop.feature-x", parts: parts(SIBLING, "flag") });
@@ -205,6 +210,21 @@ describe("a tree's start (review finding: the tree, not main)", () => {
     render(<StartEnvironmentDialog place={treePlaceOf(MAIN, dir)} treeDir={dir} target="feat/x" io={fake} onClose={vi.fn()} refresh={vi.fn(async () => {})} />);
     await act(async () => {});
     expect(fake.calls).toEqual([["plan", { dir: MAIN, tree: "feature-x" }]]);
+    expect(screen.getByRole("dialog").textContent).toContain("shop.feature-x");
+  });
+
+  // road-to-environments-started-from-nexus 6.1: Windows compares paths without case, on a drive and on a share alike.
+  it.each([
+    ["a drive", "C:\\Work\\Shop", "c:/work/shop/", "C:\\Work\\Shop.worktrees\\feature-x"],
+    ["a network share", "\\\\Server\\Share\\Shop", "//server/share/shop/", "\\\\Server\\Share\\Shop.worktrees\\feature-x"],
+  ])("on Windows the main checkout on %s is found whatever the case and slashes the product prints", async (_where, main, printed, tree) => {
+    const first = planAnswer({ id: "shop.feature-x", parts: parts(printed, "main") });
+    const second = planAnswer({ id: "shop.feature-x", parts: parts(tree, "flag") });
+    const fake = io(first);
+    fake.plan = vi.fn(async (place: EnvironmentPlace) => (fake.calls.push(["plan", place]), "treeDir" in place && place.treeDir ? second : first));
+    render(<StartEnvironmentDialog place={treePlaceOf(main, tree)} treeDir={tree} target="feat/x" io={fake} onClose={vi.fn()} refresh={vi.fn(async () => {})} />);
+    await act(async () => {});
+    expect(fake.calls[1]).toEqual(["plan", { dir: main, tree: "feature-x", treeDir: { repo: "shop", dir: tree } }]);
     expect(screen.getByRole("dialog").textContent).toContain("shop.feature-x");
   });
 
