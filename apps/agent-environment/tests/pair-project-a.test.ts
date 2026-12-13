@@ -12,8 +12,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { listResources } from "../src/compose.js";
-import { dockerRun, tempDir } from "./helpers.js";
-import { addTree, aeHome, http, materialize, SKIP } from "./pair.js";
+import { dockerRun } from "./helpers.js";
+import { SKIP, addTree, aeHome, http, materialize, pairTemp } from "./pair.js";
 import { describe as describeDiff, differences, fingerprint } from "./tree-fingerprint.js";
 
 /** The driver's manifest for project A; nothing of it is in the fixture. */
@@ -63,7 +63,7 @@ async function apiHealth(url: string): Promise<{ ok: boolean; status: number; se
 }
 
 function setUp(t: { after: (fn: () => void) => void }): { root: string; repo: string; tree: string; profile: string } {
-  const root = tempDir(t, "aepair-a-");
+  const root = pairTemp(t, "aepair-a-");
   const repo = materialize("project-a", path.join(root, "notes"));
   const tree = addTree(repo, "a");
   const profile = path.join(root, "profile");

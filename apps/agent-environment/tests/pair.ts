@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import { callerFrom } from "../src/caller.js";
@@ -26,6 +27,22 @@ const GIT_ENV = { GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example
 
 export function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV }, stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+/**
+ * A temporary folder for a run. On Linux the engine creates a missing bind source as root inside it
+ * (finding F2: the mount-point stub), which the test user cannot delete; a throwaway container hands
+ * the folder back first. Removed after the test.
+ */
+export function pairTemp(t: { after: (fn: () => void | Promise<void>) => void }, prefix: string): string {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  t.after(() => {
+    if (process.platform === "linux" && typeof process.getuid === "function") {
+      execFileSync("docker", ["run", "--rm", "-v", `${dir}:/w`, "busybox:1.36", "chown", "-R", `${process.getuid()}:${process.getgid?.() ?? 0}`, "/w"], { stdio: "ignore" });
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
 }
 
 export function copyTree(from: string, to: string): void {

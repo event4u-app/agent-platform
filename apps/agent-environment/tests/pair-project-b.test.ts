@@ -13,8 +13,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { listResources } from "../src/compose.js";
-import { dockerRun, tempDir } from "./helpers.js";
-import { addTree, aeHome, containerOf, execIn, git, http, materialize, SKIP } from "./pair.js";
+import { dockerRun } from "./helpers.js";
+import { SKIP, addTree, aeHome, containerOf, execIn, git, http, materialize, pairTemp } from "./pair.js";
 import { describe as describeDiff, differences, fingerprint } from "./tree-fingerprint.js";
 
 interface Shop {
@@ -32,7 +32,7 @@ interface Shop {
  * `a` in both repositories, each with its own marker.
  */
 function checkout(t: { after: (fn: () => void) => void }, suffix: string): Shop {
-  const root = tempDir(t, "aepair-b-");
+  const root = pairTemp(t, "aepair-b-");
   const shop = materialize("project-b", path.join(root, "shop"));
   const shared = materialize("project-b-shared", path.join(shop, "modules", "shared"));
   fs.copyFileSync(path.join(shop, "config", "local.ini.example"), path.join(shop, "config", "local.ini"));
