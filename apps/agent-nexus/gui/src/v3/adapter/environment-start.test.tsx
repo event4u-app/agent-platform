@@ -182,6 +182,11 @@ describe("a tree's start (review finding: the tree, not main)", () => {
     expect(treePlaceOf(MAIN, "/Users/me/shop.worktrees/my tree!")).toEqual({ dir: MAIN, tree: "my-tree-" });
   });
 
+  it("a task-folder tree (environment-repository 5.3) is named by its task, not by its member folder, so every member's start is the task's", () => {
+    expect(treePlaceOf("/env/team/api", "/env/.worktrees/task-one/team/api", "task-one")).toEqual({ dir: "/env/team/api", tree: "task-one" });
+    expect(treePlaceOf("/env/lib", "/env/.worktrees/task-one/lib", "task-one")).toEqual({ dir: "/env/lib", tree: "task-one" });
+  });
+
   it("a sibling-layout tree: the plan is asked again with the main repository in the tree's folder, and the dialog names the plan's id", async () => {
     const first = planAnswer({ id: "shop.feature-x", parts: parts(MAIN, "main") });
     const second = planAnswer({ id: "shop.feature-x", parts: parts(SIBLING, "flag") });
