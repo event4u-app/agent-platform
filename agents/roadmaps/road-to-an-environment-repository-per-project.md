@@ -457,10 +457,10 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5j are done; 5.5k and 5.5l (found by 5.5j's review) are open; after
-      them what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
-      needs a git change upstream) and 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
-      change).
+      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5k are done; 5.5l (found by 5.5j's review) and 5.5n (found by 5.5k's)
+      are open; after them what remains is 5.5f (git names its lock files by their absolute path, measured on released git
+      and master; needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a
+      Node change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
@@ -746,7 +746,7 @@ reaches every member's sessions.
       under a concurrent clear, added to 5.5k; the refused-copy settings untested on Windows, now tested on every
       platform with a refused rename (both earlier settings, and a conversation one part of which went), seen red with
       the set-back neutralised.
-- [ ] **5.5k The vault's copy, retention and clear serialised per account** (from 5.5j's second Codex review): a
+- [x] **5.5k The vault's copy, retention and clear serialised per account** (from 5.5j's second Codex review): a
       `vaultCopy` in another process (the background round and the CLI) that publishes a new copy and writes its row
       between retention's read of the rows and its identity check has the new folder removed on the old row's decision
       (the new row stays, pointing at nothing); one that publishes between `vaultClear`'s removal and its row delete
@@ -755,6 +755,36 @@ reaches every member's sessions.
       two predate 5.5j (the old code removed whatever was at the name). Closes when copy, restore, retention and clear of one account run under one lock (the
       vendored `withConfinedLock` in the held account folder, or a store transaction both sides take), with a test that
       publishes a copy at each step of a prune and of a clear and checks folder and row agree after.
+      done (2026-12-13): `NX:src/library.ts`: copy (the whole copy, `recoverAsides` to its row), restore, each retention
+      removal and clear of an account run holding that account's lock: `BEGIN IMMEDIATE` on an empty SQLite file of its own
+      beside the store (`vaultLockFile`, `<store>/vault-locks/<hash>.db`, the hash of the vault's real path and the account,
+      case-folded). Chosen over the vendored `withConfinedLock`, whose lock folder is made by its full path inside the
+      account folder (an account folder swapped right before that mkdir gets it behind the link; seen with the 5.5j
+      sweeps) and taken over by age, and over a store transaction, whose one write lock event ingest waits on through a
+      clear's removals; the OS drops this lock when its holder ends, so a crashed holder leaves nothing to judge stale. A
+      clear locks every account in its scope (folders and rows, an account with rows and no folder too), reads what it acts
+      on once inside the locks and acts only on what it locked (an account appearing meanwhile is taken on a next pass); an
+      account this process already locks is `VaultBusy` at once (no self-wait); another process is waited for 10 s per lock
+      (2 s per copy in a retention round, which leaves it to the next round); retention deletes only while the row is the
+      one chosen (`copied_at`, `bytes`, `sha256`). CLI text, `--json` and the window keep their shape: a busy account is the
+      existing error path (`nothing removed: …`, the restore toast's `{reason}`), no new outcome text; MCP has no vault
+      tool. New store `vault-locks` in `NX:store-manifest.json`. Recorded in ADR-012 § The confined removal and the hold.
+      Seen red first (in-process actor): retention left a row without its folder after step 1, both clears a folder
+      without its row, the opt-out set back after step 20. Sensitivity with the lock neutralised (another process as the
+      actor): both clears, the opt-out, the row-only clear, the restore and the holder tests red; retention's own row
+      re-check alone keeps its folder and row agreeing (red only with both off). Tests: `NX:tests/vault-account-lock.test.ts`
+      (another process copies, clears or prunes after every fs step and store call of a prune, a clear of the account, a
+      clear of the whole vault (also a first copy into an account it has not seen) and a restore; the opt-out with a
+      folder and with rows only; a nested copy refused at once; a live holder in another process refuses copy, restore,
+      clear (also under another spelling) and retention; a holder killed with SIGKILL lets go; nothing of the lock in the
+      vault), `NX:tests/vault-delete-held.test.ts` and `NX:tests/library.test.ts` unchanged and green. Codex read-only
+      review, two passes (prompts and answers in the lane scratchpad `vaultlock-codex-*`): first pass on a lock file in the
+      account folder (pid-based): 4 highs (a clear removing a live copy's staging folder; a nested copy in one process;
+      stale takeover moving a live lock; a paused maker's lock reaped) and the mediums, answered by the SQLite lock and the
+      whole copy under it; second pass: the whole vault's clear acting on an account it had not locked, two spellings of
+      one account, retention hiding a store error, a listing `ENOENT`, test gaps — each fixed with a test (the unlocked
+      account seen red with the check neutralised); the lock folder opened by path and a copy stopped between swap-in and
+      row are the two steps below.
 - [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
       `putBack`, reached from `vaultCopy`, `vaultClear`, the profiles, the shared profile and the held store): a
       stopped remove is finished in the hold (5.5d), but a stopped rename's entry goes back by `link`/`rename`/`unlink`
@@ -762,6 +792,20 @@ reaches every member's sessions.
       carrying the same random aside name renamed, linked or unlinked (recorded as trusted in `recoverAsides`' own
       comment). Closes when `putBack` acts by plain names inside the hold with the entry's identity checked, re-vendored,
       with a sweep that seeds a stopped rename and swaps the folder after every step.
+- [ ] **5.5m SQLite files opened by a path SQLite builds** (from 5.5k's second Codex review): the vault's account locks
+      (`NX:src/library.ts` `withAccountLock`, `<store>/vault-locks/<hash>.db`) are opened while their plain folder is held
+      as the working directory and checked again once the lock is taken, but SQLite turns the name into a full path
+      (`getcwd`) and opens that, so a `vault-locks` folder swapped for a link and put back within that open leaves the lock
+      on another file while the check passes; the store's own database (`agent-switch.db`) is opened by its full path the
+      same way. Closes when the lock (and the store) is opened relative to a held descriptor, or the opened file's identity
+      is checked against the held folder's entry, with a sweep that swaps the folder around the open; needs a SQLite open
+      that Node's `node:sqlite` does not offer today.
+- [ ] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
+      `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
+      written, leaves no folder under an old row, or a new folder under the old row's hash; restore refuses it ("does not
+      match its hash") until the next background round copies the changed transcript again. Closes when a copy's
+      publication is recoverable (a record written before the swap that the next copy, restore or clear settles), with a
+      test that stops a copy at each of those steps and checks folder and row agree after the next operation.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
