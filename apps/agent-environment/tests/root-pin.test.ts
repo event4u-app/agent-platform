@@ -139,7 +139,7 @@ test("5.5a: unpin is the way out: a person's act; afterwards the repository read
   assert.deepEqual(gone.removed.map((p: { dir: string }) => p.dir), [b.repo], "a pin is removable by its path even when the folder is gone");
   assert.equal(pinFile(b).length, 0);
   assert.deepEqual(unpinRepository({ env: b.env, dir: b.repo, caller: PERSON }).removed, []);
-  const none = run(b.home, ["project", "unpin", "--dir", b.repo, "--json"]);
+  const none = run(b.home, ["project", "unpin", "--dir", b.repo, "--json"], { env: { CLAUDECODE: "1" } });
   assert.equal(none.status, 2, "unpin from an agent session is refused even when nothing is pinned");
 });
 
