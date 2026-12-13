@@ -47,6 +47,12 @@ export interface TreeDefaults {
   offer: "pending" | "answered" | "none";
   /** Main checkout → its own value. */
   repos: Record<string, OnOff>;
+  /**
+   * Task folders (road-to-an-environment-repository-per-project 5.2, ADR-012 § Proposed amendment B):
+   * `on` puts a multi-repository task whose members point at each other below their environment
+   * repository. Off unless the person turns it on; off is today's behaviour exactly.
+   */
+  taskFolders: OnOff;
 }
 
 export interface TreeDefaultRead {
@@ -85,7 +91,7 @@ function parse(text: string): TreeDefaults | null {
     if (o.repos && typeof o.repos === "object") for (const [k, v] of Object.entries(o.repos)) if (onOff(v)) repos[k] = v;
     const installBy = o.installBy === "new-installation" || o.installBy === "existing-installation" || o.installBy === "person" ? o.installBy : "person";
     const offer = o.offer === "pending" || o.offer === "answered" || o.offer === "none" ? o.offer : "none";
-    return { install: o.install, installBy, offer, repos };
+    return { install: o.install, installBy, offer, repos, taskFolders: o.taskFolders === "on" ? "on" : "off" };
   } catch {
     return null;
   }
@@ -111,7 +117,7 @@ function readFile(file: string): TreeDefaults | null {
 export function readTreeDefaults(file: string = TREE_DEFAULT_FILE, hasHistory: () => boolean = () => storeHasHistory()): TreeDefaults {
   const stored = readFile(file);
   if (stored) return stored;
-  const first: TreeDefaults = hasHistory() ? { install: "off", installBy: "existing-installation", offer: "pending", repos: {} } : { install: "on", installBy: "new-installation", offer: "none", repos: {} };
+  const first: TreeDefaults = hasHistory() ? { install: "off", installBy: "existing-installation", offer: "pending", repos: {}, taskFolders: "off" } : { install: "on", installBy: "new-installation", offer: "none", repos: {}, taskFolders: "off" };
   try {
     // Two first reads at once: whoever creates the file decides; the other reads that.
     write(file, first, true);
@@ -143,7 +149,14 @@ export function treeDefaultFor(cwd: string, file: string = TREE_DEFAULT_FILE): T
 /** Sets the value for one repository, or for every one (`all`: the installation's, dropping each repository's own). */
 export function setTreeDefault(value: OnOff, where: { repo: string } | { all: true }, file: string = TREE_DEFAULT_FILE): TreeDefaults {
   const d = readTreeDefaults(file);
-  const next: TreeDefaults = "all" in where ? { install: value, installBy: "person", offer: d.offer === "pending" ? "answered" : d.offer, repos: {} } : { ...d, repos: { ...d.repos, [where.repo]: value } };
+  const next: TreeDefaults = "all" in where ? { install: value, installBy: "person", offer: d.offer === "pending" ? "answered" : d.offer, repos: {}, taskFolders: d.taskFolders } : { ...d, repos: { ...d.repos, [where.repo]: value } };
+  write(file, next);
+  return next;
+}
+
+/** Turns task folders on or off for every start (5.2); off is the way back to `<repo>/.worktrees/<task>` everywhere. */
+export function setTaskFolders(value: OnOff, file: string = TREE_DEFAULT_FILE): TreeDefaults {
+  const next: TreeDefaults = { ...readTreeDefaults(file), taskFolders: value };
   write(file, next);
   return next;
 }

@@ -25,6 +25,8 @@ export const environments = {
   "environments.settings.sessionDetail": "A session Agent Nexus starts in a folder with an environment gets {variables}: its id, its local address when it has one, and the command that reads its state. Off: sessions start without them.",
   "environments.settings.autosweep": "Sweep from the Agent Nexus service",
   "environments.settings.autosweepDetail": "The Agent Nexus service runs Agent Environment's sweep every five minutes, so a stopped environment is removed when its retention ends, even when the window is closed and no environment runs. Off by default; Agent Environment sweeps by itself while an environment runs.",
+  "environments.settings.taskFolders": "Task folders",
+  "environments.settings.taskFoldersDetail": "When a session starts in a member of an environment repository whose build points at other members by a relative path, their worktrees sit side by side in one task folder of the environment repository, so those paths keep working; members the session did not choose get a worktree for the build only. Off by default: each worktree stays in its own repository.",
   "environments.settings.defaults": "Defaults",
   "environments.settings.absent": "Agent Environment is not installed. Install it with",
   "environments.settings.saved": "Defaults saved.",

@@ -23,6 +23,8 @@ export const environments = {
   "environments.settings.sessionDetail": "Eine Sitzung, die Agent Nexus in einem Ordner mit Umgebung startet, bekommt {variables}: ihre Kennung, ihre lokale Adresse, wenn sie eine hat, und den Befehl, der ihren Zustand liest. Aus: Sitzungen starten ohne sie.",
   "environments.settings.autosweep": "Aus dem Agent-Nexus-Dienst aufräumen",
   "environments.settings.autosweepDetail": "Der Agent-Nexus-Dienst lässt das Aufräumen von Agent Environment alle fünf Minuten laufen. So wird eine gestoppte Umgebung entfernt, wenn ihre Aufbewahrung endet, auch bei geschlossenem Fenster und ohne laufende Umgebung. Standardmäßig aus; Agent Environment räumt selbst auf, solange eine Umgebung läuft.",
+  "environments.settings.taskFolders": "Aufgabenordner",
+  "environments.settings.taskFoldersDetail": "Startest du eine Sitzung in einem Repository eines Umgebungs-Repositorys, dessen Build per relativem Pfad auf andere Repositorys darin verweist, liegen ihre Worktrees nebeneinander in einem Aufgabenordner des Umgebungs-Repositorys, damit diese Pfade funktionieren; Repositorys, die du nicht gewählt hast, bekommen einen Worktree nur für den Build. Standardmäßig aus: Jeder Worktree bleibt in seinem eigenen Repository.",
   "environments.settings.defaults": "Standardwerte",
   "environments.settings.absent": "Agent Environment ist nicht installiert. Installiere es mit",
   "environments.settings.saved": "Standardwerte gespeichert.",

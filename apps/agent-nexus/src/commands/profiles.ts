@@ -73,6 +73,7 @@ import { runLaunch, transcriptOf } from "./launches.js";
 import { REACH_ENV } from "../launches.js";
 import { resolveStart, startReach } from "../project-resolve.js";
 import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
+import { resolveTaskFolder } from "../task-folder.js";
 import { readProjects, ProjectError, type Project } from "../projects.js";
 import {
   CLAUDE_HOME,
@@ -781,7 +782,7 @@ export function cmdRun(
   let trees: StartTrees | null = null;
   try {
     if (tree) {
-      trees = startTrees(process.cwd(), providerId, { ...(own.base ? { base: own.base } : {}), ...(own.treeName !== undefined ? { name: own.treeName } : {}) }, reachBefore?.reach);
+      trees = startTrees(process.cwd(), providerId, { ...(own.base ? { base: own.base } : {}), ...(own.treeName !== undefined ? { name: own.treeName } : {}) }, reachBefore?.reach, { taskFolder: resolveTaskFolder });
       for (const l of trees.lines) console.error(l);
       process.chdir(trees.start.cwd);
     }

@@ -336,21 +336,84 @@ reaches every member's sessions.
 
 ## Phase 5 — Task folders (WQ-4: ADR-012 option B, below the environment repository)
 
-- [ ] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
+- [x] **5.1 Detection** at the start of a multi-repository task: do the reached members carry a
       sibling-relative reference between them (the read of the projects roadmap's 0.1)?
-      blocked (2026-12-12): built together with 5.2 (decision 2026-12-12, lane ready2): the detection's only caller is 5.2's placement; a detector with no caller would be dead code.
-- [ ] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
+      done (2026-12-13, built with 5.2): `NX:src/sibling-references.ts` reads each reached member's tracked
+      `composer.json` (`path` repositories), `package.json` (`file:` dependencies) and compose files (`../…`
+      paths, a variable's default included), never `vendor/`, `node_modules/` or a file that is a link; a path
+      that leaves every member or stays in its own is no link; backslashes are separators. `NX:src/task-folder.ts`
+      finds the environment repository through the bridge (`agent-environment project --json`). Tests:
+      `NX:tests/sibling-references.test.ts` (12: each kind, outside, absolute, Windows separators, untracked and
+      vendor files, a linked file, a linked member, unparsable files, no checkout), `NX:tests/task-folder.test.ts`
+      (resolver: off is silent and asks nothing; found; no link; no Agent Environment / unavailable / no
+      repository / one member).
+- [x] **5.2 Only then**: the task's trees sit at `<environment repository>/.worktrees/<task>/<member
       path>`, real `git worktree add`, branch `worktree-<task>` per member, no links. Otherwise
       the trees stay at `<repo>/.worktrees/<task>` (ADR-012 decision 1).
       ready (rescreen 2026-12-12): 1.2 and the bridge (`NX:src/environment.ts:188`, #158) are on main; the task's trees are made in `NX:src/start-choice.ts:285` (`git worktree add`) and `NX:src/tree-set.ts`, which no open PR edits; projects 0.1 named the reference kinds (Composer `path`, compose files, npm `file:`). Built with 5.1; ADR-012 is updated in the same change. 5.3's registration touches `NX:src/worktrees.ts`, which open PR #169 edits.
+      done (2026-12-13): behind `agent-nexus worktree-default task-folders on|off` (off unless turned on; also a
+      switch in Settings › Environments, en + de). `NX:src/tree-set.ts` + `NX:src/start-choice.ts` (`at`) make each
+      reached member's tree at `<root>/.worktrees/<task>/<member path>`, branch `worktree-<task>`, refusing a link on
+      the way and excluding `.worktrees/` in the environment repository's `info/exclude`; a non-member keeps its
+      usual tree; a taken-back tree removes the folders it emptied; `run` and `host start` pass the resolver. No start
+      reaches two checkouts yet (projects 2.3 waits on 0.2), so a start in one member also gets trees of the members its
+      committed build files point at, transitively, for the build only and outside the session's recorded reach (AI council
+      2026-12-13, option A, both seats; `agents/runtime/council/responses/2026-12-13-erdetect-reach.md`, gitignored). A task
+      folder another task holds is refused whole. ADR-012's
+      amendment is Accepted with what was and was not built. Tests: `NX:tests/task-folder.test.ts` (placement, non-member,
+      taken folder, linked `.worktrees`, removal, startTrees lines, single repository, setting, wiring),
+      `NX:tests/worktree-default.test.ts` (task-folders command), `NX:tests/cli-snapshot.test.ts` (help),
+      `NX:gui/src/v3/environment-settings.test.tsx`, `NX:gui/src/older-cli.test.ts`, `NX:gui/src/cli-allowlist.test.ts`
+      + cargo allowlist cases.
+      done (2026-12-13, confined writes): what a start writes itself goes through the confined helpers
+      (`NX:src/plain-dir.ts`): the `info/exclude` line by the confined append into a plain `info/`
+      (`NX:src/start-choice.ts` `excludeTrees`), `.worktrees`, a task folder and the folders down to a member's place
+      by `plainFolderIn` (checked before and after each mkdir, a folder made behind a swapped link taken back), the
+      task folder reserved exclusively (`NX:src/tree-set.ts` `reserveTaskFolder`); a folder is made under a random
+      name and renamed in, and empty folders go through the vendored aside rename (`removeEmptyConfined`, used by the
+      unused reservation and the prune after a removed tree), so nothing is removed by a name a link could redirect.
+      Tests: `NX:tests/task-folder-confined.test.ts` (each write with its folder or an ancestor swapped for a link
+      after every fs step, victims seeded with same-named empty folders; the link's target keeps every file and folder
+      except the one mkdir window 5.5 names, pinned exactly).
 - [ ] **5.3 Registration** so the Worktrees view, ship (per member) and removal (one member at a
       time, never forced) find a task folder; agent-config's cleanup root for it is part of W-H1.
-      blocked (2026-12-12): needs 5.2, and agent-config's cleanup root is part of W-H1 (writer freeze 6.2).
+      blocked (2026-12-13): 5.2 is built and #169 is merged; still waits on agent-config's cleanup root for a task folder
+      (W-H1, writer freeze 6.2). Today a task-folder tree lists as `other` in the Worktrees view and is removed with
+      `git -C <member> worktree remove <dir>`.
 - [x] **5.4 ADR-012** records the owner's answer to its proposed amendment (B, parent =
       environment repository).
       done (2026-12-11): `NX:docs/adr/ADR-012-a-tree-of-its-own-and-one-step-to-ship.md` § Proposed
       amendment carries the owner answer above its status line; the status flips to Accepted
       when 5.2 is built.
+- [ ] **5.5 The writes Node cannot confine around a tree** (no `mkdirat`, `openat` or `renameat` in Node; two Codex
+      review passes of the confined-writes change, 2026-12-13). Each is a path-based step after the last check of its
+      folder, so a folder (or an ancestor) swapped for a link in that moment gets the effect behind the link:
+      - `git worktree add` (git's own mkdir and checkout): `NX:src/start-choice.ts:485` (plain tree,
+        `<repo>/.worktrees/<name>`, ADR-012 decision 1, which no roadmap tracked) and `:549` (task folder). Git is
+        given the checked real path, which strips links that exist when it is read, not one installed afterwards at
+        the folder or any ancestor.
+      - `git worktree remove` and the `update-ref -d` after it (`NX:src/start-choice.ts:710`, `:713`, pre-existing):
+        git deletes by the registered path and updates refs in whatever checkout the path reaches then; the `fresh`
+        fetch (`:224`, pre-existing) the same for objects and refs.
+      - `copyIncluded` (`NX:src/start-choice.ts:637`): copies `.worktreeinclude` files into the new tree by path.
+      - The exclusive mkdir that reserves a task folder (`NX:src/start-choice.ts:321`, from `NX:src/tree-set.ts:147`):
+        one empty folder behind the link (pinned exactly by `NX:tests/task-folder-confined.test.ts`).
+      - Transient effects the final-state sweeps cannot see: a non-exclusive folder's random-named temp folder made
+        behind a link swapped in right before its mkdir (taken back by its random name), and the vendored aside
+        rename of an empty folder that moves the link target's same-named entry to a random name and back
+        (`NX:src/vendor/app-support/plain-dir.ts:349`, `asideConfined`); the entry is missing from its name meanwhile.
+      - The vendored confined append (`NX:src/vendor/app-support/plain-dir.ts:266` create, `:312` take-back by path):
+        an `exclude` file created behind a link swapped in right before the open exists until the take-back.
+      - The root itself (`confinedAt`, `NX:src/start-choice.ts:282`): a parent of the repository or environment root
+        swapped before its real path is read is trusted as the root.
+      Options: (a) let git make the tree in a fresh folder of a private temp parent and move it in with one confined
+      rename, then `git worktree repair`, and copy included files the same way; (b) a small native helper that acts on
+      held folders (`openat`/`mkdirat`/`fchdir`; macOS and Linux, Windows needs its own) for the mkdirs, the append and
+      git's working directory; (c) for the reservation, a marker file made with `O_EXCL` inside a folder renamed in.
+      "Another local process already has the person's rights" is not an accepted reason to leave it (the store-root
+      roadmaps closed this class elsewhere). Closes when one option is chosen (AI council), built, and a step sweep
+      shows nothing behind a link swapped in after each step of each write above; the vendored append is changed in
+      `packages/app-support` and re-vendored.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 

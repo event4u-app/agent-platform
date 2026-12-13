@@ -3475,6 +3475,27 @@ export async function setEnvironmentAutosweep(on: boolean): Promise<void> {
   await runCli(["environment", "autosweep", on ? "on" : "off"]);
 }
 
+/** "Task folders" (`worktree-default task-folders`): a start reaching several members of one environment repository that
+ *  point at each other gets their trees side by side under the environment repository. Default off. A CLI without the
+ *  command answers null (older-cli.ts), anything but `"on"` is off. */
+export async function taskFolders(): Promise<boolean | null> {
+  let out: string;
+  try {
+    out = await runCli(["worktree-default", "task-folders", "--json"]);
+  } catch {
+    return null;
+  }
+  try {
+    return (JSON.parse(out) as { taskFolders?: unknown })?.taskFolders === "on";
+  } catch {
+    return false;
+  }
+}
+
+export async function setTaskFolders(on: boolean): Promise<void> {
+  await runCli(["worktree-default", "task-folders", on ? "on" : "off", "--json"]);
+}
+
 /** "Point terminals at Agent Nexus" (`active-cli-repair`): a command Agent Switch's CLI passes on
  *  moves the shell wrapper's `active-cli` onto Nexus's CLI. Default off. */
 export async function getActiveCliRepair(): Promise<boolean> {
