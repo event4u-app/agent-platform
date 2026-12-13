@@ -475,6 +475,24 @@ reaches every member's sessions.
       neutralising the hold turns the `.git` sweep red). The step sweep moved to `NX:tests/step-sweep.ts`, shared with
       `NX:tests/task-folder-confined.test.ts`. What stays: the root class of 5.5a (a member or repository ancestor swapped
       before its first real-path read is trusted) and git's own run (5.5b).
+      review (Codex, read-only, 2026-12-13): fixed with a test each — the removal is bound to the registration it
+      checked (the entry's `gitdir` names this tree's `.git`; `dropTree` takes the checked tree's device/inode and entry
+      id), its reads set `GIT_WORK_TREE=.` so `core.worktree` cannot point them at a clean copy, a large index listing is
+      not refused for its size, an emptied `worktrees/` goes as git removes it; the project fetch refuses a remote given
+      as a relative folder (it would resolve from the git directory); Agent Environment refuses a member `.git` that is a
+      link to another repository's `.git` below the root (the held folder must be at the member's own place) and a
+      member folder gone between two checks skips that member instead of ending setup (the sweep now fails on an
+      escaping exception). Left for 5.5d: findings on the shared confined removal and the hold.
+- [ ] **5.5d The confined removal's descendants and the hold's return** (from 5.5c's Codex review; pre-existing in
+      `packages/app-support` `removeConfined`/`inConfined`, used by 5.5's and 5.5c's removals alike): (1) the recursive
+      remove renames the entry aside in the held parent, then Node's `rmSync` walks its descendants by path, so a
+      descendant swapped for a link during that walk can have files deleted behind it; (2) `dropTree` ignores a failed
+      removal of the `worktrees/<id>` entry after the tree went, so a removal is reported done with a stale registration
+      (git prunes it later); (3) `inConfined` returns to the earlier working directory by its path, so a folder swapped
+      there meanwhile becomes the process's working directory. Also: the sweeps observe steps at the return of a
+      watched call, never inside `rmSync`'s own walk or git's run. Closes when the remove walks descendants held one
+      folder at a time (or records why not), a failed entry removal is reported, the hold returns by a held handle or
+      records why Node cannot, and a sweep steps inside the recursive walk.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
