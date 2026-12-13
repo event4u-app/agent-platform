@@ -225,14 +225,14 @@ mod tests {
 
     #[test]
     fn only_plain_addresses_reach_the_script() {
-        assert_eq!(plain_email("mathias.b@galawork.de"), Some("mathias.b@galawork.de"));
+        assert_eq!(plain_email("dev@example.com"), Some("dev@example.com"));
         assert_eq!(plain_email("a+b@x.de"), Some("a+b@x.de"));
         assert_eq!(plain_email("a\"};alert(1);//@x.de"), None);
         assert_eq!(plain_email("a b@x.de"), None);
         assert_eq!(plain_email("no-at"), None);
         assert_eq!(plain_email("a@b@c"), None);
-        let s = fill_script(Some("mathias.b@galawork.de"), Auto::Off);
-        assert!(s.contains(r#"const email = "mathias.b@galawork.de";"#));
+        let s = fill_script(Some("dev@example.com"), Auto::Off);
+        assert!(s.contains(r#"const email = "dev@example.com";"#));
         assert!(s.contains("claude\\.(ai|com)"));
         assert!(s.contains("const pressContinue = false;") && s.contains("const pressAuthorize = false;"), "off only fills in");
         let s = fill_script(Some("a@b.de"), Auto::Email);

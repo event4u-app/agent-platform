@@ -463,7 +463,7 @@ async function main() {
           if (kind !== "empty" && !(await page.locator('aside[data-loaded] [role="button"]').count())) missing.push("no session rows on a home that has sessions");
         }
         const first = page.locator("[aria-label='Sessions'] button, nav button").filter({ hasText: /\w/ }).first();
-        const row = page.getByRole("button").filter({ hasText: kind === "forty" ? /Refactor|Investigate|Write/ : kind === "worktrees" ? /Knowledge/ : kind.startsWith("tree") ? /Council/ : /Knowledge|agent|data|galawork/ }).first();
+        const row = page.getByRole("button").filter({ hasText: kind === "forty" ? /Refactor|Investigate|Write/ : kind === "worktrees" ? /Knowledge/ : kind.startsWith("tree") ? /Council/ : /Knowledge|agent|data|consumer/ }).first();
         // Forty: the long names sit under "Done today"; open it so they are on screen.
         if (kind === "forty") {
           await page.getByRole("button", { name: /^Done today/ }).first().click().catch(() => {});

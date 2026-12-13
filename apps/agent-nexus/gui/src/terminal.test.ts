@@ -179,7 +179,7 @@ describe("the sign-in escape (Agent Nexus's own sign-in window)", () => {
     expect(parseSignInEscape(`open;${b64("https://claude.ai/oauth/authorize?x=1")}`)).toEqual({ op: "open", url: "https://claude.ai/oauth/authorize?x=1" });
     expect(parseSignInEscape(`nav;${b64("https://claude.ai/magic-link#ä")}`)).toEqual({ op: "nav", url: "https://claude.ai/magic-link#ä" });
     expect(parseSignInEscape("close;")).toEqual({ op: "close" });
-    expect(parseSignInEscape(`hint;${b64("mathias.b@galawork.de")}`)).toEqual({ op: "hint", email: "mathias.b@galawork.de" });
+    expect(parseSignInEscape(`hint;${b64("dev@example.com")}`)).toEqual({ op: "hint", email: "dev@example.com" });
     expect(parseSignInEscape("open;")).toBeNull();
     expect(parseSignInEscape("run;abcd")).toBeNull();
     expect(parseSignInEscape("open;not base64!")).toBeNull();

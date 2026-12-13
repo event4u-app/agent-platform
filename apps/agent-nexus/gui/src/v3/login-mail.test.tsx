@@ -77,11 +77,11 @@ describe("LoginMailView", () => {
     render(
       <LoginMailView
         rows={[row({ id: "mail-app", kind: "mail-app", address: null, host: undefined, port: undefined, user: undefined }), row(), row({ id: "imap-old", address: "old@gmx.de", signedIn: false })]}
-        mailApp={{ running: true, accounts: ["m.berg@galawork.de", "me@icloud.com"], error: null }}
+        mailApp={{ running: true, accounts: ["work@example.com", "me@icloud.com"], error: null }}
         on={actions()}
       />,
     );
-    expect(document.querySelector('[data-mailbox="mail-app"]')!.textContent).toContain("Accounts: m.berg@galawork.de, me@icloud.com");
+    expect(document.querySelector('[data-mailbox="mail-app"]')!.textContent).toContain("Accounts: work@example.com, me@icloud.com");
     expect(document.querySelector('[data-mailbox="imap-me"]')!.textContent).toContain("IMAP · me@firemail.de · imap.firemail.de:993");
     expect(document.querySelector('[data-mailbox="imap-old"]')!.textContent).toContain("not signed in");
     expect(screen.queryByRole("button", { name: "Use Mail" }), "Mail on this Mac is set up once").toBeNull();
