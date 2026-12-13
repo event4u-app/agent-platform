@@ -151,7 +151,7 @@ everything the engine carries, and an incomplete measurement says "unknown", nev
 
 ## Phase 5 — Doctor sees the main stacks
 
-- [ ] **5.1 Ports on every interface.** `doctor` lists containers outside Agent Environment that
+- [x] **5.1 Ports on every interface.** `doctor` lists containers outside Agent Environment that
       publish a database or cache port on `0.0.0.0` / `::`, as a finding with the container and
       port, never a fix. The older reading (`PL:docs/evidence/environment-baseline-reading.md:59`)
       is not today's proof; this line is.
