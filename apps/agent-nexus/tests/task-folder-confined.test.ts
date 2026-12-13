@@ -612,9 +612,12 @@ test("removeWorktree: a file written into the tree right after its state was rea
   const m = made.get(root)!;
   const realSpawn = nodeCp.spawnSync;
   let wrote = false;
+  let statusReads = 0;
   (nodeCp as unknown as Record<string, unknown>).spawnSync = function (this: unknown, ...a: unknown[]) {
     const out = (realSpawn as (...x: unknown[]) => unknown).apply(this, a);
     const args = a[1] as string[];
+    if (args.includes("status")) statusReads++;
+    // After the first read, which finds the tree pristine: only the read right before the removal can see it.
     if (!wrote && args.includes("status")) {
       wrote = true;
       fs.writeFileSync(path.join(m.dir, "late.txt"), "work in progress");
@@ -630,6 +633,7 @@ test("removeWorktree: a file written into the tree right after its state was rea
     syncBuiltinESMExports();
   }
   assert.ok(wrote);
+  assert.equal(statusReads, 2, "the first read found it pristine, the second (right before the removal) refused it");
   assert.equal(r.removed, false);
   assert.equal(fs.readFileSync(path.join(m.dir, "late.txt"), "utf8"), "work in progress");
 });
@@ -642,14 +646,21 @@ test("newWorktree: .worktrees swapped for a link DURING git's own run (by its re
   fs.mkdirSync(path.join(victim, "t1"));
   const trees = path.join(repo, TREES_DIR);
   const flag = path.join(root, "swapped");
+  // The repository's own hooks folder, whatever a global core.hooksPath says.
+  assert.equal(spawnSync("git", ["-C", repo, "config", "core.hooksPath", path.join(repo, ".git", "hooks")]).status, 0);
   // The hook runs inside git's transaction that creates the branch, before git checks the tree out.
   fs.writeFileSync(path.join(repo, ".git", "hooks", "reference-transaction"), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n[ -e '${flag}' ] && exit 0\n: > '${flag}'\nmv '${trees}' '${trees}.moved' && ln -s '${victim}' '${trees}'\nexit 0\n`, { mode: 0o755 });
   const before = snapshot(victim);
+  let made: MadeWorktree | null = null;
   try {
-    newWorktree(repo, "claude", { name: "t1", base: "here" });
+    made = newWorktree(repo, "claude", { name: "t1", base: "here" });
   } catch {
-    /* a refusal is fine; the victim decides */
+    /* refused: the folder it was given changed while git ran */
   }
   assert.ok(fs.existsSync(flag), "the hook swapped the folder");
+  assert.equal(made, null, "a tree whose folder changed while it was made is refused");
   assert.equal(snapshot(victim), before);
+  // Whatever git made stays in the repository's own (moved) folder, never behind the link.
+  const listed = spawnSync("git", ["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout;
+  assert.ok(!listed.includes(victim), listed);
 });
