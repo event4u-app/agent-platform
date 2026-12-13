@@ -752,3 +752,31 @@ test("removeTree 4.7: agent-config is not asked when the branch left the claimed
   assert.match(res.refused ?? "", /no longer checked out in this tree/);
   assert.deepEqual(asked, []);
 });
+
+test("agentConfig 4.7: agent-config ended by a signal counts as not done (its git may go on), never as not installed", { skip: process.platform === "win32" ? "a POSIX shell script stands in for agent-config" : false }, async () => {
+  const { agentConfig } = await import("../src/worktrees.js");
+  const bin = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "nx-acsig-")));
+  fs.writeFileSync(path.join(bin, "agent-config"), "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\nkill -9 $$\n", { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before ?? ""}`;
+  try {
+    assert.deepEqual(agentConfig(["worktree:cleanup", "apply"]), { status: -1, stdout: "", timedOut: true });
+  } finally {
+    process.env.PATH = before;
+  }
+});
+
+test("removeTree 4.7: a claim written whose neighbours cannot be listed is deleted again, never left behind", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "POSIX permissions, not as root" : false }, () => {
+  const { repo: r } = repo();
+  const t = newWorktree(r, "claude", { name: "nolist", base: "fresh" });
+  const admin = adminOf(t.dir);
+  fs.chmodSync(admin, 0o300);
+  let res: ReturnType<typeof removeTree>;
+  try {
+    res = removeTree(t.dir, { yes: true }, { ...deps(), environments: () => ({ kind: "known" as const, list: [] }) });
+  } finally {
+    fs.chmodSync(admin, 0o700);
+  }
+  assert.match(res.refused ?? "", /could not be marked/);
+  assert.deepEqual(claimsIn(admin), []);
+});

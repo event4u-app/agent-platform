@@ -134,7 +134,8 @@ export const AC_TIMEOUT_MS = 30_000;
 /** agent-config as installed, or null when it is not. */
 export const agentConfig: AcRunner = (args) => {
   const r = spawnSync(resolveBinary("agent-config"), args, { encoding: "utf8", timeout: AC_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") return { status: -1, stdout: r.stdout ?? "", timedOut: true };
+  // Ended by its time running out or by a signal: its own children (git removing a tree) may go on.
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" || (r.status === null && r.signal)) return { status: -1, stdout: r.stdout ?? "", timedOut: true };
   if (r.error || r.status === null) return null;
   return { status: r.status, stdout: r.stdout ?? "" };
 };

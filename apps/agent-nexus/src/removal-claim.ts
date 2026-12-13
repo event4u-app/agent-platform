@@ -25,7 +25,7 @@ import { confinedAt, plainFolderIn } from "./start-choice.js";
 
 /** A claim file's name is this, a token, and `.json`; Agent Environment's `REMOVAL_CLAIM_PREFIX` is the same (a root test keeps them equal). */
 export const REMOVAL_CLAIM_PREFIX = "agent-nexus-removal.";
-const CLAIM_NAME = /^agent-nexus-removal\.[^/\\]+\.json$/;
+const CLAIM_NAME = new RegExp(`^${REMOVAL_CLAIM_PREFIX.replace(/\./g, "\\.")}[^/\\\\]+\\.json$`);
 /** How long a claim holds (Agent Environment's `CLAIM_STALE_MS`; the root test keeps them equal). */
 export const CLAIM_STALE_MS = 10 * 60_000;
 /** A removal not begun within this time of its claim is refused, so the claim still holds while git removes the tree. */
@@ -47,8 +47,15 @@ export type ClaimResult = { claim: Claim } | { busy: string } | { failed: string
  */
 function adminFolder(tree: string, main: string): ConfinedDir {
   const dotGit = path.join(tree, ".git");
-  if (!fs.lstatSync(dotGit).isFile()) throw new Error("its .git is not a file");
-  const m = /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(dotGit, "utf8"));
+  const fd = fs.openSync(dotGit, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  let text: string;
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error("its .git is not a file");
+    text = fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+  const m = /^gitdir: (.+?)\s*$/m.exec(text);
   if (!m) throw new Error("its .git file names no git directory");
   const admin = path.resolve(tree, m[1]!);
   const id = path.basename(admin);
@@ -107,12 +114,18 @@ export function writeRemovalClaim(tree: string, main: string, now: Date = new Da
   try {
     return inConfined(admin, (): ClaimResult => {
       fs.writeFileSync(name, body, { flag: "wx", mode: 0o600 });
-      for (const other of fs.readdirSync(".").filter((n) => CLAIM_NAME.test(n) && n !== name)) {
-        if (holds(writtenAt(other), now.getTime())) {
-          fs.rmSync(name, { force: true });
-          return { busy: "another removal of this tree is running (Agent Nexus marked it less than 10 minutes ago); ask again once it ended" };
+      try {
+        for (const other of fs.readdirSync(".").filter((n) => CLAIM_NAME.test(n) && n !== name)) {
+          if (holds(writtenAt(other), now.getTime())) {
+            fs.rmSync(name, { force: true });
+            return { busy: "another removal of this tree is running (Agent Nexus marked it less than 10 minutes ago); ask again once it ended" };
+          }
+          fs.rmSync(other, { force: true });
         }
-        fs.rmSync(other, { force: true });
+      } catch (e) {
+        // Written but the others not read: this one goes again, so a failure never leaves a claim behind.
+        fs.rmSync(name, { force: true });
+        throw e;
       }
       return { claim: { admin, name, at: now.getTime() } };
     });
