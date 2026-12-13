@@ -12,7 +12,7 @@ import { fetchMember } from "../src/project-git.js";
 import type { Member } from "../src/projects.js";
 import { newWorktree, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
 import { removeTree, type RemoveDeps } from "../src/worktrees.js";
-import { realTmp, sweep } from "./step-sweep.js";
+import { realTmp, swapDuringGit, sweep, WIN } from "./step-sweep.js";
 
 const ok = (cwd: string, ...a: string[]) => {
   const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
@@ -238,4 +238,18 @@ test("fetchMember: a remote rewritten by url.<base>.insteadOf into a relative fo
   const r = fetchMember(member(root));
   assert.equal(r.ok, false);
   assert.match(r.error ?? "", /relative folder/);
+});
+
+test("fetchMember: the member's git directory swapped DURING git's fetch is reported with what it may have cost", { skip: WIN ? "the swap renames a folder git holds open, which Windows refuses" : false }, () => {
+  const root = realTmp("nx-held-");
+  memberBehind(root);
+  const dir = path.join(root, "member");
+  const common = path.join(dir, ".git");
+  const victim = path.join(realTmp("nx-held-victim-"), "git");
+  fs.cpSync(common, victim, { recursive: true });
+  const flag = swapDuringGit(dir, common, victim, path.join(root, "hooks"));
+  const r = fetchMember(member(root));
+  assert.ok(fs.existsSync(flag), "the hook swapped the git directory");
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? "", /changed while git fetched; git names its lock files by their full path/);
 });
