@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 
 import type { Store } from "../src/store/store.js";
-import { vaultClear, vaultCopy, vaultEntry, vaultPrune, vaultRestore } from "../src/library.js";
+import { vaultClear, vaultCopy, vaultEntry, vaultPrune, vaultRestore, vaultSettle } from "../src/library.js";
 import { nodeFs as fsMod, realTmp } from "./step-sweep.js";
 import { syncBuiltinESMExports } from "node:module";
 import { account, agree, copyDir, KEY, seeded, sessionFiles, skip, withStore, type Files } from "./vault-sweep.js";
@@ -121,7 +121,38 @@ for (const next of Object.keys(NEXT) as (keyof typeof NEXT)[]) {
   });
 }
 
-test("a copy whose row write fails is settled by the next restore: the copy it swapped in is the one restored", { skip }, async () => {
+// 5.5r: a replacement stopped before its row commits keeps the old copy and its row, the very folder (by identity); only
+// one stopped after its row was written is the new copy.
+test("a replacement stopped after any step before its row commits keeps the old copy and its row, by identity", { skip }, async () => {
+  await withStore((store) => {
+    const plain = realTmp("nx-vpub-keep-count-");
+    const steps = copyStoppedAt(store, plain, KINDS.replacement(store, plain, 0), 0);
+    assert.ok(typeof steps === "number" && steps > 10, `${steps} steps`);
+    for (let k = 1; k <= steps; k++) {
+      store.db.run("DELETE FROM vault");
+      if (pending(store).length) store.db.run("DELETE FROM vault_publishing");
+      store.db.run("DELETE FROM library");
+      const root = realTmp("nx-vpub-keep-");
+      const files = KINDS.replacement(store, root, k);
+      const old = vaultEntry(store, KEY)!;
+      const oldIno = fs.lstatSync(copyDir(root), { bigint: true }).ino;
+      copyStoppedAt(store, root, files, k);
+      const now = vaultEntry(store, KEY);
+      assert.ok(now, `replacement stopped after step ${k}: the row went before any settle`);
+      const committed = now.sha256 !== old.sha256;
+      vaultSettle(store, root, KEY);
+      const at: string = `replacement stopped after step ${k} of ${steps}, then a settle`;
+      agree(store, root, at);
+      assert.deepEqual(pending(store), [], `${at}: a publication is still pending`);
+      assert.ok(vaultEntry(store, KEY), `${at}: no row`);
+      if (committed) continue;
+      assert.equal(vaultEntry(store, KEY)?.copiedAt, old.copiedAt, `${at}: the old copy's row went`);
+      assert.equal(fs.lstatSync(copyDir(root), { bigint: true }).ino, oldIno, `${at}: the folder at the copy's name is not the old copy`);
+    }
+  });
+});
+
+test("a replacement whose row write fails keeps the old copy and its row: the next restore brings that back", { skip }, async () => {
   await withStore((store) => {
     const root = realTmp("nx-vpub-rowfail-");
     const files = seeded(store, root);
@@ -138,7 +169,7 @@ test("a copy whose row write fails is settled by the next restore: the copy it s
       db.run = run;
     }
     NEXT.restore(store, root, files, "after a failed row write");
-    assert.equal(fs.readFileSync(files.transcript, "utf8"), "second\n", "the copy swapped in came back");
+    assert.equal(fs.readFileSync(files.transcript, "utf8"), "first\n", "the old copy came back (5.5r)");
     agree(store, root, "after a failed row write");
     assert.deepEqual(pending(store), []);
   });
@@ -160,7 +191,7 @@ test("settling never publishes a record onto a copy that only shares its transcr
   });
 });
 
-test("a copy whose rename into place fails keeps its staged copy recoverable: the next restore brings it back", { skip }, async () => {
+test("a replacement whose rename into place fails keeps the old copy and its row: the next restore brings that back", { skip }, async () => {
   await withStore((store) => {
     const root = realTmp("nx-vpub-renamefail-");
     const files = seeded(store, root);
@@ -185,7 +216,7 @@ test("a copy whose rename into place fails keeps its staged copy recoverable: th
     assert.ok(failed, "the rename into place was refused");
     goneAtSource(files);
     vaultRestore(store, KEY, files);
-    assert.equal(fs.readFileSync(files.transcript, "utf8"), "second\n", "the staged copy came back");
+    assert.equal(fs.readFileSync(files.transcript, "utf8"), "first\n", "the old copy came back (5.5r)");
     agree(store, root, "after a refused rename");
     assert.deepEqual(pending(store), []);
   });

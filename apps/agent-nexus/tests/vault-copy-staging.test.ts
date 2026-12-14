@@ -235,9 +235,13 @@ test("the publication table: an older table gains the staging identity, and a se
     // Another process adds the first column after this one read the table's columns.
     const db = store.db as unknown as { all: (...a: unknown[]) => unknown };
     const all = db.all;
+    let added = false;
     db.all = function (this: unknown, ...a: unknown[]) {
       const out = all.apply(this, a);
-      if (String(a[0]).startsWith("PRAGMA table_info")) store.db.exec("ALTER TABLE vault_publishing ADD COLUMN tmp_dev TEXT");
+      if (!added && String(a[0]).startsWith("PRAGMA table_info(vault_publishing)")) {
+        added = true;
+        store.db.exec("ALTER TABLE vault_publishing ADD COLUMN tmp_dev TEXT");
+      }
       return out;
     };
     try {
@@ -247,5 +251,9 @@ test("the publication table: an older table gains the staging identity, and a se
     }
     const cols = (store.db.all("PRAGMA table_info(vault_publishing)") as { name: string }[]).map((c) => c.name);
     assert.ok(cols.includes("tmp_dev") && cols.includes("tmp_ino"), "both columns are there");
+    // And 5.5r's: where the old copy waits, its identity, and the commit mark; the vault row's own folder identity.
+    for (const c of ["old_name", "old_dev", "old_ino", "committed"]) assert.ok(cols.includes(c), c);
+    const rowCols = (store.db.all("PRAGMA table_info(vault)") as { name: string }[]).map((c) => c.name);
+    assert.ok(rowCols.includes("folder_dev") && rowCols.includes("folder_ino"), "the row's folder identity");
   });
 });
