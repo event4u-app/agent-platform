@@ -74,7 +74,7 @@ flowchart LR
 | the tree stays clean | fingerprint test on a disposable clone; mounts instead of tree files | untouched 1.1–1.3 |
 | setup writes into the tree | found read-only first, answered with volumes; a runtime copy only if that fails | untouched 1.5–1.6 |
 | nested repositories, external networks | unambiguous mapping, networks and aliases kept, wiring compared | untouched 2.1–2.3 |
-| a terminal that hits the right stack | named actions, MCP `howto` and `run` | untouched 3.1 |
+| a terminal that hits the right stack | named actions, MCP `actions_list` and `environment_run` | untouched 3.1 |
 | separate logins on one host | a mounted session setting; host names only if that fails | untouched 3.2, room Phase 1 |
 | a second stack started by hand | detected and warned about, never prevented | untouched 3.3–3.4 |
 | a profile outside every repository | found from the folder, shipped without git | untouched 4.1–4.2 |

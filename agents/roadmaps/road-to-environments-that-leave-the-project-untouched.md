@@ -178,8 +178,12 @@ named actions, the profile — lives outside the project.
 
 - [x] **3.1 Named actions.** `agent-env run <id> test | migrate | logs | shell | <name>` runs in
       the environment's containers; the actions are declared in the manifest (command, service);
-      MCP `environment.howto` (actions, addresses) and `environment.run`; Nexus allowlist rows; a
+      MCP `actions.list` (actions, addresses) and `environment.run`; Nexus allowlist rows; a
       person can run them from the window. Nothing is written into the tree for this.
+      *Name (council, 2026-12-14, both members): the read is `actions_list`, not
+      `environment_howto`. `howto` is no verb of the MCP contract and an implementer's exception
+      would invite more; `environment_get` already names Nexus' tool for a session's
+      environment; `environment_list` would read as a list of environments.*
 - [ ] **3.2 Session separation by mounts.** For two environments on one host name: a mounted
       setting gives each its own session cookie name. Documented for PHP (`session.name`,
       `session.use_strict_mode`) and for one Node framework; the matrix of
@@ -216,7 +220,7 @@ named actions, the profile — lives outside the project.
 - AC-3 U5 and U6 have regression tests that fail on today's code and pass after 2.1 and 2.2.
 - AC-4 An agent can test, migrate, read logs and open a shell in an environment through MCP
   alone, without knowing the project's own commands.
-  *Holds for test, migrate and logs (`environment_howto`, `environment_run`). A shell is not
+  *Holds for test, migrate and logs (`actions_list`, `environment_run`). A shell is not
   offered over MCP: it is interactive and needs a person's terminal; an agent runs a declared
   action instead. Recorded as a deviation from this criterion, open for the owner.*
 
@@ -251,7 +255,7 @@ named actions, the profile — lives outside the project.
 | Surface | Change |
 |---|---|
 | CLI / `--json` | `run <id> <action>`, `doctor` collision and one-writer findings, mounts and tree files in `plan`; snapshots |
-| MCP | `environment.howto`, `environment.run` |
+| MCP | `actions.list`, `environment.run` |
 | Nexus | collision warning on the session card; allowlist rows for `run` |
 | Windows | Agent Environment: actions and warnings |
 | Platforms | macOS, Linux, Windows paths in the fingerprint test and `retarget` |

@@ -33,16 +33,17 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`, `run`, `howto`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`, `run`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
 already call (link contract 1, R10); a new tool takes a real verb. A new verb
-enters this list in the same change as the tool that needs it. `howto` is the
-one later exception: `environment_howto` is the name the environment roadmap
-(untouched 3.1) gives the read an agent asks before it runs anything, and the
-name says what it answers better than `environment_list` would; `run` came with
-`environment_run`.
+enters this list in the same change as the tool that needs it; `run` came with
+`environment_run`. The read an agent asks before it runs a named action is
+`actions_list` (area `actions`), not a new verb: `environment_get` already names
+another tool (Nexus, the environment a session works in), and `environment_list`
+would read as a list of environments (council decision, recorded at step 3.1 of
+`road-to-environments-that-leave-the-project-untouched`).
 
 The catalog (S-D11) uses the product as its area: `nexus_find`, `nexus_read`,
 `nexus_propose`, `nexus_act`. Each catalog tool carries the annotations of the
@@ -459,7 +460,7 @@ lifetime of `never`, sharing and removing data are refused there, not merely
 absent here.
 
 - **Reads (tier 0).** `environment_plan`, `environment_status`, `url_get`,
-  `logs_read` and `environment_howto` (the named actions and the addresses) run
+  `logs_read` and `actions_list` (the named actions and the addresses) run
   their command with `--read-only`: no sweep, no write, no engine call but the
   logs. They take an environment id (`<project>.<tree>`), default the
   one of the server's folder. Log lines are foreign fields with `source:
@@ -524,7 +525,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `environment_status` | 0 | `environment` | environment | environment 5.1: states, deadlines, warnings; `--read-only`, no sweep |
 | `url_get` | 0 | `environment` | environment | environment 5.1, 5.4: the address |
 | `logs_read` | 0 | `environment` | environment | environment 5.1, 5.4: the last lines, foreign, newest kept |
-| `environment_howto` | 0 | `environment` | environment | untouched 3.1: the named actions (service, command) and the addresses; `--read-only`, no engine call |
+| `actions_list` | 0 | `environment` | environment | untouched 3.1: the named actions (service, command) and the addresses; `--read-only`, no engine call |
 | `environment_start` | 2 | `environment` | environment | environment 5.1: `up --detach` for the server's folder only; no `never` |
 | `environment_stop` | 2 | `environment` | environment | environment 5.1: the server's folder only; slot, data and address stay |
 | `environment_toggle` | 2 | `environment` | environment | environment 5.1: a manifest switch of the server's folder (`switch`, roadmap Phase 6) |

@@ -33,7 +33,7 @@
   <text x="365" y="212" fill="#1e40af">• networks and aliases kept (2.2)</text>
   <text x="365" y="232" fill="#1e40af">• wiring compared before up (2.3)</text>
   <text x="365" y="252" fill="#1e40af">• named actions: run test, logs</text>
-  <text x="365" y="272" fill="#1e40af">• MCP howto and run</text>
+  <text x="365" y="272" fill="#1e40af">• MCP actions_list and run</text>
   <text x="365" y="302" font-weight="600" fill="#1e3a8a">Detects, never prevents</text>
   <text x="365" y="322" fill="#1e40af">a stack started past AE (doctor)</text>
 

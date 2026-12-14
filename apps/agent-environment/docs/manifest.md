@@ -288,7 +288,7 @@ actions:
 `agent-environment run <env> test` runs the command in the environment's own
 containers (`docker compose … exec -T app vendor/bin/phpunit`) and exits with its
 code; `--json` gives the code and the output. An agent reaches the same through
-MCP (`environment_howto`, `environment_run`), so it never needs the project's own
+MCP (`actions_list`, `environment_run`), so it never needs the project's own
 `make test` or `npm test`, which would reach the main stack instead. Nothing is
 written into the project's tree for this.
 

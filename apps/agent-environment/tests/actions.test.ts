@@ -157,16 +157,16 @@ function server(f: Fixture, o: RunOpts & { readOnly?: boolean } = {}) {
   return { call, list };
 }
 
-test("MCP: environment_howto reads the actions and addresses; environment_run runs one in the folder's environment, never a shell", async (t) => {
+test("MCP: actions_list reads the actions and addresses; environment_run runs one in the folder's environment, never a shell", async (t) => {
   const f = fixture(t, `${MANIFEST}${ACTIONS}`);
   await cli(f, ["up"]);
   const s = server(f);
   const tools = await s.list();
-  assert.ok(tools.includes("environment_howto") && tools.includes("environment_run"));
-  const howto = await s.call("environment_howto");
-  assert.equal(howto.isError, false, howto.content[0].text);
-  assert.equal(howto.structuredContent.url, "http://127.0.0.1:47100/");
-  assert.deepEqual(howto.structuredContent.actions.map((a: { name: string }) => a.name), ["test", "migrate", "logs", "shell"]);
+  assert.ok(tools.includes("actions_list") && tools.includes("environment_run"));
+  const listed = await s.call("actions_list");
+  assert.equal(listed.isError, false, listed.content[0].text);
+  assert.equal(listed.structuredContent.url, "http://127.0.0.1:47100/");
+  assert.deepEqual(listed.structuredContent.actions.map((a: { name: string }) => a.name), ["test", "migrate", "logs", "shell"]);
 
   f.engine.actionAnswer = { code: 1, stdout: "FAILURES!\n", stderr: "" };
   const run = await s.call("environment_run", { action: "test" });
@@ -185,16 +185,16 @@ test("MCP: environment_howto reads the actions and addresses; environment_run ru
   assert.equal((await s.call("environment_run", { action: "deploy" })).isError, true, "an unknown action is the CLI's refusal");
 });
 
-test("MCP read-only: environment_howto is served, environment_run is not", async (t) => {
+test("MCP read-only: actions_list is served, environment_run is not", async (t) => {
   const f = fixture(t, `${MANIFEST}${ACTIONS}`);
   await cli(f, ["up"]);
   const s = server(f, { readOnly: true });
   const tools = await s.list();
-  assert.ok(tools.includes("environment_howto"));
+  assert.ok(tools.includes("actions_list"));
   assert.ok(!tools.includes("environment_run"));
   f.engine.calls = [];
-  assert.equal((await s.call("environment_howto", { env: "shop.main" })).isError, false);
-  assert.equal(f.engine.calls.length, 0, "a howto asks the engine nothing");
+  assert.equal((await s.call("actions_list", { env: "shop.main" })).isError, false);
+  assert.equal(f.engine.calls.length, 0, "listing the actions asks the engine nothing");
   const run = await s.call("environment_run", { action: "test" });
   assert.equal(run.isError, true);
   assert.match(run.content[0].text, /--read-only and starts or changes nothing/);

@@ -1261,7 +1261,7 @@ rules of § Opening rules are refused exactly as for an agent in a terminal.
 | `environment_status {env?}` | `status [<env>] --read-only` | 0 |
 | `url_get {env?}` | `url [<env>] --read-only` | 0 |
 | `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
-| `environment_howto {env?}` | `actions [<env>] --read-only`: the named actions (service, command, mode, built in or declared) and the addresses | 0 |
+| `actions_list {env?}` | `actions [<env>] --read-only`: the named actions (service, command, mode, built in or declared) and the addresses | 0 |
 | `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
 | `environment_stop {}` | `stop` | 2 |
 | `environment_toggle {name, value}` | `switch <env> <name> <value>` (`on\|off`, `off\|shared\|own`, `built\|watch`); recreates only what changes, refuses an impossible selection | 2 |

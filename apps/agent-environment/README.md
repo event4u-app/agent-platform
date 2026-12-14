@@ -76,7 +76,7 @@ tracked file, no file `git status` would show, no request to its maintainers
 under `actions:` (`test`, `migrate`, anything you name) in that environment's own
 containers, through its own Compose project; `logs` and `shell` are built in.
 The exit code is the action's, `--json` adds its output. Agents get the same over
-MCP (`environment_howto`, `environment_run`, never a shell), so nobody needs the
+MCP (`actions_list`, `environment_run`, never a shell), so nobody needs the
 project's own `make test`, which would reach the main stack. Agent Environment
 writes nothing into the project's tree for it (what the command itself writes
 through the bind mounts, `--probe-writes` below lists); to drop an action, remove

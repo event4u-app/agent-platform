@@ -83,7 +83,7 @@ measurement**. They differ on four points (§ 5).
 | GS has | Disposition | Where |
 |---|---|---|
 | a host name per instance (proxy + resolver) | adapt, gated: `gateway.mode: host` with `*.localhost`, tenant follows the name | room file Phase 1 |
-| wrappers so `make` / `docker compose` in a tree hit the instance | adapt differently: named actions and `environment.howto` first; a `./stack` wrapper only on a counted bypass; a generated `GNUmakefile` declined | Consumer file 2.4, room file Phase 2 |
+| wrappers so `make` / `docker compose` in a tree hit the instance | adapt differently: named actions and `actions.list` first; a `./stack` wrapper only on a counted bypass; a generated `GNUmakefile` declined | Consumer file 2.4, room file Phase 2 |
 | an engine per instance | adapt, gated, on the machine model's simulated machine; memory limit mandatory; Sysbox on Linux | room file Phase 4 |
 | claim / release / orphan detection | adapt as leases with generation, provider-neutral (GS sees Claude sessions only) | room file Phase 5 |
 | env reconciliation with seven states | adapt per key, only where a project needs the tree's `.env` | room file 2.3 |

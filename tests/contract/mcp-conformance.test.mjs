@@ -271,7 +271,7 @@ for (const module of MODULES) {
   if (module === "agent-environment") {
     test("agent-environment: mcp serve --read-only serves the five reads alone and refuses an acting call", () => {
       const s = session(serve(["--read-only"]), [init(1, "2025-06-18"), INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "environment_stop", arguments: {} } }]);
-      assert.deepEqual(s.byId(2)?.result?.tools.map((t) => t.name), ["environment_plan", "environment_status", "url_get", "logs_read", "environment_howto"]);
+      assert.deepEqual(s.byId(2)?.result?.tools.map((t) => t.name), ["environment_plan", "environment_status", "url_get", "logs_read", "actions_list"]);
       assert.equal(s.byId(3)?.result?.isError, true);
       assert.equal(fs.existsSync(env.EVENT4U_ENVIRONMENT_HOME), false, "no read, and no refused act, created the home");
     });

@@ -30,7 +30,7 @@ test("initialize and tools/list: ten tools, every hint set, the server's name", 
   const tools = ((await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }))?.result as any).tools;
   assert.deepEqual(
     tools.map((x: any) => x.name),
-    ["environment_plan", "environment_status", "url_get", "logs_read", "environment_howto", "environment_start", "environment_stop", "environment_toggle", "environment_run", "lifetime_extend"],
+    ["environment_plan", "environment_status", "url_get", "logs_read", "actions_list", "environment_start", "environment_stop", "environment_toggle", "environment_run", "lifetime_extend"],
   );
   for (const x of tools) for (const h of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"]) assert.equal(typeof x.annotations[h], "boolean", `${x.name} ${h}`);
   assert.ok(!tools.some((x: any) => /share|remove|never|reset/.test(x.name)), "no share, no removal, no never");
@@ -118,7 +118,7 @@ test("the read-only door (a reviewer): five reads, no acting tool, and a read sw
   await cli(f, ["up", "--for", "1h"], { clock });
   clock.t += 2 * 3_600_000;
   const s = server(f, { readOnly: true, clock });
-  assert.deepEqual(await s.list(), ["environment_plan", "environment_status", "url_get", "logs_read", "environment_howto"]);
+  assert.deepEqual(await s.list(), ["environment_plan", "environment_status", "url_get", "logs_read", "actions_list"]);
   const before = f.engine.calls.length;
   const st = await s.call("environment_status");
   assert.equal(st.structuredContent.environments[0].state, "ready", "past its lifetime, yet the read stopped nothing");
