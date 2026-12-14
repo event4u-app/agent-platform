@@ -16,6 +16,9 @@ import {
   cleanupPeriodDays,
   conversationEntry,
   kept,
+  keepAuto,
+  keepConversation,
+  keepCopied,
   keepOptedOut,
   keptState,
   libraryAll,
@@ -32,6 +35,9 @@ import {
   vaultDir,
   vaultEntry,
   vaultRestore,
+  vaultSettle,
+  VaultBusy,
+  VaultNothingToRestore,
   type ConversationKeys,
   type LibraryEntry,
   type SessionFiles,
@@ -269,28 +275,40 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
     if (action === "vault" && arg === "clear") return cmdVaultClear(store, value, flags);
     if (action === "vault" && arg === "retention") return cmdVaultRetention(flags);
     if (!arg) die(`usage: agent-nexus sessions ${action} <session>${["name", "tag", "untag"].includes(action) ? " <value>" : ""}`);
+    // A copy stopped while it was published is settled before a restore looks for the session (5.5n): its manifest, which
+    // names where the session lived, may still be under the staging name.
+    const restoring = action === "vault" && value === "restore";
+    if (restoring && arg.split("/").length === 3) vaultSettle(store, ROOT, arg);
     const s = resolveSession(arg);
     if (!s) die(`no Claude session ${arg}`);
     // Name, pin, tags, archive and keep are the conversation's, at its root (window roadmap 1.3, D5).
     const conv = convOf(s);
     if (action === "vault") {
       if (value === "restore") {
-        // Every part whose transcript is gone and that the vault holds comes back.
+        vaultSettle(store, ROOT, s.key);
+        // Every part whose transcript is gone and that the vault holds comes back. Whether a part's transcript is there, and
+        // where it goes, is decided by the restore under the account's lock (5.5o), never from a look taken before it.
         const back: string[] = [];
+        const where = (k: string) => () => resolveSession(k, { part: true })?.files ?? null;
         for (const k of conv.parts) {
-          const p = k === s.key ? s : resolveSession(k, { part: true });
-          if (!p || !vaultEntry(store, k) || fs.existsSync(p.files.transcript)) continue;
-          vaultRestore(store, k, p.files);
-          back.push(k);
+          if (!vaultEntry(store, k)) continue;
+          try {
+            vaultRestore(store, k, where(k));
+            back.push(k);
+          } catch (e) {
+            if (!(e instanceof VaultNothingToRestore)) throw e;
+          }
         }
-        if (!back.length) vaultRestore(store, s.key, s.files); // says why nothing came back
+        if (!back.length) vaultRestore(store, s.key, where(s.key)); // says why nothing came back
         console.log(`Restored ${back.join(", ")} from the vault.`);
         return;
       }
       const copied = vaultParts(store, conv, { force: true });
       if (!copied.keys.length) die(`${s.key} has no transcript to copy`);
-      // A copy the person asked for is kept: pinned, so the retention rule never prunes it.
-      updateConversation(store, conv, { pinned: true });
+      // A copy the person asked for is kept: pinned (under the account's lock, 5.5o), so the retention rule never prunes it;
+      // only while every part it copied is still in the vault, so a clear that came between is not reported as kept.
+      const pinned = keepCopied(store, ROOT, conv, copied.keys);
+      if (!pinned) die(`${s.key} was copied, but its vault copy was cleared meanwhile; nothing is pinned`);
       console.log(`Copied ${copied.keys.join(", ")} into the vault (${copied.bytes} bytes, verified); pinned, so it stays until you unpin it or clear the vault.`);
       return;
     }
@@ -303,7 +321,8 @@ export async function cmdLibrary(action: string, arg: string | undefined, value:
       action === "tag" ? { addTag: value ?? die("usage: agent-nexus sessions tag <session> <tag>") } :
       action === "untag" ? { removeTag: value ?? die("usage: agent-nexus sessions untag <session> <tag>") } :
       die(`unknown library action ${action}`);
-    const e = updateConversation(store, conv, change);
+    // Pin and unpin decide what retention and a clear do, so they are written under the account's lock (5.5o).
+    const e = action === "pin" || action === "unpin" ? keepConversation(store, ROOT, conv, () => change)! : updateConversation(store, conv, change);
     // A new pin is copied right away, every part of it; later turns are copied by the background round.
     if (action === "pin") vaultParts(store, conv, { force: false });
     // Archiving offers the session's own tree through 4.2's item, or says why it stays (4.5).
@@ -408,8 +427,9 @@ export async function libraryRound(nowMs = Date.now(), deps: RoundDeps = {}): Pr
       const conv = look(r.key);
       const e = conversationEntry(store, conv);
       const open = prs.some((p) => p.lifecycle === "OPEN" || p.lifecycle === "DRAFT");
-      if (auto && open && !e?.autoKept && !keepOptedOut(store, conv.root)) (updateConversation(store, conv, { autoKept: true }), out.autoKept++);
-      if (e?.autoKept && !open && prs.length) (updateConversation(store, conv, { autoKept: false }), out.released++);
+      // Asked again and written under the account's lock (5.5o): a clear between this read and the write is not undone.
+      if (auto && open && !e?.autoKept && !keepOptedOut(store, conv.root) && roundKeep(store, conv, true)) out.autoKept++;
+      if (e?.autoKept && !open && prs.length && roundKeep(store, conv, false)) out.released++;
       const merged = prs.find((p) => p.lifecycle === "MERGED");
       if (merged && nowMs - Date.parse(merged.updatedAt) > DAY && !autoArchived(store, conv.root) && !autoArchived(store, r.key)) {
         updateConversation(store, conv, { archived: true });
@@ -445,6 +465,16 @@ export async function libraryRound(nowMs = Date.now(), deps: RoundDeps = {}): Pr
     store.close();
   }
   return out;
+}
+
+/** The round's auto-keep or release; an account another process holds is decided next round. */
+function roundKeep(store: Store, conv: ConversationKeys, on: boolean): boolean {
+  try {
+    return keepAuto(store, ROOT, conv, on, { lockWaitMs: 2_000 }) !== null;
+  } catch (e) {
+    if (e instanceof VaultBusy) return false;
+    throw e;
+  }
 }
 
 function autoArchived(store: Store, key: string): boolean {
