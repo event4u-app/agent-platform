@@ -34,8 +34,9 @@ test("removeTree: with no swap the clean tree and its registration go, its branc
   assert.equal(fs.existsSync(m.dir), false);
   const repo = path.join(root, "app");
   // By the listed paths, not a pattern over the text: the random temp folder name can carry any short string.
-  const listed = ok(repo, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
-  assert.deepEqual(listed, [fs.realpathSync(repo)], "only the main tree stays registered");
+  const listed = ok(repo, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => fs.realpathSync.native(l.slice(9).trim()));
+  // Both sides through realpathSync.native: on Windows git lists `C:/…` while Node gives `C:\…`.
+  assert.deepEqual(listed, [fs.realpathSync.native(repo)], "only the main tree stays registered");
   assert.equal(fs.existsSync(path.join(repo, ".git", "worktrees")), false, "the empty worktrees/ goes, as git removes it");
   assert.equal(ok(repo, "branch", "--list", m.branch).replace(/^[*+ ]+/, ""), m.branch, "the branch is never deleted");
   assert.equal(calls.some((a) => a.startsWith("worktree remove")), false, calls.join("\n"));
