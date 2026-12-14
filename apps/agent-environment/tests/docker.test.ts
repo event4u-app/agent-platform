@@ -113,5 +113,6 @@ test("a real environment: up, ready, answers through the gateway, gone after rem
 
   assert.equal(await run(["remove", "--data", "--json"]), 0, out);
   assert.deepEqual(await listResources(engine, { owned: true, id: ID }), []);
-  assert.deepEqual(filesBelow(home).map((f) => path.basename(f)).sort(), ["settings.json", "slots.json"]);
+  // The home's own files stay: its settings, the slot table and the capacity log every start writes (road-to-an-environment-that-says-what-it-runs 3.5).
+  assert.deepEqual(filesBelow(home).map((f) => path.basename(f)).sort(), ["capacity-shadow.jsonl", "settings.json", "slots.json"]);
 });

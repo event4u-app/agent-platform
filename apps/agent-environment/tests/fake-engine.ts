@@ -56,7 +56,14 @@ export class FakeEngine implements Engine {
   /** The exit code `attach` answers. */
   attachCode = 0;
 
-  async attach(args: readonly string[]): Promise<number> {
+  async attach(args: readonly string[], opts: Pick<RunOptions, "started"> = {}): Promise<number> {
+    opts.started?.(this.pidOf(args));
+    const c = this.cutOff;
+    if (c && !this.cut && c.at(args)) {
+      this.cut = true;
+      this.attached.push([...args]);
+      return new Promise<number>(() => {});
+    }
     this.attached.push([...args]);
     return this.attachCode;
   }
@@ -94,7 +101,16 @@ export class FakeEngine implements Engine {
   cutOff: { at: (args: readonly string[]) => boolean; after?: boolean } | null = null;
   cut = false;
 
+  /**
+   * Two-environments 1.5: the pid a call's process gets (told through `started` as a real spawn tells it). Default: a
+   * pid no process has, so a command a cut-off start left behind is gone as soon as anyone looks.
+   */
+  pidOf: (args: readonly string[]) => number = () => 2147483646;
+  /** The server container's processes (`<pid> <command line>`), as its /proc reads; a client a cut-off copy left behind. */
+  serverProcs: string[] | null = [];
+
   async run(argsIn: readonly string[], opts: RunOptions = {}): Promise<ExecResult> {
+    opts.started?.(this.pidOf(argsIn));
     const c = this.cutOff;
     if (c && !this.cut && c.at(argsIn)) {
       this.cut = true;
@@ -213,6 +229,7 @@ export class FakeEngine implements Engine {
   private db(args: string[], opts: RunOptions): ExecResult {
     void opts;
     const sql = args[args.length - 1] as string;
+    if (sql.startsWith("for p in /proc/[0-9]*;")) return this.serverProcs === null ? fail("sh: not found", 127) : ok(this.serverProcs.map((l) => `${l}\n`).join(""));
     let m = /datname = '([^']+)'|schema_name = '([^']+)'/.exec(sql);
     if (m) return ok(this.databases.has((m[1] ?? m[2]) as string) ? "1\n" : "");
     if (/information_schema\.views/.test(sql)) {

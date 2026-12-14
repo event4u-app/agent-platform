@@ -38,7 +38,8 @@ const COMPOSE = `services:
     command: ["exit 0"]
 `;
 
-const manifest = (project: string, server: string, template: string): string => `version: 1
+/** `wait`: a user lock the seed takes first (1.5), so the test holds the build running until it releases the lock. */
+const manifest = (project: string, server: string, template: string, wait?: string): string => `version: 1
 project: ${project}
 compose:
   files: [compose.yml]
@@ -55,7 +56,7 @@ data:
     inputs: [seed]
     build:
       service: seed
-      command: ["mariadb --skip-ssl -h \\"$DB_HOST\\" -u root \\"$DB_DATABASE\\" -e \\"CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(10)); INSERT INTO t VALUES (1, 'a'), (2, 'b')\\""]
+      command: ["mariadb --skip-ssl -h \\"$DB_HOST\\" -u root \\"$DB_DATABASE\\" -e \\"${wait ? `DO GET_LOCK('${wait}', 600); ` : ""}CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(10)); INSERT INTO t VALUES (1, 'a'), (2, 'b')\\""]
       database_key: DB_DATABASE
 lifetime: { lifetime: 30m }
 `;
@@ -97,19 +98,29 @@ async function sql(q: string): Promise<string> {
 
 interface Run {
   project: string;
+  suffix: string;
   home: string;
   root: string;
   id: string;
   db: string;
   /** The CLI in this process against the run's home; the --json lines and the exit code. */
   ae(args: string[]): Promise<{ code: number; out: string; lines: Record<string, any>[] }>;
+  /** The CLI in this process, read while it runs (1.5: a reopen that waits); `aheadMs` moves its clock forward. */
+  live(args: string[], aheadMs?: number): Live;
   /** Runner processes of this run; killed first when the test ends. */
   children: ChildProcess[];
   state(): Record<string, any>;
   slots(): { slot: number; env: string }[];
 }
 
-async function setUp(t: { after: (fn: () => void | Promise<void>) => void }): Promise<Run> {
+interface Live {
+  lines(): Record<string, any>[];
+  out(): string;
+  done: Promise<number>;
+  ended(): boolean;
+}
+
+async function setUp(t: { after: (fn: () => void | Promise<void>) => void }, o: { wait?: (suffix: string) => string } = {}): Promise<Run> {
   await ensureServer();
   const { suffix, portBase } = await dockerRun(1);
   const name = `aecut-${suffix}`;
@@ -124,7 +135,7 @@ async function setUp(t: { after: (fn: () => void | Promise<void>) => void }): Pr
   fs.writeFileSync(path.join(project, "seed", "rows.sql"), "two rows\n");
   fs.writeFileSync(path.join(project, "compose.yml"), COMPOSE);
   // A template of its own per run: nothing is shared between the tests of this file.
-  fs.writeFileSync(path.join(project, "agent-environment.yml"), manifest(name, server, `aecut_${suffix}`));
+  fs.writeFileSync(path.join(project, "agent-environment.yml"), manifest(name, server, `aecut_${suffix}`, o.wait?.(suffix)));
   const home = path.join(root, "home");
   fs.mkdirSync(home);
   fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "ports.base": portBase }));
@@ -162,8 +173,19 @@ async function setUp(t: { after: (fn: () => void | Promise<void>) => void }): Pr
     const lines = out.split("\n").filter((l) => l.startsWith("{\"")).map((l) => JSON.parse(l) as Record<string, any>);
     return { code, out, lines };
   };
+  const live = (args: string[], aheadMs = 0): Live => {
+    let out = "";
+    let over = false;
+    const io = { env, tty: false, out: (s: string) => void (out += s), err: (s: string) => void (out += s) };
+    const real = realDeps(io);
+    const deps = { ...real, now: () => new Date(Date.now() + aheadMs), cwd: project, caller: callerFrom({}, { agent: null }), spawnDetached: (a: string[]) => (a[0] === "__supervise" ? null : real.spawnDetached(a)) };
+    const done = main(args, io, deps).finally(() => (over = true));
+    return { out: () => out, lines: () => out.split("\n").filter((l) => l.startsWith("{\"")).map((l) => JSON.parse(l) as Record<string, any>), done, ended: () => over };
+  };
   return {
     project,
+    suffix,
+    live,
     home,
     root,
     id,
@@ -217,6 +239,72 @@ function assertCutOff(r: Run, pid: number): Record<string, any> {
   assert.equal(op.pid, pid, "the operation names the killed process");
   assert.equal(r.slots().filter((s) => s.env === r.id).length, 1);
   return cut;
+}
+
+/** Until `cond` holds, read again every 250 ms; an observed state, never a time, decides what the test does next. */
+async function until<T>(what: string, cond: () => Promise<T | null | false> | T | null | false, cap = 480): Promise<T> {
+  for (let i = 0; ; i++) {
+    const v = await cond();
+    if (v) return v;
+    assert.ok(i < cap, `${what} within ${cap / 4} s`);
+    await new Promise((res) => setTimeout(res, 250));
+  }
+}
+
+/** A session of the test's own on the server that holds a lock until `release` (1.5: the command it blocks runs until then). */
+async function holdLock(take: string, free: string): Promise<{ release(): Promise<void> }> {
+  const { spawn } = await import("node:child_process");
+  const child = spawn("docker", ["exec", "-i", server, "mariadb", "-n", "-u", "root", "-N", "-B"], { stdio: ["pipe", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (b: Buffer) => (out += b.toString()));
+  child.stderr.on("data", (b: Buffer) => (out += b.toString()));
+  const exited = new Promise((res) => child.once("exit", res));
+  child.stdin.write(`${take}; SELECT 'held-now';\n`);
+  await until(`the test's lock (${take})`, () => out.includes("held-now") || (/ERROR/.test(out) && assert.fail(out)));
+  return {
+    async release() {
+      child.stdin.write(`${free}; SELECT 'freed-now';\n`);
+      await until("the lock freed", () => out.includes("freed-now"));
+      child.stdin.end();
+      await exited;
+    },
+  };
+}
+
+/** The statements on the server whose text names `needle`, with their state (the test's own reads excluded). */
+async function statementsOn(needle: string): Promise<string[]> {
+  const rows = await sql(`SELECT CONCAT(IFNULL(state, ''), ' | ', info) FROM information_schema.processlist WHERE id <> CONNECTION_ID() AND info LIKE '%${needle.replace(/'/g, "''")}%' AND info NOT LIKE '%information_schema.processlist%'`);
+  return rows.split("\n").filter(Boolean);
+}
+
+/**
+ * `up` in a process of its own whose command at `hold` runs on the real engine, held running by the test (`lock` takes
+ * the test's lock once the runner is at the command, for a hold that gates); killed with SIGKILL once `blocked` shows
+ * the command waiting on that lock. The runner's pid and the command's.
+ */
+async function upKilledWhileRunning(r: Run, hold: "copy-running" | "build-running", blocked: (args: readonly string[]) => Promise<boolean>, lock?: (args: readonly string[]) => Promise<void>): Promise<{ runner: number; command: number; args: string[] }> {
+  const child = fork(RUNNER, [hold, r.project, r.home, r.root, "--", "up", "--json"], { cwd: r.project, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  r.children.push(child);
+  let out = "";
+  child.stdout?.on("data", (b: Buffer) => (out += b.toString()));
+  child.stderr?.on("data", (b: Buffer) => (out += b.toString()));
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((res) => child.once("exit", (code, signal) => res({ code, signal })));
+  const messages: Record<string, any>[] = [];
+  child.on("message", (m) => messages.push(m as Record<string, any>));
+  child.once("exit", (code) => messages.push({ ended: code }));
+  const message = (key: string) => until(`the runner's ${key}`, () => messages.find((m) => key in m || "ended" in m) ?? null);
+  if (lock) {
+    const held = await message("held");
+    assert.equal(held.held, hold, `the start reached ${hold}: ${JSON.stringify(held)}\n${out}`);
+    await lock(held.args as string[]);
+    child.send({ go: true });
+  }
+  const running = await message("running");
+  assert.equal(running.running, hold, `the command at ${hold} runs: ${JSON.stringify(running)}\n${out}`);
+  await until(`the command at ${hold} waiting on the test's lock`, () => blocked(running.args as string[]));
+  child.kill("SIGKILL");
+  assert.equal((await exited).signal, "SIGKILL");
+  return { runner: child.pid as number, command: running.pid as number, args: running.args as string[] };
 }
 
 /** The reopen: `up` again, finished, on the same slot, one reservation, nothing left of the cut. */
@@ -311,4 +399,144 @@ test("1.4 a stopped environment with a data server starts again on the real engi
   const on = await engine.run(["network", "inspect", `${r.state().composeProject}_default`, "--format", "{{range .Containers}}{{.Name}} {{end}}"]);
   assert.match(on.stdout, new RegExp(`\\b${server}\\b`), "the server joined the environment's network again");
   assert.equal((await r.ae(["remove", r.id, "--data", "--json"])).code, 0);
+});
+
+// 1.5: the start's process is killed while a docker command it began still runs; the command is held running by a
+// lock the test holds, so it outlives the process for as long as the test says, and nothing here depends on timing.
+
+/** The template's table the copy reads, from the copy's statement (`… LIKE `<template>`.`t``). */
+const templateOf = (args: readonly string[]): string => /LIKE `([^`]+)`\.`t`/.exec(args.find((a) => a.startsWith("SET FOREIGN_KEY_CHECKS=0;")) ?? "")?.[1] as string;
+
+/** Waits until the reopen says it waits (a progress line of `step` starting with "waiting for "); that line. */
+const waitLine = (live: Live, step: string): Promise<string> =>
+  until(`the reopen waiting (${step})`, () => {
+    const l = live.lines().find((x) => x.event === "progress" && x.step === step && x.status === "info" && /^waiting for /.test(x.detail));
+    if (!l && live.ended()) assert.fail(`the reopen ended without waiting:\n${live.out()}`);
+    return (l?.detail as string | undefined) ?? null;
+  });
+
+async function finished(r: Run, live: Live, cut: Record<string, any>): Promise<Record<string, any>[]> {
+  assert.equal(await live.done, 0, live.out());
+  const lines = live.lines();
+  assert.equal(lines.at(-1)?.state, "ready", live.out());
+  const rec = r.state();
+  assert.equal(rec.slot, cut.slot, "the same slot");
+  assert.equal(r.slots().filter((s) => s.env === r.id).length, 1, "one reservation");
+  assert.match(stepOf(lines, "resume", "info")[0]?.detail as string, new RegExp(`operation ${cut.op} was cut off after `));
+  assert.equal(await sql(`SELECT GROUP_CONCAT(id, v ORDER BY id) FROM \`${r.db}\`.t`), "1a,2b", "the environment's copy holds the template's rows");
+  assert.equal((await r.ae(["remove", r.id, "--data", "--json"])).code, 0);
+  return lines;
+}
+
+test("1.5 killed while its MariaDB copy runs on the real engine: the reopen waits for the docker exec left running, runs nothing beside it, keeps the copy it finished", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  const r = await setUp(t);
+  let lock: { release(): Promise<void> } | null = null;
+  t.after(async () => lock?.release().catch(() => undefined));
+  const k = await upKilledWhileRunning(
+    r,
+    "copy-running",
+    async () => (await statementsOn(r.db)).some((x) => /^Waiting for table metadata lock \| .*CREATE TABLE/.test(x)),
+    async (args) => void (lock = await holdLock(`LOCK TABLES \`${templateOf(args)}\`.t WRITE`, "UNLOCK TABLES")),
+  );
+  const cut = assertCutOff(r, k.runner);
+  assert.equal(alive(k.command), true, "the docker exec outlived the start's process");
+
+  const live = r.live(["up", "--json"]);
+  const line = await waitLine(live, "wait");
+  assert.match(line, new RegExp(`^waiting for a docker command left running by process ${k.runner}, which is gone \\(process ${k.command}: docker exec `));
+  // While it waits: the copy left running is the only statement on the database, and it still waits on the lock.
+  const on = await statementsOn(r.db);
+  assert.equal(on.length, 1, on.join("\n"));
+  assert.match(on[0] as string, /^Waiting for table metadata lock \| /);
+  assert.equal(live.ended(), false);
+
+  await (lock as unknown as { release(): Promise<void> }).release();
+  lock = null;
+  const lines = await finished(r, live, cut);
+  assert.equal(alive(k.command), false);
+  assert.match(stepOf(lines, "data", "done")[0]?.detail as string, new RegExp(`checked: the copy into ${r.db} cut off by operation \\S+ is whole \\(1 table\\(s\\), 2 row\\(s\\)\\); kept`), "the copy the command finished is checked and kept");
+});
+
+test("1.5 killed with its docker exec too on the real engine: the client in the server container runs on, and the reopen waits for it before it checks the copy", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  const r = await setUp(t);
+  let lock: { release(): Promise<void> } | null = null;
+  t.after(async () => lock?.release().catch(() => undefined));
+  const k = await upKilledWhileRunning(
+    r,
+    "copy-running",
+    async () => (await statementsOn(r.db)).some((x) => /^Waiting for table metadata lock \| .*CREATE TABLE/.test(x)),
+    async (args) => void (lock = await holdLock(`LOCK TABLES \`${templateOf(args)}\`.t WRITE`, "UNLOCK TABLES")),
+  );
+  const cut = assertCutOff(r, k.runner);
+  // A terminal's interrupt ends the whole group: the docker exec goes too, its client in the container does not.
+  process.kill(k.command, "SIGKILL");
+  await until("the docker exec gone", () => !alive(k.command));
+  assert.equal((await statementsOn(r.db)).length, 1, "the copy's statement still waits on the server");
+
+  const live = r.live(["up", "--json"]);
+  const line = await waitLine(live, "data");
+  assert.match(line, new RegExp(`^waiting for a database client in ${server} that still works on ${r.db} \\(process \\d+ in the container: mariadb -u root -e SET FOREIGN_KEY_CHECKS=0;`));
+  const on = await statementsOn(r.db);
+  assert.equal(on.length, 1, `nothing beside the client: ${on.join("\n")}`);
+  assert.equal(live.ended(), false);
+
+  await (lock as unknown as { release(): Promise<void> }).release();
+  lock = null;
+  const lines = await finished(r, live, cut);
+  assert.match(stepOf(lines, "data", "done")[0]?.detail as string, new RegExp(`checked: the copy into ${r.db} cut off by operation \\S+ is whole \\(1 table\\(s\\), 2 row\\(s\\)\\); kept`));
+});
+
+test("1.5 killed while its template build runs on the real engine: the reopen waits for the docker compose left running, starts no second build beside it", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  let name = "";
+  const r = await setUp(t, { wait: (suffix) => (name = `aecut_hold_${suffix}`) });
+  const lock = await holdLock(`SELECT GET_LOCK('${name}', 0)`, `SELECT RELEASE_LOCK('${name}')`);
+  let held = true;
+  t.after(async () => void (held && (await lock.release().catch(() => undefined))));
+  const k = await upKilledWhileRunning(r, "build-running", async () => (await statementsOn(`GET_LOCK('${name}', 600)`)).some((x) => /^User lock \| /.test(x)));
+  const cut = assertCutOff(r, k.runner);
+  assert.equal(alive(k.command), true, "the docker compose outlived the start's process");
+  const seeds = async (): Promise<string[]> => (await engine.run(["ps", "-q", "--filter", `label=com.docker.compose.project=${cut.composeProject}`, "--filter", "label=com.docker.compose.oneoff=True"])).stdout.split(/\s+/).filter(Boolean);
+
+  const live = r.live(["up", "--json"]);
+  const line = await waitLine(live, "wait");
+  assert.match(line, new RegExp(`^waiting for a docker command left running by process ${k.runner}, which is gone \\(process ${k.command}: docker compose -p ${cut.composeProject} run --rm --no-deps -T -e DB_DATABASE=`));
+  assert.equal((await seeds()).length, 1, "one build runs: the one left running");
+  assert.equal((await statementsOn(`GET_LOCK('${name}', 600)`)).length, 1, "one seed waits on the lock");
+  assert.equal(live.ended(), false);
+
+  await lock.release();
+  held = false;
+  const lines = await finished(r, live, cut);
+  assert.equal(alive(k.command), false);
+  assert.match(stepOf(lines, "data", "done")[0]?.detail as string, /did not finish \(no record of it\); dropped it and built the template/);
+});
+
+test("1.5 a copy still held past the time it was given on the real engine: the reopen refuses with the reason, runs nothing, and a later start keeps the copy", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  const r = await setUp(t);
+  let lock: { release(): Promise<void> } | null = null;
+  t.after(async () => lock?.release().catch(() => undefined));
+  const k = await upKilledWhileRunning(
+    r,
+    "copy-running",
+    async () => (await statementsOn(r.db)).some((x) => /^Waiting for table metadata lock \| .*CREATE TABLE/.test(x)),
+    async (args) => void (lock = await holdLock(`LOCK TABLES \`${templateOf(args)}\`.t WRITE`, "UNLOCK TABLES")),
+  );
+  const cut = assertCutOff(r, k.runner);
+
+  // Two hours on: the ten minutes the copy was given are over, and its docker exec still runs.
+  const refused = r.live(["up", "--json"], 2 * 3_600_000);
+  assert.equal(await refused.done, 1, refused.out());
+  const result = refused.lines().at(-1);
+  assert.equal(result?.state, "failed");
+  assert.match(result?.reason as string, new RegExp(`^wait: ${r.id.replace(/\./g, "\\.")} is not started: a docker command left running by process ${k.runner}, which is gone \\(process ${k.command}: docker exec .*\\) still runs past the time it was given \\(\\S+\\); no second command runs beside it\\. Let it finish, or end it \\(kill ${k.command}\\), then start again$`));
+  assert.equal(alive(k.command), true);
+  const on = await statementsOn(r.db);
+  assert.equal(on.length, 1, `nothing ran beside the copy: ${on.join("\n")}`);
+  assert.equal(r.state().progress?.op, cut.op, "the cut-off start stays the one the next start continues");
+
+  await (lock as unknown as { release(): Promise<void> }).release();
+  lock = null;
+  await until("the copy left running ends", () => !alive(k.command));
+  const lines = await finished(r, r.live(["up", "--json"]), cut);
+  assert.match(stepOf(lines, "data", "done")[0]?.detail as string, new RegExp(`checked: the copy into ${r.db} cut off by operation \\S+ is whole \\(1 table\\(s\\), 2 row\\(s\\)\\); kept`));
 });

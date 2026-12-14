@@ -9,6 +9,8 @@ export interface RunOptions {
   /** Extra variables for the engine process only (a password docker exec -e NAME forwards). */
   env?: Record<string, string>;
   cwd?: string;
+  /** Told the command's pid as soon as it is spawned, before it can do anything (in-flight.ts records it). */
+  started?: (pid: number) => void;
 }
 
 export interface ExecResult {
@@ -24,7 +26,7 @@ export interface Engine {
    * Runs `docker <args>` on this process's terminal (stdin, stdout and stderr inherited) and answers
    * its exit code: a shell, or a named action a person follows as it runs. Absent: nothing can attach.
    */
-  attach?(args: readonly string[]): Promise<number>;
+  attach?(args: readonly string[], opts?: Pick<RunOptions, "started">): Promise<number>;
 }
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
@@ -54,14 +56,16 @@ export class DockerEngine implements Engine {
           resolve({ code, stdout: String(stdout), stderr: String(stderr) });
         },
       );
+      if (typeof child.pid === "number") opts.started?.(child.pid);
       child.stdin?.on("error", () => {});
       child.stdin?.end();
     });
   }
 
-  attach(args: readonly string[]): Promise<number> {
+  attach(args: readonly string[], opts: Pick<RunOptions, "started"> = {}): Promise<number> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.bin, [...args], { stdio: "inherit", windowsHide: true });
+      if (typeof child.pid === "number") opts.started?.(child.pid);
       child.on("error", (err) => reject((err as NodeJS.ErrnoException).code === "ENOENT" ? engineDown(`${this.bin} was not found; install Docker (or set EVENT4U_ENVIRONMENT_DOCKER to its path)`) : err));
       child.on("close", (code) => resolve(code ?? 1));
     });

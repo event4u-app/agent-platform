@@ -31,6 +31,7 @@ import { profileCommand } from "./commands/profile.js";
 import { forwardCommand, machineCommand, shipCommand } from "./commands/machine.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
+import { recording } from "./in-flight.js";
 import type { Deps } from "./environment.js";
 import { EnvError, EXIT, refused } from "./errors.js";
 import { HELP } from "./help.js";
@@ -201,7 +202,10 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       own.delete("machine");
       checkCommand(command, { ...a, one: own });
     } else checkCommand(command, a);
-    const d = deps ?? realDeps(io);
+    const given0 = deps ?? realDeps(io);
+    // Two-environments 1.5: every docker command of this run is recorded while it runs, so one left running when this
+    // process is killed is seen by the next act on the same Compose project or database.
+    const d = { ...given0, engine: recording(given0.engine, io.env, given0.now, given0.guard) };
     const c: Ctx = {
       a,
       io,

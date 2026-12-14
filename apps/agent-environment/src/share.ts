@@ -481,7 +481,7 @@ export async function unshareEnv(env: Env, deps: Deps, id: string, still?: (rec:
     }
     writeState(env, next, deps.now(), deps.guard);
     return { id, url: rec.url, shared: false, was };
-  }, still);
+  }, still, 15_000, false);
 }
 
 /** Stops the running gateway container(s) carrying `id`'s label; whether one ran. */

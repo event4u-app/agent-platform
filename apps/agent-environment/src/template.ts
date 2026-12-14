@@ -88,6 +88,11 @@ export interface EnsureInput {
   envId: string;
   now(): Date;
   guard?: GuardInput;
+  /**
+   * Two-environments 1.5: waits for (or refuses on) a docker command a killed process left running that names the
+   * template's database, before the template is read, dropped or built. Absent: nothing is waited for.
+   */
+  waitLeft?: (database: string) => Promise<void>;
 }
 
 export interface Ensured {
@@ -115,6 +120,8 @@ export async function ensureTemplate(i: EnsureInput): Promise<Ensured> {
   const ctx = (db: string): DbContext => ({ engine: i.engine, server, database: db, template: database, password: i.password });
   const file = storeFile(i.env, m.project);
   return withLock(`${file}.lock`, { what: `the template of ${m.project}`, waitMs: 30 * 60_000 }, async () => {
+    // A build cut off with its process may still run its seed against the database (another environment's, too).
+    await i.waitLeft?.(database);
     const store = readTemplates(i.env, m.project);
     const exists = await strategy.exists(ctx(database));
     if (store.templates.some((e) => e.key === key) && exists) return { database, key, built: false, dropped: [], unfinished: false };
