@@ -864,8 +864,10 @@ taker clears for a dead holder. So the commands are recorded on their own:
 - A record whose owner is gone and whose `pid` is still the process recorded is a command
   left running. "Still the process": alive, and on macOS and Linux begun no later than
   `at` (`ps -o etime`), so a pid the system gave to a later process does not count; on
-  Windows a live pid counts. A record whose command ended is deleted by the next reader;
-  one whose pid was never written counts until its `until`.
+  Windows a live pid counts. A record whose command ended is deleted by the next reader.
+  One whose pid was never written (its process killed between the record and the spawn)
+  is, on macOS and Linux, the live process running exactly its arguments (`ps -axww -o
+  args`), or nothing and deleted at once; on Windows it counts until its `until`.
 - A command left running belongs to the environment whose Compose project it names
   (`compose -p <project>`) or one of whose databases its arguments name as a whole word
   (a copy's SQL, a build's `-e <KEY>=<database>`).
