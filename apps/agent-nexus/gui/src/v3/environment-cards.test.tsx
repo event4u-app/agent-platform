@@ -69,7 +69,31 @@ async function within_(io: EnvironmentsIo, ui: ReactNode, openUrl = vi.fn()) {
 
 const A = record("shop-a", "/w/shop/trees/a");
 
+const STATEMENTS = {
+  sources: { repositories: [{ repository: "shop", path: "/w/shop/trees/a", origin: "tree", head: "a1b2c3d4e5f6", dirty: false, role: "required" }], mounts: [], builds: [], plannedAt: "2026-12-12T10:00:00.000Z" },
+  reachable: { ok: true, at: "2026-12-12T10:00:00.000Z", detail: "every link and the gateway answered" },
+  verified: { ok: false, at: "2026-12-12T10:00:00.000Z", checks: [{ path: "/api/health", required: true, ok: false, status: 404, detail: "404" }], detail: "failed: /api/health (404)" },
+};
+
 describe("EnvironmentCards", () => {
+  it("says the three statements compactly on the project's card, the failing check in its line, no list (road-to-an-environment-that-says-what-it-runs 2.4)", async () => {
+    const said = { ...A, state: "degraded", ...STATEMENTS };
+    const io = fakeIo({ ok: true, value: { contract: 2, environments: [said], warnings: [] } });
+    await within_(io, <EnvironmentCards envs={[said as never]} />);
+    expect(screen.getByTestId("env-sources").textContent).toBe("Sourcesshop: this tree at a1b2c3d");
+    expect(screen.getByTestId("env-reachable").textContent).toBe("ReachableYes");
+    expect(screen.getByTestId("env-verified").textContent).toBe("VerifiedNo — /api/health: 404");
+    expect(screen.queryByTestId("env-failed-check")).toBeNull();
+  });
+
+  it("says not checked for a manifest without checks, and nothing for a record of contract 1", async () => {
+    const unchecked = { ...A, ...STATEMENTS, verified: null };
+    await within_(fakeIo(ok([unchecked, record("shop-b", "/w/shop/trees/b")])), <EnvironmentCards envs={[unchecked as never, record("shop-b", "/w/shop/trees/b") as never]} />);
+    const [first, second] = screen.getAllByRole("region");
+    expect(within(first!).getByTestId("env-verified").textContent).toBe("VerifiedNot checked: the project names no checks");
+    expect(within(second!).queryByTestId("env-statements")).toBeNull();
+  });
+
   it("draws one card per environment and runs its actions through the provider's io", async () => {
     const io = fakeIo(ok([A, record("shop-b", "/w/shop/trees/b", "stopped")]));
     const open = await within_(io, <EnvironmentCards envs={[A as never, record("shop-b", "/w/shop/trees/b", "stopped") as never]} />);

@@ -126,7 +126,7 @@ test("environmentForFolder runs one read-only status and names the environment",
 test("environmentForFolder: absent, a failure, a timeout and a wrong contract name nothing", () => {
   assert.deepEqual(environmentForFolder("/x", fake(() => ({ status: 0, stdout: "" }), false).deps), { kind: "absent" });
   assert.deepEqual(environmentForFolder("/x", fake(() => ({ status: null, stdout: "", timedOut: true })).deps), { kind: "unavailable", reason: "timeout" });
-  assert.deepEqual(environmentForFolder("/x", fake(() => ({ status: 0, stdout: json({ contract: 2, environments: [] }) })).deps), { kind: "unavailable", reason: "contract" });
+  assert.deepEqual(environmentForFolder("/x", fake(() => ({ status: 0, stdout: json({ contract: 3, environments: [] }) })).deps), { kind: "unavailable", reason: "contract" });
   assert.deepEqual(environmentForFolder("/x", fake(() => ({ status: 3, stdout: json({ contract: 1, error: { exit: 3, message: "no" } }) })).deps), { kind: "unavailable", reason: "failed" });
   assert.deepEqual(environmentForFolder("", fake(() => ({ status: 0, stdout: "" })).deps), { kind: "none" });
 });

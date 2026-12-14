@@ -1,7 +1,11 @@
-# Agent Environment — contract 1
+# Agent Environment — contract 2
 
 What `agent-environment` (alias `agent-env`) reads, writes and prints. Every
-`--json` answer carries `"contract": 1`; a change to a shape below raises it.
+`--json` answer carries `"contract": 2`; a change to a shape below raises it.
+Contract 2 (road-to-an-environment-that-says-what-it-runs 2.2) adds `sources`,
+`reachable`, `verified` and `assets` to the record and narrows what `ready`
+means (§ What ready means); every field of contract 1 is unchanged, so a reader
+of 1 may read 2 (Agent Nexus reads both).
 Roadmap: `agents/roadmaps/road-to-an-environment-every-tree-can-start.md` at the
 repository root.
 
@@ -354,8 +358,8 @@ Database `ae_<project>_<slot>_<name>`. Address `http://127.0.0.1:<port>/`.
 | State | Meaning |
 |---|---|
 | `starting` | an up or start operation runs |
-| `ready` | every declared link and the gateway answered |
-| `degraded` | it runs, and an edge named in `reason` did not answer |
+| `ready` | reachable (every declared link and the gateway answered) and every required check passed, or the manifest names none |
+| `degraded` | it runs, and an edge or a required check named in `reason` did not answer as it must |
 | `failed` | the operation stopped at the step named in `reason` |
 | `stopped` | containers stopped (by hand or by the lifetime); slot, data and address kept |
 | `parked` | removed without `--data`: containers, networks, gateway and rendered files gone; volumes, databases, slot kept |
@@ -368,7 +372,9 @@ that left folders: § Trees Agent Nexus removes), clocks, databases[{name,
 database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
 links[{from, to, ok, detail}], switches{name: state}, switchSources{name: {source,
 detail}}, joined[], dataClass, dataClassSource, template{database, key, copy},
-bind{address, shared}, share (§ Sharing), op, rebuilt (only on a record sweep
+bind{address, shared}, share (§ Sharing), op, sources, reachable, verified,
+assets (§ What ready means; absent on a record written before contract 2),
+rebuilt (only on a record sweep
 wrote from labels), created, updated` (the fields from `switchSources` to
 `template` appear after the first start), `weight: {memoryMiB} | null` (the expected
 memory while the state is starting, ready or degraded, else null: 317 MiB for the
@@ -377,6 +383,28 @@ environment plus 803 MiB for each dev server in `watch`, from the measured readi
 `services[{service, state, health}]` from Compose and `switchValues{name: values[]}`
 (the values each switch takes; null when the environment is not running; absent
 without `--services`).
+
+### What ready means (road-to-an-environment-that-says-what-it-runs)
+
+`ready` is three separate statements, each in the record:
+
+| Field | Says | Shape |
+|---|---|---|
+| `sources` | the sources are the ones asked for | `{repositories[{repository, path, origin: flag\|tree\|main, head, dirty, role: required\|dependency}], mounts[{service, kind: bind\|build, source, repository, tree}], builds[{service, context, dockerfile, dockerfileDigest, lockfiles{name: sha256}, image}], plannedAt}`; `head`/`dirty` null when Git cannot read the tree, `image` null until the engine names it |
+| `reachable` | the gateway and every link answered | `{ok, at, detail}` |
+| `verified` | every required check the manifest names passed | `{ok, at, checks[{path, required, ok, status, detail}], detail}`; `null` when the manifest names no checks ("not checked"); `ok: false` with no checks run when the environment is not reachable |
+
+A required repository without its tree never starts (exit 2), so a running
+environment's `sources` are the trees asked for; a tree whose HEAD moved between
+plan and start is planned again. Each bind source and build context names the
+deepest tree that holds it, whatever order the manifest lists its repositories
+in. `assets[{switch, state, commit, builtAt, head, current, detail}]` says per dev
+server which commit its built assets come from (`manifest.md` §
+`dev_servers.<name>.marker`). No detail ever quotes a response body or an env
+file's value.
+
+The template record adds `createdAt` (when the databases were made; kept while
+they exist, renewed by a reset) and `source: seed | server-template`.
 
 ### Clocks (roadmap Phase 3)
 
@@ -673,8 +701,8 @@ while one runs is refused (exit 3).
 
 | Command | Answer |
 |---|---|
-| `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url, capacity}` (§ Capacity before a start), then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, opState}`. `--detach`: the first line only. |
-| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, weight: {memoryMiB}, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
+| `up`, `start` | JSON lines: `{event: "accepted", op, env, kind, joined, url, capacity}` (§ Capacity before a start), then `{event: "progress", op, at, step, status, detail}` per event, then `{event: "result", op, env, state, reason, url, links, lifetime, retention, share, sources, reachable, verified, opState}`. `--detach`: the first line only. |
+| `plan` | `{plan: {id, project, tree, manifest, slot, slotReserved, port, url, composeProject, parts[{repository, dir, source, role, missing?}], sources[{repository, path, origin, head, dirty, role}], services[], routes[], databases[{name, database, template, server}], clocks, maximum, links[], switches[{name, kind, value, values[], source, detail}], leftOut[], dependencies[{service, manager, path, cache}], dataClass, dataClassSource, weight: {memoryMiB}, template: {inputs[], build} \| null, effects: {queuePrefixKeys, mail, outbound[{key, to}]}}}` |
 | `switch` | `{id, switch, value, was, applied, restarted[], started[], stopped[], state}` |
 | `reset` | `{id, databases[{database, from, copy}], template: {database, built}}` |
 | `caches` | `{caches[{volume, manager}], removed[]}` |
@@ -767,7 +795,9 @@ days are dropped.
 
 ## Capacity before a start
 
-Before `up` or `start` of an environment that does not run, two readings:
+Before `up` or `start` of an environment that does not run, `up` of a running one whose
+new selection is heavier, and a `switch` that adds load to a running one (a dev server
+to `watch`, a stack to `own`, a part to `on`), two readings:
 
 - **The machine verdict**, read only at the place `PL:docs/contracts/machine-capacity.md`
   § Readers outside Nexus names: `$AGENT_SWITCH_HOME/capacity/verdict.json`, else
@@ -788,6 +818,26 @@ is refused with exit 3, `needs: "capacity"` and both readings in
 `error.capacity`, before anything is reserved. A person's start never waits: it
 starts, the `accepted` line carries `capacity: {verdict, wouldHold[], machine,
 engine}`, and stderr says what would have held it.
+A switch held this way says "is not switched"; a person's switch warns on stderr and
+its `--json` carries the same `capacity` object (`null` when no check ran).
+
+**Counting everything, in shadow** (road-to-an-environment-that-says-what-it-runs
+3.1–3.5, decision S3). Beside today's verdict, every check computes a second one that
+agents do **not** obey yet: `capacity.shadow: {old, new, binding: false, reasons[],
+engine}`, and `capacity.engine.counted` holds its numbers. It counts every running
+container of the engine (`usedBytes`), this product's share apart (`ownBytes`), against
+the smallest of the engine's memory, the host's and a container limit (`limitBytes`,
+`limits: {engine, host, cgroup}`): `availableBytes = limit × 0.90 − usedBytes −
+pendingBytes`, where `pendingBytes` are this home's environments in `starting` whose
+containers do not run yet. It holds when what the start adds (`estimateBytes`: the
+selection's measured weights, the flat baseline for a part not measured) is more. A
+missing, duplicate or unreadable stats line, or a container list that changed while it
+was measured (read once more first), is `unknown` with the reason, never a lower number.
+An engine reporting 0 B for every running container (a nested engine) is read at the
+outer container's cgroup `memory.current`; when that cannot be read, `unknown`. A
+person's text output names both verdicts. Every check appends both, side by side, to
+`<home>/capacity-shadow.jsonl` (one JSON line: numbers, verdicts and reasons; past 1 MiB
+it keeps its newest 1000 lines); removing the home removes it.
 
 ## Trees Agent Nexus removes (road-to-a-tree-of-its-own-and-one-step-to-ship 4.7)
 

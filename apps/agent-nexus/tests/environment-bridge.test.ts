@@ -53,9 +53,10 @@ test("absent: no agent-environment found is 'absent', and nothing is run", () =>
 });
 
 test("a wrong contract number is 'unavailable: contract', never passed on", () => {
-  const { deps: d } = deps(() => ({ status: 0, stdout: json({ contract: 2, environments: [] }) }));
+  const { deps: d } = deps(() => ({ status: 0, stdout: json({ contract: 3, environments: [] }) }));
   assert.deepEqual(callEnvironment(["status", "--json"], d), { kind: "unavailable", reason: "contract" });
-  const v = deps(() => ({ status: 0, stdout: json({ contract: 2, version: "9.0.0" }) }));
+  for (const c of [1, 2]) assert.equal(callEnvironment(["status", "--json"], deps(() => ({ status: 0, stdout: json({ contract: c, environments: [] }) })).deps).kind, "json", `contract ${c} is read (2 only adds the three statements)`);
+  const v = deps(() => ({ status: 0, stdout: json({ contract: 3, version: "9.0.0" }) }));
   assert.deepEqual(environmentStatus(v.deps), { installed: true, unavailable: "contract" });
 });
 

@@ -5,7 +5,7 @@
  * comes from the last `status --json`.
  */
 
-import { CONTRACT, envKey, isRemote, RUNNING_STATES, setEnvironmentUiLanguage, type ClockName, type EnvironmentRecord } from "@event4u/environment-ui";
+import { envKey, isRemote, readsContract, RUNNING_STATES, setEnvironmentUiLanguage, type ClockName, type EnvironmentRecord } from "@event4u/environment-ui";
 import type { EnvironmentAnswer } from "./ipc.js";
 import { getLang, subscribeLang, t } from "./i18n/index.js";
 
@@ -53,7 +53,7 @@ export function viewOf(answer: EnvironmentAnswer): EnvironmentView {
   const v = answer.value;
   // Nexus answers `status` without the product as a success: `installed: false`, no environments.
   if (v.installed === false) return { kind: "absent" };
-  if (v.contract !== CONTRACT) return { kind: "unavailable", message: t("environments.error.contract") };
+  if (!readsContract(v.contract)) return { kind: "unavailable", message: t("environments.error.contract") };
   if (!Array.isArray(v.environments)) return { kind: "unavailable", message: t("environments.error.unreadable") };
   const warnings = warningsOf(v.warnings);
   const environments = (v.environments as (EnvironmentRecord & { share?: { by?: unknown } | null })[]).map((e) => ({

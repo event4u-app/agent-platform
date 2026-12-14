@@ -501,7 +501,7 @@ test("recoverAsides: a gone process's aside goes back, an aside of an aside unwi
   // Another sweep links `raced` back right before this one does: this link fails with EEXIST on the same file.
   const real = nodeFs.linkSync;
   (nodeFs as { linkSync: unknown }).linkSync = function (this: unknown, from: string, to: string) {
-    if (to.endsWith(`${path.sep}raced`)) real(from, to);
+    if (path.basename(to) === "raced") real(from, to);
     return real(from, to);
   };
   syncBuiltinESMExports();

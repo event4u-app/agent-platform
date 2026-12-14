@@ -41,7 +41,7 @@ import {
 import { checkoutOnHost, type CheckoutInput, onHost, planShip, prepareOnHost, type PrepareInput, refFor, snapshot, storeKey } from "../ship.js";
 import { splitTreeFlags } from "../trees.js";
 import { resolveTarget } from "../environment.js";
-import type { Ctx } from "./context.js";
+import { CONTRACT, CONTRACTS_READ, type Ctx } from "./context.js";
 
 /** How the laptop reaches `m`: its own SSH, or for a simulated machine its real machine's SSH and `docker exec`. */
 const transport = (c: Ctx, m?: Machine): SshTransport => {
@@ -248,7 +248,7 @@ async function install(c: Ctx, m: Machine): Promise<number> {
   let version = "";
   try {
     const v = JSON.parse(out.slice(nl + 1)) as { contract?: number; version?: string };
-    if (v.contract !== 1) throw new Error("contract");
+    if (!CONTRACTS_READ.includes(v.contract as number)) throw new Error("contract");
     version = String(v.version);
   } catch {
     throw failed(`machine ${m.name} installed something that does not answer the contract: ${firstLine(out)}`);
@@ -326,7 +326,7 @@ async function connect(c: Ctx, m: Machine, given: string | undefined): Promise<n
     c.io.err(`agent-environment: 127.0.0.1:${remotePort} is in use here, so ${e.id} is reached on ${local}; addresses the application builds from its own URL point at ${remotePort}\n`);
   }
   const url = `http://127.0.0.1:${local}/`;
-  if (c.json) c.io.out(`${JSON.stringify({ contract: 1, event: "connected", machine: m.name, env: e.id, url, remote: e.url })}\n`);
+  if (c.json) c.io.out(`${JSON.stringify({ contract: CONTRACT, event: "connected", machine: m.name, env: e.id, url, remote: e.url })}\n`);
   else c.io.out(`${e.id} on machine ${m.name} at ${url} (Ctrl-C ends the connection; the environment keeps running)\n`);
   const code = await t.forward(m.ssh, local, remotePort, (s) => c.io.err(s));
   return code === 0 || code === 130 ? EXIT.ok : EXIT.failed;

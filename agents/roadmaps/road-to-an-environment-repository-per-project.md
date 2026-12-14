@@ -457,10 +457,10 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-13): 5.5a–5.5e and 5.5h–5.5k are done; 5.5l (found by 5.5j's review) is open; after
-      it what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
-      needs a git change upstream) and 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
-      change).
+      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5p are done; 5.5n and 5.5o (found by 5.5k's review) are open; after
+      them what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
+      needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
+      change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
@@ -755,38 +755,111 @@ reaches every member's sessions.
       two predate 5.5j (the old code removed whatever was at the name). Closes when copy, restore, retention and clear of one account run under one lock (the
       vendored `withConfinedLock` in the held account folder, or a store transaction both sides take), with a test that
       publishes a copy at each step of a prune and of a clear and checks folder and row agree after.
-      done (2026-12-13): `NX:src/library.ts`: `vaultCopy`, `vaultRestore`, retention's `vaultDelete` and `vaultClear`
-      hold the account folder's `.vault.lock` (`withConfinedLock` on the held account folder) from their first look at
-      the account to their last row change. Retention acts under the lock only while the row is the one chosen
-      (`copied_at` and hash) and the folder the one seen; a clear takes every account it clears in one order (by path)
-      before anything changes, reads the rows under the locks, refuses when a row's account folder appeared after the
-      listing, and deletes only the rows it read, so a second clear runs wholly before or after it (a conversation's
-      copies sit in one account) and its opt-out is never set back under another clear; a restore re-reads its row under
-      the lock; long holders freshen their locks between steps and check they still hold them before each act (the
-      shared 10 s staleness rule). Found on the way and fixed in `packages/app-support` (re-vendored into Nexus, Switch
-      and Agent Environment): `withConfinedLock` made, judged stale and released its lock by path, so a folder swapped
-      for a link had a lock made behind it for a moment and a stale lock of the same name there removed; it now acts by
-      plain names inside the hold and hands its holder `held()` and `freshen()`. CLI text, `--json`, the window and MCP
-      keep their shape; the CLI reference names the one-at-a-time rule and the 9 s refusal. Recorded in ADR-012 § The
-      confined removal and the hold, with what stays trusted (two takers of one stale lock; a pause past the window; the
-      tidying after the locks; folder-less rows; an older Nexus). Seen red first: retention (a copy published after the
-      rows were read was removed, its row kept), both clears (a copy published after the removal kept, its row gone), the
-      second clear (opt-out set back); after the Codex review also each sweep below red with its fix neutralised: a
-      retention or clear during a copy without the copy's lock, a first copy into a new account during a full clear
-      without the appeared check, the lock sweep on the old `withConfinedLock`. Tests: `NX:tests/vault-serialised.test.ts`,
-      `NX:tests/plain-read.test.ts` (lock sweep; `held()`/`freshen()` after a takeover; the older swap test now expects
-      Windows to refuse the swap), `NX:tests/vault-delete-held.test.ts` (unchanged, green). Codex review (prompt and
-      answer in the lane scratchpad `laneD-5.5k*`): seven findings; fixed 1 (new account), 2 (lost lock: `held()` checks,
-      freshen only own lock, earlier locks freshened while later ones are waited for), 4 (hash with `copied_at`), 6
-      (Windows test), 7 (reverse sweeps, restore, new account); 3 and 5 recorded as trusted (pre-existing pattern and
-      the time-based staleness rule), the forced-refusal-under-a-concurrent-clear case left untested.
-- [ ] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
+      done (2026-12-13): `NX:src/library.ts`: copy (the whole copy, `recoverAsides` to its row), restore, each retention
+      removal and clear of an account run holding that account's lock: `BEGIN IMMEDIATE` on an empty SQLite file of its own
+      beside the store (`vaultLockFile`, `<store>/vault-locks/<hash>.db`, the hash of the vault's real path and the account,
+      case-folded). Chosen over the vendored `withConfinedLock`, whose lock folder is made by its full path inside the
+      account folder (an account folder swapped right before that mkdir gets it behind the link; seen with the 5.5j
+      sweeps) and taken over by age, and over a store transaction, whose one write lock event ingest waits on through a
+      clear's removals; the OS drops this lock when its holder ends, so a crashed holder leaves nothing to judge stale. A
+      clear locks every account in its scope (folders and rows, an account with rows and no folder too), reads what it acts
+      on once inside the locks and acts only on what it locked (an account appearing meanwhile is taken on a next pass); an
+      account this process already locks is `VaultBusy` at once (no self-wait); another process is waited for 10 s per lock
+      (2 s per copy in a retention round, which leaves it to the next round); retention deletes only while the row matches
+      the one chosen (`copied_at`, `bytes`, `sha256`; a same-millisecond replacement with the same transcript and size
+      passes, and its folder and row then go together). CLI text, `--json` and the window keep their shape: a busy account is the
+      existing error path (`nothing removed: …`, the restore toast's `{reason}`), no new outcome text; MCP has no vault
+      tool. New store `vault-locks` in `NX:store-manifest.json`. Recorded in ADR-012 § The confined removal and the hold.
+      Seen red first (in-process actor): retention left a row without its folder after step 1, both clears a folder
+      without its row, the opt-out set back after step 20. Sensitivity with the lock neutralised (another process as the
+      actor): both clears, the opt-out, the row-only clear, the restore and the holder tests red; retention's own row
+      re-check alone keeps its folder and row agreeing (red only with both off). Tests: `NX:tests/vault-account-lock.test.ts`
+      (another process copies, clears or prunes after every fs step and store call of a prune, a clear of the account, a
+      clear of the whole vault (also a first copy into an account it has not seen) and a restore; the opt-out with a
+      folder and with rows only; a nested copy refused at once; a live holder in another process refuses copy, restore,
+      clear (also under another spelling) and retention; a holder killed with SIGKILL lets go; nothing of the lock in the
+      vault), `NX:tests/vault-delete-held.test.ts` and `NX:tests/library.test.ts` unchanged and green. Codex read-only
+      review, two passes (prompts and answers in the lane scratchpad `vaultlock-codex-*`): first pass on a lock file in the
+      account folder (pid-based): 4 highs (a clear removing a live copy's staging folder; a nested copy in one process;
+      stale takeover moving a live lock; a paused maker's lock reaped) and the mediums, answered by the SQLite lock and the
+      whole copy under it; second pass: the whole vault's clear acting on an account it had not locked, two spellings of
+      one account, retention hiding a store error, a listing `ENOENT`, test gaps — each fixed with a test (the unlocked
+      account seen red with the check neutralised); the lock folder opened by path and a copy stopped between swap-in and
+      row are the two steps below. Third pass: the emptied provider folder's tidy (moved aside, then `rmdir`) carried off
+      a copy another account published into it while a third recreated the folder, seen red (step 123 of a clear) and
+      fixed with one `rmdir` by plain name in the held parent; the background round's copy and retention now ask "still
+      kept / still unkept" under the lock (`onlyIf`, a pin before retention's lock keeps the copy; seen red with the check
+      neutralised); the retention test's fresh-copy assertion made strict; the lock held by inode (a lock file renamed
+      while held) folded into 5.5m; reads by path (manifests, listings) stay what ADR-012 records as trusted. Fourth pass
+      (on the third's fixes): the tidy's `rmdir` would remove a Windows junction, now a plain folder only; retention could
+      delete the last copy of a transcript deleted while it waited for the lock, now asked again under the lock (seen red
+      with the check neutralised); the test clock made independent of the date it runs on; keep state written without the
+      lock and restore's destinations chosen before it are 5.5o.
+- [x] **5.5l `recoverAsides` puts a stopped rename back by path** (from 5.5j's second Codex review; `packages/app-support`
       `putBack`, reached from `vaultCopy`, `vaultClear`, the profiles, the shared profile and the held store): a
       stopped remove is finished in the hold (5.5d), but a stopped rename's entry goes back by `link`/`rename`/`unlink`
       on absolute paths after a separate `stillConfined`, so a folder swapped for a link in between has an entry there
       carrying the same random aside name renamed, linked or unlinked (recorded as trusted in `recoverAsides`' own
       comment). Closes when `putBack` acts by plain names inside the hold with the entry's identity checked, re-vendored,
       with a sweep that seeds a stopped rename and swaps the folder after every step.
+      done (2026-12-13): `packages/app-support` (re-vendored into Nexus, Switch and Agent Environment): each
+      `recoverAsides` pass runs inside the folder held (`inConfined`) and lists it, looks at each aside entry, finishes a
+      stopped remove and puts a stopped rename back by plain names (`putBack` takes plain names: hard link and the aside
+      name's removal for a file, a new link for a link, a rename for a folder); right before each step on the aside
+      entry it checks the entry is still the one looked at (device and inode), so another entry put at the aside name
+      is kept, never put back or unlinked; the per-entry `stillConfined` by path is gone (a swap during the pass acts on
+      nothing: POSIX keeps acting in the held folder, Windows refuses the swap). Callers unchanged: the result keeps its
+      shape. Seen red first: the sweep (stopped renames of a file, a folder, a link and an aside of an aside; the folder
+      swapped for a link before the call and after every step, `linkSync`, `symlinkSync` and `readlinkSync` counted as
+      steps) with renames, links and unlinks behind the link on the old code; the identity test red with the identity
+      checks neutralised (folder and link put back in place of the entry looked at; a file was already undone by the
+      check after its link). Recorded in ADR-012 § The confined removal and the hold. Tests:
+      `NX:tests/confined-held.test.ts` (two 5.5l tests; its snapshot now records links), `NX:tests/confined-ops.test.ts`
+      (the raced put-back's double link matched by its plain name). Codex read-only review (prompt and answer in the
+      lane scratchpad `rmputback-codex-*`): no correctness finding; two test gaps fixed (the replacement entry asserted
+      to stay at the aside name and reported `kept`; swaps asserted to happen on Windows too, between passes).
+- [ ] **5.5m SQLite files opened by a path SQLite builds** (from 5.5k's second and third Codex reviews): the vault's account locks
+      (`NX:src/library.ts` `withAccountLock`, `<store>/vault-locks/<hash>.db`) are opened while their plain folder is held
+      as the working directory and checked again once the lock is taken, but SQLite turns the name into a full path
+      (`getcwd`) and opens that, so a `vault-locks` folder swapped for a link and put back within that open leaves the lock
+      on another file while the check passes; the store's own database (`agent-switch.db`) is opened by its full path the
+      same way. Also a link at `<hash>.db` reaches SQLite before the check refuses it, and the store folder swapped
+      before `vault-locks` is made gets that folder made behind the link. And the lock is held on the file SQLite opened:
+      a lock file renamed or removed while held (nothing in Nexus does; `uninstall --force` does) lets another opener
+      make a new one. Closes when the lock (and the store) is opened relative to a held descriptor and the opened file's
+      identity is checked against the held folder's entry (and while held), with a sweep that swaps the folder and the
+      file around the open; needs a SQLite open that Node's `node:sqlite` does not offer today.
+- [ ] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
+      `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
+      written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's
+      hash; restore refuses it (a missing copy, or "does not match its hash"; a replacement whose transcript matches but
+      whose session or history differs restores under the old row), and only a later copy settles it: the background round's
+      copy when the transcript changed since the row's `sourceMtime`, else none (a forced copy of an unchanged transcript
+      stays broken until the next `sessions vault <session>`). Closes when a copy's
+      publication is recoverable (a record written before the swap that the next copy, restore or clear settles), with a
+      test that stops a copy at each of those steps and checks folder and row agree after the next operation.
+- [ ] **5.5o Vault decisions taken outside the account's lock** (from 5.5k's fourth Codex review): copy, restore,
+      retention and clear run under the account's lock (5.5k), but what decides them is written or read without it: a pin
+      (`sessions pin`) written after retention's under-lock "still unkept" check and before its removal loses its copy
+      until a later round; a background round that read "no opt-out" before a clear writes `autoKept: true` after it, and
+      its copy then sees the conversation kept; `sessions vault <session> restore` chooses the destinations from the
+      manifest before the lock, so a copy republished from another project folder meanwhile is restored to the old
+      places. Closes when the keep writes (pin, unpin, auto-keep) and restore's destination choice take the account's
+      lock, with a test that writes each at every step of a prune, a clear and a restore in another process.
+- [x] **5.5p `withConfinedLock` takes its lock by path** (found by 5.5k: named there as the reason its own lock is not
+      `withConfinedLock`; `packages/app-support` `withConfinedLock`, used by the profiles' layout lock and the shots and
+      proposals boxes): the lock folder is made, judged stale and removed by its full path, so the guarded folder swapped
+      for a link gets a lock made behind the link, and a stale lock of the same name there removed. Closes when the lock
+      acts by plain names inside the hold, re-vendored, with a sweep that swaps the folder after every step.
+      done (2026-12-14): `withConfinedLock` makes, looks at, judges stale and releases the lock by its plain name inside
+      the folder held (`inConfined`); its release also compares the birth time, since Linux reuses a removed folder's
+      inode for the next one made (seen in CI: a lock taken over and remade passed for the first holder's and was removed
+      at its release). Re-vendored into Nexus, Switch and Agent Environment; callers unchanged. Seen red first: the sweep
+      on the old code (a stale `s.lock` seeded behind the link removed). Tests: `NX:tests/plain-read.test.ts` (the sweep;
+      a lock taken over while held is left to its taker; the older swap test now expects Windows to refuse the swap of
+      a held folder). Recorded in ADR-012 § The confined removal and the hold. Codex review of the first version (with
+      a vault lock built on it, superseded by #206's SQLite lock): its lock findings fixed (the Windows test) or recorded
+      (the staleness rule).
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 

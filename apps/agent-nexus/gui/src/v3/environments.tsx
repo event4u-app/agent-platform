@@ -39,7 +39,7 @@ export function EnvironmentsPage({ view, now, busy, actions, credentials = {} }:
             const env = current(view, selected);
             return env ? (
               <div className="flex flex-col gap-1.5">
-                <WiredCard key={env.id} env={env} now={now} busy={busy} actions={actions} />
+                <WiredCard key={env.id} env={env} now={now} busy={busy} actions={actions} detail />
                 <EnvironmentEditor env={env} now={now} busy={busy.has(env.id)} actions={actions} credential={credentials[env.id]} />
               </div>
             ) : null;

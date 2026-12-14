@@ -107,7 +107,7 @@ test("withConfinedLock: a lock made while the folder was swapped is taken back a
   assert.deepEqual(fs.readdirSync(elsewhere), [], "no lock left behind the link");
 });
 
-test("withConfinedLock (5.5k): the folder swapped for a link before or after any step of taking, holding and releasing the lock leaves nothing behind the link", async () => {
+test("withConfinedLock (5.5p): the folder swapped for a link before or after any step of taking, holding and releasing the lock leaves nothing behind the link", async () => {
   const { sweep, seedEmpty } = await import("./step-sweep.js");
   const store = (root: string) => path.join(root, "store");
   const r = sweep(
@@ -128,24 +128,16 @@ test("withConfinedLock (5.5k): the folder swapped for a link before or after any
   assert.deepEqual(r.changes, []);
 });
 
-test("withConfinedLock (5.5k): a holder whose lock was taken over learns it from held(), and freshen() never touches the newer lock", () => {
+test("withConfinedLock (5.5p): a lock taken over by another taker while held is left to that taker at the release", () => {
   const root = realTmp("plain-read-");
   fs.mkdirSync(path.join(root, "store"));
   const c = existingConfined(root, ["store"], msg)!;
   const lockDir = path.join(root, "store", "s.lock");
-  withConfinedLock(c, "s", (lock) => {
-    assert.equal(lock.held(), true);
-    assert.equal(lock.freshen(), true);
-    // Another taker judged it stale, removed it and made its own (a folder made while ours was still there, so its
-    // inode differs even where the file system reuses a removed folder's inode).
-    fs.mkdirSync(`${lockDir}.next`);
+  withConfinedLock(c, "s", () => {
+    // Another taker judged it stale, removed it and made its own. Linux hands the removed folder's inode to the new
+    // one (seen in CI), so device and inode alone took the newer lock for ours and removed it.
     fs.rmdirSync(lockDir);
-    fs.renameSync(`${lockDir}.next`, lockDir);
-    const old = new Date(Date.now() - 60_000);
-    fs.utimesSync(lockDir, old, old);
-    assert.equal(lock.held(), false);
-    assert.equal(lock.freshen(), false);
-    assert.ok(Date.now() - fs.statSync(lockDir).mtimeMs > 30_000, "the newer lock's time is left alone");
+    fs.mkdirSync(lockDir);
   });
   assert.ok(fs.existsSync(lockDir), "the release leaves the newer lock");
 });

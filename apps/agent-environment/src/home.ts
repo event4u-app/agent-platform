@@ -114,6 +114,8 @@ export const layout = (home: string) => ({
   op: (opId: string) => path.join(home, "ops", `${opId}.json`),
   opEvents: (opId: string) => path.join(home, "ops", `${opId}.events.jsonl`),
   machines: path.join(home, "machines.json"),
+  /** Capacity in shadow (road-to-an-environment-that-says-what-it-runs 3.5): today's and the counted verdict per start, one JSON line each. */
+  capacityShadow: path.join(home, "capacity-shadow.jsonl"),
   /** On a machine: the trees the laptop sent (ship.ts), one folder per project. */
   sources: path.join(home, "sources"),
 });

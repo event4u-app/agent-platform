@@ -5,7 +5,14 @@ import type { Deps } from "../environment.js";
 import type { Env } from "../home.js";
 import { splitTreeFlags } from "../trees.js";
 
-export const CONTRACT = 1;
+/**
+ * The --json contract version. 2 (road-to-an-environment-that-says-what-it-runs 2.2): a record carries `sources`,
+ * `reachable` and `verified`, and `ready` no longer means more than reachable plus every required check; every
+ * field of 1 is still there, so a reader of 1 may read 2 (CONTRACTS_READ).
+ */
+export const CONTRACT = 2;
+/** Versions whose answers this product still reads (a machine's install, an older Agent Nexus). */
+export const CONTRACTS_READ: readonly number[] = [1, 2];
 
 export interface Io {
   readonly env: Env;

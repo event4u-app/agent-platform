@@ -125,6 +125,7 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
                   env={current}
                   now={clock}
                   busy={busy}
+                  detail
                   onOpen={(url) => void act(() => ipc.openAddress(url))}
                   onCopy={(url) => void ipc.copyText(url).then(() => setNotice(t("app.copied")))}
                   onStart={(id) => void act(() => ipc.startAgain(id, where))}

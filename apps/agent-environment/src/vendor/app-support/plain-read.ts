@@ -133,27 +133,15 @@ const LOCK_WAIT_MS = 9_000;
  * Runs `fn` holding `<c.dir>/<name>.lock`, the same directory lock and
  * staleness rule as `withFileLockSync`, so both cooperate. The lock is made,
  * looked at, judged stale and released by its plain name inside the folder held
- * (`inConfined`, environment-repository 5.5k), so a folder swapped for a link at
+ * (`inConfined`, environment-repository 5.5p), so a folder swapped for a link at
  * any moment never has a lock made, left or removed behind the link; it is made
  * only while the folder is the one checked, and released only while the folder
- * is still that one and the lock is the one this call made (device and inode):
+ * is still that one and the lock is the one this call made (device, inode and
+ * birth time):
  * a store moved or swapped while it was held never has another writer's lock
- * removed in its place. Two takers that both judged a lock stale can remove
- * the fresh lock the other made and both go on (the staleness rule is a time,
- * not a proof), which is why a holder about to commit asks `held()`.
- *
- * `fn` gets the lock: `held()` says whether the lock at the name is still the
- * one this call made (a caller about to commit checks it, since a lock left
- * untouched past the staleness window can be taken over), and `freshen()` marks
- * it as in use (only while it is still that one), for a holder whose steps
- * together may outlast the window.
+ * removed in its place.
  */
-export interface HeldLock {
-  held(): boolean;
-  freshen(): boolean;
-}
-
-export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: (lock: HeldLock) => T, timeoutMs: number = LOCK_WAIT_MS): T {
+export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: () => T, timeoutMs: number = LOCK_WAIT_MS): T {
   if (!plainName(name)) throw new Error(`${JSON.stringify(name)} is not a plain name`);
   const lock = `${name}.lock`;
   const lockDir = path.join(c.dir, lock);
@@ -211,36 +199,13 @@ export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: (lock: Hel
     Atomics.wait(nap, 0, 0, 10 + Math.floor(Math.random() * 15));
   }
   // Device and inode, and the birth time where the file system keeps one: Linux hands a removed folder's inode to the
-  // next folder made, so a lock another taker made right after removing this one can have its inode.
+  // next folder made, so a lock another taker made right after taking this one over as stale can have its inode.
   const ours = () => {
     const now = fs.lstatSync(lock, { bigint: true });
     return now.isDirectory() && now.dev === held.dev && now.ino === held.ino && now.birthtimeNs === held.birthtimeNs;
   };
-  const lockApi: HeldLock = {
-    held: () => {
-      try {
-        return inConfined(c, ours);
-      } catch {
-        return false;
-      }
-    },
-    freshen: () => {
-      try {
-        return inConfined(c, () => {
-          if (!ours()) return false;
-          // A second ahead: macOS moves a folder's birth time back to an earlier modification time, and `new Date()`
-          // (whole milliseconds) can be just before the birth time (nanoseconds) the identity compares.
-          const t = new Date(Date.now() + 1000);
-          fs.utimesSync(lock, t, t);
-          return true;
-        });
-      } catch {
-        return false;
-      }
-    },
-  };
   try {
-    return fn(lockApi);
+    return fn();
   } finally {
     try {
       inConfined(c, () => {

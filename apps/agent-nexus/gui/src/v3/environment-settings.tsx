@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CONTRACT, MachinesPage, SETTING_KEYS, SettingsPage, parseMachines, parseSettings, type AddMachineRequest, type EnvironmentSettings, type MachineRecord, type SettingKey } from "@event4u/environment-ui";
+import { CONTRACT, MachinesPage, readsContract, SETTING_KEYS, SettingsPage, parseMachines, parseSettings, type AddMachineRequest, type EnvironmentSettings, type MachineRecord, type SettingKey } from "@event4u/environment-ui";
 
 import * as ipc from "../ipc.js";
 import { t } from "../i18n/index.js";
@@ -295,7 +295,7 @@ function readingOf(answer: ipc.EnvironmentAnswer): Reading {
     return { kind: "unavailable", message: answer.message || answer.reason };
   }
   if (answer.value.installed === false) return { kind: "absent" };
-  if (answer.value.contract !== CONTRACT) return { kind: "unavailable", message: t("environments.error.contract") };
+  if (!readsContract(answer.value.contract)) return { kind: "unavailable", message: t("environments.error.contract") };
   try {
     return { kind: "ok", settings: parseSettings(JSON.stringify(answer.value)) };
   } catch {
