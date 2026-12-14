@@ -828,6 +828,20 @@ the step says so (`an earlier build of <template> did not finish (no record of i
 A copy is never made again without one of these reasons; `reset` stays the only
 deliberate re-seed.
 
+Compose makes a network again when its labels changed, and the lifetime's deadline
+among them changes on every start; a container joined from outside that is still on it
+(left joined by a stop or by a start cut off) keeps it in use and fails the start. So
+before Compose creates, the containers joined from outside (the database server the
+manifest names, every server the record's databases name, the main-stack joins) leave
+each network whose labels differ from the overlay's, and join again after it (the data
+step, the joins); a network Compose keeps keeps its endpoints. A create or a join that
+fails lets exactly the endpoints that left join again, so the containers of the start
+before keep their database, and names any that could not. A join is written to `joined`
+before it is made, so a start cut off between the two still names it. Proven on the real
+engine with the start's process killed during `create`, during a MariaDB copy (empty,
+and with the table and one of two rows put in at the hold point) and right after it,
+and with a plain `stop` → `start` (two-environments 1.4).
+
 ### Repair one part
 
 `repair [<env>] <service>` works on a `ready` or `degraded` environment (refused
