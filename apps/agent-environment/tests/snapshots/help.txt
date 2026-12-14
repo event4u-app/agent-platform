@@ -29,7 +29,10 @@ Commands
                        start it reads the machine verdict and the engine's memory:
                        an agent's start is refused (exit 3) when they hold, a
                        person's starts and names what would have held it. A
-                       start in a tree Agent Nexus is removing is refused (exit 3)
+                       start in a tree Agent Nexus is removing is refused (exit 3).
+                       A start that was cut off is continued from its record:
+                       same slot, no database copied twice, a cut-off copy
+                       checked before it is kept or made again
   start [<env>]        start a stopped environment again (same slot, address, data)
   stop [<env>]         stop it; slot, data and address stay
   remove [<env>] [--data]
@@ -96,6 +99,10 @@ Commands
                        its reason
   reset [<env>]        replace the environment's databases with a fresh copy of
                        the template (built again first when the seed changed)
+  repair [<env>] <service>
+                       recreate one part of a running environment by name; the
+                       other parts, the databases and the volumes stay and nothing
+                       is seeded again; then its links and checks are read again
   caches [--remove]    the shared download caches (npm, pnpm, yarn, composer)
                        every environment installs from; --remove removes them
   whoami               whether this caller counts as a person here, and why

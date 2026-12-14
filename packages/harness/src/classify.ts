@@ -722,6 +722,8 @@ function agentEnvironment(name: string, argv: string[]): Part {
         case 'logs':
         case 'stop':
         case 'switch':
+        // repair recreates one part's container; the data and the volumes stay.
+        case 'repair':
         case 'sweep':
         case 'unshare':
         case 'init':

@@ -71,6 +71,14 @@ export interface EnvRecord {
   /** The running share (roadmap Phase 8), null or absent when not shared. */
   share?: ShareInfo | null;
   op: string | null;
+  /**
+   * Two-environments 1.2: the acts the running start finished (`reserve`, then its steps), and the start before it when
+   * that one was cut off (`from`). Removed when a start ends; present on a record whose operation no longer runs, it is a
+   * start cut off there, and the next one continues from this record.
+   */
+  progress?: Progress;
+  /** Two-environments 1.2: a database copy begun and not yet known to be whole; the next start checks it before trusting it. */
+  copying?: { database: string; from: string; op: string; at: string }[];
   /** Set when sweep wrote this record again from the engine's labels (roadmap 3.4). */
   rebuilt?: string;
   created: string;
@@ -78,6 +86,13 @@ export interface EnvRecord {
 }
 
 export type { DataClass };
+
+export interface Progress {
+  op: string;
+  done: string[];
+  at: string;
+  from?: { op: string; done: string[]; at: string };
+}
 
 export interface ShareInfo {
   address: string;

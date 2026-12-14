@@ -72,6 +72,7 @@ export const COMMANDS: Readonly<Record<string, { options: readonly string[]; pos
   __supervise: { options: [], positionals: [1, 1] },
   switch: { options: ["manifest", "tree"], positionals: [3, 4] },
   reset: { options: ["manifest", "tree"], positionals: [1, 2] },
+  repair: { options: ["manifest", "tree"], positionals: [2, 3] },
   caches: { options: ["remove"], positionals: [1, 1] },
   whoami: { options: [], positionals: [1, 1] },
   home: { options: [], positionals: [1, 1] },

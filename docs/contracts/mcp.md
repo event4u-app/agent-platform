@@ -33,13 +33,13 @@ A tool is named `<area>_<verb>`: lowercase ASCII, one underscore, matching
 `^[a-z][a-z0-9]*_[a-z][a-z0-9]*$`. The area is the thing the tool reads or
 acts on (`session`, `switch`, `limits`); the verb is what it does.
 
-Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`, `run`.
+Verbs *(read by the test)*: `get`, `list`, `find`, `read`, `status`, `whoami`, `plan`, `request`, `propose`, `add`, `decide`, `act`, `start`, `wait`, `send`, `answer`, `interrupt`, `end`, `stop`, `pick`, `toggle`, `extend`, `run`, `repair`.
 
 `status`, `whoami` and `plan` are not verbs in the strict sense. They stay
 because `link_status`, `session_whoami` and `ship_plan` are names other tools
 already call (link contract 1, R10); a new tool takes a real verb. A new verb
 enters this list in the same change as the tool that needs it; `run` came with
-`environment_run`. The read an agent asks before it runs a named action is
+`environment_run`, `repair` with `environment_repair`. The read an agent asks before it runs a named action is
 `actions_list` (area `actions`), not a new verb: `environment_get` already names
 another tool (Nexus, the environment a session works in), and `environment_list`
 would read as a list of environments (council decision, recorded at step 3.1 of
@@ -468,7 +468,9 @@ absent here.
   stay. `environment_status` carries the warnings (environment.md § Warnings).
 - **Acting (tier 2, own scope).** `environment_start` (`up --detach`: an
   operation id at once), `environment_stop`, `environment_toggle` (`switch <env>
-  <name> <value>`: on|off, off|shared|own, built|watch), `environment_run` (`run
+  <name> <value>`: on|off, off|shared|own, built|watch), `environment_repair`
+  (`repair <env> <service>`: one part recreated, the others, the databases and
+  the volumes stay; the state it leaves is the answer), `environment_run` (`run
   <env> <action> [<service>]`: a named action, its exit code and its output as a
   foreign field; a failing action is a result, not `isError`; `shell` is refused,
   it needs a person's terminal) and `lifetime_extend` (`lifetime --extend`, within OQ-7: up to
@@ -529,6 +531,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `environment_start` | 2 | `environment` | environment | environment 5.1: `up --detach` for the server's folder only; no `never` |
 | `environment_stop` | 2 | `environment` | environment | environment 5.1: the server's folder only; slot, data and address stay |
 | `environment_toggle` | 2 | `environment` | environment | environment 5.1: a manifest switch of the server's folder (`switch`, roadmap Phase 6) |
+| `environment_repair` | 2 | `environment` | environment | two-environments 1.2: one part of the server's folder's running environment recreated by name; the others, the data and the volumes stay |
 | `environment_run` | 2 | `environment` | environment | untouched 3.1: one named action in the server's folder's environment; output foreign; never `shell` |
 | `lifetime_extend` | 2 | `environment` | environment | environment 5.1, OQ-7: later only, within the project's maximum or once by the default |
 | `approval_answer` | never | — | — | answering an agent's permission prompt |

@@ -41,6 +41,7 @@ agent-environment mcp serve             # the MCP server for agents (--read-only
 agent-environment switch gps shared     # a switch, a part with its own stack, or a dev server
 agent-environment up --switch worker=on # a switch's state from this start on
 agent-environment reset                 # a fresh copy of the template (a person's act)
+agent-environment repair web            # recreate one part; the others and the data stay
 agent-environment caches --remove       # the shared npm/pnpm/yarn/composer download caches
 agent-environment home                  # where the home is, every store in it and how to delete it
 agent-environment project               # the environment repository above this folder and its members

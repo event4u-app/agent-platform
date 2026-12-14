@@ -13,7 +13,8 @@ import { callerFrom } from "../src/caller.js";
 import { main, realDeps } from "../src/cli.js";
 import { listResources } from "../src/compose.js";
 import { DockerEngine } from "../src/engine.js";
-import { databaseName } from "../src/data.js";
+import { databaseName, mariadb } from "../src/data.js";
+import { type DataServer, loadManifest } from "../src/manifest.js";
 import { dockerRun, tempDir } from "./helpers.js";
 
 const ON = process.env.AE_DOCKER_TESTS === "1";
@@ -88,6 +89,8 @@ test("a database per environment on MariaDB 11: built template, server-side copi
   fs.writeFileSync(path.join(project, "seed", "rows.sql"), "two rows\n");
   fs.writeFileSync(path.join(project, "compose.yml"), COMPOSE);
   fs.writeFileSync(path.join(project, "agent-environment.yml"), manifest(name, server));
+  // The second environment's tree: a required repository without its tree never starts.
+  for (const d of ["www", "seed"]) fs.cpSync(path.join(project, d), path.join(project, ".worktrees", "two", d), { recursive: true });
   const home = path.join(root, "home");
   fs.mkdirSync(home);
   fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "ports.base": port }));
@@ -124,6 +127,15 @@ test("a database per environment on MariaDB 11: built template, server-side copi
 
   assert.equal(await run(["reset", ids[0], "--json"]), 0, out);
   assert.equal(await sql(`SELECT COUNT(*) FROM ${db0}.t`), "2", "reset gives a fresh copy of the template");
+
+  // Two-environments 1.2: the check a cut-off copy gets before it is trusted, against the real server.
+  const dataServer = loadManifest(path.join(project, "agent-environment.yml")).data.server as DataServer;
+  const ctx = { engine, server: dataServer, database: db1, template: rec.template.database as string, password: null };
+  assert.deepEqual(await mariadb.whole(ctx), { whole: true, detail: "1 table(s), 2 row(s)" }, "a whole copy is whole");
+  await sql(`UPDATE ${db1}.t SET v = 'changed' WHERE id = 1`);
+  assert.deepEqual(await mariadb.whole(ctx), { whole: false, detail: `contents differ from ${rec.template.database} in t` }, "same count, other rows: not whole");
+  await sql(`DELETE FROM ${db1}.t WHERE id = 1`);
+  assert.deepEqual(await mariadb.whole(ctx), { whole: false, detail: `rows differ from ${rec.template.database} in t` });
 
   assert.equal(await run(["remove", ids[1], "--data", "--json"]), 0, out);
   assert.equal(await run(["remove", ids[0], "--data", "--json"]), 0, out);
