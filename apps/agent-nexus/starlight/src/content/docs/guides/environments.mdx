@@ -99,7 +99,11 @@ the card shows and again after an action on it, never with the 30-second reading
 with an older Agent Environment the parts come from the trees, without a state),
 offers each switch with the values it takes (on or off, built or watch, off,
 shared or own) and has **Logs** for the whole environment and for each part,
-showing the newest 200 lines under the card. The start dialog shows the expected
+showing the newest 200 lines under the card. When a link between two parts did
+not answer, the card lists it under **Broken links** and, while the environment
+runs, offers **Repair** for each part at either end: that part alone is recreated
+(`agent-nexus environment repair <env> <part>`), the others and the data stay,
+and the card reads the links again. The start dialog shows the expected
 memory of the plan when Agent Environment prints one. Removing data stays a terminal act.
 
 ## Edit while it runs
@@ -223,7 +227,7 @@ client there reach either one. When you open an environment's card from a
 session's status bar, Agent Nexus asks Agent Environment once, read-only
 (`agent-environment doctor --collisions`, run in the session's folder), and
 lists each such name with its network and the projects or containers that hold
-it. Nothing is started, stopped or changed, and no credential is read. A project
+it, in the same words as Agent Environment's own window. Nothing is started, stopped or changed, and no credential is read. A project
 turns the check off with `doctor: { collisions: false }` in its manifest; the
 card then says it is off. `agent-nexus environment collisions [--dir <folder>]
 [--json]` gives the same reading in a terminal.

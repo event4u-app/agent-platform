@@ -427,6 +427,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.environmentActions("shop.main", "box"),
   () => ipc.environmentRun("shop.main", "test"),
   () => ipc.environmentRun("shop.main", "migrate", "box"),
+  () => ipc.environmentRepair("shop.main", "web"),
+  () => ipc.environmentRepair("shop.main", "api_v2", "box"),
   () => ipc.environmentPark("shop.main"),
   () => ipc.environmentUnshare("shop.main"),
   () => ipc.environmentSwitch("shop.main", "search", "on"),

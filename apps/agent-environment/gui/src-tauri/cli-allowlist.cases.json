@@ -945,6 +945,143 @@
         "--json"
       ],
       "allowed": false
+    },
+    {
+      "window": "main",
+      "args": [
+        "doctor",
+        "--collisions",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "doctor",
+        "--collisions",
+        "--manifest",
+        "/work/shop-environment/agent-environment.yml",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "doctor",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "the window reads only the collision check"
+    },
+    {
+      "window": "main",
+      "args": [
+        "doctor",
+        "--collisions",
+        "--manifest",
+        "relative.yml",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "a manifest is a full path"
+    },
+    {
+      "window": "tray",
+      "args": [
+        "doctor",
+        "--collisions",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "the tray does not show collisions"
+    },
+    {
+      "window": "main",
+      "args": [
+        "repair",
+        "shop.main",
+        "api",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "repair",
+        "shop.main",
+        "db_primary.1",
+        "--machine",
+        "s1",
+        "--json"
+      ],
+      "allowed": true
+    },
+    {
+      "window": "main",
+      "args": [
+        "repair",
+        "shop.main",
+        "-rf",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "a service never starts with a dash"
+    },
+    {
+      "window": "main",
+      "args": [
+        "repair",
+        "shop.main",
+        "a b",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "a service has no space"
+    },
+    {
+      "window": "main",
+      "args": [
+        "repair",
+        "shop.main",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "repair names its part"
+    },
+    {
+      "window": "main",
+      "args": [
+        "repair",
+        "shop.main",
+        "api",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "every act names its machine"
+    },
+    {
+      "window": "tray",
+      "args": [
+        "repair",
+        "shop.main",
+        "api",
+        "--machine",
+        "local",
+        "--json"
+      ],
+      "allowed": false,
+      "why": "repair is the main window's"
     }
   ]
 }

@@ -7,6 +7,7 @@ export * from "./lifetime.js";
 export { leftText, sourceText, stateText, tierText } from "./format.js";
 export { setEnvironmentUiLanguage, getLang as environmentUiLanguage, LANGUAGES as ENVIRONMENT_UI_LANGUAGES } from "./i18n/index.js";
 export { EnvironmentCard, type EnvironmentCardProps } from "./components/EnvironmentCard.js";
+export { CollisionLines, type CollisionLinesProps } from "./components/CollisionLines.js";
 export { LifetimePicker, type LifetimePickerProps } from "./components/LifetimePicker.js";
 export { Overview, type OverviewProps } from "./components/Overview.js";
 export { SettingsPage, type SettingsPageProps } from "./components/SettingsPage.js";

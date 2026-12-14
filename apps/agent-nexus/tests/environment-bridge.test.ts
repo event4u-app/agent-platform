@@ -17,6 +17,7 @@ import {
   findEnvironment,
   SWEEP_TIMEOUT_MS,
   timeoutFor,
+  REPAIR_TIMEOUT_MS,
   watchOperation,
   type EnvironmentDeps,
   type EnvironmentSpawn,
@@ -117,6 +118,8 @@ test("timeouts: reads 10 s; acts that change an environment 60 s (the engine sto
   assert.equal(SWEEP_TIMEOUT_MS, 30 * 60_000);
   assert.equal(timeoutFor(["sweep", "--json"]), SWEEP_TIMEOUT_MS, "a sweep may remove several environments, each up to the product's own 600 s teardown");
   assert.ok(SWEEP_TIMEOUT_MS >= 3 * 600_000);
+  assert.equal(timeoutFor(["repair", "shop.main", "web", "--json"]), REPAIR_TIMEOUT_MS, "a recreate waits on the engine up to the product's own 30 minutes");
+  assert.ok(REPAIR_TIMEOUT_MS > 30 * 60_000, "the bridge never cuts a repair off before the product does");
   assert.equal(timeoutFor(["status", "--json", "--services"]), 180_000, "status asks the engine for its services");
   assert.equal(timeoutFor(["lifetime", "shop.main", "--json"]), 10_000, "a lifetime read");
   assert.equal(timeoutFor(["lifetime", "shop.main", "--json", "--extend=1h"]), 180_000, "a lifetime change recreates the gateway");

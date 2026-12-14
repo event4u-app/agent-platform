@@ -12,6 +12,7 @@ export const de: { readonly [K in keyof typeof en]: string } = {
   "app.loading": "Liest von agent-environment …",
   "app.error.cli": "agent-environment hat mit einem Fehler geantwortet: {message}",
   "app.copied": "Adresse kopiert.",
+  "app.repaired": "{service} neu erstellt.",
   "app.start.manifest": "Manifest",
   "app.start.manifestHint": "Der vollständige Pfad zur agent-environment.yml des Projekts.",
   "app.start.tree": "Baum",

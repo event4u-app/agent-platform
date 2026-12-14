@@ -163,6 +163,55 @@ describe("EnvironmentCards, parts, switches and logs (2.1)", () => {
     expect(io.status).toHaveBeenCalledTimes(2);
   });
 
+  const broken = { ...withSwitch, links: [{ from: "web", to: "api", ok: false, detail: "connection refused" }] };
+  const repairIo = () => {
+    const io = rich();
+    io.statusOne = vi.fn(async (id: string) => (io.calls.push(["one", id]), { ok: true, value: { contract: 1, environment: { ...broken, services: web, switchValues: null } } } as EnvironmentAnswer));
+    io.repair = vi.fn(async (id: string, service: string) => (io.calls.push(["repair", id, service]), { ok: true, value: { contract: 1, id, service, recreated: [service], state: "ready", reason: null, links: [] } } as EnvironmentAnswer));
+    return io;
+  };
+
+  it("offers repair for each part at either end of a broken link, recreates that part, then reads again (two-environments 1.3)", async () => {
+    const io = repairIo();
+    await within_(io, <EnvironmentCards envs={[broken as never]} />);
+    expect(screen.getByRole("list", { name: "Broken links" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Repair web" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Repair api" }));
+    await act(async () => {});
+    expect(io.calls).toContainEqual(["repair", "shop-a", "api"]);
+    expect(io.status).toHaveBeenCalledTimes(2);
+    expect(io.calls.filter((c) => c[0] === "one")).toHaveLength(2);
+  });
+
+  it("repairs an environment on another machine by its machine and id, and offers no repair without the call", async () => {
+    const io = repairIo();
+    const remote = { ...broken, machine: "box" };
+    await within_(io, <EnvironmentCards envs={[remote as never]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Repair web" }));
+    await act(async () => {});
+    expect(io.calls).toContainEqual(["repair", "box/shop-a", "web"]);
+    cleanup();
+    const none = rich();
+    await within_(none, <EnvironmentCards envs={[broken as never]} />);
+    expect(screen.getByRole("list", { name: "Broken links" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Repair / })).toBeNull();
+  });
+
+  it("shows a refused repair as the window's notice", async () => {
+    const io = repairIo();
+    io.repair = vi.fn(async () => ({ ok: false, reason: "refused", message: "shop-a is not running", code: 2 }) as EnvironmentAnswer);
+    const toast = vi.fn();
+    render(
+      <EnvironmentsProvider io={io} toast={toast} openUrl={vi.fn()} visible={() => true}>
+        <EnvironmentCards envs={[broken as never]} />
+      </EnvironmentsProvider>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Repair api" }));
+    await act(async () => {});
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "alert", text: expect.stringContaining("shop-a is not running") }));
+  });
+
   it("shows a refused switch as the window's notice", async () => {
     const io = rich({ switch: vi.fn(async () => ({ ok: false, reason: "refused", message: "no such switch", code: 2 }) as EnvironmentAnswer) });
     const toast = vi.fn();
@@ -456,37 +505,49 @@ describe("the session card's collision check (road-to-environments-that-leave-th
     expect(read.mock.calls).toEqual([[`${TREE}/app`], [`${TREE}/api`]]);
   });
 
-  it("names every shared service name, the network and the other projects", async () => {
+  // The same lines as Agent Environment's window (packages/environment-ui's CollisionLines), in the window's language.
+  const EN = {
+    title: "Shared service name",
+    hint: "A client on that network may reach either project.",
+    none: "No shared service names",
+    off: "Collision check off for this project",
+    failed: "Collision check could not be read",
+  };
+  const lines = (panel: HTMLElement) => within(panel).queryAllByTestId("env-collisions");
+
+  it("names every shared service name, the network and the other projects, with the shared component", async () => {
     const panel = await openChip(async () => answer({ environment: "shop-a", check: "on", collisions: [DB, { ...DB, alias: "cache", projects: ["crm"] }] }));
-    expect(within(panel).getByText(t("envcard.collisions.title"))).toBeTruthy();
-    expect(within(panel).getByText(t("envcard.collisions.line", { alias: "db", network: "ae-shared", projects: "billing, crm" }))).toBeTruthy();
-    expect(within(panel).getByText(t("envcard.collisions.line", { alias: "cache", network: "ae-shared", projects: "crm" }))).toBeTruthy();
-    expect(within(panel).getByText(t("envcard.collisions.hint"))).toBeTruthy();
+    expect(lines(panel)).toHaveLength(1);
+    expect(within(panel).getByText(EN.title)).toBeTruthy();
+    const list = within(panel).getByRole("list", { name: EN.title });
+    expect(within(list).getByText("db on ae-shared: answered by billing, crm")).toBeTruthy();
+    expect(within(list).getByText("cache on ae-shared: answered by crm")).toBeTruthy();
+    expect(within(panel).getByText(EN.hint)).toBeTruthy();
   });
 
   it("says when the project switched the check off, and when nothing is shared", async () => {
     let panel = await openChip(async () => answer({ environment: "shop-a", check: "off", collisions: [] }));
-    expect(within(panel).getByText(t("envcard.collisions.off"))).toBeTruthy();
-    expect(within(panel).queryByText(t("envcard.collisions.title"))).toBeNull();
+    expect(within(panel).getByText(EN.off)).toBeTruthy();
+    expect(within(panel).queryByText(EN.title)).toBeNull();
     cleanup();
     panel = await openChip(async () => answer({ environment: "shop-a", check: "on", collisions: [] }));
-    expect(within(panel).getByText(t("envcard.collisions.none"))).toBeTruthy();
+    expect(within(panel).getByText(EN.none)).toBeTruthy();
   });
 
   it("says when the check could not be read, and shows nothing for a folder without an environment", async () => {
     let panel = await openChip(async () => ({ ok: false, reason: "failed", message: "", code: 1 }));
-    expect(within(panel).getByText(t("envcard.collisions.failed"))).toBeTruthy();
+    expect(within(panel).getByText(EN.failed)).toBeTruthy();
     cleanup();
     panel = await openChip(() => Promise.reject(new Error("spawn failed")));
-    expect(within(panel).getByText(t("envcard.collisions.failed"))).toBeTruthy();
+    expect(within(panel).getByText(EN.failed)).toBeTruthy();
     cleanup();
     panel = await openChip(async () => answer({ environment: null, check: null, collisions: [] }));
-    for (const k of ["off", "none", "failed", "title"] as const) expect(within(panel).queryByText(t(`envcard.collisions.${k}`))).toBeNull();
+    expect(lines(panel)).toEqual([]);
   });
 
   it("shows nothing while the reading is under way", async () => {
     const panel = await openChip(() => new Promise<EnvironmentCollisionsAnswer>(() => {}));
-    for (const k of ["off", "none", "failed", "title"] as const) expect(within(panel).queryByText(t(`envcard.collisions.${k}`))).toBeNull();
+    expect(lines(panel)).toEqual([]);
   });
 
   it("never reads for a session without an environment", async () => {
@@ -499,7 +560,10 @@ describe("the session card's collision check (road-to-environments-that-leave-th
   it("speaks German too", async () => {
     setLangForTests("de");
     const panel = await openChip(async () => answer({ environment: "shop-a", check: "on", collisions: [DB] }));
-    expect(within(panel).getByText(t("envcard.collisions.title"))).toBeTruthy();
-    expect(t("envcard.collisions.title")).not.toBe("envcard.collisions.title");
+    expect(within(panel).getByText("Geteilter Dienstname")).toBeTruthy();
+    expect(within(panel).getByText("db in ae-shared: es antworten billing, crm")).toBeTruthy();
+    cleanup();
+    const off = await openChip(async () => answer({ environment: "shop-a", check: "off", collisions: [] }));
+    expect(within(off).getByText("Namensprüfung für dieses Projekt aus")).toBeTruthy();
   });
 });

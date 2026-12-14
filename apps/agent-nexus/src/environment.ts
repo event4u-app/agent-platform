@@ -58,6 +58,11 @@ export const SETUP_TIMEOUT_MS = 30 * 60_000;
  * captures the output; the bridge waits a little longer, so the product's own limit is the one that ends it.
  */
 export const RUN_TIMEOUT_MS = 65 * 60_000;
+/**
+ * `repair` recreates one part (`docker compose up --force-recreate <service>`), which the product gives the engine up
+ * to 30 minutes for (an image pull or a slow build); the bridge waits a little longer, so the product's limit ends it.
+ */
+export const REPAIR_TIMEOUT_MS = 35 * 60_000;
 /** Far above any status of one machine; a larger answer is not Agent Environment's. */
 export const ENVIRONMENT_OUTPUT_CAP = 8 * 1024 * 1024;
 
@@ -142,6 +147,7 @@ export function timeoutFor(args: readonly string[]): number {
   if ((sub === "share" || sub === "lifetime") && args.includes("--preview")) return READ_TIMEOUT_MS;
   if (sub === "sweep") return SWEEP_TIMEOUT_MS;
   if (sub === "run") return RUN_TIMEOUT_MS;
+  if (sub === "repair") return REPAIR_TIMEOUT_MS;
   if (sub === "setup") return SETUP_TIMEOUT_MS;
   // Installing on a machine, a simulated machine's start and uninstalling move a runtime and containers: minutes.
   if (sub === "machine" && (args[1] === "install" || args[1] === "uninstall" || (args[1] === "add" && args.includes("--simulated")))) return SETUP_TIMEOUT_MS;

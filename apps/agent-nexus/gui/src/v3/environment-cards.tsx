@@ -40,7 +40,7 @@ export function WiredCard({ env, detail = false, ...own }: { env: EnvironmentRec
     });
     // A new state in the shared reading (starting → ready, a lifetime that stopped it) makes the parts read before it stale.
   }, [readParts, k, round, env.state]);
-  const { setSwitch, logs: readLogs } = actions;
+  const { setSwitch, repair, logs: readLogs } = actions;
   const merged: EnvironmentRecord = parts ? { ...env, ...parts } : env;
   return (
     <EnvironmentCard
@@ -55,6 +55,7 @@ export function WiredCard({ env, detail = false, ...own }: { env: EnvironmentRec
       onExtend={() => void actions.extend(k)}
       onRemove={() => void actions.park(k)}
       {...(setSwitch ? { onSwitch: (_id: string, name: string, value: string) => void setSwitch(k, name, value) } : {})}
+      {...(repair ? { onRepair: (_id: string, service: string) => void repair(k, service) } : {})}
       {...(readLogs
         ? {
             onLogs: (_id: string, service?: string) =>

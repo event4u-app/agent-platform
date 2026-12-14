@@ -49,6 +49,8 @@ export interface EnvironmentsIo {
   switch?(id: string, name: string, value: string): Promise<ipc.EnvironmentAnswer>;
   /** `logs <env> [<service>] --tail n`. Absent: the card offers no logs. */
   logs?(id: string, tail: number, service?: string): Promise<ipc.EnvironmentAnswer>;
+  /** `repair <env> <service>`: recreates one part whose link is broken. Absent: the card offers no repair. */
+  repair?(id: string, service: string): Promise<ipc.EnvironmentAnswer>;
   /** The start dialog's calls (environment-start.tsx); absent: ipc.ts's. */
   plan?: EnvironmentStartIo["plan"];
   up?: EnvironmentStartIo["up"];
@@ -77,6 +79,7 @@ export const ENVIRONMENTS_IO: EnvironmentsIo = {
   statusOne: (k) => ipc.environmentStatusOne(splitKey(k).id, undefined, true, splitKey(k).machine),
   switch: (k, name, value) => ipc.environmentSwitch(splitKey(k).id, name, value as ipc.EnvironmentSwitchState, splitKey(k).machine),
   logs: (k, tail, service) => ipc.environmentLogs(splitKey(k).id, tail, service, splitKey(k).machine),
+  repair: (k, service) => ipc.environmentRepair(splitKey(k).id, service, splitKey(k).machine),
   plan: START_IO.plan,
   up: START_IO.up,
 };
@@ -110,6 +113,8 @@ export interface EnvironmentActions {
   dismissCredential(id: string): void;
   /** Set one switch; absent when the io cannot. A refusal becomes a notice. */
   setSwitch?(id: string, name: string, value: string): Promise<void>;
+  /** Recreate one part whose link is broken; absent when the io cannot. A refusal becomes a notice. */
+  repair?(id: string, service: string): Promise<void>;
   /** The newest log lines of the environment or one part; null when they could not be read (a notice said why). */
   logs?(id: string, service?: string): Promise<string | null>;
 }
@@ -321,6 +326,7 @@ export function EnvironmentsProvider({
         }),
       dismissCredential: (id) => setCredentials((c) => dropped(c, id)),
       ...(io.switch ? { setSwitch: (id: string, name: string, value: string) => run(id, () => io.switch!(id, name, value)) } : {}),
+      ...(io.repair ? { repair: (id: string, service: string) => run(id, () => io.repair!(id, service)) } : {}),
       ...(io.logs
         ? {
             logs: async (id: string, service?: string) => {

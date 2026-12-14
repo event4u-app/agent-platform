@@ -1,5 +1,5 @@
 {
-  "$comment": "Every agent-environment call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call and the cases file against it). A string is a fixed word; {v: CLASS} is one value matching the class as a whole. Every call on an environment names its machine (--machine local for this one), so a default machine never redirects a window's act. Not here on purpose: remove --data, machine uninstall --data and share are a person's act at a terminal the window does not offer. up --for never is here: the window offers it only when whoami answers person (contract § Who may open), and the CLI decides again on the call. Adding, installing and removing a machine is a person's act the CLI decides on each call too; MACHINE matches local as well, which the CLI refuses as a record name (the Rust regex has no lookahead). timeout_secs on a shape overrides the file's for a call that takes minutes. run takes a named action and never shell (the ACTION class leaves out that one word; the CLI refuses an interactive action with --json as well); a run may last an hour.",
+  "$comment": "Every agent-environment call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call and the cases file against it). A string is a fixed word; {v: CLASS} is one value matching the class as a whole. Every call on an environment names its machine (--machine local for this one), so a default machine never redirects a window's act. Not here on purpose: remove --data, machine uninstall --data and share are a person's act at a terminal the window does not offer. up --for never is here: the window offers it only when whoami answers person (contract § Who may open), and the CLI decides again on the call. Adding, installing and removing a machine is a person's act the CLI decides on each call too; MACHINE matches local as well, which the CLI refuses as a record name (the Rust regex has no lookahead). timeout_secs on a shape overrides the file's for a call that takes minutes. run takes a named action and never shell (the ACTION class leaves out that one word; the CLI refuses an interactive action with --json as well); a run may last an hour. doctor is here only as --collisions, the read a card makes when it opens (it always reads this machine, so it names none; exit 1 with a finding is a reading). repair recreates one named part (SERVICE is a Compose service name, never starting with a dash) and may take as long as the engine's recreate.",
   "program": "agent-environment",
   "timeout_secs": 60,
   "classes": {
@@ -15,7 +15,8 @@
     "ALIAS": "[A-Za-z0-9][A-Za-z0-9._-]{0,252}",
     "TIER": "own-site|own-remote|rented",
     "MEMORY": "[1-9][0-9]{0,5}[mg]",
-    "CPUS": "[1-9][0-9]{0,2}|0\\.[0-9]{1,2}|[1-9][0-9]{0,2}\\.[0-9]{1,2}"
+    "CPUS": "[1-9][0-9]{0,2}|0\\.[0-9]{1,2}|[1-9][0-9]{0,2}\\.[0-9]{1,2}",
+    "SERVICE": "[A-Za-z0-9][A-Za-z0-9._-]{0,62}"
   },
   "commands": [
     { "id": "status", "windows": ["main", "tray"], "args": ["status", "--all-machines", "--json"] },
@@ -27,6 +28,9 @@
     { "id": "extend", "windows": ["main", "tray"], "args": ["lifetime", { "v": "ENV" }, "--extend", { "v": "DURATION" }, "--machine", { "v": "WHERE" }, "--json"] },
     { "id": "actions", "windows": ["main"], "args": ["actions", { "v": "ENV" }, "--machine", { "v": "WHERE" }, "--json"] },
     { "id": "run", "windows": ["main"], "args": ["run", { "v": "ENV" }, { "v": "ACTION" }, "--machine", { "v": "WHERE" }, "--json"], "timeout_secs": 3600 },
+    { "id": "collisions", "windows": ["main"], "args": ["doctor", "--collisions", "--json"] },
+    { "id": "collisions-manifest", "windows": ["main"], "args": ["doctor", "--collisions", "--manifest", { "v": "MANIFEST" }, "--json"] },
+    { "id": "repair", "windows": ["main"], "args": ["repair", { "v": "ENV" }, { "v": "SERVICE" }, "--machine", { "v": "WHERE" }, "--json"], "timeout_secs": 1800 },
     { "id": "settings", "windows": ["main"], "args": ["settings", "--json"] },
     { "id": "settings-set", "windows": ["main"], "args": ["settings", "set", { "v": "SETTING" }, { "v": "DURATION" }, "--json"] },
     { "id": "settings-set-machine", "windows": ["main"], "args": ["settings", "set", "machine.default", { "v": "WHERE" }, "--json"] },

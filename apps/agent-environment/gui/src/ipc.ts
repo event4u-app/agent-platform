@@ -8,6 +8,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import {
+  collisionReadingOf,
   defaultMachineOf,
   errorOf,
   LOCAL_MACHINE,
@@ -16,6 +17,7 @@ import {
   parseSettings,
   type AddMachineRequest,
   type ClockSource,
+  type CollisionReading,
   type EnvironmentRecord,
   type EnvironmentSettings,
   type MachineReading,
@@ -54,6 +56,10 @@ export const ARGS = {
   actions: (id: string, machine: string = LOCAL_MACHINE): string[] => ["actions", id, "--machine", machine, "--json"],
   /** One named action in its containers; never shell, which needs a terminal (the CLI refuses it with --json too). */
   run: (id: string, action: string, machine: string = LOCAL_MACHINE): string[] => ["run", id, action, "--machine", machine, "--json"],
+  /** The collision check (untouched 3.3); doctor always reads this machine. The manifest decides whether the check is on. */
+  collisions: (manifest?: string): string[] => (manifest ? ["doctor", "--collisions", "--manifest", manifest, "--json"] : ["doctor", "--collisions", "--json"]),
+  /** Recreates one part of a running environment (`repair <env> <service>`), for a link that did not answer. */
+  repair: (id: string, service: string, machine: string = LOCAL_MACHINE): string[] => ["repair", id, service, "--machine", machine, "--json"],
   settings: (): string[] => ["settings", "--json"],
   /** The CLI's keys are `clock.<name>` (contract § Settings). */
   setSetting: (key: SettingKey, value: string): string[] => ["settings", "set", `clock.${key}`, value, "--json"],
@@ -188,6 +194,28 @@ export async function runAction(id: string, action: string, machine: string = LO
   }
   if (!o || typeof o.exit !== "number") throw new CliError(errorOf(out.stdout) ?? (out.stderr.trim() || `agent-environment run exited ${out.code}`), out.code);
   return { action, exit: o.exit, output: typeof o.output?.text === "string" ? o.output.text : "", truncated: o.output?.truncated === true };
+}
+
+/** A record's manifest the allowlist's MANIFEST class takes (a full path to a .yml); otherwise doctor reads without one. */
+const MANIFEST_PATH = /^(?:\/|[A-Za-z]:[\\/])[^\x00-\x1f\x7f]{0,1000}\.ya?ml$/;
+
+/**
+ * The collision check for one environment. Doctor exits 1 when it has a finding, which is a reading, so this calls
+ * the Rust command itself rather than runCli; any other exit, an answer that is not JSON, or a refused call is a
+ * reading it could not make, never a clean one.
+ */
+export async function readCollisions(env: EnvironmentRecord): Promise<CollisionReading> {
+  try {
+    const out = await invoke<CliOut>("environment_cli", { args: ARGS.collisions(MANIFEST_PATH.test(env.manifest) ? env.manifest : undefined) });
+    if (out.code !== 0 && out.code !== 1) return { kind: "failed" };
+    return collisionReadingOf(JSON.parse(out.stdout), env.id);
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+export async function repair(id: string, service: string, machine: string = LOCAL_MACHINE): Promise<void> {
+  await runCli(ARGS.repair(id, service, machine));
 }
 
 export async function readSettings(): Promise<EnvironmentSettings> {

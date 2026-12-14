@@ -1,7 +1,8 @@
-import { isRemote, RUNNING_STATES, type EnvironmentRecord, type EnvWarning } from "../contract.js";
+import { brokenLinkParts, isRemote, RUNNING_STATES, type CollisionReading, type EnvironmentRecord, type EnvWarning } from "../contract.js";
 import { leftText } from "../format.js";
 import { fmtTime, t, useLang, type TKey } from "../i18n/index.js";
 import { activeClock, msLeft } from "../lifetime.js";
+import { CollisionLines } from "./CollisionLines.js";
 import { StateBadge } from "./StateBadge.js";
 import { Statements } from "./Statements.js";
 
@@ -26,6 +27,10 @@ export interface EnvironmentCardProps {
   busy?: boolean;
   /** The detail view: each repository of the source record and every failing check on its own line. */
   detail?: boolean;
+  /** Recreate one part whose link is broken (`repair <env> <service>`); offered while it runs, for both ends of a broken link. */
+  onRepair?: (id: string, service: string) => void;
+  /** What the collision check found for this environment; the owner reads it (`doctor --collisions --json`) and passes it. */
+  collisions?: CollisionReading | null;
 }
 
 const PART_KEYS: Record<string, TKey> = { main: "env.card.part.main", tree: "env.card.part.tree", flag: "env.card.part.flag" };
@@ -80,7 +85,7 @@ function SharingLine({ env }: { env: EnvironmentRecord }) {
   );
 }
 
-export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, onSwitch, onLogs, logs, onCloseLogs, busy, detail = false }: EnvironmentCardProps) {
+export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, onSwitch, onLogs, logs, onCloseLogs, busy, detail = false, onRepair, collisions = null }: EnvironmentCardProps) {
   useLang();
   const running = RUNNING_STATES.includes(env.state);
   const warnings = env.warnings ?? [];
@@ -88,6 +93,8 @@ export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onE
     ? env.services.map((s) => ({ name: s.service, detail: s.health ? `${s.state} · ${s.health}` : s.state }))
     : Object.entries(env.trees).map(([repo, tr]) => ({ name: repo, detail: t(PART_KEYS[tr.source] ?? "env.card.part.main") }));
   const switches = Object.entries(env.switches ?? {});
+  const brokenLinks = (env.links ?? []).filter((l) => l.ok === false);
+  const repairable = onRepair && running ? brokenLinkParts(env) : [];
   return (
     <section aria-label={t("env.card.label", { id: env.id })} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-card-foreground">
       <header className="flex items-center justify-between gap-2">
@@ -149,6 +156,28 @@ export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onE
           </li>
         ))}
       </ul>
+      {brokenLinks.length > 0 && (
+        <div className="flex flex-col gap-1 text-xs">
+          <ul aria-label={t("env.card.links.broken")} className="flex flex-col">
+            {brokenLinks.map((l) => (
+              <li key={`${l.from}>${l.to}`} data-testid="env-link-broken" className="flex justify-between gap-2">
+                <span className="text-destructive">{t("env.card.links.line", { from: l.from, to: l.to })}</span>
+                {l.detail && <span className="truncate text-muted-foreground">{l.detail}</span>}
+              </li>
+            ))}
+          </ul>
+          {repairable.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {repairable.map((part) => (
+                <button key={part} type="button" className="rounded border border-border px-2 py-1 text-xs" disabled={busy} onClick={() => onRepair?.(env.id, part)}>
+                  {t("env.card.repair", { part })}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <CollisionLines reading={collisions} />
       {switches.length > 0 && (
         <ul aria-label={t("env.card.switches")} className="flex flex-col gap-1 text-xs">
           {switches.map(([name, state]) => (

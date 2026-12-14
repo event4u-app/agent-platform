@@ -282,3 +282,54 @@ export function shareCredentialOf(value: Record<string, unknown>): ShareCredenti
   if (typeof url !== "string" || typeof user !== "string" || typeof password !== "string" || typeof until !== "string") return null;
   return { url, user, password, until };
 }
+
+/**
+ * One service alias that more than one Compose project (or a container started by hand) answers to on one network
+ * (road-to-environments-that-leave-the-project-untouched 3.3, U-D2). Engine names only, never a folder or a detail text.
+ */
+export interface AliasCollision {
+  alias: string;
+  network: string;
+  /** The holders: Compose project names, `container <name>` for one outside every Compose project. */
+  projects: string[];
+  services: string[];
+}
+
+/** What a window knows of the collision check for one environment: still reading, could not read, or read (on or off). */
+export type CollisionReading = { kind: "reading" } | { kind: "failed" } | { kind: "read"; check: "on" | "off"; collisions: AliasCollision[] };
+
+/** An engine name (network, alias, Compose project, container, service), with the `container ` prefix the product writes. */
+const ENGINE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,199}$/;
+const MAX_COLLISIONS = 50;
+const engineNames = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && ENGINE_NAME.test(x)) : []);
+
+/**
+ * The reading of a `doctor --collisions --json` answer for `envId`: the `alias-collision` findings it is among. Doctor
+ * exits 1 on a finding, so the caller passes the parsed answer whatever the exit; an answer without the check's state,
+ * or one naming an engine it could not read, is a failed reading, never a clean one. Pure.
+ */
+export function collisionReadingOf(json: unknown, envId: string): CollisionReading {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return { kind: "failed" };
+  const o = json as { collisions?: unknown; engine?: unknown; findings?: unknown };
+  if ((o.collisions !== "on" && o.collisions !== "off") || (o.engine !== null && o.engine !== undefined)) return { kind: "failed" };
+  if (o.collisions === "off") return { kind: "read", check: "off", collisions: [] };
+  // A check that was on answers with its findings; without the list it is no clean result.
+  if (!Array.isArray(o.findings)) return { kind: "failed" };
+  const out: AliasCollision[] = [];
+  for (const raw of o.findings) {
+    if (!raw || typeof raw !== "object") continue;
+    const f = raw as Record<string, unknown>;
+    if (f.check !== "alias-collision" || !Array.isArray(f.environments) || !f.environments.includes(envId)) continue;
+    if (typeof f.alias !== "string" || !ENGINE_NAME.test(f.alias) || typeof f.network !== "string" || !ENGINE_NAME.test(f.network)) continue;
+    out.push({ alias: f.alias, network: f.network, projects: engineNames(f.projects), services: engineNames(f.services) });
+    if (out.length >= MAX_COLLISIONS) break;
+  }
+  return { kind: "read", check: "on", collisions: out };
+}
+
+/** The parts at either end of a link that did not answer at the last reading, once each, sorted: what `repair` is offered for. */
+export function brokenLinkParts(env: Pick<EnvironmentRecord, "links">): string[] {
+  const parts = new Set<string>();
+  for (const l of env.links ?? []) if (l.ok === false) for (const p of [l.from, l.to]) if (p) parts.add(p);
+  return [...parts].sort();
+}
