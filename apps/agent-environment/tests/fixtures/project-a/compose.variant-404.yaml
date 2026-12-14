@@ -1,0 +1,6 @@
+# A broken variant: the API looks in a schema that has none of the app's
+# tables, so it answers 404 where the frontend expects its data.
+services:
+  api:
+    environment:
+      PGRST_DB_SCHEMAS: public

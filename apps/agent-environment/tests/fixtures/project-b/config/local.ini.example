@@ -1,0 +1,2 @@
+; Copy to local.ini and change what your machine needs; local.ini is not committed.
+shop.greeting = "hello from the example config"

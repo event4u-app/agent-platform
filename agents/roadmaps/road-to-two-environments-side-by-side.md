@@ -70,30 +70,36 @@ against a real engine, then on two machines, then on a real project **left uncha
 
 ## Phase 0 — Fixture projects the platform brings
 
-- [ ] **0.1 Project A.** A small HTTP frontend, an API, a database and a worker in plain Compose.
+- [x] **0.1 Project A.** A small HTTP frontend, an API, a database and a worker in plain Compose.
       Two variants for the negative tests: one answers 404 at the expected path, one answers 200
       from the wrong service (`AE:src/probe.ts:21` accepts both today).
-- [ ] **0.2 Project B.** Two repositories, a nested module, fixed service names, a deliberately
+      done (2026-12-13): `AE:tests/fixtures/project-a` with both variants; the driver tells them apart, AE still calls them `ready` (F6, `todo` until the truth file's 2.2) — `PL:docs/evidence/environment-pair-reading.md` § Phase 0.
+- [x] **0.2 Project B.** Two repositories, a nested module, fixed service names, a deliberately
       shared external test network plus a private network, a service alias on the shared network,
       local config files, a nested start command, a build and live reload; a PHP part with the
       default session cookie and a Node part with a dev server proxying to a fixed address. The
       shared test network is created by the test and belongs only to it.
-- [ ] **0.3 In CI against a real engine.** Both fixtures start under Agent Environment on a Linux
+      done (2026-12-13): `AE:tests/fixtures/project-b` + `project-b-shared` (cloned to `modules/shared` by the driver); network, alias, local config, nested start, two builds, `node --watch`, PHP session — reading page § Phase 0.
+- [x] **0.3 In CI against a real engine.** Both fixtures start under Agent Environment on a Linux
       runner; the fingerprint test of the untouched file (1.1) runs before and after.
-- [ ] **0.4 Reproduced defects as fixtures.** The two defects reproduced in round `-k`
+      done (2026-12-13): `PL:.github/workflows/environment-engine.yml` runs `AE:tests/pair-project-{a,b}.test.ts` with the fingerprint (`AE:tests/tree-fingerprint.ts`) before, during and after; A is clean, B's mount-point stub (F2) runs as a `todo` until untouched 2.1.
+- [x] **0.4 Reproduced defects as fixtures.** The two defects reproduced in round `-k`
       (nested-repository order, lost alias) are cases of Project B; the forbidden-host refusal is
       proven against a decoy main stack started by the test.
+      done (2026-12-13): both defects are `todo` cases of `AE:tests/pair-project-b.test.ts` (F2/U5 wider than first written, F3/U6); the refusal and the decoy's unreachability by name are asserted, by address on Linux only (F4).
 
 ## Phase 1 — A first start survives
 
-- [ ] **1.1 Synthetic first start.** Empty volume, test profile: setup runs once; a second start
+- [x] **1.1 Synthetic first start.** Empty volume, test profile: setup runs once; a second start
       on the existing volume works too. Every fault on the way is recorded on the reading page
       with a wrapper answer or a named limit (R2).
+      done (2026-12-13): project A sets up once, keeps its data over stop/start and remove/up (`AE:tests/pair-project-a.test.ts`); faults F1–F6 with their answers on the reading page § Phase 1.
 - [ ] **1.2 Setup, start, check, repair are four acts.** A normal `up` never repeats the whole
       setup; a failed component is repaired by name, the others stay; no re-seed without a stated
       reason. After an abort between reservation and start, during setup, and after setup, a
       reopen continues from its own state; an unclear data initialisation is checked, never run
       blindly a second time.
+      open (2026-12-13): what holds is measured — a second `up`/`start` repeats no setup and keeps the data (1.1's test). What is missing is product work in the `up` pipeline (`AE:src/environment.ts` `runUp`): repair of one service by name, and resume after an abort at reservation, data or start, with fault-injection tests at each step. It changes the module lanes A and B are editing now, so it waits for them to land.
 
 ## Phase 2 — Two side by side
 
@@ -103,6 +109,7 @@ against a real engine, then on two machines, then on a real project **left uncha
       socket mounts, `network_mode: host`, fixed container names a script relies on, volumes
       shared with another stack, networks expected outside the stack, setup steps that start
       containers themselves. One row per feature: kept, kept by the overlay, or a gap.
+      open (2026-12-13): the inventory is taken (reading page § 2.1: A 0 gaps, B 3, consumer 7 manifest/source + 2 build gaps), before untouched 2.1–2.2 on purpose (K2 order); the step's condition "after the transform fixes" is not met yet, so B's three rows are re-read when those land and the step is ticked then. Found: the overlay passes `~/.ssh`, secret files and a socket mount through (untouched 1.4).
 - [ ] **2.2 The engine spike, time-boxed.** Separate main containers were the owner's own
       expectation, so the mode is tried, not left to a gate nobody measures. Declared before it
       runs: a time-box of three working days; the subjects (fixture B and the owner's project,
@@ -111,6 +118,7 @@ against a real engine, then on two machines, then on a real project **left uncha
       with identical inner names and ports, removing A leaves B working; resource accounting read
       at the main container's cgroup (an inner engine reported 0 B per container); teardown leaves
       nothing. Result and the inventory's gaps it closes on the reading page.
+      open (2026-12-13): declared and committed before the run (reading page § 2.2); project B passes P1–P6 in two simulated machines on the owner's Mac (`AE:tests/pair-engine-spike.test.ts`); the consumer subject needs the owner's registry token, `.env` and SSH key file — a run on the owner's machine inside the time-box (until 2026-12-16) decides the verdict.
 - [ ] **2.3 Two modes compared — only when both are credible.** When 2.2 passed: the same stack
       with the same sources and data in both modes, 1, 2 and 4 instances; memory at rest and at the
       build peak, CPU, extra disk, time to a usable preview (cold and warm), leftovers after
@@ -124,10 +132,12 @@ against a real engine, then on two machines, then on a real project **left uncha
       while B runs · a hand-started copy of B beside A is reported by the collision check · the
       frontend connections (browser → web → login, browser → API, dev server → API, API → DB,
       cache, queue, files, mail) · one deliberately wrong connection that must fail `verified`.
-- [ ] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
+      open (2026-12-13): automated in `AE:tests/pair-matrix.test.ts`, in the CI job. Pass on project A: routes, data markers, a job once in A, edit/delete/rename, switch, restart, `remove A`, browser → web/API, API/worker → database. `todo`: the collision check (untouched 3.3), the concurrent login on B (fails as predicted; untouched 3.2 / room file), dev server → API (F3, untouched 2.2), the wrong connection failing `verified` (A's variants, truth 2.2). Missing: cache, queue, files and mail rows — neither fixture has those parts yet. Reading page § 2.4.
+- [x] **2.5 Measurement rules.** Per run: machine, engine limit, base load, profile, commit per
       repository, image IDs, data class, cache cold or warm, time to `verified`, memory peak, disk
       delta, leftovers after `remove`. Ten paired runs per core profile in alternating order;
       median and maximum; no p95 from ten runs.
+      done (2026-12-13): the rules are code (`AE:tests/pair-measure.ts` + test; runner `AE:tests/pair-measure-run.test.ts`); ten paired runs each of `notes` and `shop` on the owner's Mac under heavy foreign load, records in `PL:docs/evidence/environment-pair-runs-2026-12-13.jsonl`, table on the reading page § 2.5. Time is to `ready` until `verified` exists (truth 2.2), named in every record.
 - [ ] **2.6 Gate G-pair.** 2.4 passes on both fixtures in CI and on two machines (the owner's Mac
       and one machine of the machine model) with `road-to-an-environment-that-says-what-it-runs`
       Phases 1–3 in place. The result names which room-file gates fired.

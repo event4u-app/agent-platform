@@ -1,0 +1,243 @@
+// The matrix of road-to-two-environments-side-by-side 2.4 on the real engine,
+// only with AE_DOCKER_TESTS=1: two environments of one project, A and B, from
+// two worktrees, side by side. Project A carries the data, job, tree, switch,
+// restart and removal rows; project B the concurrent-login row (two logins in
+// one browser context, cookies kept per host name as a browser keeps them).
+// Rows whose fix is owed elsewhere run as `todo` with the step that owes it.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+
+import { listResources } from "../src/compose.js";
+import { dockerRun } from "./helpers.js";
+import { CookieJar, SKIP, addTree, aeHome, containerOf, eventually, execIn, git, http, materialize, pairTemp } from "./pair.js";
+
+const MANIFEST_A = (project: string, repo: string): string => `version: 1
+project: ${project}
+repositories:
+  app: { path: ${JSON.stringify(repo)}, main: true }
+compose:
+  repository: app
+  files: [compose.yaml]
+gateway:
+  routes:
+    - { path: /, service: web, port: 80 }
+    - { path: /api/, service: api, port: 3000, strip: true }
+env:
+  api:
+    values:
+      PGRST_DB_URI: "postgres://authenticator:authenticator@db:5432/notes"
+links:
+  - { from: worker, to: db, probe: "pg_isready -h db -q", timeout: 180 }
+switches:
+  worker: { default: on, services: [worker] }
+data: { class: synthetic }
+lifetime: { lifetime: 30m }
+`;
+
+const json = async (url: string): Promise<any> => JSON.parse((await http(url)).body);
+
+test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal stay in their own environment", { skip: SKIP, timeout: 1_800_000 }, async (t) => {
+  const { suffix, portBase } = await dockerRun(2);
+  const root = pairTemp(t, "aepair-m-");
+  const repo = materialize("project-a", path.join(root, "notes"));
+  const trees = { a: addTree(repo, "a"), b: addTree(repo, "b") };
+  const profile = path.join(root, "profile");
+  fs.mkdirSync(profile);
+  const project = `notes-${suffix}`;
+  const manifest = path.join(profile, "agent-environment.yml");
+  fs.writeFileSync(manifest, MANIFEST_A(project, repo));
+  const ae = aeHome(root, portBase);
+  const ids = { a: `${project}.a`, b: `${project}.b` };
+  t.after(async () => {
+    await ae.purge(ids.a);
+    await ae.purge(ids.b);
+  });
+
+  const urls: Record<"a" | "b", string> = { a: "", b: "" };
+  for (const k of ["a", "b"] as const) {
+    const up = await ae.run(["up", "--manifest", manifest, "--tree", k, "--json"], trees[k]);
+    assert.equal(up.code, 0, up.out);
+    urls[k] = up.result?.url as string;
+  }
+  assert.notEqual(urls.a, urls.b, "two addresses");
+
+  await t.test("routes: both answer the frontend and the API", async () => {
+    for (const k of ["a", "b"] as const) {
+      assert.match((await http(urls[k])).body, /content="notes-web"/);
+      assert.equal((await eventually(60, async () => (await http(`${urls[k]}api/health`)).status === 200)), true);
+    }
+  });
+
+  await t.test("test data: a marker written in A is only in A, one written in B only in B", async () => {
+    for (const k of ["a", "b"] as const) {
+      const r = await http(`${urls[k]}api/notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: `marker-${k}-${suffix}` }) });
+      assert.equal(r.status, 201, r.body);
+    }
+    const a = (await json(`${urls.a}api/notes`)).map((n: { body: string }) => n.body);
+    const b = (await json(`${urls.b}api/notes`)).map((n: { body: string }) => n.body);
+    assert.ok(a.includes(`marker-a-${suffix}`) && !a.includes(`marker-b-${suffix}`), JSON.stringify(a));
+    assert.ok(b.includes(`marker-b-${suffix}`) && !b.includes(`marker-a-${suffix}`), JSON.stringify(b));
+  });
+
+  await t.test("a job queued in A runs once, by A's worker", async () => {
+    const payload = `job-a-${suffix}`;
+    assert.equal((await http(`${urls.a}api/jobs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ payload }) })).status, 201);
+    assert.ok(await eventually(60, async () => (await json(`${urls.a}api/jobs?payload=eq.${payload}`))[0]?.done_by != null), "the job ran");
+    await new Promise((r) => setTimeout(r, 3000));
+    const [job] = await json(`${urls.a}api/jobs?payload=eq.${payload}`);
+    const workerA = await containerOf(ae.engine, ids.a, "worker");
+    assert.equal(job.runs, 1, "exactly once");
+    assert.ok(workerA.startsWith(job.done_by), `run by A's worker (${workerA}), not ${job.done_by}`);
+    assert.deepEqual(await json(`${urls.b}api/jobs?payload=eq.${payload}`), [], "B never saw it");
+  });
+
+  await t.test("a change only in A's tree shows only in A: an edit, a delete and a rename", async () => {
+    const site = path.join(trees.a, "web", "site");
+    fs.writeFileSync(path.join(site, "index.html"), fs.readFileSync(path.join(site, "index.html"), "utf8").replace(">unchanged<", ">changed in a<"));
+    fs.rmSync(path.join(site, "about.html"));
+    fs.renameSync(path.join(site, "old.html"), path.join(site, "new.html"));
+    assert.match((await http(urls.a)).body, /changed in a/);
+    assert.match((await http(urls.b)).body, />unchanged</);
+    assert.equal((await http(`${urls.a}about.html`)).status, 404);
+    assert.equal((await http(`${urls.b}about.html`)).status, 200);
+    assert.equal((await http(`${urls.a}old.html`)).status, 404);
+    assert.equal((await http(`${urls.a}new.html`)).status, 200);
+    assert.equal((await http(`${urls.b}old.html`)).status, 200);
+    assert.equal((await http(`${urls.b}new.html`)).status, 404);
+    git(trees.a, "checkout", "--", ".");
+    git(trees.a, "clean", "-fdq");
+  });
+
+  await t.test("a switch off → on → off: A's worker stops and starts, B's keeps running", async () => {
+    const running = async (id: string): Promise<boolean> => (await listResources(ae.engine, { owned: true, id })).some((r) => r.kind === "container" && r.labels["com.docker.compose.service"] === "worker" && r.state === "running");
+    for (const state of ["off", "on", "off"]) {
+      const r = await ae.run(["switch", ids.a, "worker", state, "--json"], trees.a);
+      assert.equal(r.code, 0, r.out);
+      assert.equal(await running(ids.a), state === "on", `A's worker after ${state}`);
+      assert.equal(await running(ids.b), true, `B's worker after A's ${state}`);
+    }
+    assert.equal((await ae.run(["switch", ids.a, "worker", "on", "--json"], trees.a)).code, 0);
+  });
+
+  await t.test("restart: A stops and starts with its data; B answers throughout", async () => {
+    assert.equal((await ae.run(["stop", ids.a, "--json"], trees.a)).code, 0);
+    assert.equal((await http(`${urls.b}api/health`)).status, 200, "B while A is stopped");
+    const start = await ae.run(["start", ids.a, "--json"], trees.a);
+    assert.equal(start.code, 0, start.out);
+    assert.ok(await eventually(60, async () => JSON.stringify(await json(`${urls.a}api/notes`)).includes(`marker-a-${suffix}`)));
+  });
+
+  await t.test("the frontend's connections: browser → web, browser → API, API → database, worker → database", async () => {
+    for (const k of ["a", "b"] as const) {
+      assert.equal((await http(urls[k])).status, 200, "browser → web");
+      assert.equal((await http(`${urls[k]}api/notes`)).status, 200, "browser → API (API → database answers with rows)");
+      const worker = await containerOf(ae.engine, ids[k], "worker");
+      assert.equal((await execIn(ae.engine, worker, ["pg_isready", "-h", "db", "-q"])).code, 0, "worker → database");
+    }
+  });
+
+  await t.test("a hand-started copy of B's API beside it is reported by the collision check", { todo: "road-to-environments-that-leave-the-project-untouched 3.3: doctor reports an alias present from more than one Compose project" }, async () => {
+    const net = (await listResources(ae.engine, { owned: true, id: ids.b })).find((r) => r.kind === "network")?.name as string;
+    const copy = `pairhand-${suffix}`;
+    // Removed here, not after the test: attached to B's network it would keep that network from being removed.
+    const started = await ae.engine.run(["run", "-d", "--name", copy, "--network", net, "--network-alias", "api", "--label", `pairtest=${suffix}`, "nginx:1.27-alpine"]);
+    assert.equal(started.code, 0, `the hand-started copy runs: ${started.stderr}`);
+    try {
+      const doctor = await ae.run(["doctor", "--json"], trees.b);
+      const report = JSON.parse(doctor.out.slice(doctor.out.indexOf("{"))) as { findings?: unknown[] };
+      // A finding of its own: the alias `api`, on B's network, from more than one Compose project.
+      const named = (report.findings ?? []).filter((f) => /collision/i.test(JSON.stringify(f)) && JSON.stringify(f).includes('"api"') && JSON.stringify(f).includes(net));
+      assert.equal(named.length, 1, "doctor names the alias api on B's network once");
+    } finally {
+      await ae.engine.run(["rm", "-f", started.stdout.trim()]);
+    }
+  });
+
+  // The row "one deliberately wrong connection fails `verified`" is project A's two broken variants
+  // (pair-project-a.test.ts), a todo until road-to-an-environment-that-says-what-it-runs 2.2.
+
+  await t.test("remove A while B runs: B keeps answering with its data, nothing of A is left", async () => {
+    assert.equal((await ae.run(["remove", ids.a, "--data", "--json"], trees.a)).code, 0);
+    assert.deepEqual(await listResources(ae.engine, { owned: true, id: ids.a }), []);
+    assert.equal((await http(`${urls.b}api/health`)).status, 200);
+    assert.match(JSON.stringify(await json(`${urls.b}api/notes`)), new RegExp(`marker-b-${suffix}`));
+  });
+  await ae.run(["remove", ids.b, "--data", "--json"], trees.b);
+});
+
+test("2.4 matrix on project B: two logins in one browser context at the same time, logout in A leaves B", { skip: SKIP, timeout: 1_800_000 }, async (t) => {
+  const { suffix, portBase } = await dockerRun(2);
+  const root = pairTemp(t, "aepair-l-");
+  const shop = materialize("project-b", path.join(root, "shop"));
+  const shared = materialize("project-b-shared", path.join(shop, "modules", "shared"));
+  fs.copyFileSync(path.join(shop, "config", "local.ini.example"), path.join(shop, "config", "local.ini"));
+  const trees = { a: addTree(shop, "a"), b: addTree(shop, "b") };
+  for (const k of ["a", "b"] as const) fs.copyFileSync(path.join(shop, "config", "local.ini"), path.join(trees[k], "config", "local.ini"));
+  const profile = path.join(root, "profile");
+  fs.mkdirSync(profile);
+  const project = `shop-${suffix}`;
+  const manifest = path.join(profile, "agent-environment.yml");
+  fs.writeFileSync(
+    manifest,
+    `version: 1
+project: ${project}
+repositories:
+  app: { path: ${JSON.stringify(shop)}, main: true }
+  shared: { path: ${JSON.stringify(shared)} }
+compose:
+  repository: app
+  files: [compose.yaml]
+  env:
+    values: { SHOP_SHARED_NETWORK: "pairtest-${suffix}" }
+gateway:
+  routes:
+    - { path: /, service: node, port: 5173 }
+    - { path: /php/, service: php, port: 8080, strip: true }
+data: { class: synthetic }
+lifetime: { lifetime: 30m }
+`,
+  );
+  const ae = aeHome(root, portBase);
+  const ids = { a: `${project}.a`, b: `${project}.b` };
+  t.after(async () => {
+    await ae.purge(ids.a);
+    await ae.purge(ids.b);
+  });
+  const urls: Record<"a" | "b", string> = { a: "", b: "" };
+  for (const k of ["a", "b"] as const) {
+    const up = await ae.run(["up", "--manifest", manifest, "--tree", k, "--json"], trees[k]);
+    assert.equal(up.code, 0, up.out);
+    urls[k] = up.result?.url as string;
+  }
+  assert.ok(await eventually(60, async () => (await http(`${urls.a}php/`)).status === 200 && (await http(`${urls.b}php/`)).status === 200));
+
+  const browser = new CookieJar();
+  await browser.fetch(`${urls.a}php/login.php?user=alice`);
+  await browser.fetch(`${urls.b}php/login.php?user=bob`);
+  const whoA = JSON.parse((await browser.fetch(`${urls.a}php/`)).body).user;
+  const whoB = JSON.parse((await browser.fetch(`${urls.b}php/`)).body).user;
+  // Both environments sit on 127.0.0.1 and differ only in port; a browser keeps one PHPSESSID for the host, so the
+  // second login replaces the first. Host names per environment (room file) or a cookie name per environment by a
+  // mounted setting (untouched 3.2) are the answers under test.
+  await t.test("both logins hold at the same time", { todo: "road-to-environments-that-leave-the-project-untouched 3.2 / room file host names: one cookie jar per host name" }, () => {
+    assert.deepEqual({ a: whoA, b: whoB }, { a: "alice", b: "bob" });
+  });
+  await browser.fetch(`${urls.a}php/logout.php`);
+  const afterLogout = { a: JSON.parse((await browser.fetch(`${urls.a}php/`)).body).user, b: JSON.parse((await browser.fetch(`${urls.b}php/`)).body).user };
+  // Only meaningful once both logins held: alice was logged in, her logout ended her session alone.
+  await t.test("logout in A leaves B logged in", { todo: "road-to-environments-that-leave-the-project-untouched 3.2 / room file host names" }, () => {
+    assert.deepEqual({ before: { a: whoA, b: whoB }, after: afterLogout }, { before: { a: "alice", b: "bob" }, after: { a: null, b: "bob" } });
+  });
+  // Separate browser contexts (one per environment) are the control: each environment's sessions are its own.
+  const jarA = new CookieJar();
+  const jarB = new CookieJar();
+  await jarA.fetch(`${urls.a}php/login.php?user=carol`);
+  await jarB.fetch(`${urls.b}php/login.php?user=dave`);
+  assert.equal(JSON.parse((await jarA.fetch(`${urls.a}php/`)).body).user, "carol", "A's own context is logged in");
+  await jarA.fetch(`${urls.a}php/logout.php`);
+  assert.equal(JSON.parse((await jarA.fetch(`${urls.a}php/`)).body).user, null, "A's logout ended A's session");
+  assert.equal(JSON.parse((await jarB.fetch(`${urls.b}php/`)).body).user, "dave", "with a context each, logout in A leaves B");
+  for (const k of ["a", "b"] as const) await ae.run(["remove", ids[k], "--data", "--json"], trees[k]);
+});

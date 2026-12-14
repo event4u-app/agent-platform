@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="service" content="notes-web">
+  <title>Notes</title>
+</head>
+<body>
+  <h1>Notes</h1>
+  <p id="change">unchanged</p>
+  <ul id="notes"></ul>
+  <script>
+    fetch("/api/notes").then((r) => r.json()).then((rows) => {
+      for (const n of rows) document.getElementById("notes").insertAdjacentHTML("beforeend", "<li></li>");
+      document.querySelectorAll("#notes li").forEach((li, i) => (li.textContent = rows[i].body));
+    });
+  </script>
+</body>
+</html>

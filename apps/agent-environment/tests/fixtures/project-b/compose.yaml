@@ -1,0 +1,39 @@
+# A shop: a PHP backend and a Node frontend with a dev server. Written for one
+# copy on one machine: fixed container names and host ports, a test network
+# shared with other stacks on this machine (created outside this file), a
+# private network, local config files and a shared module checked out inside
+# this repository as a repository of its own (modules/shared).
+services:
+  php:
+    build: ./php
+    container_name: shop-php
+    command: ["sh", "-c", "cd /srv/app && ./bin/start.sh"]
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./php/public:/srv/app/public
+      - ./bin:/srv/app/bin:ro
+      - ./config/local.ini:/usr/local/etc/php/conf.d/zz-local.ini:ro
+      - ./modules/shared:/srv/shared:ro
+    networks:
+      shared:
+        aliases:
+          - backend
+      private: {}
+  node:
+    build: ./node
+    container_name: shop-node
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./node:/srv/node
+      - ./modules/shared:/srv/shared:ro
+    networks:
+      - shared
+networks:
+  shared:
+    external: true
+    name: ${SHOP_SHARED_NETWORK:-shop-shared}
+  private: {}
