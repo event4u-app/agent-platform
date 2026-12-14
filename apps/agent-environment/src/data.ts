@@ -26,6 +26,11 @@ export interface DatabaseStrategy {
   exists(ctx: DbContext): Promise<boolean>;
   /** Makes `database` as a copy of the template; returns how it was copied. */
   create(ctx: DbContext): Promise<string>;
+  /**
+   * Two-environments 1.2: whether `database`, a copy of the template that was cut off, is whole. Read only; a copy the
+   * check cannot vouch for is not whole.
+   */
+  whole(ctx: DbContext): Promise<{ whole: boolean; detail: string }>;
   /** Makes `database` empty (a template about to be built). */
   createEmpty(ctx: DbContext): Promise<void>;
   drop(ctx: DbContext): Promise<void>;
@@ -69,6 +74,10 @@ export const postgres: DatabaseStrategy = {
     check(ctx);
     await run(ctx, ["psql", "-U", ctx.server.user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE "${ctx.database}" TEMPLATE "${source(ctx)}"`], `creating ${ctx.database} from ${source(ctx)}`);
     return "template";
+  },
+  async whole(ctx) {
+    // CREATE DATABASE … TEMPLATE is one statement: the database exists whole or not at all.
+    return { whole: await postgres.exists(ctx), detail: "a copy by CREATE DATABASE … TEMPLATE exists whole or not at all" };
   },
   async createEmpty(ctx) {
     check(ctx);
@@ -126,6 +135,61 @@ function mysqlFamily(engine: "mysql" | "mariadb"): DatabaseStrategy {
       // The pipe runs inside the server container's own shell; both names passed the SAFE pattern above.
       await run(ctx, ["sh", "-c", `${dump} -u ${ctx.server.user} --single-transaction --routines --triggers ${tpl} | ${client} -u ${ctx.server.user} ${ctx.database}`], `copying ${tpl} into ${ctx.database}`);
       return "dump";
+    },
+    async whole(ctx) {
+      check(ctx);
+      const tpl = source(ctx);
+      const tablesOf = async (db: string): Promise<string[]> =>
+        (await sql(ctx, `SELECT table_name FROM information_schema.tables WHERE table_schema = '${db}' AND table_type = 'BASE TABLE' ORDER BY table_name`, `listing the tables of ${db}`))
+          .split(/\r?\n/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+      const othersOf = async (db: string): Promise<number> =>
+        Number(
+          (
+            await sql(
+              ctx,
+              `SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = '${db}') + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = '${db}') + (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = '${db}')`,
+              `reading what ${db} holds`,
+            )
+          ).trim() || "0",
+        );
+      const want = await tablesOf(tpl);
+      const have = await tablesOf(ctx.database);
+      if (want.join("\n") !== have.join("\n")) return { whole: false, detail: `${have.length} of ${want.length} table(s) of ${tpl}` };
+      if (!want.every((t) => TABLE.test(t))) return { whole: false, detail: `a table name of ${tpl} the check does not read` };
+      if ((await othersOf(tpl)) !== (await othersOf(ctx.database))) return { whole: false, detail: `its views, routines and triggers differ from ${tpl}'s` };
+      const rowsOf = async (db: string): Promise<Map<string, string>> =>
+        new Map(
+          want.length
+            ? (await sql(ctx, want.map((t) => `SELECT '${t}', COUNT(*) FROM \`${db}\`.\`${t}\``).join(" UNION ALL "), `counting the rows of ${db}`))
+                .split(/\r?\n/)
+                .map((l) => l.trim().split(/\s+/))
+                .filter((p) => p.length === 2)
+                .map((p) => [p[0] as string, p[1] as string] as const)
+            : [],
+        );
+      const a = await rowsOf(tpl);
+      const b = await rowsOf(ctx.database);
+      const off = want.filter((t) => a.get(t) === undefined || a.get(t) !== b.get(t));
+      if (off.length) return { whole: false, detail: `rows differ from ${tpl} in ${off.join(", ")}` };
+      // The contents too, not only the counts: CHECKSUM TABLE reads every row of both (a rare path, after a cut-off copy).
+      const sumsOf = async (db: string): Promise<Map<string, string>> =>
+        new Map(
+          want.length
+            ? (await sql(ctx, `CHECKSUM TABLE ${want.map((t) => `\`${db}\`.\`${t}\``).join(", ")}`, `reading the checksums of ${db}`))
+                .split(/\r?\n/)
+                .map((l) => l.trim().split(/\s+/))
+                .filter((p) => p.length === 2)
+                .map((p) => [(p[0] as string).slice((p[0] as string).indexOf(".") + 1), p[1] as string] as const)
+            : [],
+        );
+      const sa = await sumsOf(tpl);
+      const sb = await sumsOf(ctx.database);
+      const changed = want.filter((t) => sa.get(t) === undefined || sa.get(t) === "NULL" || sa.get(t) !== sb.get(t));
+      if (changed.length) return { whole: false, detail: `contents differ from ${tpl} in ${changed.join(", ")}` };
+      const rows = [...a.values()].reduce((n, v) => n + Number(v), 0);
+      return { whole: true, detail: `${want.length} table(s), ${rows} row(s)` };
     },
     async createEmpty(ctx) {
       check(ctx);

@@ -21,6 +21,7 @@ import { sweepCommand } from "./commands/sweep.js";
 import { opWorker, upCommand } from "./commands/up.js";
 import { switchCommand } from "./commands/switch.js";
 import { resetCommand } from "./commands/reset.js";
+import { repairCommand } from "./commands/repair.js";
 import { actionsCommand, runCommand } from "./commands/run.js";
 import { cachesCommand } from "./commands/caches.js";
 import { whoamiCommand } from "./commands/whoami.js";
@@ -100,7 +101,7 @@ async function askTerminal(question: string): Promise<string | null> {
  * environment. Settings, home, whoami, doctor, caches and sweep always read this machine, so the
  * default can be read and changed here and this machine's own sweep keeps its own environments.
  */
-const DEFAULTED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "switch", "reset", "unshare", "share", "actions", "run"]);
+const DEFAULTED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "switch", "reset", "repair", "unshare", "share", "actions", "run"]);
 
 const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup", "machine", "__ship", "profile"]);
 
@@ -150,6 +151,8 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return switchCommand(c);
     case "reset":
       return resetCommand(c);
+    case "repair":
+      return repairCommand(c);
     case "caches":
       return cachesCommand(c);
     case "whoami":
