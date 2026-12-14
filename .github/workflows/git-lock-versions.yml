@@ -62,6 +62,26 @@ jobs:
         run: |
           cat "locks-${{ matrix.git }}.md"
           { echo "### ${{ matrix.git }}"; grep '^absolute lock rename/unlink after swap:' "locks-${{ matrix.git }}.md" || echo "no verdict (incomplete run)"; } >> "$GITHUB_STEP_SUMMARY"
+      # The closing row: a released git (latest tag or the runner's) that commits and rolls back no lock by its absolute
+      # path closes 5.5f, so that run fails and GitHub mails whoever last edited the schedule. master is not a release
+      # and only leaves a notice. A `yes` or an incomplete run passes here (an incomplete run is red from the step above).
+      - name: Flag env-repository 5.5f's closing row
+        if: always()
+        env:
+          WHICH: ${{ matrix.git }}
+        run: |
+          line=$(grep -m1 '^absolute lock rename/unlink after swap:' "locks-$WHICH.md" 2>/dev/null || true)
+          case "$line" in
+            "absolute lock rename/unlink after swap: no,"*)
+              if [ "$WHICH" = master ]; then
+                echo "::notice::git master no longer names its lock files by absolute path; 5.5f closes when a release does ($line)"
+              else
+                echo "::error::env-repository 5.5f can close: $WHICH git names no lock file by absolute path after the swap ($line)"
+                echo "**5.5f can close: $WHICH reports no absolute lock call.**" >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+              ;;
+          esac
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

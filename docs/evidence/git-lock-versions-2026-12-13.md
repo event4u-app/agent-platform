@@ -3,8 +3,7 @@
 Question (roadmap `road-to-an-environment-repository-per-project` 5.5f): does any git commit or roll back its lock
 files without naming them by an absolute path, so a held folder swapped for a link while git holds a lock in it keeps
 that rename or unlink on the folder git was given? 5.5f closes when one does (or when these writes stop going through
-git). This file is the step's record while the roadmap line is being edited by PR #189; it moves into 5.5f's record
-when that lands.
+git). 5.5f's record in the roadmap points here and names how the step is watched and which row closes it.
 
 Probe: `scripts/probes/git-midrun.mjs --locks` (logic in `tests/git-midrun-probe.test.mjs`), the same nine cases as
 `docs/evidence/git-midrun-2026-12-13.md`, under strace, printing only git's calls on `*.lock` paths after the swap.
