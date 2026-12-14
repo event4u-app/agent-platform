@@ -903,7 +903,9 @@ reaches every member's sessions.
       the staging folder it made and hashed (`plainFolderAt`, the same lstat identity settling uses, against the device and
       inode `confineBelow` pinned), asked inside the row's write transaction (`published`'s `inPlace`); otherwise it renames
       the entry back to the staging name and fails with the publication recorded. From the Codex review (two passes,
-      prompts and answers in the lane scratchpad `stageid-codex-*`), each with a test seen red with its guard neutralised:
+      prompts and answers in the lane scratchpad `stageid-codex-*`; a third pass on the final diff found the publication
+      table's column migration racing between processes, fixed: the columns are in the new table, a duplicate add is no
+      error, seen red without it), each with a test seen red with its guard neutralised:
       the record names the staging folder's device and inode (`tmp_dev`, `tmp_ino`, added to an older table; a record
       without them is recognised by contents), so settling never publishes a clone the copy rejected; settling takes back a
       complete staged copy only when the folder at the name is the row's copy (hash and size), else keeps both and the
@@ -924,9 +926,13 @@ reaches every member's sessions.
       as "absent": a passing error while a complete staged copy exists can take the cleanup branch, which reads it again
       and removes it. (3) The rename back (copy and settle) acts on whatever is at the name when it runs, by name: an entry
       put there after the failed check is moved instead, and a refused rename back (a folder at the staging name, a busy
-      name on Windows) leaves the rejected entry at the copy's name. Closes when a rejected or stopped replacement keeps the
-      old copy and its row, an unreadable identity decides nothing, and the rename back moves only the entry it rejected
-      (or records an unresolved state), each with a test that injects the failure at the step.
+      name on Windows) leaves the rejected entry at the copy's name. (4, third review pass) Settling recognises the old copy
+      only by its row's transcript hash and size: a foreign folder with the same transcript and size but other session
+      files passes, and the complete staged copy is taken back. (5) While a publication stays unsettled, copy and restore
+      refuse the key but `keepCopied` and retention still act on its row. Closes when a rejected or stopped replacement
+      keeps the old copy and its row (its identity recorded, so it is recognised by that, not by contents), an unreadable
+      identity decides nothing, the rename back moves only the entry it rejected (or records an unresolved state), and an
+      unsettled key is skipped by every vault operation, each with a test that injects the failure at the step.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
