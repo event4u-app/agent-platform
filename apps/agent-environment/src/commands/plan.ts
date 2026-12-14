@@ -22,7 +22,7 @@ export function planCommand(c: Ctx): number {
   address          ${p.url}  (127.0.0.1 only)
   services         ${p.services.join(", ")} + ae-gateway
   routes           ${p.routes.map((r) => `${r.path} → ${r.service}:${r.port}`).join(", ")}
-${p.parts.map((x) => `  ${x.repository.padEnd(16)} ${x.dir}  (${x.source === "main" ? "main checkout" : x.source === "tree" ? "tree" : "--tree"})`).join("\n")}
+${p.parts.map((x) => `  ${x.repository.padEnd(16)} ${x.dir}  (${x.source === "main" ? "main checkout" : x.source === "tree" ? "tree" : "--tree"}${x.role === "dependency" ? ", dependency" : ""})${x.missing ? (x.role === "required" ? `  — no tree ${p.tree}: up refuses` : `  — no tree ${p.tree}: runs from the main checkout`) : ""}`).join("\n")}
 ${p.databases.map((d) => `  database         ${d.database} from ${d.template} in ${d.server}`).join("\n")}${p.databases.length ? "\n" : ""}  lifetime         ${p.clocks.lifetime.value} (${p.clocks.lifetime.source}), until ${p.clocks.lifetime.deadline ?? "never"}
   retention        ${p.clocks.retention.value} (${p.clocks.retention.source}) after it stops
   data             ${p.dataClass} (${p.dataClassSource})${p.template ? `; template built by ${p.template.build}, keyed by ${p.template.inputs.join(", ")}` : ""}

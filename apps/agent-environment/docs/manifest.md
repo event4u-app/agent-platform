@@ -22,7 +22,8 @@ init` proposes one.
 | `gateway` | yes | — | The browser's entry (below). |
 | `env` | no | none | Values per service (below). |
 | `data` | no | none | Shared database server, databases, caches, data class (below). |
-| `links` | no | none | The edges `ready` proves (below). |
+| `links` | no | none | The edges `reachable` proves (below). |
+| `checks` | no | none | What a route must answer for the environment to be `verified` (below). |
 | `switches` | no | none | Parts that can be switched off; kept in the state now, enforced in roadmap Phase 6. |
 | `lifetime` | no | the global setting, else 8h / 7d / 2h | `{ lifetime, retention, share }`: each a duration (`30m`, `8h`, `7d`), an ISO time, or `never` (`never` is refused for `share`). |
 | `forbidden_hosts` | no | none | Hosts no rendered value may point at (the main stack's domain, production). |
@@ -38,7 +39,18 @@ repositories:
 
 `path` is the main checkout, relative to the manifest. Exactly one is `main`.
 For a tree name, each repository runs from `--tree <repo>=<dir>`, else
-`<path>/.worktrees/<tree>` when it exists, else its main checkout.
+`<path>/.worktrees/<tree>` when it exists.
+
+`role` is `required` (the default) or `dependency`. When the tree of a `required`
+repository is missing, `up` refuses the start (exit 2) and names the tree; the
+environment never runs other code than the tree asked for. A `dependency` may run
+from its main checkout instead, and `plan` and `status` say so:
+
+```yaml
+repositories:
+  api: { path: ../shop-api, main: true }
+  design: { path: ../design-system, role: dependency }
+```
 
 ## `compose`
 
@@ -120,9 +132,47 @@ links:
   - { from: web, to: api, probe: "wget -q -O- http://api/health", timeout: 60 }
 ```
 
-`ready` only after every probe exited 0 from inside its `from` service (and the
-gateway answered). A broken link is named in `status` and makes the environment
-`degraded`.
+`reachable` only after every probe exited 0 from inside its `from` service (and
+the gateway answered). A broken link is named in `status` and makes the
+environment `degraded`.
+
+## `checks`
+
+```yaml
+checks:
+  - { path: /, status: 200, text: "shop-web", timeout: 10 }
+  - { path: /api/health, text: "ok" }
+  - { path: /admin, status: [302], location: /login }
+  - { path: /beta, status: 200, required: false }
+```
+
+Each check asks one path behind a gateway route, from this machine, once the
+environment is reachable; the checks run in parallel, each within its `timeout`
+(seconds, 1 to 300, default 10).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `path` | — | A path behind one of `gateway.routes`. |
+| `status` | `[200]` | The status codes that pass. A redirect passes only when its code is listed. |
+| `text` | none | Text the body must contain: a marker only the right service prints, so a 200 from the wrong service fails. |
+| `location` | none | With a listed 3xx: where the redirect must point (a path prefix, or a URL prefix). |
+| `required` | `true` | A required check that fails makes the environment `degraded`; an optional one is only shown. |
+
+Without `checks` an environment is reachable and "not checked" (`verified: null`);
+it still starts.
+
+## `dev_servers.<name>.marker`
+
+```yaml
+dev_servers:
+  assets: { paths: [resources/js], services: [vite], marker: /build/marker.json }
+```
+
+A path behind the gateway where the asset build wrote the commit and time it was
+built from (JSON `{ "commit": "…", "builtAt": "…" }` or `commit=…` / `time=…`
+lines). It is read once per start while the dev server is `built`, and `status`
+says when the assets are older than the tree. In `watch` nothing is read and
+nothing restarts.
 
 ## What the product must read from its environment
 

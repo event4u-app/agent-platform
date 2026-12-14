@@ -10,8 +10,9 @@ import { isRemote, envKey, EnvironmentCard, RunningEditor, type EnvironmentRecor
 import { useEnvironments, type EnvironmentActions, type EnvironmentParts } from "./adapter/environments.js";
 
 /** One card wired to the window's reading. `now`, `busy` and `actions` come from it unless the caller (a page that
- *  takes them as props) passes its own. */
-export function WiredCard({ env, ...own }: { env: EnvironmentRecord; now?: Date; busy?: ReadonlySet<string>; actions?: EnvironmentActions }) {
+ *  takes them as props) passes its own. `detail`: the Environments page's selected card, which lists every repository
+ *  of the source record and every failing check; elsewhere the card says the three statements in a line each. */
+export function WiredCard({ env, detail = false, ...own }: { env: EnvironmentRecord; now?: Date; busy?: ReadonlySet<string>; actions?: EnvironmentActions; detail?: boolean }) {
   const ctx = useEnvironments();
   const { acted, readParts } = ctx;
   const now = own.now ?? ctx.now;
@@ -46,6 +47,7 @@ export function WiredCard({ env, ...own }: { env: EnvironmentRecord; now?: Date;
       env={merged}
       now={now}
       busy={busy.has(k)}
+      detail={detail}
       onOpen={actions.open}
       onCopy={actions.copy}
       onStart={() => void actions.start(k)}

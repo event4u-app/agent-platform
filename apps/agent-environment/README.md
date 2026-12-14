@@ -60,6 +60,20 @@ what Compose cannot: the repositories, the Compose files, the gateway's routes,
 the values each service gets, the secret keys, the shared database server and the
 links that prove the parts reach each other.
 
+### What ready means
+
+`ready` means three things, and `status` shows each one apart:
+
+- **Sources**: the environment runs the trees asked for. A required repository
+  without its tree refuses the start instead of running its main checkout; the
+  record names each repository's folder, HEAD and uncommitted work, and what each
+  built image was built from.
+- **Reachable**: the gateway and every declared link answered.
+- **Verified**: every required check the manifest names (`checks`: a path, the
+  status codes and a text only the right service prints) passed. Without checks
+  the environment is "not checked", never verified. A 404, a 200 from the wrong
+  service or an unexpected redirect makes it `degraded`.
+
 ## Environment repository
 
 A project's `<project>-environment` repository holds one `agent-environment.yml`

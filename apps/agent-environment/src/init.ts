@@ -140,6 +140,11 @@ export function propose(cwd: string, out: string | undefined, env: Env | null): 
     undecided.push("no service publishes a port: name the service and container port the browser enters through (gateway.routes)");
   }
 
+  // The project's own checks (road-to-an-environment-that-says-what-it-runs 2.1): without them an environment is reachable, never verified.
+  line(`# checks:`);
+  line(`#   - { path: /, status: [200], text: CHOOSE, timeout: 10 }`);
+  undecided.push("checks: name what a route must answer (status, a text only the right service prints, a login redirect's location); until then status says \"not checked\"");
+
   const template = ENV_TEMPLATES.map((t) => path.join(main, t)).find((f) => exists(f));
   const envService = web?.[0];
   const debugKeys = template ? readTemplate(template).filter((t) => /(^|_)DEBUG$/i.test(t.key)) : [];

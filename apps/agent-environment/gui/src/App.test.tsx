@@ -14,6 +14,8 @@ let caller: "person" | "agent" = "agent";
 let statusError: string | null = null;
 /** What `machine list --json` answers. */
 let machines: Record<string, unknown>[] = [];
+/** The contract the CLI answers with: 2 today, 1 from an older install. */
+let contract = 2;
 
 function record(over: Partial<EnvironmentRecord>): EnvironmentRecord {
   return {
@@ -46,7 +48,7 @@ function record(over: Partial<EnvironmentRecord>): EnvironmentRecord {
   };
 }
 
-const out = (data: unknown, code = 0) => ({ code, stdout: `${JSON.stringify({ contract: 1, ...(data as object) })}\n`, stderr: "" });
+const out = (data: unknown, code = 0) => ({ code, stdout: `${JSON.stringify({ contract, ...(data as object) })}\n`, stderr: "" });
 
 function fakeCli(args: string[]) {
   calls.push({ window, args });
@@ -105,6 +107,7 @@ beforeEach(() => {
   caller = "agent";
   statusError = null;
   machines = [];
+  contract = 2;
   envs = [record({}), record({ id: "shop.feature-x", tree: "feature-x", slot: 1, port: 47101, url: "http://127.0.0.1:47101/", state: "stopped" })];
 });
 afterEach(cleanup);
@@ -117,6 +120,39 @@ describe("the window", () => {
     expect(screen.getByRole("button", { name: "shop.main" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "shop.feature-x" })).toBeTruthy();
     expect(screen.getByText("http://127.0.0.1:47100/")).toBeTruthy();
+  });
+
+  it("shows the three statements of the selected environment and its failing check, and still reads contract 1", async () => {
+    const at = "2026-12-12T09:58:00Z";
+    envs = [
+      record({
+        state: "degraded",
+        reason: "check failed: /api/health (200 without the expected text)",
+        sources: { repositories: [{ repository: "shop", path: "/work/shop/.worktrees/main", origin: "tree", head: "a1b2c3d4e5f6", dirty: true, role: "required" }], mounts: [], builds: [], plannedAt: at },
+        reachable: { ok: true, at, detail: "every link and the gateway answered" },
+        verified: { ok: false, at, checks: [{ path: "/api/health", required: true, ok: false, status: 200, detail: "200 without the expected text" }], detail: "failed: /api/health (200 without the expected text)" },
+      }),
+    ];
+    const { unmount } = render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    expect(within(card).getByTestId("env-sources").textContent).toBe("Sourcesshop: this tree at a1b2c3d, uncommitted changes/work/shop/.worktrees/main");
+    expect(within(card).getByTestId("env-reachable").textContent).toMatch(/^ReachableYes/);
+    expect(within(card).getByTestId("env-verified").textContent).toMatch(/^VerifiedNo — \/api\/health: 200 without the expected text/);
+    expect(within(card).getByTestId("env-failed-check").textContent).toBe("/api/health — status 200 — 200 without the expected text");
+    unmount();
+    contract = 1;
+    envs = [record({})];
+    render(<App now={NOW} />);
+    const old = await screen.findByRole("region", { name: "Environment shop.main" });
+    expect(within(old).queryByTestId("env-statements")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says not checked when the manifest names no checks", async () => {
+    envs = [record({ reachable: { ok: true, at: "2026-12-12T09:58:00Z", detail: "every link and the gateway answered" }, verified: null })];
+    render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    expect(within(card).getByTestId("env-verified").textContent).toBe("VerifiedNot checked: the project names no checks");
   });
 
   it("stops, extends and starts through the CLI with the environment's id, and reads again after", async () => {

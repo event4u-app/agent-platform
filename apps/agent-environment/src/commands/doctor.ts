@@ -1,6 +1,6 @@
 import * as path from "node:path";
 
-import { engineError, engineFindings, fileFindings, type Finding, type Row, shareReadiness, undecidedRows } from "../doctor.js";
+import { engineError, engineFindings, exposedMainPorts, fileFindings, type Finding, type Row, shareReadiness, undecidedRows } from "../doctor.js";
 import { EnvError, EXIT } from "../errors.js";
 import { checkFolderPin } from "../root-pin.js";
 import { findManifest, loadManifest, projectOnly } from "../manifest.js";
@@ -43,6 +43,13 @@ export async function doctorCommand(c: Ctx): Promise<number> {
     notOwned = r.notOwned;
   } catch (e) {
     engine = engineError(e);
+  }
+  if (engine === null) {
+    try {
+      findings.push(...(await exposedMainPorts(c.deps.engine)));
+    } catch {
+      // The engine answered a moment ago; a failed second listing adds no finding.
+    }
   }
   const shares: { env: string; url: string; checks: Check[] }[] = [];
   for (const rec of states.filter((s) => s.share)) {

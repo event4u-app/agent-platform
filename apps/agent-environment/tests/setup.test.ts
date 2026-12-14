@@ -386,7 +386,7 @@ test("CLI: setup --json clones and exits 0, setup --undo --json removes it, --un
   const up = run(b.home, ["setup", "--json"], { cwd: repo, env: b.env });
   assert.equal(up.status, 0, up.stderr);
   const out = json(up);
-  assert.equal(out.contract, 1);
+  assert.equal(out.contract, 2);
   assert.deepEqual(out.members.map((m: { name: string; result: string }) => [m.name, m.result]), [["api", "cloned"]]);
   assert.equal(run(b.home, ["setup", "--undo", "--with", "api"], { cwd: repo, env: b.env }).status, 2);
   const undo = run(b.home, ["setup", "--undo", "--json"], { cwd: path.join(repo, "shop-api"), env: b.env });
