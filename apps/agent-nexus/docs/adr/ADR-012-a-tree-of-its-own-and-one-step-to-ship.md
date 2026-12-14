@@ -313,15 +313,55 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   millisecond with the same transcript and size passes, and its folder and row then go together)
   and only while the session is still unkept and its original still there; the background round's
   copy is made only while the conversation is still kept (`onlyIf`); each is asked under the lock,
-  which catches a release, a pin or a deleted original that landed before it, not one written
-  during the locked step (keep state is written without the account's lock: 5.5o). An emptied account, provider or vault folder is tidied by one `rmdir`
+  which catches a release, a pin or a deleted original that landed before it. The keep writes take
+  the same lock (5.5o): `keepConversation` (`sessions pin`, `unpin`, the pin of `sessions vault
+  <session>`; the window and MCP reach them through the CLI) and `keepAuto` (the background round's
+  auto-keep and its release, which asks again under the lock whether a clear opted the conversation
+  out, or whether it is still auto-kept) decide from the entry as it stands once the lock is held,
+  so none lands between retention's "still unkept" and its removal, or after a clear released the
+  conversation; the pin of `sessions vault <session>` (`keepCopied`) is written only while every part
+  it copied still has its row (after settling the account's publications), so a clear between the
+  copy and the pin is reported, not pinned over. `sessions vault <session> restore` hands every
+  vaulted part to `vaultRestore`, which decides under the lock whether its transcript is there.
+  A busy account is the CLI's existing error path (`VaultBusy`'s message), the round
+  leaves it to its next round (2 s). Every library write reads and writes its entry in one store
+  transaction (`Store.write`), so a name, tag or archive write never writes back a pin read before
+  another process changed it. `vaultRestore` takes a resolver for the destinations and calls it under
+  the lock (`sessions vault <session> restore` reads the copy's manifest then), so a copy republished
+  from another project folder before the lock goes back where that copy came from. An emptied account, provider or vault folder is tidied by one `rmdir`
   of its plain name in the held parent (a plain folder only: Windows' `rmdir` would remove a
   junction), never moved aside, so a copy another account published into it meanwhile stays. Trusted: the lock is held on the file SQLite opened, so a lock file
   renamed or removed while held (nothing in Nexus does that; `uninstall --force` does) lets
-  another opener make a new one (5.5m). A copy stopped between its swap-in and its row write (a
-  crash, or a failed row write) is 5.5n. Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
+  another opener make a new one (5.5m). A copy's publication is recoverable (5.5n): before the old
+  copy goes, `vaultCopy` records the row it will write, its staging folder and a random publication
+  name that is also written into the staged copy's manifest (`vault_publishing` in the store, made
+  on first use); the row and the record's removal are one store transaction, and once the record is
+  written a failing copy leaves the staged copy to the settling rather than removing it. The
+  account's next copy, restore, retention (before it plans) or clear (and `sessions vault <key>
+  restore` before it looks for the session, `vaultSettle`) settles every record of the account under its
+  lock before it reads. It first finishes or puts back a stopped remove or rename in the account
+  folder (`recoverAsides`: a rename into place stopped half-way leaves the staged copy under an aside
+  name) and decides nothing while one cannot be. A folder counts as the publication only by its
+  manifest's publication name and its transcript's hash, read through the held account folder with
+  its identity the same before and after; a file there that cannot be read leaves the record for a
+  later settle, so a passing read error never takes the only complete copy. The staged copy is renamed in when the old one already
+  went, and published only if the entry that arrived at the name is the folder verified (otherwise
+  it is renamed back and the record stays); the row is written when the publication is in place;
+  the record dropped and the staged copy taken back when the old copy is still there; and the row
+  dropped when neither is (it named a folder that is gone). A restore finds a first copy stopped
+  before its row through its record. A clear reads its rows again after settling, only those of the
+  accounts it locked. Trusted: the copy's own rename of the staging folder it built is not checked
+  against that folder afterwards (5.5p). Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
   prunes after every fs step and store call of a prune, a clear and a restore, including a first
-  copy into an account the whole vault's clear has not seen; a holder killed outright).
+  copy into an account the whole vault's clear has not seen; a holder killed outright),
+  `NX:tests/vault-keep-lock.test.ts` (another process pins, unpins or auto-keeps after every step of
+  a prune, a clear and a restore, and once after; a restore with its copy republished from another
+  project folder; a pin landing in the middle of an archive write), `NX:tests/vault-publish.test.ts`
+  (a replacement, a first and a same-transcript copy in another process that exits after each of its
+  steps, then the next copy, restore or clear; a failed row write; a refused rename into place; a
+  record over a copy that only shares its transcript), `NX:tests/vault-settle.test.ts` (the CLI
+  restore of a first copy stopped before its row; a link swapped in at the staging name at every
+  step of a settle; `keepCopied` with a clear in another process at every step).
 - **A stopped rename put back** (environment-repository 5.5l). `recoverAsides` runs each pass
   inside the folder held: it lists it, looks at each aside entry and puts a stopped rename's entry
   back (a hard link and the aside name's removal for a file, a new link for a link, a rename for a
