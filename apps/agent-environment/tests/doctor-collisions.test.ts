@@ -161,3 +161,28 @@ test("3.3: engine output doctor cannot parse is an engine failure, never a clean
     assert.match(String(r.json().engine), /could not/, failing);
   }
 });
+
+test("3.3: an inspect answer of the wrong shape is an engine failure; an empty engine stays a clean result", async (t) => {
+  for (const failing of ["inspect-network", "inspect"] as const) {
+    const f = fixture(t);
+    put(f, "a-db-1", "alpha", "db", { shared: ["db"] });
+    put(f, "b-db-1", "beta", "db", { shared: ["db"] });
+    const real = f.engine.run.bind(f.engine);
+    (f.engine as any).run = async (args: string[], ...rest: unknown[]) => {
+      const hit = failing === "inspect-network" ? args[0] === "network" && args[1] === "inspect" : args[0] === "inspect";
+      return hit ? { code: 0, stdout: "[{}]", stderr: "" } : (real as any)(args, ...rest);
+    };
+    const j = (await cli(f, ["doctor", "--collisions", "--json"])).json();
+    assert.equal(j.ok, false, failing);
+    assert.match(String(j.engine), /could not/, failing);
+  }
+  // No container on any network: clean, and no container is inspected.
+  const f = fixture(t);
+  f.engine.networks.set("lonely", { labels: {}, project: "" });
+  const before = f.engine.calls.length;
+  const j = (await cli(f, ["doctor", "--collisions", "--json"])).json();
+  assert.equal(j.ok, true);
+  assert.equal(j.engine, null);
+  assert.deepEqual(j.findings, []);
+  assert.equal(f.engine.calls.slice(before).filter((c) => c.args[0] === "inspect").length, 0);
+});

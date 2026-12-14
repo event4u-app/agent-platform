@@ -24,6 +24,9 @@ const inspected = (text: string, what: string): any[] => {
   throw new Error(`the engine could not ${what}: its answer is not a list`);
 };
 
+const isObj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+const malformed = (what: string): Error => new Error(`the engine could not ${what}: an entry is not in the shape doctor reads`);
+
 /** An engine call that failed: thrown, so doctor reports the engine instead of a clean result. */
 const failed = (what: string, r: { code: number; stderr?: string }): Error => new Error(`the engine could not ${what}: ${(r.stderr ?? "").trim().split(/\r?\n/)[0] || `exit ${r.code}`}`);
 
@@ -49,10 +52,11 @@ export async function aliasCollisions(engine: Engine): Promise<Finding[]> {
   if (ins.code !== 0) throw failed("read its networks", ins);
   const members = new Map<string, Set<string>>();
   for (const n of inspected(ins.stdout, "read its networks")) {
-    for (const [id, c] of Object.entries((n?.Containers ?? {}) as Record<string, { Name?: string }>)) {
+    // A network without containers may carry no `Containers`; one that is there must be a map, and every entry names its network.
+    if (!isObj(n) || typeof n.Name !== "string" || !n.Name || (n.Containers != null && !isObj(n.Containers))) throw malformed("read its networks");
+    for (const id of Object.keys(n.Containers ?? {})) {
       if (!members.has(id)) members.set(id, new Set());
-      (members.get(id) as Set<string>).add(String(n.Name));
-      void c;
+      (members.get(id) as Set<string>).add(n.Name);
     }
   }
   if (!members.size) return [];
@@ -63,7 +67,11 @@ export async function aliasCollisions(engine: Engine): Promise<Finding[]> {
   const seen = new Map<string, Map<string, Map<string, Set<string>>>>();
   const envOf = new Map<string, string>();
   for (const c of inspected(det.stdout, "read the containers on its networks")) {
-    const labels = (c?.Config?.Labels ?? {}) as Record<string, string>;
+    // Labels may be null (a container started without any); the rest must be there to say what answers on which network.
+    if (!isObj(c) || typeof c.Id !== "string" || !isObj(c.Config) || (c.Config.Labels != null && !isObj(c.Config.Labels)) || !isObj(c.NetworkSettings) || !isObj(c.NetworkSettings.Networks)) {
+      throw malformed("read the containers on its networks");
+    }
+    const labels = (c.Config.Labels ?? {}) as Record<string, string>;
     const name = String(c.Name ?? "").replace(/^\//, "");
     const project = labels[PROJECT] || (name ? `container ${name}` : "");
     if (!project) continue;
