@@ -273,10 +273,16 @@ export function renderAll(ctx: RenderContext, renderedDir: string): RenderResult
 /** Hides nothing: asks git which of `paths` (absolute, in `tree`) it ignores. Null when git cannot answer. */
 export function ignoredByGit(tree: string, paths: readonly string[]): Set<string> | null {
   if (!paths.length) return new Set();
-  const r = spawnSync("git", ["-C", tree, "check-ignore", "--", ...paths], { encoding: "utf8", shell: false, windowsHide: true, input: "", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  // Relative, slash-separated paths in and out: git echoes what it was given, and an absolute Windows path comes back
+  // in another spelling (drive case, separators, a short temp folder name) that would never match.
+  const rel = paths.map((p) => path.relative(tree, p).split(path.sep).join("/"));
+  const r = spawnSync("git", ["-C", tree, "check-ignore", "-z", "--stdin"], { encoding: "utf8", shell: false, windowsHide: true, input: rel.map((x) => `${x}\0`).join(""), env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   if (r.error || (r.status !== 0 && r.status !== 1)) return null;
+  const said = new Set((r.stdout ?? "").split("\0").filter(Boolean));
   const out = new Set<string>();
-  for (const line of (r.stdout ?? "").split(/\r?\n/)) if (line) out.add(path.resolve(tree, line));
+  rel.forEach((x, i) => {
+    if (said.has(x)) out.add(path.resolve(paths[i] as string));
+  });
   return out;
 }
 
