@@ -371,3 +371,41 @@ test("the voice rows build the release ear and run the no-audio watcher against 
   assert.match(fs.readFileSync(path.join(DIR, "ci.yml"), "utf8"), /\^\(apps\/agent-nexus\/voice\//);
   assert.ok(load("ci.yml").jobs.result.needs.includes("nexus"), "a red voice row fails Platform result");
 });
+
+test("the git lock watch: pinned actions, a weekly run over three gits, and a released git's 'no' turns the run red", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const wf = load("git-lock-versions.yml");
+  assert.match(wf.on.schedule[0].cron, /^\S+ \S+ \* \* [0-6]$/, "weekly");
+  assert.ok("workflow_dispatch" in wf.on);
+  const job = wf.jobs.locks;
+  assert.deepEqual(job.strategy.matrix.git, ["runner", "latest-tag", "master"]);
+  for (const s of job.steps.filter((s) => s.uses)) assert.match(s.uses, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${s.uses}: pinned by SHA`);
+  const close = job.steps.find((s) => /closing row/i.test(s.name ?? ""));
+  assert.ok(close, "a step that flags env-repository 5.5f's closing row");
+  assert.equal(close.if, "always()");
+  assert.equal(close.env.WHICH, "${{ matrix.git }}");
+  assert.doesNotMatch(close.run, /\$\{\{/, "the script reads its inputs from the environment");
+  const run = (which, report) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-watch-"));
+    try {
+      if (report !== undefined) fs.writeFileSync(path.join(dir, `locks-${which}.md`), `| case |\n\n${report}\n`);
+      const r = spawnSync("bash", ["-e", "-o", "pipefail", "-c", close.run], { cwd: dir, encoding: "utf8", env: { ...process.env, WHICH: which, GITHUB_STEP_SUMMARY: path.join(dir, "summary.md") } });
+      return { status: r.status, out: r.stdout + r.stderr };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const no = "absolute lock rename/unlink after swap: no, git 2.60.0";
+  for (const which of ["latest-tag", "runner"]) {
+    const r = run(which, no);
+    assert.equal(r.status, 1, `${which}: a released git without the absolute call closes 5.5f, so the run says so`);
+    assert.match(r.out, /::error::.*5\.5f/);
+  }
+  const master = run("master", no);
+  assert.equal(master.status, 0, "master is not a release: a notice, not a red run");
+  assert.match(master.out, /::notice::.*5\.5f/);
+  assert.equal(run("latest-tag", "absolute lock rename/unlink after swap: yes, git 2.56.1").status, 0);
+  assert.equal(run("latest-tag", "absolute lock rename/unlink after swap: unmeasured (a), git 2.56.1").status, 0, "an incomplete run is already red from the probe step");
+  assert.equal(run("latest-tag", undefined).status, 0, "no report: the probe step already failed");
+});
