@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { type Caller, requirePerson } from "./caller.js";
-import { CACHE_LABEL, cacheVolume, composeArgs, composeProjectName, type ComposeTarget, externalNetworkNotes, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
+import { CACHE_LABEL, cacheVolume, L, composeArgs, composeProjectName, type ComposeTarget, externalNetworkNotes, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
 import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
 import { effectsView } from "./effects.js";
 import { type Engine, EngineFailure, must } from "./engine.js";
@@ -356,10 +356,11 @@ function overlayNetworks(file: string, composeProject: string): string[] {
 }
 
 /**
- * The environment's networks Compose makes again on the next create: one that exists with labels other than the
- * overlay's (the lifetime's deadline is one). A network that does not exist yet has nothing on it.
+ * The environment's networks Compose makes again on the next create: one of its own (its id label) whose labels
+ * differ from the overlay's (the lifetime's deadline is one). A network that does not exist yet has nothing on it; one
+ * another stack owns under that name is never touched (Compose refuses it).
  */
-async function remadeNetworks(engine: Engine, ov: { networks?: Record<string, { external?: boolean; labels?: Record<string, string> } | null> }, composeProject: string): Promise<string[]> {
+async function remadeNetworks(engine: Engine, ov: { networks?: Record<string, { external?: boolean; labels?: Record<string, string> } | null> }, composeProject: string, envId: string): Promise<string[]> {
   const out: string[] = [];
   for (const [k, v] of Object.entries(ov.networks ?? {})) {
     if (v?.external) continue;
@@ -372,7 +373,8 @@ async function remadeNetworks(engine: Engine, ov: { networks?: Record<string, { 
     } catch {
       have = null;
     }
-    if (!have || Object.entries(v?.labels ?? {}).some(([key, val]) => have[key] !== val)) out.push(name);
+    if (have?.[L.id] !== envId) continue;
+    if (Object.entries(v?.labels ?? {}).some(([key, val]) => have[key] !== val)) out.push(name);
   }
   return out;
 }
@@ -543,7 +545,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     // Only from a network Compose makes again: an unchanged one keeps its endpoints, so a repeated `up` takes nothing away.
     const outside = [...new Set([...(server ? [server.container] : []), ...rec.databases.map((d) => d.server), ...(rec.joined ?? [])])];
     const left: [container: string, network: string][] = [];
-    for (const n of outside.length ? await remadeNetworks(deps.engine, p.ov, rec.composeProject) : []) for (const c of outside) if (await disconnectServer(deps.engine, c, n)) left.push([c, n]);
+    for (const n of outside.length ? await remadeNetworks(deps.engine, p.ov, rec.composeProject, id) : []) for (const c of outside) if (await disconnectServer(deps.engine, c, n)) left.push([c, n]);
     try {
       await must(deps.engine, composeArgs(p.t, "up", "--no-start", "--remove-orphans"), "creating the containers", { timeoutMs: 1_800_000 });
       // Recorded before they join: a start cut off in between still names them, so the next one lets them leave.

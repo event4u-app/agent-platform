@@ -218,7 +218,7 @@ test("1.4 a second start lets the database server leave the networks before Comp
   assert.ok(join > create, `and joins again after (join ${join})`);
 });
 
-test("1.4 a create that fails after the database server left lets it join again: the running parts keep their database", async (t) => {
+test("1.4 a create that fails after the database server left lets exactly what left join again", async (t) => {
   const f = project(t, MANIFEST);
   assert.equal((await cli(f, ["up", "--json"])).code, 0);
   const real = f.engine.run.bind(f.engine);
@@ -251,4 +251,14 @@ test("1.4 an up whose networks Compose keeps (same labels) takes the database se
   // The same moment: the same deadline, the same labels, so Compose keeps the network and its endpoints.
   assert.equal((await cli(f, ["up", "--json"])).code, 0);
   assert.deepEqual(f.engine.calls.filter((c) => c.args[0] === "network" && c.args[1] === "disconnect").map((c) => c.args.join(" ")), [], "nothing left a network");
+});
+
+test("1.4 a network of that name another stack owns is not touched: the server stays on it", async (t) => {
+  const f = project(t, MANIFEST);
+  // Made by hand, no environment's labels: Compose refuses it; the server's clients on it keep their connection.
+  f.engine.networks.set("ae-shop-0_default", { labels: { "made.by": "hand" }, project: "" });
+  f.engine.calls = [];
+  await cli(f, ["up", "--json"]);
+  const off = f.engine.calls.filter((c) => c.args.join(" ") === "network disconnect -f ae-shop-0_default shared-pg");
+  assert.deepEqual(off, [], "nothing left a network the environment does not own");
 });

@@ -136,18 +136,21 @@ async function setUp(t: { after: (fn: () => void | Promise<void>) => void }): Pr
       child.kill("SIGKILL");
       await gone;
     }
-    const owned = await listResources(engine, { owned: true, id });
-    // The shared server first leaves the environment's networks: a network it is on cannot be removed.
-    for (const n of owned.filter((x) => x.kind === "network")) await engine.run(["network", "disconnect", "-f", n.name, server]);
-    for (const r of owned.filter((x) => x.kind === "container")) await engine.run(["rm", "-f", "-v", r.id]);
-    for (const r of owned.filter((x) => x.kind !== "container")) {
-      const rm = await engine.run([r.kind, "rm", r.name]);
-      if (rm.code !== 0) process.stderr.write(`cut-real-engine: ${r.kind} ${r.name} stays: ${rm.stderr.trim()}\n`);
+    try {
+      const owned = await listResources(engine, { owned: true, id });
+      // The shared server first leaves the environment's networks: a network it is on cannot be removed.
+      for (const n of owned.filter((x) => x.kind === "network")) await engine.run(["network", "disconnect", "-f", n.name, server]);
+      for (const r of owned.filter((x) => x.kind === "container")) await engine.run(["rm", "-f", "-v", r.id]);
+      for (const r of owned.filter((x) => x.kind !== "container")) {
+        const rm = await engine.run([r.kind, "rm", r.name]);
+        if (rm.code !== 0) process.stderr.write(`cut-real-engine: ${r.kind} ${r.name} stays: ${rm.stderr.trim()}\n`);
+      }
+      await sql(`DROP DATABASE IF EXISTS \`${databaseName(name, 0, "main")}\``);
+      const tpls = (await sql(`SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'aecut\\_${suffix}\\_%'`)).split(/\s+/).filter(Boolean);
+      for (const db of tpls) await sql(`DROP DATABASE IF EXISTS \`${db}\``);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
-    await sql(`DROP DATABASE IF EXISTS \`${databaseName(name, 0, "main")}\``);
-    const tpls = (await sql(`SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'aecut\\_${suffix}\\_%'`)).split(/\s+/).filter(Boolean);
-    for (const db of tpls) await sql(`DROP DATABASE IF EXISTS \`${db}\``);
-    fs.rmSync(root, { recursive: true, force: true });
   });
   const env = { EVENT4U_ENVIRONMENT_HOME: home, HOME: root };
   const ae = async (args: string[]): Promise<{ code: number; out: string; lines: Record<string, any>[] }> => {
