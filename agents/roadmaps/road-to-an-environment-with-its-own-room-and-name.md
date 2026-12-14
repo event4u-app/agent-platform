@@ -107,6 +107,17 @@ weeks either way. <!-- blocked-by: gate-hand -->
 
 - [ ] **2.1 Missing-tree fallback is gone first.** `road-to-an-environment-that-says-what-it-runs`
       1.1 is green — a shim must never land in a main checkout through the fallback.
+      *Evidence note (2026-12-14, `main@970f26deb2`; an annotation, not progress — the box stays
+      open until gate-hand opens):* says 1.1 is `[x]`. A start by tree refuses a required
+      repository without its tree (`AE:src/trees.ts`), and a start by id refuses a saved record
+      that would run one from the main checkout (`roleCheck`, `AE:src/environment.ts`). Both are
+      covered by `AE:tests/project.test.ts` "1.1: a required repository without its tree refuses up
+      …" (the by-id refusal at line 127); with `AE:tests/sources.test.ts` 12/12 pass. Limit: a
+      `role: dependency` repository runs from its main checkout by design, so 2.2's wrapper must
+      not install into a dependency's main checkout either. Council (2026-12-14, 2 of 2 seats,
+      `agents/runtime/council/responses/roomname-2-1-gate.md`, local): keep the box open (AC-1,
+      stop rule 1); re-verify these tests when the gate opens and cite them in 2.2's commit.
+      Whether a precondition step counts as a phase start stays an owner question.
 - [ ] **2.2 A wrapper outside the tree, not a Makefile.** One command on the `PATH` (for example
       `agent-env stack <args>`, or a shell function the person installs once) that resolves the
       environment from the working folder and sends the call there; nothing in the tree, nothing in
