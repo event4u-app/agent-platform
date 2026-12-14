@@ -212,6 +212,21 @@ address or a folder, and under `--scope` a session outside it is unknown.
 Agent Nexus only names the environment: starting, stopping or extending one is
 Agent Environment's own MCP server, `agent-environment mcp serve`, run in the
 session's folder. Sharing, removing and a lifetime of `never` stay yours.
+Asked with `collisions: true`, `environment_get` also says whether a service
+name of the environment is answered by another Compose project or a container
+started by hand on the same network (below).
+
+## Shared service names
+
+Two stacks on one Docker network that both answer to `api` or `db` make a
+client there reach either one. When you open an environment's card from a
+session's status bar, Agent Nexus asks Agent Environment once, read-only
+(`agent-environment doctor --collisions`, run in the session's folder), and
+lists each such name with its network and the projects or containers that hold
+it. Nothing is started, stopped or changed, and no credential is read. A project
+turns the check off with `doctor: { collisions: false }` in its manifest; the
+card then says it is off. `agent-nexus environment collisions [--dir <folder>]
+[--json]` gives the same reading in a terminal.
 
 
 ## From the Agent Nexus service

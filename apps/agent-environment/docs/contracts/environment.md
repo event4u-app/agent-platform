@@ -866,7 +866,8 @@ the container it recreates is the one `remove` already takes.
 | `project init --update` | as `project init`, plus `update: true`, `version` and `changes[]`: `{change: "add", member, path}` or `{change: "differs", member, path, key: "remote"\|"branch", file, disk}`; `members` and `undecided` hold the added members only; `yaml` is the whole updated file; `written` is false when nothing is added |
 | `setup` | `{repository, file, name, members[{name, path, dir, result: cloned\|fetched\|skipped\|failed, reason}], record, ok, unignored[]}`; exit 1 when a member failed |
 | `setup --undo` | `{repository, name, removed[{name, dir}], kept[{name, dir, reason}], record, note}`; `record` is `null` once nothing is left in it |
-| `doctor` | `{ok, manifest, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
+| `doctor` | `{ok, manifest, collisions: on\|off, findings[{check, file, line, detail}], shareReadiness[], undecided[], shares[], firewall, notOwned[{kind, name}] \| null, engine}` |
+| `doctor --collisions` | `{ok, manifest, collisions: on\|off, findings[], engine}`: only the alias check, read from the engine's networks and containers (no Compose file, no share probe, no firewall, and no due sweep: it changes nothing); an engine call that fails sets `engine` and `ok: false`, never a clean result; `off` when the manifest says `doctor: { collisions: false }`, then `findings` is empty. An `alias-collision` finding also carries `alias`, `network`, `projects[]` (Compose project names, `container <name>` for a container outside every Compose project), `services[]` and `environments[]` (the ids among the holders) |
 | `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|released\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
 | `home` | `{home, exists, stores[{name, path, secrets, delete_path}]}` |
@@ -884,7 +885,7 @@ empty host side, publishes nothing fixed).
 `doctor` checks: `fixed-container-name`, `published-port`, `external-network`,
 `external-volume`, `absolute-host-path`, `privileged` (also `network_mode: host`,
 `pid: host`), `variable-without-source`, `dependency-mount`,
-`outbound-without-catcher`, `orphaned`, `unreadable`, and for a running share
+`outbound-without-catcher`, `orphaned`, `unreadable`, `alias-collision`, `foreign-writer`, and for a running share
 `share-address`, `share-open`, `share-unreachable`. Shared caches are neither
 orphaned nor in `notOwned`. `undecided[]` (same shape,
 not counted in `ok`) names what the manifest leaves open (roadmap 9.2):

@@ -189,6 +189,7 @@
     { "id": "env-settings-set-machine", "windows": ["main"], "args": ["environment", "settings", "set", "machine.default", { "v": "ENV_WHERE" }, "--json"] },
     { "id": "env-whoami", "windows": ["main"], "args": ["environment", "whoami", "--json"] },
     { "id": "env-plan-dir", "windows": ["main"], "args": ["environment", "plan", "--dir", { "v": "ENV_DIR" }, { "opt": ["--tree", { "v": "ENV_TREE" }, { "opt": ["--tree", { "v": "ENV_TREE_DIR" }] }] }, "--json"] },
+    { "id": "env-collisions", "windows": ["main"], "args": ["environment", "collisions", "--dir", { "v": "ENV_DIR" }, "--json"] },
     { "id": "env-plan-project", "windows": ["main"], "args": ["environment", "plan", "--project", { "v": "PROJECT" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--json"] },
     { "id": "env-up-dir", "windows": ["main"], "args": ["environment", "up", "--dir", { "v": "ENV_DIR" }, { "opt": ["--tree", { "v": "ENV_TREE" }, { "opt": ["--tree", { "v": "ENV_TREE_DIR" }] }] }, "--for", { "v": "ENV_FOR" }, { "rest": "ENV_SWITCH_ARG", "min": 0, "max": 32 }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-up-project", "windows": ["main"], "args": ["environment", "up", "--project", { "v": "PROJECT" }, { "opt": ["--tree", { "v": "ENV_TREE" }] }, "--for", { "v": "ENV_FOR" }, { "rest": "ENV_SWITCH_ARG", "min": 0, "max": 32 }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },

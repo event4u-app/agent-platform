@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import type { EnvironmentAnswer, ProjectJson, WorktreesJson } from "../ipc.js";
+import type { EnvironmentAnswer, EnvironmentCollisions, EnvironmentCollisionsAnswer, ProjectJson, WorktreesJson } from "../ipc.js";
 import { setLangForTests, t } from "../i18n/index.js";
 import { EnvironmentsProvider, type EnvironmentsIo } from "./adapter/environments.js";
 import { ProjectsSlot, type ProjectsIo, type ProjectsNav } from "./adapter/projects.js";
@@ -408,5 +408,98 @@ describe("review findings (lane envui1)", () => {
     );
     expect(screen.getByRole("button", { name: /shop-b/ })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("the session card's collision check (road-to-environments-that-leave-the-project-untouched 3.3)", () => {
+  const answer = (value: EnvironmentCollisions): EnvironmentCollisionsAnswer => ({ ok: true, value });
+  const DB = { alias: "db", network: "ae-shared", projects: ["billing", "crm"], services: ["postgres"] };
+  async function openChip(read: (dir: string) => Promise<EnvironmentCollisionsAnswer>, cwd = `${TREE}/app`) {
+    await within_(fakeIo(ok([A])), <EnvironmentChip cwd={cwd} readCollisions={read} />);
+    fireEvent.click(screen.getByRole("button", { name: /shop-a/ }));
+    await act(async () => {});
+    return screen.getByRole("dialog");
+  }
+
+  it("reads only when the card opens, once per open, for the session's folder", async () => {
+    const read = vi.fn(async () => answer({ environment: "shop-a", check: "on", collisions: [] }));
+    await within_(fakeIo(ok([A])), <EnvironmentChip cwd={`${TREE}/app`} readCollisions={read} />);
+    expect(read).not.toHaveBeenCalled();
+    const chip = screen.getByRole("button", { name: /shop-a/ });
+    fireEvent.click(chip);
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenLastCalledWith(`${TREE}/app`);
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.click(chip);
+    fireEvent.click(chip);
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads again when the session's folder changes while the card is open", async () => {
+    const read = vi.fn(async () => answer({ environment: "shop-a", check: "on", collisions: [] }));
+    const io = fakeIo(ok([A]));
+    const tree = (cwd: string) => (
+      <EnvironmentsProvider io={io} toast={vi.fn()} openUrl={vi.fn()} visible={() => true}>
+        <EnvironmentChip cwd={cwd} readCollisions={read} />
+      </EnvironmentsProvider>
+    );
+    const { rerender } = render(tree(`${TREE}/app`));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: /shop-a/ }));
+    await act(async () => {});
+    rerender(tree(`${TREE}/api`));
+    await act(async () => {});
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(read.mock.calls).toEqual([[`${TREE}/app`], [`${TREE}/api`]]);
+  });
+
+  it("names every shared service name, the network and the other projects", async () => {
+    const panel = await openChip(async () => answer({ environment: "shop-a", check: "on", collisions: [DB, { ...DB, alias: "cache", projects: ["crm"] }] }));
+    expect(within(panel).getByText(t("envcard.collisions.title"))).toBeTruthy();
+    expect(within(panel).getByText(t("envcard.collisions.line", { alias: "db", network: "ae-shared", projects: "billing, crm" }))).toBeTruthy();
+    expect(within(panel).getByText(t("envcard.collisions.line", { alias: "cache", network: "ae-shared", projects: "crm" }))).toBeTruthy();
+    expect(within(panel).getByText(t("envcard.collisions.hint"))).toBeTruthy();
+  });
+
+  it("says when the project switched the check off, and when nothing is shared", async () => {
+    let panel = await openChip(async () => answer({ environment: "shop-a", check: "off", collisions: [] }));
+    expect(within(panel).getByText(t("envcard.collisions.off"))).toBeTruthy();
+    expect(within(panel).queryByText(t("envcard.collisions.title"))).toBeNull();
+    cleanup();
+    panel = await openChip(async () => answer({ environment: "shop-a", check: "on", collisions: [] }));
+    expect(within(panel).getByText(t("envcard.collisions.none"))).toBeTruthy();
+  });
+
+  it("says when the check could not be read, and shows nothing for a folder without an environment", async () => {
+    let panel = await openChip(async () => ({ ok: false, reason: "failed", message: "", code: 1 }));
+    expect(within(panel).getByText(t("envcard.collisions.failed"))).toBeTruthy();
+    cleanup();
+    panel = await openChip(() => Promise.reject(new Error("spawn failed")));
+    expect(within(panel).getByText(t("envcard.collisions.failed"))).toBeTruthy();
+    cleanup();
+    panel = await openChip(async () => answer({ environment: null, check: null, collisions: [] }));
+    for (const k of ["off", "none", "failed", "title"] as const) expect(within(panel).queryByText(t(`envcard.collisions.${k}`))).toBeNull();
+  });
+
+  it("shows nothing while the reading is under way", async () => {
+    const panel = await openChip(() => new Promise<EnvironmentCollisionsAnswer>(() => {}));
+    for (const k of ["off", "none", "failed", "title"] as const) expect(within(panel).queryByText(t(`envcard.collisions.${k}`))).toBeNull();
+  });
+
+  it("never reads for a session without an environment", async () => {
+    const read = vi.fn(async () => answer({ environment: null, check: null, collisions: [] }));
+    await within_(fakeIo(ok([A])), <EnvironmentChip cwd="/elsewhere" readCollisions={read} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("speaks German too", async () => {
+    setLangForTests("de");
+    const panel = await openChip(async () => answer({ environment: "shop-a", check: "on", collisions: [DB] }));
+    expect(within(panel).getByText(t("envcard.collisions.title"))).toBeTruthy();
+    expect(t("envcard.collisions.title")).not.toBe("envcard.collisions.title");
   });
 });

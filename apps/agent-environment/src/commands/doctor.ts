@@ -17,6 +17,7 @@ export async function doctorCommand(c: Ctx): Promise<number> {
   const undecided: Row[] = [];
   let manifestFile: string | null = null;
   let collisions = true;
+  const only = c.a.flags.has("collisions");
   let note = "";
   try {
     manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"), c.env);
@@ -32,10 +33,28 @@ export async function doctorCommand(c: Ctx): Promise<number> {
   if (manifestFile) {
     const m = loadManifest(manifestFile);
     const dir = m.compose.repository ? (m.repositories[m.compose.repository]?.path as string) : m.dir;
-    findings.push(...fileFindings(m, dir));
-    readiness.push(...shareReadiness(m, dir));
-    undecided.push(...undecidedRows(m, dir));
+    if (!only) {
+      findings.push(...fileFindings(m, dir));
+      readiness.push(...shareReadiness(m, dir));
+      undecided.push(...undecidedRows(m, dir));
+    }
     collisions = m.doctor.collisions;
+  }
+  // --collisions: only the alias check, for a window or Nexus that shows it beside an environment. It reads the
+  // engine's networks and containers and nothing else (no Compose file, no share probe, no firewall).
+  if (only) {
+    let engine: string | null = null;
+    if (collisions) {
+      try {
+        findings.push(...(await aliasCollisions(c.deps.engine)));
+      } catch (e) {
+        engine = engineError(e);
+      }
+    }
+    const state = collisions ? "on" : "off";
+    const human = `${note}${findings.map((f) => `${f.check}: ${f.detail}\n`).join("")}${engine ? `engine: ${engine}\n` : ""}collision check: ${state}${collisions ? "" : " (doctor: { collisions: false } in the manifest)"}; ${findings.length} finding(s)\n`;
+    c.emit({ ok: findings.length === 0 && engine === null, manifest: manifestFile, collisions: state, findings, engine }, human);
+    return engine ? EXIT.failed : findings.length ? EXIT.failed : EXIT.ok;
   }
   let notOwned: { kind: string; name: string }[] | null = null;
   let engine: string | null = null;
@@ -73,6 +92,6 @@ export async function doctorCommand(c: Ctx): Promise<number> {
   }${firewall ? `firewall: ${firewall.state} — ${firewall.detail}\n` : ""}${
     notOwned ? `not owned (sweep never touches these): ${notOwned.length ? notOwned.map((n) => `${n.kind} ${n.name}`).join(", ") : "nothing"}\n` : `engine: ${engine}\n`
   }doctor: ${findings.length} finding(s)\n`;
-  c.emit({ ok: findings.length === 0, manifest: manifestFile, findings, shareReadiness: readiness, undecided, shares, firewall, notOwned, engine }, human);
+  c.emit({ ok: findings.length === 0, manifest: manifestFile, collisions: collisions ? "on" : "off", findings, shareReadiness: readiness, undecided, shares, firewall, notOwned, engine }, human);
   return findings.length ? EXIT.failed : EXIT.ok;
 }

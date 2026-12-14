@@ -395,6 +395,9 @@ const MAIN: (() => unknown)[] = [
   () => ipc.environmentSetDefaultMachine("local"),
   () => ipc.environmentWhoami(),
   () => ipc.environmentPlan({ dir: "/Users/me/shop" }),
+  // road-to-environments-that-leave-the-project-untouched 3.3: the session card's collision check.
+  () => ipc.environmentCollisions("/Users/me/shop"),
+  () => ipc.environmentCollisions("C:\\Users\\me\\shop"),
   () => ipc.environmentPlan({ dir: "C:\\Users\\me\\shop", tree: "feature-x" }),
   () => ipc.environmentPlan({ project: "p-0123abcd", tree: "feature-x" }),
   // A tree in a layout Agent Environment does not infer (a sibling <main>.worktrees/<name>): its main repository there.

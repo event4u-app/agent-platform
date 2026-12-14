@@ -54,7 +54,7 @@ template or delivers a file, because its own folder does not travel.
 | `doctor` | no | `{ collisions: true }` | `doctor: { collisions: false }` turns off the alias-collision check (below) for this project. |
 | `actions` | no | `logs` and `shell` built in | Named actions run in the environment's containers: `agent-environment run <env> <name>` (below). |
 
-`agent-environment doctor` reads the engine's networks and reports an alias that more than one Compose project answers to on one network (`alias-collision`: project, service, network). Replicas of one project with the same alias are not a collision. It starts nothing and needs no credential.
+`agent-environment doctor` reads the engine's networks and reports an alias that more than one Compose project answers to on one network (`alias-collision`: project, service, network); a container started outside every Compose project (`docker run --network-alias`) counts as a holder of its own. Replicas of one project with the same alias are not a collision. `doctor --collisions` reads only this check; Agent Nexus uses it for the card of a session's environment. It starts nothing and needs no credential.
 
 ## `repositories`
 
