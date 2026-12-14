@@ -350,8 +350,28 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   the record dropped and the staged copy taken back when the old copy is still there; and the row
   dropped when neither is (it named a folder that is gone). A restore finds a first copy stopped
   before its row through its record. A clear reads its rows again after settling, only those of the
-  accounts it locked. Trusted: the copy's own rename of the staging folder it built is not checked
-  against that folder afterwards (5.5p). Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
+  accounts it locked. The copy checks its own rename the same way (5.5p): it writes its row only if
+  the entry that arrived at the copy's name is the staging folder it built and hashed (its device and
+  inode from when it was made); otherwise it renames that entry back to the staging name, fails, and
+  leaves the publication recorded for the account's next operation to settle. Copy and settle ask
+  this inside the row's write transaction, so no wait for the store's writer lock sits between the
+  check and the row; what is swapped after the row is written is the same as a swap at any later
+  moment (a confined restore refuses it). The record names the staging folder's device and inode,
+  so settling publishes only that folder (a byte-for-byte clone renamed in at the staging name is
+  not it; a record written before carries none and is recognised by its contents). Settling takes
+  back a complete staged copy only when the folder at the copy's name is the row's copy (its
+  transcript's hash and its size), keeps both and the record otherwise; removes a link at the name
+  (never followed) before it renames a complete staged copy in; and drops a row that names a link or
+  a folder that is not its copy. A copy or restore of a conversation whose publication is still
+  recorded after settling is refused, so a retry never removes or replaces a complete staged copy and
+  nothing is restored from a folder settling did not recognise. Trusted (5.5q): the copy removes the
+  old copy before its rename, so a rejected rename leaves no copy; the rename back acts on what is at
+  the name when it runs; and a folder's identity that cannot be read counts as absent. Tests:
+  `NX:tests/vault-copy-staging.test.ts` (a first and a replacement copy with its staging folder
+  swapped for a link and for a plain-folder clone after each of its steps, then a settle; a link at
+  the name, with and without a complete staged copy; a staged copy beside a folder it does not
+  recognise, with the copy and the restore refused; a folder that is not the row's copy),
+  `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
   prunes after every fs step and store call of a prune, a clear and a restore, including a first
   copy into an account the whole vault's clear has not seen; a holder killed outright),
   `NX:tests/vault-keep-lock.test.ts` (another process pins, unpins or auto-keeps after every step of
