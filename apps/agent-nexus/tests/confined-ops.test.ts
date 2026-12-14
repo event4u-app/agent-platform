@@ -394,6 +394,51 @@ test("rename: a last rename that fails (a folder with content at the new name) p
   assert.deepEqual(fs.readdirSync(path.join(c.dir, "to")), ["inside"]);
 });
 
+test("rename with expect (5.5r): only the entry checked is moved; another put at the name since stays, and nothing moves", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["e"], msg);
+  fs.mkdirSync(path.join(c.dir, "from"));
+  const checked = fs.lstatSync(path.join(c.dir, "from"), { bigint: true });
+  // Another folder put at the name after it was checked.
+  fs.renameSync(path.join(c.dir, "from"), path.join(c.dir, "gone"));
+  fs.mkdirSync(path.join(c.dir, "from"));
+  fs.writeFileSync(path.join(c.dir, "from", "mine"), "other");
+  assert.throws(() => renameConfined(c, "from", "to", { expect: { dev: checked.dev, ino: checked.ino } }), /not the entry that was checked; nothing was renamed/);
+  assert.deepEqual(fs.readdirSync(c.dir).sort(), ["from", "gone"]);
+  assert.equal(fs.readFileSync(path.join(c.dir, "from", "mine"), "utf8"), "other");
+  // The entry checked is moved.
+  const now = fs.lstatSync(path.join(c.dir, "gone"), { bigint: true });
+  assert.equal(renameConfined(c, "gone", "to", { expect: { dev: now.dev, ino: now.ino } }), path.join(c.dir, "to"));
+  assert.equal(fs.lstatSync(path.join(c.dir, "to"), { bigint: true }).ino, checked.ino);
+});
+
+test("rename (5.5r review): a refused last rename never puts the entry back over one that arrived at the old name", () => {
+  const c = confineDir(realTmp("asw-ops-root-"), ["r"], msg);
+  fs.writeFileSync(path.join(c.dir, "from"), "x");
+  fs.mkdirSync(path.join(c.dir, "to"));
+  fs.writeFileSync(path.join(c.dir, "to", "inside"), "y");
+  const real = nodeFs.renameSync;
+  let calls = 0;
+  nodeFs.renameSync = function (a: fs.PathLike, b: fs.PathLike) {
+    // Right before the last rename, another process makes a file at the old name.
+    if (++calls === 2) {
+      fs.writeFileSync(path.join(c.dir, "new"), "new");
+      real(path.join(c.dir, "new"), path.join(c.dir, "from"));
+    }
+    return real(a, b);
+  } as typeof fs.renameSync;
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => renameConfined(c, "from", "to"));
+  } finally {
+    nodeFs.renameSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.readFileSync(path.join(c.dir, "from"), "utf8"), "new", "the file that arrived at the old name stays");
+  const asides = fs.readdirSync(c.dir).filter((n) => n.startsWith(".from."));
+  assert.equal(asides.length, 1, "the moved entry stays under its aside name, for recoverAsides");
+  assert.equal(fs.readFileSync(path.join(c.dir, asides[0]!), "utf8"), "x");
+});
+
 /** Runs `fn` with every `fs.renameSync` after the first one failing, as a process stopped right after its first rename. */
 function stoppedAfterFirstRename(fn: () => void): void {
   const real = nodeFs.renameSync;

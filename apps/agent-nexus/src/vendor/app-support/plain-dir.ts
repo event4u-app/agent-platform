@@ -545,7 +545,7 @@ function heldOrNull<T>(c: ConfinedDir, fn: () => T | null): T | null {
 /** `asideConfined`'s two checks and one rename, in the held folder `c`: plain names in, the aside's plain name out. */
 function asideHeld(c: ConfinedDir, name: string, step: AsideStep, expect?: EntryIdentity): { name: string; id: EntryIdentity } | null {
   const seen = fs.lstatSync(name, { bigint: true });
-  if (expect && (seen.dev !== expect.dev || seen.ino !== expect.ino)) throw new Error(`${path.join(c.dir, name)} is not the entry that was checked; nothing was removed`);
+  if (expect && (seen.dev !== expect.dev || seen.ino !== expect.ino)) throw new Error(`${path.join(c.dir, name)} is not the entry that was checked; nothing was ${step === "aside" ? "renamed" : "removed"}`);
   const aside = `.${name}.${process.pid}-${asideTag(seen)}.${step}`;
   fs.renameSync(name, aside);
   let now: fs.BigIntStats | null = null;
@@ -833,23 +833,29 @@ function putBack(aside: string, name: string, st: fs.BigIntStats): "restored" | 
  * followed), through the aside rename, both renames by plain names in the held
  * folder (`inConfined`): a folder swapped for a link during the call leaves the
  * link's target as it was at every moment. The folder is checked again after
- * the last rename. Returns the new path.
+ * the last rename. Returns the new path. `expect` is the entry's identity as the
+ * caller checked it (environment-repository 5.5r): anything else at `from` (put
+ * there since) is left where it is and it throws, nothing renamed.
  */
-export function renameConfined(c: ConfinedDir, from: string, to: string): string {
+export function renameConfined(c: ConfinedDir, from: string, to: string, opts: { expect?: EntryIdentity } = {}): string {
   plainName(from);
   plainName(to);
   const before = () => new Error(`${c.message} (the folder changed before ${from} was renamed; nothing was renamed)`);
   const done = heldOrNull(c, () => {
-    const aside = asideHeld(c, from, "aside")?.name ?? null;
-    if (aside === null) return null;
+    const moved = asideHeld(c, from, "aside", opts.expect);
+    if (moved === null) return null;
+    const aside = moved.name;
     try {
       fs.renameSync(aside, to);
     } catch (e) {
-      // Refused at `to` (a folder with content there, a busy name on Windows): the entry goes back under `from`.
-      try {
-        fs.renameSync(aside, from);
-      } catch {
-        /* the entry stays under the aside name, for `recoverAsides` */
+      // Refused at `to` (a folder with content there, a busy name on Windows): the entry goes back under `from`, only
+      // while nothing took `from` meanwhile and the aside name still holds the entry moved there (5.5r review).
+      if (!lexistsHere(from) && sameHere(aside, moved.id)) {
+        try {
+          fs.renameSync(aside, from);
+        } catch {
+          /* the entry stays under the aside name, for `recoverAsides` */
+        }
       }
       throw e;
     }
