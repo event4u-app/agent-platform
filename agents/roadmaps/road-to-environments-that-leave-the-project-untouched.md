@@ -173,6 +173,23 @@ named actions, the profile — lives outside the project.
       service reaches a network outside the environment. A difference stops `up` with the pair
       and the network.
       *Done: `compareWiring` runs inside the overlay, so `up` and `switch` stop before anything is created.*
+- [ ] **2.4 Paths resolve as in the developer's checkout.** Found by the re-read of
+      `road-to-two-environments-side-by-side` 2.1 (2026-12-15, a replica through the real
+      `docker compose config`; `PL:docs/evidence/environment-pair-reading.md` § 2.1 Consumer). The
+      model is read with `--no-interpolate` and `--project-directory` = the compose repository's
+      tree (`AE:src/compose.ts` `readModel`), so: (a) a relative path that leaves the repository
+      (`../javascript`) lands in `<repo>/.worktrees/javascript` — for a bind source or build context
+      refused since that re-read, for an `env_file`, secret or config file left to fail at the start
+      (nothing creates it); never mapped to the sibling repository's tree; (b) a bind source given by a variable
+      (`${VAR:-../x}:/w`) is read as a named volume and the overlay is refused at validation;
+      (c) a file named by a variable (a secret's `file: ${KEY_FILE}`) gets the tree put in front of
+      the raw variable; (d) a second repository's Compose file in the same project resolves its
+      relative paths (`./`, `env_file`, build context) against the first repository's tree, which is
+      G1.1's answer ("both repositories in one Compose project"). Answer: a relative path is read
+      against the main checkout of the repository whose file names it and then mapped into trees as
+      today; a path field with a variable is taken from a read with the environment's values.
+      Acceptance: a regression test per case (a)–(d), each seen red on the code of 2026-12-15;
+      fixtures A and B still pass on the engine.
 
 ## Phase 3 — No way past the environment, and no project change to get there
 
