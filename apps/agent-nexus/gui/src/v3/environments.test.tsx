@@ -47,7 +47,21 @@ const page = (view: EnvironmentView, a = actions(), busy: ReadonlySet<string> = 
 // Test records are loose JSON; the bridge types them.
 const okView = (...ids: string[]) => ({ kind: "ok", environments: ids.map((i) => record(i)), warnings: [] }) as unknown as EnvironmentView;
 
+const STATEMENTS = {
+  sources: { repositories: [{ repository: "shop", path: "/w/shop/trees/a", origin: "tree", head: "a1b2c3d4e5f6", dirty: false, role: "required" }], mounts: [], builds: [], plannedAt: "2026-12-12T10:00:00.000Z" },
+  reachable: { ok: true, at: "2026-12-12T10:00:00.000Z", detail: "every link and the gateway answered" },
+  verified: { ok: false, at: "2026-12-12T10:00:00.000Z", checks: [{ path: "/api/health", required: true, ok: false, status: 404, detail: "404" }], detail: "failed: /api/health (404)" },
+};
+
 describe("Environments page", () => {
+  it("the selected card says the three statements and lists the failing check (road-to-an-environment-that-says-what-it-runs 2.4)", () => {
+    page({ kind: "ok", environments: [{ ...record("shop-a", "degraded"), ...STATEMENTS }], warnings: [] } as unknown as EnvironmentView);
+    expect(screen.getByTestId("env-sources").textContent).toBe("Sourcesshop: this tree at a1b2c3d/w/shop/trees/a");
+    expect(screen.getByTestId("env-reachable").textContent).toMatch(/^ReachableYes/);
+    expect(screen.getByTestId("env-verified").textContent).toMatch(/^VerifiedNo — \/api\/health: 404/);
+    expect(screen.getByTestId("env-failed-check").textContent).toBe("/api/health — status 404 — 404");
+  });
+
   it("draws the editor under the selected running environment, wired to the page's actions (roadmap 2.3)", () => {
     const a = actions();
     page(okView("shop-a"), a);

@@ -26,7 +26,7 @@ const mode = process.env.ENV_STUB_MODE ?? "ok";
 const out = (o) => process.stdout.write(JSON.stringify(o, null, 2) + "\\n");
 if (mode === "sleep") setTimeout(() => {}, 15000);
 else if (mode === "text") process.stdout.write("hello\\n");
-else if (mode === "contract2") out({ contract: 2, environments: [] });
+else if (mode === "contract3") out({ contract: 3, environments: [] });
 else if (mode === "refuse") { process.stdout.write(process.env.ENV_STUB_REFUSAL + "\\n"); process.exit(3); }
 else if (mode === "error") { out({ contract: 1, error: { exit: 3, message: "an operation is running" } }); process.exit(3); }
 else if (args[0] === "--version") out({ contract: 1, version: "0.1.0" });
@@ -109,7 +109,7 @@ test("environment version --json without agent-environment: not installed, the i
   const home = tmp("env-home-");
   const r = run(home, tmp("env-empty-"), ["environment", "version", "--json"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { contract: 1, installed: false, install: INSTALL });
+  assert.deepEqual(JSON.parse(r.stdout), { contract: 2, installed: false, install: INSTALL });
   assert.deepEqual(filesUnder(home), []);
 });
 
@@ -117,14 +117,14 @@ test("environment version --json with agent-environment: installed and its versi
   const s = stub();
   const r = run(tmp("env-home-"), s.bin, ["environment", "version", "--json"], { log: s.log });
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { contract: 1, installed: true, version: "0.1.0" });
+  assert.deepEqual(JSON.parse(r.stdout), { contract: 2, installed: true, version: "0.1.0" });
   assert.deepEqual(calls(s).map((c) => c.args), [["--version", "--json"]]);
 });
 
 test("status without agent-environment: installed false and empty lists, exit 0 (a card shows the hint)", gate, () => {
   const r = run(tmp("env-home-"), tmp("env-empty-"), ["environment", "status", "--json"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { contract: 1, installed: false, install: INSTALL, environments: [], warnings: [] });
+  assert.deepEqual(JSON.parse(r.stdout), { contract: 2, installed: false, install: INSTALL, environments: [], warnings: [] });
 });
 
 test("every other sub-command without agent-environment exits 6 with the install line", gate, () => {
@@ -132,7 +132,7 @@ test("every other sub-command without agent-environment exits 6 with the install
   const empty = tmp("env-empty-");
   const j = run(home, empty, ["environment", "plan", "--json"]);
   assert.equal(j.status, 6);
-  assert.deepEqual(JSON.parse(j.stdout), { contract: 1, installed: false, install: INSTALL, error: { reason: "not-installed", message: "Agent Environment is not installed" } });
+  assert.deepEqual(JSON.parse(j.stdout), { contract: 2, installed: false, install: INSTALL, error: { reason: "not-installed", message: "Agent Environment is not installed" } });
   const h = run(home, empty, ["environment", "url", ENV]);
   assert.equal(h.status, 6);
   assert.match(h.stderr, installRe);
@@ -334,7 +334,7 @@ test("human output: a status line per environment (shared marked); up prints the
 test("a contract mismatch, a non-JSON answer and a hang are 'not available', exit 6", gate, () => {
   const s = stub();
   const home = tmp("env-home-");
-  for (const mode of ["contract2", "text"]) {
+  for (const mode of ["contract3", "text"]) {
     const r = run(home, s.bin, ["environment", "whoami", "--json"], { mode });
     assert.equal(r.status, 6, mode);
     const j = JSON.parse(r.stdout);
@@ -474,7 +474,7 @@ test("environment session: ships off, on and off again, never calls agent-enviro
   const s = stub();
   const show = run(home, s.bin, ["environment", "session", "--json"], { log: s.log });
   assert.equal(show.status, 0, show.stderr);
-  assert.deepEqual(JSON.parse(show.stdout), { contract: 1, session: { enabled: false, variables: ["AGENT_NEXUS_ENVIRONMENT", "AGENT_NEXUS_ENVIRONMENT_URL", "AGENT_NEXUS_ENVIRONMENT_STATUS"] } });
+  assert.deepEqual(JSON.parse(show.stdout), { contract: 2, session: { enabled: false, variables: ["AGENT_NEXUS_ENVIRONMENT", "AGENT_NEXUS_ENVIRONMENT_URL", "AGENT_NEXUS_ENVIRONMENT_STATUS"] } });
   const on = run(home, s.bin, ["environment", "session", "on", "--json"], { log: s.log });
   assert.equal(on.status, 0, on.stderr);
   assert.equal(JSON.parse(on.stdout).session.enabled, true);
@@ -493,7 +493,7 @@ test("environment autosweep: off by default, on, status on, off; works without a
   const status = (args: string[] = ["status"]) => run(home, none, ["environment", "autosweep", ...args, "--json"]);
   let r = status();
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { contract: 1, autosweep: { enabled: false, everyMs: 300000 } });
+  assert.deepEqual(JSON.parse(r.stdout), { contract: 2, autosweep: { enabled: false, everyMs: 300000 } });
   r = run(home, none, ["environment", "autosweep"]);
   assert.match(r.stdout, /does not sweep environments \(off\)/);
   assert.match(r.stdout, /agent-nexus environment autosweep on/);

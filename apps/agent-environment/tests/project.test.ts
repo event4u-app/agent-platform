@@ -63,7 +63,7 @@ test("plan names the compose project, port, trees and lifetime and writes nothin
   assert.equal(p.composeProject, "ae-shop-0");
   assert.equal(p.port, 47100);
   assert.equal(p.slotReserved, false);
-  assert.deepEqual(p.parts, [{ repository: "main", dir: tree, source: "tree" }]);
+  assert.deepEqual(p.parts, [{ repository: "main", dir: tree, source: "tree", role: "required" }]);
   assert.deepEqual(p.services, ["api", "redis", "web"]);
   assert.deepEqual(p.databases, [{ name: "main", database: "ae_shop_0_main", template: "shop_template", server: "shared-pg" }]);
   assert.equal(p.clocks.lifetime.value, "3h");
@@ -84,10 +84,51 @@ test("trees per repository: --tree repo=dir, else .worktrees/<name>, else the ma
   const other = path.join(f.root, "custom");
   fs.mkdirSync(other);
   const s2 = (await cli(f, ["plan", "--tree", "nope", "--tree", `main=${other}`, "--json"])).json().plan;
-  assert.deepEqual(s2.parts, [{ repository: "main", dir: other, source: "flag" }]);
+  assert.deepEqual(s2.parts, [{ repository: "main", dir: other, source: "flag", role: "required" }]);
   const none = (await cli(f, ["plan", "--tree", "not-there", "--json"])).json().plan;
-  assert.equal(none.parts[0].source, "main", "a missing tree falls back to the main checkout, never a branch");
+  assert.equal(none.parts[0].source, "main", "a missing tree is never looked for as a branch");
+  assert.equal(none.parts[0].missing, true, "plan names the missing tree");
+  const refused = await cli(f, ["up", "--tree", "not-there", "--json"]);
+  assert.equal(refused.code, 2, "a required repository without its tree refuses the start");
   assert.equal((await cli(f, ["plan", "--tree", "web=/x"])).code, 2, "an unknown repository is refused");
+});
+
+test("1.1: a required repository without its tree refuses up and names the tree; a dependency runs from main and says so", async (t) => {
+  const f = fixture(t);
+  const lib = path.join(f.root, "lib");
+  fs.mkdirSync(path.join(lib, ".git"), { recursive: true });
+  const base = fs.readFileSync(path.join(f.main, "agent-environment.yml"), "utf8");
+  const two = (role: string): string => base.replace("compose:\n", `repositories:\n  main: { path: ., main: true }\n  lib: { path: ../lib${role} }\ncompose:\n`);
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), two(""));
+  const tree = path.join(f.main, ".worktrees", "feat-z");
+  fs.mkdirSync(path.join(tree, "api"), { recursive: true });
+  const r = await cli(f, ["up", "--json"], { cwd: tree });
+  assert.equal(r.code, 2, r.stdout);
+  assert.match(r.stderr, /lib: no tree feat-z at .*lib[\\/]\.worktrees[\\/]feat-z/);
+  assert.match(r.stderr, /role: dependency/, "the refusal names the way out");
+  assert.equal(f.engine.calls.filter((c) => c.args[0] === "compose").length, 0, "nothing started");
+  assert.equal(fs.existsSync(path.join(f.home, "environments", "shop.feat-z")), false, "nothing reserved");
+  const p = (await cli(f, ["plan", "--json"], { cwd: tree })).json().plan;
+  assert.deepEqual(p.parts.find((x: { repository: string }) => x.repository === "lib"), { repository: "lib", dir: lib, source: "main", role: "required", missing: true });
+  assert.match((await cli(f, ["plan"], { cwd: tree })).stdout, /no tree feat-z: up refuses/);
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), two(", role: dependency"));
+  const ok = await cli(f, ["up", "--json"], { cwd: tree });
+  assert.equal(ok.code, 0, ok.stderr);
+  const st = (await cli(f, ["status", "shop.feat-z", "--json"])).json().environment;
+  assert.deepEqual(st.trees.lib, { dir: lib, source: "main" });
+  assert.deepEqual(st.trees.main, { dir: tree, source: "tree" });
+  assert.match((await cli(f, ["plan"], { cwd: tree })).stdout, /\(main checkout, dependency\)  — no tree feat-z: runs from the main checkout/);
+  // A record that runs lib from main (written when lib was a dependency, or before 1.1): with lib required again,
+  // a start by id is refused like a start by tree.
+  assert.equal((await cli(f, ["stop", "shop.feat-z"])).code, 0);
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), two(""));
+  const byId = await cli(f, ["start", "shop.feat-z"]);
+  assert.equal(byId.code, 2, byId.stdout);
+  assert.match(byId.stderr, /would run lib from the main checkout, not from the tree feat-z/);
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), two(", role: dependency"));
+  const bad = fs.readFileSync(path.join(f.main, "agent-environment.yml"), "utf8").replace("role: dependency", "role: optional");
+  fs.writeFileSync(path.join(f.main, "agent-environment.yml"), bad);
+  assert.notEqual((await cli(f, ["plan"], { cwd: tree })).code, 0, "an unknown role is refused");
 });
 
 test("doctor reports what keeps environments apart, with file and line, and lists what it does not own", async (t) => {

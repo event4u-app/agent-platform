@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { reconcile, sweep } from "../src/sweep.js";
-import { cli, type Clock, deps, type Fixture, fixture, MANIFEST, START } from "./helpers.js";
+import { cli, type Clock, deps, type Fixture, fixture, MANIFEST, mkTree, START } from "./helpers.js";
 
 const H = 3_600_000;
 
@@ -74,6 +74,7 @@ test("a dead operation's record replaced by a newer one after sweep listed: the 
   const f = fixture(t);
   const clock: Clock = { t: START };
   // shop.a lists first and makes sweep wait for its lock; shop.main has a dead `up --detach`.
+  mkTree(f, "a");
   assert.equal((await cli(f, ["up", "--tree", "a", "--for", "1h"], { clock })).code, 0);
   assert.equal((await cli(f, ["up", "--detach"], { clock })).code, 0);
   assert.equal(readRec(f, "shop.main").state, "starting");

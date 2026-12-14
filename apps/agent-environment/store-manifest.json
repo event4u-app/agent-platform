@@ -263,6 +263,27 @@
       "note": "Every record and event line passes the guard (store environment.ops); a text it refuses is replaced by a withheld notice rather than written."
     },
     {
+      "name": "environment-capacity-shadow",
+      "path": ".event4u/environment/capacity-shadow.jsonl",
+      "root": "home",
+      "format": "jsonl: one line per checked start or switch: {schema: 1, at, env, kind: up|start|switch, caller: person|agent, old, new, oldReasons[], newReasons[], oldEngine, counted} (environment.md § Capacity before a start)",
+      "writer": [
+        "src/capacity-shadow.ts"
+      ],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "past 1 MiB it keeps its newest 1000 lines; everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "capacity-shadow.jsonl"
+      ],
+      "session_text": false,
+      "note": "Today's capacity verdict and the one that counts everything, side by side (decision S3, shadow until the pilot decides). Numbers, verdicts and reasons only, never an env-file value; every line passes the guard (store environment.capacity-shadow), a refused line is dropped."
+    },
+    {
       "name": "environment-locks",
       "path": ".event4u/environment/slots.lock, settings.json.lock and environments/<project>.<tree>.lock",
       "root": "home",

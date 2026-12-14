@@ -9,6 +9,9 @@ import type { GuardInput } from "./guard.js";
 import type { Clocks } from "./lifetime.js";
 import type { DataClass, DbEngine } from "./manifest.js";
 import type { SwitchSource } from "./selection.js";
+import type { AssetMarker } from "./assets.js";
+import type { CheckResult } from "./probe.js";
+import type { SourceRecord } from "./source-record.js";
 
 export type EnvState = "starting" | "ready" | "degraded" | "failed" | "stopped" | "parked";
 export const RUNNING: readonly EnvState[] = ["starting", "ready", "degraded"];
@@ -35,6 +38,8 @@ export interface EnvRecord {
   state: EnvState;
   reason: string | null;
   trees: Record<string, { dir: string; source: TreeSource }>;
+  /** What runs (road-to-an-environment-that-says-what-it-runs 1.2): per repository its folder, origin, HEAD, dirtiness and role; per bind and build the tree it maps to; per build its digests. Absent on a record written before. */
+  sources?: SourceRecord;
   /** Folders an earlier start used that this start leaves, named until it ends (tree 4.7): a removal keeps them meanwhile. */
   holding?: string[];
   clocks: Clocks;
@@ -44,6 +49,12 @@ export interface EnvRecord {
   /** The names of the secrets rendered, never their values. */
   secretKeys: string[];
   links: LinkResult[];
+  /** 1.4: per dev server the commit and time its built assets come from, read through the gateway. */
+  assets?: AssetMarker[];
+  /** 2.2: every link and the gateway answered (today's probe), with when. Absent on a record written before. */
+  reachable?: { ok: boolean; at: string; detail: string };
+  /** 2.2: every required check the manifest names passed; null: the manifest names none ("not checked"). Absent on a record written before. */
+  verified?: { ok: boolean; at: string; checks: CheckResult[]; detail: string } | null;
   /** switch → its state: on|off, off|shared|own (a part with its own stack), built|watch (a dev server). */
   switches: Record<string, string>;
   /** switch → where its state came from: the manifest's default, the tree's changes, or a person's switch. */
@@ -54,7 +65,7 @@ export interface EnvRecord {
   dataClass?: DataClass;
   dataClassSource?: string;
   /** Roadmap 7.1: the template the databases were copied from, and how. */
-  template?: { database: string; key: string | null; copy: string | null } | null;
+  template?: { database: string; key: string | null; copy: string | null; createdAt?: string; source?: "seed" | "server-template" } | null;
   /** Where the gateway listens; 127.0.0.1 until shared. */
   bind: { address: string; shared: boolean };
   /** The running share (roadmap Phase 8), null or absent when not shared. */

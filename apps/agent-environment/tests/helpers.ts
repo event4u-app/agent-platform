@@ -155,6 +155,11 @@ export function fixture(t: { after: (fn: () => void) => void }, manifest = MANIF
   return { root, main, home: path.join(root, "home"), engine: new FakeEngine(modelFor(main)) };
 }
 
+/** `<main>/.worktrees/<name>` for each name: a start of that tree runs from it (a missing tree refuses the start). */
+export function mkTree(f: Fixture, ...names: string[]): void {
+  for (const n of names) fs.mkdirSync(path.join(f.main, ".worktrees", n, "api"), { recursive: true });
+}
+
 export interface Clock {
   t: number;
 }
@@ -169,6 +174,8 @@ export interface RunOpts {
   clock?: Clock;
   engine?: FakeEngine;
   http?: Deps["http"];
+  /** The project's checks (2.2); default: no answer (a test that names checks names their answers). */
+  check?: Deps["check"];
   interfaces?: Deps["interfaces"];
   confirm?: Deps["confirm"];
   host?: Deps["host"];
@@ -216,6 +223,7 @@ export function deps(f: Fixture, o: RunOpts = {}): Deps {
     ...(o.host ? { host: o.host, platform: o.platform ?? "darwin" } : {}),
     ...(o.ssh ? { ssh: o.ssh } : {}),
     ...(o.step ? { step: o.step } : {}),
+    ...(o.check ? { check: o.check } : {}),
   };
 }
 

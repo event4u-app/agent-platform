@@ -14,4 +14,5 @@ export { StartDialog, type StartDialogProps, type StartRequest, type StartMachin
 export { MachinesPage, type MachinesPageProps, type AddMachineRequest } from "./components/MachinesPage.js";
 export { RunningEditor, type RunningEditorProps } from "./components/RunningEditor.js";
 export { StateBadge } from "./components/StateBadge.js";
+export { Statements, failingChecks, repositoryText, shortHead, type StatementsProps } from "./components/Statements.js";
 export { ShareCredentialPanel, type ShareCredentialPanelProps } from "./components/ShareCredentialPanel.js";

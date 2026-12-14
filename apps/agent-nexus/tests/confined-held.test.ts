@@ -17,7 +17,7 @@ const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.j
 const msg = (d: string) => `${d} is a link`;
 const WIN = process.platform === "win32";
 
-const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "writeFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "rmSync", "renameSync", "unlinkSync", "linkSync"] as const;
+const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "writeFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "rmSync", "renameSync", "unlinkSync", "linkSync", "symlinkSync", "readlinkSync"] as const;
 
 /** Runs `fn`, calling `after(i)` right after the i-th watched fs call returns or throws. Returns how many there were. */
 function stepped(after: (i: number) => void, fn: () => void): number {
@@ -63,7 +63,8 @@ function snapshot(dir: string): string {
       if (e.isDirectory()) {
         out.push(`${rel}/`);
         walk(p);
-      } else out.push(`${rel}=${fs.readFileSync(p, "utf8")}`);
+      } else if (e.isSymbolicLink()) out.push(`${rel}->${fs.readlinkSync(p)}`);
+      else out.push(`${rel}=${fs.readFileSync(p, "utf8")}`);
     }
   };
   walk(dir);
@@ -585,6 +586,93 @@ test("recoverAsides (5.5d review 4): a removing entry whose tag records another 
   assert.deepEqual(r.removed, []);
   assert.deepEqual(r.failed, [path.basename(planted)]);
   assert.equal(fs.readFileSync(path.join(planted, "f"), "utf8"), "theirs");
+});
+
+test("recoverAsides (5.5l): a stopped rename put back while the folder is swapped for a link after any step renames, links or unlinks nothing behind it", () => {
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid!;
+  // One stopped rename of each kind putBack handles: a file (hard link back), a folder (rename back), a link (a new
+  // link back, POSIX), and an aside of an aside (unwound over two passes). The victim carries entries under the same
+  // aside names, and nothing under the names they go back to, so a put-back acting by path would show there.
+  const file = `.f.${gone}-0123456789abcdef.aside`;
+  const dir = `.d.${gone}-0123456789abcdef.aside`;
+  const link = `.l.${gone}-0123456789abcdef.aside`;
+  const inner = `.n.${gone}-0123456789abcdef.aside`;
+  const outer = `.${inner}.${gone}-fedcba9876543210.aside`;
+  const r = transientSweep((s) => {
+    fs.writeFileSync(path.join(s, file), "ours");
+    fs.mkdirSync(path.join(s, dir));
+    fs.writeFileSync(path.join(s, dir, "inside"), "ours");
+    if (!WIN) fs.symlinkSync("target", path.join(s, link));
+    fs.writeFileSync(path.join(s, outer), "ours twice");
+  }, (c) => {
+    recoverAsides(c);
+  }, (v) => {
+    fs.writeFileSync(path.join(v, file), "theirs");
+    fs.mkdirSync(path.join(v, dir));
+    fs.writeFileSync(path.join(v, dir, "inside"), "theirs");
+    fs.writeFileSync(path.join(v, link), "theirs");
+    fs.writeFileSync(path.join(v, outer), "theirs twice");
+    fs.writeFileSync(path.join(v, inner), "theirs inner");
+  });
+  assert.ok(r.steps >= 10, `${r.steps} steps`);
+  // On Windows a swap during a pass is refused (the held folder cannot be renamed); the swaps before a pass and
+  // between two passes still happen there and are looked at the same way.
+  assert.ok(r.swapped > 0 && (WIN || r.swapped === r.steps + 1), `${r.swapped} of ${r.steps + 1} swaps happened`);
+  assert.deepEqual(r.seen, []);
+});
+
+test("recoverAsides (5.5l): an aside entry swapped right after it was looked at is never put back in its place", () => {
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid!;
+  const kinds: Array<[string, (p: string, who: string) => void]> = [
+    ["folder", (p, who) => {
+      fs.mkdirSync(p);
+      fs.writeFileSync(path.join(p, "inside"), who);
+    }],
+    ["file", (p, who) => fs.writeFileSync(p, who)],
+  ];
+  if (!WIN) kinds.push(["link", (p, who) => fs.symlinkSync(who, p)]);
+  const wrong: string[] = [];
+  for (const [kind, make] of kinds) {
+    const c = confineDir(realTmp("nx-held-root-"), ["s"], msg);
+    const aside = `.e.${gone}-0123456789abcdef.aside`;
+    make(path.join(c.dir, aside), "ours");
+    // Right after the first look at the aside entry, another entry of the same kind takes its name.
+    const real = nodeFs.lstatSync;
+    let swapped = false;
+    (nodeFs as { lstatSync: unknown }).lstatSync = function (this: unknown, ...a: Parameters<typeof fs.lstatSync>) {
+      const out = real.apply(this, a);
+      if (!swapped && path.basename(String(a[0])) === aside) {
+        swapped = true;
+        nodeFs.renameSync(path.join(c.dir, aside), path.join(c.dir, "ours-moved"));
+        make(path.join(c.dir, aside), "theirs");
+      }
+      return out;
+    } as typeof fs.lstatSync;
+    syncBuiltinESMExports();
+    let r: ReturnType<typeof recoverAsides>;
+    try {
+      r = recoverAsides(c);
+    } finally {
+      (nodeFs as { lstatSync: unknown }).lstatSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.ok(swapped, `${kind}: the aside entry was never looked at`);
+    const at = path.join(c.dir, "e");
+    let back: string | null = null;
+    try {
+      back = kind === "folder" ? fs.readFileSync(path.join(at, "inside"), "utf8") : kind === "file" ? fs.readFileSync(at, "utf8") : fs.readlinkSync(at);
+    } catch {
+      /* nothing went back under e */
+    }
+    if (back === "theirs") wrong.push(`${kind}: the entry put at the aside name went back under e`);
+    // The other entry stays at the aside name, reported kept; the one moved away is left as it is.
+    const p = path.join(c.dir, aside);
+    const atAside = kind === "folder" ? fs.readFileSync(path.join(p, "inside"), "utf8") : kind === "file" ? fs.readFileSync(p, "utf8") : fs.readlinkSync(p);
+    assert.equal(atAside, "theirs", `${kind}: the entry at the aside name`);
+    assert.deepEqual(r.kept, [aside], `${kind}: ${JSON.stringify(r)}`);
+    assert.ok(fs.lstatSync(path.join(c.dir, "ours-moved")), `${kind}: the entry moved away`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test("inConfined (5.5d review 7): a hold inside a hold that cannot get back to the outer one stops it", () => {

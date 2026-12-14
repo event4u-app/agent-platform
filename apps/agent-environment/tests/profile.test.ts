@@ -91,7 +91,7 @@ test("profile set, list --json and unset: the home's mapping, its way in and its
 
   const list = await cli(f, ["profile", "list", "--json"], { cwd: path.join(f.main, "api") });
   assert.equal(list.code, 0);
-  assert.equal(list.json().contract, 1);
+  assert.equal(list.json().contract, 2);
   assert.deepEqual(list.json().profiles.map((p: { folder: string; manifest: string; applies: boolean; exists: boolean }) => [p.folder, p.manifest, p.applies, p.exists]), [[fs.realpathSync(f.main), real, true, true]]);
   const human = await cli(f, ["profile", "list"], { cwd: path.join(f.main, "api") });
   assert.match(human.stdout, new RegExp(`${path.basename(real)}.*applies here`));

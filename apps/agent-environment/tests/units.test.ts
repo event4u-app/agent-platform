@@ -23,7 +23,7 @@ const FILE = "/p/shop/agent-environment.yml";
 test("the manifest: a valid one parses with defaults; an unknown key or another version is refused", () => {
   const m = parseManifest(MANIFEST, FILE);
   assert.equal(m.project, "shop");
-  assert.deepEqual(m.repositories, { main: { path: "/p/shop", main: true } });
+  assert.deepEqual(m.repositories, { main: { path: "/p/shop", main: true, role: "required" } });
   assert.equal(m.gateway.image, "nginx:alpine");
   assert.deepEqual(m.links[0]?.probe, ["wget", "-q", "-O-", "http://api:8080/health"]);
   assert.equal(m.data.server?.user, "postgres");

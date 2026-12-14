@@ -1,5 +1,6 @@
 // A container engine in memory: enough of `docker` and `docker compose` for the
 // commands to run end to end, with every call recorded.
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 
 import type { Engine, ExecResult, RunOptions } from "../src/engine.js";
@@ -28,6 +29,8 @@ const fail = (stderr: string, code = 1): ExecResult => ({ code, stdout: "", stde
 
 export class FakeEngine implements Engine {
   calls: Call[] = [];
+  /** service → a marker that changes the image `inspect` names (a rebuilt image). */
+  imageMarks = new Map<string, string>();
   containers = new Map<string, Container>();
   volumes = new Map<string, Obj>();
   networks = new Map<string, Obj>();
@@ -118,6 +121,11 @@ export class FakeEngine implements Engine {
         if (args[1] === "connect" || args[1] === "disconnect") return ok();
         break;
       case "inspect": {
+        if (args[1] === "--format" && args[2] === "{{.Image}}") {
+          // The image a container was created from: a stable digest of its name and build marker.
+          const c = this.containers.get((args.at(-1) as string).replace(/^id-/, ""));
+          return c ? ok(`sha256:${createHash("sha256").update(`${c.name}:${this.imageMarks.get(c.service) ?? ""}`).digest("hex")}\n`) : fail("Error: No such object");
+        }
         const ids = args.slice(1).filter((a) => !a.startsWith("-"));
         const rows = ids.flatMap((id) => {
           const c = this.containers.get(id.replace(/^id-/, ""));
@@ -263,7 +271,7 @@ export class FakeEngine implements Engine {
         if (args.includes("-v")) for (const [k, v] of [...this.volumes]) if (v.project === project) this.volumes.delete(k);
         return ok();
       case "ps":
-        return ok(this.lines(mine().map((c) => ({ Service: c.service, State: c.state, Health: "" }))));
+        return ok(this.lines(mine().map((c) => ({ ID: `id-${c.name}`, Service: c.service, State: c.state, Health: "" }))));
       case "exec": {
         const i = args.indexOf("-T");
         const from = args[i + 1] as string;

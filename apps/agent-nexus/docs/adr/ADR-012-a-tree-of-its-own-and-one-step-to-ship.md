@@ -280,17 +280,57 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   folder held as it was checked (`existingConfined`, a recursive `removeConfined` bound to the
   copy folder's device and inode as it was chosen, so another copy put at the name since is
   refused), and an emptied account, provider or vault folder through its held parent
-  (`emptyFolder`, bound to the folder seen empty); `vaultClear` lists and reads the account folder
+  (since 5.5k one `rmdir` of a plain folder, below); `vaultClear` lists and reads the account folder
   inside the hold and refuses a plan whose account folder changed, so nothing is decided from a
   listing read through a link. A copy refused at removal keeps its row, its pin and its auto-keep
   setting and is named in `left`; retention deletes a row only while it is the row chosen
   (`copied_at`); one whose remove stopped
   part-way frees its name and leaves the rest aside, finished by the next copy into that account
   (`vaultCopy`'s `recoverAsides`) or the next `vaultClear`, which names it in `left` until then.
-  Trusted: what the held walk trusts (above); a `vaultCopy` in another process publishing between
-  a prune's or clear's decision and its row change (environment-repository 5.5k); the sweeps
+  Trusted: what the held walk trusts (above); the sweeps
   (`NX:tests/vault-delete-held.test.ts`) also step after Node's JavaScript `realpathSync`, the
   last call of `vaultTarget`'s check.
+- **One lock per vault account** (environment-repository 5.5k). `vaultCopy` (the whole copy,
+  from `recoverAsides` to its row), `vaultRestore`, each retention removal and `vaultClear` of an
+  account run holding that account's lock, so none acts between another's decision and its row
+  change. The lock is `BEGIN IMMEDIATE` on an empty SQLite file of its own beside the store
+  (`<store>/vault-locks/<hash>.db`, `vaultLockFile`, the hash of the vault's real path and the
+  account, case-folded so two spellings of one folder on a case-insensitive volume are one lock):
+  the OS drops it when its holder ends, a crash included, so there is no stale lock to judge or
+  take over, and nothing of it is made inside the vault. Not the vendored `withConfinedLock`,
+  whose lock folder is made by its full path in the folder it guards (an account folder swapped
+  right before that mkdir gets the lock behind the link, which the 5.5j sweeps see) and taken over
+  by age; not the store's own write lock, which event ingest waits on. `vault-locks` is a plain
+  folder of the store's (never a link), held as the working directory while SQLite opens the file
+  and checked again once the lock is taken; the instant of SQLite's own open, by a path it builds,
+  is 5.5m. A clear locks every account in its scope, folders and rows alike (an account with rows
+  and no folder too), reads what it acts on once inside the locks and acts only on accounts it
+  locked; an account that appeared meanwhile is taken on a next pass. An account this process is
+  locking or holds is refused at once (`VaultBusy`), so a copy started from inside a clear never
+  waits on itself; another process is waited for up to 10 s per lock taken (2 s per copy in a
+  retention round, which leaves that copy to its next round). Retention deletes only while the
+  row is the one chosen (`copied_at`, `bytes`, `sha256`; a replacement published in the same
+  millisecond with the same transcript and size passes, and its folder and row then go together)
+  and only while the session is still unkept and its original still there; the background round's
+  copy is made only while the conversation is still kept (`onlyIf`); each is asked under the lock,
+  which catches a release, a pin or a deleted original that landed before it, not one written
+  during the locked step (keep state is written without the account's lock: 5.5o). An emptied account, provider or vault folder is tidied by one `rmdir`
+  of its plain name in the held parent (a plain folder only: Windows' `rmdir` would remove a
+  junction), never moved aside, so a copy another account published into it meanwhile stays. Trusted: the lock is held on the file SQLite opened, so a lock file
+  renamed or removed while held (nothing in Nexus does that; `uninstall --force` does) lets
+  another opener make a new one (5.5m). A copy stopped between its swap-in and its row write (a
+  crash, or a failed row write) is 5.5n. Tests: `NX:tests/vault-account-lock.test.ts` (another process copies, clears or
+  prunes after every fs step and store call of a prune, a clear and a restore, including a first
+  copy into an account the whole vault's clear has not seen; a holder killed outright).
+- **A stopped rename put back** (environment-repository 5.5l). `recoverAsides` runs each pass
+  inside the folder held: it lists it, looks at each aside entry and puts a stopped rename's entry
+  back (a hard link and the aside name's removal for a file, a new link for a link, a rename for a
+  folder) by plain names, and checks right before each step on the aside entry that it is still the
+  entry it looked at (device and inode); another entry put at the aside name since is kept, never
+  put back in its place. A folder swapped for a link during a pass has nothing renamed, linked or
+  unlinked behind it (`NX:tests/confined-held.test.ts`, the 5.5l sweep steps after every call of a
+  pass, `linkSync`, `symlinkSync` and `readlinkSync` included). Trusted: what the hold trusts
+  (above), and the instant between that identity check and the step itself, inside the held folder.
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 
