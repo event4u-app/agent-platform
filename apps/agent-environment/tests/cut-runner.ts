@@ -7,7 +7,11 @@
 //   node cut-runner.js <hold> <cwd> <home> <root> -- <agent-environment args…>
 //
 // <hold> is one of HOLDS below. On reaching it the runner sends { held, args } over IPC and waits
-// for ever; the test then sends SIGKILL.
+// for ever; the test then sends SIGKILL. A hold that `runs` (1.5) lets the real command start: it
+// sends { running, pid } as the command is spawned, and the test kills the runner while that command
+// is held running by the test itself (a lock it holds), so the command outlives the runner. A hold
+// that also `gates` waits for the test's { go } first, so the test can take its lock before the
+// command begins.
 import { callerFrom } from "../src/caller.js";
 import { main, realDeps } from "../src/cli.js";
 import { DockerEngine, type Engine } from "../src/engine.js";
@@ -16,6 +20,10 @@ interface Hold {
   at: (args: readonly string[]) => boolean;
   /** Hold after the call answered (true) or before it runs (false). */
   after: boolean;
+  /** 1.5: the call runs on the real engine; the runner says so with its pid and is killed while it runs. */
+  runs?: boolean;
+  /** With `runs`: before the call, { held, args } and a wait for the test's { go }. */
+  gates?: boolean;
 }
 
 const copyBatch = (args: readonly string[]): boolean => args.some((a) => a.startsWith("SET FOREIGN_KEY_CHECKS=0;"));
@@ -27,6 +35,10 @@ export const HOLDS: Record<string, Hold> = {
   copy: { at: copyBatch, after: false },
   // Right after the copy: the rows are in, the mark is still on the record.
   copied: { at: copyBatch, after: true },
+  // 1.5: the MariaDB copy runs, once the test said go (it locks the template's table first, so the copy waits on it).
+  "copy-running": { at: copyBatch, after: false, runs: true, gates: true },
+  // 1.5: the template build (`docker compose run` of the seed) runs; the seed waits on a lock the test holds.
+  "build-running": { at: (a) => a[0] === "compose" && a.includes("run") && a.includes("-e"), after: false, runs: true },
 };
 
 async function holdHere(name: string, args: readonly string[]): Promise<never> {
@@ -39,6 +51,19 @@ async function holdHere(name: string, args: readonly string[]): Promise<never> {
 function holding(inner: Engine, name: string, hold: Hold): Engine {
   return {
     async run(args, opts) {
+      if (hold.at(args) && hold.runs) {
+        if (hold.gates) {
+          process.send?.({ held: name, args });
+          await new Promise<void>((res) => process.on("message", (m) => (m as { go?: boolean }).go && res()));
+        }
+        return inner.run(args, {
+          ...opts,
+          started: (pid) => {
+            opts?.started?.(pid);
+            process.send?.({ running: name, pid, args });
+          },
+        });
+      }
       if (hold.at(args) && !hold.after) return holdHere(name, args);
       const r = await inner.run(args, opts);
       if (hold.at(args) && hold.after) {
