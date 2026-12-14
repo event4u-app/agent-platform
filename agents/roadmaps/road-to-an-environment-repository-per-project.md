@@ -542,6 +542,15 @@ reaches every member's sessions.
       `docs/evidence/git-lock-versions-2026-12-13.md`): the runner's git 2.56.1, v2.56.1 built from source and
       master all still rename or unlink a lock by its absolute path after the swap, so the step stays open; the
       workflow's weekly schedule re-measures released and master git.
+      watched (2026-12-14): `.github/workflows/git-lock-versions.yml` runs every Monday (05:00 UTC cron; GitHub
+      starts scheduled runs here hours late) and on dispatch, one Linux job per git (`runner`, `latest-tag`, `master`,
+      the last two built from source), each uploading `locks-<git>.md` with its git version and build commit. The
+      row that closes this step is `latest-tag` or `runner` reporting `absolute lock rename/unlink after swap: no`:
+      its step "Flag env-repository 5.5f's closing row" then fails the run, so GitHub mails whoever last edited the
+      schedule; `master` reporting `no` only leaves a notice (not a release). Pinned by
+      `tests/workflows.test.mjs` ("the git lock watch"). Re-measured by dispatch, run 49303707160: `runner` git
+      2.56.1 yes, `latest-tag` v2.56.1 (`03b41523c5`) yes, `master` `effcdde351` (reports 2.98.0-rc1) yes; 9 / 9
+      swaps each, every lock commit or rollback after the swap absolute, none relative or by descriptor.
 - [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
