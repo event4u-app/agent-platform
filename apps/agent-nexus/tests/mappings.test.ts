@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { execFileSync } from "node:child_process";
 
 // mappings.ts imports profiles.ts (ROOT), which reads AGENT_SWITCH_HOME at load.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "asw-map-"));
@@ -116,5 +117,26 @@ test("pausing only touches the named provider and refuses a folder without a rul
   } finally {
     M.removeMapping(dir);
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a remote binding still applies when git is slow to start (a loaded runner, a cold disk)", { skip: process.platform === "win32" ? "the slow git stand-in is a POSIX shell script" : false }, () => {
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "asw-slowgit-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "asw-slowclone-"));
+  const repo = path.join(root, "widgets");
+  const savedPath = process.env.PATH;
+  try {
+    execFileSync(realGit, ["init", "-q", repo]);
+    execFileSync(realGit, ["-C", repo, "remote", "add", "origin", "git@github.com:Acme/widgets.git"]);
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nsleep 1.5\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+    M.setRemoteMapping("github.com/acme", "claude", "work");
+    process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+    assert.deepEqual(M.resolveMapping(repo, "claude"), { path: M.normalizePath(repo), name: "work", remote: "github.com/acme" });
+  } finally {
+    process.env.PATH = savedPath;
+    M.removeRemoteMapping("github.com/acme");
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
