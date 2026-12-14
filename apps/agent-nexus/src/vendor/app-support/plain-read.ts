@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { asideConfined, stillConfined, type ConfinedDir } from "./plain-dir.js";
+import { asideConfined, inConfined, stillConfined, type ConfinedDir } from "./plain-dir.js";
 
 const plainName = (n: string): boolean => !!n && n === path.basename(n) && n !== "." && n !== "..";
 
@@ -131,70 +131,88 @@ const LOCK_WAIT_MS = 9_000;
 
 /**
  * Runs `fn` holding `<c.dir>/<name>.lock`, the same directory lock and
- * staleness rule as `withFileLockSync`, so both cooperate. The lock is made
+ * staleness rule as `withFileLockSync`, so both cooperate. The lock is made,
+ * looked at, judged stale and released by its plain name inside the folder held
+ * (`inConfined`, environment-repository 5.5q), so a folder swapped for a link at
+ * any moment never has a lock made, left or removed behind the link; it is made
  * only while the folder is the one checked, and released only while the folder
- * is still that one and the lock is the one this call made (device and inode):
+ * is still that one and the lock is the one this call made (device, inode and
+ * birth time):
  * a store moved or swapped while it was held never has another writer's lock
  * removed in its place.
  */
 export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: () => T, timeoutMs: number = LOCK_WAIT_MS): T {
   if (!plainName(name)) throw new Error(`${JSON.stringify(name)} is not a plain name`);
-  const lockDir = path.join(c.dir, `${name}.lock`);
+  const lock = `${name}.lock`;
+  const lockDir = path.join(c.dir, lock);
   const deadline = Date.now() + timeoutMs;
   const nap = new Int32Array(new SharedArrayBuffer(4));
   const moved = () => new Error(`${c.message} (the folder changed; nothing was locked)`);
-  let mine: fs.BigIntStats;
+  const timedOut = () => new Error(`timed out waiting for the lock at ${lockDir}`);
+  let held: fs.BigIntStats;
   for (let first = true; ; first = false) {
     // Every retry path passes here: a lock that never clears (a dangling link, a folder that will not go) times out.
-    if (!first && Date.now() > deadline) throw new Error(`timed out waiting for the lock at ${lockDir}`);
-    if (!stillConfined(c)) throw moved();
-    try {
-      fs.mkdirSync(lockDir);
-      mine = fs.lstatSync(lockDir, { bigint: true });
-      // Made through a folder swapped meanwhile: take our lock back out of there and hold nothing.
+    if (!first && Date.now() > deadline) throw timedOut();
+    // "mine": made by this call; "taken": another holds it; "removing": Windows, another is removing it; "again": try at once.
+    const r = inConfined(c, (): { mine: fs.BigIntStats } | { busy: "taken" | "removing" | "again" } => {
+      try {
+        fs.mkdirSync(lock);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        // Windows answers EPERM while another process is removing the lock folder.
+        if (process.platform === "win32" && code === "EPERM") return { busy: "removing" };
+        if (code !== "EEXIST") throw err;
+        try {
+          if (Date.now() - fs.statSync(lock).mtimeMs <= LOCK_STALE_MS) return { busy: "taken" };
+        } catch {
+          return { busy: "again" }; // gone meanwhile
+        }
+        try {
+          fs.rmdirSync(lock); // stale: left by a stopped process
+        } catch {
+          /* raced with another taker */
+        }
+        return { busy: "again" };
+      }
+      const made = fs.lstatSync(lock, { bigint: true });
+      // The folder held changed between the check and the mkdir: take our lock back out of it and hold nothing.
       if (!stillConfined(c)) {
         try {
-          const st = fs.lstatSync(lockDir, { bigint: true });
-          if (st.isDirectory() && st.dev === mine.dev && st.ino === mine.ino) fs.rmdirSync(lockDir);
+          const st = fs.lstatSync(lock, { bigint: true });
+          if (st.isDirectory() && st.dev === made.dev && st.ino === made.ino) fs.rmdirSync(lock);
         } catch {
           /* gone */
         }
         throw moved();
       }
+      return { mine: made };
+    }, moved);
+    if ("mine" in r) {
+      held = r.mine;
       break;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      // Windows answers EPERM while another process is removing the lock folder.
-      const busy = code === "EEXIST" || (process.platform === "win32" && code === "EPERM");
-      if (!busy) throw err;
-      if (code === "EEXIST") {
-        let stale = false;
-        try {
-          stale = Date.now() - fs.statSync(lockDir).mtimeMs > LOCK_STALE_MS;
-        } catch {
-          continue;
-        }
-        if (stale && stillConfined(c)) {
-          try {
-            fs.rmdirSync(lockDir);
-          } catch {
-            /* raced with another taker */
-          }
-          continue;
-        }
-      }
-      if (Date.now() > deadline) throw code === "EPERM" ? err : new Error(`timed out waiting for the lock at ${lockDir}`);
-      Atomics.wait(nap, 0, 0, 10 + Math.floor(Math.random() * 15));
     }
+    if (r.busy === "again") continue;
+    if (Date.now() > deadline) {
+      if (r.busy === "removing") throw Object.assign(new Error(`EPERM: the lock at ${lockDir} is being removed`), { code: "EPERM" });
+      throw timedOut();
+    }
+    Atomics.wait(nap, 0, 0, 10 + Math.floor(Math.random() * 15));
   }
+  // Device and inode, and the birth time where the file system keeps one: Linux hands a removed folder's inode to the
+  // next folder made, so a lock another taker made right after taking this one over as stale can have its inode.
+  const ours = () => {
+    const now = fs.lstatSync(lock, { bigint: true });
+    return now.isDirectory() && now.dev === held.dev && now.ino === held.ino && now.birthtimeNs === held.birthtimeNs;
+  };
   try {
     return fn();
   } finally {
     try {
-      const now = fs.lstatSync(lockDir, { bigint: true });
-      if (stillConfined(c) && now.isDirectory() && now.dev === mine.dev && now.ino === mine.ino) fs.rmdirSync(lockDir);
+      inConfined(c, () => {
+        if (ours()) fs.rmdirSync(lock);
+      });
     } catch {
-      /* already gone */
+      /* already gone, or the folder changed: nothing of another writer is removed */
     }
   }
 }

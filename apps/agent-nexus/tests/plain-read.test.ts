@@ -77,10 +77,18 @@ test("withConfinedLock: a lock made while the folder was swapped is taken back a
   // The swap lands between the folder check and the lock's mkdir: stage it from the first mkdir call.
   const realMkdir = nodeFs.mkdirSync;
   let swapped = false;
+  let tried = false;
   nodeFs.mkdirSync = ((p: fs.PathLike, o?: fs.MakeDirectoryOptions) => {
-    if (!swapped && String(p).endsWith("s.lock")) {
+    if (!tried && String(p).endsWith("s.lock")) {
+      tried = true;
+      try {
+        fs.renameSync(dir, `${dir}.moved`);
+      } catch (e) {
+        // The lock is made inside the folder held, and Windows refuses to rename a held folder: the swap cannot happen.
+        if (process.platform === "win32" && ["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) return realMkdir(p, o);
+        throw e;
+      }
       swapped = true;
-      fs.renameSync(dir, `${dir}.moved`);
       fs.symlinkSync(elsewhere, dir, "junction");
     }
     return realMkdir(p, o);
@@ -88,12 +96,48 @@ test("withConfinedLock: a lock made while the folder was swapped is taken back a
   syncBuiltinESMExports();
   let ran = false;
   try {
-    assert.throws(() => withConfinedLock(c, "s", () => (ran = true)), /changed/);
+    if (process.platform === "win32") withConfinedLock(c, "s", () => (ran = true));
+    else assert.throws(() => withConfinedLock(c, "s", () => (ran = true)), /changed/);
   } finally {
     nodeFs.mkdirSync = realMkdir;
     syncBuiltinESMExports();
   }
-  assert.ok(swapped);
-  assert.equal(ran, false);
+  assert.ok(tried);
+  assert.equal(ran, !swapped);
   assert.deepEqual(fs.readdirSync(elsewhere), [], "no lock left behind the link");
+});
+
+test("withConfinedLock (5.5q): the folder swapped for a link before or after any step of taking, holding and releasing the lock leaves nothing behind the link", async () => {
+  const { sweep, seedEmpty } = await import("./step-sweep.js");
+  const store = (root: string) => path.join(root, "store");
+  const r = sweep(
+    (root) => fs.mkdirSync(store(root)),
+    store,
+    (root) => {
+      const c = existingConfined(root, ["store"], msg);
+      if (c) withConfinedLock(c, "s", () => fs.lstatSync(store(root)), 300);
+    },
+    // A stale lock of the same name behind the link: a removal by path there would show.
+    (victim) => {
+      seedEmpty("s.lock")(victim);
+      const old = new Date(Date.now() - 60_000);
+      fs.utimesSync(path.join(victim, "s.lock"), old, old);
+    },
+  );
+  assert.ok(r.swaps > 0, `${r.steps} steps`);
+  assert.deepEqual(r.changes, []);
+});
+
+test("withConfinedLock (5.5q): a lock taken over by another taker while held is left to that taker at the release", () => {
+  const root = realTmp("plain-read-");
+  fs.mkdirSync(path.join(root, "store"));
+  const c = existingConfined(root, ["store"], msg)!;
+  const lockDir = path.join(root, "store", "s.lock");
+  withConfinedLock(c, "s", () => {
+    // Another taker judged it stale, removed it and made its own. Linux hands the removed folder's inode to the new
+    // one (seen in CI), so device and inode alone took the newer lock for ours and removed it.
+    fs.rmdirSync(lockDir);
+    fs.mkdirSync(lockDir);
+  });
+  assert.ok(fs.existsSync(lockDir), "the release leaves the newer lock");
 });
