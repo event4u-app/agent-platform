@@ -30,6 +30,10 @@ describe("what the window may run", () => {
       ARGS.run("shop.main", "logs"),
       ARGS.settings(),
       ARGS.setSetting("retention", "3d"),
+      ARGS.collisions("/work/shop-environment/agent-environment.yml"),
+      ARGS.collisions(),
+      ARGS.repair("shop.main", "api"),
+      ARGS.repair("shop.main", "db_primary.1", "s1"),
     ];
     expect(main.filter((a) => allowedShape("main", a) === null)).toEqual([]);
     const tray = [ARGS.status(), ARGS.stop("shop.main"), ARGS.extend("shop.main")];
@@ -53,5 +57,16 @@ describe("what the window may run", () => {
     expect(allowedShape("main", ARGS.run("shop.main", "shell"))).toBeNull();
     expect(allowedShape("main", ARGS.run("shop.main", "shell-x"))).toBe("run");
     expect(allowedShape("tray", ARGS.run("shop.main", "test"))).toBeNull();
+  });
+
+  it("reads the collision check and repairs one named part, from the main window only", () => {
+    expect(allowedShape("main", ARGS.collisions("/w/agent-environment.yml"))).toBe("collisions-manifest");
+    expect(allowedShape("main", ARGS.collisions())).toBe("collisions");
+    expect(allowedShape("main", ARGS.repair("shop.main", "api"))).toBe("repair");
+    expect(allowedShape("main", ["repair", "shop.main", "--machine", "local", "--json"])).toBeNull();
+    expect(allowedShape("main", ARGS.repair("shop.main", "-rf"))).toBeNull();
+    expect(allowedShape("main", ARGS.repair("shop.main", "a b"))).toBeNull();
+    expect(allowedShape("tray", ARGS.repair("shop.main", "api"))).toBeNull();
+    expect(allowedShape("tray", ARGS.collisions())).toBeNull();
   });
 });

@@ -18,7 +18,7 @@ and the arguments match a shape in `src-tauri/cli-allowlist.json`:
 
 | Window | Calls |
 |---|---|
-| main | `status`, `whoami`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d|never> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>`, `actions <env>`, `run <env> <action>` (never `shell`) (each with `--json`) |
+| main | `status`, `whoami`, `plan --manifest <file> --tree <name>`, `up --manifest <file> --tree <name> --for <d|never> --detach`, `start <env> --detach`, `stop <env>`, `lifetime <env> --extend 1h`, `settings`, `settings set clock.<lifetime|retention|share|warning> <duration>`, `actions <env>`, `run <env> <action>` (never `shell`), `doctor --collisions [--manifest <file>]`, `repair <env> <service>` (each with `--json`) |
 | tray | `status`, `stop <env>`, `lifetime <env> --extend 1h` |
 
 A lifetime of `never`, `remove --data` and `share` are a person's act (contract
@@ -26,7 +26,10 @@ A lifetime of `never`, `remove --data` and `share` are a person's act (contract
 terminal needed). The window asks `whoami --json` and offers `never` on a new
 environment only when the CLI answers `person`; the CLI checks again on the
 call. `remove --data` and `share` are not offered and the allowlist has no shape
-for them. Besides the CLI the window may open an environment's loopback
+for them. The window reads the collision check once each time a card opens
+(never in the poll, never for an environment on another machine, since doctor
+reads only this one) and offers Repair for each part at either end of a broken
+link. Besides the CLI the window may open an environment's loopback
 address (`http://127.0.0.1:<port>/…`) in the browser. No Tauri plugin is linked;
 `src-tauri/capabilities.baseline.json` pins the grants, and
 `src/capabilities-baseline.test.ts` fails when the app grants more.

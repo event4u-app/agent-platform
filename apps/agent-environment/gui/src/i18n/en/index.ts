@@ -10,6 +10,7 @@ export const en = {
   "app.loading": "Reading from agent-environment …",
   "app.error.cli": "agent-environment answered with an error: {message}",
   "app.copied": "Address copied.",
+  "app.repaired": "{service} recreated.",
   "app.start.manifest": "Manifest",
   "app.start.manifestHint": "The full path of the project's agent-environment.yml.",
   "app.start.tree": "Tree",
