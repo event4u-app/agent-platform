@@ -127,6 +127,10 @@ export class FakeEngine implements Engine {
         break;
       case "network":
         if (args[1] === "ls") return ok(this.lines([...this.networks].filter(([, v]) => this.match(args, v.labels)).map(([k, v]) => ({ ID: `id-${k}`, Name: k, Labels: labelText(v.labels) }))));
+        if (args[1] === "inspect" && args.at(-1) === "{{json .Labels}}") {
+          const n = this.networks.get(args[2] as string);
+          return n ? ok(`${JSON.stringify(n.labels)}\n`) : fail(`Error response from daemon: network ${args[2]} not found`);
+        }
         if (args[1] === "rm") {
           for (const n of args.slice(2)) this.networks.delete(n);
           return ok();

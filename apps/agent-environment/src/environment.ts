@@ -355,6 +355,28 @@ function overlayNetworks(file: string, composeProject: string): string[] {
   }
 }
 
+/**
+ * The environment's networks Compose makes again on the next create: one that exists with labels other than the
+ * overlay's (the lifetime's deadline is one). A network that does not exist yet has nothing on it.
+ */
+async function remadeNetworks(engine: Engine, ov: { networks?: Record<string, { external?: boolean; labels?: Record<string, string> } | null> }, composeProject: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(ov.networks ?? {})) {
+    if (v?.external) continue;
+    const name = `${composeProject}_${k}`;
+    const r = await engine.run(["network", "inspect", name, "--format", "{{json .Labels}}"]);
+    if (r.code !== 0) continue;
+    let have: Record<string, string> | null = null;
+    try {
+      have = JSON.parse(r.stdout.trim() || "null") as Record<string, string> | null;
+    } catch {
+      have = null;
+    }
+    if (!have || Object.entries(v?.labels ?? {}).some(([key, val]) => have[key] !== val)) out.push(name);
+  }
+  return out;
+}
+
 function serverPassword(m: Manifest): string | null {
   const s = m.data.server;
   if (!s?.passwordSecret) return null;
@@ -515,8 +537,25 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     current = "create";
     step(current, "start");
     await ensureCaches(deps, m);
-    await must(deps.engine, composeArgs(p.t, "up", "--no-start", "--remove-orphans"), "creating the containers", { timeoutMs: 1_800_000 });
-    await syncJoins(deps, p.t.overlay, rec.composeProject, rec.joined ?? [], p.sel.joins);
+    // Compose makes a network again when its labels changed, and the lifetime's deadline is one, so on every start. A
+    // container joined from outside (a database server the manifest or the record names, a main-stack join) keeps it in
+    // use and the start fails; they leave first, as before `down`, and join again below (syncJoins, the data step).
+    // Only from a network Compose makes again: an unchanged one keeps its endpoints, so a repeated `up` takes nothing away.
+    const outside = [...new Set([...(server ? [server.container] : []), ...rec.databases.map((d) => d.server), ...(rec.joined ?? [])])];
+    const left: [container: string, network: string][] = [];
+    for (const n of outside.length ? await remadeNetworks(deps.engine, p.ov, rec.composeProject) : []) for (const c of outside) if (await disconnectServer(deps.engine, c, n)) left.push([c, n]);
+    try {
+      await must(deps.engine, composeArgs(p.t, "up", "--no-start", "--remove-orphans"), "creating the containers", { timeoutMs: 1_800_000 });
+      // Recorded before they join: a start cut off in between still names them, so the next one lets them leave.
+      rec = writeState(env, { ...rec, joined: [...new Set([...(rec.joined ?? []), ...p.sel.joins])] }, deps.now(), deps.guard);
+      await syncJoins(deps, p.t.overlay, rec.composeProject, rec.joined ?? [], p.sel.joins);
+    } catch (e) {
+      // Containers of the start before may still run: exactly what left joins again, and what cannot is named.
+      const lost: string[] = [];
+      for (const [c, n] of left) await connectServer(deps.engine, c, n).catch(() => lost.push(`${c} on ${n}`));
+      if (lost.length) step(current, "info", `not joined again after the failure: ${lost.join(", ")}`);
+      throw e;
+    }
     rec = writeState(env, { ...rec, joined: p.sel.joins }, deps.now(), deps.guard);
     step(current, "done", p.sel.joins.length ? `joined from the main stack: ${p.sel.joins.join(", ")}` : "");
 
