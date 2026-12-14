@@ -857,7 +857,10 @@ taker clears for a dead holder. So the commands are recorded on their own:
   the moment it is spawned), `at` (wall clock), `until` (the end of the time the command
   was given, its timeout) and `args` (through the secret guard; withheld arguments name
   every resource). The record is written before the spawn, so a process killed between
-  the two still leaves it, and removed when the command returns.
+  the two still leaves it, and removed when the command returns. A command on the
+  terminal (a shell, an action a person follows) is recorded the same way and given 30
+  minutes, the longest time a start gives a command. A record that cannot be read was not
+  written by a run (records are put in place whole): it is removed once it is a minute old.
 - A record whose owner is gone and whose `pid` is still the process recorded is a command
   left running. "Still the process": alive, and on macOS and Linux begun no later than
   `at` (`ps -o etime`), so a pid the system gave to a later process does not count; on
@@ -877,7 +880,11 @@ in `copying` is checked, dropped or made again, the start reads the server conta
 processes (`/proc/*/cmdline`, by the container's own shell, with a script that holds no
 name) and waits for every one whose command line names that database: `waiting for a
 database client in <server> that still works on <db> (process <n> in the container: …)`;
-it was given until the mark's time plus the copy's timeout (10 minutes).
+it was given until the mark's time plus the copy's timeout (10 minutes). A server whose
+processes cannot be read (no shell or no `/proc` in it) is said in the data step — `the
+processes in <server> could not be read (no shell or no /proc there); a client a cut-off
+copy left working on <db> there would not be seen` — and the start goes on: refusing there
+would keep the environment from starting and from being removed for good.
 
 Past the time it was given, the start refuses with the reason instead of waiting longer,
 and nothing beside the command runs: the result is `failed` with `reason` `wait: <env> is
@@ -888,7 +895,10 @@ before it acted puts the cut-off start's `progress` back, so the next start says
 continues; `copying` stays, so the copy is still checked. `stop`, `remove`, `switch`,
 `repair`, `share`, `lifetime` and `reset` refuse at once (exit 3): `<env>: <the command>
 still runs; no second command runs beside it. Let it finish, or end it (kill <pid>);
-agent-environment up <env> waits for it`. Ending a share is not held back (it ends on
+agent-environment up <env> waits for it` — also for a client in the server container on
+one of the environment's databases (`… end it (docker exec <server> kill <n>) …`).
+`remove --data` drops a database a cut-off start had only begun to copy (named in
+`copying`, not yet in `databases`) along with the others. Ending a share is not held back (it ends on
 time, a safety floor), nor are the sweep's record-only writes.
 
 Why records and not the engine's own view: Compose keeps no server-side marker of a
@@ -901,7 +911,8 @@ test holds (the `docker exec` alive, and killed too), and while its template bui
 seed waits on a user lock the test holds (`tests/cut-real-engine.test.ts`); in each the
 reopen waits, nothing else runs against the database or the Compose project, and once
 the test releases the lock the reopen goes on (a copy the command finished is checked and
-kept).
+kept); with the reopen's clock two hours on, it refuses with the reason while the copy is
+held and runs nothing.
 
 Not covered (two-environments 1.6): a template build whose `docker compose run` client
 died while its seed container runs on — the client's record is gone and the seed connects
