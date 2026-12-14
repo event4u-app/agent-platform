@@ -227,3 +227,25 @@ test("settling: a complete staged copy is published over a link at the copy's na
     assert.deepEqual(fs.readdirSync(victim), ["keep"], "the link's target is untouched");
   });
 });
+
+test("the publication table: an older table gains the staging identity, and a second adder meanwhile is no error", { skip }, async () => {
+  await withStore((store) => {
+    store.db.exec("DROP TABLE IF EXISTS vault_publishing");
+    store.db.exec("CREATE TABLE vault_publishing (key TEXT PRIMARY KEY, token TEXT NOT NULL, tmp TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, copied_at TEXT NOT NULL, source_mtime REAL NOT NULL)");
+    // Another process adds the first column after this one read the table's columns.
+    const db = store.db as unknown as { all: (...a: unknown[]) => unknown };
+    const all = db.all;
+    db.all = function (this: unknown, ...a: unknown[]) {
+      const out = all.apply(this, a);
+      if (String(a[0]).startsWith("PRAGMA table_info")) store.db.exec("ALTER TABLE vault_publishing ADD COLUMN tmp_dev TEXT");
+      return out;
+    };
+    try {
+      vaultSettle(store, realTmp("nx-vstage-schema-"), KEY);
+    } finally {
+      db.all = all;
+    }
+    const cols = (store.db.all("PRAGMA table_info(vault_publishing)") as { name: string }[]).map((c) => c.name);
+    assert.ok(cols.includes("tmp_dev") && cols.includes("tmp_ino"), "both columns are there");
+  });
+});

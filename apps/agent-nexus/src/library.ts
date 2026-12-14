@@ -610,7 +610,7 @@ interface Publication {
 
 // Created here, not in the store schema, so an older store file gains it on first use.
 const PUBLISHING_TABLE =
-  "CREATE TABLE IF NOT EXISTS vault_publishing (key TEXT PRIMARY KEY, token TEXT NOT NULL, tmp TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, copied_at TEXT NOT NULL, source_mtime REAL NOT NULL)";
+  "CREATE TABLE IF NOT EXISTS vault_publishing (key TEXT PRIMARY KEY, token TEXT NOT NULL, tmp TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, copied_at TEXT NOT NULL, source_mtime REAL NOT NULL, tmp_dev TEXT, tmp_ino TEXT)";
 
 /**
  * The publication table, with the staging folder's identity (5.5p review: `tmp_dev`, `tmp_ino`, the device and inode
@@ -620,7 +620,15 @@ const PUBLISHING_TABLE =
 function ensurePublishing(store: Store): void {
   store.db.exec(PUBLISHING_TABLE);
   const cols = new Set(store.db.all<{ name: string }>("PRAGMA table_info(vault_publishing)").map((c) => c.name));
-  for (const c of ["tmp_dev", "tmp_ino"]) if (!cols.has(c)) store.db.exec(`ALTER TABLE vault_publishing ADD COLUMN ${c} TEXT`);
+  for (const c of ["tmp_dev", "tmp_ino"]) {
+    if (cols.has(c)) continue;
+    try {
+      store.db.exec(`ALTER TABLE vault_publishing ADD COLUMN ${c} TEXT`);
+    } catch (e) {
+      // Another process added it between this one's look and its write.
+      if (!/duplicate column/i.test(String((e as Error).message))) throw e;
+    }
+  }
 }
 
 /** A plain folder's identity at `name` in the held folder `acc`; null when missing, a link, not a folder or not a plain name. */
