@@ -364,7 +364,7 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   (never followed) before it renames a complete staged copy in; and drops a row that names a link or
   a folder that is not its copy. A copy or restore of a conversation whose publication is still
   recorded after settling is refused, so a retry never removes or replaces a complete staged copy and
-  nothing is restored from a folder settling did not recognise. Trusted (5.5q): the copy removes the
+  nothing is restored from a folder settling did not recognise. Trusted (5.5r): the copy removes the
   old copy before its rename, so a rejected rename leaves no copy; the rename back acts on what is at
   the name when it runs; and a folder's identity that cannot be read counts as absent. Tests:
   `NX:tests/vault-copy-staging.test.ts` (a first and a replacement copy with its staging folder
@@ -391,6 +391,19 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   unlinked behind it (`NX:tests/confined-held.test.ts`, the 5.5l sweep steps after every call of a
   pass, `linkSync`, `symlinkSync` and `readlinkSync` included). Trusted: what the hold trusts
   (above), and the instant between that identity check and the step itself, inside the held folder.
+- **The confined lock taken inside the hold** (environment-repository 5.5q). `withConfinedLock`
+  (`packages/app-support`, used by the profiles' layout lock, the shots and the proposals boxes)
+  made its lock folder, judged it stale and removed it by its full path, so the guarded folder
+  swapped for a link had a lock made behind the link for a moment, and a stale lock of the same
+  name there removed (the defect 5.5k named when it chose its own lock). It now makes, looks at,
+  judges and releases the lock by its plain name inside the folder held (`inConfined`), and its
+  release compares the birth time too (where the file system keeps one): Linux hands a removed
+  folder's inode to the next folder made, so a lock another taker made after taking this one over
+  as stale passed for this one's and was removed at its release. Trusted: the staleness rule
+  itself (a holder slower than 10 s can be taken over; two takers that both judged a lock stale
+  can both go on), unchanged. Tests: `NX:tests/plain-read.test.ts` (the folder swapped after every
+  step of taking, holding and releasing, a stale lock of the same name seeded behind the link; a
+  lock taken over while held left to its taker).
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 

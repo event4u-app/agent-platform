@@ -457,7 +457,7 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5n–5.5p are done; 5.5q (found by 5.5p's review) is open; after
+      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5n–5.5q are done; 5.5r (found by 5.5p's review) is open; after
       it what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
       needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
       change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
@@ -918,8 +918,22 @@ reaches every member's sessions.
       plain-folder clone after each of ~200 steps, then a settle: no row names a link or the clone, the link's target
       untouched, folder and row agree, nothing pending; the review cases; ~7 s), `NX:tests/vault-settle.test.ts`,
       `NX:tests/vault-publish.test.ts`, `NX:tests/vault-account-lock.test.ts`, `NX:tests/vault-keep-lock.test.ts` unchanged
-      and green. Recorded in ADR-012 § The confined removal and the hold. Left: 5.5q.
-- [ ] **5.5q A rejected publication and what settling cannot read** (from 5.5p's Codex review; the first two predate
+      and green. Recorded in ADR-012 § The confined removal and the hold. Left: 5.5r.
+- [x] **5.5q `withConfinedLock` takes its lock by path** (found by 5.5k: named there as the reason its own lock is not
+      `withConfinedLock`; `packages/app-support` `withConfinedLock`, used by the profiles' layout lock and the shots and
+      proposals boxes): the lock folder is made, judged stale and removed by its full path, so the guarded folder swapped
+      for a link gets a lock made behind the link, and a stale lock of the same name there removed. Closes when the lock
+      acts by plain names inside the hold, re-vendored, with a sweep that swaps the folder after every step.
+      done (2026-12-14): `withConfinedLock` makes, looks at, judges stale and releases the lock by its plain name inside
+      the folder held (`inConfined`); its release also compares the birth time, since Linux reuses a removed folder's
+      inode for the next one made (seen in CI: a lock taken over and remade passed for the first holder's and was removed
+      at its release). Re-vendored into Nexus, Switch and Agent Environment; callers unchanged. Seen red first: the sweep
+      on the old code (a stale `s.lock` seeded behind the link removed). Tests: `NX:tests/plain-read.test.ts` (the sweep;
+      a lock taken over while held is left to its taker; the older swap test now expects Windows to refuse the swap of
+      a held folder). Recorded in ADR-012 § The confined removal and the hold. Codex review of the first version (with
+      a vault lock built on it, superseded by #206's SQLite lock): its lock findings fixed (the Windows test) or recorded
+      (the staleness rule).
+- [ ] **5.5r A rejected publication and what settling cannot read** (from 5.5p's Codex review; the first two predate
       5.5p): (1) the copy removes the old copy before it renames the staging folder in, so a staging folder rejected by
       5.5p's check (or one stopped half-way, 5.5n) leaves no complete copy; keeping the old copy under a recorded name until
       the row commits would let a rejection restore it. (2) `plainFolderAt` (and settling's `entry`) reads a failed lstat
