@@ -218,6 +218,7 @@ export async function connectServer(engine: Engine, container: string, network: 
   }
 }
 
-export async function disconnectServer(engine: Engine, container: string, network: string): Promise<void> {
-  await engine.run(["network", "disconnect", "-f", network, container]);
+/** Takes the server off a network of the environment; true when it was on it (the engine refuses otherwise). */
+export async function disconnectServer(engine: Engine, container: string, network: string): Promise<boolean> {
+  return (await engine.run(["network", "disconnect", "-f", network, container])).code === 0;
 }

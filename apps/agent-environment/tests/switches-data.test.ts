@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { cli, type Fixture, fixture, MANIFEST, SWITCHES, TEMPLATE } from "./helpers.js";
+import { cli, type Fixture, fixture, MANIFEST, START, SWITCHES, TEMPLATE } from "./helpers.js";
 
 const COMPOSE = `services:
   web: { image: nginx:alpine, depends_on: [api] }
@@ -215,4 +215,24 @@ test("the data class of a hand-made template is real; caches are listed and remo
   c = (await cli(f, ["caches", "--remove", "--json"])).json();
   assert.deepEqual(c.removed, ["ae-cache-composer"]);
   assert.equal(f.engine.volumes.has("ae-cache-composer"), false);
+});
+
+// Two-environments 1.4: a main-stack join is on the record before it joins, so a start that stops between the two
+// (cut off, or a join that failed) still names it, and the next start lets it leave before Compose creates.
+test("a main-stack join is recorded before it joins; the next start lets it leave before Compose creates", async (t) => {
+  const f = project(t);
+  const real = f.engine.run.bind(f.engine);
+  f.engine.run = async (a, o) => (a[0] === "network" && a[1] === "connect" && a.at(-1) === "gps-main" ? { code: 1, stdout: "", stderr: "joined, then the answer was lost" } : real(a, o));
+  const first = await cli(f, ["up", "--switch", "gps=shared", "--json"]);
+  assert.equal(first.lines().at(-1).state, "failed", first.stdout);
+  const rec = JSON.parse(fs.readFileSync(path.join(f.home, "environments", "shop.main", "state.json"), "utf8"));
+  assert.deepEqual(rec.joined, ["gps-main"], "the record names the join it began");
+
+  f.engine.run = real;
+  f.engine.calls = [];
+  assert.equal((await cli(f, ["up", "--json"], { clock: { t: START + 60_000 } })).code, 0);
+  const at = (p: (a: readonly string[]) => boolean): number => f.engine.calls.findIndex((c) => p(c.args));
+  const leave = at((a) => a.join(" ") === "network disconnect -f ae-shop-0_default gps-main");
+  const create = at((a) => a[0] === "compose" && a.includes("--no-start"));
+  assert.ok(leave >= 0 && leave < create, `gps-main leaves before Compose creates (leave ${leave}, create ${create})`);
 });

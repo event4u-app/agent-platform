@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { cli, type Fixture, filesBelow, fixture, MANIFEST, type Result, TEMPLATE } from "./helpers.js";
+import { cli, type Fixture, filesBelow, fixture, MANIFEST, type Result, START, TEMPLATE } from "./helpers.js";
 
 const DEAD = 2147483646;
 const ID = "shop.main";
@@ -197,4 +197,68 @@ test("1.2 repair refuses a part the environment does not run, and an environment
   const stopped = await cli(f, ["repair", "web", "--json"]);
   assert.equal(stopped.code, 2);
   assert.match(stopped.json().error.message, /shop\.main is stopped; repair works on a running environment \(agent-environment start shop\.main starts it\)/);
+});
+
+// 1.4 (found on the real engine, tests/cut-real-engine.test.ts): the network's labels carry the lifetime's deadline, so
+// Compose makes the network again on every start; the database server joined to it by the start before would keep it in
+// use. Every start lets the server leave before Compose creates, and the data step joins it again.
+test("1.4 a second start lets the database server leave the networks before Compose creates them, and joins it again after", async (t) => {
+  const f = project(t, MANIFEST);
+  assert.equal((await cli(f, ["up", "--json"])).code, 0);
+  assert.equal((await cli(f, ["stop"])).code, 0);
+  f.engine.calls = [];
+  // A minute later: the lifetime's deadline, one of the network's labels, is another.
+  const start = await cli(f, ["start", "--json"], { clock: { t: START + 60_000 } });
+  assert.equal(start.code, 0, start.stdout + start.stderr);
+  const at = (p: (a: readonly string[]) => boolean): number => f.engine.calls.findIndex((c) => p(c.args));
+  const leave = at((a) => a[0] === "network" && a[1] === "disconnect" && a.at(-1) === "shared-pg");
+  const create = at((a) => a[0] === "compose" && a.includes("up") && a.includes("--no-start"));
+  const join = f.engine.calls.findIndex((c, i) => i > create && c.args[0] === "network" && c.args[1] === "connect" && c.args.at(-1) === "shared-pg");
+  assert.ok(leave >= 0 && leave < create, `the server leaves before Compose creates (leave ${leave}, create ${create})`);
+  assert.ok(join > create, `and joins again after (join ${join})`);
+});
+
+test("1.4 a create that fails after the database server left lets exactly what left join again", async (t) => {
+  const f = project(t, MANIFEST);
+  assert.equal((await cli(f, ["up", "--json"])).code, 0);
+  const real = f.engine.run.bind(f.engine);
+  f.engine.run = async (a, o) => (a[0] === "compose" && a.includes("--no-start") ? { code: 1, stdout: "", stderr: "pull access denied" } : real(a, o));
+  f.engine.calls = [];
+  const again = await cli(f, ["up", "--json"], { clock: { t: START + 60_000 } });
+  assert.equal(again.lines().at(-1).state, "failed", again.stdout);
+  const net = (verb: string): string[] => f.engine.calls.filter((c) => c.args[0] === "network" && c.args[1] === verb && c.args.at(-1) === "shared-pg").map((c) => c.args.at(-2) as string);
+  assert.ok(net("disconnect").length > 0, "it left before the create");
+  assert.deepEqual(net("connect"), net("disconnect"), "and joined every network it left again");
+});
+
+test("1.4 a server the record names leaves too: a manifest that names another server since the last start does not strand it", async (t) => {
+  const f = project(t, MANIFEST);
+  assert.equal((await cli(f, ["up", "--json"])).code, 0);
+  assert.equal((await cli(f, ["stop"])).code, 0);
+  const file = path.join(f.main, "agent-environment.yml");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("container: shared-pg", "container: other-pg"));
+  f.engine.calls = [];
+  await cli(f, ["start", "--json"], { clock: { t: START + 60_000 } });
+  const create = f.engine.calls.findIndex((c) => c.args[0] === "compose" && c.args.includes("--no-start"));
+  const leave = f.engine.calls.findIndex((c) => c.args[0] === "network" && c.args[1] === "disconnect" && c.args.at(-1) === "shared-pg");
+  assert.ok(leave >= 0 && leave < create, `the recorded server shared-pg leaves before Compose creates (leave ${leave}, create ${create})`);
+});
+
+test("1.4 an up whose networks Compose keeps (same labels) takes the database server off none of them", async (t) => {
+  const f = project(t, MANIFEST);
+  assert.equal((await cli(f, ["up", "--json"])).code, 0);
+  f.engine.calls = [];
+  // The same moment: the same deadline, the same labels, so Compose keeps the network and its endpoints.
+  assert.equal((await cli(f, ["up", "--json"])).code, 0);
+  assert.deepEqual(f.engine.calls.filter((c) => c.args[0] === "network" && c.args[1] === "disconnect").map((c) => c.args.join(" ")), [], "nothing left a network");
+});
+
+test("1.4 a network of that name another stack owns is not touched: the server stays on it", async (t) => {
+  const f = project(t, MANIFEST);
+  // Made by hand, no environment's labels: Compose refuses it; the server's clients on it keep their connection.
+  f.engine.networks.set("ae-shop-0_default", { labels: { "made.by": "hand" }, project: "" });
+  f.engine.calls = [];
+  await cli(f, ["up", "--json"]);
+  const off = f.engine.calls.filter((c) => c.args.join(" ") === "network disconnect -f ae-shop-0_default shared-pg");
+  assert.deepEqual(off, [], "nothing left a network the environment does not own");
 });
