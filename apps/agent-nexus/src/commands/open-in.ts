@@ -54,7 +54,7 @@ function where(arg: string | undefined): Where {
   const git = gitFacts(cwd);
   const root = git?.toplevel ?? cwd;
   // Per-repo settings key on the main checkout, so every worktree of a repo shares them.
-  const common = git ? spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 1000 }).stdout?.trim() : "";
+  const common = git ? spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000 }).stdout?.trim() : "";
   const repo = git ? canonical(common ? path.dirname(common) : root) : null;
   return { key: s.key, provider, account, sessionId, root, repo, remote: git?.remote ?? null, headSha: git?.headSha ?? null };
 }

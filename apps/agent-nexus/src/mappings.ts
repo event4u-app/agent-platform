@@ -146,8 +146,13 @@ export function normalizeRemoteKey(input: string): string | null {
   return parsed && parsed.length >= 2 ? parsed.join("/") : null;
 }
 
+// A git that takes longer than this to answer is treated as no answer, and the remote
+// binding then silently does not apply. One second was too short for a loaded machine:
+// a Windows CI runner took more than that to start git and lost the binding.
+const GIT_TIMEOUT_MS = 5000;
+
 function git(cwd: string, args: string[]): string | null {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 1000, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } });
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } });
   return r.status === 0 && !r.error ? r.stdout.trim() : null;
 }
 
