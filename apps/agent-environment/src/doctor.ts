@@ -15,6 +15,14 @@ export interface Finding {
   file: string;
   line: number;
   detail: string;
+  /** alias-collision only: what `detail` says, as fields a window or Nexus can match on. */
+  alias?: string;
+  network?: string;
+  /** The holders: Compose project names, and `container <name>` for one outside every Compose project. */
+  projects?: string[];
+  services?: string[];
+  /** The environments (ids) among the holders. */
+  environments?: string[];
 }
 
 export interface DoctorResult {

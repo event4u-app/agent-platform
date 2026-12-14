@@ -138,7 +138,8 @@ test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal 
     }
   });
 
-  await t.test("a hand-started copy of B's API beside it is reported by the collision check", { todo: "road-to-environments-that-leave-the-project-untouched 3.3: doctor reports an alias present from more than one Compose project" }, async () => {
+  // road-to-environments-that-leave-the-project-untouched 3.3: a container outside every Compose project counts as a holder of its own.
+  await t.test("a hand-started copy of B's API beside it is reported by the collision check", async () => {
     const net = (await listResources(ae.engine, { owned: true, id: ids.b })).find((r) => r.kind === "network")?.name as string;
     const copy = `pairhand-${suffix}`;
     // Removed here, not after the test: attached to B's network it would keep that network from being removed.

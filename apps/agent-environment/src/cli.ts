@@ -217,8 +217,9 @@ export async function main(argv: readonly string[], io: Io, deps?: Deps): Promis
       if (confirmToken === undefined || confirmToken === "") throw refused(`the window's confirmation is missing; confirm in the window, or run agent-environment ${command} at a terminal`, { needs: "confirmation" });
     }
     if (machine !== undefined) return await forwardCommand(given === undefined ? { ...c, a: { ...a, one: new Map([...a.one, ["machine", machine]]) } } : c, command, argv);
-    // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce; nor does a share preview (8.7).
-    if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && !a.flags.has("preview") && sweepDue(io.env, d.now())) {
+    // --read-only (roadmap 5.4): a reviewer's read changes nothing, not even what sweep would enforce; nor does a share
+    // preview (8.7), nor doctor --collisions, the read a window or Nexus makes for a card (untouched 3.3).
+    if (!NO_SWEEP.has(command) && command !== "sweep" && !a.flags.has("read-only") && !a.flags.has("preview") && !a.flags.has("collisions") && sweepDue(io.env, d.now())) {
       const r = await sweep(io.env, d);
       for (const x of r.actions) io.err(`agent-environment: sweep: ${x.env}: ${x.action} — ${x.detail}\n`);
     }

@@ -54,7 +54,9 @@ Commands
                        answer (a volume, a mounted file, or a named limit)
   doctor               what in the Compose files keeps environments from running
                        side by side, and what on the engine this product does not
-                       own; deletes nothing
+                       own; deletes nothing. --collisions reads only the
+                       check for an alias two Compose projects (or a container
+                       started by hand) answer to on one network
   sweep                stop what is past its lifetime, remove what is past its
                        retention; rebuild a lost state file from the engine's
                        labels; runs before every other command too
