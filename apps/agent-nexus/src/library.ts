@@ -526,6 +526,9 @@ function copyHeld(
   const acc = confineDir(root, ["vault", provider, account], (d, real) => `${d} is a link; the vault is kept only inside ${real}`);
   recoverAsides(acc);
   settlePublications(store, root, provider, account, acc);
+  // A publication of this conversation settling could not decide yet may hold its only complete copy under its staging
+  // name: no copy removes or replaces it before it is settled.
+  if (store.db.get("SELECT 1 AS x FROM vault_publishing WHERE key = ?", key)) throw new Error(`an earlier copy of ${key} is not settled yet (it is kept as it is); nothing was copied`);
   const tmpName = `${sessionId}.tmp-${process.pid}`;
   removeAside(acc, tmpName);
   const tmp = confineBelow(acc, [tmpName], (d) => `${d} is a link; ${acc.message}`);
@@ -556,12 +559,29 @@ function copyHeld(
     // What is about to be published is recorded before the old copy goes (5.5n): a copy stopped between here and its row
     // (a crash, a failed row write) is finished or taken back by the account's next copy, restore, retention or clear.
     const pub: Publication = { key, token, tmp: tmpName, path: dst, sha256: sha, bytes, copiedAt, sourceMtime };
-    store.db.exec(PUBLISHING_TABLE);
-    store.db.run("INSERT OR REPLACE INTO vault_publishing (key, token, tmp, path, sha256, bytes, copied_at, source_mtime) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", key, pub.token, pub.tmp, pub.path, pub.sha256, pub.bytes, pub.copiedAt, pub.sourceMtime);
+    ensurePublishing(store);
+    store.db.run(
+      "INSERT OR REPLACE INTO vault_publishing (key, token, tmp, path, sha256, bytes, copied_at, source_mtime, tmp_dev, tmp_ino) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      key,
+      pub.token,
+      pub.tmp,
+      pub.path,
+      pub.sha256,
+      pub.bytes,
+      pub.copiedAt,
+      pub.sourceMtime,
+      tmp.dev.toString(),
+      tmp.ino.toString(),
+    );
     recorded = true;
     removeAside(acc, sessionId);
     renameConfined(acc, tmpName, sessionId);
-    published(store, pub);
+    // Published only if what arrived at the name is the staging folder built and hashed above (5.5p): one swapped in at
+    // the staging name meanwhile goes back there, and the record stays for the account's next operation to settle.
+    if (!published(store, pub, () => sameEntry(plainFolderAt(acc, sessionId), tmp))) {
+      renameConfined(acc, sessionId, tmpName);
+      throw new Error(`${acc.message} (the staging folder of ${key} was replaced before it was renamed into place; nothing was published)`);
+    }
   } catch (err) {
     // The interrupted copy is taken back unless its publication is recorded; a failure doing so never hides why it stopped.
     if (recorded) throw err;
@@ -590,11 +610,50 @@ interface Publication {
 
 // Created here, not in the store schema, so an older store file gains it on first use.
 const PUBLISHING_TABLE =
-  "CREATE TABLE IF NOT EXISTS vault_publishing (key TEXT PRIMARY KEY, token TEXT NOT NULL, tmp TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, copied_at TEXT NOT NULL, source_mtime REAL NOT NULL)";
+  "CREATE TABLE IF NOT EXISTS vault_publishing (key TEXT PRIMARY KEY, token TEXT NOT NULL, tmp TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, copied_at TEXT NOT NULL, source_mtime REAL NOT NULL, tmp_dev TEXT, tmp_ino TEXT)";
 
-/** The copy's row written and its publication record dropped, as one. */
-function published(store: Store, pub: Publication): void {
-  store.write(() => {
+/**
+ * The publication table, with the staging folder's identity (5.5p review: `tmp_dev`, `tmp_ino`, the device and inode
+ * the copy built and hashed, as decimal text) added to a table made before it; a record without them (written before)
+ * is recognised by its contents alone.
+ */
+function ensurePublishing(store: Store): void {
+  store.db.exec(PUBLISHING_TABLE);
+  const cols = new Set(store.db.all<{ name: string }>("PRAGMA table_info(vault_publishing)").map((c) => c.name));
+  for (const c of ["tmp_dev", "tmp_ino"]) {
+    if (cols.has(c)) continue;
+    try {
+      store.db.exec(`ALTER TABLE vault_publishing ADD COLUMN ${c} TEXT`);
+    } catch (e) {
+      // Another process added it between this one's look and its write.
+      if (!/duplicate column/i.test(String((e as Error).message))) throw e;
+    }
+  }
+}
+
+/** A plain folder's identity at `name` in the held folder `acc`; null when missing, a link, not a folder or not a plain name. */
+function plainFolderAt(acc: ConfinedDir, name: string): EntryIdentity | null {
+  if (!name || name === "." || name === ".." || name.includes("/") || name.includes(path.sep)) return null;
+  try {
+    return inConfined(acc, () => {
+      const st = fs.lstatSync(name, { bigint: true });
+      return st.isDirectory() && !st.isSymbolicLink() ? { dev: st.dev, ino: st.ino } : null;
+    });
+  } catch {
+    return null;
+  }
+}
+
+const sameEntry = (a: EntryIdentity | null, b: EntryIdentity | null): boolean => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+
+/**
+ * The copy's row written and its publication record dropped, as one. `inPlace`, asked inside the write transaction (no
+ * wait for the store's writer lock between it and the row), says whether the publication is the folder at its name; when
+ * it says no nothing is written and this returns false.
+ */
+function published(store: Store, pub: Publication, inPlace: () => boolean = () => true): boolean {
+  return store.write(() => {
+    if (!inPlace()) return false;
     store.db.run(
       `INSERT INTO vault (key, path, sha256, bytes, copied_at, source_mtime) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (key) DO UPDATE SET path = excluded.path, sha256 = excluded.sha256, bytes = excluded.bytes, copied_at = excluded.copied_at, source_mtime = excluded.source_mtime`,
@@ -606,6 +665,7 @@ function published(store: Store, pub: Publication): void {
       pub.sourceMtime,
     );
     store.db.run("DELETE FROM vault_publishing WHERE key = ?", pub.key);
+    return true;
   });
 }
 
@@ -615,12 +675,14 @@ function published(store: Store, pub: Publication): void {
  * rename into place stopped half-way leaves the staged copy under an aside name); while one cannot be, nothing is
  * decided. Then, for each record: the staged copy renamed in when the old copy already went, the row written when the
  * publication is in place, the record dropped (and the staged copy taken back) when the old copy is still there, and the
- * row dropped when neither copy is (it named a folder that is gone). A copy counts as the publication only by its
- * manifest's `publication` and its transcript's hash, read through the held account folder. `acc`: the account folder
- * held, or null when it is not there.
+ * row dropped when neither copy is (it named a folder that is gone) or a link stands at the name. A copy counts as the
+ * publication only by its manifest's `publication` and its transcript's hash, the old copy only by its row's hash and
+ * size, both read through the held account folder; a complete staged copy beside a folder recognised as neither stays,
+ * with its record, and the account's copies of that conversation are refused until it is settled. `acc`: the account
+ * folder held, or null when it is not there.
  */
 function settlePublications(store: Store, root: string, provider: string, account: string, acc: ConfinedDir | null): void {
-  store.db.exec(PUBLISHING_TABLE);
+  ensurePublishing(store);
   const prefix = `${provider}/${account}/`;
   const open = store.db.all<any>("SELECT * FROM vault_publishing WHERE substr(key, 1, ?) = ?", prefix.length, prefix);
   if (!open.length) return;
@@ -628,30 +690,19 @@ function settlePublications(store: Store, root: string, provider: string, accoun
     const r = recoverAsides(acc);
     if (r.failed.length || r.kept.length) return; // decided once the account folder holds no stopped entry
   }
-  const plainName = (n: string) => !!n && n !== "." && n !== ".." && !n.includes("/") && !n.includes(path.sep);
-  /** A plain folder's identity at `name` in the held account folder; null when missing, a link or not a folder. */
-  const entry = (name: string): EntryIdentity | null => {
-    if (!acc || !plainName(name)) return null;
-    try {
-      return inConfined(acc, () => {
-        const st = fs.lstatSync(name, { bigint: true });
-        return st.isDirectory() && !st.isSymbolicLink() ? { dev: st.dev, ino: st.ino } : null;
-      });
-    } catch {
-      return null;
-    }
-  };
-  const same = (a: EntryIdentity | null, b: EntryIdentity | null) => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+  const entry = (name: string): EntryIdentity | null => (acc ? plainFolderAt(acc, name) : null);
   for (const r of open) {
     const pub: Publication = { key: r.key, token: r.token, tmp: r.tmp, path: r.path, sha256: r.sha256, bytes: Number(r.bytes), copiedAt: r.copied_at, sourceMtime: Number(r.source_mtime) };
     const id = pub.key.slice(prefix.length);
+    // The folder the copy built and hashed, when its record names it: a rename keeps it, a clone never has it.
+    const built: EntryIdentity | null = r.tmp_dev != null && r.tmp_ino != null ? { dev: BigInt(r.tmp_dev), ino: BigInt(r.tmp_ino) } : null;
     /**
-     * Whether the folder at `name` is this publication, read through the held account folder: "yes" with its identity
-     * (the same folder before and after it was read), "no" (not there, not a plain folder, a file of it missing, another
-     * publication name or transcript), or "unknown" (a file there could not be read, or the folder changed meanwhile):
-     * nothing is decided on "unknown", so a passing read error never takes away the only complete copy.
+     * Whether the folder at `name` is the copy `matches` recognises by its manifest and transcript, read through the held
+     * account folder: "yes" with its identity (the same folder before and after it was read), "no" (not there, not a
+     * plain folder, a file of it missing, another copy), or "unknown" (a file there could not be read, or the folder
+     * changed meanwhile): nothing is decided on "unknown", so a passing read error never takes away the only complete copy.
      */
-    const isPub = (name: string): { is: "yes"; id: EntryIdentity } | { is: "no" } | { is: "unknown" } => {
+    const folderIs = (name: string, matches: (manifest: any, transcript: Buffer) => boolean): { is: "yes"; id: EntryIdentity } | { is: "no" } | { is: "unknown" } => {
       const before = entry(name);
       if (!before) return { is: "no" };
       let c: ConfinedDir | null;
@@ -672,39 +723,65 @@ function settlePublications(store: Store, root: string, provider: string, accoun
       };
       const m = read("manifest.json");
       const t = m === "unknown" || m === "missing" ? m : read("transcript.jsonl");
-      if (!same(before, entry(name))) return { is: "unknown" };
+      if (!sameEntry(before, entry(name))) return { is: "unknown" };
       if (m === "unknown" || t === "unknown") return { is: "unknown" };
       if (m === "missing" || t === "missing") return { is: "no" };
-      let token: unknown;
+      let manifest: unknown;
       try {
-        token = JSON.parse(m.toString("utf8"))?.publication;
+        manifest = JSON.parse(m.toString("utf8"));
       } catch {
         return { is: "no" };
       }
-      return token === pub.token && sha256(t) === pub.sha256 ? { is: "yes", id: before } : { is: "no" };
+      return matches(manifest, t) ? { is: "yes", id: before } : { is: "no" };
     };
+    /** This publication: its manifest's publication name and its transcript's hash. */
+    const isPub = (name: string) => {
+      const r = folderIs(name, (m, t) => m?.publication === pub.token && sha256(t) === pub.sha256);
+      return r.is === "yes" && built && !sameEntry(r.id, built) ? ({ is: "no" } as const) : r;
+    };
+    /** The copy the account's row names (another publication, its transcript's hash and its size), when there is a row. */
+    const row = vaultEntry(store, pub.key);
+    const isRowCopy = (name: string) => folderIs(name, (m, t) => !!row && m?.publication !== pub.token && sha256(t) === row.sha256 && Number(m?.bytes) === row.bytes);
     const drop = () => store.db.run("DELETE FROM vault_publishing WHERE key = ?", pub.key);
     const staged = isPub(pub.tmp);
     if (staged.is === "unknown") continue;
     const atName = entry(id);
     if (staged.is === "yes" && atName) {
-      // Stopped before the old copy went: it stays with its row; the staged copy is taken back.
+      // Stopped before the old copy went: it stays with its row; the staged copy is taken back. Only when the folder at the
+      // name is that copy (5.5p review): a complete staged copy is never taken back for a folder not recognised there.
+      if (isRowCopy(id).is !== "yes") continue;
       removeAside(acc!, pub.tmp);
       drop();
     } else if (staged.is === "yes") {
       // Stopped after the old copy went: the staged copy is renamed in, and published only if what arrived at the name is
-      // the folder verified (one swapped in at the staging name meanwhile goes back there, the record stays).
+      // the folder verified (one swapped in at the staging name meanwhile goes back there, the record stays). Something
+      // other than a folder at the name (a link) is removed first, never followed: a folder is not renamed over it.
+      let other: EntryIdentity | null = null;
+      try {
+        other = inConfined(acc!, () => {
+          const st = fs.lstatSync(id, { bigint: true });
+          return st.isDirectory() ? null : { dev: st.dev, ino: st.ino };
+        });
+      } catch {
+        /* nothing there, or not readable now: the rename below decides */
+      }
+      if (other) removeConfined(acc!, id, { expect: other });
       renameConfined(acc!, pub.tmp, id);
-      if (same(entry(id), staged.id)) published(store, pub);
-      else renameConfined(acc!, id, pub.tmp);
+      if (!published(store, pub, () => sameEntry(entry(id), staged.id))) renameConfined(acc!, id, pub.tmp);
     } else if (atName) {
       const final = isPub(id);
       if (final.is === "unknown") continue;
-      if (final.is === "yes") published(store, pub); // stopped between the swap and the row
+      if (final.is === "yes") published(store, pub, () => sameEntry(entry(id), final.id)); // stopped between the swap and the row
       else {
-        // Another copy at the name (the old one; the staged one never complete): it stays with its row.
+        // Another folder at the name, the staged copy never complete: it stays, and with it its row only when it is the
+        // copy the row names (5.5p review); a row naming a folder that is not its copy goes.
+        const old = isRowCopy(id);
+        if (old.is === "unknown") continue;
         if (entry(pub.tmp)) removeAside(acc!, pub.tmp);
-        drop();
+        store.write(() => {
+          if (old.is === "no") store.db.run("DELETE FROM vault WHERE key = ?", pub.key);
+          drop();
+        });
       }
     } else if (!(acc && inConfined(acc, () => present(id)))) {
       // No complete copy is there (the staged one, if any, never complete): the row named a folder that is gone.
@@ -714,9 +791,13 @@ function settlePublications(store: Store, root: string, provider: string, accoun
         drop();
       });
     } else {
-      // Something other than a folder at the name (a link): left as it is, with its row.
+      // Something other than a folder at the name (a link): left as it is, but no row names it (5.5p review); the copy the
+      // row named went before this publication's rename.
       if (entry(pub.tmp)) removeAside(acc!, pub.tmp);
-      drop();
+      store.write(() => {
+        store.db.run("DELETE FROM vault WHERE key = ?", pub.key);
+        drop();
+      });
     }
   }
 }
@@ -754,7 +835,7 @@ export function vaultBytes(store: Store): number {
  */
 export function vaultRestore(store: Store, key: string, where: SessionFiles | (() => SessionFiles | null), opts: VaultLockOptions = {}): void {
   // A first copy stopped before its row has only its publication record (5.5n): settled under the lock below.
-  store.db.exec(PUBLISHING_TABLE);
+  ensurePublishing(store);
   const first = vaultEntry(store, key) ?? store.db.get<{ path: string }>("SELECT path FROM vault_publishing WHERE key = ?", key) ?? null;
   if (!first) throw new VaultNothingToRestore(`${key} is not in the vault`);
   const given = typeof where === "function" ? null : where;
@@ -776,6 +857,9 @@ export function vaultRestore(store: Store, key: string, where: SessionFiles | ((
     () => {
       // A copy stopped while it was published is settled first (5.5n): what is restored is the copy the row names.
       settlePublications(store, vaultRoot, parts[1]!, parts[2]!, existingConfined(vaultRoot, parts.slice(0, 3), kept));
+      // A publication settling could not decide leaves a folder at the copy's name it does not recognise (5.5p review):
+      // nothing is restored from it under the row.
+      if (store.db.get("SELECT 1 AS x FROM vault_publishing WHERE key = ?", key)) throw new Error(`an earlier copy of ${key} is not settled yet (it is kept as it is); nothing was restored`);
       // Where the copy goes is asked now that the account is locked (5.5o): a copy republished from another project
       // folder before the lock goes back where that copy came from, never where the one before it did.
       const files = given ?? (where as () => SessionFiles | null)();
@@ -1010,7 +1094,7 @@ function vaultDelete(store: Store, root: string, key: string, seen: EntryIdentit
 export function vaultPrune(store: Store, root: string, rule: VaultRetention, nowMs = Date.now(), conversationOf: (key: string) => ConversationKeys = onePart, opts: VaultLockOptions = {}): { removed: string[]; bytes: number } {
   // Copies stopped while they were published are settled before the plan (5.5n): one invisible to the rows, or whose
   // folder is missing until it is, is otherwise never reached. An account another process holds is left to the next round.
-  store.db.exec(PUBLISHING_TABLE);
+  ensurePublishing(store);
   for (const pa of new Set(store.db.all<{ key: string }>("SELECT key FROM vault_publishing").map((r) => r.key))) {
     try {
       vaultSettle(store, root, pa, { lockWaitMs: opts.lockWaitMs ?? PRUNE_WAIT_MS });
@@ -1158,7 +1242,7 @@ function clearLockNames(store: Store, root: string, scope: VaultScope): Set<stri
   const out = new Set(clearAccounts(root, scope).map(([p, a]) => `${p}/${a}`));
   for (const r of vaultScope(store, scope)) out.add(r.key.split("/").slice(0, 2).join("/"));
   // An account with an unfinished publication (5.5n) is settled by the clear too.
-  store.db.exec(PUBLISHING_TABLE);
+  ensurePublishing(store);
   const prefix = scope === "all" ? null : `${scope.provider}/${scope.account}/`;
   for (const r of store.db.all<{ key: string }>("SELECT key FROM vault_publishing")) if (!prefix || r.key.startsWith(prefix)) out.add(r.key.split("/").slice(0, 2).join("/"));
   return out;

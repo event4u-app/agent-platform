@@ -457,7 +457,7 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l, 5.5n, 5.5o and 5.5q are done; 5.5p (found by 5.5n's review) is open; after
+      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5n–5.5q are done; 5.5r (found by 5.5p's review) is open; after
       it what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
       needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
       change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
@@ -891,7 +891,7 @@ reaches every member's sessions.
       project folder before the lock; a pin in the middle of an archive write), `NX:tests/vault-settle.test.ts`
       (`keepCopied` with a clear at every step). Codex review: see 5.5n.
 
-- [ ] **5.5p The vault copy renames its own staging folder in by name** (from 5.5n's second Codex review; the copy path
+- [x] **5.5p The vault copy renames its own staging folder in by name** (from 5.5n's second Codex review; the copy path
       predates 5.5n): `copyHeld` builds its staging folder through the held account folder, then `renameConfined`
       renames whatever entry is at the staging name into place and writes the row, with no check that the entry renamed
       is the folder it built and hashed; settling (5.5n) checks this after its own rename and renames back. A staging
@@ -899,6 +899,26 @@ reaches every member's sessions.
       (a confined restore then refuses it). Closes when the copy checks the identity of what arrived at the name against
       the staging folder it built (renaming back and leaving the publication recorded otherwise), with a sweep that swaps
       the staging folder at every step of a copy.
+      done (2026-12-14): `NX:src/library.ts` `copyHeld` writes its row only if the entry that arrived at the copy's name is
+      the staging folder it made and hashed (`plainFolderAt`, the same lstat identity settling uses, against the device and
+      inode `confineBelow` pinned), asked inside the row's write transaction (`published`'s `inPlace`); otherwise it renames
+      the entry back to the staging name and fails with the publication recorded. From the Codex review (two passes,
+      prompts and answers in the lane scratchpad `stageid-codex-*`; a third pass on the final diff found the publication
+      table's column migration racing between processes, fixed: the columns are in the new table, a duplicate add is no
+      error, seen red without it), each with a test seen red with its guard neutralised:
+      the record names the staging folder's device and inode (`tmp_dev`, `tmp_ino`, added to an older table; a record
+      without them is recognised by contents), so settling never publishes a clone the copy rejected; settling takes back a
+      complete staged copy only when the folder at the name is the row's copy (hash and size), else keeps both and the
+      record; removes a link at the name (never followed) before renaming a complete staged copy in; drops a row naming a
+      link or a folder that is not its copy; a copy or restore of a conversation whose publication stays recorded after
+      settling is refused (`… is not settled yet (it is kept as it is); nothing was copied` / `restored`, CLI text stays
+      English, the existing error path). Seen red first: a row written for a link at step 196 (first copy) and 193
+      (replacement); sensitivity: the copy's check neutralised → both link and clone sweeps red. Tests:
+      `NX:tests/vault-copy-staging.test.ts` (first and replacement copy, staging folder swapped for a link and for a
+      plain-folder clone after each of ~200 steps, then a settle: no row names a link or the clone, the link's target
+      untouched, folder and row agree, nothing pending; the review cases; ~7 s), `NX:tests/vault-settle.test.ts`,
+      `NX:tests/vault-publish.test.ts`, `NX:tests/vault-account-lock.test.ts`, `NX:tests/vault-keep-lock.test.ts` unchanged
+      and green. Recorded in ADR-012 § The confined removal and the hold. Left: 5.5r.
 - [x] **5.5q `withConfinedLock` takes its lock by path** (found by 5.5k: named there as the reason its own lock is not
       `withConfinedLock`; `packages/app-support` `withConfinedLock`, used by the profiles' layout lock and the shots and
       proposals boxes): the lock folder is made, judged stale and removed by its full path, so the guarded folder swapped
@@ -913,6 +933,20 @@ reaches every member's sessions.
       a held folder). Recorded in ADR-012 § The confined removal and the hold. Codex review of the first version (with
       a vault lock built on it, superseded by #206's SQLite lock): its lock findings fixed (the Windows test) or recorded
       (the staleness rule).
+- [ ] **5.5r A rejected publication and what settling cannot read** (from 5.5p's Codex review; the first two predate
+      5.5p): (1) the copy removes the old copy before it renames the staging folder in, so a staging folder rejected by
+      5.5p's check (or one stopped half-way, 5.5n) leaves no complete copy; keeping the old copy under a recorded name until
+      the row commits would let a rejection restore it. (2) `plainFolderAt` (and settling's `entry`) reads a failed lstat
+      as "absent": a passing error while a complete staged copy exists can take the cleanup branch, which reads it again
+      and removes it. (3) The rename back (copy and settle) acts on whatever is at the name when it runs, by name: an entry
+      put there after the failed check is moved instead, and a refused rename back (a folder at the staging name, a busy
+      name on Windows) leaves the rejected entry at the copy's name. (4, third review pass) Settling recognises the old copy
+      only by its row's transcript hash and size: a foreign folder with the same transcript and size but other session
+      files passes, and the complete staged copy is taken back. (5) While a publication stays unsettled, copy and restore
+      refuse the key but `keepCopied` and retention still act on its row. Closes when a rejected or stopped replacement
+      keeps the old copy and its row (its identity recorded, so it is recognised by that, not by contents), an unreadable
+      identity decides nothing, the rename back moves only the entry it rejected (or records an unresolved state), and an
+      unsettled key is skipped by every vault operation, each with a test that injects the failure at the step.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
