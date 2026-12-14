@@ -95,6 +95,8 @@ export interface Ensured {
   key: string;
   built: boolean;
   dropped: string[];
+  /** Two-environments 1.2: the server held this template with no record of a finished build (one cut off); it was dropped first. */
+  unfinished: boolean;
 }
 
 /**
@@ -114,8 +116,11 @@ export async function ensureTemplate(i: EnsureInput): Promise<Ensured> {
   const file = storeFile(i.env, m.project);
   return withLock(`${file}.lock`, { what: `the template of ${m.project}`, waitMs: 30 * 60_000 }, async () => {
     const store = readTemplates(i.env, m.project);
-    if (store.templates.some((e) => e.key === key) && (await strategy.exists(ctx(database)))) return { database, key, built: false, dropped: [] };
-    if (await strategy.exists(ctx(database))) await strategy.drop(ctx(database));
+    const exists = await strategy.exists(ctx(database));
+    if (store.templates.some((e) => e.key === key) && exists) return { database, key, built: false, dropped: [], unfinished: false };
+    // The store is written only once a build finished: a template the server holds without it was cut off, never trusted.
+    const unfinished = exists && !store.templates.some((e) => e.key === key);
+    if (exists) await strategy.drop(ctx(database));
     await strategy.createEmpty(ctx(database));
     try {
       await must(i.engine, composeArgs(i.compose, "run", "--rm", "--no-deps", "-T", "-e", `${t.build.databaseKey}=${database}`, t.build.service, ...t.build.command), `building the template ${database} with ${t.build.service}`, { timeoutMs: 1_800_000 });
@@ -130,7 +135,7 @@ export async function ensureTemplate(i: EnsureInput): Promise<Ensured> {
       dropped.push(old.database);
     }
     writeGuarded("environment.templates", file, `${JSON.stringify({ schema: 1, project: m.project, templates: entries.slice(0, KEEP_TEMPLATES) } satisfies TemplateStore, null, 2)}\n`, i.guard);
-    return { database, key, built: true, dropped };
+    return { database, key, built: true, dropped, unfinished };
   });
 }
 

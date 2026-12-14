@@ -454,6 +454,7 @@ B	Bash	agent-environment remove web
 B	Bash	agent-env logs web api --tail 50
 B	Bash	agent-environment logs --read-only
 B	Bash	agent-env switch web search off
+B	Bash	agent-environment repair shop.main web
 B	Bash	agent-environment sweep
 B	Bash	agent-env lifetime web --extend 2h
 B	Bash	agent-environment lifetime --for=4h --keep 7d

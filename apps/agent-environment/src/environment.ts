@@ -28,7 +28,7 @@ import type { ClockName } from "./manifest.js";
 import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.js";
 import type { SshTransport } from "./machine.js";
 import { type Weight, weightOfPlan, weightView } from "./weight.js";
-import { envId, type EnvRecord, listStates, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
+import { envId, type EnvRecord, type LinkResult, listStates, type Progress, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
 import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
 import { readMarkers } from "./assets.js";
 import { buildSources, gitHeads, type HeadReader, mountSources, movedHeads, repositorySources, type SourceRecord } from "./source-record.js";
@@ -311,7 +311,10 @@ export async function begin(env: Env, deps: Deps, kind: "up" | "start", t: Targe
     const plain: EnvRecord = { ...rec };
     delete plain.holding;
     const op = createOp(env, kind, id, now, deps.guard);
-    rec = writeState(env, { ...plain, op: op.id, ...(holding.length ? { holding } : {}) }, now, deps.guard);
+    // 1.2: a progress left on the record is a start cut off (a start that ended removed it); this one continues from it.
+    const cut = existing?.progress;
+    const progress: Progress = { op: op.id, done: ["reserve"], at: now.toISOString(), ...(cut ? { from: { op: cut.op, done: cut.done, at: cut.at } } : {}) };
+    rec = writeState(env, { ...plain, op: op.id, progress, ...(holding.length ? { holding } : {}) }, now, deps.guard);
     deps.step?.("recorded");
     const refusal = targets.map((tg) => claimOn(tg, now)).find((why) => why !== null);
     if (refusal) {
@@ -449,8 +452,23 @@ async function ensureCaches(deps: Deps, m: Manifest): Promise<void> {
 export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit: Emit): Promise<EnvRecord> {
   const home = openHome(env) as string;
   let rec = mustState(env, id);
-  const step = (name: string, status: OpEvent["status"], detail = ""): void => emit(appendEvent(env, { op: opId, at: deps.now().toISOString(), step: name, status, detail }, deps.guard));
+  const event = (name: string, status: OpEvent["status"], detail = ""): void => emit(appendEvent(env, { op: opId, at: deps.now().toISOString(), step: name, status, detail }, deps.guard));
+  // 1.2: each finished step is recorded on the state as it ends, so a start cut off after it is continued from the record.
+  const step = (name: string, status: OpEvent["status"], detail = ""): void => {
+    event(name, status, detail);
+    if (status !== "done") return;
+    const cur = mustState(env, id);
+    const pr = cur.progress?.op === opId ? cur.progress : { op: opId, done: [], at: deps.now().toISOString() };
+    rec = writeState(env, { ...rec, progress: { ...pr, done: [...pr.done, name] } }, deps.now(), deps.guard);
+  };
   const finish = (state: OpRecord["state"], error: string | null): void => {
+    // A start that ended (ready, degraded or failed) leaves no progress: only a cut-off one does.
+    const cur = readState(env, id);
+    if (cur?.progress) {
+      const done: EnvRecord = { ...cur };
+      delete done.progress;
+      writeState(env, done, deps.now(), deps.guard);
+    }
     const op = readOp(env, opId);
     if (op) writeOp(env, { ...op, state, ended: deps.now().toISOString(), error }, deps.guard);
   };
@@ -458,6 +476,8 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
   let gitBefore: Map<string, ReturnType<typeof protectedGitState>> | null = null;
   const trip = (): string[] => (gitBefore ? tripwire(gitBefore, new Map([...gitBefore.keys()].map((d) => [d, protectedGitState(d)] as const))) : []);
   try {
+    const from = rec.progress?.op === opId ? rec.progress.from : undefined;
+    if (from) event("resume", "info", `operation ${from.op} was cut off after ${from.done.join(", ")} (${from.at}); this start continues from the record: slot ${rec.slot}, its trees, files and databases are kept, and every step checks what is there before it acts`);
     const m = loadManifest(rec.manifest);
     const server = m.data.server;
     const dbs = dbCoordinates(m, rec);
@@ -512,24 +532,46 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
         const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: p.t, password, envId: id, now: deps.now, guard: deps.guard });
         source = e.database;
         key = e.key;
-        note = e.built ? `built the template ${e.database} from the seed${e.dropped.length ? ` (dropped ${e.dropped.join(", ")})` : ""}; ` : `the template ${e.database} is current; `;
+        const why = e.unfinished ? `an earlier build of ${e.database} did not finish (no record of it); dropped it and ` : "";
+        note = e.built ? `${why}built the template ${e.database} from the seed${e.dropped.length ? ` (dropped ${e.dropped.join(", ")})` : ""}; ` : `the template ${e.database} is current; `;
       }
       const strategy = STRATEGIES[server.engine];
       const made: string[] = [];
+      const said: string[] = [];
       let copy: string | null = rec.template?.copy ?? null;
+      const marks = (list: NonNullable<EnvRecord["copying"]>): EnvRecord => {
+        const next: EnvRecord = { ...rec, copying: list };
+        if (!list.length) delete next.copying;
+        return writeState(env, next, deps.now(), deps.guard);
+      };
       for (const d of dbs) {
         const ctx = { engine: deps.engine, server, database: d.database, template: source, password };
-        if (!(await strategy.exists(ctx))) {
-          copy = await strategy.create(ctx);
-          made.push(d.database);
+        const mark = (rec.copying ?? []).find((c) => c.database === d.database);
+        const others = (rec.copying ?? []).filter((c) => c.database !== d.database);
+        if (await strategy.exists(ctx)) {
+          if (!mark) continue;
+          // 1.2: a copy that was cut off is checked against what it was copied from, never trusted and never copied blindly again.
+          const w = await strategy.whole({ ...ctx, template: mark.from });
+          if (w.whole) {
+            said.push(`checked: the copy into ${d.database} cut off by operation ${mark.op} is whole (${w.detail}); kept`);
+            rec = marks(others);
+            continue;
+          }
+          said.push(`made again: the copy from ${mark.from} cut off by operation ${mark.op} at ${mark.at} is not whole (${w.detail})`);
+          await strategy.drop(ctx);
         }
+        // Recorded first, then made: a start cut off while it copies leaves the mark the next start checks.
+        rec = marks([...others, { database: d.database, from: source, op: opId, at: deps.now().toISOString() }]);
+        copy = await strategy.create(ctx);
+        made.push(d.database);
+        rec = marks(others);
       }
       // 4.1: where the data came from and when; a database that existed keeps the time it was made.
       // Databases that existed keep the record of what they were copied from; a record from before 4.1 says no time rather than a wrong one.
       const kept = rec.template;
       const template = made.length || !kept ? { database: source, key, copy, createdAt: deps.now().toISOString(), source: (m.data.template ? "seed" : "server-template") as "seed" | "server-template" } : kept;
       rec = writeState(env, { ...rec, databases: dbs.map((d) => ({ name: d.name, database: d.database, engine: server.engine, server: server.container })), template }, deps.now(), deps.guard);
-      step(current, "done", `${note}${made.length ? `created ${made.join(", ")} from ${source} (${copy})` : "databases exist already"}`);
+      step(current, "done", `${note}${said.length ? `${said.join("; ")}; ` : ""}${made.length ? `created ${made.join(", ")} from ${source} (${copy})` : "databases exist already"}`);
     }
 
     current = "start";
@@ -608,7 +650,7 @@ async function withImages(deps: Deps, t: ComposeTarget, builds: SourceRecord["bu
 }
 
 /** Probes the links between parts that run, then the gateway; ready only when every one answered. */
-async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: ComposeTarget, sel: SelectionPlan, info: (detail: string) => void): Promise<EnvRecord> {
+async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: ComposeTarget, sel: Pick<SelectionPlan, "leftOut">, info: (detail: string) => void): Promise<EnvRecord> {
   const clock = { now: deps.now, sleep: deps.sleep };
   const results = [];
   for (const l of m.links) {
@@ -843,6 +885,44 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
     next = writeState(env, { ...next, sources: { ...sources, builds: await withImages(deps, t, sources.builds) } }, deps.now(), deps.guard);
     next = await probeAll(env, deps, next, m, t, p.sel, () => {});
     return { ...base, applied: true, restarted, started, stopped, state: next.state };
+  });
+}
+
+export interface RepairResult {
+  id: string;
+  service: string;
+  /** The parts recreated: the one named. */
+  recreated: string[];
+  state: string;
+  reason: string | null;
+  links: LinkResult[];
+}
+
+/**
+ * Two-environments 1.2: one part of a running environment is recreated from the overlay its start wrote, without its
+ * dependencies; the other parts, the databases and the volumes stay, nothing is rendered or seeded again. Then the links,
+ * the gateway and the project's checks are read again, as a start reads them.
+ */
+export async function repairEnv(env: Env, deps: Deps, id: string, service: string): Promise<RepairResult> {
+  const home = openHome(env) as string;
+  return underEnvLock(env, deps, id, async (rec) => {
+    const ovFile = layout(home).overlay(id);
+    if ((rec.state !== "ready" && rec.state !== "degraded") || !fs.existsSync(ovFile)) {
+      throw refused(rec.state === "failed" ? `${id} is failed (${rec.reason ?? "its start failed"}); agent-environment up ${id} continues its start from its record` : `${id} is ${rec.state}; repair works on a running environment (agent-environment start ${id} starts it)`);
+    }
+    const m = loadManifestOr(rec);
+    if (!m) throw refused(`the manifest of ${id} (${rec.manifest}) cannot be read`);
+    const ov = JSON.parse(fs.readFileSync(ovFile, "utf8")) as { services?: Record<string, unknown> };
+    const parts = Object.keys(ov.services ?? {}).sort();
+    if (!parts.includes(service)) throw usage(`${id} runs no part ${service}; its parts: ${parts.join(", ")}`);
+    const t = target(env, rec, m);
+    await must(deps.engine, composeArgs(t, "up", "-d", "--no-deps", "--force-recreate", service), `recreating ${service} of ${id}`, { timeoutMs: 1_800_000 });
+    let next = rec;
+    if (rec.sources) next = writeState(env, { ...rec, sources: { ...rec.sources, builds: await withImages(deps, t, rec.sources.builds) } }, deps.now(), deps.guard);
+    // A part a switch left out is not in the overlay: its links are not read, as a start does not read them.
+    const leftOut = [...new Set(m.links.flatMap((l) => [l.from, l.to]))].filter((x) => !parts.includes(x));
+    next = await probeAll(env, deps, next, m, t, { leftOut }, () => {});
+    return { id, service, recreated: [service], state: next.state, reason: next.reason, links: next.links };
   });
 }
 

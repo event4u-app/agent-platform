@@ -94,12 +94,17 @@ against a real engine, then on two machines, then on a real project **left uncha
       on the existing volume works too. Every fault on the way is recorded on the reading page
       with a wrapper answer or a named limit (R2).
       done (2026-12-13): project A sets up once, keeps its data over stop/start and remove/up (`AE:tests/pair-project-a.test.ts`); faults F1–F6 with their answers on the reading page § Phase 1.
-- [ ] **1.2 Setup, start, check, repair are four acts.** A normal `up` never repeats the whole
+- [x] **1.2 Setup, start, check, repair are four acts.** A normal `up` never repeats the whole
       setup; a failed component is repaired by name, the others stay; no re-seed without a stated
       reason. After an abort between reservation and start, during setup, and after setup, a
       reopen continues from its own state; an unclear data initialisation is checked, never run
       blindly a second time.
       open (2026-12-13): what holds is measured — a second `up`/`start` repeats no setup and keeps the data (1.1's test). What is missing is product work in the `up` pipeline (`AE:src/environment.ts` `runUp`): repair of one service by name, and resume after an abort at reservation, data or start, with fault-injection tests at each step. It changes the module lanes A and B are editing now, so it waits for them to land.
+      done (2026-12-14): the record carries `progress` (acts finished, `from` = the start cut off) and `copying` (a copy begun); a reopen continues on the same slot, says `resume`, copies nothing twice, checks a cut-off copy (`DatabaseStrategy.whole`: Postgres atomic; MySQL/MariaDB tables, extras, row counts, `CHECKSUM TABLE`) and keeps it or makes it again with the reason; an unfinished template build is dropped with its reason. `repair [<env>] <service>` (CLI, `--json`, MCP `environment_repair`) recreates one part, the others and the data stay, and probes again. Fault injection at reservation, during the copy, right after it, during the template build and after data in `AE:tests/resume-repair.test.ts` (8, each seen red, sensitivity shown by neutralising the check, the resume line and `--no-deps`); repair on the real engine in `AE:tests/pair-project-a.test.ts` (one container recreated, `setup_runs` stays 1, data kept); the check on real MariaDB in `AE:tests/docker-data.test.ts` (whole copy whole; same count, other rows and a missing row not whole); contract `AE:docs/contracts/environment.md` § A start cut off, § Repair one part.
+- [ ] **1.3 Repair where a person looks.** The window (`AE:gui/`, its CLI allowlist) and Nexus's environment card offer `repair` for a part whose link is broken, through the CLI's `--json` answer; every visible text in en and de.
+      open (2026-12-14): the CLI, `--json` and MCP carry it (1.2); no graphical surface offers it yet. Nexus's environment files are being edited by another lane, so this waits for it.
+- [ ] **1.4 A start cut off on the real engine.** The cut-off cases of 1.2 proven against a real engine: the start's process killed during `create` and during a MariaDB copy (fixture with a data server), the reopen continuing on the same slot with the copy checked.
+      open (2026-12-14): 1.2 proves them on the fake engine, where the cut is exact; on the real engine the kill point is a timing, so the test needs a hold point the engine waits on.
 
 ## Phase 2 — Two side by side
 

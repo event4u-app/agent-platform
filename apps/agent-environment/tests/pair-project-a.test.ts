@@ -138,6 +138,38 @@ test("1.1 project A: the first start sets the database up once; later starts on 
   assert.equal((await ae.run(["remove", id, "--data", "--json"], tree)).code, 0);
 });
 
+test("1.2 project A: repair recreates one part by name; the others and the data stay, the setup does not run again", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  const { suffix, portBase } = await dockerRun(1);
+  const { root, repo, tree, profile } = setUp(t);
+  const project = `notes-${suffix}`;
+  const id = `${project}.a`;
+  const manifest = path.join(profile, "agent-environment.yml");
+  fs.writeFileSync(manifest, manifestA(project, repo));
+  const ae = aeHome(root, portBase);
+  t.after(() => ae.purge(id));
+
+  const up = await ae.run(["up", "--manifest", manifest, "--tree", "a", "--json"], tree);
+  assert.equal(up.code, 0, up.out);
+  const url = up.result?.url as string;
+  assert.equal((await apiHealth(url)).setupRuns, 1);
+  const marker = `before-repair-${suffix}`;
+  assert.equal((await http(`${url}api/notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: marker }) })).status, 201);
+  const ids = async (): Promise<Map<string, string>> => new Map((await listResources(ae.engine, { owned: true, id })).filter((r) => r.kind === "container").map((r) => [r.name, r.id]));
+  const before = await ids();
+
+  const r = await ae.run(["repair", id, "api", "--json"], tree);
+  assert.equal(r.code, 0, r.out);
+  const after = await ids();
+  const changed = [...before].filter(([name, cid]) => after.get(name) !== cid).map(([name]) => name);
+  assert.equal(changed.length, 1, `one container was recreated: ${changed.join(", ")}`);
+  assert.match(changed[0] as string, /-api-1$/);
+  const health = await apiHealth(url);
+  assert.ok(health.ok, `${health.status} ${health.detail}`);
+  assert.equal(health.setupRuns, 1, "the database did not set itself up again");
+  assert.match((await http(`${url}api/notes`)).body, new RegExp(marker), "the data written before the repair is there");
+  assert.equal((await ae.run(["remove", id, "--data", "--json"], tree)).code, 0);
+});
+
 for (const variant of [
   { file: "compose.variant-404.yaml", name: "404 at the expected path" },
   { file: "compose.variant-wrong-service.yaml", name: "200 from the wrong service" },

@@ -20,7 +20,7 @@ function server(f: Fixture, o: RunOpts & { readOnly?: boolean } = {}) {
 
 const text = (r: any): string => r.content[0].text;
 
-test("initialize and tools/list: ten tools, every hint set, the server's name", async (t) => {
+test("initialize and tools/list: eleven tools, every hint set, the server's name", async (t) => {
   const f = fixture(t);
   const s = server(f);
   const hello = (await s.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "1999-01-01" } }))?.result as any;
@@ -30,7 +30,7 @@ test("initialize and tools/list: ten tools, every hint set, the server's name", 
   const tools = ((await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }))?.result as any).tools;
   assert.deepEqual(
     tools.map((x: any) => x.name),
-    ["environment_plan", "environment_status", "url_get", "logs_read", "actions_list", "environment_start", "environment_stop", "environment_toggle", "environment_run", "lifetime_extend"],
+    ["environment_plan", "environment_status", "url_get", "logs_read", "actions_list", "environment_start", "environment_stop", "environment_toggle", "environment_repair", "environment_run", "lifetime_extend"],
   );
   for (const x of tools) for (const h of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"]) assert.equal(typeof x.annotations[h], "boolean", `${x.name} ${h}`);
   assert.ok(!tools.some((x: any) => /share|remove|never|reset/.test(x.name)), "no share, no removal, no never");
@@ -80,6 +80,23 @@ test("over MCP never is refused, whatever the process looks like, and no argumen
   const flag = await s.call("environment_plan", { tree: "--manifest=/etc/x" });
   assert.equal(flag.isError, true, "an argument never turns into an option");
   assert.equal((await s.call("lifetime_extend", {})).isError, true);
+});
+
+test("environment_repair runs repair <env> <service> on the folder's environment; an unknown part is refused", async (t) => {
+  const f = fixture(t);
+  f.engine.probeFails.add("web");
+  assert.equal((await cli(f, ["up"])).code, 1, "degraded: the link from web is broken");
+  f.engine.probeFails.clear();
+  const s = server(f, { env: { CLAUDECODE: "1" } });
+  const r = await s.call("environment_repair", { service: "web" });
+  assert.equal(r.isError, false, text(r));
+  const j = JSON.parse(text(r));
+  assert.deepEqual([j.id, j.service, j.recreated, j.state], ["shop.main", "web", ["web"], "ready"]);
+  const unknown = await s.call("environment_repair", { service: "nope" });
+  assert.equal(unknown.isError, true);
+  assert.match(text(unknown), /runs no part nope/);
+  assert.equal((await s.call("environment_repair", {})).isError, true, "the part is required");
+  assert.equal((await server(f, { readOnly: true }).call("environment_repair", { service: "web" })).isError, true, "a reviewer does not repair");
 });
 
 test("environment_toggle runs switch <env> <name> <value> on the folder's environment; an unknown value is refused", async (t) => {

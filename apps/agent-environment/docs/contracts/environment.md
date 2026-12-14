@@ -408,7 +408,8 @@ that left folders: § Trees Agent Nexus removes), clocks, databases[{name,
 database, engine, server}], files[{path, sha256}], secretKeys[] (names only),
 links[{from, to, ok, detail}], switches{name: state}, switchSources{name: {source,
 detail}}, joined[], dataClass, dataClassSource, template{database, key, copy},
-bind{address, shared}, share (§ Sharing), op, sources, reachable, verified,
+bind{address, shared}, share (§ Sharing), op, progress and copying (§ A start cut
+off; only while a start runs or after one was cut off), sources, reachable, verified,
 assets (§ What ready means; absent on a record written before contract 2),
 rebuilt (only on a record sweep
 wrote from labels), created, updated` (the fields from `switchSources` to
@@ -786,11 +787,60 @@ exclusively and writes it, and an empty one younger than 5 seconds counts as bei
 written and decides nothing). Every marker is read without following a link; one
 that is no plain file, or holds neither a pid nor `settled`, reads as `settled`. Events, one JSON line each in `<op>.events.jsonl`:
 `{op, at, step, status: start|done|failed|info, detail}`. Steps in order:
-`render`, `model`, `create`, `data` (only with databases), `start`, `probe`.
+`render`, `model`, `create`, `data` (only with databases), `start`, `probe`; a start
+that continues one cut off begins with `resume` (`info`, below).
 
 A second `up` or `start` while one runs for the same environment joins it: the
 same operation id, `joined: true`, and its events as they come. A stop or remove
 while one runs is refused (exit 3).
+
+### A start cut off (road-to-two-environments-side-by-side 1.2)
+
+Setup, start, check and repair are four acts; a normal `up` never repeats the whole
+setup. The record says how far a start got: `progress{op, done[], at, from?}` names
+the acts the running start finished (`reserve`, then each step as it ends), written
+as each one ends and removed when the start ends (ready, degraded or failed). A
+record whose operation no longer runs and still carries `progress` is a start cut
+off there. The next `up` or `start` continues from it: the same slot, port, trees,
+files and databases (the slot table reserves nothing twice), `progress.from` names
+the start it continues, and its first event is `resume` (`info`): `operation <op>
+was cut off after <acts> (<time>); this start continues from the record …`. Every
+step checks what is there before it acts: Compose creates only what is missing, a
+database that exists is not copied again, a template recorded as built is not
+built again.
+
+Data initialisation is never run blindly a second time. `copying[{database, from,
+op, at}]` is written before a database copy begins and removed once it returned,
+so a copy cut off leaves it. The next start checks such a database against what it
+was copied from before it trusts it (`DatabaseStrategy.whole`): Postgres's
+`CREATE DATABASE … TEMPLATE` exists whole or not at all; for MySQL and MariaDB the
+base tables, the count of views, routines and triggers, every table's row count and
+its `CHECKSUM TABLE` (the rows' contents) must equal the template's. Definitions are
+not compared: every table, view, routine and trigger a copy makes is one `CREATE`
+statement, so a cut-off copy leaves an object missing (which the names and counts
+catch), never one half defined. Whole: kept, and the data step says `checked: the copy
+into <db> cut off by operation <op> is whole (<n> table(s), <m> row(s)); kept`. Not
+whole: dropped and copied again, and the step says why (`made again: the copy from
+<template> cut off by operation <op> at <time> is not whole (<what differs>)`). A
+template the server holds with no record of a finished build in
+`templates/<project>.json` was cut off as well: it is dropped and built again, and
+the step says so (`an earlier build of <template> did not finish (no record of it)`).
+A copy is never made again without one of these reasons; `reset` stays the only
+deliberate re-seed.
+
+### Repair one part
+
+`repair [<env>] <service>` works on a `ready` or `degraded` environment (refused
+with exit 2 otherwise: a `failed` one is continued by `up`, a stopped one by
+`start`). Under the environment's lock it recreates the one part from the overlay
+the start wrote (`docker compose … up -d --no-deps --force-recreate <service>`):
+the other parts, the databases and the volumes stay, nothing is rendered or seeded
+again. A part the overlay does not run is refused with the list of its parts. Then
+the links, the gateway and the project's checks are read again as a start reads
+them, and the record's `state`, `reachable`, `verified` and `links` follow. Exit 0
+once the part was recreated, whatever state it left (as `switch`); `--json`:
+`{id, service, recreated[], state, reason, links[]}`. Repair adds nothing to remove:
+the container it recreates is the one `remove` already takes.
 
 ## `--json` shapes
 
@@ -1265,6 +1315,7 @@ rules of § Opening rules are refused exactly as for an agent in a terminal.
 | `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
 | `environment_stop {}` | `stop` | 2 |
 | `environment_toggle {name, value}` | `switch <env> <name> <value>` (`on\|off`, `off\|shared\|own`, `built\|watch`); recreates only what changes, refuses an impossible selection | 2 |
+| `environment_repair {service}` | `repair <env> <service>`: one part recreated, the others, the data and the volumes stay; answers the state it leaves | 2 |
 | `environment_run {action, service?}` | `run <env> <action> [<service>]`: its `exit` and its output as a foreign field; a non-zero exit is a result, not `isError`; `shell` is refused (a person's terminal) | 2 |
 | `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
 

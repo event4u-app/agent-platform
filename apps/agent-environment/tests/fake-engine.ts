@@ -87,7 +87,24 @@ export class FakeEngine implements Engine {
     return this.calls.filter((c) => pred(c.args)).length;
   }
 
+  /**
+   * Fault injection (road-to-two-environments-side-by-side 1.2): the first call `at` matches never answers — before it
+   * takes effect, or with `after` once it did — as a process cut off there leaves it. `cut` says it happened.
+   */
+  cutOff: { at: (args: readonly string[]) => boolean; after?: boolean } | null = null;
+  cut = false;
+
   async run(argsIn: readonly string[], opts: RunOptions = {}): Promise<ExecResult> {
+    const c = this.cutOff;
+    if (c && !this.cut && c.at(argsIn)) {
+      this.cut = true;
+      if (c.after) await this.answer(argsIn, opts);
+      return new Promise<ExecResult>(() => {});
+    }
+    return this.answer(argsIn, opts);
+  }
+
+  private async answer(argsIn: readonly string[], opts: RunOptions = {}): Promise<ExecResult> {
     const args = [...argsIn];
     this.calls.push({ args, ...(opts.env ? { env: opts.env } : {}) });
     if (this.down) return fail("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
@@ -167,6 +184,8 @@ export class FakeEngine implements Engine {
 
   /** database → table → rows, so copies and resets can be checked. */
   tables = new Map<string, Map<string, number>>();
+  /** `<database>.<table>` → rows other than the ones copied (a damaged copy); CHECKSUM TABLE tells them apart, a count does not. */
+  contents = new Map<string, string>();
   /** database → views, routines and triggers it holds (the server-side copy falls back to the dump). */
   extras = new Map<string, number>();
   /** What a template build (`compose run`) writes into the database it is given. */
@@ -179,7 +198,11 @@ export class FakeEngine implements Engine {
   private copyTables(from: string, to: string, only?: string): void {
     const src = this.tables.get(from) ?? new Map<string, number>();
     const dst = this.tables.get(to) ?? new Map<string, number>();
-    for (const [t, n] of src) if (only === undefined || t === only) dst.set(t, n);
+    for (const [t, n] of src)
+      if (only === undefined || t === only) {
+        dst.set(t, n);
+        this.contents.delete(`${to}.${t}`);
+      }
     this.tables.set(to, dst);
   }
 
@@ -196,6 +219,14 @@ export class FakeEngine implements Engine {
       const db = /table_schema = '([^']+)'/.exec(sql)?.[1] as string;
       return ok([...(this.tables.get(db)?.keys() ?? [])].sort().map((t) => `${t}\n`).join(""));
     }
+    if (sql.startsWith("CHECKSUM TABLE ")) {
+      const rows = [...sql.matchAll(/`([^`]+)`\.`([^`]+)`/g)].map((x) => `${x[1]}.${x[2]}\t${createHash("sha256").update(`${this.tables.get(x[1] as string)?.get(x[2] as string) ?? 0}:${this.contents.get(`${x[1]}.${x[2]}`) ?? ""}`).digest("hex").slice(0, 9)}\n`);
+      return ok(rows.join(""));
+    }
+    if (/^SELECT '[^']+', COUNT\(\*\) FROM /.test(sql)) {
+      const rows = [...sql.matchAll(/SELECT '([^']+)', COUNT\(\*\) FROM `([^`]+)`\.`([^`]+)`/g)].map((x) => `${x[1]}\t${this.tables.get(x[2] as string)?.get(x[3] as string) ?? 0}\n`);
+      return ok(rows.join(""));
+    }
     if (sql.startsWith("SET FOREIGN_KEY_CHECKS=0;")) {
       for (const x of sql.matchAll(/CREATE TABLE `([^`]+)`\.`([^`]+)` LIKE `([^`]+)`\.`([^`]+)`/g)) this.copyTables(x[3] as string, x[1] as string, x[2] as string);
       return ok();
@@ -211,6 +242,7 @@ export class FakeEngine implements Engine {
     if (m) {
       this.databases.delete(m[1] as string);
       this.tables.delete(m[1] as string);
+      for (const k of [...this.contents.keys()]) if (k.startsWith(`${m[1]}.`)) this.contents.delete(k);
       return ok();
     }
     m = /(?:mysqldump|mariadb-dump) .* (\S+) \| \S+ -u \S+ (\S+)$/.exec(sql);

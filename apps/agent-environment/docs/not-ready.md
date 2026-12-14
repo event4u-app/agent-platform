@@ -41,6 +41,14 @@ The reason names the edge: `broken: web → api` or `this machine → gateway`.
   port from the Compose file.
 
 `agent-environment up` again re-renders, recreates what changed and probes again.
+When one part is stuck (the edge's target crashed or hangs), `agent-environment repair
+<env> <service>` recreates that part alone and probes again; the other parts and the
+data stay.
+
+A start that was cut off (the terminal closed, the machine slept) ends `failed` once
+anything reads it. `agent-environment up` again continues it from its record: same
+slot and address, no database copied twice; a copy that was cut off is checked
+first and kept or copied again with the reason in the `data` step.
 
 ## `stopped` or `parked`
 
