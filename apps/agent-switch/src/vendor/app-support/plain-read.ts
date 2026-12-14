@@ -210,9 +210,11 @@ export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: (lock: Hel
     }
     Atomics.wait(nap, 0, 0, 10 + Math.floor(Math.random() * 15));
   }
+  // Device and inode, and the birth time where the file system keeps one: Linux hands a removed folder's inode to the
+  // next folder made, so a lock another taker made right after removing this one can have its inode.
   const ours = () => {
     const now = fs.lstatSync(lock, { bigint: true });
-    return now.isDirectory() && now.dev === held.dev && now.ino === held.ino;
+    return now.isDirectory() && now.dev === held.dev && now.ino === held.ino && now.birthtimeNs === held.birthtimeNs;
   };
   const lockApi: HeldLock = {
     held: () => {
@@ -226,7 +228,9 @@ export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: (lock: Hel
       try {
         return inConfined(c, () => {
           if (!ours()) return false;
-          const t = new Date();
+          // A second ahead: macOS moves a folder's birth time back to an earlier modification time, and `new Date()`
+          // (whole milliseconds) can be just before the birth time (nanoseconds) the identity compares.
+          const t = new Date(Date.now() + 1000);
           fs.utimesSync(lock, t, t);
           return true;
         });
@@ -240,8 +244,7 @@ export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: (lock: Hel
   } finally {
     try {
       inConfined(c, () => {
-        const now = fs.lstatSync(lock, { bigint: true });
-        if (now.isDirectory() && now.dev === held.dev && now.ino === held.ino) fs.rmdirSync(lock);
+        if (ours()) fs.rmdirSync(lock);
       });
     } catch {
       /* already gone, or the folder changed: nothing of another writer is removed */

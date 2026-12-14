@@ -136,9 +136,11 @@ test("withConfinedLock (5.5k): a holder whose lock was taken over learns it from
   withConfinedLock(c, "s", (lock) => {
     assert.equal(lock.held(), true);
     assert.equal(lock.freshen(), true);
-    // Another taker judged it stale, removed it and made its own.
+    // Another taker judged it stale, removed it and made its own (a folder made while ours was still there, so its
+    // inode differs even where the file system reuses a removed folder's inode).
+    fs.mkdirSync(`${lockDir}.next`);
     fs.rmdirSync(lockDir);
-    fs.mkdirSync(lockDir);
+    fs.renameSync(`${lockDir}.next`, lockDir);
     const old = new Date(Date.now() - 60_000);
     fs.utimesSync(lockDir, old, old);
     assert.equal(lock.held(), false);
