@@ -303,6 +303,27 @@ failed with an invalid API key). Unanimous unless noted.
       blocked: the fix is in `apps/agent-config/`, writer-frozen until 6.2; it
       lands in AC's own repository and arrives by catch-up. Re-checked
       2026-12-09: `response_record.ts` still stores `String(v)`.
+- [ ] **5.4 The live table's exit handler writes into a folder that is gone.**
+      Found on PR #214 (CI run 49293124472, attempt 1, job "config / tests /
+      Node Tests (ubuntu-latest, shard 1/4)", 2026-12-14; attempt 2 green):
+      641 test files passed, then vitest's "Unhandled Errors" failed the shard
+      with `ENOENT … open '/tmp/ac-vitest-…/ac-live-r32lzQ/agents/runtime/council/live/x/live.jsonl'`,
+      stack `process.onExit` `AC:src/scripts/ai_council/live_table.ts:355` →
+      `finish` `:360` → `emit` `:258` (`fs.appendFileSync`). `openLiveTable`
+      registers `process.once('exit', onExit)` (`:362`) and only `finish`
+      removes it (`:357`); a test that calls a seat (so `started` is true) and
+      never calls `finish` leaves the listener, `afterEach` deletes the temp
+      root (`AC:tests/scripts/ai_council/live_table.test.ts:41-42`), and the
+      worker's exit then appends to the removed folder. Stem `x` is the
+      "declared seats" test (`:106-114`); the tests at `:139`, `:147`,
+      `:188` and `:206` also call a seat without `finish`. It fails only when
+      the worker's own exit runs the listener, hence once in two attempts.
+      verify: in AC, `onExit` never throws (a removed live folder is not an
+      error at process exit) and each of those tests finishes its table; a
+      test opens a table, calls a seat, removes the root, emits `exit`, and
+      expects no throw (seen red first); the config shard runs clean.
+      blocked: on agent-config's repository — the fix is in `apps/agent-config/`,
+      writer-frozen until 6.2; it lands there and arrives by catch-up.
 
 ## Phase 6 — Cutover (owner, one confirmation)
 
