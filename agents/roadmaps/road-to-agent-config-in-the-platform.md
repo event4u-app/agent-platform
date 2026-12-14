@@ -314,10 +314,12 @@ failed with an invalid API key). Unanimous unless noted.
       removes it (`:357`); a test that calls a seat (so `started` is true) and
       never calls `finish` leaves the listener, `afterEach` deletes the temp
       root (`AC:tests/scripts/ai_council/live_table.test.ts:41-42`), and the
-      worker's exit then appends to the removed folder. Stem `x` is the
-      "declared seats" test (`:106-114`); the tests at `:139`, `:147`,
-      `:188` and `:206` also call a seat without `finish`. It fails only when
-      the worker's own exit runs the listener, hence once in two attempts.
+      worker's exit then appends to the removed folder (`emit` creates the
+      folder only on its first call, `:238-240`, so nothing recreates it).
+      Stem `x` is the "declared seats" test (`:106-114`); the tests at `:139`,
+      `:147`, `:188` and `:206` also call a seat without `finish`. Own reading,
+      not measured: it fails only when that worker process ends through its own
+      `exit`, which the one red in two attempts fits.
       verify: in AC, `onExit` never throws (a removed live folder is not an
       error at process exit) and each of those tests finishes its table; a
       test opens a table, calls a seat, removes the root, emits `exit`, and
