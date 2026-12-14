@@ -9,21 +9,21 @@
  * acting environment tool exists here.
  */
 
-import type { FolderEnvironment } from "../environment-session.js";
+import type { CollisionReading, FolderEnvironment } from "../environment-session.js";
 import { inScope, type Door } from "./door.js";
 import type { ReadDeps } from "./read.js";
-import { obj, READ, str, type Tool } from "./tool.js";
+import { obj, READ, str, type Json, type Tool } from "./tool.js";
 
 export const ENVIRONMENT_START =
   "Starting, stopping, extending or toggling it is Agent Environment's own MCP server (agent-environment mcp serve, run in the session's folder); sharing, removing and a lifetime of never are the person's.";
 
-export function environmentGetTool(read: ReadDeps, environment: (cwd: string) => FolderEnvironment, door: Door, whoami: () => { session: string | null }): Tool {
+export function environmentGetTool(read: ReadDeps, environment: (cwd: string) => FolderEnvironment, door: Door, whoami: () => { session: string | null }, collisions?: (cwd: string) => CollisionReading): Tool {
   return {
     name: "environment_get",
     title: "Session environment",
     description:
-      "The Agent Environment a session works in: id, state, loopback address and the command that reads its state, or none; installed false without Agent Environment. No secret, share address or folder. Starting one is agent-environment mcp serve, not Nexus.",
-    inputSchema: obj({ session: str("provider/account/sessionId or a session id; omit for this session.") }),
+      "The Agent Environment a session works in: id, state, loopback address and the command that reads its state, or none; installed false without Agent Environment. collisions: true also reads the collision check: a service name another Compose project or a hand-started container answers to on one of its networks (check on, off for the project, or null). No secret, share address or folder. Starting one is agent-environment mcp serve, not Nexus.",
+    inputSchema: obj({ session: str("provider/account/sessionId or a session id; omit for this session."), collisions: { type: "boolean", description: "Also read the collision check (one more read-only call); default false." } as Json }),
     tier: 0,
     group: "sessions",
     annotations: READ,
@@ -40,7 +40,22 @@ export function environmentGetTool(read: ReadDeps, environment: (cwd: string) =>
         r = { kind: "unavailable", reason: "failed" }; // never a thrown message: it could carry the product's output
       }
       if (r.kind === "unavailable") throw new Error(`Agent Environment could not be read (${r.reason})`);
-      return { session: s.key, installed: r.kind !== "absent", environment: r.kind === "found" ? { id: r.environment.id, state: r.environment.state, url: r.environment.url, statusCommand: r.environment.statusCommand } : null, start: ENVIRONMENT_START };
+      const out: Record<string, unknown> = { session: s.key, installed: r.kind !== "absent", environment: r.kind === "found" ? { id: r.environment.id, state: r.environment.state, url: r.environment.url, statusCommand: r.environment.statusCommand } : null, start: ENVIRONMENT_START };
+      if (a.collisions === true) out.collisions = r.kind === "found" ? collisionsOut(collisions, s.cwd) : null;
+      return out;
     },
   };
+}
+
+/** The collision reading as `environment_get` gives it: engine names only; null when it could not be read. */
+function collisionsOut(read: ((cwd: string) => CollisionReading) | undefined, cwd: string): { check: "on" | "off" | null; found: { alias: string; network: string; projects: string[]; services: string[] }[] } | null {
+  if (!read) return null;
+  let r: CollisionReading;
+  try {
+    r = read(cwd);
+  } catch {
+    return null;
+  }
+  if (r.kind !== "read") return null;
+  return { check: r.check, found: r.collisions.map((c) => ({ alias: c.alias, network: c.network, projects: [...c.projects], services: [...c.services] })) };
 }

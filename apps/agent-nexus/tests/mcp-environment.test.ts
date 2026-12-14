@@ -13,7 +13,7 @@ import { createMcpHandler, type McpDeps, type Rpc } from "../src/link/mcp.js";
 import { DEFAULT_DOOR, GROUPS, type Door, type Group } from "../src/link/door.js";
 import type { ReadDeps, ReadSession } from "../src/link/read.js";
 import type { EnvironmentSpawn } from "../src/environment.js";
-import { environmentForFolder, type FolderEnvironment } from "../src/environment-session.js";
+import { environmentForFolder, type CollisionReading, type FolderEnvironment } from "../src/environment-session.js";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "nx-mcp-env-")));
 const shop = path.join(root, "shop");
@@ -204,4 +204,27 @@ test("5.2: Nexus offers no acting environment tool, in any group, through tools/
       }
     }
   }
+});
+
+// road-to-environments-that-leave-the-project-untouched 3.3: the collision check, asked for with `collisions: true`.
+test("3.3: environment_get reads the collision check only when asked, in the session's folder, engine names only", async () => {
+  const core = realCore();
+  const asked: string[] = [];
+  const reading = (cwd: string): CollisionReading => {
+    asked.push(cwd);
+    return { kind: "read", environment: "shop.main", check: "on", collisions: [{ alias: "api", network: "ae-shop-1_default", projects: ["ae-shop-1", "container pairhand"], services: ["api"] }] };
+  };
+  const h = createMcpHandler({ ...deps(ALL, core.environment), environmentCollisions: reading } as McpDeps);
+  const plain = await get(h, "claude/work/s-in");
+  assert.equal(plain.isError, false, plain.content[0]?.text);
+  assert.equal("collisions" in plain.structuredContent.result, false, "not asked: not read");
+  assert.deepEqual(asked, []);
+  const r = await call(h, "nexus_read", { name: "environment_get", arguments: { session: "claude/work/s-in", collisions: true } });
+  assert.equal(r.isError, false, r.content[0]?.text);
+  assert.deepEqual(r.structuredContent.result.collisions, { check: "on", found: [{ alias: "api", network: "ae-shop-1_default", projects: ["ae-shop-1", "container pairhand"], services: ["api"] }] });
+  assert.deepEqual(asked, [work]);
+  const failing = createMcpHandler({ ...deps(ALL, core.environment), environmentCollisions: () => ({ kind: "unavailable", reason: "timeout" }) } as McpDeps);
+  const f = await call(failing, "nexus_read", { name: "environment_get", arguments: { session: "claude/work/s-in", collisions: true } });
+  assert.equal(f.isError, false, "the environment is still named");
+  assert.equal(f.structuredContent.result.collisions, null);
 });

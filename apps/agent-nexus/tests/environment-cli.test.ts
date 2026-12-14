@@ -38,6 +38,7 @@ else if (args[0] === "status" && args[1] && !args[1].startsWith("--")) {
   out({ contract: 1, environment: { id: args[1], state, reason: state === "failed" ? "build failed" : null, url: "http://localhost:1" }, warnings: [] });
 }
 else if (args[0] === "status") out(JSON.parse(process.env.ENV_STUB_STATUS ?? '{"contract":1,"environments":[],"warnings":[]}'));
+else if (args[0] === "doctor" && args.includes("--collisions")) { out(JSON.parse(process.env.ENV_STUB_DOCTOR ?? '{"contract":2,"ok":true,"collisions":"on","findings":[],"engine":null}')); process.exitCode = Number(process.env.ENV_STUB_DOCTOR_EXIT ?? 0); }
 else if (args[0] === "up" || args[0] === "start") out({ contract: 1, event: "accepted", op: "op-1", env: "web.main", kind: "start", joined: false, url: null, capacity: { verdict: "ok", wouldHold: JSON.parse(process.env.ENV_STUB_HOLD ?? "[]") } });
 else out({ contract: 1, command: args[0], id: "web.main" });
 `;
@@ -574,4 +575,35 @@ test("machine connect and a wrong machine shape are refused before any call; --a
     assert.equal(r.status, 2, `${args.join(" ")} should be a usage error`);
   }
   assert.deepEqual(calls(s), []);
+});
+
+test("environment collisions: the session folder's environment, its collisions only, read-only; exit 0 with a finding", gate, () => {
+  const s = stub();
+  const home = tmp("env-home-");
+  const dir = tmp("env-coll-");
+  const statusJson = JSON.stringify({ contract: 2, environments: [{ id: "shop.main", state: "ready", url: "http://127.0.0.1:47101/", trees: { app: { dir, source: "tree" } } }], warnings: [] });
+  const doctor = JSON.stringify({
+    contract: 2,
+    ok: false,
+    collisions: "on",
+    engine: null,
+    findings: [
+      { check: "alias-collision", file: "(engine)", line: 0, detail: "api ...", alias: "api", network: "ae-shop-1_default", projects: ["ae-shop-1", "container pairhand"], services: ["api"], environments: ["shop.main"] },
+      { check: "alias-collision", file: "(engine)", line: 0, detail: "db ...", alias: "db", network: "shared", projects: ["alpha", "beta"], services: ["db"], environments: [] },
+    ],
+  });
+  const env = { ENV_STUB_STATUS: statusJson, ENV_STUB_DOCTOR: doctor, ENV_STUB_DOCTOR_EXIT: "1" };
+  const j = run(home, s.bin, ["environment", "collisions", "--dir", dir, "--json"], { log: s.log, env });
+  assert.equal(j.status, 0, j.stderr);
+  assert.deepEqual(JSON.parse(j.stdout), { contract: 2, environment: "shop.main", check: "on", collisions: [{ alias: "api", network: "ae-shop-1_default", projects: ["ae-shop-1", "container pairhand"], services: ["api"] }] });
+  const c = calls(s);
+  assert.deepEqual(c.map((x) => x.args), [["status", "--json", "--read-only"], ["doctor", "--collisions", "--json"]]);
+  assert.equal(c[1]!.cwd, dir);
+  const h = run(home, s.bin, ["environment", "collisions", "--dir", dir], { log: s.log, env });
+  assert.equal(h.status, 0, h.stderr);
+  assert.match(h.stdout, /shop\.main: api on network ae-shop-1_default is answered by ae-shop-1, container pairhand/);
+  const off = run(home, s.bin, ["environment", "collisions", "--dir", dir], { log: s.log, env: { ENV_STUB_STATUS: statusJson, ENV_STUB_DOCTOR: JSON.stringify({ contract: 2, ok: true, collisions: "off", findings: [], engine: null }) } });
+  assert.match(off.stdout, /off for this project/);
+  assert.equal(run(home, s.bin, ["environment", "collisions", ENV, "--json"], { log: s.log }).status, 2, "takes no environment id");
+  assert.deepEqual(filesUnder(home), []);
 });

@@ -148,6 +148,66 @@ export function environmentForFolder(cwd: string, deps: EnvironmentDeps = {}): F
   return e ? { kind: "found", environment: placed(e) } : { kind: "none" };
 }
 
+/**
+ * The collision check (road-to-environments-that-leave-the-project-untouched 3.3): a service alias that more than one
+ * Compose project, or a container started by hand, answers to on one network, so a client on it may reach either.
+ * Only engine names leave here — alias, network, holders, services — never a folder, an address or a detail text.
+ */
+export interface Collision {
+  alias: string;
+  network: string;
+  /** The holders: Compose project names, `container <name>` for one outside every Compose project. */
+  projects: string[];
+  services: string[];
+}
+
+export type CollisionReading =
+  /** `check` null: no environment for the folder, so nothing was asked. `off`: the project's `doctor: { collisions: false }`. */
+  | { kind: "read"; environment: string | null; check: "on" | "off" | null; collisions: Collision[] }
+  | { kind: "absent" }
+  | { kind: "unavailable"; reason: Unavailable };
+
+/** An engine name (network, alias, Compose project, container, service), with the `container ` prefix the product writes. */
+const ENGINE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,199}$/;
+const MAX_COLLISIONS = 50;
+
+const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && ENGINE_NAME.test(x)) : []);
+
+/** The `alias-collision` findings of a `doctor --json` answer that `envId` is among, reduced to engine names. Pure. */
+export function collisionsOf(json: unknown, envId: string): Collision[] {
+  const findings = (json as { findings?: unknown } | null)?.findings;
+  if (!Array.isArray(findings)) return [];
+  const out: Collision[] = [];
+  for (const raw of findings) {
+    if (!raw || typeof raw !== "object") continue;
+    const f = raw as Record<string, unknown>;
+    if (f.check !== "alias-collision" || !Array.isArray(f.environments) || !f.environments.includes(envId)) continue;
+    if (typeof f.alias !== "string" || !ENGINE_NAME.test(f.alias) || typeof f.network !== "string" || !ENGINE_NAME.test(f.network)) continue;
+    out.push({ alias: f.alias, network: f.network, projects: names(f.projects), services: names(f.services) });
+    if (out.length >= MAX_COLLISIONS) break;
+  }
+  return out;
+}
+
+/**
+ * The collisions of the environment of `cwd`: one read-only `status --json` to place it, then `doctor --collisions
+ * --json` run in `cwd`, so the project's manifest decides whether the check is on. Starts, writes and reads no
+ * credential; without an environment for the folder the doctor is not asked.
+ */
+export function collisionsForFolder(cwd: string, deps: EnvironmentDeps = {}): CollisionReading {
+  const place = environmentForFolder(cwd, deps);
+  if (place.kind === "absent" || place.kind === "unavailable") return place;
+  if (place.kind === "none") return { kind: "read", environment: null, check: null, collisions: [] };
+  const id = place.environment.id;
+  const r = callEnvironment(["doctor", "--collisions", "--json"], { timeoutMs: READ_TIMEOUT_MS, ...deps, cwd });
+  if (r.kind === "absent" || r.kind === "unavailable") return r;
+  // doctor exits 1 on a finding; that is a reading, not a failure. Anything without the check's state is.
+  const check = r.json.collisions;
+  // An engine it could not read is no clean result: `engine` names why.
+  if ((r.exit !== 0 && r.exit !== 1) || (check !== "on" && check !== "off") || (r.json.engine !== null && r.json.engine !== undefined)) return { kind: "unavailable", reason: "failed" };
+  return { kind: "read", environment: id, check, collisions: check === "on" ? collisionsOf(r.json, id) : [] };
+}
+
 /** The variables a session gets for its environment; none without one. Pure. */
 export function sessionEnvironmentVars(e: PlacedEnvironment | null): Record<string, string> {
   if (!e) return {};
