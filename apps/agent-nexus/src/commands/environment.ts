@@ -22,7 +22,7 @@ import { findProject, loadProjects } from "../projects.js";
 import { projectStart } from "../project-resolve.js";
 import { AUTOSWEEP_MS, readAutosweepSetting, setAutosweepSetting } from "../environment-autosweep.js";
 import { callEnvironment, ENVIRONMENT_CONTRACT, ENVIRONMENT_INSTALL, environmentArgs, environmentStatus, watchOperation, type Unavailable } from "../environment.js";
-import { readSessionEnvironmentSetting, SESSION_ENV_KEYS, setSessionEnvironmentSetting } from "../environment-session.js";
+import { collisionsForFolder, readSessionEnvironmentSetting, SESSION_ENV_KEYS, setSessionEnvironmentSetting } from "../environment-session.js";
 
 /** Exit codes of their own: 2 a usage error, 6 Agent Environment not installed or not available (0-5 are its own). */
 const USAGE = 2;
@@ -31,7 +31,7 @@ const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
 /** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
 const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] [--all-machines] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | actions [<env>] | run [<env>] <action> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off] | machine list [--reach] | machine add <name> (--ssh <alias> | --on <machine> --simulated [--memory <n>] [--cpus <n>]) [--tier own-site|own-remote|rented] | machine install|uninstall|remove <name>   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--machine <name>] [--json]";
+const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] [--all-machines] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | actions [<env>] | run [<env>] <action> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | collisions | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off] | machine list [--reach] | machine add <name> (--ssh <alias> | --on <machine> --simulated [--memory <n>] [--cpus <n>]) [--tier own-site|own-remote|rented] | machine install|uninstall|remove <name>   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--machine <name>] [--json]";
 
 interface Spec {
   /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
@@ -69,6 +69,11 @@ const SUBS: Readonly<Record<string, Spec>> = {
   lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for", WHERE], ["preview", "from-window"]),
   switch: spec([2, 3], [...FOLDER, WHERE], [], false),
   doctor: spec([0, 0], ["dir", "project", "manifest"], [], false),
+  /**
+   * Nexus's own (road-to-environments-that-leave-the-project-untouched 3.3): the collision check for the environment of
+   * a folder — one read-only status, then `doctor --collisions` in that folder; what a session's card shows.
+   */
+  collisions: spec([0, 0], ["dir"], [], false),
   settings: spec([0, 3], [], [], false),
   whoami: spec([0, 0], [], [], false),
   sweep: spec([0, 0], [], [], false),
@@ -318,6 +323,24 @@ function autosweep(json: boolean, word: string | undefined): void {
   emit(json, { contract: ENVIRONMENT_CONTRACT, autosweep: { enabled, everyMs: AUTOSWEEP_MS } }, human);
 }
 
+/** `collisions [--dir <folder>]`: the collision check of the folder's environment; read-only, exit 0 with a finding. */
+function collisions(json: boolean, cwd: string): void {
+  const r = collisionsForFolder(cwd);
+  if (r.kind === "absent") return absent(json);
+  if (r.kind === "unavailable") return unavailable(json, r.reason);
+  const { kind: _kind, ...data } = r;
+  const id = r.environment;
+  const human =
+    id === null
+      ? "No environment has a part in this folder.\n"
+      : r.check === "off"
+        ? `${id}: the collision check is off for this project (doctor: { collisions: false } in its manifest).\n`
+        : r.collisions.length === 0
+          ? `${id}: no service name is answered by another Compose project or container.\n`
+          : r.collisions.map((c) => `${id}: ${c.alias} on network ${c.network} is answered by ${c.projects.join(", ")}; a client on that network may reach either.\n`).join("");
+  emit(json, { contract: ENVIRONMENT_CONTRACT, ...data }, human);
+}
+
 export function cmdEnvironment(argv: readonly string[]): void {
   const json = argv.includes("--json");
   let call: { parsed: Parsed; plan: Plan };
@@ -344,6 +367,7 @@ export function cmdEnvironment(argv: readonly string[]): void {
     );
   }
   if (sub === "autosweep") return autosweep(json, parsed.words[0]);
+  if (sub === "collisions") return collisions(json, pl.cwd ?? process.cwd());
 
   if (sub === "version") {
     const s = environmentStatus();

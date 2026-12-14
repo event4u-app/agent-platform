@@ -233,7 +233,7 @@ read-only `agent-environment status --json --read-only`: `{ session, installed,
 environment: { id, state, url, statusCommand } | null, start }`. `url` is a
 loopback address (the root of its port) or null, `state` one of the product's six or `unknown`, `statusCommand` is
 `agent-environment status <id> --json --read-only` (no sweep: following it changes nothing); no secret name, share or bind address, database or
-folder leaves. `installed: false` without Agent Environment; a reading that
+folder leaves. With `collisions: true` it also reads `agent-environment doctor --collisions --json` in the session's folder (untouched roadmap 3.3) and adds `collisions: { check: on|off|null, found[{ alias, network, projects[], services[] }] } | null` — the service names another Compose project or a hand-started container answers to on one of the environment's networks; `off` when the project's manifest says `doctor: { collisions: false }`, null when it could not be read; not asked, nothing is read. `installed: false` without Agent Environment; a reading that
 fails is an error naming its reason (`timeout`, `failed`, `contract`,
 `not-json`), never the product's output. A session outside `--scope`, unknown,
 or with no known folder answers `no session <ref>` alike. `start` says that
@@ -517,7 +517,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `clip_add` | 1 | `clips` | nexus | clips (9.1): adds a text clip only when the person turned clips on; text passes the clip guard, a refusal names the reason only; answers `{ id, bytes }`, never the text; never deduplicated, so two identical adds keep two clips; no tool reads clips (O8) |
 | `shot_request` | 1 | `shot` | nexus | screenshot ask (9.2): bound to the caller's resolved session, refused without one, without a chat composer that attaches images, or from a server that chat's bridge did not start; answers one sentence, no id, no path, nothing image-shaped; a refusal names its category |
 | `projects_list` | 0 | `sessions` | nexus | projects 3.5: behind the catalog only (`nexus_read`), not a main tool; members' paths, nothing outside them |
-| `environment_get` | 0 | `sessions` | nexus | environment roadmap Nexus 5.2: behind the catalog only (`nexus_read`), not a main tool; id, state, loopback address and the status command of the environment whose part holds the session's folder; no secret, share address or folder; starting one stays `agent-environment mcp serve` |
+| `environment_get` | 0 | `sessions` | nexus | environment roadmap Nexus 5.2: behind the catalog only (`nexus_read`), not a main tool; id, state, loopback address and the status command of the environment whose part holds the session's folder; no secret, share address or folder; `collisions: true` adds the collision check (untouched 3.3); starting one stays `agent-environment mcp serve` |
 | `space_list` | 0 | `space` | space | memory 4.1: entries handed to the server's repository, as handed; titles foreign; a changed one without its title |
 | `space_read` | 0 | `space` | space | memory 4.1: one handed entry; title and body foreign; unknown, not handed and changed answer identically |
 | `space_add` | 1 | `space` | space | memory 4.1: a note or to-do into the person's own `items/`, `by: agent`, `taint: agent`; listed only while `mcp.agent_write` is on; no zone, vault or guard-override parameter |

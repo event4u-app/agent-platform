@@ -27,7 +27,7 @@ import { logActivity } from "./shared.js";
 import { shipPlanFor } from "./ship.js";
 import { findTarget } from "./bridge.js";
 import { switchSessionFolder } from "../link/session-folder.js";
-import { environmentForFolder } from "../environment-session.js";
+import { collisionsForFolder, environmentForFolder } from "../environment-session.js";
 import { spawnSync } from "node:child_process";
 import { canonical } from "../link/door.js";
 import { isProviderId, type ProviderId } from "../providers.js";
@@ -241,6 +241,8 @@ export async function cmdMcpServe(flags: Record<string, string | boolean> = {}):
       capacity: async () => (await import("../capacity/index.js")).capacityStatus(),
       // The session's environment (environment roadmap 5.2): one read-only reading per call; starting one stays agent-environment mcp serve.
       environment: (cwd) => environmentForFolder(cwd),
+      // Its collision check (untouched roadmap 3.3), only when environment_get is asked for it.
+      environmentCollisions: (cwd) => collisionsForFolder(cwd),
       version: currentVersion(),
       enabled: readLinkAutoConnect,
       status: linkStatus,
