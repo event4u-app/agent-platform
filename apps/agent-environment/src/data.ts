@@ -10,6 +10,9 @@ import type { DataServer, DbEngine } from "./manifest.js";
 const SAFE = /^[a-z][a-z0-9_]{0,62}$/;
 const CONTAINER = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
 
+/** The time a database command is given; a client of a cut-off copy still working past it is not waited for. */
+export const DATA_TIMEOUT_MS = 600_000;
+
 export interface DbContext {
   engine: Engine;
   server: DataServer;
@@ -59,7 +62,7 @@ function exec(ctx: DbContext, inner: string[]): { args: string[]; env?: Record<s
 
 async function run(ctx: DbContext, inner: string[], what: string): Promise<string> {
   const e = exec(ctx, inner);
-  return must(ctx.engine, e.args, what, { env: e.env, timeoutMs: 600_000 });
+  return must(ctx.engine, e.args, what, { env: e.env, timeoutMs: DATA_TIMEOUT_MS });
 }
 
 export const postgres: DatabaseStrategy = {
@@ -209,6 +212,25 @@ export const STRATEGIES: Readonly<Record<DbEngine, DatabaseStrategy>> = { postgr
 
 /** `ae_<project>_<slot>_<name>`, the database an environment owns. */
 export const databaseName = (project: string, slot: number, name: string): string => `ae_${project.replace(/-/g, "_")}_${slot}_${name}`.slice(0, 63);
+
+/**
+ * Two-environments 1.5: the processes in the server container whose command line names `database` — a copy's client
+ * that outlived the `docker exec` that began it (its process in the container runs on when that client dies). Read
+ * from /proc by the container's own shell; the script holds no name, so it never finds itself. Null when the
+ * container cannot be read that way (no shell, no /proc): the caller says so, nothing is claimed.
+ */
+export async function clientsOn(ctx: DbContext): Promise<{ pid: number; command: string }[] | null> {
+  check(ctx);
+  const script = 'for p in /proc/[0-9]*; do n=${p#/proc/}; [ "$n" = "$$" ] && continue; c=$(tr "\\000" " " < "$p/cmdline" 2>/dev/null) || continue; [ -n "$c" ] && printf "%s %s\\n" "$n" "$c"; done';
+  const r = await ctx.engine.run(["exec", ctx.server.container, "sh", "-c", script]);
+  if (r.code !== 0) return null;
+  const word = new RegExp(`(^|[^A-Za-z0-9_$])${ctx.database}([^A-Za-z0-9_$]|$)`);
+  return r.stdout
+    .split(/\r?\n/)
+    .map((l) => /^(\d+) (.*)$/.exec(l.trim()))
+    .filter((m): m is RegExpExecArray => m !== null && word.test(m[2] as string))
+    .map((m) => ({ pid: Number(m[1]), command: (m[2] as string).trim() }));
+}
 
 /** Joins the server to a network of the environment (idempotent). */
 export async function connectServer(engine: Engine, container: string, network: string): Promise<void> {

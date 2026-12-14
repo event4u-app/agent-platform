@@ -1,0 +1,255 @@
+// Two-environments 1.5: a docker command outlives the process that began it. A SIGKILL of that
+// process leaves its `docker` child running (reparented), and a `docker exec` client that dies
+// leaves its process in the container running too. So every docker command this process runs is
+// recorded under the home before it is spawned, its pid added as it spawns, and the record removed
+// when it ends; a record whose owner is gone while its command still runs is a command left running.
+// A start waits for one that names its Compose project or one of its databases, until the time the
+// command was given ends, and refuses with the reason past that; the other acts refuse at once.
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { DEFAULT_TIMEOUT_MS, type Engine } from "./engine.js";
+import { busy, EnvError, EXIT } from "./errors.js";
+import { guardCheck, type GuardInput } from "./guard.js";
+import { alive, type Env, layout, openHome, readJson, writeGuarded } from "./home.js";
+
+export interface CommandRecord {
+  schema: 1;
+  /** The process that runs the command and removes the record when it ends. */
+  owner: number;
+  /** The command's own process, once spawned; null between the record and the spawn. */
+  pid: number | null;
+  /** When it was recorded, by the wall clock: a live process with its pid that began later is another one. */
+  at: number;
+  /** When the time it was given (its timeout) ends, by the run's clock (ms). */
+  until: number;
+  /** `docker <args>`, or a notice when the guard withheld them (such a record names every resource). */
+  args: string[] | null;
+}
+
+const WITHHELD = null;
+const STORE = "environment.commands";
+
+/**
+ * The engine of one CLI run with every command recorded (a home that does not exist yet records nothing: there is no
+ * environment to protect). The record is written before the spawn, so a process killed between the two still leaves it.
+ */
+export function recording(inner: Engine, env: Env, now: () => Date, guard?: GuardInput): Engine {
+  /** Records `args` while `go` runs them; `timeoutMs` is the time they are given. */
+  async function recorded<T>(args: readonly string[], timeoutMs: number, go: (started: (pid: number) => void) => Promise<T>): Promise<T> {
+    const home = openHome(env, false);
+    if (!home) return go(() => undefined);
+    const file = path.join(layout(home).commands, `${process.pid}-${randomBytes(6).toString("hex")}.json`);
+    let stored: string[] | null = [...args];
+    try {
+      guardCheck(STORE, args.join(" "), guard);
+    } catch (e) {
+      if (!(e instanceof EnvError)) throw e;
+      stored = WITHHELD;
+    }
+    const rec: CommandRecord = { schema: 1, owner: process.pid, pid: null, at: Date.now(), until: now().getTime() + timeoutMs, args: stored };
+    writeGuarded(STORE, file, `${JSON.stringify(rec)}\n`, guard);
+    try {
+      return await go((pid) => writeGuarded(STORE, file, `${JSON.stringify({ ...rec, pid })}\n`, guard));
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  }
+  const wrapped: Engine = {
+    run: (args, opts = {}) =>
+      recorded(args, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, (mark) =>
+        inner.run(args, {
+          ...opts,
+          started: (pid) => {
+            mark(pid);
+            opts.started?.(pid);
+          },
+        }),
+      ),
+  };
+  const attach = inner.attach?.bind(inner);
+  // A command on the terminal (a shell, an action a person follows) has no timeout of its own: it is given the longest
+  // time a start gives a command, so one left running is waited for that long and then refused on.
+  if (attach) wrapped.attach = (args, opts = {}) => recorded(args, ATTACH_MS, (mark) => attach(args, { started: (pid) => (mark(pid), opts.started?.(pid)) }));
+  return wrapped;
+}
+
+/** The time a command on the terminal is given (the longest a start gives one: creating and starting the containers). */
+export const ATTACH_MS = 1_800_000;
+
+/** Seconds since a live process began; null when it cannot be read (not POSIX, or gone). */
+function ageOf(pid: number): number | null {
+  if (process.platform === "win32") return null;
+  try {
+    const out = execFileSync("ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 }).trim();
+    const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(out);
+    if (!m) return null;
+    return Number(m[1] ?? 0) * 86_400 + Number(m[2] ?? 0) * 3_600 + Number(m[3]) * 60 + Number(m[4]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `pid` is the process that was there at `at`: alive, and (where its age can be read) begun no later than that,
+ * with a second of slack for the age's resolution. A pid the system gave to a later process is not it.
+ */
+export function sameProcess(pid: number, at: number): boolean {
+  if (!alive(pid)) return false;
+  const age = ageOf(pid);
+  // Not readable (Windows, or ps missing): a live pid counts, the safe side.
+  if (age === null) return true;
+  return Date.now() - age * 1000 <= at + 2_000;
+}
+
+export interface LeftRunning {
+  file: string;
+  rec: CommandRecord;
+}
+
+/**
+ * The commands left running by a process that is gone, among those `names` picks out. A record of a gone owner whose
+ * command ended is removed here; one whose command was never seen to spawn counts until the time it was given ends.
+ */
+export function leftRunning(env: Env, now: Date, names: (rec: CommandRecord) => boolean): LeftRunning[] {
+  const home = openHome(env, false);
+  if (!home) return [];
+  const dir = layout(home).commands;
+  let files: string[];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: LeftRunning[] = [];
+  for (const f of files) {
+    const file = path.join(dir, f);
+    let rec: CommandRecord | null = null;
+    try {
+      rec = readJson<CommandRecord>(file);
+    } catch {
+      rec = null;
+    }
+    if (!rec || typeof rec.owner !== "number" || typeof rec.at !== "number" || typeof rec.until !== "number") {
+      // Written whole (a rename), so one that cannot be read was not written by a run: removed once it is a minute old.
+      try {
+        if (Date.now() - fs.statSync(file).mtimeMs > 60_000) fs.rmSync(file, { force: true });
+      } catch {
+        // gone meanwhile
+      }
+      continue;
+    }
+    if (sameProcess(rec.owner, rec.at)) continue;
+    const runs = rec.pid === null ? now.getTime() < rec.until : sameProcess(rec.pid, rec.at);
+    if (!runs) {
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    if (names(rec)) out.push({ file, rec });
+  }
+  return out;
+}
+
+/** Whether a command names `name` as a whole word: an argument that is it, or SQL and paths that hold it. Withheld arguments name everything. */
+export function names(rec: CommandRecord, name: string): boolean {
+  if (rec.args === null) return true;
+  const word = new RegExp(`(^|[^A-Za-z0-9_$.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_$.-]|$)`);
+  return rec.args.some((a) => a === name || word.test(a));
+}
+
+/** A command's Compose project (`compose -p <name>`), or null. */
+const projectOf = (rec: CommandRecord): string | null => {
+  const a = rec.args ?? [];
+  const i = a.indexOf("-p");
+  return a[0] === "compose" && i > 0 ? (a[i + 1] ?? null) : null;
+};
+
+/** The commands left running against a Compose project or one of `databases`. */
+export function leftOn(env: Env, now: Date, composeProject: string | null, databases: readonly string[]): LeftRunning[] {
+  return leftRunning(env, now, (r) => r.args === null || (composeProject !== null && projectOf(r) === composeProject) || databases.some((d) => names(r, d)));
+}
+
+/** What a start or another act of an environment waits for or refuses on, from the records. */
+export const leftWaiting = (env: Env, now: Date, composeProject: string | null, databases: readonly string[]): Waiting[] => leftOn(env, now, composeProject, databases).map(waiting);
+
+/** Compose's options naming files: left out of what a person reads, they would fill it before the act shows. */
+const FILE_OPTIONS = new Set(["-f", "--env-file", "--project-directory"]);
+
+const short = (args: string[] | null): string => {
+  if (args === null) return "its arguments were withheld";
+  const shown = args.filter((a, i) => !FILE_OPTIONS.has(a) && !FILE_OPTIONS.has(args[i - 1] as string));
+  const text = `docker ${shown.join(" ")}`;
+  return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+};
+
+/** Something a start waits for: a command left running, or a database client it left in the server container. */
+export interface Waiting {
+  /** The same thing on each look (a record's file, a container and pid). */
+  key: string;
+  /** When the time it was given ends, by the run's clock (ms). */
+  until: number;
+  /** It, in words. */
+  what: string;
+  /** How a person ends it. */
+  end: string;
+}
+
+/** A command left running, as a start waits for it. */
+export function waiting(c: LeftRunning): Waiting {
+  return {
+    key: c.file,
+    until: c.rec.until,
+    what: `a docker command left running by process ${c.rec.owner}, which is gone (${c.rec.pid === null ? "its own process unknown" : `process ${c.rec.pid}`}: ${short(c.rec.args)})`,
+    end: c.rec.pid === null ? "Let it finish" : `Let it finish, or end it (kill ${c.rec.pid})`,
+  };
+}
+
+/** A database client a cut-off copy left in the server container, as a start waits for it. */
+export function clientWaiting(container: string, database: string, c: { pid: number; command: string }, until: number): Waiting {
+  const cmd = c.command.length > 160 ? `${c.command.slice(0, 157)}...` : c.command;
+  return { key: `${container} ${c.pid}`, until, what: `a database client in ${container} that still works on ${database} (process ${c.pid} in the container: ${cmd})`, end: `Let it finish, or end it (docker exec ${container} kill ${c.pid})` };
+}
+
+/** What a start says when the server container's processes cannot be read (no shell or no /proc there). */
+export const unreadable = (container: string, database: string): string =>
+  `the processes in ${container} could not be read (no shell or no /proc there); a client a cut-off copy left working on ${database} there would not be seen`;
+
+/** The other acts on an environment (stop, remove, switch, repair, share, lifetime, reset) refuse at once while one runs. */
+export function refuseLeftOn(id: string, left: readonly Waiting[]): void {
+  const w = left[0];
+  if (w) throw busy(`${id}: ${w.what} still runs; no second command runs beside it. ${w.end}; agent-environment up ${id} waits for it`);
+}
+
+export interface WaitClock {
+  now(): Date;
+  sleep(ms: number): Promise<void>;
+}
+
+/**
+ * A start waits for what `find` returns, one line for each when it is first seen, until nothing is left; past the
+ * time one was given it refuses. `find` is asked again each second, so what ends is seen to end.
+ */
+export async function waitFor(id: string, find: () => Waiting[] | Promise<Waiting[]>, clock: WaitClock, said: (line: string) => void): Promise<void> {
+  const seen = new Set<string>();
+  for (;;) {
+    const left = await find();
+    if (!left.length) return;
+    const late = left.find((w) => clock.now().getTime() >= w.until);
+    if (late) throw new LeftRunningError(`${id} is not started: ${late.what} still runs past the time it was given (${new Date(late.until).toISOString()}); no second command runs beside it. ${late.end}, then start again`);
+    for (const w of left) {
+      if (seen.has(w.key)) continue;
+      seen.add(w.key);
+      said(`waiting for ${w.what}; it was given until ${new Date(w.until).toISOString()}, and nothing runs beside it`);
+    }
+    await clock.sleep(1_000);
+  }
+}
+
+/** A start refused because something it would run beside is still running (exit busy: try again later). */
+export class LeftRunningError extends EnvError {
+  constructor(message: string) {
+    super(EXIT.busy, message, { needs: "left-running" });
+  }
+}

@@ -67,7 +67,7 @@ export async function sweep(env: Env, deps: Deps, opts: SweepOptions = {}): Prom
         if (s && s.state === "running") continue;
         // Also an operation another pass already ended failed (`oldOps`, tree 4.7): its record is not left `starting`.
         if (s && s.state === "failed" && rec.state === "starting") {
-          await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "failed", reason: s.error }, now, deps.guard), (cur) => cur.op === rec.op && cur.state === "starting");
+          await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "failed", reason: s.error }, now, deps.guard), (cur) => cur.op === rec.op && cur.state === "starting", 15_000, false);
           actions.push({ env: rec.id, action: "failed-op", detail: s.error ?? "" });
           continue;
         }
@@ -145,7 +145,7 @@ export async function reconcile(env: Env, deps: Deps, only?: string): Promise<Sw
         // No wait: every status runs this, and a held lock means another process is changing the record (a removal
         // holds it for minutes); the next round decides on what it wrote.
         try {
-          await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "degraded", reason: `not running: ${parts.join(", ")}; agent-environment up ${rec.id} starts them again` }, deps.now(), deps.guard), unchanged, 0);
+          await underEnvLock(env, deps, rec.id, async (cur) => void writeState(env, { ...cur, state: "degraded", reason: `not running: ${parts.join(", ")}; agent-environment up ${rec.id} starts them again` }, deps.now(), deps.guard), unchanged, 0, false);
         } catch (e) {
           if (e instanceof EnvError && e.exit === EXIT.busy) continue;
           throw e;

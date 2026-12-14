@@ -5,7 +5,8 @@ import * as path from "node:path";
 
 import { type Caller, requirePerson } from "./caller.js";
 import { CACHE_LABEL, cacheVolume, L, composeArgs, composeProjectName, type ComposeTarget, externalNetworkNotes, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
-import { connectServer, databaseName, disconnectServer, STRATEGIES } from "./data.js";
+import { clientsOn, connectServer, DATA_TIMEOUT_MS, databaseName, disconnectServer, STRATEGIES } from "./data.js";
+import { clientWaiting, LeftRunningError, leftWaiting, refuseLeftOn, unreadable, waitFor } from "./in-flight.js";
 import { effectsView } from "./effects.js";
 import { type Engine, EngineFailure, must } from "./engine.js";
 import { busy, EnvError, failed, refused, usage } from "./errors.js";
@@ -499,12 +500,17 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
   let current = "load";
   let gitBefore: Map<string, ReturnType<typeof protectedGitState>> | null = null;
   const trip = (): string[] => (gitBefore ? tripwire(gitBefore, new Map([...gitBefore.keys()].map((d) => [d, protectedGitState(d)] as const))) : []);
+  const from = rec.progress?.op === opId ? rec.progress.from : undefined;
   try {
-    const from = rec.progress?.op === opId ? rec.progress.from : undefined;
     if (from) event("resume", "info", `operation ${from.op} was cut off after ${from.done.join(", ")} (${from.at}); this start continues from the record: slot ${rec.slot}, its trees, files and databases are kept, and every step checks what is there before it acts`);
     const m = loadManifest(rec.manifest);
     const server = m.data.server;
     const dbs = dbCoordinates(m, rec);
+    // 1.5: a docker command a killed process left running against this Compose project or a database of it is waited
+    // for before anything here acts, and never run beside: no second command meets it.
+    current = "wait";
+    await waitFor(id, () => leftWaiting(env, deps.now(), rec.composeProject, [...new Set([...dbs.map((d) => d.database), ...databasesOf(rec)])]), deps, (l) => event("wait", "info", l));
+    current = "load";
     const sw = resolveSwitches(m, { values: rec.switches, sources: rec.switchSources ?? {} }, rec.trees, {}, deps.changes ?? gitChanges);
     const dc = dataClassOf(m);
     rec = writeState(env, { ...rec, switches: sw.values, switchSources: sw.sources, dataClass: dc.class, dataClassSource: dc.source }, deps.now(), deps.guard);
@@ -570,7 +576,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
       let key: string | null = null;
       let note = "";
       if (m.data.template) {
-        const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: p.t, password, envId: id, now: deps.now, guard: deps.guard });
+        const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: p.t, password, envId: id, now: deps.now, guard: deps.guard, waitLeft: (db) => waitFor(id, () => leftWaiting(env, deps.now(), null, [db]), deps, (l) => step(current, "info", l)) });
         source = e.database;
         key = e.key;
         const why = e.unfinished ? `an earlier build of ${e.database} did not finish (no record of it); dropped it and ` : "";
@@ -589,6 +595,14 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
         const ctx = { engine: deps.engine, server, database: d.database, template: source, password };
         const mark = (rec.copying ?? []).find((c) => c.database === d.database);
         const others = (rec.copying ?? []).filter((c) => c.database !== d.database);
+        // 1.5: the client of a copy that was cut off may still work in the server container (it outlives its docker
+        // exec); the copy is checked, dropped or made again only once it is gone.
+        if (mark) {
+          let unread = false;
+          await waitFor(id, async () => (await clientsOn(ctx))?.map((c) => clientWaiting(server.container, d.database, c, Date.parse(mark.at) + DATA_TIMEOUT_MS)) ?? ((unread = true), []), deps, (l) => step(current, "info", l));
+          // Said, not refused: a server that cannot be read would otherwise never let its environment start or go.
+          if (unread) step(current, "info", unreadable(server.container, d.database));
+        }
         if (await strategy.exists(ctx)) {
           if (!mark) continue;
           // 1.2: a copy that was cut off is checked against what it was copied from, never trusted and never copied blindly again.
@@ -647,6 +661,17 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     finish(rec.state === "ready" ? "done" : "failed", rec.state === "ready" ? null : rec.reason);
     return rec;
   } catch (e) {
+    if (e instanceof LeftRunningError) {
+      // 1.5: refused beside a command still running; nothing of it was touched. The record stays one a start continues
+      // from: refused before it acted, the cut-off start's progress is put back, so the next start says what it continues.
+      step(current, "failed", e.message);
+      const cur: EnvRecord = { ...mustState(env, id), state: "failed", reason: `${current}: ${e.message}` };
+      if (current === "wait" && from) cur.progress = { op: from.op, done: from.done, at: from.at };
+      rec = writeState(env, cur, deps.now(), deps.guard);
+      const op = readOp(env, opId);
+      if (op) writeOp(env, { ...op, state: "failed", ended: deps.now().toISOString(), error: e.message }, deps.guard);
+      return rec;
+    }
     let msg = e instanceof EngineFailure || e instanceof EnvError ? e.message : `unexpected: ${(e as Error).message}`;
     // A start that failed after changing the shared Git state still names it; nothing was restored.
     const tripped = msg.startsWith(TRIP) ? [] : trip();
@@ -726,6 +751,9 @@ async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: Co
   return writeState(env, { ...rec, holding: undefined, links: results, reachable, verified, ...(assets.length ? { assets } : {}), state, reason }, deps.now(), deps.guard);
 }
 
+/** Every database an environment owns or a cut-off start of it began to copy. */
+const databasesOf = (rec: EnvRecord): string[] => [...new Set([...rec.databases.map((d) => d.database), ...(rec.copying ?? []).map((c) => c.database)])];
+
 /** A step decided on a record read before the lock no longer holds for the record read under it (another process changed it). */
 export class NoLongerDue extends Error {
   constructor(readonly id: string) {
@@ -734,13 +762,29 @@ export class NoLongerDue extends Error {
 }
 
 /** `still`: checked first on the record read under the lock; false throws NoLongerDue and nothing runs. */
-export async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>, still?: (rec: EnvRecord) => boolean, waitMs = 15_000): Promise<T> {
+/**
+ * `gate` (default on): refuses while a docker command left running by a process that is gone names the environment's
+ * Compose project or one of its databases (two-environments 1.5). Off only for a record-only write and for ending a
+ * share, which never waits on a start's command (a share ends on time).
+ */
+export async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec: EnvRecord) => Promise<T>, still?: (rec: EnvRecord) => boolean, waitMs = 15_000, gate = true): Promise<T> {
   const home = openHome(env) as string;
   return withLock(layout(home).envLock(id), { what: `environment ${id}`, waitMs }, async () => {
     const rec = mustState(env, id);
     if (still && !still(rec)) throw new NoLongerDue(id);
     const running = activeOp(env, rec.op, deps.now(), deps.guard);
     if (running) throw busy(`${id} has operation ${running.id} (${running.kind}) running; agent-environment up ${id} follows it`);
+    if (gate) {
+      refuseLeftOn(id, leftWaiting(env, deps.now(), rec.composeProject, databasesOf(rec)));
+      // A copy's client may work on in the server container after its docker exec died (review of 1.5).
+      const server = loadManifestOr(rec)?.data.server;
+      if (server) {
+        for (const database of databasesOf(rec)) {
+          const ctx = { engine: deps.engine, server, database, password: null };
+          refuseLeftOn(id, ((await clientsOn(ctx)) ?? []).map((c) => clientWaiting(server.container, database, c, 0)));
+        }
+      }
+    }
     return fn(rec);
   });
 }
@@ -808,9 +852,13 @@ export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean,
       const list = r.kind === "container" ? out.removed.containers : r.kind === "network" ? out.removed.networks : out.removed.volumes;
       list.push(r.name);
     }
+    // A start cut off during its copy recorded the database only as begun (`copying`): it is removed with the rest.
+    const begun = (rec.copying ?? []).filter((c) => !rec.databases.some((d) => d.database === c.database));
+    const server0 = m?.data.server;
+    const owned = [...rec.databases, ...(server0 ? begun.map((c) => ({ name: c.database, database: c.database, engine: server0.engine, server: server0.container })) : [])];
     if (data) {
       const server = m?.data.server;
-      for (const d of rec.databases) {
+      for (const d of owned) {
         if (!server || server.container !== d.server) {
           out.kept.databases.push(d.database);
           continue;
@@ -818,7 +866,7 @@ export async function removeEnv(env: Env, deps: Deps, id: string, data: boolean,
         await STRATEGIES[d.engine].drop({ engine: deps.engine, server, database: d.database, password: m ? serverPassword(m) : null });
         out.removed.databases.push(d.database);
       }
-    } else out.kept.databases.push(...rec.databases.map((d) => d.database));
+    } else out.kept.databases.push(...owned.map((d) => d.database));
     const tf = removeTreeFiles(rec.files);
     out.removed.files.push(...tf.removed);
     out.kept.files.push(...tf.kept);
@@ -990,7 +1038,7 @@ export async function resetEnv(env: Env, deps: Deps, id: string, caller: Caller)
     if (m.data.template) {
       if (!fs.existsSync(layout(home).overlay(id))) throw refused(`${id} is ${rec.state}; its template is built by its own containers, so start it first (agent-environment start ${id})`);
       for (const n of overlayNetworks(t.overlay, rec.composeProject)) await connectServer(deps.engine, server.container, n);
-      const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: t, password, envId: id, now: deps.now, guard: deps.guard });
+      const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: t, password, envId: id, now: deps.now, guard: deps.guard, waitLeft: async (db) => refuseLeftOn(id, leftWaiting(env, deps.now(), null, [db])) });
       source = e.database;
       built = e.built;
       key = e.key;

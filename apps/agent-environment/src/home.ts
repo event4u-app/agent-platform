@@ -113,6 +113,8 @@ export const layout = (home: string) => ({
   ops: path.join(home, "ops"),
   op: (opId: string) => path.join(home, "ops", `${opId}.json`),
   opEvents: (opId: string) => path.join(home, "ops", `${opId}.events.jsonl`),
+  /** Two-environments 1.5: one record per docker command while it runs (in-flight.ts). */
+  commands: path.join(home, "commands"),
   machines: path.join(home, "machines.json"),
   /** Working folder → manifest (profile.ts): a project's profile kept outside every repository. */
   profiles: path.join(home, "profiles.json"),

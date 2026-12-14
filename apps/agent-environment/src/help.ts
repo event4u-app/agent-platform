@@ -32,7 +32,9 @@ Commands
                        start in a tree Agent Nexus is removing is refused (exit 3).
                        A start that was cut off is continued from its record:
                        same slot, no database copied twice, a cut-off copy
-                       checked before it is kept or made again
+                       checked before it is kept or made again; a docker
+                       command it left running is waited for, never run
+                       beside (refused past the time it was given)
   start [<env>]        start a stopped environment again (same slot, address, data)
   stop [<env>]         stop it; slot, data and address stay
   remove [<env>] [--data]
