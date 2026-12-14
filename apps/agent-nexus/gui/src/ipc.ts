@@ -309,6 +309,50 @@ export const environmentStatusOne = (env: string, surface?: EnvironmentSurface, 
   runEnvironment(["environment", "status", env, ...(services ? ["--services"] : []), ...surfaceArgs(surface), ...whereArgs(machine), "--json"]);
 /** `environment whoami --json`: whether this window's calls count as a person's. */
 export const environmentWhoami = (): Promise<EnvironmentAnswer> => runEnvironment(["environment", "whoami", "--json"]);
+/** One service name that more than one project answers to on a shared network. */
+export interface EnvironmentCollision {
+  alias: string;
+  network: string;
+  projects: string[];
+  services: string[];
+}
+/** `check`: off when the project switched the check off; null when the folder has no environment. */
+export interface EnvironmentCollisions {
+  environment: string | null;
+  check: "on" | "off" | null;
+  collisions: EnvironmentCollision[];
+}
+export type EnvironmentCollisionsAnswer = { ok: true; value: EnvironmentCollisions } | { ok: false; reason: string; message: string; code: number | null };
+/** The answer when the reading itself threw. */
+export const COLLISIONS_UNREAD: EnvironmentCollisionsAnswer = { ok: false, reason: "failed", message: "", code: null };
+
+const texts = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s !== "") : null);
+
+/** The answer of `environment collisions --json`, or null when it is not one; a malformed entry is dropped. */
+export function parseCollisions(json: Record<string, unknown>): EnvironmentCollisions | null {
+  const { environment, check } = json;
+  if (environment !== null && typeof environment !== "string") return null;
+  if (check !== null && check !== "on" && check !== "off") return null;
+  const collisions: EnvironmentCollision[] = [];
+  for (const c of Array.isArray(json.collisions) ? json.collisions : []) {
+    if (!c || typeof c !== "object") continue;
+    const r = c as Record<string, unknown>;
+    const projects = texts(r.projects);
+    const services = texts(r.services);
+    if (typeof r.alias !== "string" || !r.alias || typeof r.network !== "string" || !r.network || !projects || !services) continue;
+    collisions.push({ alias: r.alias, network: r.network, projects, services });
+  }
+  return { environment, check, collisions };
+}
+
+/** `environment collisions --dir d --json`: which service names of the folder's environment other projects also answer
+ *  to on a shared network. Read-only; found collisions are still exit 0. */
+export async function environmentCollisions(dir: string): Promise<EnvironmentCollisionsAnswer> {
+  const a = await runEnvironment(["environment", "collisions", "--dir", dir, "--json"]);
+  if (!a.ok) return { ok: false, reason: a.reason, message: a.message, code: a.code };
+  const value = parseCollisions(a.value);
+  return value ? { ok: true, value } : { ok: false, reason: "not-json", message: "", code: 0 };
+}
 /** `environment plan --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --json`. */
 export const environmentPlan = (place: EnvironmentPlace): Promise<EnvironmentAnswer> => runEnvironment(["environment", "plan", ...placeArgs(place), "--json"]);
 /** `environment up --dir d [--tree t [--tree repo=dir]] | --project p [--tree t] --for f [--switch=name=on|off …] --json`: the operation id at once,

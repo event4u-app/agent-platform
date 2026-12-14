@@ -13,4 +13,10 @@ export const envcard = {
   "envcard.chip.aria": "Environment {id}: {state}. Show its card",
   "envcard.chip.title": "Environment {id}: {state}",
   "envcard.panel.label": "Environment {id}",
+  "envcard.collisions.title": "Shared service name",
+  "envcard.collisions.line": "{alias} on {network}: answered by {projects}",
+  "envcard.collisions.hint": "A client on that network may reach either project.",
+  "envcard.collisions.none": "No shared service names",
+  "envcard.collisions.off": "Collision check off for this project",
+  "envcard.collisions.failed": "Collision check could not be read",
 };
