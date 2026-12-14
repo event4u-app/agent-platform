@@ -29,6 +29,37 @@ test("2.1 nested repositories: a path maps to the most specific root, whatever t
   for (const trees of [{ a, b: bMain }, { b: bMain, a }]) assert.equal(retarget(r("src", "lib", "x"), trees), r("src", "lib", "x"));
 });
 
+// Compose resolves `./lib/x` against the folder it reads the files from, which is the outer repository's tree: the
+// nested repository's place inside that tree stands for the same place in the outer main checkout (U5 on the engine).
+test("2.1 a path inside the outer repository's tree at the nested repository's place maps to the nested repository's tree", () => {
+  const a = { main: r("src"), dir: r("src", ".worktrees", "a") };
+  const b = { main: r("src", "lib"), dir: r("src", "lib", ".worktrees", "a") };
+  for (const trees of [{ a, b }, { b, a }]) {
+    assert.equal(retarget(r("src", ".worktrees", "a", "lib", "x"), trees), r("src", "lib", ".worktrees", "a", "x"), `order ${Object.keys(trees).join(",")}`);
+    assert.equal(retarget(r("src", ".worktrees", "a", "lib"), trees), r("src", "lib", ".worktrees", "a"));
+    assert.equal(retarget(r("src", ".worktrees", "a", "app"), trees), r("src", ".worktrees", "a", "app"), "the outer repository's own path stays in its tree");
+    assert.equal(retarget(r("src", "lib", ".worktrees", "a", "x"), trees), r("src", "lib", ".worktrees", "a", "x"), "a path in the nested tree stays");
+  }
+  // The nested repository runs from its main checkout: the outer tree has no checkout of it there, so its main checkout is mounted.
+  const bMain = { main: r("src", "lib"), dir: r("src", "lib") };
+  for (const trees of [{ a, b: bMain }, { b: bMain, a }]) assert.equal(retarget(r("src", ".worktrees", "a", "lib", "x"), trees), r("src", "lib", "x"));
+});
+
+// Compose resolves `../javascript` against the tree at `<main>/.worktrees/a`, so it lands in `<main>/.worktrees/javascript`:
+// no tree, nothing of the sibling repository, and the engine would create that folder in the main checkout (side-by-side 2.1).
+test("2.1 a bind source or build context in a repository's .worktrees folder but in no tree is refused", () => {
+  const a = { main: r("src"), dir: r("src", ".worktrees", "a") };
+  const js = { main: r("javascript"), dir: r("javascript", ".worktrees", "a") };
+  const model = (vol: Record<string, any>) => ({ services: { web: { image: "nginx", ...vol, networks: { default: null } }, api: { image: "busybox", networks: { default: null } } }, networks: { default: {} } });
+  const bind = { volumes: [{ type: "bind", source: r("src", ".worktrees", "javascript"), target: "/workspace", bind: { create_host_path: true } }] };
+  assert.throws(() => overlay(model(bind), { ...base(), trees: { a, js } }), (e: Error) => /\.worktrees.*javascript.*no tree/s.test(e.message) && /web/.test(e.message));
+  const ctx = { build: { context: r("src", ".worktrees", "tools") } };
+  assert.throws(() => overlay(model(ctx), { ...base(), trees: { a } }), /no tree/);
+  // A tree's own path and a path the tree's repository holds are fine.
+  const own = { volumes: [{ type: "bind", source: r("src", ".worktrees", "a", "x"), target: "/x" }] };
+  assert.equal(overlay(model(own), { ...base(), trees: { a } }).services.web.volumes[0].source, r("src", ".worktrees", "a", "x"));
+});
+
 test("2.1 two repositories with the same root are refused; a path already in a tree stays", () => {
   const trees = { a: { main: r("src"), dir: r("trees", "a") }, b: { main: r("src"), dir: r("trees", "b") } };
   assert.throws(() => retarget(r("src", "x"), trees), /both a and b/);
