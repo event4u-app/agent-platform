@@ -273,6 +273,19 @@ export class Store {
     }
   }
 
+  /** `fn` in one write transaction: what it reads and writes lands or not as one, and no other writer comes between. */
+  write<T>(fn: () => T): T {
+    this.beginWrite();
+    try {
+      const out = fn();
+      this.db.exec("COMMIT");
+      return out;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   /**
    * BEGIN IMMEDIATE, retried while another writer holds the lock. busy_timeout
    * should cover this, but on Windows SQLite answered BUSY early in an 8-writer

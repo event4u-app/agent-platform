@@ -132,7 +132,7 @@ const LOCK_WAIT_MS = 9_000;
  * Runs `fn` holding `<c.dir>/<name>.lock`, the same directory lock and
  * staleness rule as `withFileLockSync`, so both cooperate. The lock is made,
  * looked at, judged stale and released by its plain name inside the folder held
- * (`inConfined`, environment-repository 5.5p), so a folder swapped for a link at
+ * (`inConfined`, environment-repository 5.5q), so a folder swapped for a link at
  * any moment never has a lock made, left or removed behind the link; it is made
  * only while the folder is the one checked, and released only while the folder
  * is still that one and the lock is the one this call made (device, inode and

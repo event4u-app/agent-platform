@@ -107,7 +107,7 @@ test("withConfinedLock: a lock made while the folder was swapped is taken back a
   assert.deepEqual(fs.readdirSync(elsewhere), [], "no lock left behind the link");
 });
 
-test("withConfinedLock (5.5p): the folder swapped for a link before or after any step of taking, holding and releasing the lock leaves nothing behind the link", async () => {
+test("withConfinedLock (5.5q): the folder swapped for a link before or after any step of taking, holding and releasing the lock leaves nothing behind the link", async () => {
   const { sweep, seedEmpty } = await import("./step-sweep.js");
   const store = (root: string) => path.join(root, "store");
   const r = sweep(
@@ -128,7 +128,7 @@ test("withConfinedLock (5.5p): the folder swapped for a link before or after any
   assert.deepEqual(r.changes, []);
 });
 
-test("withConfinedLock (5.5p): a lock taken over by another taker while held is left to that taker at the release", () => {
+test("withConfinedLock (5.5q): a lock taken over by another taker while held is left to that taker at the release", () => {
   const root = realTmp("plain-read-");
   fs.mkdirSync(path.join(root, "store"));
   const c = existingConfined(root, ["store"], msg)!;

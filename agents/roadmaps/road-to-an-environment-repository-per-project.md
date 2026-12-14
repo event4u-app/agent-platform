@@ -457,8 +457,8 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5p are done; 5.5n and 5.5o (found by 5.5k's review) are open; after
-      them what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
+      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l, 5.5n, 5.5o and 5.5q are done; 5.5p (found by 5.5n's review) is open; after
+      it what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
       needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
       change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
@@ -829,7 +829,7 @@ reaches every member's sessions.
       make a new one. Closes when the lock (and the store) is opened relative to a held descriptor and the opened file's
       identity is checked against the held folder's entry (and while held), with a sweep that swaps the folder and the
       file around the open; needs a SQLite open that Node's `node:sqlite` does not offer today.
-- [ ] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
+- [x] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
       `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
       written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's
       hash; restore refuses it (a missing copy, or "does not match its hash"; a replacement whose transcript matches but
@@ -838,7 +838,33 @@ reaches every member's sessions.
       stays broken until the next `sessions vault <session>`). Closes when a copy's
       publication is recoverable (a record written before the swap that the next copy, restore or clear settles), with a
       test that stops a copy at each of those steps and checks folder and row agree after the next operation.
-- [ ] **5.5o Vault decisions taken outside the account's lock** (from 5.5k's fourth Codex review): copy, restore,
+      done (2026-12-14): `NX:src/library.ts`: before the old copy goes, `vaultCopy` records the row it will write, its
+      staging folder and a random publication name also written into the staged manifest (`vault_publishing` in the
+      store, made on first use); row and record removal are one store transaction (`Store.write`); once recorded, a
+      failing copy leaves the staged copy to the settling. The account's next copy, restore, retention (before it plans)
+      and clear, `sessions vault <key> restore` before it looks for the session (`vaultSettle`) and the vault pin
+      (`keepCopied`) settle every record of the account under its lock: `recoverAsides` first (a rename into place
+      stopped half-way leaves the staged copy under an aside name; nothing decided while one cannot be put back), then the
+      staged copy renamed in (published only if what arrived at the name is the folder verified), the row written, the
+      record dropped with the old copy kept, or the row dropped when no complete copy is there. A folder is the
+      publication only by its manifest's publication name and transcript hash, its identity the same around the read; a
+      read that fails leaves the record for a later settle. A restore finds a first copy stopped before its row through
+      its record. Seen red first: restore after a stop between the old copy's removal and the row refused with the row
+      left; sensitivity with settling neutralised red, and each review fix red with its guard neutralised. Tests:
+      `NX:tests/vault-publish.test.ts` (a replacement, a first and a same-transcript copy in another process exiting after
+      each of its ~250 steps, then the next copy, restore, retention or clear: folder, row and manifest size agree,
+      nothing pending, the restore succeeds whenever a complete copy existed; a failed row write; a refused rename into
+      place; a record over a copy that only shares its transcript), `NX:tests/vault-settle.test.ts` (CLI restore of a
+      first copy stopped before its row; a link swapped in at the staging name at every step of a settle; a transcript
+      read refused once; `keepCopied` over an interrupted replacement), `NX:tests/vault-account-lock.test.ts` unchanged
+      and green. Recorded in ADR-012 § The confined removal and the hold. Codex read-only review, two passes (prompts and
+      answers in the lane scratchpad `vaultkeep-codex-*`): first pass 2 highs (a stopped rename's aside not put back
+      before settling; a failed swap deleting the staged copy) and 4 mediums (restore and CLI lookup before settling;
+      same-transcript identity; the vault pin after a clear; a link at the staging name), second pass 2 highs (the
+      whole vault's clear re-reading rows of accounts it had not locked; a read error taken for "not this copy") and 3
+      mediums (CLI restore's pre-lock part choice and `s.files` fallback; retention not settling before its plan; the
+      vault pin over an interrupted replacement) — each fixed with a test. Left: 5.5p.
+- [x] **5.5o Vault decisions taken outside the account's lock** (from 5.5k's fourth Codex review): copy, restore,
       retention and clear run under the account's lock (5.5k), but what decides them is written or read without it: a pin
       (`sessions pin`) written after retention's under-lock "still unkept" check and before its removal loses its copy
       until a later round; a background round that read "no opt-out" before a clear writes `autoKept: true` after it, and
@@ -846,7 +872,34 @@ reaches every member's sessions.
       manifest before the lock, so a copy republished from another project folder meanwhile is restored to the old
       places. Closes when the keep writes (pin, unpin, auto-keep) and restore's destination choice take the account's
       lock, with a test that writes each at every step of a prune, a clear and a restore in another process.
-- [x] **5.5p `withConfinedLock` takes its lock by path** (found by 5.5k: named there as the reason its own lock is not
+      done (2026-12-14): `NX:src/library.ts` `keepConversation` (decide under the account's lock from the entry as it
+      stands then) carries `sessions pin`, `unpin` and the pin of `sessions vault <session>` (`keepCopied`, only while
+      every part it copied still has its row); `keepAuto` the background round's auto-keep and release, asking again
+      under the lock whether a clear opted the conversation out or whether it is still auto-kept; the window and MCP
+      reach pin and unpin only through the CLI. Every library write reads and writes its entry in one store transaction
+      (`Store.write`), so a name, tag or archive write never writes back a pin read before another process changed it.
+      `vaultRestore` takes a resolver called under the lock; `sessions vault <session> restore` passes one for every
+      vaulted part (whether its transcript is there is decided there too; `VaultNothingToRestore` skips a part). A busy
+      account is the existing CLI error path (`VaultBusy`'s message; the window's toast `{reason}`), the round leaves it
+      to its next round (2 s): no new outcome text; one CLI line for a vault pin a clear came before (`… was copied, but
+      its vault copy was cleared meanwhile; nothing is pinned`, CLI text stays English). CLI reference updated. Seen red
+      first: pins, unpins and auto-keeps written while the account was locked, a restore to the old project folder;
+      sensitivity: the auto-keep re-check neutralised (red after a clear), the store transaction neutralised (the pin lost
+      in an archive). Tests: `NX:tests/vault-keep-lock.test.ts` (another process pins, unpins or auto-keeps before, after
+      every fs step and store call of, and after a prune, a clear and a restore: refused while locked, a landed pin or
+      auto-keep keeps its copy, no auto-keep of a cleared conversation; a restore with its copy republished from another
+      project folder before the lock; a pin in the middle of an archive write), `NX:tests/vault-settle.test.ts`
+      (`keepCopied` with a clear at every step). Codex review: see 5.5n.
+
+- [ ] **5.5p The vault copy renames its own staging folder in by name** (from 5.5n's second Codex review; the copy path
+      predates 5.5n): `copyHeld` builds its staging folder through the held account folder, then `renameConfined`
+      renames whatever entry is at the staging name into place and writes the row, with no check that the entry renamed
+      is the folder it built and hashed; settling (5.5n) checks this after its own rename and renames back. A staging
+      folder swapped for a link between the copy's last read and the rename leaves a row for a link at the copy's name
+      (a confined restore then refuses it). Closes when the copy checks the identity of what arrived at the name against
+      the staging folder it built (renaming back and leaving the publication recorded otherwise), with a sweep that swaps
+      the staging folder at every step of a copy.
+- [x] **5.5q `withConfinedLock` takes its lock by path** (found by 5.5k: named there as the reason its own lock is not
       `withConfinedLock`; `packages/app-support` `withConfinedLock`, used by the profiles' layout lock and the shots and
       proposals boxes): the lock folder is made, judged stale and removed by its full path, so the guarded folder swapped
       for a link gets a lock made behind the link, and a stale lock of the same name there removed. Closes when the lock
