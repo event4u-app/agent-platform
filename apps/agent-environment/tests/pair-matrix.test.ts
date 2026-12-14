@@ -174,6 +174,8 @@ test("2.4 matrix on project B: two logins in one browser context at the same tim
   const shared = materialize("project-b-shared", path.join(shop, "modules", "shared"));
   fs.copyFileSync(path.join(shop, "config", "local.ini.example"), path.join(shop, "config", "local.ini"));
   const trees = { a: addTree(shop, "a"), b: addTree(shop, "b") };
+  // The shared module is a required repository, so each environment's tree exists in it as well, as in pair-project-b.
+  for (const k of ["a", "b"] as const) addTree(shared, k);
   for (const k of ["a", "b"] as const) fs.copyFileSync(path.join(shop, "config", "local.ini"), path.join(trees[k], "config", "local.ini"));
   const profile = path.join(root, "profile");
   fs.mkdirSync(profile);
