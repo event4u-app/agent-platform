@@ -338,7 +338,9 @@ function vaultParts(store: Store, conv: ConversationKeys, opts: { force: boolean
     const v = vaultEntry(store, k);
     if (!opts.force && v && fs.statSync(p.files.transcript).mtimeMs <= v.sourceMtime) continue;
     try {
-      out.bytes += vaultCopy(store, ROOT, k, p.files).bytes;
+      // A round's copy is made only while the conversation is still kept once the account is locked: a clear that
+      // released it meanwhile is not undone (environment-repository 5.5k).
+      out.bytes += vaultCopy(store, ROOT, k, p.files, opts.force ? {} : { onlyIf: () => kept(conversationEntry(store, conv)) }).bytes;
       out.keys.push(k);
     } catch (err) {
       if (opts.force) throw err;
