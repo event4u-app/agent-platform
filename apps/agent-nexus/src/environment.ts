@@ -53,6 +53,11 @@ export const SWEEP_TIMEOUT_MS = 30 * 60_000;
  * several large clones over a slow line.
  */
 export const SETUP_TIMEOUT_MS = 30 * 60_000;
+/**
+ * `run` carries a named action (a test suite, a migration) that the product lets run up to an hour when it
+ * captures the output; the bridge waits a little longer, so the product's own limit is the one that ends it.
+ */
+export const RUN_TIMEOUT_MS = 65 * 60_000;
 /** Far above any status of one machine; a larger answer is not Agent Environment's. */
 export const ENVIRONMENT_OUTPUT_CAP = 8 * 1024 * 1024;
 
@@ -136,6 +141,7 @@ export function timeoutFor(args: readonly string[]): number {
   // A share preview (`share --preview`, `lifetime --share-for … --preview`) computes the facts and changes nothing.
   if ((sub === "share" || sub === "lifetime") && args.includes("--preview")) return READ_TIMEOUT_MS;
   if (sub === "sweep") return SWEEP_TIMEOUT_MS;
+  if (sub === "run") return RUN_TIMEOUT_MS;
   if (sub === "setup") return SETUP_TIMEOUT_MS;
   // Installing on a machine, a simulated machine's start and uninstalling move a runtime and containers: minutes.
   if (sub === "machine" && (args[1] === "install" || args[1] === "uninstall" || (args[1] === "add" && args.includes("--simulated")))) return SETUP_TIMEOUT_MS;

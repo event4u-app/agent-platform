@@ -1,5 +1,5 @@
 {
-  "$comment": "Every CLI call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call against it). Tokens: a string is a fixed word; {v: CLASS} one value of a class; {one: [...]} one of the words; {opt: [...]} an optional group; {rest: CLASS, min, max} a run of values. A class is a regex matched against the whole value. spawn: started with streamed output and stdin. cwd: the call names its working directory (an absolute, existing directory). check: a test of the values in Rust beyond their text (provider-binary: --path is an executable named after --provider's program). The environment-* shapes leave out share, remove --data and a lifetime of never on purpose: they come to the window with roadmap step 2.3 behind a native confirmation like crowd's (src/crowd_confirm.rs), never as a plain webview call, and agent-environment still decides person or agent on every call (its contract, Who may open).",
+  "$comment": "Every CLI call a window may make (src/cli.rs enforces it; src/cli-allowlist.test.ts checks every GUI call against it). Tokens: a string is a fixed word; {v: CLASS} one value of a class; {one: [...]} one of the words; {opt: [...]} an optional group; {rest: CLASS, min, max} a run of values. A class is a regex matched against the whole value. spawn: started with streamed output and stdin. cwd: the call names its working directory (an absolute, existing directory). check: a test of the values in Rust beyond their text (provider-binary: --path is an executable named after --provider's program). env-run takes a named action and never shell (ENV_ACTION leaves out that one word; agent-environment refuses an interactive action with --json as well). The environment-* shapes leave out share, remove --data and a lifetime of never on purpose: they come to the window with roadmap step 2.3 behind a native confirmation like crowd's (src/crowd_confirm.rs), never as a plain webview call, and agent-environment still decides person or agent on every call (its contract, Who may open).",
   "classes": {
     "PROVIDER": "claude|codex|antigravity",
     "PROFILE": "[A-Za-z0-9._][A-Za-z0-9._-]{0,127}",
@@ -62,6 +62,7 @@
     "ENV_CPUS": "[1-9][0-9]{0,2}|0\\.[0-9]{1,2}|[1-9][0-9]{0,2}\\.[0-9]{1,2}",
     "ENV_SWITCH": "[A-Za-z0-9][A-Za-z0-9_.-]{0,62}",
     "ENV_SERVICE": "[A-Za-z0-9][A-Za-z0-9_.-]{0,62}",
+    "ENV_ACTION": "[a-rt-z][a-z0-9_-]{0,39}|s|s[a-gi-z0-9_-][a-z0-9_-]{0,38}|sh|sh[a-df-z0-9_-][a-z0-9_-]{0,37}|she|she[a-km-z0-9_-][a-z0-9_-]{0,36}|shel|shel[a-km-z0-9_-][a-z0-9_-]{0,35}|shell[a-z0-9_-][a-z0-9_-]{0,34}",
     "ENV_SWITCH_ARG": "--switch=[A-Za-z0-9][A-Za-z0-9_.-]{0,62}=(?:on|off)",
     "ENV_TREE_DIR": "[A-Za-z0-9][A-Za-z0-9_.-]{0,62}=(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\/\"\\x00\\r\\n]+[\\\\/])[^\"\\x00\\r\\n]{0,4095}"
   },
@@ -197,6 +198,8 @@
     { "id": "env-lifetime-set", "windows": ["main"], "args": ["environment", "lifetime", { "v": "ENV_ID" }, { "one": ["--for", "--keep"] }, { "v": "ENV_FOR" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-url", "windows": ["main", "tray"], "args": ["environment", "url", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-logs", "windows": ["main"], "args": ["environment", "logs", { "v": "ENV_ID" }, { "opt": [{ "v": "ENV_SERVICE" }] }, "--tail", { "v": "NUM" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
+    { "id": "env-actions", "windows": ["main"], "args": ["environment", "actions", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
+    { "id": "env-run", "windows": ["main"], "args": ["environment", "run", { "v": "ENV_ID" }, { "v": "ENV_ACTION" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-park", "windows": ["main"], "args": ["environment", "remove", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-unshare", "windows": ["main", "tray"], "args": ["environment", "unshare", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-switch", "windows": ["main"], "args": ["environment", "switch", { "v": "ENV_ID" }, { "v": "ENV_SWITCH" }, { "one": ["on", "off", "shared", "own", "built", "watch"] }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },

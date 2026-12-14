@@ -82,7 +82,7 @@ named actions, the profile — lives outside the project.
 | U5 | With nested repositories, the tree a bind source maps to depends on key order | **reproduced** — `/src/lib/x` → `/trees/a/lib/x` or `/trees/b/x` | `AE:src/compose.ts:83-90` (`retarget`) |
 | U6 | Removing an external network loses an alias when a service also sits on a private network | **reproduced** — web ends on `default`, api on `private` only, alias `backend` gone; the two no longer meet | `AE:src/compose.ts:129, 162-168` |
 | U7 | Several DNS answers for one name can be legitimate replicas | **holds** (Compose scaling) — a collision is one alias from **more than one Compose project** | v6, Compose docs |
-| U8 | `ship` refuses an absolute repository path and needs the manifest's folder to be in git | **holds** | `AE:src/ship.ts:66-69, 84` |
+| U8 | `ship` refuses an absolute repository path and needs the manifest's folder to be in git | **holds** at the pin; answered by 4.2 for a profile outside Git (a manifest in Git keeps the refusal) | `AE:src/ship.ts:66-69, 84` |
 | U9 | An agent has no named action to run tests or migrations inside an environment | **holds** — MCP offers plan, up, status, url, logs, switch, stop | product roadmap 5.1 |
 
 ## Decisions
@@ -96,16 +96,18 @@ named actions, the profile — lives outside the project.
 
 ## Phase 0 — The principle, written down
 
-- [ ] **0.1 The handover list is gone.** The product roadmap's "To the project's repositories"
+- [x] **0.1 The handover list is gone.** The product roadmap's "To the project's repositories"
       is replaced by "What the wrapper does" (one row per measured item) and a separate list of
       non-binding hints. *Done in this round's PR; ticked when the PR merges.*
-- [ ] **0.2 The contract states it.** The environment contract (`PL:docs/contracts/`) gets a
+      *Merged with PR #201.*
+- [x] **0.2 The contract states it.** The environment contract (`PL:docs/contracts/`) gets a
       section "What Agent Environment may touch": the allowed and not-allowed table above, the
       `git status` floor, the hint list. Manifest reference and README link it.
+      *Done: § What Agent Environment may touch in `AE:docs/contracts/environment.md`, linked from the manifest reference and the README (the environment contract lives with the product, not under `PL:docs/contracts/`).*
 
 ## Phase 1 — The tree stays clean
 
-- [ ] **1.1 The fingerprint test first.** A test helper records, for a tree and its git
+- [x] **1.1 The fingerprint test first.** A test helper records, for a tree and its git
       directory, before and after a run: every path with type, content hash, mode and link target,
       including ignored and untracked files; hooks, git config, index and the shared
       `info/exclude`. A fixture tree carries a local config, an ignored file, an untracked file,
@@ -113,12 +115,14 @@ named actions, the profile — lives outside the project.
       `remove` leaves no difference; during a run only the declared writes appear. Proven
       sensitive: a deliberate write makes it fail. Its scope and blind spots are stated in the
       test's header. On a developer's checkout it runs as a tripwire around `up` and `remove`.
-- [ ] **1.1b Mount points in the tree, measured.** Today the dependency volumes (`node_modules`,
+      *Done: `AE:src/fingerprint.ts` (scope and blind spots in its header) and `AE:tests/untouched.test.ts`; on a developer's checkout the tripwire reads the protected Git state around `up` and stops the run on a change; `remove` runs no project code and only takes back the files it recorded, so it gets no tripwire of its own. AC-1 on the two fixture projects of the side-by-side file waits for them.*
+- [x] **1.1b Mount points in the tree, measured.** Today the dependency volumes (`node_modules`,
       `vendor`) are mounted inside the bind-mounted tree (`AE:src/compose.ts:80, 164-175`); the
       engine may create empty mount points for them on the host side. Measured on macOS and Linux
       for a volume and for a file mount; if a stub appears in a path git does not ignore, it is a
       finding against 1.1 with the answer (a path outside the tree, or a named limit).
-- [ ] **1.2 Mount, not write.** (Shape per U-D1.) Rendered env and config files are mounted into
+      *Measured 2026-12-13: macOS (OrbStack, engine 29.8.2) and Linux (engine 27.5.1, local filesystem in a privileged container): both a file mount and a volume below a bind-mounted folder leave empty mount points (and their missing parent folders) on the host after the container ends; on Linux they belong to root, so the developer cannot remove them without root. A file stub git does not ignore shows in `git status`. Answer: the environment makes each missing mount point itself first (a file only where git ignores it, else refused), records it, and `remove` takes it back while empty (`AE:src/tree-writes.ts`). Gated regression test with `AE_DOCKER_TESTS=1`.*
+- [x] **1.2 Mount, not write.** (Shape per U-D1.) Rendered env and config files are mounted into
       the containers by default. A file in the tree exists only for a host-side tool that needs
       it, only when `git check-ignore` confirms git ignores it, never over an existing file Agent
       Environment did not create (ignored is a git classification, not a licence to overwrite),
@@ -126,17 +130,25 @@ named actions, the profile — lives outside the project.
       crash in between does not delete a person's replacement; otherwise the start is refused
       with the file and the reason. Existing manifests that rely
       on a tree file keep working and are marked in `plan`.
-- [ ] **1.3 `mounts` in the manifest.** Any rendered file to a container path, values from the
+      *Done: a file delivery a bind mount holds is mounted from the home; otherwise, or with `host: true`, a tree file under the stated rules; `plan` says which (`files`).*
+- [x] **1.3 `mounts` in the manifest.** Any rendered file to a container path, values from the
       renderer, per service; no value in a diagnosis, log or `--json`. Documentation examples:
       PHP session settings, a Node config file, a Python settings file.
-- [ ] **1.4 Overlay gaps.** Build-time secrets and host key mounts (`~/.ssh`) are dropped from a
+      *Done: `mounts: { <service>: [ { target, text | template, repository } ] }`.*
+- [x] **1.4 Overlay gaps.** Build-time secrets and host key mounts (`~/.ssh`) are dropped from a
       service whose runtime does not need them; a fixture service with both starts without them.
-- [ ] **1.5 What a project's setup writes, found before anything is built for it.** The tree
+      *Done: `host_keys: [<service>]` keeps them; every other service drops `build.secrets`, `build.ssh`, `.ssh` and SSH-agent binds and `SSH_AUTH_SOCK`.*
+- [x] **1.5 What a project's setup writes, found before anything is built for it.** The tree
       mounted read-only and the project's setup run once inside the environment: the failing
       writes list exactly what it touches. Answer per path: a volume per environment (as G1.8
       already does), a mounted file, or a named limit. Where setup runs is stated: inside the
       container, where a linked worktree's `.git` file points to a host path; a setup step that
       calls git is listed, never fixed by mounting the shared git directory (U-D4).
+      *Mechanism done: `run [<env>] <action> --probe-writes` (`AE:src/probe-writes.ts`). Changed on the way:
+      the setup runs against disposable copies of the trees in the home instead of a read-only mount of
+      the tree; the developer's tree is still never written, and the list is complete instead of stopping
+      at the first write. Run here on the test fixture only; the runs on the two fixture projects of
+      `road-to-two-environments-side-by-side` and on the owner's project stay with blocker gate-copy.*
 - [ ] **1.6 A runtime copy as an opt-in profile mode (gated).** Gate: 1.5 shows a project's setup
       writing outside ignored paths that volumes cannot take, **and** the engine spike
       (`road-to-two-environments-side-by-side` 2.2) has a result. A private copy of the selected
@@ -145,48 +157,61 @@ named actions, the profile — lives outside the project.
       <!-- blocked-by: gate-copy -->
 ## Phase 2 — The transform keeps the project's wiring
 
-- [ ] **2.1 One tree per path, whatever the order.** `retarget` picks the explicit repository
+- [x] **2.1 One tree per path, whatever the order.** `retarget` picks the explicit repository
       mapping first, otherwise the most specific matching root; equal candidates are refused.
       Regression test: U5's case in both key orders, for a bind mount and a build context, gives
       the same tree. *corrected-from-reproduction.*
-- [ ] **2.2 External networks become per-environment networks, aliases kept.** Each external
+      *Done. There is no explicit per-path mapping in the manifest; a path already inside a tree counts as explicit, then the most specific root.*
+- [x] **2.2 External networks become per-environment networks, aliases kept.** Each external
       network of the project becomes one network of the environment with the same aliases, so
       services that met over it still meet; a network a project expects to exist outside its
       stack and that nothing in the environment provides is named in `plan`. Regression test:
       U6's model keeps `backend` reachable from web. *corrected-from-reproduction.*
-- [ ] **2.3 The wiring is compared before the start.** From the resolved original model and the
+      *Done; `plan` names an external network only one service of the environment joins (`networks`).*
+- [x] **2.3 The wiring is compared before the start.** From the resolved original model and the
       overlay: every pair of services that could reach each other by name before still can; no
       service reaches a network outside the environment. A difference stops `up` with the pair
       and the network.
+      *Done: `compareWiring` runs inside the overlay, so `up` and `switch` stop before anything is created.*
 
 ## Phase 3 — No way past the environment, and no project change to get there
 
-- [ ] **3.1 Named actions.** `agent-env run <id> test | migrate | logs | shell | <name>` runs in
+- [x] **3.1 Named actions.** `agent-env run <id> test | migrate | logs | shell | <name>` runs in
       the environment's containers; the actions are declared in the manifest (command, service);
-      MCP `environment.howto` (actions, addresses) and `environment.run`; Nexus allowlist rows; a
+      MCP `actions.list` (actions, addresses) and `environment.run`; Nexus allowlist rows; a
       person can run them from the window. Nothing is written into the tree for this.
+      *Name (council, 2026-12-14, both members): the read is `actions_list`, not
+      `environment_howto`. `howto` is no verb of the MCP contract and an implementer's exception
+      would invite more; `environment_get` already names Nexus' tool for a session's
+      environment; `environment_list` would read as a list of environments.*
 - [ ] **3.2 Session separation by mounts.** For two environments on one host name: a mounted
       setting gives each its own session cookie name. Documented for PHP (`session.name`,
       `session.use_strict_mode`) and for one Node framework; the matrix of
       `road-to-two-environments-side-by-side` checks two logins in one browser context.
+      *Open: the PHP and Node examples are in `AE:docs/manifest.md` § Two environments on one host name; the check of two logins in one browser context belongs to the matrix of `road-to-two-environments-side-by-side`, whose fixture projects are not built yet.*
 - [ ] **3.3 Collision check, generic and read-only.** `doctor` reads the engine's networks and
       reports an alias present from more than one Compose project (U-D2), with project, service
       and network; shown in `doctor`, the window and Nexus's session card; off per project. No
       credentials, no second start, no write.
-- [ ] **3.4 One writer per Compose project.** `doctor` reports a Compose project whose working
+      *Open: `doctor` reports `alias-collision` (text, `--json`, off with `doctor: { collisions: false }`). Not yet shown in Agent Environment's window (it has no doctor view) or on Nexus's session card (`apps/agent-nexus/src/environment-session.ts` would need a doctor reading, a field on `PlacedEnvironment` and translated card text).*
+- [x] **3.4 One writer per Compose project.** `doctor` reports a Compose project whose working
       folder is an environment's tree and that Agent Environment did not start, and never touches
       it. The README states the rule.
 
 ## Phase 4 — A profile outside every repository
 
-- [ ] **4.1 The profile is found from the folder.** A mapping in the platform's home (working
+- [x] **4.1 The profile is found from the folder.** A mapping in the platform's home (working
       folder → manifest), resolved from any subfolder, used identically by CLI, MCP, the window
       and Nexus; an environment repository (`road-to-an-environment-repository-per-project`) stays
       one option, not a requirement.
-- [ ] **4.2 A profile travels without git.** For a remote machine: the profile goes as a
+- [x] **4.2 A profile travels without git.** For a remote machine: the profile goes as a
       versioned package with logical repository names and relative paths; absolute local paths
       stay local; before a start the target compares the input and the paths. Today `ship` needs
       the manifest's folder in git (U8).
+      *Done: `AE:src/profile.ts`, `src/ship-profile.ts`; order in `findManifest` is `--manifest`,
+      folder walk, profile, environment repository beside. Stated limit: a profile outside Git is a
+      flat manifest (a project file there is refused), and it needs `compose.repository` plus a
+      `repository` on every `env` entry that reads a template or delivers a file.*
 
 ## Acceptance criteria
 
@@ -195,6 +220,9 @@ named actions, the profile — lives outside the project.
 - AC-3 U5 and U6 have regression tests that fail on today's code and pass after 2.1 and 2.2.
 - AC-4 An agent can test, migrate, read logs and open a shell in an environment through MCP
   alone, without knowing the project's own commands.
+  *Holds for test, migrate and logs (`actions_list`, `environment_run`). A shell is not
+  offered over MCP: it is interactive and needs a person's terminal; an agent runs a declared
+  action instead. Recorded as a deviation from this criterion, open for the owner.*
 
 ## Stop rules
 
@@ -227,7 +255,7 @@ named actions, the profile — lives outside the project.
 | Surface | Change |
 |---|---|
 | CLI / `--json` | `run <id> <action>`, `doctor` collision and one-writer findings, mounts and tree files in `plan`; snapshots |
-| MCP | `environment.howto`, `environment.run` |
+| MCP | `actions.list`, `environment.run` |
 | Nexus | collision warning on the session card; allowlist rows for `run` |
 | Windows | Agent Environment: actions and warnings |
 | Platforms | macOS, Linux, Windows paths in the fingerprint test and `retarget` |

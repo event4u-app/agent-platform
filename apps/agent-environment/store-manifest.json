@@ -131,6 +131,52 @@
       "session_text": false
     },
     {
+      "name": "environment-rendered-mounts",
+      "path": ".event4u/environment/environments/<project>.<tree>/env/files/<service>/<path> and env/mounts/<service>/<n>-<name>",
+      "root": "home",
+      "format": "text files: rendered file deliveries and mounts (untouched 1.2, 1.3), bind-mounted read-only into the containers",
+      "writer": [
+        "src/render.ts"
+      ],
+      "readers": [],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment remove <env> (with or without --data); everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "Rendered like the env files beside them (D9): placeholders from the environment's coordinates; a file delivery carries no secret, a mount's text is the manifest's own. They live in the home so nothing is written into a tree."
+      },
+      "markers": [
+        "files",
+        "mounts"
+      ],
+      "session_text": false
+    },
+    {
+      "name": "environment-probe",
+      "path": ".event4u/environment/environments/<project>.<tree>/probe/ (trees/<repository>/ copies and compose.probe.json)",
+      "root": "home",
+      "format": "a disposable copy of each tree a service mounts, and the overlay that mounts the copies (untouched 1.5)",
+      "writer": [
+        "src/probe-writes.ts"
+      ],
+      "readers": [
+        "src/probe-writes.ts"
+      ],
+      "privacy": "project",
+      "owner": "user",
+      "delete_path": "removed when run --probe-writes ends; a leftover goes with agent-environment remove <env>; everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "probe"
+      ],
+      "session_text": false,
+      "note": "The overlay is written through writeGuarded (store environment.overlay); the tree copies are the project's own files, copied as they are."
+    },
+    {
       "name": "environment-share-credential",
       "path": ".event4u/environment/environments/<project>.<tree>/env/share.htpasswd",
       "root": "home",
@@ -172,18 +218,18 @@
     },
     {
       "name": "environment-tree-files",
-      "path": "<repository tree>/<env.<service>.deliver.file>",
+      "path": "<repository tree>/<env.<service>.deliver.file> (host-tool file, only where git ignores it) and empty mount points below a bind-mounted tree",
       "root": "workspace",
-      "format": "env file with a first line naming the environment",
+      "format": "env file with a first line naming the environment; mount points are empty files or folders",
       "writer": [
-        "src/render.ts"
+        "src/tree-writes.ts"
       ],
       "readers": [
         "src/render.ts"
       ],
       "privacy": "project",
       "owner": "user",
-      "delete_path": "agent-environment remove <env> deletes it while it is unchanged; an edited one is reported and left",
+      "delete_path": "agent-environment remove <env> deletes each while it is unchanged (a mount point while empty); an edited one is reported and left",
       "hosts": "all",
       "status": "active",
       "guard": "secret-guard",
@@ -527,6 +573,55 @@
       ],
       "session_text": false,
       "note": "Only on a machine. The trees sit at the same paths relative to each other as on the laptop, so the manifest's repository paths resolve there unchanged."
+    },
+    {
+      "name": "environment-profiles",
+      "path": ".event4u/environment/profiles.json",
+      "root": "home",
+      "format": "json: {schema: 1, profiles: [{folder, manifest, set}]}: a working folder and the manifest it runs from, both this machine's real paths",
+      "writer": [
+        "src/profile.ts"
+      ],
+      "readers": [
+        "src/profile.ts",
+        "src/manifest.ts",
+        "src/commands/profile.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment profile unset [--folder <dir>] removes one (the manifest file itself stays); everything: remove the home",
+      "hosts": "all",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        "profiles.json"
+      ],
+      "session_text": false,
+      "note": "Profiles outside every repository (road-to-environments-that-leave-the-project-untouched 4.1): found from any subfolder, the most specific folder winning; a manifest in the folder walk wins over it. Written under profiles.lock through writeGuarded (store environment.profiles)."
+    },
+    {
+      "name": "environment-machine-profiles",
+      "path": ".event4u/environment/sources/.profiles/<project>/agent-environment.yml",
+      "root": "home",
+      "format": "yaml: the laptop's profile outside Git as sent in its package, repository paths relative to this file",
+      "writer": [
+        "src/ship-profile.ts"
+      ],
+      "readers": [
+        "src/ship.ts",
+        "src/manifest.ts"
+      ],
+      "privacy": "personal",
+      "owner": "user",
+      "delete_path": "agent-environment machine uninstall <name> on the laptop removes the machine's whole home",
+      "hosts": "linux",
+      "status": "active",
+      "guard": "secret-guard",
+      "markers": [
+        ".profiles"
+      ],
+      "session_text": false,
+      "note": "Only on a machine (4.2). Beside the trees, never inside one; written after the package was compared with the trees sent, through writeGuarded (store environment.machine-profiles), and taken back when it does not load."
     },
     {
       "name": "webview-storage",

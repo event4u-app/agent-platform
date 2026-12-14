@@ -25,6 +25,9 @@ describe("what the window may run", () => {
       ARGS.start("shop.main"),
       ARGS.stop("shop.main"),
       ARGS.extend("shop.main"),
+      ARGS.actions("shop.main"),
+      ARGS.run("shop.main", "test"),
+      ARGS.run("shop.main", "logs"),
       ARGS.settings(),
       ARGS.setSetting("retention", "3d"),
     ];
@@ -43,5 +46,12 @@ describe("what the window may run", () => {
     expect(allowedShape("main", ARGS.up("/w/a.yml", "main", "never"))).not.toBeNull();
     expect(allowedShape("main", ["remove", "shop.main", "--data", "--json"])).toBeNull();
     expect(allowedShape("main", ["share", "shop.main", "--json"])).toBeNull();
+  });
+
+  it("runs a named action, never a shell, from the main window only", () => {
+    expect(allowedShape("main", ARGS.run("shop.main", "migrate"))).toBe("run");
+    expect(allowedShape("main", ARGS.run("shop.main", "shell"))).toBeNull();
+    expect(allowedShape("main", ARGS.run("shop.main", "shell-x"))).toBe("run");
+    expect(allowedShape("tray", ARGS.run("shop.main", "test"))).toBeNull();
   });
 });
