@@ -364,9 +364,51 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   (never followed) before it renames a complete staged copy in; and drops a row that names a link or
   a folder that is not its copy. A copy or restore of a conversation whose publication is still
   recorded after settling is refused, so a retry never removes or replaces a complete staged copy and
-  nothing is restored from a folder settling did not recognise. Trusted (5.5r): the copy removes the
-  old copy before its rename, so a rejected rename leaves no copy; the rename back acts on what is at
-  the name when it runs; and a folder's identity that cannot be read counts as absent. Tests:
+  nothing is restored from a folder settling did not recognise. A rejected or stopped replacement
+  keeps the old copy (5.5r): the copy no longer removes it before its rename, but moves it to a name
+  of its own (`<id>.old-<random>`) whose name and identity (device and inode) the record carries, and
+  removes it, by that identity, only once the row committed (`committed` in the record, set in the
+  row's transaction; a removal that fails leaves the record, and settling finishes it). Settling
+  looks at the copy's name, the staging name and the old copy's name, each by plain name in the held
+  account folder, and acts one step at a time from a fresh look: until the row commits, a replacement
+  goes back to the old copy (a staged copy already renamed in makes way, by its identity), and only a
+  first copy is renamed in and published. The old copy is recognised by its identity alone, never by
+  its contents: the row records its folder's device and inode (`folder_dev`, `folder_ino` in `vault`,
+  the folder renamed in), the copy takes the folder at the name for the old copy only when it is that
+  folder (a row written before by its transcript's hash and size) and removes anything else there,
+  so a foreign folder holding the old copy's transcript and size, swapped in before or after the copy
+  looked, is neither taken for it nor lets a complete staged copy be taken back (records written
+  before 5.5r keep 5.5p's content rule). A committed publication removes the old copy only while the
+  folder its row names stands at the name. A look that fails with anything but "not there", an aside
+  entry left in the account folder after `recoverAsides` (another process's rename, or a listing that
+  failed), or an account folder that is not provably absent (walked down from the vault folder, a
+  link on the way never followed) decides nothing. Every rename back, the copy's and settling's, moves
+  only the entry its check looked at (`renameConfined`'s `expect`, the same aside-rename check
+  `removeConfined` has); a rename back that is refused leaves the publication recorded, and a refused
+  last rename puts its entry back only while nothing took the old name meanwhile (else it stays under
+  its aside name for `recoverAsides`). A copy stopped before its record removes only the staging folder
+  it made, by its identity, and a restore reads only the folder its row names (by the identity the
+  row recorded). A
+  conversation whose publication stays recorded after settling is skipped by every vault operation:
+  copy and restore refuse it, the vault pin of `sessions vault <session>` refuses it, and any
+  conversation one of whose parts it is (nothing pinned), retention never chooses it, in its plan or
+  in its removals (its bytes still count toward the size cap, as a kept copy's do), and a clear leaves its row, its folders and its record, names them in `left`, and
+  releases no keep of a conversation one of whose parts it is. Its way out is the person removing the folder
+  settling cannot place (the error names the conversation); the next operation then settles it.
+  Trusted (5.5r review, 5.5s): every step here is a look followed by an act by name, so a process of
+  the same user that swaps an entry between the two gets its entry acted on: between
+  `renameConfined`'s first look and first rename, between its identity check of the aside name and
+  its second rename (or rollback), between `retire`'s look at the committed copy and its removal of
+  the old one (or a stop at the old copy's removal followed by the committed copy taken away), between
+  `published`'s look and the row's upsert, between a pass's look and its record drop, and between
+  `accountGone`'s looks down the path; Node has no rename, remove or lookup bound to an identity or a
+  held descriptor. A row written before 5.5r carries no folder identity, so its old copy is still
+  recognised by its transcript's hash and size. A clear's auto-keep opt-out of a conversation is
+  written for the part it cleared even when another part is unsettled: it records the person's clear. A Nexus of 5.5p running at the same time as this one settles a 5.5r record by its own rules
+  (publishing the staged copy, stranding the old one under its own name); versions are not run side
+  by side. An aside left in an account folder holds every publication of that account until it is
+  gone, also those it does not concern: settling waits rather than guess which copy it is.
+  Tests:
   `NX:tests/vault-copy-staging.test.ts` (a first and a replacement copy with its staging folder
   swapped for a link and for a plain-folder clone after each of its steps, then a settle; a link at
   the name, with and without a complete staged copy; a staged copy beside a folder it does not
@@ -381,7 +423,16 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   steps, then the next copy, restore or clear; a failed row write; a refused rename into place; a
   record over a copy that only shares its transcript), `NX:tests/vault-settle.test.ts` (the CLI
   restore of a first copy stopped before its row; a link swapped in at the staging name at every
-  step of a settle; `keepCopied` with a clear in another process at every step).
+  step of a settle; `keepCopied` with a clear in another process at every step),
+  `NX:tests/vault-rejected-publication.test.ts` (5.5r: a replacement whose staging folder is swapped for
+  a clone at every step; a rename back with an intruder put at the name after the check, in the copy
+  and in settling; a refused rename back; an lstat failing at every step of a settle; a foreign folder
+  with the old copy's transcript and size, swapped in before and after the copy looked; an aside of a
+  live process and a listing that fails; a committed publication whose copy left its name; a linked
+  provider folder; an unsettled key, and another part of its conversation, under the vault pin,
+  retention and clear),
+  and in `NX:tests/vault-publish.test.ts` a replacement stopped after each of its steps keeping the old
+  copy by its identity.
 - **A stopped rename put back** (environment-repository 5.5l). `recoverAsides` runs each pass
   inside the folder held: it lists it, looks at each aside entry and puts a stopped rename's entry
   back (a hard link and the aside name's removal for a file, a new link for a link, a rename for a

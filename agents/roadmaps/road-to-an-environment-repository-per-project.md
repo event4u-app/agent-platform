@@ -457,10 +457,11 @@ reaches every member's sessions.
       plain tree's repository has no registration to pin at); (2) windows inside git's own run, which a native helper
       would not close either: git's lockfile code uses absolute paths, and a git directory swapped while git runs
       (measured: the lock stays in the held directory, the ref change does not leave it). Each is a step below.
-      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5n–5.5q are done; 5.5r (found by 5.5p's review) is open; after
-      it what remains is 5.5f (git names its lock files by their absolute path, measured on released git and master;
-      needs a git change upstream), 5.5g (Node has no held return or `rmdir` relative to a descriptor; needs a Node
-      change) and 5.5m (SQLite opens a file by a path it builds; needs a descriptor-relative open in `node:sqlite`).
+      blocked (2026-12-14): 5.5a–5.5e, 5.5h–5.5l and 5.5n–5.5r are done; what remains is 5.5f (git names its lock files by
+      their absolute path, measured on released git and master; needs a git change upstream), 5.5g (Node has no held
+      return or `rmdir` relative to a descriptor; needs a Node change), 5.5m (SQLite opens a file by a path it builds; needs
+      a descriptor-relative open in `node:sqlite`) and 5.5s (the vault's looks and acts by name; needs identity-bound
+      rename, remove and lookup in Node).
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
@@ -933,7 +934,7 @@ reaches every member's sessions.
       a held folder). Recorded in ADR-012 § The confined removal and the hold. Codex review of the first version (with
       a vault lock built on it, superseded by #206's SQLite lock): its lock findings fixed (the Windows test) or recorded
       (the staleness rule).
-- [ ] **5.5r A rejected publication and what settling cannot read** (from 5.5p's Codex review; the first two predate
+- [x] **5.5r A rejected publication and what settling cannot read** (from 5.5p's Codex review; the first two predate
       5.5p): (1) the copy removes the old copy before it renames the staging folder in, so a staging folder rejected by
       5.5p's check (or one stopped half-way, 5.5n) leaves no complete copy; keeping the old copy under a recorded name until
       the row commits would let a rejection restore it. (2) `plainFolderAt` (and settling's `entry`) reads a failed lstat
@@ -947,6 +948,45 @@ reaches every member's sessions.
       keeps the old copy and its row (its identity recorded, so it is recognised by that, not by contents), an unreadable
       identity decides nothing, the rename back moves only the entry it rejected (or records an unresolved state), and an
       unsettled key is skipped by every vault operation, each with a test that injects the failure at the step.
+      done (2026-12-14): `NX:src/library.ts`: (1) the copy moves the old copy to `<id>.old-<random>`, its name and identity
+      (device and inode) in the record, and removes it by that identity only after the row committed (`committed`, set in
+      the row's transaction; a removal that fails, or a committed copy no longer at its name, leaves the record); until
+      the row commits a replacement goes back to the old copy, only a first copy is renamed in; the row records its
+      folder's identity (`vault.folder_dev`, `folder_ino`), the copy takes the folder at the name for the old copy only
+      when it is that folder (a row written before by contents) and a restore reads only that folder. (2) Settling is
+      one look-then-act step at a time over the copy's, staging and old names (`seenAt`: none, folder, other, unknown);
+      an lstat failing with anything but ENOENT, an aside left after `recoverAsides` (a live process's rename, a failed
+      listing) or an account folder not provably absent (walked down, a link never followed) decides nothing. (3) Every
+      rename back (copy and settle) passes the identity its check saw (`renameConfined`'s new `expect`,
+      `packages/app-support`, re-vendored into Nexus, Switch and Agent Environment); a refused one leaves the record; a
+      refused last rename puts its entry back only while the old name is free; a copy stopped before its record removes
+      only its own staging folder. (4) The old copy is recognised by identity, never contents. (5) An unsettled key is
+      skipped by copy, restore, the vault pin (also for another part of the conversation), retention (plan and removal)
+      and clear (row, folders, record kept and named in `left`; no keep released). Seen red first, every guard
+      neutralised red: `NX:tests/vault-rejected-publication.test.ts` (21 tests: staging folder swapped for a clone at
+      every step of a replacement; intruder after the check, in the copy and in settling; a refused rename back; an
+      lstat failing at every step of three stopped states; a foreign same-content folder after and before the copy
+      looked; a live and an unlistable aside; a committed copy taken away; a linked provider folder; an unsettled key
+      and another part under pin, retention (cap, late record) and clear; restore of a foreign folder; a pre-record
+      swap), `NX:tests/vault-publish.test.ts` (a replacement stopped after each of ~290 steps keeps the old copy by
+      identity until its row commits; the failed row write and refused rename now keep the old copy),
+      `NX:tests/confined-ops.test.ts` (`expect`; rollback over an entry that arrived), `NX:tests/vault-copy-staging.test.ts`
+      (5.5r columns), the other vault suites unchanged and green. CLI reference updated. Recorded in ADR-012 § The confined
+      removal and the hold. Codex read-only review, two passes (prompts and answers in the lane scratchpad
+      `pubreject-codex-*`): pass 1 five highs, three mediums, four test findings — fixed with tests (aside left,
+      row identity, retire guard, account walk, conversation parts, crash-sweep classification) or recorded (the aside
+      rename's second step, a 5.5p process alongside, an unrelated aside holding the account); pass 2 fixed the restore
+      identity, the pre-record removal and the rollback over an arrived entry; the remaining look-then-act windows are 5.5s.
+- [ ] **5.5s The vault's looks and acts by name** (from 5.5r's Codex review, both passes): every vault step is a look
+      followed by an act by plain name in the held account folder, so a process of the same user that swaps an entry in
+      between gets its entry acted on: `renameConfined`'s first look and first rename, its aside check and second rename
+      (or rollback), `retire`'s look at the committed copy and its removal of the old one (and a stop at that removal
+      followed by the committed copy taken away), `published`'s look and the row's upsert, a settle pass's look and its
+      record drop, `accountGone`'s looks down the path (ADR-012 § The confined removal and the hold, "Trusted (5.5r
+      review, 5.5s)"). Closes when each acts on the entry looked at (a rename, remove and lookup bound to an identity or a
+      held descriptor), with a sweep that swaps the entry between each look and its act.
+      blocked (2026-12-14): needs a rename, remove and lookup bound to an identity or a descriptor in Node (`renameat`,
+      `unlinkat`, `fstatat`), as 5.5g; Node has none.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
