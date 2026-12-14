@@ -115,13 +115,14 @@ against a real engine, then on two machines, then on a real project **left uncha
 
 ## Phase 2 — Two side by side
 
-- [ ] **2.1 Inventory first.** After the transform fixes of
+- [x] **2.1 Inventory first.** After the transform fixes of
       `road-to-environments-that-leave-the-project-untouched` (2.1–2.2), list per fixture and for
       the owner's project (read only) what the shared-engine mode cannot keep as written: engine
       socket mounts, `network_mode: host`, fixed container names a script relies on, volumes
       shared with another stack, networks expected outside the stack, setup steps that start
       containers themselves. One row per feature: kept, kept by the overlay, or a gap.
       open (2026-12-13): the inventory is taken (reading page § 2.1: A 0 gaps, B 3, consumer 7 manifest/source + 2 build gaps), before untouched 2.1–2.2 on purpose (K2 order); the step's condition "after the transform fixes" is not met yet, so B's three rows are re-read when those land and the step is ticked then. Found: the overlay passes `~/.ssh`, secret files and a socket mount through (untouched 1.4).
+      done (2026-12-15): re-read after untouched 2.1–2.2 (and 1.4), reading page § 2.1. Fixture B on the real engine: the external network and alias `backend` are kept; the nested module still came from the shop's tree (Compose resolves `./modules/shared` against the tree, `retarget` kept every path already in a tree) — fixed: a path in a tree counts as the same place in its main checkout, so the nested repository's tree is mounted (`AE:tests/untouched.test.ts`, red first; `AE:tests/pair-project-b.test.ts` on the engine: its four `todo` cases are plain assertions now, plus the outside network name never created; each seen red with the fix neutralised). A 0 gaps, B 0 (1 input gap, `local.ini`). Consumer, on a replica through the real `docker compose config`: the external network is kept, `~/.ssh` and build secrets dropped; four path gaps measured — two repositories' files in one Compose project resolve against one tree, `../sibling` lands in `<repo>/.worktrees/` (now refused instead of a folder made in the main checkout, `AE:tests/untouched.test.ts`, red first), a bind source given by a variable is read as a named volume, a secret file named by a variable gets the tree prefixed — open as `road-to-environments-that-leave-the-project-untouched` 2.4. Contract `AE:docs/contracts/environment.md` § overlay, `AE:docs/manifest.md`.
 - [ ] **2.2 The engine spike, time-boxed.** Separate main containers were the owner's own
       expectation, so the mode is tried, not left to a gate nobody measures. Declared before it
       runs: a time-box of three working days; the subjects (fixture B and the owner's project,

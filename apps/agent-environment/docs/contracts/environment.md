@@ -732,7 +732,12 @@ still resolve and nothing outside the environment is on it; an external network
 only one service of the environment joins (its peers lived outside the stack) is
 named in `plan` under `networks`; bind sources and build contexts under a
 repository's main checkout move to the tree of the most specific repository that
-holds them (two repositories with the same root are refused); the wiring is then
+holds them (two repositories with the same root are refused), and a path in a
+tree stands for the same place in its repository's main checkout, so a nested
+repository's place in the outer tree reaches the nested repository's tree; a
+bind source or build context in a repository's `.worktrees/` folder but in no
+tree (a relative path that left the repository, resolved against the tree) is
+refused with the service and the path; the wiring is then
 compared with the project's model, and a pair of services that no longer reach
 each other, or a service on a network outside the environment, stops `up`
 before anything is created; the `name` of every network
