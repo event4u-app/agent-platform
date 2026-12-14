@@ -3,8 +3,7 @@
  * environment's state and id when one has a part in the folder the agent runs in; it opens that environment's card.
  */
 import { useEffect, useState } from "react";
-import { TriangleAlert } from "lucide-react";
-import { stateText } from "@event4u/environment-ui";
+import { CollisionLines, stateText, type CollisionReading } from "@event4u/environment-ui";
 
 import { cn } from "../lib/utils.js";
 import { t } from "../i18n/index.js";
@@ -61,7 +60,9 @@ export function EnvironmentChip({ cwd, readCollisions = environmentCollisions }:
         <Anchored onClose={() => setOpen(false)} className="absolute bottom-full right-0 z-30 mb-1 w-[360px]">
           <div role="dialog" aria-label={t("envcard.panel.label", { id: env.id })} className="rounded-[10px] border border-ac-line bg-ac-panel p-2 shadow-lg">
             <EnvironmentCards envs={[env]} />
-            <CollisionCheck answer={collisions} />
+            <div className="mt-2 px-1">
+              <CollisionLines reading={collisionReading(collisions)} />
+            </div>
           </div>
         </Anchored>
       )}
@@ -69,29 +70,14 @@ export function EnvironmentChip({ cwd, readCollisions = environmentCollisions }:
   );
 }
 
-/** What the collision check found for the session's folder; nothing while it reads or when the folder has no environment. */
-function CollisionCheck({ answer }: { answer: EnvironmentCollisionsAnswer | null }) {
-  if (!answer) return null;
-  const muted = (text: string) => <p className="mt-2 px-1 text-[11px] text-ac-muted">{text}</p>;
-  if (!answer.ok) return muted(t("envcard.collisions.failed"));
-  const { check, collisions } = answer.value;
-  if (check === null) return null;
-  if (check === "off") return muted(t("envcard.collisions.off"));
-  if (collisions.length === 0) return muted(t("envcard.collisions.none"));
-  return (
-    <div role="status" className="mt-2 rounded-md border border-ac-warn-line bg-ac-warn-tint px-2 py-1.5 text-[11px] text-ac-warn-text">
-      <p className="flex items-center gap-1.5 font-medium">
-        <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-        {t("envcard.collisions.title")}
-      </p>
-      <ul className="mt-1 space-y-0.5">
-        {collisions.map((c) => (
-          <li key={`${c.network}/${c.alias}`} className="break-words font-ac-mono">
-            {t("envcard.collisions.line", { alias: c.alias, network: c.network, projects: c.projects.join(", ") })}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-1">{t("envcard.collisions.hint")}</p>
-    </div>
-  );
+/**
+ * The answer for the session's folder as the shared reading (road-to-environments-that-leave-the-project-untouched 3.3):
+ * Agent Environment's window draws the same lines. No answer yet is still reading; null when the folder has no environment.
+ */
+export function collisionReading(answer: EnvironmentCollisionsAnswer | null): CollisionReading | null {
+  if (!answer) return { kind: "reading" };
+  if (!answer.ok) return { kind: "failed" };
+  const { environment, check, collisions } = answer.value;
+  if (environment === null || check === null) return null;
+  return { kind: "read", check, collisions };
 }
