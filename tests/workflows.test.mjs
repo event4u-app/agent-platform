@@ -372,7 +372,7 @@ test("the voice rows build the release ear and run the no-audio watcher against 
   assert.ok(load("ci.yml").jobs.result.needs.includes("nexus"), "a red voice row fails Platform result");
 });
 
-test("the git lock watch: pinned actions, a weekly run over three gits, and a released git's 'no' turns the run red", async () => {
+test("the git lock watch: pinned actions, a weekly run over three gits, and a released git's 'no' turns the run red", async (t) => {
   const { spawnSync } = await import("node:child_process");
   const os = await import("node:os");
   const wf = load("git-lock-versions.yml");
@@ -386,7 +386,9 @@ test("the git lock watch: pinned actions, a weekly run over three gits, and a re
   assert.equal(close.if, "always()");
   assert.equal(close.env.WHICH, "${{ matrix.git }}");
   assert.doesNotMatch(close.run, /\$\{\{/, "the script reads its inputs from the environment");
-  const run = (which, report) => {
+  // The step runs under bash on ubuntu; a test host without bash keeps the pins above and skips running it.
+  if (spawnSync("bash", ["-c", "true"]).status !== 0) return t.skip("no bash on PATH");
+  const run =(which, report) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-watch-"));
     try {
       if (report !== undefined) fs.writeFileSync(path.join(dir, `locks-${which}.md`), `| case |\n\n${report}\n`);
