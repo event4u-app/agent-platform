@@ -843,6 +843,70 @@ engine with the start's process killed during `create`, during a MariaDB copy (e
 and with the table and one of two rows put in at the hold point) and right after it,
 and with a plain `stop` → `start` (two-environments 1.4).
 
+### A command left running (road-to-two-environments-side-by-side 1.5)
+
+Killing the process that runs a start does not end the docker command it began: the
+`docker` child runs on, reparented, and a `docker exec` client that dies too leaves its
+process in the container running. The operation record cannot see this (it is settled
+as failed once its own process is gone), and the environment lock is a pid file a next
+taker clears for a dead holder. So the commands are recorded on their own:
+
+- Every docker command an `agent-environment` run makes (CLI, `--json`, MCP and the
+  windows all go through the same entry) is recorded under the home as
+  `commands/<pid>-<random>.json` — `owner` (this process), `pid` (the command's, written
+  the moment it is spawned), `at` (wall clock), `until` (the end of the time the command
+  was given, its timeout) and `args` (through the secret guard; withheld arguments name
+  every resource). The record is written before the spawn, so a process killed between
+  the two still leaves it, and removed when the command returns.
+- A record whose owner is gone and whose `pid` is still the process recorded is a command
+  left running. "Still the process": alive, and on macOS and Linux begun no later than
+  `at` (`ps -o etime`), so a pid the system gave to a later process does not count; on
+  Windows a live pid counts. A record whose command ended is deleted by the next reader;
+  one whose pid was never written counts until its `until`.
+- A command left running belongs to the environment whose Compose project it names
+  (`compose -p <project>`) or one of whose databases its arguments name as a whole word
+  (a copy's SQL, a build's `-e <KEY>=<database>`).
+
+A start (`up`, `start`, the worker of `up --detach`) waits for those of its environment
+before it acts, with one `wait` event (`info`) per command: `waiting for a docker command
+left running by process <owner>, which is gone (process <pid>: docker …); it was given
+until <time>, and nothing runs beside it`. The template build waits the same way, under
+the project's template lock, for a command naming the template's database (another
+environment of the project may have begun it). Before a copy that a cut-off start marked
+in `copying` is checked, dropped or made again, the start reads the server container's
+processes (`/proc/*/cmdline`, by the container's own shell, with a script that holds no
+name) and waits for every one whose command line names that database: `waiting for a
+database client in <server> that still works on <db> (process <n> in the container: …)`;
+it was given until the mark's time plus the copy's timeout (10 minutes).
+
+Past the time it was given, the start refuses with the reason instead of waiting longer,
+and nothing beside the command runs: the result is `failed` with `reason` `wait: <env> is
+not started: <the command> still runs past the time it was given (<time>); no second
+command runs beside it. Let it finish, or end it (kill <pid>), then start again` (`data:`
+and `docker exec <server> kill <n>` for a client in the container). A start refused
+before it acted puts the cut-off start's `progress` back, so the next start says what it
+continues; `copying` stays, so the copy is still checked. `stop`, `remove`, `switch`,
+`repair`, `share`, `lifetime` and `reset` refuse at once (exit 3): `<env>: <the command>
+still runs; no second command runs beside it. Let it finish, or end it (kill <pid>);
+agent-environment up <env> waits for it`. Ending a share is not held back (it ends on
+time, a safety floor), nor are the sweep's record-only writes.
+
+Why records and not the engine's own view: Compose keeps no server-side marker of a
+running `compose` command, and the processes are this machine's. Why a wait bounded by
+the command's own timeout: the killed process would have given up then; a command still
+running past it has no parent left to end it, and the person decides. Proven on the
+FakeEngine, where the cut is exact (`tests/left-running.test.ts`), and on the real
+engine with the start's process killed while its MariaDB copy waits on a table lock the
+test holds (the `docker exec` alive, and killed too), and while its template build's
+seed waits on a user lock the test holds (`tests/cut-real-engine.test.ts`); in each the
+reopen waits, nothing else runs against the database or the Compose project, and once
+the test releases the lock the reopen goes on (a copy the command finished is checked and
+kept).
+
+Not covered (two-environments 1.6): a template build whose `docker compose run` client
+died while its seed container runs on — the client's record is gone and the seed connects
+over the network, so neither check sees it.
+
 ### Repair one part
 
 `repair [<env>] <service>` works on a `ready` or `degraded` environment (refused
