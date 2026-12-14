@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { names, sameProcess } from "../src/in-flight.js";
+import { leftRunning, names, sameProcess } from "../src/in-flight.js";
 import { cli, type Clock, type Fixture, filesBelow, fixture, MANIFEST, mkTree, type Result, START, TEMPLATE } from "./helpers.js";
 
 const DEAD = 2147483646;
@@ -314,4 +314,23 @@ test("1.5 review: a command record that cannot be read is removed once it is a m
   assert.equal((await cli(f, ["stop", ID, "--json"], { tty: true })).code, 0);
   assert.equal(fs.existsSync(old), false, "an unreadable record older than a minute is gone");
   assert.equal(fs.existsSync(fresh), true, "a younger one is left: a minute's grace before a file no run wrote is removed");
+});
+
+test("1.5 review: a record whose pid was never written is the process running exactly its arguments, or nothing", { skip: process.platform === "win32" && "processes are not looked up by their arguments on Windows; such a record counts until its time ends there" }, async (t) => {
+  const f = project(t);
+  const env = { EVENT4U_ENVIRONMENT_HOME: f.home };
+  const dir = path.join(f.home, "commands");
+  fs.mkdirSync(dir, { recursive: true });
+  const running = command(t);
+  const at = Date.now();
+  const until = START + 3_600_000;
+  // The stand-in runs `node -e setInterval(() => {}, 1 << 30)`: a killed process recorded it and died before its pid.
+  fs.writeFileSync(path.join(dir, "1-runs.json"), JSON.stringify({ schema: 1, owner: DEAD, pid: null, at, until, args: ["-e", "setInterval(() => {}, 1 << 30)"] }));
+  fs.writeFileSync(path.join(dir, "1-never.json"), JSON.stringify({ schema: 1, owner: DEAD, pid: null, at, until, args: ["compose", "-p", "ae-never-spawned-0", "up"] }));
+
+  const left = leftRunning(env, new Date(START), () => true).map((l) => path.basename(l.file));
+  assert.deepEqual(left, ["1-runs.json"], "the one whose arguments a live process runs counts, well before its time ends");
+  assert.equal(fs.existsSync(path.join(dir, "1-never.json")), false, "one no process runs is gone at once, not waited for until its time ends");
+  await end(running);
+  assert.deepEqual(leftRunning(env, new Date(START), () => true), [], "once that process ended, the record is gone too");
 });

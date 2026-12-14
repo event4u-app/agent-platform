@@ -104,6 +104,25 @@ export function sameProcess(pid: number, at: number): boolean {
   return Date.now() - age * 1000 <= at + 2_000;
 }
 
+const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
+ * For a record whose pid was never written (its process was killed between the record and the spawn): whether a live
+ * process runs exactly its arguments, after any program (`docker` or its full path). Null where the process table is
+ * not read this way (Windows, or ps missing): the record then counts until its time ends.
+ */
+function runsArgs(args: readonly string[]): boolean | null {
+  if (process.platform === "win32") return null;
+  let out: string;
+  try {
+    out = execFileSync("ps", ["-axww", "-o", "args="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, maxBuffer: 64 << 20 });
+  } catch {
+    return null;
+  }
+  const want = ` ${flat(args.join(" "))}`;
+  return out.split("\n").some((l) => flat(l).endsWith(want) && !/^\S*ps /.test(flat(l)));
+}
+
 export interface LeftRunning {
   file: string;
   rec: CommandRecord;
@@ -142,7 +161,7 @@ export function leftRunning(env: Env, now: Date, names: (rec: CommandRecord) => 
       continue;
     }
     if (sameProcess(rec.owner, rec.at)) continue;
-    const runs = rec.pid === null ? now.getTime() < rec.until : sameProcess(rec.pid, rec.at);
+    const runs = rec.pid !== null ? sameProcess(rec.pid, rec.at) : (rec.args !== null ? runsArgs(rec.args) : null) ?? now.getTime() < rec.until;
     if (!runs) {
       fs.rmSync(file, { force: true });
       continue;
