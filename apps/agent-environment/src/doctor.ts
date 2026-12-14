@@ -3,7 +3,7 @@
 // product does not own. It deletes nothing.
 import * as path from "node:path";
 
-import { CACHE_LABEL, DEPENDENCY_DIRS, L, listResources, type Resource } from "./compose.js";
+import { CACHE_LABEL, DEPENDENCY_DIRS, L, listContainers, listResources, type Resource } from "./compose.js";
 import type { Engine } from "./engine.js";
 import { EnvError } from "./errors.js";
 import type { Manifest } from "./manifest.js";
@@ -11,7 +11,7 @@ import { fixesHostPort, maskInterpolation, readTemplate, readYamlSource, variabl
 import type { EnvRecord } from "./state.js";
 
 export interface Finding {
-  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable" | "share-address" | "share-open" | "share-unreachable";
+  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable" | "exposed-main-port" | "share-address" | "share-open" | "share-unreachable";
   file: string;
   line: number;
   detail: string;
@@ -93,6 +93,28 @@ export async function engineFindings(engine: Engine, states: readonly EnvRecord[
     } else if (!known.has(id)) orphans.push({ check: "orphaned", file: "(engine)", line: 0, detail: `${r.kind} ${r.name} carries the label of ${id}, which has no state in this home` });
   }
   return { orphans, notOwned };
+}
+
+const MAIN_PORTS: Record<number, string> = { 5432: "postgres", 3306: "mysql", 6379: "redis", 11211: "memcached", 27017: "mongodb" };
+const EVERY_INTERFACE = new Set(["", "0.0.0.0", "::", "[::]"]);
+
+/** Containers outside Agent Environment that publish a database or cache port on every interface. */
+export async function exposedMainPorts(engine: Engine): Promise<Finding[]> {
+  const out: Finding[] = [];
+  for (const c of await listContainers(engine, { owned: false })) {
+    if (L.id in c.labels || CACHE_LABEL in c.labels) continue;
+    const seen = new Set<string>();
+    for (const entry of (c.ports ?? "").split(",")) {
+      const m = /^\s*(?:(.*):)?(\d+)(?:-\d+)?->(\d+)(?:-\d+)?\//.exec(entry);
+      if (!m) continue;
+      const address = m[1] ?? "";
+      const kind = MAIN_PORTS[Number(m[3])];
+      if (!kind || !EVERY_INTERFACE.has(address) || seen.has(m[2] as string)) continue;
+      seen.add(m[2] as string);
+      out.push({ check: "exposed-main-port", file: "(engine)", line: 0, detail: `${c.name} publishes ${kind} ${m[2]} on ${address || "0.0.0.0"} (every interface); anyone on the network reaches it` });
+    }
+  }
+  return out;
 }
 
 export const engineError = (e: unknown): string => (e instanceof EnvError ? e.message : (e as Error).message);

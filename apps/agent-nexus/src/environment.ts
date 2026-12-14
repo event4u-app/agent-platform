@@ -24,7 +24,10 @@ import { agentSearchPath } from "./agent-path.js";
 import { probeRoot } from "./other-product.js";
 import { findOnPath } from "./tooling.js";
 
-export const ENVIRONMENT_CONTRACT = 1;
+/** The Agent Environment contract this Nexus speaks; 2 adds sources, reachable and verified to a record. */
+export const ENVIRONMENT_CONTRACT = 2;
+/** Agent Environment answers Nexus still reads: 1 lacks the three statements, every other field is the same. */
+export const ENVIRONMENT_CONTRACTS_READ: readonly number[] = [1, 2];
 export const ENVIRONMENT_INSTALL = "npm install -g @event4u/agent-environment";
 /** The capability `status --json` names when Agent Environment honours the removal claim; its `REMOVAL_CLAIM_CAPABILITY` is the same (a root test keeps them equal). */
 export const REMOVAL_CLAIM_CAPABILITY = "removal-claim";
@@ -219,7 +222,7 @@ export function callEnvironment(args: string[], deps: EnvironmentDeps = {}): Env
     return { kind: "unavailable", reason: r.status === 0 ? "not-json" : "failed" };
   }
   if (typeof json !== "object" || json === null || Array.isArray(json)) return { kind: "unavailable", reason: "not-json" };
-  if ((json as { contract?: unknown }).contract !== ENVIRONMENT_CONTRACT) return { kind: "unavailable", reason: "contract" };
+  if (!ENVIRONMENT_CONTRACTS_READ.includes((json as { contract?: unknown }).contract as number)) return { kind: "unavailable", reason: "contract" };
   return { kind: "json", exit: r.status, json: json as Record<string, unknown> };
 }
 

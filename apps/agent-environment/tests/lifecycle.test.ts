@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { cli, filesBelow, fixture, SECRET, START } from "./helpers.js";
+import { cli, filesBelow, fixture, mkTree, SECRET, START } from "./helpers.js";
 
 test("up prints an operation id first, then progress lines, and ends ready", async (t) => {
   const f = fixture(t);
@@ -16,7 +16,7 @@ test("up prints an operation id first, then progress lines, and ends ready", asy
   assert.match(lines[0].op, /^op-\d{14}-[0-9a-f]{6}$/);
   assert.equal(lines[0].env, "shop.main");
   assert.equal(lines[0].joined, false);
-  assert.ok(lines.every((l) => l.contract === 1));
+  assert.ok(lines.every((l) => l.contract === 2));
   const steps = lines.filter((l) => l.event === "progress" && l.status === "done").map((l) => l.step);
   assert.deepEqual(steps, ["render", "model", "create", "data", "start", "probe"]);
   const result = lines.at(-1);
@@ -125,7 +125,8 @@ test("remove keeps data and slot; remove --data by a person leaves nothing behin
   assert.deepEqual(f.engine.owned(), { containers: [], volumes: [], networks: [] });
   assert.ok(!f.engine.databases.has("ae_shop_0_main"));
   assert.ok(f.engine.containers.has("someone-else") && f.engine.volumes.has("other_data"), "nothing it does not own was touched");
-  assert.deepEqual(filesBelow(f.home).map((p) => path.relative(f.home, p)), ["slots.json"]);
+  // The home's own stores stay: the slot table and the capacity shadow log (3.5), both removed with the home.
+  assert.deepEqual(filesBelow(f.home).map((p) => path.relative(f.home, p)).sort(), ["capacity-shadow.jsonl", "slots.json"]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.home, "slots.json"), "utf8")).slots, []);
   assert.equal((await cli(f, ["status", "--json"])).json().environments.length, 0);
 });
@@ -184,6 +185,7 @@ test("an operation whose process is gone is failed by the next call", async (t) 
 test("eight environments take eight slots and ports; names never collide", async (t) => {
   const f = fixture(t);
   const ports = new Set<number>();
+  mkTree(f, ...Array.from({ length: 8 }, (_, i) => `t${i}`));
   for (let i = 0; i < 8; i++) {
     const r = await cli(f, ["up", "--tree", `t${i}`, "--json"]);
     assert.equal(r.code, 0, r.stderr);
@@ -197,6 +199,7 @@ test("eight environments take eight slots and ports; names never collide", async
 
 test("the lifetime: --for, the manifest, then the built-in; never is a person's act", async (t) => {
   const f = fixture(t);
+  mkTree(f, "x");
   const four = (await cli(f, ["up", "--for", "4h", "--json"])).lines().at(-1);
   assert.equal(four.lifetime.value, "4h");
   assert.equal(four.lifetime.source, "flag");

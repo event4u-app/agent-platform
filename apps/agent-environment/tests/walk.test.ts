@@ -45,7 +45,7 @@ test("the environment section is the manifest: it parses, and takes the member a
   const s = envRepo(t, PROJECT + ENVIRONMENT);
   const m = parseManifest(fs.readFileSync(s.file, "utf8"), s.file);
   assert.equal(m.project, "shop");
-  assert.deepEqual(m.repositories, { api: { path: s.main, main: true } });
+  assert.deepEqual(m.repositories, { api: { path: s.main, main: true, role: "required" } });
   assert.equal(m.projectSection?.main, "api");
 });
 
@@ -55,7 +55,7 @@ test("plan from deep inside a member reads the environment repository's manifest
   assert.equal(r.code, 0, r.stderr);
   const p = r.json().plan;
   assert.equal(p.manifest, s.file);
-  assert.deepEqual(p.parts, [{ repository: "api", dir: s.main, source: "main" }]);
+  assert.deepEqual(p.parts, [{ repository: "api", dir: s.main, source: "main", role: "required" }]);
 });
 
 test("a manifest nearer the folder wins over the environment repository above; --manifest wins over both", async (t) => {

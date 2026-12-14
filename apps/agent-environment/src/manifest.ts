@@ -23,7 +23,12 @@ export interface Repository {
   /** Absolute path of the main checkout. */
   path: string;
   main: boolean;
+  /** required (default): a start without its tree is refused; dependency: may run from the main checkout. */
+  role: RepositoryRole;
 }
+
+export type RepositoryRole = "required" | "dependency";
+export const REPOSITORY_ROLES: readonly RepositoryRole[] = ["required", "dependency"];
 
 export type Delivery = { kind: "environment" } | { kind: "file"; path: string };
 
@@ -42,6 +47,20 @@ export interface Route {
   service: string;
   port: number;
   strip: boolean;
+}
+
+/** A check the project names (road-to-an-environment-that-says-what-it-runs 2.1): what a route must answer for the environment to count as verified. */
+export interface Check {
+  path: string;
+  /** HTTP status codes that pass; a redirect passes only when its status is listed (and `location` matches when given). */
+  status: number[];
+  /** Text the answer's body must contain (a marker the right service prints), null: not checked. */
+  text: string | null;
+  /** For a listed redirect: the Location it must point to (a prefix, path or URL), null: any. */
+  location: string | null;
+  timeoutSec: number;
+  /** A required check that fails makes the environment degraded; an optional one is shown only. */
+  required: boolean;
 }
 
 export interface GatewaySpec {
@@ -113,6 +132,8 @@ export interface SwitchSpec {
   /** dev: the repository whose tree is compared, and the front-end paths in it. */
   repository: string | null;
   paths: string[];
+  /** dev: a path behind the gateway where the built assets say which commit and time they were built from (1.4); null: not read. */
+  marker?: string | null;
 }
 
 export const ENGAGED: Readonly<Record<SwitchSpec["kind"], readonly string[]>> = { switch: ["on"], stack: ["shared", "own"], dev: ["watch"] };
@@ -150,6 +171,8 @@ export interface Manifest {
   /** `class`: synthetic or real, the record's data class derives from it (roadmap 7.5, 8.2); null when the manifest does not say. */
   data: { server: DataServer | null; databases: DatabaseSpec[]; caches: string[]; template: TemplateSpec | null; class: DataClass | null };
   links: Link[];
+  /** The project's own checks (2.1); empty: none, the status says "not checked". */
+  checks: Check[];
   switches: Record<string, SwitchSpec>;
   dependencies: Record<string, DependencySpec>;
   effects: EffectsSpec;
@@ -253,6 +276,11 @@ function envSpec(r: Reader, v: unknown, where: string): EnvSpec {
 }
 
 /** Parses and checks a manifest's text; `file` is its absolute path. */
+function noEmptySegment(r: Reader, p: string, where: string): string {
+  if (p.includes("//")) r.bad(where, "a path without an empty segment (//)");
+  return p;
+}
+
 export function parseManifest(text: string, file: string): Manifest {
   let doc: unknown;
   try {
@@ -329,7 +357,7 @@ export function parseProjectFile(text: string, dir: string, file = path.join(dir
 }
 
 function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "checks", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -337,10 +365,12 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
   const repositories: Record<string, Repository> = {};
   for (const [k, v] of Object.entries(r.map(top.repositories, "repositories"))) {
     if (!NAME.test(k)) r.bad("repositories", `${JSON.stringify(k)} is no repository name`);
-    const o = r.obj(v, `repositories.${k}`, ["path", "main"]);
-    repositories[k] = { path: path.resolve(dir, r.str(o.path, `repositories.${k}.path`)), main: r.bool(o.main, `repositories.${k}.main`, false) };
+    const o = r.obj(v, `repositories.${k}`, ["path", "main", "role"]);
+    const role = o.role === undefined ? "required" : r.str(o.role, `repositories.${k}.role`);
+    if (!(REPOSITORY_ROLES as readonly string[]).includes(role)) r.bad(`repositories.${k}.role`, `required or dependency, not ${JSON.stringify(role)}`);
+    repositories[k] = { path: path.resolve(dir, r.str(o.path, `repositories.${k}.path`)), main: r.bool(o.main, `repositories.${k}.main`, false), role: role as RepositoryRole };
   }
-  if (Object.keys(repositories).length === 0) repositories.main = { path: dir, main: true };
+  if (Object.keys(repositories).length === 0) repositories.main = { path: dir, main: true, role: "required" };
   const mains = Object.entries(repositories).filter(([, v]) => v.main);
   if (Object.keys(repositories).length === 1 && mains.length === 0) (Object.values(repositories)[0] as Repository).main = true;
   else if (mains.length !== 1) r.bad("repositories", "exactly one repository is main: true");
@@ -424,6 +454,24 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
     return { from: r.str(o.from, `links[${i}].from`, NAME), to: r.str(o.to, `links[${i}].to`, NAME), probe, timeoutSec: timeout };
   });
 
+  const checks = r.list(top.checks, "checks").map((x, i): Check => {
+    const w = `checks[${i}]`;
+    const o = r.obj(x, w, ["path", "status", "text", "location", "timeout", "required"]);
+    const p = r.str(o.path, `${w}.path`, ROUTE);
+    if (p.includes("//")) r.bad(`${w}.path`, "a path without an empty segment (//)");
+    if (!routes.some((rt) => p === rt.path || p.startsWith(rt.path.endsWith("/") ? rt.path : `${rt.path}/`))) r.bad(`${w}.path`, `${p} is behind no gateway route (routes: ${routes.map((rt) => rt.path).join(", ")})`);
+    const raw = o.status === undefined ? [200] : Array.isArray(o.status) ? o.status : [o.status];
+    const status = raw.map((v) => Number(v));
+    if (!status.length || status.some((n) => !Number.isInteger(n) || n < 100 || n > 599)) r.bad(`${w}.status`, "HTTP status codes, 100 to 599");
+    const timeout = o.timeout === undefined ? 10 : Number(o.timeout);
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 300) r.bad(`${w}.timeout`, "seconds, 1 to 300");
+    const text = o.text === undefined ? null : r.str(o.text, `${w}.text`);
+    if (text !== null && (text.length === 0 || text.length > 200)) r.bad(`${w}.text`, "1 to 200 characters");
+    const location = o.location === undefined ? null : r.str(o.location, `${w}.location`);
+    if (location !== null && !status.some((n) => n >= 300 && n < 400)) r.bad(`${w}.location`, "a location needs a redirect status (3xx) in status");
+    return { path: p, status: [...new Set(status)], text, location, timeoutSec: timeout, required: r.bool(o.required, `${w}.required`, true) };
+  });
+
   const switches = parseSwitches(r, top.switches, top.dev_servers, repo);
   const dependencies: Record<string, DependencySpec> = {};
   for (const [svc, v] of Object.entries(r.map(top.dependencies, "dependencies"))) {
@@ -451,7 +499,7 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, checks, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
 }
 
 function relPath(r: Reader, v: unknown, where: string): string {
@@ -511,7 +559,7 @@ function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | 
     if (!NAME.test(k)) r.bad("dev_servers", `${JSON.stringify(k)} is no name`);
     if (k in out) r.bad("dev_servers", `${k} is also a switch`);
     const w = `dev_servers.${k}`;
-    const o = r.obj(v, w, ["repository", "paths", "services", "watch", "built", "requires"]);
+    const o = r.obj(v, w, ["repository", "paths", "services", "watch", "built", "requires", "marker"]);
     const paths = r.list(o.paths, `${w}.paths`).map((p, i) => relPath(r, p, `${w}.paths[${i}]`));
     if (!paths.length) r.bad(`${w}.paths`, "name the front-end paths whose change gives this tree its own watcher");
     const services = r.list(o.services, `${w}.services`).map((s, i) => r.str(s, `${w}.services[${i}]`, NAME));
@@ -526,6 +574,7 @@ function parseSwitches(r: Reader, sw: unknown, dev: unknown, repo: (v: string | 
       requires: r.list(o.requires, `${w}.requires`).map((s, i) => r.str(s, `${w}.requires[${i}]`, NAME)),
       repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`),
       paths,
+      marker: o.marker === undefined ? null : noEmptySegment(r, r.str(o.marker, `${w}.marker`, ROUTE), `${w}.marker`),
     };
   }
   const owner = new Map<string, string>();

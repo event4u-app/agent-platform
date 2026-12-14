@@ -72,10 +72,37 @@ export async function statusCommand(c: Ctx): Promise<number> {
   const warnings = warningsOf([rec], now, lead);
   const v = withShare(c, await statusOf(c.env, c.deps, rec, c.a.flags.has("services")));
   const human = `${row(v)}  tree ${v.tree}, slot ${v.slot}, compose project ${v.composeProject}
-${Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n")}
-${v.weight ? `  expected memory ≈ ${v.weight.memoryMiB} MiB\n` : ""}${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
+${sourceLines(v)}
+${statementLines(v)}${v.weight ? `  expected memory ≈ ${v.weight.memoryMiB} MiB\n` : ""}${v.links.map((l) => `  ${l.from} → ${l.to}: ${l.ok ? "answered" : `broken (${l.detail})`}`).join("\n")}${v.services ? `\n${v.services.map((s) => `  ${s.service}: ${s.state}${s.health ? ` (${s.health})` : ""}`).join("\n")}` : ""}
 `;
   return c.emit({ environment: v, warnings }, `${human}${warnText(warnings)}`);
+}
+
+/** Per repository: folder, origin, HEAD and dirtiness (1.2); per built service its Dockerfile and image (1.3). A record written before 1.2 shows its trees. */
+function sourceLines(v: EnvRecord): string {
+  const src = v.sources;
+  if (!src?.repositories.length) return Object.entries(v.trees).map(([k, t]) => `  ${k}: ${t.dir} (${t.source})`).join("\n");
+  const origin = (o: string): string => (o === "main" ? "main checkout" : o === "tree" ? "tree" : "--tree");
+  const repos = src.repositories.map((r) => `  ${r.repository}: ${r.path} (${origin(r.origin)}${r.role === "dependency" ? ", dependency" : ""}) ${r.head ? `at ${r.head.slice(0, 12)}${r.dirty ? ", uncommitted changes" : ""}` : "HEAD unknown"}`);
+  const builds = src.builds.map((b) => `  build ${b.service}: ${b.dockerfile} ${b.dockerfileDigest ? b.dockerfileDigest.slice(0, 12) : "missing"}${Object.keys(b.lockfiles).length ? `, ${Object.keys(b.lockfiles).join(", ")}` : ""}${b.image ? `; image ${b.image.replace(/^sha256:/, "").slice(0, 12)}` : ""}`);
+  return [...repos, ...builds].join("\n");
+}
+
+/** The three statements (2.2): which sources run, whether the gateway answers, whether the project's checks passed. */
+function statementLines(v: EnvRecord): string {
+  const src = v.sources?.repositories ?? [];
+  const sources = src.length ? `the trees asked for (${src.map((r) => `${r.repository} ${r.origin === "main" ? "main checkout" : r.origin}`).join(", ")})` : "not recorded";
+  const reach = v.reachable ? (v.reachable.ok ? `yes, at ${v.reachable.at}` : `no — ${v.reachable.detail}`) : "not probed";
+  const ver = v.verified === null || v.verified === undefined ? "not checked (the manifest names no checks)" : v.verified.ok ? `yes, ${v.verified.detail}, at ${v.verified.at}` : `no — ${v.verified.detail}`;
+  const failed = v.verified?.checks.filter((c) => !c.ok).map((c) => `    check ${c.path}${c.required ? "" : " (optional)"}: ${c.detail}`) ?? [];
+  // 4.2: the effective deadlines, each with its value and source.
+  const k = v.clocks;
+  const deadlines = `  lifetime   ${k.lifetime.value} (${k.lifetime.source}), ${k.lifetime.deadline ? `stops ${k.lifetime.deadline}` : "no deadline"}\n  retention  ${k.retention.value} (${k.retention.source}) after it stops${k.retention.deadline ? `, removed after ${k.retention.deadline}` : ""}\n  share      ${k.share.value} (${k.share.source})${k.share.deadline ? `, shared until ${k.share.deadline}` : ", not shared"}\n`;
+  const t = v.template;
+  const data = t ? `  data       ${v.dataClass ?? "class not declared"}${v.dataClassSource ? ` (${v.dataClassSource})` : ""}; ${t.source === "seed" ? `built from the seed into ${t.database}${t.key ? `, key ${t.key.slice(0, 12)}` : ""}` : `copied from the template database ${t.database}`}${t.createdAt ? `, created ${t.createdAt}` : ""}\n` : "";
+  const assets = (v.assets ?? []).map((a) => `  assets     ${a.switch} (${a.state}): ${a.detail}${a.builtAt ? `, at ${a.builtAt}` : ""}\n`).join("");
+  const statements = v.reachable === undefined && v.verified === undefined ? "" : `  sources    ${sources}\n  reachable  ${reach}\n  verified   ${ver}\n`;
+  return `${statements}${failed.map((l) => `${l}\n`).join("")}${deadlines}${data}${assets}`;
 }
 
 export function urlCommand(c: Ctx): number {

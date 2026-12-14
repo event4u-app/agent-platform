@@ -3,6 +3,7 @@ import { leftText } from "../format.js";
 import { fmtTime, t, useLang, type TKey } from "../i18n/index.js";
 import { activeClock, msLeft } from "../lifetime.js";
 import { StateBadge } from "./StateBadge.js";
+import { Statements } from "./Statements.js";
 
 export interface EnvironmentCardProps {
   env: EnvironmentRecord;
@@ -23,6 +24,8 @@ export interface EnvironmentCardProps {
   onCloseLogs?: () => void;
   /** An operation of this card is under way: its buttons wait. */
   busy?: boolean;
+  /** The detail view: each repository of the source record and every failing check on its own line. */
+  detail?: boolean;
 }
 
 const PART_KEYS: Record<string, TKey> = { main: "env.card.part.main", tree: "env.card.part.tree", flag: "env.card.part.flag" };
@@ -77,7 +80,7 @@ function SharingLine({ env }: { env: EnvironmentRecord }) {
   );
 }
 
-export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, onSwitch, onLogs, logs, onCloseLogs, busy }: EnvironmentCardProps) {
+export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onExtend, onRemove, onSwitch, onLogs, logs, onCloseLogs, busy, detail = false }: EnvironmentCardProps) {
   useLang();
   const running = RUNNING_STATES.includes(env.state);
   const warnings = env.warnings ?? [];
@@ -114,6 +117,7 @@ export function EnvironmentCard({ env, now, onOpen, onCopy, onStart, onStop, onE
           </button>
         )}
       </div>
+      <Statements env={env} detail={detail} />
       <ClockLine env={env} now={now} />
       <SharingLine env={env} />
       {warnings.length > 0 && (
