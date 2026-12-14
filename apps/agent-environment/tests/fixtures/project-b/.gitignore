@@ -1,0 +1,3 @@
+config/local.ini
+modules/shared/
+.env

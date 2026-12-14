@@ -21,10 +21,12 @@ import { sweepCommand } from "./commands/sweep.js";
 import { opWorker, upCommand } from "./commands/up.js";
 import { switchCommand } from "./commands/switch.js";
 import { resetCommand } from "./commands/reset.js";
+import { actionsCommand, runCommand } from "./commands/run.js";
 import { cachesCommand } from "./commands/caches.js";
 import { whoamiCommand } from "./commands/whoami.js";
 import { homeCommand } from "./commands/home.js";
 import { projectCommand, setupCommand } from "./commands/project.js";
+import { profileCommand } from "./commands/profile.js";
 import { forwardCommand, machineCommand, shipCommand } from "./commands/machine.js";
 import { CONTRACT, type Ctx, type Io } from "./commands/context.js";
 import { engineFrom } from "./engine.js";
@@ -98,9 +100,9 @@ async function askTerminal(question: string): Promise<string | null> {
  * environment. Settings, home, whoami, doctor, caches and sweep always read this machine, so the
  * default can be read and changed here and this machine's own sweep keeps its own environments.
  */
-const DEFAULTED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "switch", "reset", "unshare", "share"]);
+const DEFAULTED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "switch", "reset", "unshare", "share", "actions", "run"]);
 
-const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup", "machine", "__ship"]);
+const NO_SWEEP = new Set(["help", "__op", "__supervise", "mcp", "whoami", "home", "project", "setup", "machine", "__ship", "profile"]);
 
 async function dispatch(command: string, c: Ctx): Promise<number> {
   switch (command) {
@@ -122,6 +124,10 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return urlCommand(c);
     case "logs":
       return logsCommand(c);
+    case "actions":
+      return actionsCommand(c);
+    case "run":
+      return runCommand(c);
     case "doctor":
       return doctorCommand(c);
     case "sweep":
@@ -158,6 +164,8 @@ async function dispatch(command: string, c: Ctx): Promise<number> {
       return machineCommand(c);
     case "__ship":
       return shipCommand(c);
+    case "profile":
+      return profileCommand(c);
     default:
       throw new EnvError(EXIT.usage, `unknown command ${JSON.stringify(command)}`);
   }

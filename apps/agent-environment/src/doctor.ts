@@ -11,7 +11,7 @@ import { fixesHostPort, maskInterpolation, readTemplate, readYamlSource, variabl
 import type { EnvRecord } from "./state.js";
 
 export interface Finding {
-  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable" | "exposed-main-port" | "share-address" | "share-open" | "share-unreachable";
+  check: "fixed-container-name" | "published-port" | "external-network" | "external-volume" | "absolute-host-path" | "privileged" | "variable-without-source" | "dependency-mount" | "outbound-without-catcher" | "orphaned" | "unreadable" | "share-address" | "share-open" | "share-unreachable" | "exposed-main-port" | "alias-collision" | "foreign-writer";
   file: string;
   line: number;
   detail: string;
@@ -56,7 +56,7 @@ export function fileFindings(m: Manifest, composeDir: string): Finding[] {
       }
     }
     for (const [name, n] of Object.entries((s.data.networks ?? {}) as Record<string, any>)) {
-      if (n?.external) out.push({ check: "external-network", file, line: s.line(["networks", name]), detail: `network ${name} is external and shared by everything on it; the overlay leaves it out` });
+      if (n?.external) out.push({ check: "external-network", file, line: s.line(["networks", name]), detail: `network ${name} is external and shared by everything on it; the overlay gives each environment its own network ${name} with the same aliases` });
     }
     for (const [name, v] of Object.entries((s.data.volumes ?? {}) as Record<string, any>)) {
       if (v?.external) out.push({ check: "external-volume", file, line: s.line(["volumes", name]), detail: `volume ${name} is external: every environment would share its data` });

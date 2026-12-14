@@ -50,6 +50,10 @@ export const ARGS = {
   stop: (id: string, machine: string = LOCAL_MACHINE): string[] => ["stop", id, "--machine", machine, "--json"],
   /** `lifetime <env> --extend <duration>`: moves the running deadline (an hour, as the warning suggests). */
   extend: (id: string, by: string = EXTEND_BY, machine: string = LOCAL_MACHINE): string[] => ["lifetime", id, "--extend", by, "--machine", machine, "--json"],
+  /** The named actions of an environment and its address (untouched 3.1); reads only. */
+  actions: (id: string, machine: string = LOCAL_MACHINE): string[] => ["actions", id, "--machine", machine, "--json"],
+  /** One named action in its containers; never shell, which needs a terminal (the CLI refuses it with --json too). */
+  run: (id: string, action: string, machine: string = LOCAL_MACHINE): string[] => ["run", id, action, "--machine", machine, "--json"],
   settings: (): string[] => ["settings", "--json"],
   /** The CLI's keys are `clock.<name>` (contract § Settings). */
   setSetting: (key: SettingKey, value: string): string[] => ["settings", "set", `clock.${key}`, value, "--json"],
@@ -146,6 +150,44 @@ export async function stop(id: string, machine: string = LOCAL_MACHINE): Promise
 
 export async function extend(id: string, machine: string = LOCAL_MACHINE): Promise<void> {
   await runCli(ARGS.extend(id, EXTEND_BY, machine));
+}
+
+/** One named action as `actions --json` lists it. */
+export interface ActionInfo {
+  name: string;
+  service: string | null;
+  command: string[];
+  mode: "exec" | "run";
+  description: string | null;
+  builtIn: boolean;
+  interactive: boolean;
+}
+
+/** What `run --json` answers: the action's own exit code and its output (foreign text, newest kept). */
+export interface ActionResult {
+  action: string;
+  exit: number;
+  output: string;
+  truncated: boolean;
+}
+
+export async function listActions(id: string, machine: string = LOCAL_MACHINE): Promise<ActionInfo[]> {
+  const o = JSON.parse(await runCli(ARGS.actions(id, machine))) as { actions?: ActionInfo[] };
+  return Array.isArray(o.actions) ? o.actions : [];
+}
+
+/** Runs one action; a non-zero exit is the action's result (its JSON has `exit`), not a failed call. */
+export async function runAction(id: string, action: string, machine: string = LOCAL_MACHINE): Promise<ActionResult> {
+  const out = await invoke<CliOut>("environment_cli", { args: ARGS.run(id, action, machine) });
+  type Answer = { exit?: unknown; output?: { text?: unknown; truncated?: unknown } };
+  let o: Answer | null = null;
+  try {
+    o = JSON.parse(out.stdout) as Answer;
+  } catch {
+    o = null;
+  }
+  if (!o || typeof o.exit !== "number") throw new CliError(errorOf(out.stdout) ?? (out.stderr.trim() || `agent-environment run exited ${out.code}`), out.code);
+  return { action, exit: o.exit, output: typeof o.output?.text === "string" ? o.output.text : "", truncated: o.output?.truncated === true };
 }
 
 export async function readSettings(): Promise<EnvironmentSettings> {

@@ -15,6 +15,7 @@ import {
   type SettingKey,
   type StartMachine,
 } from "@event4u/environment-ui";
+import { ActionsPanel } from "./ActionsPanel.js";
 import { t, useLang } from "./i18n/index.js";
 import * as ipc from "./ipc.js";
 
@@ -22,6 +23,9 @@ type Tab = "environments" | "start" | "machines" | "settings";
 
 /** How often the window reads `status --json` again while it is open. */
 export const POLL_MS = 15_000;
+
+/** The states in which an environment's containers run (the contract's RUNNING). */
+const RUNNING_STATES: ReadonlySet<string> = new Set(["starting", "ready", "degraded"]);
 
 const MANIFEST_PATH = /^(\/|[A-Za-z]:[\\/]).*\.ya?ml$/;
 const TREE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
@@ -133,6 +137,7 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
                   onExtend={(id) => void act(() => ipc.extend(id, where))}
                 />
               )}
+              {current && <ActionsPanel env={current.id} machine={where} running={RUNNING_STATES.has(current.state)} />}
             </div>
           ))}
         {tab === "start" && (

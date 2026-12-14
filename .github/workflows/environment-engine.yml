@@ -1,0 +1,86 @@
+name: Environment engine
+
+# Agent Environment's fixture projects on a real container engine
+# (road-to-two-environments-side-by-side.md 0.3, 2.4): project A and project B
+# (apps/agent-environment/tests/fixtures) start under Agent Environment from
+# linked worktrees, the fingerprint of every checkout is compared before, during
+# and after, the matrix of two environments side by side runs on both, and the
+# reproduced defects run as `todo` cases until their fixes land. Linux only: the runner's Docker isolates bridge networks natively, which
+# the decoy test relies on. Not part of "Platform result" (ci.yml), so it gates
+# no merge; it runs on a pull request that touches Agent Environment, nightly and
+# by hand. The tests touch only resources carrying their own run's labels.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 3 * * *"
+  pull_request:
+    paths:
+      - apps/agent-environment/src/**
+      - apps/agent-environment/tests/**
+      - apps/agent-environment/package.json
+      - apps/agent-environment/tsconfig*.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .node-version
+      - .github/workflows/environment-engine.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: environment-engine-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fixtures:
+    name: fixture projects on docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/agent-environment
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # Agent Environment and its one runtime dependency; prepare builds dist/.
+      - name: Install Agent Environment
+        run: pnpm install --frozen-lockfile --filter ./apps/agent-environment...
+        working-directory: .
+      - name: The engine
+        run: |
+          docker version --format 'engine {{.Server.Version}}'
+          docker compose version
+      - run: pnpm exec tsc -p tsconfig.test.json
+      - name: Fixture projects against the engine
+        env:
+          AE_DOCKER_TESTS: "1"
+        run: node --test --test-concurrency=2 dist-test/tests/tree-fingerprint.test.js dist-test/tests/pair-project-a.test.js dist-test/tests/pair-project-b.test.js dist-test/tests/pair-matrix.test.js
+      # Every test removes what it created: the environments (their id label), the decoy main stack and its
+      # test network, the hand-started copy (label pairtest), and the images Compose built (ae-* tags).
+      - name: Nothing left behind
+        if: always()
+        run: |
+          set -euo pipefail
+          set -f # the filters are words for docker, never file patterns
+          left=""
+          for q in "ps -a -q --filter label=dev.event4u.environment.id" \
+                   "volume ls -q --filter label=dev.event4u.environment.id" \
+                   "network ls -q --filter label=dev.event4u.environment.id" \
+                   "ps -a -q --filter label=pairtest" \
+                   "network ls -q --filter label=pairtest" \
+                   "ps -a -q --filter name=^shop-php$" \
+                   "image ls -q --filter reference=ae-*" \
+                   "image ls -q --filter reference=pairdecoy-*"; do
+            out="$(docker $q)"
+            if [ -n "$out" ]; then echo "left: docker $q"; echo "$out"; left=1; fi
+          done
+          if [ -n "$left" ]; then
+            echo "::error::resources left after the run"
+            exit 1
+          fi

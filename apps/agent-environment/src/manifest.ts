@@ -7,6 +7,8 @@ import * as path from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import { EnvError, refused, usage } from "./errors.js";
+import type { Env } from "./home.js";
+import { profileFor } from "./profile.js";
 import { isProjectFileData, type ManifestError, type Project, readProjectSections, SCHEMA } from "./project-file.js";
 
 export { type ManifestError, type Member, type ModuleRef, portableSegment, type Project, remoteProblem, WINDOWS_DEVICE } from "./project-file.js";
@@ -30,7 +32,24 @@ export interface Repository {
 export type RepositoryRole = "required" | "dependency";
 export const REPOSITORY_ROLES: readonly RepositoryRole[] = ["required", "dependency"];
 
-export type Delivery = { kind: "environment" } | { kind: "file"; path: string };
+/**
+ * `file`: a rendered file at a path of the repository's tree (untouched 1.2). Mounted into the service when one of its
+ * bind mounts holds that path; written into the tree only for a host-side tool (`host: true`, or no bind mount holds
+ * it), and then only where git ignores it and never over a file Agent Environment did not write.
+ */
+export type Delivery = { kind: "environment" } | { kind: "file"; path: string; host: boolean };
+
+/** Untouched 1.3: a rendered file mounted read-only at a container path; nothing is written into a tree. */
+export interface MountSpec {
+  /** Absolute path in the container. */
+  target: string;
+  /** The repository whose tree holds `template`; null: the manifest's folder. */
+  repository: string | null;
+  /** A file whose text is rendered (placeholders as in env values). */
+  template: string | null;
+  /** The text itself, rendered the same way. */
+  text: string | null;
+}
 
 export interface EnvSpec {
   /** The repository whose tree holds the template and receives a file delivery; null: the manifest's folder. */
@@ -182,9 +201,29 @@ export interface Manifest {
   forbiddenHosts: string[];
   /** Keys that switch a service's debug pages on; a share warns while one is on (roadmap 8.4). */
   debugKeys: string[];
+  /** `doctor.collisions`: false turns the alias-collision check off for this project (default on). */
+  doctor: { collisions: boolean };
   /** The project section when the manifest is an environment repository's file (environment-repository roadmap 1.1), else null. */
   projectSection: Project | null;
+  /** Untouched 1.3: service → rendered files mounted into it. */
+  mounts: Record<string, MountSpec[]>;
+  /** Untouched 1.4: services whose running container needs the host's keys (an ~/.ssh mount, the SSH agent); every other service starts without them. */
+  hostKeys: string[];
+  /** Named actions (`agent-environment run <env> <name>`), by name; logs and shell are built in and may be declared to override them. */
+  actions: Record<string, ActionSpec>;
 }
+
+/** One named action: a command run in one service of the environment's containers. */
+export interface ActionSpec {
+  /** The service it runs in; null only for shell, whose service is chosen at run time. */
+  service: string | null;
+  command: string[];
+  /** exec: in the running container; run: in a new one-off container of the service (`compose run --rm --no-deps`). */
+  mode: "exec" | "run";
+  description: string | null;
+}
+
+export const ACTION_NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
@@ -259,12 +298,12 @@ function envSpec(r: Reader, v: unknown, where: string): EnvSpec {
   for (const s of secrets) if (s in values) r.bad(`${where}.secrets`, `${s} is also given in values`);
   let deliver: Delivery = { kind: "environment" };
   if (o.deliver !== undefined && o.deliver !== null && o.deliver !== "environment") {
-    const d = r.obj(o.deliver, `${where}.deliver`, ["file"]);
+    const d = r.obj(o.deliver, `${where}.deliver`, ["file", "host"]);
     const file = r.str(d.file, `${where}.deliver.file`);
     if (path.isAbsolute(file) || file.split(/[\\/]/).includes("..")) r.bad(`${where}.deliver.file`, "a path inside the repository's tree, without ..");
     // A file in a tree is a file an agent reads; a secret goes only into the container environment.
     if (secrets.length) r.bad(`${where}.deliver`, "a file delivery carries no secrets; deliver them as environment");
-    deliver = { kind: "file", path: file };
+    deliver = { kind: "file", path: file, host: r.bool(d.host, `${where}.deliver.host`, false) };
   }
   return {
     repository: r.optStr(o.repository, `${where}.repository`, NAME),
@@ -357,7 +396,7 @@ export function parseProjectFile(text: string, dir: string, file = path.join(dir
 }
 
 function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Project | null): Manifest {
-  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "checks", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys"]);
+  const top = r.obj(doc, "manifest", ["version", "project", "repositories", "compose", "gateway", "env", "data", "links", "checks", "switches", "dev_servers", "dependencies", "queues", "mail", "outbound", "lifetime", "forbidden_hosts", "debug_keys", "mounts", "host_keys", "doctor", "actions"]);
   if (top.version !== MANIFEST_VERSION) r.bad("version", `expected ${MANIFEST_VERSION}; this agent-environment reads manifest version ${MANIFEST_VERSION}`);
   const dir = path.dirname(file);
   const project = r.str(top.project, "project", PROJECT_ID);
@@ -499,7 +538,61 @@ function parseFlat(doc: unknown, file: string, r: Reader, projectSection: Projec
 
   const debugKeys = r.list(top.debug_keys, "debug_keys").map((k, i) => r.str(k, `debug_keys[${i}]`, ENV_KEY));
 
-  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, checks, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, projectSection };
+  const mounts = parseMounts(r, top.mounts, repo);
+  const hostKeys = r.list(top.host_keys, "host_keys").map((s, i) => r.str(s, `host_keys[${i}]`, NAME));
+
+  const dr = r.obj(top.doctor, "doctor", ["collisions"]);
+  const doctor = { collisions: r.bool(dr.collisions, "doctor.collisions", true) };
+  const actions = parseActions(r, top.actions);
+
+  return { version: MANIFEST_VERSION, file, dir, project, repositories, compose, gateway, env, data: { server, databases, caches, template, class: klass as DataClass | null }, links, checks, switches, dependencies, effects, lifetime, lifetimeMaximum, forbiddenHosts, debugKeys, doctor, projectSection, mounts, hostKeys, actions };
+}
+
+/** Untouched 1.3: `mounts: { <service>: [ { target, template | text, repository } ] }`. */
+function parseMounts(r: Reader, v: unknown, repo: (v: string | null, where: string) => string | null): Record<string, MountSpec[]> {
+  const out: Record<string, MountSpec[]> = {};
+  for (const [svc, list] of Object.entries(r.map(v, "mounts"))) {
+    if (!NAME.test(svc)) r.bad("mounts", `${JSON.stringify(svc)} is no service name`);
+    const seen = new Set<string>();
+    out[svc] = r.list(list, `mounts.${svc}`).map((x, i) => {
+      const w = `mounts.${svc}[${i}]`;
+      const o = r.obj(x, w, ["target", "template", "text", "repository"]);
+      const target = r.str(o.target, `${w}.target`, /^\/[A-Za-z0-9._@+\/-]*[A-Za-z0-9._@+-]$/);
+      if (target.split("/").includes("..")) r.bad(`${w}.target`, "an absolute container path without ..");
+      if (seen.has(target)) r.bad(`${w}.target`, `${target} is mounted twice`);
+      seen.add(target);
+      const template = o.template === undefined || o.template === null ? null : relPath(r, o.template, `${w}.template`);
+      const text = o.text === undefined || o.text === null ? null : typeof o.text === "string" ? o.text : r.bad(`${w}.text`, "expected a text value");
+      if ((template === null) === (text === null)) r.bad(w, "give exactly one of template and text");
+      return { target, repository: repo(r.optStr(o.repository, `${w}.repository`, NAME), `${w}.repository`), template, text };
+    });
+  }
+  return out;
+}
+
+/** `actions:` (road-to-environments-that-leave-the-project-untouched 3.1): `{ <name>: { service, command, mode?, description? } }`. */
+function parseActions(r: Reader, v: unknown): Record<string, ActionSpec> {
+  const out: Record<string, ActionSpec> = {};
+  for (const [name, a] of Object.entries(r.map(v, "actions"))) {
+    if (!ACTION_NAME.test(name)) r.bad("actions", `${JSON.stringify(name)} is no action name (a-z first, then a-z, 0-9, - or _, at most 40)`);
+    const w = `actions.${name}`;
+    const o = r.obj(a, w, ["service", "command", "mode", "description"]);
+    const shell = name === "shell";
+    const service = shell ? r.optStr(o.service, `${w}.service`, NAME) : r.str(o.service, `${w}.service`, NAME);
+    let command: string[];
+    if (o.command === undefined || o.command === null) {
+      if (!shell) r.bad(`${w}.command`, "name the command, as a list or one line");
+      command = ["sh"];
+    } else command = Array.isArray(o.command) ? o.command.map((p, i) => r.str(p, `${w}.command[${i}]`)) : r.str(o.command, `${w}.command`).split(/\s+/).filter(Boolean);
+    if (!command.length) r.bad(`${w}.command`, "name the command, as a list or one line");
+    const mode = r.optStr(o.mode, `${w}.mode`) ?? "exec";
+    if (mode !== "exec" && mode !== "run") r.bad(`${w}.mode`, "exec (the running container) or run (a new one-off container)");
+    if (shell && mode !== "exec") r.bad(`${w}.mode`, "a shell opens in the running container: exec");
+    const description = r.optStr(o.description, `${w}.description`);
+    if (description !== null && (description.length > 200 || /[\r\n]/.test(description))) r.bad(`${w}.description`, "one line, at most 200 characters");
+    out[name] = { service, command, mode, description };
+  }
+  return out;
 }
 
 function relPath(r: Reader, v: unknown, where: string): string {
@@ -647,7 +740,15 @@ export const mainRepo = (m: Manifest): string => Object.entries(m.repositories).
  * The manifest for `cwd`: `--manifest`, else agent-environment.yml in `cwd` or a
  * folder above it, else in `<repo>-environment/` beside the checkout `cwd` is in.
  */
-export function findManifest(cwd: string, explicit?: string): string {
+/**
+ * The manifest for `cwd`, in this order: `--manifest`; an agent-environment.yml in `cwd` or above;
+ * the profile the home maps the folder to (profile.ts; only when `home` is given); an environment
+ * repository beside the checkout. A file in the folder walk wins over a profile: it is what a person
+ * sees in the folder, and a profile that silently shadowed it would run something else than the
+ * project states. A profile wins over the environment repository beside it: it is this machine's
+ * own deliberate choice, the neighbour folder only a convention.
+ */
+export function findManifest(cwd: string, explicit?: string, home?: Env): string {
   if (explicit) return path.resolve(cwd, explicit);
   let dir = path.resolve(cwd);
   let checkout: string | null = null;
@@ -659,12 +760,17 @@ export function findManifest(cwd: string, explicit?: string): string {
     if (up === dir) break;
     dir = up;
   }
+  const profile = home ? profileFor(home, cwd) : null;
+  if (profile) {
+    if (!fs.existsSync(profile.manifest)) throw usage(`the profile of ${profile.folder} names ${profile.manifest}, which is gone; agent-environment profile set <manifest> --folder ${profile.folder} points it at another, profile unset --folder ${profile.folder} removes it`);
+    return profile.manifest;
+  }
   if (checkout) {
     const main = mainCheckoutOf(checkout);
     const beside = path.join(path.dirname(main), `${path.basename(main)}-environment`, MANIFEST_NAME);
     if (fs.existsSync(beside)) return beside;
   }
-  throw usage(`no ${MANIFEST_NAME} in ${cwd} or above, and none in an environment repository beside it; agent-environment init proposes one (or give --manifest <file>)`);
+  throw usage(`no ${MANIFEST_NAME} in ${cwd} or above, and none in an environment repository beside it, and no profile for it; agent-environment init proposes one (or give --manifest <file>, or map the folder with agent-environment profile set <manifest>)`);
 }
 
 /** A tree at `<main>/.worktrees/<name>` belongs to `<main>`. */

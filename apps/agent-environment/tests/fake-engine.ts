@@ -15,6 +15,8 @@ interface Container extends Obj {
   service: string;
   state: "created" | "running" | "exited";
   ports?: string;
+  /** network → the aliases the container has there (`docker inspect` NetworkSettings.Networks). */
+  nets?: Record<string, string[]>;
 }
 
 export interface Call {
@@ -47,6 +49,17 @@ export class FakeEngine implements Engine {
   memTotal: number | undefined;
   /** `docker stats` MemUsage per container name (`512MiB`); a running container without one reads 0B. */
   memUsage = new Map<string, string>();
+  /** What a named action answers (`compose exec -T` past a link probe, `compose run --rm` without -e); default: exit 0, "ok". */
+  actionAnswer: ExecResult = { code: 0, stdout: "ok", stderr: "" };
+  /** Calls made on the terminal (`attach`): a shell, or an action a person follows. */
+  attached: string[][] = [];
+  /** The exit code `attach` answers. */
+  attachCode = 0;
+
+  async attach(args: readonly string[]): Promise<number> {
+    this.attached.push([...args]);
+    return this.attachCode;
+  }
 
   constructor(model: Record<string, any>) {
     this.model = model;
@@ -101,8 +114,26 @@ export class FakeEngine implements Engine {
           for (const n of args.slice(2)) this.networks.delete(n);
           return ok();
         }
+        if (args[1] === "inspect") {
+          const names = args.slice(2).filter((a) => !a.startsWith("-"));
+          return ok(JSON.stringify(names.map((n) => ({ Name: n, Containers: Object.fromEntries([...this.containers.values()].filter((c) => c.nets && n in c.nets).map((c) => [`id-${c.name}`, { Name: c.name }])) }))));
+        }
         if (args[1] === "connect" || args[1] === "disconnect") return ok();
         break;
+      case "inspect": {
+        if (args[1] === "--format" && args[2] === "{{.Image}}") {
+          // The image a container was created from: a stable digest of its name and build marker.
+          const c = this.containers.get((args.at(-1) as string).replace(/^id-/, ""));
+          return c ? ok(`sha256:${createHash("sha256").update(`${c.name}:${this.imageMarks.get(c.service) ?? ""}`).digest("hex")}\n`) : fail("Error: No such object");
+        }
+        const ids = args.slice(1).filter((a) => !a.startsWith("-"));
+        const rows = ids.flatMap((id) => {
+          const c = this.containers.get(id.replace(/^id-/, ""));
+          if (!c) return [];
+          return [{ Id: id, Name: `/${c.name}`, Config: { Labels: c.labels }, NetworkSettings: { Networks: Object.fromEntries(Object.entries(c.nets ?? {}).map(([n, a]) => [n, { Aliases: a, DNSNames: a }])) } }];
+        });
+        return ok(JSON.stringify(rows));
+      }
       case "rm":
         for (const id of args.slice(2)) this.containers.delete(id.replace(/^id-/, ""));
         return ok();
@@ -114,11 +145,6 @@ export class FakeEngine implements Engine {
         return ok();
       case "exec":
         return this.db(args, opts);
-      case "inspect": {
-        // The image a container was created from: a stable digest of its name and build marker.
-        const c = this.containers.get((args.at(-1) as string).replace(/^id-/, ""));
-        return c ? ok(`sha256:${createHash("sha256").update(`${c.name}:${this.imageMarks.get(c.service) ?? ""}`).digest("hex")}\n`) : fail("Error: No such object");
-      }
       case "info":
         return this.memTotal === undefined ? fail("fake engine: no info") : ok(`${this.memTotal}\n`);
       case "stats":
@@ -249,11 +275,14 @@ export class FakeEngine implements Engine {
       case "exec": {
         const i = args.indexOf("-T");
         const from = args[i + 1] as string;
-        return this.probeFails.has(from) ? fail("wget: can't connect to remote host", 1) : ok("ok");
+        if (this.probeFails.has(from)) return fail("wget: can't connect to remote host", 1);
+        // A link probe runs wget; anything else is a named action.
+        return args[i + 2] === "wget" ? ok("ok") : this.actionAnswer;
       }
       case "logs":
         return ok("web-1  | GET / 200\n");
       case "run": {
+        if (!args.includes("-e")) return this.actionAnswer;
         const e = args[args.indexOf("-e") + 1] as string;
         const db = e.slice(e.indexOf("=") + 1);
         this.builds.push(db);

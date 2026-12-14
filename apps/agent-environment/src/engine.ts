@@ -1,6 +1,6 @@
 // The one way to the container engine: `docker <args>` through execFile with an
 // argument array, a timeout and no shell. Everything else builds arguments.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 
 import { engineDown } from "./errors.js";
 
@@ -20,6 +20,11 @@ export interface ExecResult {
 export interface Engine {
   /** Runs `docker <args>`; never throws for a non-zero exit, only when the binary cannot run. */
   run(args: readonly string[], opts?: RunOptions): Promise<ExecResult>;
+  /**
+   * Runs `docker <args>` on this process's terminal (stdin, stdout and stderr inherited) and answers
+   * its exit code: a shell, or a named action a person follows as it runs. Absent: nothing can attach.
+   */
+  attach?(args: readonly string[]): Promise<number>;
 }
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
@@ -53,13 +58,24 @@ export class DockerEngine implements Engine {
       child.stdin?.end();
     });
   }
+
+  attach(args: readonly string[]): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.bin, [...args], { stdio: "inherit", windowsHide: true });
+      child.on("error", (err) => reject((err as NodeJS.ErrnoException).code === "ENOENT" ? engineDown(`${this.bin} was not found; install Docker (or set EVENT4U_ENVIRONMENT_DOCKER to its path)`) : err));
+      child.on("close", (code) => resolve(code ?? 1));
+    });
+  }
 }
+
+/** Whether a failed call's stderr says the engine itself does not answer. */
+export const engineUnanswered = (stderr: string): boolean => /Cannot connect to the Docker daemon|error during connect|Is the docker daemon running/i.test(stderr);
 
 /** Runs and refuses (exit 5 when the engine does not answer, else `fail`) on a non-zero exit. */
 export async function must(engine: Engine, args: readonly string[], what: string, opts?: RunOptions): Promise<string> {
   const r = await engine.run(args, opts);
   if (r.code !== 0) {
-    if (/Cannot connect to the Docker daemon|error during connect|Is the docker daemon running/i.test(r.stderr)) {
+    if (engineUnanswered(r.stderr)) {
       throw engineDown(`the container engine does not answer (${firstLine(r.stderr)})`);
     }
     throw new EngineFailure(`${what} failed: ${firstLine(r.stderr) || `exit ${r.code}`}`, r);

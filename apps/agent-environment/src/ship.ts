@@ -14,8 +14,9 @@ import { firstLine, runGit } from "./git.js";
 import { parse as parseYaml } from "yaml";
 
 import { type Env, ensureDir, exists, gitTreeOf, layout, openHome, realOrPlanned, withLock, writeMachineSecrets } from "./home.js";
-import { type Manifest } from "./manifest.js";
+import { type Manifest, MANIFEST_NAME } from "./manifest.js";
 import { parseDotenv } from "./render.js";
+import { checkProfileOnHost, checkProfileTravels, type ProfilePackage, profilePackage, writeProfileOnHost } from "./ship-profile.js";
 import { resolveTrees } from "./trees.js";
 
 /** One Git tree to send: where it sits relative to the others, and the work tree it is built from. */
@@ -36,6 +37,8 @@ export interface ShipPlan {
   secrets: { rel: string; values: Record<string, string> }[];
   /** Laptop `.env` files a snapshot left out (they never travel whole). */
   leftOut: string[];
+  /** A manifest outside Git (a home profile): the package it travels as instead of a tree (4.2). */
+  profile?: ProfilePackage;
 }
 
 const toPosix = (p: string): string => p.split(path.sep).join("/");
@@ -63,13 +66,19 @@ export function secretNames(m: Manifest): string[] {
 
 /** What a call for `tree` of `m` sends: the Git trees it reads, the manifest's place, the named secrets. */
 export function planShip(m: Manifest, tree: string, treeDirs: Readonly<Record<string, string>>, cwd: string, env: Env): ShipPlan {
-  // The manifest travels as it is: a repository path it states absolutely would point at this laptop there.
-  const raw = parseYaml(fs.readFileSync(m.file, "utf8")) as { repositories?: Record<string, { path?: unknown }> } | null;
-  for (const [k, r] of Object.entries(raw?.repositories ?? {})) {
-    if (typeof r?.path === "string" && (path.isAbsolute(r.path) || path.win32.isAbsolute(r.path))) throw refused(`repositories.${k}.path is ${r.path}, a path of this laptop; a machine needs it relative to the manifest`, { needs: "relative-paths" });
+  // A manifest in Git travels as it is, inside its tree: a repository path it states absolutely would
+  // point at this laptop there. One outside Git (a home profile) travels as a package instead, its
+  // paths rewritten relative to the shipped base; its own folder is not sent.
+  const asProfile = gitTreeOf(m.dir) === null;
+  if (asProfile) checkProfileTravels(m);
+  else {
+    const raw = parseYaml(fs.readFileSync(m.file, "utf8")) as { repositories?: Record<string, { path?: unknown }> } | null;
+    for (const [k, r] of Object.entries(raw?.repositories ?? {})) {
+      if (typeof r?.path === "string" && (path.isAbsolute(r.path) || path.win32.isAbsolute(r.path))) throw refused(`repositories.${k}.path is ${r.path}, a path of this laptop; a machine needs it relative to the manifest`, { needs: "relative-paths" });
+    }
   }
   const resolved = resolveTrees(m, tree, treeDirs, cwd);
-  const used = new Set<string>([m.dir, ...Object.values(m.repositories).map((r) => r.path), ...Object.values(resolved).map((r) => r.dir)]);
+  const used = new Set<string>([...(asProfile ? [] : [m.dir]), ...Object.values(m.repositories).map((r) => r.path), ...Object.values(resolved).map((r) => r.dir)]);
   const roots = new Map<string, string>();
   for (const d of used) {
     if (!exists(d)) continue;
@@ -90,7 +99,7 @@ export function planShip(m: Manifest, tree: string, treeDirs: Readonly<Record<st
   const leftOut: string[] = [];
   // Every main checkout gets its .env written on each send, empty when nothing is named or set:
   // a key removed here is gone there too.
-  for (const d of new Set([m.dir, ...Object.values(m.repositories).map((r) => r.path)])) {
+  for (const d of new Set([...(asProfile ? [] : [m.dir]), ...Object.values(m.repositories).map((r) => r.path)])) {
     const rel = path.relative(base, d);
     if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
     const file = path.join(d, ".env");
@@ -102,6 +111,7 @@ export function planShip(m: Manifest, tree: string, treeDirs: Readonly<Record<st
     }
     secrets.push({ rel: toPosix(rel) || ".", values });
   }
+  if (asProfile) return { base, trees, manifest: MANIFEST_NAME, secrets, leftOut, profile: profilePackage(m, base) };
   return { base, trees, manifest: toPosix(path.relative(base, m.file)), secrets, leftOut };
 }
 
@@ -167,16 +177,18 @@ export interface CheckoutInput {
   project: string;
   trees: { rel: string; store: string; commit: string }[];
   secrets: { rel: string; values: Record<string, string> }[];
+  /** A profile outside Git (4.2): compared with the trees before anything is written, then written beside them. */
+  profile?: ProfilePackage;
 }
 
 const PROJECT = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const STORE_KEY = /^[0-9a-f]{16}$/;
 
-/** Where a project's trees are checked out, and (beside them, never inside) its stores. */
-function sourcesRoot(env: Env, project: string): { root: string; stores: string } {
+/** Where a project's trees are checked out, and (beside them, never inside) its stores and its shipped profile. */
+function sourcesRoot(env: Env, project: string): { root: string; stores: string; profiles: string } {
   if (!PROJECT.test(project)) throw refused(`${JSON.stringify(project)} is no project name`);
   const sources = layout(openHome(env) as string).sources;
-  return { root: path.join(sources, project), stores: path.join(sources, ".stores", project) };
+  return { root: path.join(sources, project), stores: path.join(sources, ".stores", project), profiles: path.join(sources, ".profiles", project) };
 }
 
 /** A relative path below `root` that cannot leave it, by its name or through a link on the way. */
@@ -211,11 +223,19 @@ const envLine = (k: string, v: string): string => {
   return `${k}='${v}'\n`;
 };
 
-/** Checks out each tree at its commit (outer trees first) and writes the named secrets, one send at a time. */
-export async function checkoutOnHost(env: Env, input: CheckoutInput): Promise<{ root: string; trees: string[] }> {
-  const { root, stores: storesDir } = sourcesRoot(env, input.project);
+/**
+ * Checks out each tree at its commit (outer trees first) and writes the named secrets, one send at a
+ * time; a profile package is compared with the trees before anything happens and written after.
+ */
+export async function checkoutOnHost(env: Env, input: CheckoutInput): Promise<{ root: string; trees: string[]; manifest?: string }> {
+  const { root, stores: storesDir, profiles } = sourcesRoot(env, input.project);
+  const pkg = input.profile;
+  if (pkg) checkProfileOnHost(pkg, input.project, input.trees.map((t) => t.rel), (rel) => below(root, rel));
   ensureDir(path.dirname(storesDir));
-  return withLock(`${storesDir}.lock`, { what: `the trees of ${input.project}`, waitMs: 120_000 }, () => checkoutLocked(root, storesDir, env, input));
+  return withLock(`${storesDir}.lock`, { what: `the trees of ${input.project}`, waitMs: 120_000 }, () => {
+    const done = checkoutLocked(root, storesDir, env, input);
+    return pkg ? { ...done, manifest: writeProfileOnHost(pkg, profiles, (rel) => below(root, rel)) } : done;
+  });
 }
 
 function checkoutLocked(root: string, storesDir: string, env: Env, input: CheckoutInput): { root: string; trees: string[] } {

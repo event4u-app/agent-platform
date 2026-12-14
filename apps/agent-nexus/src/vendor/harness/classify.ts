@@ -635,7 +635,7 @@ function docker(argv: string[]): Part {
 }
 
 /** `agent-environment` options that take the next word (or `=value`); every other `--x` is a flag. */
-const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch', 'project', 'dir', 'name', 'into', 'repo', 'with', 'false-positive', 'machine', 'ssh', 'port']);
+const AGENT_ENVIRONMENT_VALUED = new Set(['manifest', 'tree', 'for', 'out', 'tail', 'interface', 'extend', 'keep', 'share-for', 'surface', 'switch', 'project', 'dir', 'name', 'into', 'repo', 'with', 'false-positive', 'machine', 'ssh', 'port', 'folder']);
 
 /**
  * `agent-environment` and its alias `agent-env` (harness step 1.13, product
@@ -708,6 +708,15 @@ function agentEnvironment(name: string, argv: string[]): Part {
             if (op === 'install') return part('C', 'execute', `${key} install`, 'installs a runtime and a crontab sweep on another machine', { outward: true });
             if (op === 'uninstall') return part('C', 'delete', `${key} uninstall`, flagSet.has('data') ? "removes another machine's environments with their data and its runtime" : "removes another machine's runtime and home");
             return part('C', 'unknown', `${key} ${op}`.trim(), `${key} ${op}: unknown`.trim());
+        case 'actions':
+            return read(`${key} lists the named actions`);
+        case 'run':
+            // A named action is the project's own command in the environment's containers; --probe-writes runs it against copies of the trees.
+            return change(`${key} runs a named action in the environment's containers`);
+        case 'profile':
+            if (!op || op === 'list') return read(`${key} ${op}`.trim());
+            if (op === 'set' || op === 'unset') return change(`${key} ${op} maps a folder to a manifest in the home`);
+            return part('C', 'unknown', `${key} ${op}`, `${key} ${op}: unknown`);
         case 'up':
         case 'start':
             return never ? opens('a lifetime of never keeps the environment with no end') : change(key);

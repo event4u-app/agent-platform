@@ -37,7 +37,7 @@
   <text x="577" y="128" text-anchor="middle" fill="#14532d">two Consumer environments</text>
   <text x="577" y="148" text-anchor="middle" fill="#14532d">GS as the control group</text>
   <text x="577" y="168" text-anchor="middle" fill="#14532d">matrix on two machines</text>
-  <text x="577" y="188" text-anchor="middle" fill="#14532d">named actions, howto</text>
+  <text x="577" y="188" text-anchor="middle" fill="#14532d">named actions, actions_list</text>
   <text x="577" y="210" text-anchor="middle" font-weight="600" fill="#14532d">gate G2</text>
 
   <line x1="674" y1="155" x2="704" y2="155" stroke="#6b7280" stroke-width="2" marker-end="url(#a4)"/>

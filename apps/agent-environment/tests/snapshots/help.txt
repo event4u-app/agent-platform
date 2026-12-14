@@ -9,8 +9,10 @@ An environment is the pair (project, tree), named <project>.<tree>; the main
 checkouts are the tree main. Its manifest, agent-environment.yml, lives in the
 project's environment repository (the folder above whose agent-environment.yml
 has a project section, else <main>-environment beside the main checkout), else
-in the main checkout. The project section lists the member repositories;
-setup clones them below the environment repository.
+in the main checkout. A project that carries none runs from a profile: a
+manifest kept outside every repository that the home maps the folder to
+(profile set). The project section lists the member repositories; setup
+clones them below the environment repository.
 
 Commands
   init [--out <dir|file>] [--force] [--print]
@@ -38,6 +40,18 @@ Commands
                        --tree (and --project) lists only that tree's
   url [<env>]          the address of an environment
   logs [<env>] [<service>] [--tail <n>]
+  actions [<env>]      the named actions of an environment (the manifest's
+                       actions: and the built-in logs and shell) and its address;
+                       reads only
+  run [<env>] <action> [<service>]
+                       run a named action in the environment's containers
+                       (compose exec, or run --rm for mode: run); exits with the
+                       action's code, --json adds its output; only logs and shell
+                       take a service; shell needs a terminal. Agent Environment
+                       writes nothing into the tree for it. --probe-writes runs a
+                       declared action once in a new container against copies of
+                       the trees and lists every write it makes there, with its
+                       answer (a volume, a mounted file, or a named limit)
   doctor               what in the Compose files keeps environments from running
                        side by side, and what on the engine this product does not
                        own; deletes nothing
@@ -70,7 +84,8 @@ Commands
                        change reaches only environments started afterwards
   mcp serve [--read-only]
                        the MCP server for agents (stdio); --read-only serves
-                       plan, status, url and logs alone and changes nothing
+                       plan, status, url, logs and actions alone and changes
+                       nothing
   switch [<env>] <name> <value>
                        set a switch (on|off), a part with its own stack
                        (off|shared|own) or a dev server (built|watch); on a
@@ -104,6 +119,15 @@ Commands
                        a person's act
   project unpin [--dir <dir>]
                        remove that pin (a person's act)
+  profile list         the folders the home maps to a manifest kept outside the
+                       project, and which one applies here
+  profile set <manifest> [--folder <dir>]
+                       run <dir> (default: this folder) and every folder below
+                       it from <manifest>, a file with this machine's paths;
+                       the most specific folder wins; a manifest in the folder
+                       itself, and --manifest, still win
+  profile unset [--folder <dir>]
+                       remove that mapping; the manifest file stays
   setup [--dir <dir>] [--with <member>]...
                        clone every missing member at its place, fetch clean
                        present ones; never touches a member with changes; an
@@ -149,7 +173,7 @@ Options
   --tree <repo>=<dir>  run one repository from <dir> (repeatable); else the tree of
                        that name under <repo>/.worktrees/, else its main checkout
   --for <d>            the lifetime: 30m, 8h, 7d, an ISO time, or never
-  --read-only          plan, status, url, logs: change nothing, not even what
+  --read-only          plan, status, url, logs, actions: change nothing, not even what
                        sweep would enforce (for a reviewer)
   --all-machines       status: this machine's environments and every installed
                        machine's, each labelled with its machine; a machine
@@ -163,10 +187,14 @@ Options
   --machine <name>     run the command on that machine instead: plan, up, start,
                        stop, remove, status, url, logs, lifetime, settings,
                        doctor, sweep, unshare, switch, reset, caches, whoami,
-                       home. From a project folder its trees go first, by Git
-                       (one snapshot commit each, no history, uncommitted and
-                       untracked work included, a .env never), with the secret
-                       keys the manifest names on standard input. share runs
+                       home, actions, run (never shell). From a project folder
+                       its trees go first, by Git (one snapshot commit each, no
+                       history, uncommitted and untracked work included, a .env
+                       never), with the secret keys the manifest names on
+                       standard input. A profile outside Git goes as a package:
+                       its repositories by name, their paths relative to the
+                       trees sent; the machine compares it with the trees before
+                       it writes. share runs
                        only on an own-site machine (an own-remote or rented
                        host's network is the internet). --machine local is
                        this machine. Without --machine, the commands on an

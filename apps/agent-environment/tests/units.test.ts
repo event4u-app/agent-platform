@@ -167,10 +167,12 @@ test("a person: no agent marker and no agent program among the parents; an unrea
   for (const k of ["CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "AGENT_SWITCH_HOST_PANE"]) assert.equal(callerFrom({ [k]: "1" }, { agent: null }).person, false, k);
 });
 
-test("a file delivery is written into the tree, refused over a foreign file, and an edited one survives remove", async (t) => {
-  const { cli, fixture } = await import("./helpers.js");
+test("a file delivery for a host tool is written into the tree where git ignores it, refused over a foreign file, and an edited one survives remove", async (t) => {
+  const { cli, fixture, realGit } = await import("./helpers.js");
+  // web has no bind mount that holds the path, so the file is for a host-side tool (untouched 1.2).
   const manifest = MANIFEST.replace("    secrets: [STRIPE_KEY]\n", "").concat("").replace("env:\n  api:", "env:\n  web:\n    values: { BASE: \"{{env.url}}\" }\n    deliver: { file: web.env.local }\n  api:");
   const f = fixture(t, manifest);
+  realGit(f.main, ["web.env.local"]);
   assert.equal((await cli(f, ["up"])).code, 0);
   const file = path.join(f.main, "web.env.local");
   assert.match(fs.readFileSync(file, "utf8"), /^# agent-environment shop\.main: generated/);
@@ -179,6 +181,7 @@ test("a file delivery is written into the tree, refused over a foreign file, and
   assert.deepEqual(r.kept.files, [file]);
   assert.ok(fs.existsSync(file));
   const g = fixture(t, manifest);
+  realGit(g.main, ["web.env.local"]);
   fs.writeFileSync(path.join(g.main, "web.env.local"), "HANDWRITTEN=1\n");
   const up = await cli(g, ["up", "--json"]);
   assert.match(up.lines().at(-1).reason, /exists and was not written by this environment/);

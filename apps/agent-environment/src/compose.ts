@@ -11,6 +11,8 @@ import { refused } from "./errors.js";
 import { type Engine, must } from "./engine.js";
 import { GATEWAY_SERVICE, gatewayService, type Binding } from "./gateway.js";
 import type { Manifest, PackageManager } from "./manifest.js";
+import type { RenderedMount } from "./render.js";
+import { dropHostKeys } from "./tree-writes.js";
 
 export const LABEL = "dev.event4u.environment";
 export const L = {
@@ -68,6 +70,8 @@ export interface OverlayInputs {
   binding: Binding;
   /** Services the switches leave out (selection.ts); their Compose dependencies were checked there. */
   leftOut?: readonly string[];
+  /** Untouched 1.2–1.3: service → rendered files in the home, mounted read-only at a container path. */
+  mounts?: Record<string, RenderedMount[]>;
 }
 
 /** The label on a shared download cache: not an environment's, so no removal of one environment touches it. */
@@ -79,14 +83,27 @@ export const CACHE_VARIABLE: Readonly<Record<PackageManager, string>> = { npm: "
 /** Folders that hold installed dependencies; a main checkout's are never mounted into another tree's environment. */
 export const DEPENDENCY_DIRS: readonly string[] = ["node_modules", "vendor", ".pnpm-store"];
 
-/** A bind source or build context under a main checkout moves to that repository's tree. */
+/**
+ * A bind source or build context under a main checkout moves to that repository's tree (roadmap untouched 2.1).
+ * A path already inside a tree stays. Otherwise the most specific repository root that holds the path decides,
+ * whatever the order of the manifest's keys; when that repository runs from its main checkout the path stays.
+ * Two repositories with the same root cannot say which tree a path belongs to: refused.
+ */
 export function retarget(p: string, trees: OverlayInputs["trees"]): string {
-  for (const t of Object.values(trees)) {
-    if (t.dir === t.main) continue;
-    const rest = below(p, t.main);
-    if (rest !== null && below(p, path.join(t.main, ".worktrees")) === null) return t.dir + rest;
+  for (const t of Object.values(trees)) if (t.dir !== t.main && below(p, t.dir) !== null) return p;
+  let best: { key: string; t: { main: string; dir: string }; len: number } | null = null;
+  let tie: string | null = null;
+  for (const [key, t] of Object.entries(trees)) {
+    if (below(p, t.main) === null || below(p, path.join(t.main, ".worktrees")) !== null) continue;
+    const len = t.main.replace(/[\\/]+$/, "").length;
+    if (!best || len > best.len) {
+      best = { key, t, len };
+      tie = null;
+    } else if (len === best.len && t.dir !== best.t.dir) tie = key;
   }
-  return p;
+  if (best && tie) throw refused(`${p} lies in both ${best.key} and ${tie}, whose main checkouts are the same folder; give each repository its own path`, { path: p });
+  if (!best || best.t.dir === best.t.main) return p;
+  return best.t.dir + (below(p, best.t.main) as string);
 }
 
 /**
@@ -122,12 +139,16 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
   for (const svc of Object.keys(o.envFiles)) if (!(svc in services) || replaced.has(svc)) throw refused(`values are rendered for ${svc} (a switch, mail, queues or outbound names it), but the Compose files have no service ${svc}`);
   for (const svc of Object.keys(o.manifest.dependencies)) if (!(svc in services)) throw refused(`dependencies.${svc}: the Compose files have no service ${svc}`);
   for (const svc of [o.manifest.effects.mail?.catcher?.service, o.manifest.effects.outbound.catcher?.service]) if (svc && !(svc in services)) throw refused(`the catcher ${svc} is no service of the Compose files`);
+  for (const svc of Object.keys(o.manifest.mounts ?? {})) if (!(svc in services) || replaced.has(svc)) throw refused(`mounts.${svc}: the Compose files have no service ${svc}`);
+  for (const svc of o.manifest.hostKeys ?? []) if (!(svc in services)) throw refused(`host_keys names ${svc}, which the Compose files do not have`);
   const leftOut = new Set(o.leftOut ?? []);
   if (GATEWAY_SERVICE in services) throw refused(`the Compose files have a service named ${GATEWAY_SERVICE}, the name of the environment's gateway`);
 
   const nets: Obj = m.networks ?? {};
   const external = new Set(Object.entries(nets).filter(([, v]) => v && (v as Obj).external).map(([k]) => k));
-  for (const k of external) delete nets[k];
+  // Untouched 2.2: an external network becomes one network of this environment, so the services that met over it
+  // (by name and by alias) still meet, and nothing outside the environment is on it.
+  for (const k of external) nets[k] = {};
   for (const v of Object.values(nets)) {
     if (!v) continue;
     delete (v as Obj).name;
@@ -152,7 +173,6 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
       else for (const d of Object.keys(s.depends_on)) if (replaced.has(d) || leftOut.has(d)) delete s.depends_on[d];
     }
     if (s.networks) {
-      for (const n of asList(s.networks)) if (external.has(n)) (Array.isArray(s.networks) ? (s.networks = s.networks.filter((x: string) => x !== n)) : delete s.networks[n]);
       if (asList(s.networks).length === 0) {
         s.networks = { default: null };
         nets.default ??= { labels: { ...o.labels } };
@@ -172,6 +192,11 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
       else s.environment = { ...(s.environment ?? {}), [envVar]: CACHE_MOUNT(dep.manager) };
     }
     if (s.build && typeof s.build === "object" && typeof s.build.context === "string") s.build.context = retarget(s.build.context, o.trees);
+    for (const mt of o.mounts?.[name] ?? []) {
+      // A mounted file shadows whatever the image or the tree has at that path, read-only, for this environment alone.
+      const own = Array.isArray(s.volumes) ? s.volumes.filter((v: Obj) => v?.target !== mt.target) : [];
+      s.volumes = [...own, { type: "bind", source: mt.source, target: mt.target, read_only: true, bind: { create_host_path: false } }];
+    }
     if (o.envFiles[name]) {
       const files = Array.isArray(s.env_file) ? s.env_file : s.env_file ? [s.env_file] : [];
       s.env_file = [...files, { path: o.envFiles[name], required: true }];
@@ -187,6 +212,7 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
     (v as Obj).labels = { ...((v as Obj).labels ?? {}), ...o.labels };
   }
 
+  dropHostKeys(services, o.manifest.hostKeys ?? []);
   checkDependencyMounts(services, o.trees);
 
   const gwNets = new Set<string>();
@@ -200,10 +226,87 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
 
   m.name = o.composeProject;
   m.services = services;
+  const lost = compareWiring(model, m, new Set([...replaced, ...leftOut]));
+  if (lost.length) throw refused(`the environment would not keep the project's wiring: ${lost.join("; ")}; nothing was started`, { problems: lost });
   if (Object.keys(nets).length) m.networks = nets;
   else delete m.networks;
   if (Object.keys(vols).length) m.volumes = vols;
   return m;
+}
+
+/** The networks a service sits on: its own list, or Compose's default when it names none. */
+function networksOf(s: Obj): string[] {
+  if (!s || typeof s !== "object") return [];
+  if (typeof s.network_mode === "string" && s.network_mode !== "bridge") return [];
+  const n = asList(s.networks);
+  return s.networks === undefined || s.networks === null ? ["default"] : n;
+}
+
+function aliasesOf(s: Obj, net: string): string[] {
+  const v = s?.networks && !Array.isArray(s.networks) ? (s.networks as Obj)[net] : null;
+  return v && Array.isArray(v.aliases) ? v.aliases.map(String) : [];
+}
+
+/** Every name one service can reach another by (its service name and its aliases), as `from→name`, with the network and the owner. */
+function reach(model: Obj): Map<string, { owner: string; network: string }[]> {
+  const services: Obj = model.services ?? {};
+  const out = new Map<string, { owner: string; network: string }[]>();
+  for (const [owner, s] of Object.entries(services)) {
+    for (const net of networksOf(s as Obj)) {
+      const names = [owner, ...aliasesOf(s as Obj, net)];
+      for (const [from, f] of Object.entries(services)) {
+        if (from === owner || !networksOf(f as Obj).includes(net)) continue;
+        for (const name of names) {
+          const k = `${from}→${name}`;
+          out.set(k, [...(out.get(k) ?? []), { owner, network: net }]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The names each service can reach, as `from→name` (untouched 2.3). */
+export const reachablePairs = (model: Obj): Set<string> => new Set(reach(model).keys());
+
+/**
+ * Untouched 2.3: from the project's resolved model and the overlay, every pair of services that met by a name before
+ * still does, and no service joins a network outside the environment. `excluded`: services the environment leaves
+ * out on purpose (a switch, or a database the shared server replaces); pairs with them are not counted.
+ */
+export function compareWiring(before: Obj, after: Obj, excluded: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  const now = reach(after);
+  for (const [k, via] of reach(before)) {
+    const [from, name] = k.split("→") as [string, string];
+    if (excluded.has(from) || via.every((v) => excluded.has(v.owner))) continue;
+    if (!(from in (after.services ?? {}))) continue;
+    // The same service must still answer: another one that happens to carry the name is not the same wiring.
+    const owners = new Set((now.get(k) ?? []).map((v) => v.owner));
+    const lost = [...new Set(via.filter((v) => !excluded.has(v.owner) && !owners.has(v.owner)).map((v) => v.owner))];
+    for (const owner of lost) out.push(`${from} can no longer reach ${name}${owner === name ? "" : ` at ${owner}`} (they met on ${[...new Set(via.filter((v) => v.owner === owner).map((v) => v.network))].join(", ")})`);
+  }
+  const nets: Obj = after.networks ?? {};
+  for (const [name, s] of Object.entries((after.services ?? {}) as Obj)) {
+    for (const n of networksOf(s as Obj)) if ((nets[n] as Obj | undefined)?.external) out.push(`${name} joins ${n}, a network outside the environment`);
+    if (typeof (s as Obj)?.network_mode === "string" && (s as Obj).network_mode.startsWith("container:")) out.push(`${name} shares the network of the container ${(s as Obj).network_mode.slice(10)}, which is outside the environment`);
+  }
+  return out;
+}
+
+/**
+ * Untouched 2.2: an external network that only one service of the environment joins was expected to bring peers from
+ * outside the project's stack; the environment's copy of it has none, so plan names it.
+ */
+export function externalNetworkNotes(model: Obj, excluded: ReadonlySet<string>): { network: string; services: string[] }[] {
+  const nets: Obj = model.networks ?? {};
+  const out: { network: string; services: string[] }[] = [];
+  for (const [n, v] of Object.entries(nets)) {
+    if (!(v as Obj | null)?.external) continue;
+    const on = Object.entries((model.services ?? {}) as Obj).filter(([k, s]) => !excluded.has(k) && networksOf(s as Obj).includes(n)).map(([k]) => k).sort();
+    if (on.length === 1) out.push({ network: n, services: on });
+  }
+  return out;
 }
 
 const real = (p: string): string => {

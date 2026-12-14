@@ -15,8 +15,13 @@ export function planCommand(c: Ctx): number {
   const composeDir = m.compose.repository ? (m.repositories[m.compose.repository]?.path as string) : m.dir;
   const replaced = new Set(m.data.databases.map((d) => d.replaces));
   const model: Record<string, Record<string, unknown>> = {};
-  for (const f of m.compose.files) for (const [s, def] of Object.entries((readYamlSource(path.resolve(composeDir, f))?.data?.services ?? {}) as Record<string, Record<string, unknown>>)) if (!replaced.has(s)) model[s] = { ...(model[s] ?? {}), ...(def ?? {}) };
-  const p = plan(c.env, c.deps, t, forFlag, Object.keys(model).sort(), model, parseSwitchFlags(m, c.a.many.get("switch") ?? []));
+  const networks: Record<string, unknown> = {};
+  for (const f of m.compose.files) {
+    const data = readYamlSource(path.resolve(composeDir, f))?.data;
+    for (const [s, def] of Object.entries((data?.services ?? {}) as Record<string, Record<string, unknown>>)) if (!replaced.has(s)) model[s] = { ...(model[s] ?? {}), ...(def ?? {}) };
+    for (const [n, def] of Object.entries((data?.networks ?? {}) as Record<string, unknown>)) networks[n] = { ...((networks[n] as object) ?? {}), ...((def as object) ?? {}) };
+  }
+  const p = plan(c.env, c.deps, t, forFlag, Object.keys(model).sort(), model, parseSwitchFlags(m, c.a.many.get("switch") ?? []), networks);
   const human = `${p.id}  (writes nothing)
   compose project  ${p.composeProject}${p.slotReserved ? "" : "  (slot not reserved yet)"}
   address          ${p.url}  (127.0.0.1 only)
@@ -27,6 +32,6 @@ ${p.databases.map((d) => `  database         ${d.database} from ${d.template} in
   retention        ${p.clocks.retention.value} (${p.clocks.retention.source}) after it stops
   data             ${p.dataClass} (${p.dataClassSource})${p.template ? `; template built by ${p.template.build}, keyed by ${p.template.inputs.join(", ")}` : ""}
 ${p.switches.map((x) => `  switch           ${x.name} ${x.value} (${x.values.join("|")}; ${x.source}: ${x.detail})`).join("\n")}${p.switches.length ? "\n" : ""}${p.leftOut.length ? `  left out         ${p.leftOut.join(", ")}\n` : ""}${p.dependencies.map((d) => `  dependencies     ${d.service}: ${d.manager} into ${d.path} of this environment; downloads in ${d.cache}`).join("\n")}${p.dependencies.length ? "\n" : ""}  mail             ${p.effects.mail}
-${p.effects.outbound.length ? `  outbound         ${p.effects.outbound.map((o) => `${o.key} → ${o.to}`).join(", ")}\n` : ""}${p.links.length ? `  probed           ${p.links.map((l) => `${l.from} → ${l.to}`).join(", ")}\n` : ""}`;
+${p.effects.outbound.length ? `  outbound         ${p.effects.outbound.map((o) => `${o.key} → ${o.to}`).join(", ")}\n` : ""}${p.links.length ? `  probed           ${p.links.map((l) => `${l.from} → ${l.to}`).join(", ")}\n` : ""}${p.files.map((x) => `  file             ${x.service}: ${x.path} ${x.how === "mount" ? `mounted at ${x.target} (rendered in the home, not written into the tree)` : "written into the tree for a host-side tool, only where git ignores it"}\n`).join("")}${p.mounts.map((x) => `  mount            ${x.service}: ${x.target} (rendered in the home, read-only; shadows what is at that path)\n`).join("")}${p.networks.map((n) => `  network          ${n.network}: external in the project and joined only by ${n.services.join(", ")} here; its peers outside the stack are not in this environment\n`).join("")}`;
   return c.emit({ plan: p }, human);
 }

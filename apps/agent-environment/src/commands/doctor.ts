@@ -1,5 +1,6 @@
 import * as path from "node:path";
 
+import { aliasCollisions, foreignWriters } from "../doctor-collisions.js";
 import { engineError, engineFindings, exposedMainPorts, fileFindings, type Finding, type Row, shareReadiness, undecidedRows } from "../doctor.js";
 import { EnvError, EXIT } from "../errors.js";
 import { checkFolderPin } from "../root-pin.js";
@@ -15,9 +16,10 @@ export async function doctorCommand(c: Ctx): Promise<number> {
   const readiness: Row[] = [];
   const undecided: Row[] = [];
   let manifestFile: string | null = null;
+  let collisions = true;
   let note = "";
   try {
-    manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"));
+    manifestFile = findManifest(c.deps.cwd, c.a.one.get("manifest"), c.env);
     checkFolderPin(c.env, path.dirname(manifestFile));
   } catch (e) {
     if (e instanceof EnvError && e.detail.code === "root-pin-mismatch") throw e;
@@ -33,6 +35,7 @@ export async function doctorCommand(c: Ctx): Promise<number> {
     findings.push(...fileFindings(m, dir));
     readiness.push(...shareReadiness(m, dir));
     undecided.push(...undecidedRows(m, dir));
+    collisions = m.doctor.collisions;
   }
   let notOwned: { kind: string; name: string }[] | null = null;
   let engine: string | null = null;
@@ -41,6 +44,8 @@ export async function doctorCommand(c: Ctx): Promise<number> {
     const r = await engineFindings(c.deps.engine, states);
     findings.push(...r.orphans);
     notOwned = r.notOwned;
+    findings.push(...(await foreignWriters(c.deps.engine, states)));
+    if (collisions) findings.push(...(await aliasCollisions(c.deps.engine)));
   } catch (e) {
     engine = engineError(e);
   }

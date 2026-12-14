@@ -52,7 +52,7 @@ const transport = (c: Ctx, m?: Machine): SshTransport => {
 };
 
 /** The commands `--machine` forwards. `share` goes only to an `own-site` machine (SHARE_TIERS). */
-export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "settings", "doctor", "sweep", "unshare", "switch", "reset", "caches", "whoami", "home"]);
+export const FORWARDED = new Set(["plan", "up", "start", "stop", "remove", "status", "url", "logs", "lifetime", "settings", "doctor", "sweep", "unshare", "switch", "reset", "caches", "whoami", "home", "actions", "run"]);
 /**
  * The tiers whose network a share may bind (roadmap road-to-environments-wherever-they-run 1.2): an
  * own server in the company network has the laptop's audience. An own server elsewhere and a rented
@@ -72,7 +72,7 @@ export const REACH_TIMEOUT_MS = 15_000;
 /** Forwarded commands that read the project's files: its trees are sent first when the folder has a manifest. */
 const SENDS = new Set(["plan", "up", "start", "doctor", "switch"]);
 /** Forwarded commands whose environment, when not named, is the one of this folder. */
-const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs", "share"]);
+const NAMES_ENV = new Set(["stop", "remove", "url", "lifetime", "unshare", "logs", "share", "actions", "run"]);
 
 export async function machineCommand(c: Ctx): Promise<number> {
   const sub = c.a.positional[1];
@@ -349,17 +349,19 @@ export async function forwardCommand(c: Ctx, command: string, argv: readonly str
     // A window's confirmation is a proof file on this laptop; the host cannot read it.
     if (c.a.flags.has("from-window")) throw refused(`a window's share confirms on this laptop; share on machine ${m.name} at a terminal: agent-environment share <env> --machine ${m.name}`);
   } else if (!FORWARDED.has(command)) throw usage(`${command} takes no --machine`);
+  // The forward carries output, not a terminal: an interactive action runs on the machine itself.
+  if (command === "run" && c.a.positional.some((p, i) => i > 0 && p === "shell")) throw refused(`a shell needs a terminal, which --machine does not carry; open a terminal on machine ${m.name} and run agent-environment run <env> shell there`);
   const inst = mustBeInstalled(m);
   const t = transport(c, m);
   const rest = dropMachine(argv);
   const vars: Record<string, string> = c.deps.caller.person ? {} : { [FORWARDED_AGENT]: "1" };
   let cwd: string | undefined;
   let args = rest;
-  const explicitEnv = command === "logs" ? c.a.positional.length >= 3 : c.a.positional.length >= 2;
+  const explicitEnv = command === "logs" ? c.a.positional.length >= 3 : command === "run" ? (c.a.positional[1] ?? "").includes(".") : c.a.positional.length >= 2;
   const manifestFile = c.a.one.get("manifest");
   let hasManifest = false;
   try {
-    hasManifest = fs.existsSync(findManifest(c.deps.cwd, manifestFile));
+    hasManifest = fs.existsSync(findManifest(c.deps.cwd, manifestFile, c.env));
   } catch {
     hasManifest = false;
   }
@@ -435,12 +437,16 @@ async function send(c: Ctx, m: Machine, inst: Installed, vars: Readonly<Record<s
     if (push.status !== 0) throw failed(`sending ${tree.rel} to machine ${m.name}: ${firstLine(push.stderr)}`);
     trees.push({ rel: tree.rel, store: key, commit: snap.commit });
   }
-  const done = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "checkout", "--json"], { vars }), "checking out the trees", { input: JSON.stringify({ project, trees, secrets: plan.secrets } satisfies CheckoutInput) })) as { root: string };
+  const input: CheckoutInput = { project, trees, secrets: plan.secrets, ...(plan.profile ? { profile: plan.profile } : {}) };
+  const done = JSON.parse(await onMachine(t, m, remoteCommand([inst.bin, "__ship", "checkout", "--json"], { vars }), "checking out the trees", { input: JSON.stringify(input) })) as { root: string; manifest?: string };
   const root = done.root;
+  // A profile outside Git lies beside the trees there (4.2); a host that wrote none is an older one.
+  if (plan.profile && typeof done.manifest !== "string") throw failed(`machine ${m.name} did not write the profile; agent-environment machine install ${m.name} brings it to this version`);
+  const manifestThere = plan.profile ? (done.manifest as string) : path.posix.join(root, plan.manifest);
   const sentKeys = plan.secrets.reduce((n, s) => n + Object.keys(s.values).length, 0);
   if (!c.json) c.io.err(`agent-environment: sent ${plan.trees.length} tree${plan.trees.length === 1 ? "" : "s"} of ${project} to machine ${m.name}${sentKeys ? ` and ${sentKeys} named secret key${sentKeys === 1 ? "" : "s"}` : ""}\n`);
   for (const f of left) c.io.err(`agent-environment: ${f} stays on this laptop (an untracked .env never travels whole; the keys the manifest names go separately)\n`);
-  const cwd = onHost(plan, root, c.deps.cwd) ?? (onHost(plan, root, target.manifest.dir) as string);
+  const cwd = onHost(plan, root, c.deps.cwd) ?? onHost(plan, root, target.manifest.dir) ?? root;
   const map = (local: string): string => {
     const there = onHost(plan, root, path.resolve(c.deps.cwd, local));
     if (!there) throw refused(`${local} is outside the trees sent to machine ${m.name}`);
@@ -468,7 +474,7 @@ async function send(c: Ctx, m: Machine, inst: Installed, vars: Readonly<Record<s
         }
         out.push(a);
       }
-      out.push(`--manifest=${path.posix.join(root, plan.manifest)}`);
+      out.push(`--manifest=${manifestThere}`);
       if (!named) out.push(`--tree=${target.tree}`);
       return out;
     },

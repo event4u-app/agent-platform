@@ -54,6 +54,8 @@ templates/<project>.json(.lock)       built templates of a project (roadmap 7.1)
 setups/<project>-<12 hex>.json        the members setup cloned into one environment repository (§ Environment repository)
 roots/<16 hex>.json                   the pinned device and inode of one environment repository's folder (§ Environment repository)
 share-confirm/<id>.json               a window's one-time confirmation of a share, consumed by it (§ Sharing)
+profiles.json, profiles.lock          working folder → manifest kept outside the project (§ Profiles) and its lock
+sources/.profiles/<project>/agent-environment.yml  on a machine: a profile the laptop sent as a package (§ Another machine)
 ```
 
 **Secrets (D9).** The manifest names secret keys; this process reads their values
@@ -77,7 +79,8 @@ live pid is waited for (15 s), then refused with exit 3.
 the root workspace pins; the one runtime dependency: `init` and `doctor` read the
 project's own Compose files, which use the full YAML language). An unknown key is
 refused, never ignored. Found by `--manifest`, else in the folder or a folder
-above (an environment repository's file above a member is found this way), else in
+above (an environment repository's file above a member is found this way), else
+from the profile the home maps the folder to (§ Profiles), else in
 `<main>-environment/` beside the main checkout of the folder's repository. An
 environment repository's file holds the manifest as its `environment` section
 (§ Environment repository); a file with only a project section is refused by
@@ -109,7 +112,7 @@ env:                             # service → EnvSpec
       DB_HOST: "{{db.main.host}}"
       DB_DATABASE: "{{db.main.name}}"
     secrets: [STRIPE_KEY]        # read from the main checkout's .env
-    deliver: environment         # default; or { file: <path in the tree> } (no secrets then)
+    deliver: environment         # default; or { file: <path in the tree>, host: false } (no secrets then): mounted, see § What Agent Environment may touch
 data:
   server: { engine: postgres, container: shop-postgres, user: postgres, password_secret: DB_ROOT_PASSWORD, template: shop_template }
   #       engine: postgres | mysql | mariadb; copy: server-side (default) | dump, mysql and mariadb only
@@ -148,6 +151,13 @@ outbound:                        # 7.4
 lifetime: { lifetime: 8h, retention: 7d, share: 2h, maximum: 3d }   # maximum: the longest one run lasts for an agent
 forbidden_hosts: [shop.example.com]
 debug_keys: [APP_DEBUG]          # a share warns while one of them is on (§ Sharing)
+mounts:                          # untouched 1.3: rendered files, mounted read-only; nothing in a tree
+  php: [ { target: /usr/local/etc/php/conf.d/zz-session.ini, text: "session.name = {{env.prefix}}_sess\n" } ]
+host_keys: [deploy]              # untouched 1.4: only these keep ~/.ssh, the SSH agent, build secrets and build ssh
+actions:                         # untouched 3.1: run [<env>] <name> (§ Named actions)
+  test: { service: api, command: [vendor/bin/phpunit], description: The test suite }
+  migrate: { service: api, command: "php artisan migrate --force", mode: run }   # mode: exec (default) | run (a new one-off container)
+  shell: { service: api, command: bash }   # optional: overrides the built-in shell (sh in the browser's entry)
 ```
 
 Placeholders: `{{env.id}}`, `{{env.project}}`, `{{env.tree}}`, `{{env.slot}}`,
@@ -166,6 +176,32 @@ its key, when it holds an `http(s)` address on loopback with a port other than t
 environment's own, the engine's host alias (`host.docker.internal`), or a host in
 `forbidden_hosts` or below it. A value with a line break or a single quote is
 refused (an env file cannot carry it unchanged).
+
+## Profiles (road-to-environments-that-leave-the-project-untouched 4.1)
+
+A project that carries no `agent-environment.yml` runs from a **profile**: a manifest file kept
+outside every repository, which the home maps a working folder to. `profiles.json` holds
+`{ "schema": 1, "profiles": [{ folder, manifest, set }] }`, folder and manifest as this machine's
+real paths; written under `profiles.lock` through the secret guard. A profile names this
+machine's paths, so it never goes into a repository; an environment repository stays one option,
+not a requirement.
+
+- **Found** for a folder and every folder below it; when several mapped folders hold the current
+  one, the most specific (longest) wins. A folder reached through a link matches by its real path
+  too. The order: `--manifest`, then an `agent-environment.yml` in the folder or above (what a
+  person sees in the folder is never silently shadowed), then the profile (this machine's own
+  choice), then `<main>-environment/` beside the checkout. A profile whose manifest file is gone
+  is refused with exit 2 and the commands that repair it. CLI, MCP, the window and Nexus reach
+  the product through the CLI and resolve it identically.
+- `profile set <manifest> [--folder <dir>]` (both relative to the current folder; `--folder`
+  defaults to it): the folder must exist and the manifest must load, else exit 2 and nothing is
+  written; setting a folder again replaces its entry. `--json`: `{profile: {folder, manifest,
+  set}, replaced: {…} | null}`.
+- `profile list`: `{profiles: [{folder, manifest, set, exists, applies}]}`; `exists`: the
+  manifest file is there; `applies`: it is the profile for the current folder.
+- `profile unset [--folder <dir>]` removes the entry of exactly that folder; the manifest file
+  stays. `--json`: `{removed: {folder, manifest, set}}`; exit 1 when the folder has none.
+- **Way out:** `profile unset`, or removing the home.
 
 ## Environment repository
 
@@ -635,19 +671,78 @@ until `up` starts it on loopback.
 A resource without the id, project, tree and slot labels stays an orphan:
 listed, never removed.
 
+## What Agent Environment may touch
+
+A developer keeps developing and running a project exactly as before. Agent
+Environment starts copies of it **without a change to a tracked file of the
+project, without a file in the tree that `git status` would show, and without a
+request to the project's maintainers**. Everything an environment needs lives
+outside the project.
+
+| Allowed (the wrapper) | Not allowed |
+|---|---|
+| the overlay, outside the tree (in the home) | a change to a versioned file of a project |
+| rendered values as `env_file` from the home | a new versioned file |
+| files mounted into a container (`mounts`, a file delivery a bind mount holds) | overwriting or shadowing a project's Makefile |
+| commands and arguments the wrapper calls (named actions) | a commit, PR or ticket to a project repository as a precondition |
+| a volume per environment | a file in the tree that `git status` shows as new or changed |
+
+**The `git status` floor.** The only things an environment may leave in a tree,
+and only while it exists, are: a tree file for a host-side tool where `git
+check-ignore` confirms git ignores it and no file was there that this environment
+did not write; and the empty mount points the engine needs for a volume or a file
+mounted below a bind-mounted tree, made by the environment before the engine would
+make them (the engine creates them as root on Linux, measured on macOS and Linux,
+untouched 1.1b), a file only where git ignores it, a folder anywhere (git shows no
+empty folder). Each is recorded in the state before it is made; `remove` takes
+each back only while it is unchanged (a hash for a file, empty for a mount point),
+and names what it keeps.
+
+**The shared Git directory is protected state.** Hooks, configuration, the index
+and `info/exclude` of a tree's shared Git directory (and a linked worktree's own
+index and configuration) are read before `up` and again after the containers
+started. A change stops the run: the environment is stopped, the paths are named,
+nothing is restored on its own.
+
+**Proof.** The fingerprint (`src/fingerprint.ts`) records every path of a tree
+with type, mode, content hash or link target, ignored and untracked files
+included, plus the protected Git state. The acceptance test runs `up`, work and
+`remove` on a disposable clone and finds no difference; during the run only the
+recorded writes appear. Its blind spots are stated in the file's header
+(timestamps, owners, extended attributes, reads, a write that restores the same
+bytes, anything outside the tree and its Git directory).
+
+**Non-binding hints.** Where a project could make an environment's life easier
+(a line in its `.gitignore` for a host tool's file, a session setting read from the
+environment), the hint is named in the refusal or the docs and never cited as a
+precondition. A step that would need a project change is re-planned as a wrapper
+answer or filed as such a hint.
+
 ## The overlay
 
 `docker compose -f <files> --env-file env/compose.env --project-directory <dir>
 config --format json --no-interpolate` reads the project's model; no value of a
 tree's `.env` reaches the home. The overlay is that whole model, changed:
 `name` set to the Compose project; `container_name`, `ports`, `external_links`
-and `deploy.restart_policy` removed; `restart: "no"`; external networks left
-out (a service left without one joins `default`); the `name` of every network
+and `deploy.restart_policy` removed; `restart: "no"`; each external network
+becomes a network of the environment (no `external`, no `name`), and every
+service keeps its place and its aliases on it, so names that resolved before
+still resolve and nothing outside the environment is on it; an external network
+only one service of the environment joins (its peers lived outside the stack) is
+named in `plan` under `networks`; bind sources and build contexts under a
+repository's main checkout move to the tree of the most specific repository that
+holds them (two repositories with the same root are refused); the wiring is then
+compared with the project's model, and a pair of services that no longer reach
+each other, or a service on a network outside the environment, stops `up`
+before anything is created; the `name` of every network
 and volume removed so Compose names them by the project; labels added;
 `data.databases[].replaces` services and the `depends_on` entries naming them
 removed; a rendered env file added as `env_file` and its keys removed from the
 service's own `environment:`; the gateway `ae-gateway` added, publishing
-`127.0.0.1:<port>:80`. `network_mode: host` is refused. Started with `docker
+`127.0.0.1:<port>:80`. `network_mode: host` is refused. `mounts` and the file
+deliveries a bind mount holds are added as read-only binds from the home; every
+service not in `host_keys` loses `build.secrets`, `build.ssh`, binds of a `.ssh`
+folder or the SSH agent's socket, and `SSH_AUTH_SOCK`. Started with `docker
 compose -p <project> -f compose.overlay.json --env-file env/compose.env
 --project-directory <dir>` after `config` read the overlay back and found no
 published port but the gateway's, no fixed name and a label on every service,
@@ -711,6 +806,8 @@ while one runs is refused (exit 3).
 | `settings` | `{settings: [{key, value, source: setting\|built-in, describe}]}`; `get`, `set`, `unset`: `{setting: {…}}` |
 | `url` | `{env, url, state, shared, shareUrl}` |
 | `logs` | `{env, service, logs}` |
+| `actions` | `{env, state, url, shareUrl, actions[{name, service, command[], mode, description, builtIn, interactive}]}`; `state` is `absent` and `url` `null` before the first `up` |
+| `run` | `{env, action, service, command[], mode, exit, output: {foreign, source, text, truncated}}`; the process exits with `exit`, the action's own code; a refusal is `{error}` as always |
 | `stop` | `{id, state, retentionDeadline}` |
 | `remove` | `{id, data, removed: {containers[], networks[], volumes[], databases[], files[], slot}, kept: {volumes, databases[], files[], slot}}` |
 | `init` | `{file, written, project, read[], undecided[]}` (+ `text` with `--print`; + `appended: true` when the environment section was added to an environment repository's file, `project` then its `name`) |
@@ -723,6 +820,7 @@ while one runs is refused (exit 3).
 | `sweep` | `{actions[{env, action: stopped\|removed\|unshared\|degraded\|failed-op\|released\|error, detail}], opsDropped, orphans[], rebuilt[]}` |
 | `share`, `unshare` | § Sharing |
 | `home` | `{home, exists, stores[{name, path, secrets, delete_path}]}` |
+| `profile list`, `set`, `unset` | § Profiles |
 | `whoami` | `{caller: person\|agent, reason}` |
 | `--version` | `{version}`; `help`: `{help}` |
 | any error | `{error: {exit, message, …}}` |
@@ -746,6 +844,58 @@ list), `env-file-in-tree` (a service requires a `.env` a fresh tree lacks),
 `builds-image` (a build without an image tag). `notOwned`
 lists containers, volumes and networks without the label (sweep never touches
 them); `null` with `engine` set when the engine did not answer.
+
+## Named actions (road-to-environments-that-leave-the-project-untouched 3.1)
+
+`run [<env>] <action> [<service>]` runs a named action in the environment's
+containers: `docker compose -p <compose project> -f <overlay> --env-file <home>
+--project-directory <tree> exec -T <service> <command>` (`mode: run`: `run --rm
+--no-deps -T`, a new one-off container). Agent Environment writes nothing into a
+tree for it: the command is the manifest's, the overlay and the env file are the
+home's. What the command itself writes runs through the environment's bind
+mounts like any process of the project in its containers; `--probe-writes`
+(below) lists those writes before anyone relies on them. An
+environment id is `<project>.<tree>`; an action name has no dot, so the first word
+tells them apart.
+
+- **Declared** under `actions:` (§ The manifest): a service and a command. Only
+  those run; an unknown name is refused with the list. A declared action runs
+  where the manifest says and takes no service.
+- **Built in:** `logs [<service>] [--tail <n>]` (`compose logs`, as `logs`) and
+  `shell [<service>]` (`compose exec <service> sh` on this terminal; default service:
+  `actions.shell.service`, else the first gateway route's). Declaring either
+  replaces it.
+- **Running state:** every action but `logs` needs a running environment
+  (`starting`, `ready`, `degraded`); otherwise exit 2 with `start <env>`.
+- **Exit code:** the action's own, so `run test && …` works; `--json` carries it
+  as `exit`, beside the output as a foreign field (masked, newest 4,000
+  characters). A person at a terminal follows the output as it runs; elsewhere it
+  is captured, at most one hour.
+- **shell** needs a terminal: refused with `--json`, without one, over MCP and with
+  `--machine` (the forward carries output, not a terminal).
+- `actions [<env>]` reads the declared and built-in actions and the addresses,
+  with or without a running environment; `--read-only` like `url`.
+
+**Way out:** an action is a manifest field; removing the key removes it.
+
+**What a setup writes (untouched 1.5).** `run [<env>] <action> --probe-writes`
+runs a declared action once in a new one-off container (`run --rm --no-deps -T`)
+whose bind mounts of the trees point at disposable copies in
+`<home>/environments/<id>/probe/`, and compares each copy before and after with
+the fingerprint. The developer's tree is never mounted, read-only or otherwise, so
+every write is listed, not only the first one a read-only mount would stop (this
+replaces the read-only mount the roadmap first named; the safety is the same, the
+list is complete). Per path (the topmost new folder, not its content): `change`
+(added, changed, removed), whether git ignores it, and the answer: `volume`
+(installed dependencies, or an ignored folder the setup fills: a volume per
+environment), `mounted-file` (an ignored file: render and mount it), or `limit`
+(outside ignored paths: a named limit until the gate-copy decision on a runtime
+copy). Setup runs inside the container: a linked worktree's `.git` names a host
+folder that does not resolve there, so a step that calls git fails; the output is
+read for it (`gitStep`), and it is listed, never fixed by mounting the shared Git
+directory. The copies are removed when the run ends (a leftover goes with
+`remove`). `--json`: `{ env, action, service, exit, probe: { service, writes:
+[ { repository, path, change, ignored, answer, why } ], gitStep }, output }`.
 
 ## Who may open
 
@@ -1111,9 +1261,11 @@ rules of § Opening rules are refused exactly as for an agent in a terminal.
 | `environment_status {env?}` | `status [<env>] --read-only` | 0 |
 | `url_get {env?}` | `url [<env>] --read-only` | 0 |
 | `logs_read {env?, service?, tail?}` | `logs <env> [<service>] --read-only --tail <n>` (1–2000, default 200); the text as a foreign field, masked, newest lines kept | 0 |
+| `actions_list {env?}` | `actions [<env>] --read-only`: the named actions (service, command, mode, built in or declared) and the addresses | 0 |
 | `environment_start {for?}` | `up --detach [--for <d>]`: the `accepted` line | 2 |
 | `environment_stop {}` | `stop` | 2 |
 | `environment_toggle {name, value}` | `switch <env> <name> <value>` (`on\|off`, `off\|shared\|own`, `built\|watch`); recreates only what changes, refuses an impossible selection | 2 |
+| `environment_run {action, service?}` | `run <env> <action> [<service>]`: its `exit` and its output as a foreign field; a non-zero exit is a result, not `isError`; `shell` is refused (a person's terminal) | 2 |
 | `lifetime_extend {by}` | `lifetime --extend <by>` | 2 |
 
 The acting tools take no environment id and no tree: they act on the
@@ -1148,7 +1300,10 @@ It never reads a file of the home, never a store of Agent Nexus, and starts no
 engine of its own. It asks `whoami --json` and offers a lifetime of `never` (an
 `up --for never`) only when the answer is `person` (§ Who may open); the CLI
 decides again on every call. `remove --data` and `share` are not on its list:
-the window does not offer them.
+the window does not offer them. It lists the selected environment's named actions
+(`actions <env> --json`) and runs one (`run <env> <action> --json`, the action's
+exit code and output shown); `shell` is never on its list (the allowlist's `ACTION`
+class leaves that word out) and the window names the terminal command instead.
 
 Both windows draw the same views from `packages/environment-ui`, whose types
 mirror the shapes above; a change to a shape here changes them in the same change.
@@ -1188,8 +1343,8 @@ account cannot reach the container engine is installed and reported (`docker: fa
 the command that fixes it.
 
 **`--machine <name>`** runs `plan`, `up`, `start`, `stop`, `remove`, `status`, `url`, `logs`,
-`lifetime`, `settings`, `doctor`, `sweep`, `unshare`, `switch`, `reset`, `caches`, `whoami` and
-`home` on the machine; their output, `--json` answers and exit codes are the host's own,
+`actions`, `run` (never `shell`), `lifetime`, `settings`, `doctor`, `sweep`, `unshare`, `switch`,
+`reset`, `caches`, `whoami` and `home` on the machine; their output, `--json` answers and exit codes are the host's own,
 unchanged. `share` is forwarded only to an `own-site` machine, whose network is the company
 network as on the laptop (1.2); on `own-remote` and `rented` it is refused (exit 2, `tier`), and
 `share --from-window` is refused on every machine, because a window's confirmation is a proof file
@@ -1213,7 +1368,7 @@ simulated machine runs on it.
 
 **Default machine (1.3).** The setting `machine.default` (`local` unless set; setting it to
 anything but `local` is a person's act) is where `plan`, `up`, `start`, `stop`, `remove`,
-`status`, `url`, `logs`, `lifetime`, `switch`, `reset`, `unshare` and `share` run without
+`status`, `url`, `logs`, `actions`, `run`, `lifetime`, `switch`, `reset`, `unshare` and `share` run without
 `--machine`. `settings`, `home`, `whoami`, `doctor`, `caches` and `sweep` always run here, so the
 default is read and changed here and this machine's sweep keeps its own environments.
 `--machine local` always runs here.
@@ -1239,16 +1394,32 @@ default machine applies.
   `*.template`, `*.defaults`), is left out and named. The person's index, branch and files are
   not changed. The command then runs in the host's copy of the folder with `--manifest` and
   `--tree` pointing there; `--tree <repo>=<dir>` is rewritten to the host's copy of `<dir>`.
-  Refused before anything is sent: a manifest whose `repositories.*.path` is absolute (it would
-  point at the laptop there), and `--read-only` (sending writes to the host).
+  Refused before anything is sent: a manifest in Git whose `repositories.*.path` is absolute (it
+  would point at the laptop there), and `--read-only` (sending writes to the host).
+- **A profile outside Git** (4.2; § Profiles) is not a tree and does not need one. It goes in
+  the checkout input as a versioned package, `profile: { version: 1, text, repositories }`:
+  `repositories` maps each logical repository name to its path relative to the folder every
+  sent tree lies below (`.` for that folder), and `text` is the manifest with exactly those
+  paths; no absolute laptop path crosses. Refused on the laptop before anything is sent: a
+  project file outside Git, a profile without `compose.repository`, and an `env.*` or
+  `compose.env` without `repository` that reads a template or delivers a file (each would read
+  the profile's own folder, which does not travel). Before it checks anything out, the host
+  compares: the package version (another one is refused with `needs: "same-version"`), the
+  project name, every repository path below the project and among the trees sent, and the text
+  naming exactly the package's repositories and paths; any difference is refused and nothing is
+  written. It then writes the profile to `<home>/sources/.profiles/<project>/agent-environment.yml`,
+  beside the trees and never inside one, with each path relative to that file, takes it back
+  when it does not load, and answers its path as `manifest`; the forwarded command's
+  `--manifest` points there. The trees still travel by snapshot as above.
 - The secret keys the manifest names (`env.*.secrets`, `compose.env.secrets`,
   `data.server.password_secret`), and only those, are read from the laptop's `.env` of each
   main checkout and written to the host's copy as `KEY='value'` (mode 0600), on every send and
   empty when none is set, so a key removed on the laptop is gone there too. They travel on SSH's
   standard input, never in a command line. A value with `'` or a line break is refused. The host
   writes no file whose path leads out of the project, by name or through a link.
-- `stop`, `remove`, `url`, `lifetime`, `unshare` and `logs` without an environment, run from a
-  project folder, are sent with the folder's environment id.
+- `stop`, `remove`, `url`, `lifetime`, `unshare`, `logs`, `actions` and `run` without an
+  environment, run from a project folder, are sent with the folder's environment id. `run
+  … shell` is refused: the forward carries output, not a terminal.
 - A call whose caller is not a person carries `AGENT_ENVIRONMENT_FORWARDED_FOR_AGENT=1`, an agent
   marker (§ Who may open), on the sending steps as on the command, so the host refuses it what it
   refuses an agent here.

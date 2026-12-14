@@ -14,6 +14,8 @@ let caller: "person" | "agent" = "agent";
 let statusError: string | null = null;
 /** What `machine list --json` answers. */
 let machines: Record<string, unknown>[] = [];
+/** The exit code a named action ends with. */
+let actionExit = 0;
 /** The contract the CLI answers with: 2 today, 1 from an older install. */
 let contract = 2;
 
@@ -80,6 +82,15 @@ function fakeCli(args: string[]) {
     case "lifetime":
       envs = envs.map((e) => (e.id === a1 ? { ...e, clocks: { ...e.clocks, lifetime: { ...e.clocks.lifetime, deadline: "2026-12-12T20:00:00Z" } } } : e));
       return out({ id: a1 });
+    case "actions":
+      return out({ env: a1, state: "ready", url: "http://127.0.0.1:47100/", shareUrl: null, actions: [
+        { name: "test", service: "api", command: ["vendor/bin/phpunit"], mode: "exec", description: "The test suite", builtIn: false, interactive: false },
+        { name: "logs", service: null, command: [], mode: "exec", description: null, builtIn: true, interactive: false },
+        { name: "shell", service: "web", command: ["sh"], mode: "exec", description: null, builtIn: true, interactive: true },
+      ] });
+    case "run":
+      // The action's own exit code is the process's; its JSON still answers.
+      return out({ env: a1, action: a2, service: "api", command: ["vendor/bin/phpunit"], mode: "exec", exit: actionExit, output: { foreign: true, source: `environment:${a1}/api`, text: "FAILURES! Tests: 12, Failures: 1\n", truncated: false } }, actionExit);
     case "settings":
       if (a1 === "set") settings[a2!] = a3!;
       // The CLI's shape: a row per key, with its source (contract § Settings).
@@ -107,12 +118,28 @@ beforeEach(() => {
   caller = "agent";
   statusError = null;
   machines = [];
+  actionExit = 0;
   contract = 2;
   envs = [record({}), record({ id: "shop.feature-x", tree: "feature-x", slot: 1, port: 47101, url: "http://127.0.0.1:47101/", state: "stopped" })];
 });
 afterEach(cleanup);
 
 describe("the window", () => {
+  it("lists the selected environment's actions and runs one; a failing one shows its exit code and output; a shell is a terminal's", async () => {
+    actionExit = 1;
+    render(<App now={NOW} />);
+    const panel = await screen.findByRole("region", { name: "Actions" });
+    await waitFor(() => expect(within(panel).getAllByTestId("action-row")).toHaveLength(3));
+    expect(calls.find((c) => c.args[0] === "actions")?.args).toEqual(["actions", "shop.main", "--machine", "local", "--json"]);
+    expect(within(panel).queryByRole("button", { name: "Run shell" })).toBeNull();
+    expect(within(panel).getByText("needs a terminal: agent-environment run shop.main shell")).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Run test" }));
+    await waitFor(() => expect(within(panel).getByText("test ended with exit code 1.")).toBeTruthy());
+    expect(within(panel).getByText(/FAILURES! Tests: 12/)).toBeTruthy();
+    expect(calls.find((c) => c.args[0] === "run")).toEqual({ window: "main", args: ["run", "shop.main", "test", "--machine", "local", "--json"] });
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+  });
+
   it("lists the environments the CLI reports, read with status --all-machines --json", async () => {
     render(<App now={NOW} />);
     await waitFor(() => expect(screen.getAllByTestId("env-row")).toHaveLength(2));
