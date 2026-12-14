@@ -385,6 +385,9 @@ export const environmentLogs = (env: string, tail: number, service?: string, mac
 export const environmentActions = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "actions", env, ...whereArgs(machine), "--json"]);
 /** `environment run <env> <action> --machine m --json`: one named action, never shell; the answer carries its own `exit`. */
 export const environmentRun = (env: string, action: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "run", env, action, ...whereArgs(machine), "--json"], true);
+/** `environment repair <env> <service> --machine m --json`: recreates one part whose link is broken (two-environments
+ *  1.3); exit 0 once recreated, whatever state it left, so the answer's `state` and `links` say how it went. */
+export const environmentRepair = (env: string, service: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "repair", env, service, ...whereArgs(machine), "--json"]);
 /** `environment remove <env> --machine m --json`: parks it; its data stays (remove --data is not the window's). */
 export const environmentPark = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "remove", env, ...whereArgs(machine), "--json"]);
 export const environmentUnshare = (env: string, machine?: string): Promise<EnvironmentAnswer> => runEnvironment(["environment", "unshare", env, ...whereArgs(machine), "--json"]);

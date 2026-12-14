@@ -30,8 +30,10 @@ const UNAVAILABLE = 6;
 const ENV_ID = /^[a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,47}$/;
 /** agent-environment's own tree-name rule (its src/trees.ts TREE_NAME): no slash, so no path. */
 const TREE_SET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+/** A Compose service name (the window's ENV_SERVICE class): no leading dash, dot or underscore, no path. */
+const SERVICE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
 
-const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] [--all-machines] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | actions [<env>] | run [<env>] <action> [<service>] | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | collisions | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off] | machine list [--reach] | machine add <name> (--ssh <alias> | --on <machine> --simulated [--memory <n>] [--cpus <n>]) [--tier own-site|own-remote|rented] | machine install|uninstall|remove <name>   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--machine <name>] [--json]";
+const USAGE_LINE = "usage: agent-nexus environment version | session [on|off] | status [<env>] [--all-machines] | plan | up | start <env> | stop|unshare|reset|url <env> | remove <env> [--data] | share <env> [--preview | --from-window --for <time> --interface <address>] | logs <env> [<service>] | actions [<env>] | run [<env>] <action> [<service>] | repair [<env>] <service> | lifetime <env> [--share-for <time> [--preview | --from-window]] | switch <env> <name> <value> | doctor | collisions | settings [get <key> | set <key> <value> | unset <key>] | whoami | sweep | home | autosweep [on|off] | machine list [--reach] | machine add <name> (--ssh <alias> | --on <machine> --simulated [--memory <n>] [--cpus <n>]) [--tier own-site|own-remote|rented] | machine install|uninstall|remove <name>   [--dir <folder> | --project <id|name>] [--tree <set|repo=dir>]… [--manifest <file>] [--machine <name>] [--json]";
 
 interface Spec {
   /** Words after the sub-command: [min, max], the first being an environment id where `env` is set. */
@@ -66,6 +68,8 @@ const SUBS: Readonly<Record<string, Spec>> = {
   /** Named actions (road-to-environments-that-leave-the-project-untouched 3.1): the list reads, run acts; never shell. */
   actions: spec([0, 1], [...FOLDER, WHERE], ["read-only"]),
   run: spec([1, 3], [...FOLDER, "tail", WHERE], [], false),
+  /** Recreate one part whose link is broken (road-to-two-environments-side-by-side 1.3); the folder names the env otherwise. */
+  repair: spec([1, 2], [...FOLDER, WHERE], [], false),
   lifetime: spec([0, 1], [...FOLDER, "for", "extend", "keep", "share-for", WHERE], ["preview", "from-window"]),
   switch: spec([2, 3], [...FOLDER, WHERE], [], false),
   doctor: spec([0, 0], ["dir", "project", "manifest"], [], false),
@@ -192,11 +196,16 @@ function plan(argv: readonly string[], cwdOf: () => string = () => process.cwd()
   if (p.words.length < min || p.words.length > max) throw new Usage(min === max && max === 0 ? `environment ${p.sub} takes no ${JSON.stringify(p.words[0])}` : `environment ${p.sub} takes ${min === max ? min : `${min} to ${max}`} word${max === 1 ? "" : "s"}`);
   // The environment id: the first word, except `switch` ([env] name value) and `settings`.
   // `run [env] <action> [service]`: an environment id has a dot, an action name none.
-  const envId = p.sub === "switch" ? (p.words.length === 3 ? p.words[0] : undefined) : p.sub === "run" ? (p.words[0]?.includes(".") ? p.words[0] : undefined) : s.env ? p.words[0] : undefined;
+  // `repair [env] <service>`: two words name the environment first.
+  const envId = p.sub === "switch" ? (p.words.length === 3 ? p.words[0] : undefined) : p.sub === "repair" ? (p.words.length === 2 ? p.words[0] : undefined) : p.sub === "run" ? (p.words[0]?.includes(".") ? p.words[0] : undefined) : s.env ? p.words[0] : undefined;
   if (p.sub === "run") {
     const rest = envId === undefined ? p.words : p.words.slice(1);
     if (rest.length === 0 || rest.length > 2) throw new Usage("run takes [<env>] <action> [<service>]");
     if (rest[0] === "shell") throw new Usage("a shell needs a terminal: open one with agent-environment run <env> shell");
+  }
+  if (p.sub === "repair") {
+    const service = p.words[p.words.length - 1]!;
+    if (!SERVICE.test(service)) throw new Usage(`"${service.slice(0, 64)}" is no Compose service name`);
   }
   if (envId !== undefined && !ENV_ID.test(envId)) throw new Usage(`"${envId}" is no environment id (<project>.<name>)`);
   if (p.sub === "settings") {

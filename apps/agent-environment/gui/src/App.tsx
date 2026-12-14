@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   EnvironmentCard,
   envKey,
+  isRemote,
   LOCAL_MACHINE,
   MachinesPage,
   Overview,
@@ -9,6 +10,7 @@ import {
   StartDialog,
   type AddMachineRequest,
   type ClockSource,
+  type CollisionReading,
   type EnvironmentRecord,
   type EnvironmentSettings,
   type MachineRecord,
@@ -92,6 +94,26 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
   const current = envs?.find((e) => envKey(e) === selected) ?? null;
   // Every act on an environment names its machine, so a default machine never redirects it.
   const where = current?.machine ?? LOCAL_MACHINE;
+
+  // The collision check (untouched 3.3): read once each time a card is opened, never in the poll. Doctor reads only
+  // this machine, so an environment on another one is not checked. An answer for a card no longer open is dropped.
+  const [collisions, setCollisions] = useState<{ key: string; reading: CollisionReading } | null>(null);
+  const opened = current ? envKey(current) : null;
+  const openedRemote = current ? isRemote(current) : false;
+  useEffect(() => {
+    if (!opened || !current || openedRemote) {
+      setCollisions(null);
+      return;
+    }
+    let live = true;
+    setCollisions({ key: opened, reading: { kind: "reading" } });
+    void ipc.readCollisions(current).then((reading) => live && setCollisions({ key: opened, reading }));
+    return () => {
+      live = false;
+    };
+    // Keyed by the opened card only: a poll's fresh record of the same card does not read again.
+  }, [opened, openedRemote]);
+  const cardCollisions = collisions && collisions.key === opened ? collisions.reading : null;
   return (
     <div className="flex h-screen flex-col gap-3 p-4">
       <header className="flex items-center justify-between">
@@ -135,6 +157,13 @@ export function App({ now = () => new Date() }: { now?: () => Date }) {
                   onStart={(id) => void act(() => ipc.startAgain(id, where))}
                   onStop={(id) => void act(() => ipc.stop(id, where))}
                   onExtend={(id) => void act(() => ipc.extend(id, where))}
+                  collisions={cardCollisions}
+                  onRepair={(id, service) =>
+                    void act(async () => {
+                      await ipc.repair(id, service, where);
+                      setNotice(t("app.repaired", { service }));
+                    })
+                  }
                 />
               )}
               {current && <ActionsPanel env={current.id} machine={where} running={RUNNING_STATES.has(current.state)} />}

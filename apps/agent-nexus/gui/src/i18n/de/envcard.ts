@@ -11,10 +11,4 @@ export const envcard = {
   "envcard.chip.aria": "Umgebung {id}: {state}. Karte zeigen",
   "envcard.chip.title": "Umgebung {id}: {state}",
   "envcard.panel.label": "Umgebung {id}",
-  "envcard.collisions.title": "Geteilter Dienstname",
-  "envcard.collisions.line": "{alias} in {network}: es antworten {projects}",
-  "envcard.collisions.hint": "Ein Client in diesem Netz kann jedes dieser Projekte erreichen.",
-  "envcard.collisions.none": "Keine geteilten Dienstnamen",
-  "envcard.collisions.off": "Namensprüfung für dieses Projekt aus",
-  "envcard.collisions.failed": "Namensprüfung ließ sich nicht lesen",
 };

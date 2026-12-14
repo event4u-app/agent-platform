@@ -18,6 +18,8 @@ let machines: Record<string, unknown>[] = [];
 let actionExit = 0;
 /** The contract the CLI answers with: 2 today, 1 from an older install. */
 let contract = 2;
+/** What `doctor --collisions --json` answers: its JSON and exit code (1 when it has a finding), or a broken answer. */
+let doctor: { data: Record<string, unknown>; code: number } | "garbage" = { data: { ok: true, manifest: "/work/shop-environment/agent-environment.yml", collisions: "on", findings: [], engine: null }, code: 0 };
 
 function record(over: Partial<EnvironmentRecord>): EnvironmentRecord {
   return {
@@ -91,6 +93,12 @@ function fakeCli(args: string[]) {
     case "run":
       // The action's own exit code is the process's; its JSON still answers.
       return out({ env: a1, action: a2, service: "api", command: ["vendor/bin/phpunit"], mode: "exec", exit: actionExit, output: { foreign: true, source: `environment:${a1}/api`, text: "FAILURES! Tests: 12, Failures: 1\n", truncated: false } }, actionExit);
+    case "doctor":
+      if (doctor === "garbage") return { code: 2, stdout: "not json", stderr: "doctor failed" };
+      return out(doctor.data, doctor.code);
+    case "repair":
+      envs = envs.map((e) => (e.id === a1 ? { ...e, links: e.links.map((l) => ({ ...l, ok: true })) } : e));
+      return out({ id: a1, service: a2, recreated: [a2], state: "ready", reason: null, links: [] });
     case "settings":
       if (a1 === "set") settings[a2!] = a3!;
       // The CLI's shape: a row per key, with its source (contract § Settings).
@@ -120,6 +128,7 @@ beforeEach(() => {
   machines = [];
   actionExit = 0;
   contract = 2;
+  doctor = { data: { ok: true, manifest: "/work/shop-environment/agent-environment.yml", collisions: "on", findings: [], engine: null }, code: 0 };
   envs = [record({}), record({ id: "shop.feature-x", tree: "feature-x", slot: 1, port: 47101, url: "http://127.0.0.1:47101/", state: "stopped" })];
 });
 afterEach(cleanup);
@@ -324,5 +333,62 @@ describe("machines in the window", () => {
     await screen.findByRole("listitem", { name: "Machine box" });
     expect(screen.queryByRole("form", { name: "Add a machine" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  });
+});
+
+describe("the collision check and repair", () => {
+  const doctorCalls = () => calls.filter((c) => c.args[0] === "doctor");
+
+  it("reads the collision check once per card opening, with the record's manifest, never in the poll", async () => {
+    render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    await waitFor(() => expect(within(card).getByTestId("env-collisions").textContent).toBe("No shared service names"));
+    expect(doctorCalls().map((c) => c.args)).toEqual([["doctor", "--collisions", "--manifest", "/work/shop-environment/agent-environment.yml", "--json"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(calls.filter((c) => c.args[0] === "status").length).toBeGreaterThan(1));
+    expect(doctorCalls()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "shop.feature-x" }));
+    await screen.findByRole("region", { name: "Environment shop.feature-x" });
+    await waitFor(() => expect(doctorCalls()).toHaveLength(2));
+  });
+
+  it("an answer with a finding exits 1 and is a reading: its lines are on the card", async () => {
+    doctor = {
+      code: 1,
+      data: { ok: false, manifest: "/work/shop-environment/agent-environment.yml", collisions: "on", engine: null, findings: [{ check: "alias-collision", alias: "db", network: "shared-net", projects: ["ae-shop-0", "other"], services: ["db"], environments: ["shop.main"] }] },
+    };
+    render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    await waitFor(() => expect(within(card).getByText("db on shared-net: answered by ae-shop-0, other")).toBeTruthy());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a reading it could not make says so, and is not an error of the window", async () => {
+    doctor = "garbage";
+    render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    await waitFor(() => expect(within(card).getByTestId("env-collisions").textContent).toBe("Collision check could not be read"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("an environment on another machine is not checked: doctor reads only this one", async () => {
+    envs = [record({ machine: "s1" })];
+    render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    await waitFor(() => expect(calls.some((c) => c.args[0] === "status")).toBe(true));
+    expect(within(card).queryByTestId("env-collisions")).toBeNull();
+    expect(doctorCalls()).toHaveLength(0);
+  });
+
+  it("repairs a part whose link is broken on its machine, says so, and reads again", async () => {
+    envs = [record({ links: [{ from: "web", to: "api", ok: false, detail: "no answer" }] })];
+    render(<App now={NOW} />);
+    const card = await screen.findByRole("region", { name: "Environment shop.main" });
+    const statusBefore = calls.filter((c) => c.args[0] === "status").length;
+    fireEvent.click(within(card).getByRole("button", { name: "Repair api" }));
+    await waitFor(() => expect(calls.map((c) => c.args)).toContainEqual(["repair", "shop.main", "api", "--machine", "local", "--json"]));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("api recreated."));
+    await waitFor(() => expect(calls.filter((c) => c.args[0] === "status").length).toBeGreaterThan(statusBefore));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Environment shop.main" })).queryByRole("button", { name: "Repair api" })).toBeNull());
   });
 });

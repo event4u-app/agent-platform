@@ -201,6 +201,7 @@
     { "id": "env-logs", "windows": ["main"], "args": ["environment", "logs", { "v": "ENV_ID" }, { "opt": [{ "v": "ENV_SERVICE" }] }, "--tail", { "v": "NUM" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-actions", "windows": ["main"], "args": ["environment", "actions", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-run", "windows": ["main"], "args": ["environment", "run", { "v": "ENV_ID" }, { "v": "ENV_ACTION" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
+    { "id": "env-repair", "windows": ["main"], "args": ["environment", "repair", { "v": "ENV_ID" }, { "v": "ENV_SERVICE" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-park", "windows": ["main"], "args": ["environment", "remove", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-unshare", "windows": ["main", "tray"], "args": ["environment", "unshare", { "v": "ENV_ID" }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },
     { "id": "env-switch", "windows": ["main"], "args": ["environment", "switch", { "v": "ENV_ID" }, { "v": "ENV_SWITCH" }, { "one": ["on", "off", "shared", "own", "built", "watch"] }, { "opt": ["--machine", { "v": "ENV_WHERE" }] }, "--json"] },

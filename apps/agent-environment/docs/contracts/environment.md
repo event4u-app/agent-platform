@@ -1371,6 +1371,10 @@ the window does not offer them. It lists the selected environment's named action
 (`actions <env> --json`) and runs one (`run <env> <action> --json`, the action's
 exit code and output shown); `shell` is never on its list (the allowlist's `ACTION`
 class leaves that word out) and the window names the terminal command instead.
+When a card opens it reads `doctor --collisions [--manifest <file>] --json` once
+(an exit of 1 with a finding is a reading; not for an environment on another
+machine, which doctor does not read), and it offers `repair <env> <service>
+--machine <name> --json` for each part at either end of a link that did not answer.
 
 Both windows draw the same views from `packages/environment-ui`, whose types
 mirror the shapes above; a change to a shape here changes them in the same change.
