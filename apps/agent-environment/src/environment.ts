@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { type Caller, requirePerson } from "./caller.js";
-import { CACHE_LABEL, cacheVolume, L, composeArgs, composeProjectName, type ComposeTarget, externalNetworkNotes, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
+import { CACHE_LABEL, cacheVolume, L, composeArgs, composeFiles, composeProjectName, type ComposeTarget, externalNetworkNotes, labels, listResources, overlay, psServices, readModel, removeLabelled, validateOverlay } from "./compose.js";
 import { clientsOn, connectServer, DATA_TIMEOUT_MS, databaseName, disconnectServer, STRATEGIES } from "./data.js";
 import { clientWaiting, LeftRunningError, leftWaiting, refuseLeftOn, unreadable, waitFor } from "./in-flight.js";
 import { effectsView } from "./effects.js";
@@ -410,6 +410,16 @@ interface Prepared {
   treeFiles: (TreeFile & { text: string })[];
 }
 
+/** Each repository's main checkout and the folder this environment runs it from. */
+const repositoryTrees = (m: Manifest, rec: EnvRecord): Record<string, { main: string; dir: string }> =>
+  Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, { main: fs.existsSync(r.path) ? fs.realpathSync.native(r.path) : r.path, dir: rec.trees[k]?.dir ?? r.path }]));
+
+/** The manifest's Compose files: named from the compose repository's main checkout, each read with its own repository's paths (untouched 2.4). */
+function projectFiles(m: Manifest, trees: Record<string, { main: string; dir: string }>) {
+  const repo = m.compose.repository;
+  return composeFiles(m.compose.files, repo ? (trees[repo]?.main ?? m.dir) : m.dir, trees, repo !== null);
+}
+
 /** The project's services as Compose read them, without the ones a shared database server replaces. */
 const ownServices = (m: Manifest, model: Record<string, any>): Record<string, any> => {
   const replaced = new Set(m.data.databases.map((d) => d.replaces));
@@ -424,7 +434,6 @@ const ownServices = (m: Manifest, model: Record<string, any>): Record<string, an
 async function prepare(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, sw: SwitchState, model?: Record<string, any>, onRendered?: (r: RenderResult) => void): Promise<Prepared> {
   const home = openHome(env) as string;
   const t = target(env, rec, m);
-  const composeDir = m.compose.repository ? (rec.trees[m.compose.repository]?.dir ?? m.dir) : m.dir;
   let sel: SelectionPlan | null = model ? planSelection(m, ownServices(m, model), sw.values) : null;
   const trees = Object.fromEntries(Object.entries(rec.trees).map(([k, v]) => [k, { dir: v.dir }]));
   const rendered = renderAll(
@@ -432,9 +441,9 @@ async function prepare(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, sw: Sw
     layout(home).rendered(rec.id),
   );
   onRendered?.(rendered);
-  model ??= await readModel(deps.engine, m.compose.files.map((f) => path.resolve(composeDir, f)), composeDir, t.envFile);
+  const repoTrees = repositoryTrees(m, rec);
+  model ??= await readModel(deps.engine, projectFiles(m, repoTrees), t.envFile);
   sel ??= planSelection(m, ownServices(m, model), sw.values);
-  const repoTrees = Object.fromEntries(Object.entries(m.repositories).map(([k, r]) => [k, { main: fs.existsSync(r.path) ? fs.realpathSync.native(r.path) : r.path, dir: rec.trees[k]?.dir ?? r.path }]));
   // The labels carry the clocks and the share deadline, the binding the running share:
   // a start and a switch recreate the gateway still shared (roadmap 8.2).
   const lab = labelsOf(rec);
@@ -930,8 +939,7 @@ export async function switchEnv(env: Env, deps: Deps, id: string, name: string, 
       return { ...base, applied: false, state: next.state };
     }
     const t = target(env, rec, m);
-    const composeDir = m.compose.repository ? (rec.trees[m.compose.repository]?.dir ?? m.dir) : m.dir;
-    const model = await readModel(deps.engine, m.compose.files.map((f) => path.resolve(composeDir, f)), composeDir, t.envFile);
+    const model = await readModel(deps.engine, projectFiles(m, repositoryTrees(m, rec)), t.envFile);
     planSelection(m, ownServices(m, model), sw.values);
     const read = (f: string): string | null => {
       try {

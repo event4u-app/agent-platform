@@ -1,6 +1,7 @@
 // The Compose provider (D5). It reads the project's own model with `docker
 // compose config` (no interpolation, so no value of the tree's .env lands in
-// the home), turns it into one environment's model and writes that as
+// the home; only a path field written with a variable is taken from a read with
+// the environment's own values), turns it into one environment's model and writes that as
 // compose.overlay.json. A Compose override file can add but never take away
 // published ports, fixed names or external networks, so the overlay is the
 // whole model, not a patch on top of the project's files.
@@ -11,7 +12,8 @@ import { refused } from "./errors.js";
 import { type Engine, must } from "./engine.js";
 import { GATEWAY_SERVICE, gatewayService, type Binding } from "./gateway.js";
 import type { Manifest, PackageManager } from "./manifest.js";
-import type { RenderedMount } from "./render.js";
+import { parseDotenv, type RenderedMount } from "./render.js";
+import { readYamlSource } from "./sources.js";
 import { dropHostKeys } from "./tree-writes.js";
 
 export const LABEL = "dev.event4u.environment";
@@ -205,6 +207,8 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
       else s.environment = { ...(s.environment ?? {}), [envVar]: CACHE_MOUNT(dep.manager) };
     }
     if (s.build && typeof s.build === "object" && typeof s.build.context === "string") s.build.context = retarget(s.build.context, o.trees);
+    // Untouched 2.4: the model's paths are read against main checkouts, so a project's own env files move into the trees too.
+    if (s.env_file !== undefined) s.env_file = asArray(s.env_file).map((e) => (typeof e === "string" ? retarget(e, o.trees) : e && typeof e === "object" && typeof (e as Obj).path === "string" ? { ...(e as Obj), path: retarget((e as Obj).path, o.trees) } : e));
     for (const mt of o.mounts?.[name] ?? []) {
       // A mounted file shadows whatever the image or the tree has at that path, read-only, for this environment alone.
       const own = Array.isArray(s.volumes) ? s.volumes.filter((v: Obj) => v?.target !== mt.target) : [];
@@ -224,6 +228,8 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
     delete (v as Obj).name;
     (v as Obj).labels = { ...((v as Obj).labels ?? {}), ...o.labels };
   }
+
+  for (const kind of ["secrets", "configs"] as const) for (const v of Object.values((m[kind] ?? {}) as Obj)) if (v && typeof (v as Obj).file === "string") (v as Obj).file = retarget((v as Obj).file, o.trees);
 
   dropHostKeys(services, o.manifest.hostKeys ?? []);
   checkDependencyMounts(services, o.trees);
@@ -356,9 +362,9 @@ export function checkDependencyMounts(services: Obj, trees: OverlayInputs["trees
 }
 
 /**
- * Side-by-side 2.1: Compose resolves a relative path against the tree at `<main>/.worktrees/<name>`, so `../x` lands in
- * `<main>/.worktrees/x`, which is no tree: the engine would create that folder in the main checkout and mount nothing of
- * what the project meant. Refused with the path and the way out.
+ * Side-by-side 2.1: a path in a repository's `.worktrees` folder that is in no tree (since untouched 2.4 only a path that
+ * names that folder, as relative paths resolve against main checkouts) mounts nothing of what the project meant, and the
+ * engine would create the folder in the main checkout. Refused with the path and the way out.
  */
 function checkOutsideTrees(services: Obj, trees: OverlayInputs["trees"]): void {
   const problems: string[] = [];
@@ -368,7 +374,7 @@ function checkOutsideTrees(services: Obj, trees: OverlayInputs["trees"]): void {
     for (const v of Array.isArray(s?.volumes) ? s.volumes : []) if (v?.type === "bind" && typeof v.source === "string" && stray(v.source)) problems.push(`${name} would mount ${v.source} at ${v.target}`);
     if (typeof s?.build?.context === "string" && stray(s.build.context)) problems.push(`${name} would build from ${s.build.context}`);
   }
-  if (problems.length) throw refused(`${problems.join("; ")}: that is a repository's .worktrees folder but no tree (a relative path that leaves the repository resolves against the tree); give it as an absolute path (mounted as given, shared by every environment)`, { problems });
+  if (problems.length) throw refused(`${problems.join("; ")}: that is a repository's .worktrees folder but no tree; name the place in the repository itself (mapped into each environment's tree) or a folder outside the repositories (mounted as given, shared by every environment)`, { problems });
 }
 
 /** What a validated overlay must hold: no published port but the gateway's, our labels everywhere. */
@@ -401,15 +407,200 @@ export interface ComposeTarget {
 
 export const composeArgs = (t: ComposeTarget, ...rest: string[]): string[] => ["compose", "-p", t.composeProject, "-f", t.overlay, "--env-file", t.envFile, "--project-directory", t.projectDir, ...rest];
 
-/** The project's own model, read by Compose without interpolation. */
-export async function readModel(engine: Engine, files: readonly string[], projectDir: string, envFile: string): Promise<Obj> {
-  const args = ["compose", ...files.flatMap((f) => ["-f", f]), "--env-file", envFile, "--project-directory", projectDir, "config", "--format", "json", "--no-interpolate"];
-  const out = await must(engine, args, "reading the Compose files");
-  try {
-    return JSON.parse(out) as Obj;
-  } catch {
-    throw refused("docker compose config gave no JSON model");
+/** A Compose file as it is read: `file` is the copy read, `main` the folder its relative paths resolve against. */
+export interface ComposeFile {
+  file: string;
+  main: string;
+}
+
+/** The main checkout of the most specific repository that holds `p` (never a path in its `.worktrees` folder), or null. */
+function rootOf(p: string, trees: OverlayInputs["trees"]): string | null {
+  let best: string | null = null;
+  for (const t of Object.values(trees)) {
+    if (below(p, t.main) === null || below(p, path.join(t.main, ".worktrees")) !== null) continue;
+    if (best === null || t.main.replace(/[\\/]+$/, "").length > best.replace(/[\\/]+$/, "").length) best = t.main;
   }
+  return best;
+}
+
+/**
+ * Untouched 2.4: the manifest's Compose files as Compose reads them. A name is resolved against `base` (the compose
+ * repository's main checkout, or the manifest's folder); the repository that holds the result owns the file, so its
+ * relative paths resolve against that repository's main checkout, as in the developer's checkout. With `intoTrees`
+ * (a compose repository is named) the file is read from that repository's tree. A file in no repository of the
+ * manifest is read where it is, its paths against `base`.
+ */
+export function composeFiles(names: readonly string[], base: string, trees: OverlayInputs["trees"], intoTrees: boolean): ComposeFile[] {
+  return names.map((n) => {
+    const p = path.resolve(base, n);
+    return { file: intoTrees ? retarget(p, trees) : p, main: rootOf(p, trees) ?? base };
+  });
+}
+
+/** The container path of a volume as a Compose file writes it (`src:/target[:mode]`, or the long form); a `${…}` holds no separator. */
+export function volumeTarget(v: unknown): string | null {
+  if (v && typeof v === "object") return typeof (v as Obj).target === "string" ? (v as Obj).target : null;
+  if (typeof v !== "string") return null;
+  const parts: string[] = [];
+  let cur = "";
+  let depth = 0;
+  for (let i = 0; i < v.length; i++) {
+    const ch = v[i] as string;
+    if (ch === "$" && v[i + 1] === "{") depth++;
+    else if (ch === "}" && depth > 0) depth--;
+    if (ch === ":" && depth === 0) {
+      parts.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  parts.push(cur);
+  // A Windows drive letter (`C:\x:/target`) is part of the source.
+  if (parts.length > 2 && /^[A-Za-z]$/.test(parts[0] as string) && /^[\\/]/.test(parts[1] as string)) parts.splice(0, 2, `${parts[0]}:${parts[1]}`);
+  return (parts.length === 1 ? parts[0] : parts[1]) ?? null;
+}
+
+const envPath = (e: unknown): string | null => (typeof e === "string" ? e : e && typeof e === "object" && typeof (e as Obj).path === "string" ? (e as Obj).path : null);
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+const hasVariable = (v: unknown): boolean => typeof v === "string" && v.includes("$");
+
+/** One place in the model that holds a path: how to read it from a model, write it into one, and whose file wrote it. */
+interface PathSlot {
+  get(m: Obj): unknown;
+  set(m: Obj, v: unknown): void;
+  /** The path inside the value read, to see whether it was written with a variable. */
+  pathOf(v: unknown): unknown;
+  owner(): string | null;
+}
+
+/**
+ * Untouched 2.4: the paths of the project's model — bind sources (and a volume given by a variable, which Compose reads
+ * as a named volume until the variable is resolved), build contexts, env files, and the files of secrets and configs —
+ * each with the file that wrote it. Files are parsed only when they come from more than one repository; the last file
+ * in Compose's order that sets the field owns it, as Compose's own merge decides.
+ */
+function pathSlots(model: Obj, files: readonly ComposeFile[], reads: ReadonlyMap<string, Obj>): PathSlot[] {
+  const several = new Set(files.map((f) => f.main)).size > 1;
+  const raw = several ? files.map((f) => ({ main: f.main, data: (readYamlSource(f.file)?.data ?? {}) as Obj })) : [];
+  const last = (pick: (d: Obj) => boolean): string | null => {
+    for (let i = raw.length - 1; i >= 0; i--) if (pick((raw[i] as { data: Obj }).data)) return (raw[i] as { main: string }).main;
+    return null;
+  };
+  const svcOf = (d: Obj, s: string): Obj | null => (d?.services && typeof d.services === "object" ? ((d.services as Obj)[s] ?? null) : null);
+  const has = (o: Obj | null, k: string): boolean => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
+  const out: PathSlot[] = [];
+  for (const [svc, s] of Object.entries((model.services ?? {}) as Obj)) {
+    for (const v of Array.isArray(s?.volumes) ? (s.volumes as Obj[]) : []) {
+      const target = v?.target;
+      if (typeof target !== "string") continue;
+      const find = (m: Obj): Obj | undefined => (Array.isArray(m?.services?.[svc]?.volumes) ? (m.services[svc].volumes as Obj[]).find((x) => x?.target === target) : undefined);
+      out.push({
+        get: find,
+        set: (m, nv) => {
+          const list = m.services[svc].volumes as Obj[];
+          const i = list.findIndex((x) => x?.target === target);
+          if (i >= 0 && nv) list[i] = nv as Obj;
+        },
+        pathOf: (x) => (x as Obj | undefined)?.source,
+        owner: () => last((d) => asArray(svcOf(d, svc)?.volumes).some((x) => volumeTarget(x) === target)) ?? last((d) => has(svcOf(d, svc), "volumes")),
+      });
+    }
+    if (s?.build && typeof s.build === "object" && typeof s.build.context === "string") {
+      // Compose merges `build` key by key: the context is the last file's that sets it (`build: <path>` sets only it).
+      const sets = (b: unknown): boolean => typeof b === "string" || (!!b && typeof b === "object" && has(b as Obj, "context"));
+      out.push({
+        get: (m) => m?.services?.[svc]?.build?.context,
+        set: (m, nv) => {
+          if (typeof nv === "string") m.services[svc].build.context = nv;
+        },
+        pathOf: (x) => x,
+        owner: () => last((d) => sets(svcOf(d, svc)?.build)) ?? last((d) => has(svcOf(d, svc), "build")),
+      });
+    }
+    asArray(s?.env_file).forEach((_, i) => {
+      out.push({
+        get: (m) => asArray(m?.services?.[svc]?.env_file)[i],
+        set: (m, nv) => {
+          const list = asArray(m.services[svc].env_file);
+          if (nv !== undefined && i < list.length) {
+            list[i] = nv;
+            m.services[svc].env_file = list;
+          }
+        },
+        pathOf: envPath,
+        // Compose appends every file's env files: the entry is the one a file's own name resolves to from its folder.
+        owner: () => {
+          for (let k = raw.length - 1; k >= 0; k--) {
+            const f = raw[k] as { main: string; data: Obj };
+            const got = envPath(asArray(reads.get(f.main)?.services?.[svc]?.env_file)[i]);
+            if (got !== null && asArray(svcOf(f.data, svc)?.env_file).some((e) => {
+              const n = envPath(e);
+              return n !== null && !hasVariable(n) && path.resolve(f.main, n) === got;
+            })) return f.main;
+          }
+          return last((d) => has(svcOf(d, svc), "env_file"));
+        },
+      });
+    });
+  }
+  for (const kind of ["secrets", "configs"] as const) {
+    for (const [name, v] of Object.entries((model[kind] ?? {}) as Obj)) {
+      if (!v || typeof (v as Obj).file !== "string") continue;
+      // A later file may add only labels to the definition: the file is the last one's that sets `file`.
+      out.push({
+        get: (m) => m?.[kind]?.[name]?.file,
+        set: (m, nv) => {
+          if (typeof nv === "string") m[kind][name].file = nv;
+        },
+        pathOf: (x) => x,
+        owner: () => last((d) => has(((d?.[kind] ?? {}) as Obj)[name] ?? null, "file")),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The project's own model, read by Compose without interpolation (untouched 2.4). Each file's relative paths resolve
+ * against its own repository's main checkout (`ComposeFile.main`): Compose resolves every file against one project
+ * folder, so the files are read once per such folder and every path is taken from the read of the file that wrote
+ * it. A path written with a variable is taken from a read with the environment's values (`envFile`), so
+ * `${JS:-../javascript}` is the bind mount it stands for and `file: ${KEY_FILE}` the file it names; nothing else of
+ * that read is kept. The paths are mapped into the trees afterwards by the overlay, as every other path.
+ */
+export async function readModel(engine: Engine, files: readonly ComposeFile[], envFile: string): Promise<Obj> {
+  const read = async (main: string, interpolate: boolean): Promise<Obj> => {
+    const args = ["compose", ...files.flatMap((f) => ["-f", f.file]), "--env-file", envFile, "--project-directory", main, "config", "--format", "json", ...(interpolate ? [] : ["--no-interpolate"])];
+    // Compose lets a variable of the calling process win over --env-file; the environment's own values must decide.
+    const out = await must(engine, args, interpolate ? "reading the Compose files' paths with the environment's values" : "reading the Compose files", interpolate ? { env: envValues() } : undefined);
+    try {
+      return JSON.parse(out) as Obj;
+    } catch {
+      throw refused("docker compose config gave no JSON model");
+    }
+  };
+  const envValues = (): Record<string, string> => {
+    try {
+      return parseDotenv(fs.readFileSync(envFile, "utf8"));
+    } catch {
+      return {};
+    }
+  };
+  const first = (files[0] as ComposeFile).main;
+  const reads = new Map<string, Obj>();
+  for (const f of files) if (!reads.has(f.main)) reads.set(f.main, await read(f.main, false));
+  const model = structuredClone(reads.get(first) as Obj);
+  const valued = new Map<string, Obj>();
+  for (const slot of pathSlots(model, files, reads)) {
+    const owner = reads.size > 1 ? (slot.owner() ?? first) : first;
+    let v = slot.get(reads.get(owner) as Obj);
+    if (hasVariable(slot.pathOf(v))) {
+      if (!valued.has(owner)) valued.set(owner, await read(owner, true));
+      const w = slot.get(valued.get(owner) as Obj);
+      if (w !== undefined) v = w;
+    }
+    if (v !== undefined) slot.set(model, structuredClone(v));
+  }
+  return model;
 }
 
 /** The overlay as Compose reads it back, interpolated, so the check sees what would start. */
