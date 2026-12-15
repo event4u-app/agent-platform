@@ -200,7 +200,7 @@ named actions, the profile — lives outside the project.
       mapping → (a), (d); secret/config mapping → (a), (c)). Review (Codex, two passes): a later file that sets only
       `build.args` or a resource's `labels` no longer takes the path from the earlier file, and `compose.env` outranks a
       variable of the calling process in the valued read — each with its test, red first. Engine set on Docker
-      (tree-fingerprint, pair-project-a, pair-project-b, pair-matrix, cut-real-engine): 44 pass, 3 todo (the logins of 3.2).
+      (tree-fingerprint, pair-project-a, pair-project-b, pair-matrix, cut-real-engine), after merging #224: 46 pass, 1 todo (the decoy row, Linux only on a desktop engine).
       Contract `AE:docs/contracts/environment.md` § The overlay, `AE:docs/manifest.md` § compose.
 
 ## Phase 3 — No way past the environment, and no project change to get there
