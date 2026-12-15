@@ -96,7 +96,14 @@ every external network turned into a network of this environment with the same
 aliases (so services that met over it still meet, and nothing outside joins it),
 `restart: "no"`, ownership labels on everything. Bind sources and build contexts
 of nested repositories go to the tree of the most specific repository that holds
-them, whatever the order of `repositories`. Before the start the wiring is
+them, whatever the order of `repositories`; Compose reads the files from the
+tree, so `./modules/shared` in the outer tree counts as that place in the outer
+main checkout and still reaches the nested repository's tree. A relative path
+that leaves the repository (`../other`) resolves against the tree at
+`<repo>/.worktrees/<name>`, which is no tree: a bind source or build context
+there is refused. The way out today is an absolute path, which is mounted as
+given and so shared by every environment; reaching the other repository's tree
+from a relative path is not built yet. Before the start the wiring is
 compared: every service that reached another by name in the project's model still
 does; a lost pair stops `up` with the pair and the network.
 

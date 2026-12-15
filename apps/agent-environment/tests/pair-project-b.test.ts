@@ -2,10 +2,10 @@
 // at modules/shared) on the real engine, only with AE_DOCKER_TESTS=1
 // (road-to-two-environments-side-by-side 0.2–0.4): the shop starts under Agent
 // Environment from worktrees of both repositories; the two defects reproduced
-// in round -k are cases of it (the nested module comes from the wrong tree, the
-// alias on the shared network is lost), each a `todo` until
-// road-to-environments-that-leave-the-project-untouched 2.1 and 2.2 land; a
-// value pointing at a decoy main stack the test starts is refused, and the
+// in round -k are cases of it (the nested module came from the wrong tree, the
+// alias on the shared network was lost), held since
+// road-to-environments-that-leave-the-project-untouched 2.1 and 2.2 (the nested
+// module's tree measured here first, side-by-side 2.1); a value pointing at a decoy main stack the test starts is refused, and the
 // decoy is out of reach from the environment.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -112,7 +112,7 @@ test("0.3 project B starts from worktrees of both repositories and answers throu
   assert.equal(info.greeting, "hello from the example config", "the local config file reached the backend");
 
   const during = { shop: describeDiff(differences(before.shop, fingerprint(s.shop, [s.shared]))), shared: describeDiff(differences(before.shared, fingerprint(s.shared))) };
-  await t.test("nothing in either checkout changed while it runs", { todo: "road-to-environments-that-leave-the-project-untouched 1.1b / 2.1: the engine creates the nested module's mount point inside the shop's tree" }, () => {
+  await t.test("nothing in either checkout changed while it runs", () => {
     assert.deepEqual(during, { shop: "", shared: "" });
   });
 
@@ -120,7 +120,7 @@ test("0.3 project B starts from worktrees of both repositories and answers throu
   assert.equal(rm.code, 0, rm.out);
   assert.deepEqual(await listResources(ae.engine, { owned: true, id }), [], "remove --data leaves no labelled resource");
   const after = { shop: describeDiff(differences(before.shop, fingerprint(s.shop, [s.shared]))), shared: describeDiff(differences(before.shared, fingerprint(s.shared))) };
-  await t.test("nothing in either checkout changed after remove --data", { todo: "road-to-environments-that-leave-the-project-untouched 1.1b / 2.1" }, () => {
+  await t.test("nothing in either checkout changed after remove --data", () => {
     assert.deepEqual(after, { shop: "", shared: "" });
   });
 });
@@ -145,13 +145,18 @@ test("0.4 project B's reproduced defects: the nested module's tree and the alias
 
   // U5: modules/shared is the shared repository's own checkout; for tree a it must come from that repository's
   // tree a, never from the place below the shop's tree where the module is not checked out.
-  await t.test("the nested module comes from its own repository's tree", { todo: "road-to-environments-that-leave-the-project-untouched 2.1 (U5)" }, () => {
+  await t.test("the nested module comes from its own repository's tree", () => {
     assert.equal(info.shared, `shared tree a ${suffix}`, `the backend saw ${JSON.stringify(info.shared)}`);
   });
   // U6: the shared network is external, so it is replaced; the frontend met the backend there under `backend`.
-  await t.test("the frontend still reaches the backend by its alias", { todo: "road-to-environments-that-leave-the-project-untouched 2.2 (U6)" }, () => {
+  await t.test("the frontend still reaches the backend by its alias", () => {
     assert.equal(alias.code, 0, alias.out);
     assert.equal(proxied.status, 200, proxied.body);
+  });
+  // The network the project expects outside its stack is never created or joined: the environment's own copy replaces it.
+  await t.test("the external network's outside name does not exist on the engine", async () => {
+    const outside = await ae.engine.run(["network", "inspect", `pairtest-${suffix}`]);
+    assert.notEqual(outside.code, 0, outside.stdout);
   });
   await ae.run(["remove", id, "--data", "--json"], s.treeShop);
 });

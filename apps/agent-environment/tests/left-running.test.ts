@@ -7,6 +7,7 @@
 // one. It is ended from inside the reopen's own clock (the moment the reopen first waits), not by timing.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -29,8 +30,12 @@ function project(t: { after: (fn: () => void) => void }): Fixture {
 }
 
 /** A process that runs until it is ended: the stand-in for a docker command left running. */
+// Records are matched against every process of the machine: the stand-in's arguments are this run's own, so the same
+// suite running elsewhere on the machine (another checkout, another lane) is never taken for it.
+const STAND_IN = `setInterval(() => {}, 1 << 30); // ${randomUUID()}`;
+
 function command(t: { after: (fn: () => void | Promise<void>) => void }): ChildProcess {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], { stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", STAND_IN], { stdio: "ignore" });
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const gone = new Promise((r) => child.once("exit", r));
@@ -327,8 +332,8 @@ test("1.5 review: a record whose pid was never written is the process running ex
   const running = command(t);
   const at = Date.now();
   const until = START + 3_600_000;
-  // The stand-in runs `node -e setInterval(() => {}, 1 << 30)`: a killed process recorded it and died before its pid.
-  fs.writeFileSync(path.join(dir, "1-runs.json"), JSON.stringify({ schema: 1, owner: DEAD, pid: null, at, until, args: ["-e", "setInterval(() => {}, 1 << 30)"] }));
+  // The stand-in runs `node -e <STAND_IN>`: a killed process recorded it and died before its pid.
+  fs.writeFileSync(path.join(dir, "1-runs.json"), JSON.stringify({ schema: 1, owner: DEAD, pid: null, at, until, args: ["-e", STAND_IN] }));
   fs.writeFileSync(path.join(dir, "1-never.json"), JSON.stringify({ schema: 1, owner: DEAD, pid: null, at, until, args: ["compose", "-p", "ae-never-spawned-0", "up"] }));
 
   const left = leftRunning(env, new Date(START), () => true).map((l) => path.basename(l.file));

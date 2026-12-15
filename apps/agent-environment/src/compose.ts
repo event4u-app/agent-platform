@@ -85,25 +85,38 @@ export const DEPENDENCY_DIRS: readonly string[] = ["node_modules", "vendor", ".p
 
 /**
  * A bind source or build context under a main checkout moves to that repository's tree (roadmap untouched 2.1).
- * A path already inside a tree stays. Otherwise the most specific repository root that holds the path decides,
- * whatever the order of the manifest's keys; when that repository runs from its main checkout the path stays.
- * Two repositories with the same root cannot say which tree a path belongs to: refused.
+ * The most specific repository root that holds the path decides, whatever the order of the manifest's keys; when
+ * that repository runs from its main checkout the path is its main checkout's. A path inside a tree stands for the
+ * same place in that repository's main checkout: Compose resolves `./modules/shared` against the tree it reads the
+ * files from, where a nested repository is not checked out, so the nested repository still decides; a path the
+ * tree's own repository holds stays. Two repositories with the same root cannot say which tree a path belongs to: refused.
  */
 export function retarget(p: string, trees: OverlayInputs["trees"]): string {
-  for (const t of Object.values(trees)) if (t.dir !== t.main && below(p, t.dir) !== null) return p;
+  let from: { main: string; dir: string } | null = null;
+  let q = p;
+  for (const t of Object.values(trees)) {
+    if (t.dir === t.main) continue;
+    const rest = below(p, t.dir);
+    if (rest !== null && (!from || t.dir.length > from.dir.length)) {
+      from = t;
+      q = t.main.replace(/[\\/]+$/, "") + rest;
+    }
+  }
   let best: { key: string; t: { main: string; dir: string }; len: number } | null = null;
   let tie: string | null = null;
   for (const [key, t] of Object.entries(trees)) {
-    if (below(p, t.main) === null || below(p, path.join(t.main, ".worktrees")) !== null) continue;
+    if (below(q, t.main) === null || below(q, path.join(t.main, ".worktrees")) !== null) continue;
     const len = t.main.replace(/[\\/]+$/, "").length;
     if (!best || len > best.len) {
       best = { key, t, len };
       tie = null;
     } else if (len === best.len && t.dir !== best.t.dir) tie = key;
   }
+  if (from && best && best.len === from.main.replace(/[\\/]+$/, "").length) return p;
   if (best && tie) throw refused(`${p} lies in both ${best.key} and ${tie}, whose main checkouts are the same folder; give each repository its own path`, { path: p });
-  if (!best || best.t.dir === best.t.main) return p;
-  return best.t.dir + (below(p, best.t.main) as string);
+  if (!best) return p;
+  if (best.t.dir === best.t.main) return q;
+  return best.t.dir + (below(q, best.t.main) as string);
 }
 
 /**
@@ -214,6 +227,7 @@ export function overlay(model: Obj, o: OverlayInputs): Obj {
 
   dropHostKeys(services, o.manifest.hostKeys ?? []);
   checkDependencyMounts(services, o.trees);
+  checkOutsideTrees(services, o.trees);
 
   const gwNets = new Set<string>();
   for (const r of o.manifest.gateway.routes.filter((x) => !leftOut.has(x.service))) {
@@ -339,6 +353,22 @@ export function checkDependencyMounts(services: Obj, trees: OverlayInputs["trees
     }
   }
   if (problems.length) throw refused(`${problems.join("; ")}; an environment of a tree installs its own: declare dependencies.<service> with its manager and path`, { problems });
+}
+
+/**
+ * Side-by-side 2.1: Compose resolves a relative path against the tree at `<main>/.worktrees/<name>`, so `../x` lands in
+ * `<main>/.worktrees/x`, which is no tree: the engine would create that folder in the main checkout and mount nothing of
+ * what the project meant. Refused with the path and the way out.
+ */
+function checkOutsideTrees(services: Obj, trees: OverlayInputs["trees"]): void {
+  const problems: string[] = [];
+  const stray = (p: string): boolean =>
+    Object.values(trees).some((t) => below(p, path.join(t.main, ".worktrees")) !== null) && !Object.values(trees).some((t) => t.dir !== t.main && below(p, t.dir) !== null);
+  for (const [name, s] of Object.entries(services)) {
+    for (const v of Array.isArray(s?.volumes) ? s.volumes : []) if (v?.type === "bind" && typeof v.source === "string" && stray(v.source)) problems.push(`${name} would mount ${v.source} at ${v.target}`);
+    if (typeof s?.build?.context === "string" && stray(s.build.context)) problems.push(`${name} would build from ${s.build.context}`);
+  }
+  if (problems.length) throw refused(`${problems.join("; ")}: that is a repository's .worktrees folder but no tree (a relative path that leaves the repository resolves against the tree); give it as an absolute path (mounted as given, shared by every environment)`, { problems });
 }
 
 /** What a validated overlay must hold: no published port but the gateway's, our labels everywhere. */
