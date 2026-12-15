@@ -1,6 +1,6 @@
 # Environment tiers — reading page
 
-Phase 0 of `agents/roadmaps/road-to-environments-wherever-they-run.md`. Read on 2026-12-13 at
+Phase 0 of `road-to-environments-wherever-they-run` (closed 2026-12-15; its archive is git-ignored). Read on 2026-12-13 at
 `origin/main` 567b73d9e7. Paths are relative to `apps/agent-environment/` unless they say
 otherwise. Every later step of that roadmap cites this page.
 

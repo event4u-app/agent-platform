@@ -11,6 +11,16 @@ export const nodeCp = createRequire(import.meta.url)("node:child_process") as ty
 export const realTmp = (prefix: string) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 export const WIN = process.platform === "win32";
 
+// Node before 24 removes a folder tree in JavaScript and takes the fs functions when that code first loads: loaded
+// inside `stepped`, it would keep that run's wrappers, so only the first run of an operation would count the remove's
+// own calls and a sweep's step count would not match its later runs. Loaded here, with the real ones, it never counts
+// them, as Node 24 and later (a native remove) never do.
+{
+  const primer = fs.mkdtempSync(path.join(os.tmpdir(), "nx-step-prime-"));
+  fs.mkdirSync(path.join(primer, "d"));
+  fs.rmSync(primer, { recursive: true });
+}
+
 const WATCHED = ["lstatSync", "statSync", "mkdirSync", "rmdirSync", "readdirSync", "readFileSync", "openSync", "fstatSync", "writeSync", "ftruncateSync", "closeSync", "appendFileSync", "rmSync", "renameSync", "unlinkSync", "copyFileSync", "chmodSync", "writeFileSync"] as const;
 
 /** Steps a sweep may also watch (opt-in, so the sweeps written before keep their step counts). */
@@ -103,6 +113,11 @@ export function swapForLink(folder: string, elsewhere: string): boolean {
  * every observation in which the victim differed from what it was before.
  */
 export function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}, opts: StepOptions = {}): { steps: number; acted: number[]; changes: string[]; swaps: number } {
+  // One run first, not counted: the first run in a process does once what later runs do not (the state folder made, a
+  // module loaded), and the count has to match the runs that swap, or the swaps after the last steps never happen.
+  const warmRoot = realTmp("nx-tfc-root-");
+  setup(warmRoot);
+  stepped(() => {}, () => op(warmRoot), opts);
   const plainRoot = realTmp("nx-tfc-root-");
   setup(plainRoot);
   const steps = stepped(() => {}, () => op(plainRoot), opts);
