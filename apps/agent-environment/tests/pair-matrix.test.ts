@@ -4,8 +4,8 @@
 // restart and removal rows; project B the dev server's connection to its API,
 // the backing services (cache, queue, files, mail: compose.services.yaml) and
 // the concurrent-login row (two logins in one browser context, cookies kept per
-// host name as a browser keeps them).
-// Rows whose fix is owed elsewhere run as `todo` with the step that owes it.
+// host name as a browser keeps them, each environment naming its own session
+// cookie by a mounted setting: untouched 3.2).
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -208,6 +208,10 @@ gateway:
   routes:
     - { path: /, service: node, port: 5173 }
     - { path: /php/, service: php, port: 8080, strip: true }
+mounts:
+  php:
+    - target: /usr/local/etc/php/conf.d/zz-agent-environment-session.ini
+      text: "session.name = {{env.prefix}}_sess\\nsession.use_strict_mode = 1\\n"
 data: { class: synthetic }
 lifetime: { lifetime: 30m }
 `,
@@ -269,21 +273,31 @@ lifetime: { lifetime: 30m }
     }
   });
 
+  // browser → web → login: the logins go through each environment's dev server, which passes /api/ on to its backend.
   const browser = new CookieJar();
-  await browser.fetch(`${urls.a}php/login.php?user=alice`);
-  await browser.fetch(`${urls.b}php/login.php?user=bob`);
-  const whoA = JSON.parse((await browser.fetch(`${urls.a}php/`)).body).user;
-  const whoB = JSON.parse((await browser.fetch(`${urls.b}php/`)).body).user;
-  // Both environments sit on 127.0.0.1 and differ only in port; a browser keeps one PHPSESSID for the host, so the
-  // second login replaces the first. Host names per environment (room file) or a cookie name per environment by a
-  // mounted setting (untouched 3.2) are the answers under test.
-  await t.test("both logins hold at the same time", { todo: "road-to-environments-that-leave-the-project-untouched 3.2 / room file host names: one cookie jar per host name" }, () => {
+  const who = async (k: "a" | "b"): Promise<string | null> => JSON.parse((await browser.fetch(`${urls[k]}api/`)).body).user;
+  await browser.fetch(`${urls.a}api/login.php?user=alice`);
+  await browser.fetch(`${urls.b}api/login.php?user=bob`);
+  const whoA = await who("a");
+  const whoB = await who("b");
+  // Both environments sit on one host name and differ only in port, and a browser keeps cookies per host name. With
+  // PHP's default PHPSESSID the second login replaces the first; the mounted setting gives each environment a
+  // session cookie of its own name (`<env.prefix>_sess`), so both are kept side by side.
+  await t.test("both logins hold at the same time", () => {
+    const [ua, ub] = [new URL(urls.a), new URL(urls.b)];
+    assert.equal(ua.hostname, ub.hostname, "one host name");
+    assert.notEqual(ua.port, ub.port, "two ports");
     assert.deepEqual({ a: whoA, b: whoB }, { a: "alice", b: "bob" });
+    const held = browser.namesByHost();
+    const sessions = (held[ua.hostname] ?? []).filter((n) => n.endsWith("_sess"));
+    const prefix = `ae_${project.replace(/-/g, "_")}_`;
+    assert.equal(sessions.length, 2, `one session cookie per environment on ${ua.hostname}: ${JSON.stringify(held)}`);
+    for (const n of sessions) assert.match(n, new RegExp(`^${prefix}\\d+_sess$`), n);
   });
-  await browser.fetch(`${urls.a}php/logout.php`);
-  const afterLogout = { a: JSON.parse((await browser.fetch(`${urls.a}php/`)).body).user, b: JSON.parse((await browser.fetch(`${urls.b}php/`)).body).user };
-  // Only meaningful once both logins held: alice was logged in, her logout ended her session alone.
-  await t.test("logout in A leaves B logged in", { todo: "road-to-environments-that-leave-the-project-untouched 3.2 / room file host names" }, () => {
+  await browser.fetch(`${urls.a}api/logout.php`);
+  const afterLogout = { a: await who("a"), b: await who("b") };
+  // Alice was logged in in A and Bob in B; her logout ended her session alone.
+  await t.test("logout in A leaves B logged in", () => {
     assert.deepEqual({ before: { a: whoA, b: whoB }, after: afterLogout }, { before: { a: "alice", b: "bob" }, after: { a: null, b: "bob" } });
   });
   // Separate browser contexts (one per environment) are the control: each environment's sessions are its own.

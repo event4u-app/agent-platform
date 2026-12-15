@@ -14,7 +14,7 @@ docker network create shop-shared
 docker compose up --build
 ```
 
-- `http://localhost:5173/` — the frontend's dev server; `/api/…` goes to `http://backend:8080`
+- `http://localhost:5173/` — the frontend's dev server; `/api/…` goes to `http://backend:8080`, cookies passed both ways
 - `http://localhost:8081/` — the backend: `{"service":"shop-php", "shared": "...", "user": ...}`
 - `/login.php?user=<name>`, `/logout.php` — a login with PHP's default session cookie
 
