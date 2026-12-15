@@ -204,7 +204,15 @@ export async function withLock<T>(lockFile: string, opts: LockOptions, fn: () =>
       fs.writeFileSync(lockFile, token, { flag: "wx", mode: FILE_MODE });
       break;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const code = (e as NodeJS.ErrnoException).code;
+      // Windows reports a lock file another process is deleting as EPERM, not EEXIST: wait it out like a held lock.
+      const deleting = process.platform === "win32" && (code === "EPERM" || code === "EACCES");
+      if (code !== "EEXIST" && !deleting) throw e;
+      if (deleting) {
+        if (Date.now() >= until) throw busy(`${opts.what} is being released by another process; try again`);
+        await new Promise((r) => setTimeout(r, 10 + Math.floor(Math.random() * 20)));
+        continue;
+      }
     }
     let holder = 0;
     let writing = false;
