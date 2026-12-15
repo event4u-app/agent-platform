@@ -56,6 +56,7 @@ export interface Action {
 
 /** A sized run (D19): visitors at once, open or closed model, how long, how much, whether it writes. */
 export interface Load {
+    /** Visits in flight at most. For `open` it must be a cap the runner enforces; a recogniser that finds none leaves the run unsized (CQ4). */
     visitors: number;
     model: 'closed' | 'open';
     ratePerSecond?: number;
