@@ -1,0 +1,48 @@
+# The shop's backing services, for the full stack:
+#   docker compose -f compose.yaml -f compose.services.yaml up --build
+# A cache and a job queue (one Redis each), a worker that takes jobs from the
+# queue, a volume for uploaded files and a mail catcher. Fixed container names
+# and a fixed host port, like the rest of the project.
+services:
+  php:
+    environment:
+      CACHE_HOST: cache
+      QUEUE_HOST: queue
+      SMTP_HOST: mail
+      MAILBOX_URL: http://mail:8025
+      UPLOADS_DIR: /srv/uploads
+    volumes:
+      - ./php/lib:/srv/lib:ro
+      - uploads:/srv/uploads
+  worker:
+    build: ./php
+    container_name: shop-worker
+    command: ["php", "/srv/worker/run.php"]
+    environment:
+      QUEUE_HOST: queue
+    volumes:
+      - ./php/lib:/srv/lib:ro
+      - ./php/worker:/srv/worker:ro
+    networks:
+      - private
+    depends_on:
+      - queue
+  cache:
+    image: redis:7.4-alpine
+    container_name: shop-cache
+    networks:
+      - private
+  queue:
+    image: redis:7.4-alpine
+    container_name: shop-queue
+    networks:
+      - private
+  mail:
+    image: axllent/mailpit:v1.21
+    container_name: shop-mail
+    ports:
+      - "8025:8025"
+    networks:
+      - private
+volumes:
+  uploads: {}
