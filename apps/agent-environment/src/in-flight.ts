@@ -268,6 +268,12 @@ export async function runningOneOffs(engine: Engine, labels: readonly string[], 
   const missing = ids.filter((id) => ![...seen].some((x) => x === id || x.startsWith(id)));
   const gone = (id: string): boolean => new RegExp(`No such (object|container): ${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(r.stderr);
   if (missing.some((id) => !gone(id))) throw unread(r.stderr.trim() || `no answer for ${missing.join(", ")}`);
+  // A failed exit is trusted only as far as docker explained it: every container it left out, gone.
+  if (r.code !== 0 && !missing.length) throw unread(r.stderr.trim() || `exit ${r.code}`);
+  // A running row is read only whole: without its name, Compose's labels or its env it could be a seed taken for another one-off.
+  const whole = (c: (typeof rows)[number]): boolean => !!c.Name && !!c.Config?.Labels?.["com.docker.compose.service"] && !!c.Config.Labels["com.docker.compose.project"] && Array.isArray(c.Config.Env);
+  const part = rows.find((c) => c.State?.Running && !whole(c));
+  if (part) throw unread(`the answer for ${part.Id ?? part.Name ?? "a container"} leaves out its name, labels or env`);
   return rows
     .filter((c) => c.State?.Running)
     .map((c) => ({

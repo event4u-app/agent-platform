@@ -433,4 +433,8 @@ test("1.6 review: a one-off listing whose inspect answer is malformed or leaves 
   const gone = await runningOneOffs(engine({ code: 1, stdout: JSON.stringify([row("aaa")]), stderr: "Error: No such object: bbb" }), []);
   assert.deepEqual(gone?.map((c) => c.name), ["aaa"], "one that ended between the two calls is not waited for");
   assert.deepEqual(await runningOneOffs(engine({ code: 1, stdout: "[]", stderr: "Error: No such object: aaa\nError: No such object: bbb" }), []), []);
+  // Second review pass: a failed exit with every row there, and a running row without what identifies it, are not trusted.
+  await assert.rejects(runningOneOffs(engine({ code: 1, stdout: JSON.stringify([row("aaa"), row("bbb")]), stderr: "permission denied" }), []), /could not be read/, "a failed inspect is not trusted although every row came");
+  const bare = { Id: "bbb", State: { Running: true, StartedAt: "2026-12-12T09:00:00Z" } };
+  await assert.rejects(runningOneOffs(engine({ code: 0, stdout: JSON.stringify([row("aaa"), bare]), stderr: "" }), []), /could not be read/, "a running row without its name, labels or env is not taken as some other one-off");
 });
