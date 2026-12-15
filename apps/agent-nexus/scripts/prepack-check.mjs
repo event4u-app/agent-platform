@@ -14,35 +14,38 @@ import * as path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 
-const bin = typeof pkg.bin === "string" ? pkg.bin : Object.values(pkg.bin ?? {})[0];
-if (!bin) {
+// Every bin entry (agent-nexus and the short front door anx) is checked, not only the first.
+const bins = typeof pkg.bin === "string" ? [pkg.bin] : Object.values(pkg.bin ?? {});
+if (bins.length === 0) {
   console.error("prepack: package.json has no `bin` entry to check.");
   process.exit(1);
 }
-const binPath = path.join(root, bin);
+for (const bin of bins) {
+  const binPath = path.join(root, bin);
 
-let st;
-try {
-  st = statSync(binPath);
-} catch {
-  console.error(`prepack: bin entry ${bin} is missing — run \`pnpm run build\` first.`);
-  process.exit(1);
+  let st;
+  try {
+    st = statSync(binPath);
+  } catch {
+    console.error(`prepack: bin entry ${bin} is missing — run \`pnpm run build\` first.`);
+    process.exit(1);
+  }
+
+  // The shebang lets the OS run it directly; without it npm's shim breaks too.
+  const firstLine = readFileSync(binPath, "utf8").split("\n", 1)[0];
+  if (!firstLine.startsWith("#!")) {
+    console.error(`prepack: ${bin} has no shebang (first line: ${JSON.stringify(firstLine)}).`);
+    process.exit(1);
+  }
+
+  // Any execute bit (owner/group/other) — 0o111. The build step must chmod +x.
+  if ((st.mode & 0o111) === 0) {
+    console.error(`prepack: ${bin} is not executable (mode ${(st.mode & 0o777).toString(8)}). The build step must \`chmod +x\` the bin entry.`);
+    process.exit(1);
+  }
+
+  console.log(`prepack: ${bin} is a runnable executable (mode ${(st.mode & 0o777).toString(8)}). ✅`);
 }
-
-// The shebang lets the OS run it directly; without it npm's shim breaks too.
-const firstLine = readFileSync(binPath, "utf8").split("\n", 1)[0];
-if (!firstLine.startsWith("#!")) {
-  console.error(`prepack: ${bin} has no shebang (first line: ${JSON.stringify(firstLine)}).`);
-  process.exit(1);
-}
-
-// Any execute bit (owner/group/other) — 0o111. The build step must chmod +x.
-if ((st.mode & 0o111) === 0) {
-  console.error(`prepack: ${bin} is not executable (mode ${(st.mode & 0o777).toString(8)}). The build step must \`chmod +x\` the bin entry.`);
-  process.exit(1);
-}
-
-console.log(`prepack: ${bin} is a runnable executable (mode ${(st.mode & 0o777).toString(8)}). ✅`);
 
 // `privacy status` reads the store manifest beside dist/ at run time; a tarball
 // without it, or with another product's, ships a command that cannot answer.

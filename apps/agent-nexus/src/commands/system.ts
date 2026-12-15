@@ -227,7 +227,7 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
   if (keep.size > 0) console.log(`Kept, as asked: ${[...keep].join(", ")}.`);
   for (const p of problems) console.error(`warning: could not remove ${p}`);
   console.log("Follow-ups (manual, if you set them up):");
-  console.log("  - `npm uninstall -g @event4u/agent-nexus`  (or `npm unlink -g @event4u/agent-nexus` for a source checkout)");
+  console.log("  - `npm uninstall -g @event4u/agent-nexus`, which removes both commands, agent-nexus and anx  (or `npm unlink -g @event4u/agent-nexus` for a source checkout)");
   console.log("  - quit and delete the desktop app; started again, it sets up its login item anew");
 }
 

@@ -14,6 +14,7 @@ import * as path from "node:path";
 
 import { ROOT, activeFor, configDir, profileDir, identity, listProfiles, profileExists, readActiveCliRepair, readGuard, readLinkAutoConnect, sharesDefaultLogin } from "./profiles.js";
 import { activeCliRecord } from "./active-cli-repair.js";
+import { anxOnPathCheck } from "./anx-collision.js";
 import { Provider, ProviderId, allProviders } from "./providers.js";
 import { credentialStore } from "./credentials.js";
 import { sharedLinkHealth } from "./share.js";
@@ -463,6 +464,7 @@ export function statuslineCheck(name: string, health: StatuslineHealth, version:
 export async function collectDoctorReport(): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   checks.push(cliOnPathCheck());
+  checks.push(anxOnPathCheck());
   checks.push(shellIntegrationCheck());
   checks.push(activeCliCheck(activeCliRecord(ROOT), readActiveCliRepair()));
   checks.push(autostartCheck(readGuiSettings()));
