@@ -17,7 +17,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch"];
 /** Products that import the copies where they use them, with no src/<module>.ts re-export (Agent Environment keeps its own notify). */
 const DIRECT = ["apps/agent-environment"];
-const MODULES = ["keep-unknown", "notify", "plain-dir", "plain-read", "release-notes"];
+const MODULES = ["cache-words", "keep-unknown", "notify", "plain-dir", "plain-read", "release-notes"];
 const [CLI, GUI] = TARGETS.map((t) => t.dir);
 
 const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
@@ -38,6 +38,25 @@ test("each product's src/<module>.ts is only the re-export of the copy", () => {
     for (const m of MODULES) {
       assert.deepEqual(code(path.join(ROOT, dir, "src", `${m}.ts`)), [`export * from "./vendor/app-support/${m}.js";`], `${dir}/src/${m}.ts`);
     }
+  }
+});
+
+// cache-words declares the cache reading's types itself (panel 2026-12-15, as session-pin
+// declares ProviderId), so nothing ties them to each product's telemetry.ts but this test.
+const CACHE_TYPES = ["CacheTtl", "CacheState", "CacheReading"];
+const declaration = (text, name) => {
+  const start = text.search(new RegExp(`^export (type|interface) ${name}\\b`, "m"));
+  assert.ok(start >= 0, `${name} declared`);
+  const rest = text.slice(start);
+  const end = rest.startsWith("export interface") ? rest.indexOf("\n}") + 2 : rest.indexOf(";") + 1;
+  return rest.slice(0, end).split("\n").filter((line) => !line.trim().startsWith("/**") && !line.trim().startsWith("*")).join("\n");
+};
+
+test("cache-words' cache types are the ones each product's telemetry.ts declares", () => {
+  const pkg = read(path.join(ROOT, "packages/app-support/src/cache-words.ts"));
+  for (const dir of CONSUMERS) {
+    const own = read(path.join(ROOT, dir, "src/telemetry.ts"));
+    for (const name of CACHE_TYPES) assert.equal(declaration(pkg, name), declaration(own, name), `${dir} ${name}`);
   }
 });
 

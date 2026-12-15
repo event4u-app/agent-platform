@@ -643,6 +643,35 @@ now), the other did not, so R17 stands.
       before the move; a planted edit to Switch's vendored copy failed it, re-vendored).
       Still open in 6.3: the diverged modules (blocked above) and `privacy-status.ts`, kept
       per app by the store-guard panel.
+      Re-screen 2026-12-15 (`scripts/divergence.mjs`; old `main` still `527de08`, so R17's
+      revisit trigger has not fired): 74 diverged, 33 identical, 5 comments only. Identical or
+      comments-only and not yet moved, imports measured by hand: `cc-contract.ts` (runtime
+      `ROOT` from the diverged `profiles.ts`), `launchers.ts` (runtime imports of `apps`,
+      `profiles`, `providers`), `usage-query.ts` (`profiles`, `providers`, `token-freshen`,
+      `usage`), `apps.ts`, `cswap-list.ts`, `gui-settings.ts`, `link/store.ts` (each pulls engine
+      code) and the three `link/` modules above — none closed, none moved. `privacy-status.ts` stays
+      per app (store-guard panel 2026-12-12). Newly closed: `cache-words.ts` (pure, comments differ
+      only in the product name, its one import `type CacheReading` from the diverged
+      `telemetry.ts`, the type and its two parts byte-identical in both apps).
+      Panel 2026-12-15 (cache words): classified council-decidable (internal, reversible
+      placement, behaviour unchanged). The AI council ran (`--mode-override api`) and got no seat
+      (quorum 0 of 2, `cost_budget_unpriced`), as since 2026-12-07, so a panel: one independent
+      Opus seat on another profile and Codex read-only (profile Matze1), same neutral prompt,
+      options "1 `packages/accounts`" / "2 `packages/app-support`" / "3 Leave a copy per app".
+      **Both 2.** Reasons: presentation code with no account, credential, lock or routing logic,
+      so the non-account package; one copy instead of two that can drift. Both: the package
+      declares the type itself, as `session-pin` does. Risk both name: the declared type drifts
+      from each app's `CacheReading`. Revisit if the two apps' cache types differ, one product
+      needs other wording, or a shared telemetry package appears. Dissent: none. Record:
+      `agents/runtime/council/panel-cache-words-placement/` (`prompt.md`, `answer-opus.md`,
+      `answer-codex.md`) and `responses/cache-words-placement.md` (machine-local).
+      progress (2026-12-15): moved as voted. `packages/app-support/src/cache-words.ts` declares
+      `CacheTtl`, `CacheState` and `CacheReading`; each app's `src/cache-words.ts` is the
+      re-export of `src/vendor/app-support/cache-words.js`, so `sessions`, `rebind` and
+      `takeover` did not change. Tests: `tests/app-support-vendor.test.mjs` lists the module
+      (seen red before the move) and holds the three types equal to each app's `telemetry.ts`
+      (seen red on a planted `CacheTtl` change in Switch, reverted); each app's
+      `tests/cache-words.test.ts` runs against the vendored copy.
 - [x] **6.4 Twin guard for the store guard's file access** (panel 2026-12-12 at 6.3). Extend
       `tests/store-guard-twins.test.mjs` to `src/store-guard-io.ts`, normalising only the
       `const PRODUCT = "agent-…";` line and the leading comment block above the first `import`
