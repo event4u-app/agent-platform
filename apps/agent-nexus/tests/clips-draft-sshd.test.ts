@@ -11,13 +11,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { InputLeases } from "../src/host/lease.js";
-import { TmuxHost } from "../src/host/tmux-host.js";
+import { TmuxHost, parseTmuxVersion } from "../src/host/tmux-host.js";
 import { setClipDrafts, setClips } from "../src/remote.js";
 import { runCli as run, startSshd, why, type Sshd } from "./sshd-fixture.js";
 
 const TMUX = TmuxHost.available() ? spawnSync("sh", ["-c", "command -v tmux"], { encoding: "utf8" }).stdout.trim() : "";
 const gate = { skip: why || (TMUX ? false : "tmux is not installed here") };
 const SOCKET = `as-test-draft-${process.pid}`;
+// A multi-line draft needs `#{bracket_paste_flag}` (tmux 3.7+); an older tmux must refuse it instead.
+const tmuxVersion = TMUX ? parseTmuxVersion(spawnSync(TMUX, ["-V"], { encoding: "utf8" }).stdout) : null;
+const PASTES = tmuxVersion != null && (tmuxVersion.major > 3 || (tmuxVersion.major === 3 && tmuxVersion.minor >= 7));
 const HOST = "nexus-draft";
 const nap = (s: string) => spawnSync("sleep", [s]);
 
@@ -144,6 +147,13 @@ test("switch on: the clip is in the Inbox and typed as one bracketed paste that 
   const r = send(add(text), w.key);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const j = r.json();
+  if (!PASTES) {
+    assert.equal(j.draft.ok, false, JSON.stringify(j));
+    assert.equal(j.draft.reason, "no-multiline", "a tmux before 3.7 cannot take a safe multi-line paste, so it refuses");
+    assert.ok(inbox().includes(text), "inbox first: the clip is kept there whatever the draft does");
+    assert.equal(w.read().length, 0, "nothing reached the window");
+    return;
+  }
   assert.equal(j.draft.ok, true, JSON.stringify(j));
   assert.equal(j.draft.session, w.key);
   assert.equal(j.draft.host, HOST);
