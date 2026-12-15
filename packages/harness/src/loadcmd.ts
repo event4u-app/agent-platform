@@ -236,10 +236,11 @@ function vegeta(words: string[], facts: LoadFacts): LoadRecognition | null {
     const rateRaw = value(args, ['-rate', '--rate']) ?? '50/1s';
     const m = /^(\d+)(?:\/(\d*)(ms|s|m|h))?$/.exec(rateRaw);
     const rate = m ? Number(m[1]) / ((Number(m[2] || 1) * UNITS[m[3] ?? 's']) || 1) : undefined;
-    const workers = int(value(args, ['-max-workers', '--max-workers'])) ?? int(value(args, ['-workers', '--workers'])) ?? 10;
+    // `-workers` is only vegeta's starting count; it adds workers without limit unless `-max-workers` caps them (CQ4).
+    const workers = int(value(args, ['-max-workers', '--max-workers']));
     const d = seconds(value(args, ['-duration', '--duration']));
     const hosts = hostsIn(text);
-    if (!d || !rate) return build('vegeta', words, null, hosts, true, !d ? 'no duration: it attacks until stopped' : 'an unbounded rate');
+    if (!d || !rate || workers === undefined) return build('vegeta', words, null, hosts, true, !d ? 'no duration: it attacks until stopped' : !rate ? 'an unbounded rate' : 'no -max-workers: nothing caps the requests in flight');
     return build('vegeta', words, { visitors: workers, seconds: d, rate, model: 'open', writes: writesIn(text) }, hosts, true);
 }
 

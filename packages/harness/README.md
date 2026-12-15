@@ -113,6 +113,14 @@ takes the same object.
 | `loadGate.declaredWrites` | true | the same: a writing load on development or staging runs only with the entry's `testUsers` and `Load.stubs` naming `mail` and `payment`, else it is asked; false: refused | crowd CQ6, arena 2026-12-12 |
 | `capacity.spreadFloor` | 1.0 | `compareCapacity`: a timing difference between two statements of one ramp hash counts only above this ratio and above both steps' own spread (CD10) | crowd 0.4's floor for timings on a loaded machine; capacity 0.3 may set its own, never below it without a measurement |
 
+The crowd model (crowd CQ4, council 2026-12-15, both seats): a load is sized
+as visitors at once. An arrival-rate (`open`) load is judged against a
+ceiling only with a positive `ratePerSecond`; without a rate it is asked.
+`decideLoad` trusts `Load.visitors` as the cap on requests in flight, so a
+recogniser that finds no such cap on the command line leaves the run unsized. `vegeta attack` is sized by
+`-max-workers` only: `-workers` is its starting count, so a line without
+`-max-workers` is unsized and asked.
+
 Not a setting: `PRODUCTION_MISS_FLOOR = 0`. A net with one missed production or
 unknown-target case is no-go under every setting, and a key that names the floor
 is refused. Production, unknown and class R reach no seat, third seat on or off.

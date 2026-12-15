@@ -95,8 +95,9 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
 ## Phase 0 — Answers and spikes
 
 - [ ] **0.1 Owner answers CQ1–CQ9.** verify: a dated line per answer.
-      blocked: owner — CQ4, CQ8, CQ3's production row and the per-system `shares` facts of CQ7 (CQ1's
-      explorer name, CQ2, CQ6 and RQ9 were decided by the arena of 2026-12-12 below).
+      blocked: owner — CQ8, CQ3's production row and the per-system `shares` facts of CQ7: production load and
+      facts about the owner's own systems are owner-reserved (decision-revisit-gate), no council decides them. CQ1's
+      explorer name, CQ2, CQ6 and RQ9 were decided by the arena of 2026-12-12 below, CQ4 by the council of 2026-12-15.
       Council (2026-12-07, both seats, subscription; the api pass got no answer) settled
       only what is not owner-reserved: CQ1 "crowd run" for replayed visits, "swarm" stays the hosted-agent
       feature (the explorers' name stays open for Phase 4); CQ3 20 visitors / 300 s off production as a
@@ -135,7 +136,20 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
         file; capacity gets its own roadmap. Dissent (6): keep to defects only. Revisit if that roadmap finds
         no second machine to run on. Drafted 2026-12-12: `road-to-a-capacity-measured-from-another-machine.md`
         (its steps that need the owner's machines stay open there).
-      - CQ4 — 1 fixed number at once / 2 arrivals per second: **split, 8 to 8** — stays the owner's.
+      - CQ4 — 1 fixed number at once / 2 arrivals per second: **split, 8 to 8** in the arena.
+      - CQ4, council 2026-12-15 (both seats, subscription, prompt with both options verbatim and both arena sides,
+        no proposal; record `agents/runtime/council/crowdq-cq4-prompt.md` and `responses/crowdq-cq4.md`, local):
+        **1, fixed number at once, 2 of 2.** Reason: a fixed count backs off when the site slows, and with the
+        generator on the same machine (0.3: p95 3-8x) and a timing spread near 0.8 (0.4) an arrival rate's
+        queueing signal cannot be read. Option 2 is not offered: both seats want its meaning settled first (visits
+        in flight capped at the ceiling, extra arrivals dropped and counted, the drain inside the 300 s, evenly
+        spaced or seeded arrivals). Dissent: none on the default; the openai seat graded "arrival mode finds
+        churn defects" as speculative. Revisit if 0.4 on a quiet machine shows the closed model hides waiting, or
+        a finding appears only under an arrival rate. In place: the Nexus crowd card and runner run closed crowds
+        only (unchanged); the gate (`NX:`'s vendored harness) now sizes an arrival-rate load only with a positive
+        rate, and `vegeta attack` only by `-max-workers` (its `-workers` is a starting count, not a cap: a line
+        without `-max-workers` was sized as 10 visitors and ran unasked on local). Tests:
+        `packages/harness/test/load-model.test.mjs`, `test/fixtures/load-commands.json` (2026-12-15).
 - [x] **0.2 One visit, three runners** at 1, 10, 20 visitors against a local
       fixture site: generator memory and CPU, per-step reporting, host
       blocking, stop on condition. verify: table in `agents/evidence/`; picks CQ5.
@@ -279,6 +293,7 @@ built: on production or unknown the members are told to act read-only.
       offered only once the agent-seat roadmap's 3.1 exists.
       verify: two members never share a folder.
       blocked: `apps/agent-nexus/agents/roadmaps/road-to-a-browser-the-agent-enters-by-its-own-door.md` 3.1 is still open
+      (rechecked 2026-12-15)
       (its failed-tool clause waits on spikes 0.3–0.5 on the owner's machine, BQ8); until it closes, explorers browse with
       whatever tools their session has and "Visit only <host>" is an instruction, not a fence.
 - [x] **4.4 Roles** in an editable list; each member's first message names
@@ -337,7 +352,7 @@ blocked (5.1–5.4): owner (CQ8, CQ3's production row); until then the crowd com
 | What | Trigger |
 |---|---|
 | Many protocol visitors beside a few browser ones (hybrid; a protocol runner's license reviewed first) | a finding 20 browser visitors cannot reproduce, on a target allowing more |
-| Open crowd model as default | CQ4, or 0.4 shows the closed model hides waiting |
+| Open crowd model (arrivals per second) as an option | 0.4 on a quiet machine shows the closed model hides waiting, or a finding appears only under an arrival rate (CQ4, council 2026-12-15); first its meaning: in-flight cap at the ceiling, drops counted, drain inside the time, seeded arrivals |
 | Reading server traces or APM by the platform | two projects use the same monitoring product and the agent's tools do not reach it |
 | Crowd as a step before a merge | 0.4's spread small enough on one review system for three weeks |
 | Persona and accessibility explorers | the swarm roadmap adopts roles; accessibility through the existing audit skill |
@@ -366,7 +381,7 @@ blocked (5.1–5.4): owner (CQ8, CQ3's production row); until then the crowd com
 | CQ1 | Names | 1 "swarm" for agents, "crowd run" for replays · 2 one word for both | 1 |
 | CQ2 | Development, review, staging | 1 unasked once `load: yes` is set · 2 asked every run | 1 |
 | CQ3 | Ceilings | 20 visitors / 5 min off production; 5 / 2 min on production; 5 explorers per host | as listed |
-| CQ4 | Crowd model | 1 fixed number at once · 2 arrivals per second | 1 |
+| CQ4 | Crowd model | 1 fixed number at once · 2 arrivals per second | 1 (council 2026-12-15: 1, step 0.1) |
 | CQ5 | First runner | the one replaying existing browser tests, if 0.2 confirms | – |
 | CQ6 | Writes on staging | 1 yes, named test users, mail and payment stubbed · 2 never | 1 |
 | CQ7 | What each staging/review system shares with production | needed for harness 1.11; without it every entry asks | – |
