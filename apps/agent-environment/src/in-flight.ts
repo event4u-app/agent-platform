@@ -10,8 +10,8 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { DEFAULT_TIMEOUT_MS, type Engine } from "./engine.js";
-import { busy, EnvError, EXIT } from "./errors.js";
+import { DEFAULT_TIMEOUT_MS, type Engine, engineUnanswered } from "./engine.js";
+import { busy, engineDown, EnvError, EXIT, refused } from "./errors.js";
 import { guardCheck, type GuardInput } from "./guard.js";
 import { alive, type Env, layout, openHome, readJson, writeGuarded } from "./home.js";
 
@@ -222,6 +222,81 @@ export function waiting(c: LeftRunning): Waiting {
     until: c.rec.until,
     what: `a docker command left running by process ${c.rec.owner}, which is gone (${c.rec.pid === null ? "its own process unknown" : `process ${c.rec.pid}`}: ${short(c.rec.args)})`,
     end: c.rec.pid === null ? "Let it finish" : `Let it finish, or end it (kill ${c.rec.pid})`,
+  };
+}
+
+/** A running one-off container (`docker compose run`), as the engine reports it. */
+export interface OneOff {
+  name: string;
+  project: string;
+  service: string;
+  /** Config.Env: what it was given (`-e KEY=value` among them). */
+  env: string[];
+  /** State.StartedAt, ms; NaN when it cannot be read. */
+  began: number;
+}
+
+/**
+ * Two-environments 1.6: the running one-off containers (`docker compose run`) the label filters pick out. The engine
+ * owns such a container, not the `docker compose run` client that began it: a group kill or a broken pipe that ends
+ * the client leaves it running, and no command record shows it then. Null when the engine does not answer and
+ * `downIsNone`; any other failed listing refuses with the reason (it is not taken as "none").
+ */
+export async function runningOneOffs(engine: Engine, labels: readonly string[], downIsNone = false): Promise<OneOff[] | null> {
+  const ps = await engine.run(["ps", "-q", "--no-trunc", "--filter", "label=com.docker.compose.oneoff=True", ...labels.flatMap((l) => ["--filter", `label=${l}`])]);
+  if (ps.code !== 0) {
+    if (engineUnanswered(ps.stderr)) {
+      if (downIsNone) return null;
+      throw engineDown(`the container engine does not answer (${ps.stderr.trim()})`);
+    }
+    throw refused(`the running one-off containers could not be listed (docker ps: ${ps.stderr.trim()})`);
+  }
+  const ids = ps.stdout.split(/\s+/).filter(Boolean);
+  if (!ids.length) return [];
+  // One that ended between the two calls is missing from the answer, and docker says so ("No such object: <id>", exit
+  // non-zero): it no longer runs. Anything else left out, or an answer that is not the list, is not taken as "none".
+  const r = await engine.run(["inspect", ...ids]);
+  const unread = (why: string): EnvError => refused(`the running one-off containers could not be read (docker inspect: ${why})`);
+  let rows: { Id?: string; Name?: string; Config?: { Env?: string[] | null; Labels?: Record<string, string> | null }; State?: { Running?: boolean; StartedAt?: string } }[];
+  try {
+    rows = JSON.parse(r.stdout);
+  } catch {
+    throw unread(r.stderr.trim() || r.stdout.trim().slice(0, 200) || "no answer");
+  }
+  if (!Array.isArray(rows)) throw unread(r.stdout.trim().slice(0, 200));
+  const seen = new Set(rows.map((c) => c.Id ?? ""));
+  const missing = ids.filter((id) => ![...seen].some((x) => x === id || x.startsWith(id)));
+  const gone = (id: string): boolean => new RegExp(`No such (object|container): ${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(r.stderr);
+  if (missing.some((id) => !gone(id))) throw unread(r.stderr.trim() || `no answer for ${missing.join(", ")}`);
+  // A failed exit is trusted only as far as docker explained it: every container it left out, gone.
+  if (r.code !== 0 && !missing.length) throw unread(r.stderr.trim() || `exit ${r.code}`);
+  // A running row is read only whole: without its name, Compose's labels or its env it could be a seed taken for another one-off.
+  const whole = (c: (typeof rows)[number]): boolean => !!c.Name && !!c.Config?.Labels?.["com.docker.compose.service"] && !!c.Config.Labels["com.docker.compose.project"] && Array.isArray(c.Config.Env);
+  const part = rows.find((c) => c.State?.Running && !whole(c));
+  if (part) throw unread(`the answer for ${part.Id ?? part.Name ?? "a container"} leaves out its name, labels or env`);
+  return rows
+    .filter((c) => c.State?.Running)
+    .map((c) => ({
+      name: (c.Name ?? "").replace(/^\//, ""),
+      project: c.Config?.Labels?.["com.docker.compose.project"] ?? "",
+      service: c.Config?.Labels?.["com.docker.compose.service"] ?? "",
+      env: c.Config?.Env ?? [],
+      began: Date.parse(c.State?.StartedAt ?? ""),
+    }));
+}
+
+/**
+ * A one-off container as a start waits for it, given `ms` from the moment it began; `seed` names the template database
+ * when it is a template build's seed. A start time that cannot be read gives it no time: refused at once rather than
+ * waited for without end.
+ */
+export function oneOffWaiting(c: OneOff, ms: number, seed: string | null): Waiting {
+  const began = Number.isFinite(c.began) ? new Date(c.began).toISOString() : "at a time that could not be read";
+  return {
+    key: `one-off ${c.name}`,
+    until: Number.isFinite(c.began) ? c.began + ms : 0,
+    what: seed ? `the seed container ${c.name} of a template build that still runs on ${seed} (service ${c.service}, begun ${began})` : `the one-off container ${c.name} of service ${c.service} that still runs in ${c.project} (begun ${began})`,
+    end: `Let it finish, or end it (docker rm -f ${c.name})`,
   };
 }
 

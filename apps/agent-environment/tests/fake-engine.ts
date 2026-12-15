@@ -17,6 +17,10 @@ interface Container extends Obj {
   ports?: string;
   /** network → the aliases the container has there (`docker inspect` NetworkSettings.Networks). */
   nets?: Record<string, string[]>;
+  /** `docker inspect` Config.Env (a one-off seed container is given `<database_key>=<template>`). */
+  env?: string[];
+  /** `docker inspect` State.StartedAt. */
+  startedAt?: string;
 }
 
 export interface Call {
@@ -114,10 +118,42 @@ export class FakeEngine implements Engine {
     const c = this.cutOff;
     if (c && !this.cut && c.at(argsIn)) {
       this.cut = true;
+      // Two-environments 1.6: a template build's client cut off before it answered leaves its one-off seed container
+      // running (the engine runs it, not the client), until the test ends it with `endSeeds`.
+      if (!c.after && this.isBuild(argsIn)) this.seedContainer([...argsIn]);
       if (c.after) await this.answer(argsIn, opts);
       return new Promise<ExecResult>(() => {});
     }
     return this.answer(argsIn, opts);
+  }
+
+  /** The clock a one-off container's State.StartedAt is read by (the run's START by default). */
+  seedNow: () => number = () => Date.parse("2026-12-12T09:00:00Z");
+  private seeds = 0;
+
+  private isBuild(args: readonly string[]): boolean {
+    return args[0] === "compose" && args.includes("run") && args.includes("-e");
+  }
+
+  /** The one-off container `compose run` makes for a template build: Compose's labels, the env it was given, running. */
+  private seedContainer(args: string[]): Container {
+    const project = args[args.indexOf("-p") + 1] as string;
+    const e = args[args.indexOf("-e") + 1] as string;
+    const service = args[args.indexOf(e) + 1] as string;
+    const name = `${project}-${service}-run-${(++this.seeds).toString(16).padStart(12, "0")}`;
+    const c: Container = { name, service, state: "running", project, env: [e], startedAt: new Date(this.seedNow()).toISOString(), labels: { "com.docker.compose.project": project, "com.docker.compose.service": service, "com.docker.compose.oneoff": "True" } };
+    this.containers.set(name, c);
+    return c;
+  }
+
+  /** The seed containers left running finish: each writes the seed into the database it was given and is removed (--rm). */
+  endSeeds(): void {
+    for (const c of [...this.containers.values()]) {
+      if (c.labels["com.docker.compose.oneoff"] !== "True" || c.state !== "running") continue;
+      const db = (c.env?.[0] ?? "").replace(/^[^=]*=/, "");
+      if (this.databases.has(db)) this.tables.set(db, new Map(this.seed));
+      this.containers.delete(c.name);
+    }
   }
 
   private async answer(argsIn: readonly string[], opts: RunOptions = {}): Promise<ExecResult> {
@@ -126,8 +162,12 @@ export class FakeEngine implements Engine {
     if (this.down) return fail("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
     if (args[0] === "compose") return this.compose(args.slice(1));
     switch (args[0]) {
-      case "ps":
-        return ok(this.lines([...this.containers.values()].filter((c) => this.match(args, c.labels)).map((c) => ({ ID: `id-${c.name}`, Names: c.name, State: c.state, Labels: labelText(c.labels), Ports: c.ports ?? "" }))));
+      case "ps": {
+        // Without -a, docker ps lists running containers only; a one-off seed is the only kind that is ever not running here.
+        const listed = [...this.containers.values()].filter((c) => this.match(args, c.labels) && (args.includes("-a") || c.labels["com.docker.compose.oneoff"] !== "True" || c.state === "running"));
+        if (args.includes("-q")) return ok(listed.map((c) => `id-${c.name}\n`).join(""));
+        return ok(this.lines(listed.map((c) => ({ ID: `id-${c.name}`, Names: c.name, State: c.state, Labels: labelText(c.labels), Ports: c.ports ?? "" }))));
+      }
       case "volume":
         if (args[1] === "ls") return ok(this.lines([...this.volumes].filter(([, v]) => this.match(args, v.labels)).map(([k, v]) => ({ Name: k, Labels: labelText(v.labels) }))));
         if (args[1] === "rm") {
@@ -167,7 +207,7 @@ export class FakeEngine implements Engine {
         const rows = ids.flatMap((id) => {
           const c = this.containers.get(id.replace(/^id-/, ""));
           if (!c) return [];
-          return [{ Id: id, Name: `/${c.name}`, Config: { Labels: c.labels }, NetworkSettings: { Networks: Object.fromEntries(Object.entries(c.nets ?? {}).map(([n, a]) => [n, { Aliases: a, DNSNames: a }])) } }];
+          return [{ Id: id, Name: `/${c.name}`, Config: { Labels: c.labels, Env: c.env ?? [] }, State: { Running: c.state === "running", StartedAt: c.startedAt ?? "0001-01-01T00:00:00Z" }, NetworkSettings: { Networks: Object.fromEntries(Object.entries(c.nets ?? {}).map(([n, a]) => [n, { Aliases: a, DNSNames: a }])) } }];
         });
         return ok(JSON.stringify(rows));
       }
@@ -190,12 +230,14 @@ export class FakeEngine implements Engine {
     return fail(`fake engine: unknown call docker ${args.join(" ")}`);
   }
 
+  /** Every `--filter label=…` holds (docker joins filters of one kind on different keys with AND). */
   private match(args: string[], labels: Record<string, string>): boolean {
-    const i = args.indexOf("--filter");
-    if (i < 0) return true;
-    const f = (args[i + 1] as string).replace(/^label=/, "");
-    const [k, v] = f.split("=");
-    return v === undefined ? (k as string) in labels : labels[k as string] === v;
+    return args.every((a, i) => {
+      if (args[i - 1] !== "--filter") return true;
+      const f = a.replace(/^label=/, "");
+      const eq = f.indexOf("=");
+      return eq < 0 ? f in labels : labels[f.slice(0, eq)] === f.slice(eq + 1);
+    });
   }
 
   private lines(rows: object[]): string {
@@ -339,6 +381,8 @@ export class FakeEngine implements Engine {
         const e = args[args.indexOf("-e") + 1] as string;
         const db = e.slice(e.indexOf("=") + 1);
         this.builds.push(db);
+        const oneOff = this.seedContainer(["compose", ...args]);
+        this.containers.delete(oneOff.name);
         if (this.buildFails) return fail("seeding failed: table users already exists", 1);
         this.tables.set(db, new Map(this.seed));
         return ok();

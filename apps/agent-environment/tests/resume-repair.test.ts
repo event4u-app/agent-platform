@@ -130,6 +130,8 @@ test("1.2 cut off while the template is built: the reopen drops the unfinished t
   f.engine.cutOff = { at: (a) => a[0] === "compose" && a.includes("run") };
   const first = cli(f, ["up", "--json"]);
   await cutOff(f, first);
+  // The seed container the cut-off build began has ended too (one still running is 1.6, tests/left-running.test.ts).
+  f.engine.endSeeds();
   const again = await cli(f, ["up", "--json"]);
   assert.equal(again.code, 0, again.stdout + again.stderr);
   assert.match(stepOf(again, "data", "done")[0]?.detail as string, /an earlier build of shop_template_[0-9a-f]{10} did not finish \(no record of it\); dropped it and built the template shop_template_[0-9a-f]{10} from the seed/);
