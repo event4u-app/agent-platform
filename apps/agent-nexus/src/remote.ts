@@ -57,6 +57,8 @@ export interface RemoteSettings {
   ssh: boolean;
   /** `clip send` dials and `clip receive` takes a clip. */
   clips: boolean;
+  /** A paired machine's `clip send --draft` may type a received clip into an empty input here; `readRemote` always fills it. */
+  clipDrafts?: boolean;
   /** One per device key; `readRemote` always fills it (absent in a hand-built value: none). */
   doors?: Door[];
   /** What a door with the `start` scope may start; `readRemote` always fills it (absent: everything off). */
@@ -133,7 +135,7 @@ export function readRemote(file: string = REMOTE_FILE): RemoteSettings {
     /* absent → everything off */
   }
   const accts = Array.isArray(raw.remoteControlAccounts) ? raw.remoteControlAccounts.filter((a): a is string => typeof a === "string" && ACCOUNT.test(a)) : [];
-  return { remoteControlAccounts: [...new Set(accts)], ssh: raw.ssh === true, clips: raw.clips === true, doors: readDoors(raw.doors), start: readStart(raw.start) };
+  return { remoteControlAccounts: [...new Set(accts)], ssh: raw.ssh === true, clips: raw.clips === true, clipDrafts: raw.clipDrafts === true, doors: readDoors(raw.doors), start: readStart(raw.start) };
 }
 
 /** The settings read from the file again on every access: a switch turned off mid-call is seen at the next check. */
@@ -148,6 +150,9 @@ export function liveRemote(file: string = REMOTE_FILE): RemoteSettings {
     get clips() {
       return readRemote(file).clips;
     },
+    get clipDrafts() {
+      return readRemote(file).clipDrafts;
+    },
     get doors() {
       return readRemote(file).doors;
     },
@@ -161,7 +166,7 @@ export function liveRemote(file: string = REMOTE_FILE): RemoteSettings {
 export function writeRemote(s: RemoteSettings, file: string = REMOTE_FILE): void {
   if (file === REMOTE_FILE) ensureRoot();
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  const saved = { remoteControlAccounts: s.remoteControlAccounts, ssh: s.ssh, clips: s.clips, doors: s.doors ?? [], start: s.start ?? emptyStart() };
+  const saved = { remoteControlAccounts: s.remoteControlAccounts, ssh: s.ssh, clips: s.clips, clipDrafts: s.clipDrafts === true, doors: s.doors ?? [], start: s.start ?? emptyStart() };
   fs.writeFileSync(tmp, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   replaceRetrying(tmp, file);
 }
@@ -290,6 +295,7 @@ export function raised(before: RemoteSettings, after: RemoteSettings): string[] 
   const out: string[] = [];
   if (!before.ssh && after.ssh) out.push("turning remote ssh on");
   if (!before.clips && after.clips) out.push("turning remote clips on");
+  if (!before.clipDrafts && after.clipDrafts) out.push("letting paired machines draft into sessions here");
   for (const a of after.remoteControlAccounts) if (!before.remoteControlAccounts.includes(a)) out.push(`turning Remote Control on for ${a}`);
   for (const d of after.doors ?? []) {
     const was = (before.doors ?? []).find((x) => x.name === d.name && x.id === d.id);
@@ -341,6 +347,10 @@ export function setSsh(on: boolean, file: string = REMOTE_FILE, guard?: RemoteGu
 
 export function setClips(on: boolean, file: string = REMOTE_FILE, guard?: RemoteGuard): RemoteSettings {
   return updateRemote(file, (s) => ({ ...s, clips: on }), guard);
+}
+
+export function setClipDrafts(on: boolean, file: string = REMOTE_FILE, guard?: RemoteGuard): RemoteSettings {
+  return updateRemote(file, (s) => ({ ...s, clipDrafts: on }), guard);
 }
 
 function checkDoorName(name: string): void {
