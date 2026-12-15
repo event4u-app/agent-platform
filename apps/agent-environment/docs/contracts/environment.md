@@ -934,7 +934,9 @@ So the engine is asked, not the records. A running one-off container is one `doc
 lists with Compose's label `com.docker.compose.oneoff=True` (then `docker inspect` for its
 name, labels, `Config.Env` and `State.StartedAt`); one that ends between the two calls no
 longer runs (docker answers `No such object: <id>` for it), while an answer that is not the
-list, or one that leaves a listed container out for any other reason, refuses with the reason. It is given 30 minutes from `State.StartedAt` (the time a build is given, and the
+list, one that leaves a listed container out for any other reason, a non-zero exit docker did
+not explain that way, or a running container's answer without its name, Compose's labels or its
+env, refuses with the reason. It is given 30 minutes from `State.StartedAt` (the time a build is given, and the
 longest a start gives a command), then refused on as above.
 
 - The template build, under the project's template lock, waits for a running one-off
