@@ -368,7 +368,7 @@ expired; a temp file a dead write left is pruned after an hour.
 ### Acting tiers (Agent Nexus, Phase 8)
 
 `--groups act` serves the acting tools: `session_start`, `session_send`,
-`session_wait`, `session_stop` (8.1, 8.2) and `nexus_act` (8.4). The group is
+`session_wait`, `session_stop` (8.1, 8.2), `session_interrupt` and `nexus_act` (8.4). The group is
 never on by default; it is served only when the registration names it, and
 every call is still checked against `--tier` and the cap read on that call.
 
@@ -401,10 +401,16 @@ unknown). It answers within 2 seconds with `{ handle, start, session, reason }`,
 - -r <session>`), or queues text for the caller's own session through its chat
 inbox. `session_wait` answers a child's state and, once its turn ended, the
 result (S-D12: no stream; at most 5 s). `session_stop` ends a running child, or
-ends the caller's own hosted session (`host end --yes`).
+ends the caller's own hosted session (`host end --yes`). `session_interrupt`
+stops the running turn of the caller's own hosted session (`host interrupt
+<session> --json`: Esc, only while the window shows "esc to interrupt" and no
+menu) and keeps the session; it answers that command's line, and a refusal
+(between turns, at an open prompt or question, a held lease, a session it does
+not host) is a tool error naming the reason. A child's handle is refused: a
+headless turn has no window, `session_stop` ends it.
 
 **Tier 3: everywhere in the scope.** A start in any folder inside `--scope`, a
-start on another account, a send to or a stop of any session whose folder lies
+start on another account, a send to, an interrupt or a stop of any session whose folder lies
 inside `--scope`. Without `--scope`, tier-3 calls are refused.
 
 **`nexus_act` (8.4).** Calls one acting verb by its exact name with
@@ -515,6 +521,7 @@ counted in for the 12-tool budget (§ Budgets).
 | `session_send` | 2 | `act` | nexus | acting (8.1, 8.2): a child's next turn or a chat's inbox, labelled `mcp`; never a hosted terminal |
 | `session_wait` | 2 | `act` | nexus | acting (8.1): a child's state and result, at most 5 s; text foreign |
 | `session_stop` | 2 | `act` | nexus | acting (8.1, 8.2): ends a child or a hosted session |
+| `session_interrupt` | 2 | `act` | nexus | acting (1.3): stops a hosted session's running turn (`host interrupt`, Esc) and keeps the session; a refusal is a tool error; a child's handle is refused |
 | `nexus_act` | 3 | `act` | nexus | acting catalog (8.4): one verb of a fixed table by exact name; tier 2 for the caller's own session |
 | `clip_add` | 1 | `clips` | nexus | clips (9.1): adds a text clip only when the person turned clips on; text passes the clip guard, a refusal names the reason only; answers `{ id, bytes }`, never the text; never deduplicated, so two identical adds keep two clips; no tool reads clips (O8) |
 | `shot_request` | 1 | `shot` | nexus | screenshot ask (9.2): bound to the caller's resolved session, refused without one, without a chat composer that attaches images, or from a server that chat's bridge did not start; answers one sentence, no id, no path, nothing image-shaped; a refusal names its category |
@@ -606,8 +613,8 @@ and the 16 KiB per answer.
 
 | Budget | Limit | Today |
 |---|---|---|
-| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 5, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`); Environment 10, 5 with `--read-only` (group `environment`) |
-| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 8,840 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on; Environment 4,764 bytes, 2,278 with `--read-only` |
+| Main tools per group | ≤ 12 (S-D11); more goes behind the catalog | Nexus: link 8, sessions 4, catalog 4, act 6, clips 1, shot 1; Switch 7 (one group); Space 2, 3 with `mcp.agent_write` on (group `space`); Environment 10, 5 with `--read-only` (group `environment`) |
+| `tools/list` result | ≤ 10,240 bytes of JSON per server (≈ 2,500 tokens) | Nexus 5,297 bytes (no switches), 9,952 (`--groups link,sessions,catalog`), 9,420 (`--groups link,act`), 8,425 (`--groups link,sessions,clips`), 8,398 (`--groups link,sessions,shot`); Switch 4,419 bytes; Space 968 bytes, 1,625 with `mcp.agent_write` on; Environment 4,764 bytes, 2,278 with `--read-only` |
 | `initialize` instructions | ≤ 1,024 bytes | Nexus 505 (no switches), 809 (`link,sessions,catalog`), 650 (`link,act`), 725 (`link,sessions,clips`), 746 (`link,sessions,shot`); Switch 508 bytes; Space 433 bytes; Environment 637, 312 with `--read-only` |
 
 The test asks Nexus with no switches and with every group set `mcp serve`
@@ -630,9 +637,9 @@ measured against the table above before it ships.
 | Nexus, no switches (group `link`) | 8 | 2,113 ≈ 528 | 5,297 ≈ 1,322 | 505 bytes |
 | Nexus, group `sessions` | 4 | 802 ≈ 201 | 2,521 ≈ 630 | 635 bytes |
 | Nexus, group `catalog` | 4 | 416 ≈ 104 | 2,156 ≈ 539 | 679 bytes |
-| Nexus, group `act` | 5 | 1,152 ≈ 288 | 3,554 ≈ 888 | 650 bytes |
+| Nexus, group `act` | 6 | 1,318 ≈ 330 | 4,134 ≈ 1,033 | 650 bytes |
 | Nexus, every group but `act` | 16 | 3,331 ≈ 833 | 9,952 ≈ 2,486 | 809 bytes |
-| Nexus, `link,act` | 13 | 3,265 ≈ 816 | 8,840 ≈ 2,208 | 650 bytes |
+| Nexus, `link,act` | 14 | 3,431 ≈ 858 | 9,420 ≈ 2,353 | 650 bytes |
 | Nexus, group `clips` | 1 | 203 ≈ 51 | 629 ≈ 157 | 595 bytes |
 | Nexus, `link,sessions,clips` | 13 | 3,118 ≈ 780 | 8,425 ≈ 2,104 | 725 bytes |
 | Nexus, group `shot` | 1 | 192 ≈ 48 | 602 ≈ 151 | 616 bytes |

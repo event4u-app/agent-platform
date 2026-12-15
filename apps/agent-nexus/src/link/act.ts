@@ -1,7 +1,7 @@
 /**
  * The acting group (road-to-one-session-behind-every-door Phase 8;
  * docs/contracts/mcp.md § Acting tiers): `session_start`, `session_send`,
- * `session_wait`, `session_stop` and `nexus_act`, served only with
+ * `session_wait`, `session_stop`, `session_interrupt` and `nexus_act`, served only with
  * `mcp serve --groups act`.
  *
  * The caller is untrusted. What it owns is decided here, never by an argument:
@@ -239,6 +239,32 @@ export const ACT_VERBS: ReadonlyMap<string, ActVerb> = new Map<string, ActVerb>(
   ["session_archive", { own: false, argv: (k) => ["sessions", "archive", k] }],
   ["session_unarchive", { own: false, argv: (k) => ["sessions", "unarchive", k] }],
 ]);
+
+/** `host interrupt --json`'s answer line, only in its known shape; null when the CLI printed none. */
+function parseInterrupt(stdout: string): Json | null {
+  const STATUS = new Set(["interrupted", "pressed", "refused"]);
+  const CODE = new Set(["not_offered", "not_running", "waiting", "lease_held"]);
+  const lines = stdout.split(/\r?\n/).filter((l) => l.trim());
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(lines[i]!) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (!o || o.v !== 1 || o.op !== "interrupt" || typeof o.status !== "string" || !STATUS.has(o.status)) continue;
+    return {
+      v: 1,
+      op: "interrupt",
+      key: typeof o.key === "string" ? o.key : null,
+      via: o.via === "host" ? "host" : null,
+      status: o.status,
+      reason: oneLine(typeof o.reason === "string" ? o.reason : "", o.status),
+      ...(typeof o.code === "string" && CODE.has(o.code) ? { code: o.code } : {}),
+    };
+  }
+  return null;
+}
 
 /** A turn label from a child's result, only in its known shape: nothing else in it is trusted. */
 const label = (v: unknown): TurnInput | null => {
@@ -559,6 +585,26 @@ export function actTools(d: ActDeps): Tool[] {
         const r = await d.runner.verb(["host", "end", key, "--yes"]);
         if (r.status !== 0) throw new Error(oneLine(r.stderr || r.stdout, `host end exited ${r.status ?? "by a signal"}`));
         return { session: key, ended: true };
+      },
+    }),
+    tool({
+      name: "session_interrupt",
+      title: "Interrupt a turn",
+      description:
+        "Stop the running turn of a hosted session (Esc), keeping the session; refused at a prompt or between turns. Tier 2: this session; any other is tier 3, inside --scope.",
+      inputSchema: obj({ session: str("provider/account/sessionId"), handle: str("Refused: a child has no window.") }),
+      annotations: { ...ACT_ANNOTATIONS, idempotentHint: true },
+      tier: 2,
+      callTier: keyTier,
+      call: async (a) => {
+        if (a.handle !== undefined) throw new Error("a headless child has no window to interrupt; stop its turn with session_stop");
+        const key = sessionArg(a.session);
+        within(mine(key) ? 2 : 3, cwdOf(key), key);
+        const r = await d.runner.verb(["host", "interrupt", key, "--json"]);
+        const answer = parseInterrupt(r.stdout);
+        if (!answer) throw new Error(oneLine(r.stderr || r.stdout, `host interrupt exited ${r.status ?? "by a signal"}`));
+        if (answer.status === "refused") throw new Error(`${answer.reason}${answer.code ? ` (${answer.code})` : ""}`);
+        return answer;
       },
     }),
     tool({
