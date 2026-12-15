@@ -55,13 +55,13 @@ door can widen its own permission.
 | S8 | `switch_decide` relies on the host asking first (annotation plus description). | `NX:src/link/mcp.ts:12-14`, `:137-139` |
 | S9 | agent-config measured its MCP standing cost (25 tools = 4,603 tokens). | `AC:docs/CLAIMS.md:1084-1091` |
 | S10 | The engine idempotency cache is in memory only. | `NX:src/engine/server.ts:69-70` |
-| S11 | npm `nexus-cli` already ships a bin `nexus` (checked 2026-12-04); "NEXUS" is a prior mark in dev tooling. | npm; `PL:agents/evidence/name-check-agent-nexus-2026-11-25.md:20` |
+| S11 | npm `nexus-cli` already ships a bin `nexus` (checked 2026-12-04); "NEXUS" is a prior mark in dev tooling. Re-checked 2026-12-15: the Homebrew formula `nexus` (Sonatype) installs a bin `nexus` too; `anx` has no Homebrew formula, no npm bin and is not on the owner's PATH (npm `anx` is a library without a bin). | npm; Homebrew; `PL:agents/evidence/name-check-agent-nexus-2026-11-25.md:20` |
 
 ## Decisions
 
 | Id | Decision | Revisit-if |
 |---|---|---|
-| S-D1 | A second bin name in the same package (name: OQ-S1); bare, it starts a session; `agent-nexus` is unchanged. | OQ-S1 says no short name |
+| S-D1 | A second bin name in the same package, `anx` (OQ-S1, decided default 2026-12-15); bare, it starts a session; `agent-nexus` is unchanged. | the owner overturns OQ-S1 |
 | S-D2 | A CLI session runs hosted by default (the terminal is a view); without tmux it runs like `run` and says so. | — |
 | S-D3 | The provider's own UI runs in the terminal; Nexus adds a plain line view `chat` over the bridge only (the reference client). | OQ-S2 |
 | S-D4 | Headless runs through the bridge (`text|json|stream-json`); open approvals are denied and reported; never a mode outside the bridge's list. | — |
@@ -97,22 +97,24 @@ door can widen its own permission.
       verify: a dated quote; headless depends on it.
       blocked: read and dated by the owner on the day (account terms).
 - [ ] **0.6 Owner answers** OQ-S1 to OQ-S7.
-      blocked: OQ-S1 (the short name) is open. OQ-S3 and OQ-S4 are answered by the owner; OQ-S2, S5, S6 and S7 carry a decided default from a two-provider panel (2026-12-11, each recorded at its question), which the owner can overturn; their owner-reserved parts are listed there.
+      progress (2026-12-15): OQ-S1 carries a decided default (`anx`, arena of 13 seats, recorded at the question); OQ-S3 and OQ-S4 are answered by the owner; OQ-S2, S5, S6 and S7 carry a decided default from a two-provider panel (2026-12-11).
+      blocked: the owner-reserved parts recorded at OQ-S5 (cap default, split 8 to 8; raising a setup above tier 1; the never class's membership; O6) and OQ-S6 (the NON-GOALS change) stay the owner's; OQ-S1's and the panel's defaults stand until the owner overturns them.
 
 ## Phase 1 — Front door from what exists
 
-- [ ] **1.1 Second bin name**; the program knows the name it was called by.
+- [x] **1.1 Second bin name**; the program knows the name it was called by.
       verify: install-time collision check; Switch alone gets nothing.
-      blocked: OQ-S1 (the short name) is unanswered.
-- [ ] **1.2 `nexus [prompt]` and `--bg`.**
+      done (2026-12-15): `anx` → `NX:dist/anx.js`, its own entry (npm's Windows shim runs `node <file>`, so the file is the name); it runs the long CLI in-process with `argv[1]` = `index.js`, so recorded hook lines are unchanged. Collision: npm refuses another npm package's `anx` (EEXIST); `NX:src/anx-collision.ts` names another `anx` earlier on PATH once in `postinstall` (warn only) and as the `doctor` row `anx-on-path`; `prepack-check.mjs` checks every bin. Switch: no bin added (`tests/side-by-side.test.mjs`). On Windows every `anx.*` in the first folder that has one counts (cmd.exe and PowerShell pick differently), and only a regular file is read (a FIFO named anx cannot block it) — both from the lane's Codex review. Tests: `NX:tests/anx-collision.test.ts` 9, `NX:tests/front-door.test.ts` 24, `NX:tests/identity.test.ts`.
+- [x] **1.2 `nexus [prompt]` and `--bg`.**
       verify: the app shows the session; closing the terminal does not end it;
       without tmux one line says it ends with the window.
-      blocked: needs 1.1's name; bare `agent-nexus` starting a session is in the Kill register.
+      done (2026-12-15): as `anx [prompt]` = `host start [--prompt …] --json` then `host attach <key>` (a hosted session: the app lists it, detaching or closing the terminal leaves it running); `--bg` starts and prints how to join and end it; without tmux it runs `run` here after the line "…ends when the window closes", and `--bg` is refused. `NX:tests/front-door.test.ts` (plans, the start executor joining the key `host start` answered, a failed start joining nothing). The check in a real terminal is AC1's and still owed.
 - [ ] **1.3 `ls`, `attach`, `logs`, `stop`, `end`, `app`** as aliases and compositions.
       verify: a test shows alias and long form call the same function.
-      blocked: the aliases are the short name's verbs; under OQ-S1 option 3 they do not exist, so they wait for OQ-S1.
-- [ ] **1.4 Short help** shows only the front door.
-      blocked: needs 1.1's name (OQ-S1).
+      progress (2026-12-15): `ls` = `host list`, `attach` = `host attach`, `logs` = `timeline`, `end` = `host end`, `app` = `gui` (and `chat` = `chat`), each translated to its long form, so both run one function; `NX:tests/front-door.test.ts` (every alias → its long argv; built: `anx ls --json` and `host list --json` answer byte-identically). `anx stop` is reserved and refused, naming `anx end` and attach + Esc.
+      blocked: `stop` has no long form — no command interrupts a hosted turn. It needs a `host interrupt` verb with its own matrix row and tier (risk register: new verbs only with a row), and an answer for what an interrupt does while the session waits at a question.
+- [x] **1.4 Short help** shows only the front door.
+      done (2026-12-15): `anx --help` (`SHORT_HELP` in `NX:src/front-door.ts`, ≤ 30 lines, no account, MCP or settings verb); `agent-nexus help` gains one line pointing to it; `NX:tests/front-door.test.ts` short help.
 
 ## Phase 2 — Continue and resume
 
@@ -248,9 +250,9 @@ register; terminal attach stays between turns (2.4, AC3).
 ## Acceptance criteria
 
 - [ ] **AC1** `nexus` in a project folder starts a session on the folder-rule account; the app shows it.
-      open (2026-12-07): no `nexus` bin and no terminal front door — 1.1 waits for OQ-S1, 1.2 is not built.
+      open (2026-12-15): `anx` exists (1.1, 1.2) and starts a hosted session on the folder-rule account; a run in a real terminal with a real session, seen in the app, is still owed (the owner's machine).
 - [ ] **AC2** Close the terminal, run `nexus -c` in the same folder: the same session at the same state.
-      open (2026-12-07): works as `agent-nexus run -c` (`NX:tests/continue.test.ts`, `session-ref` 18); the literal `nexus -c` needs 1.1 (OQ-S1), and the real-terminal close-and-continue check of 2.4 is still owed.
+      open (2026-12-15): `anx -c` = `agent-nexus run -c` (`NX:tests/front-door.test.ts`, `NX:tests/continue.test.ts`, `session-ref` 18); the real-terminal close-and-continue check of 2.4 is still owed.
 - [ ] **AC3** A session opens in the app as a chat and continues in the terminal, between turns.
       open (2026-12-07): the between-turns rules are tested (`NX:tests/bridge-inbox.test.ts` 18, `send-answer` 10, `continue` 1), but no app-to-terminal run with a real session is recorded; needs the owner's machine.
 - [x] **AC4** `nexus -p … --output-format json` has the same shape for Claude and Codex.
@@ -304,6 +306,18 @@ tier by tool · the MCP SDK as a dependency.
 2. Another short name (for example `anx`).
 3. No short name; `agent-nexus chat|-c|-r|-p` only.
 Recommendation: 1.
+**Decided default 2026-12-15: 2, `anx`** (arena, 13 seats, each alone, neutral
+prompt, options verbatim, no recommendation shown: 8 Claude over three profiles
+— Opus, Sonnet, Fable —, 3 Codex, 2 Antigravity; ≥ 60 % decides; record
+`agents/runtime/council/arena-2026-12-15-oq-s1/` with `prompt.md` and
+`tally.json`, local). **13 of 13 for `2: anx`.** Reason: `nexus` collides with
+the Homebrew formula `nexus` (Sonatype, a bin `nexus`) and npm `nexus-cli` and is a
+prior mark; `anx` is free on PATH, Homebrew and npm bins, and keeps the bare start
+and the short verbs. Dissent: none. Caveat: the prompt checked only `anx` (the
+option's own example), so the name is anchored on it. Reversible: `agent-nexus`
+stays, and dropping or renaming `anx` touches one `bin` entry and its docs. Built
+2026-12-15 (1.1, 1.2, 1.4; 1.3 without `stop`). Revisit if the owner names
+another short name, or a widely used `anx` appears on npm or Homebrew.
 
 **OQ-S2 — What runs in the terminal.**
 1. The provider's own UI, plus a plain line view `nexus chat` for cases without one.
