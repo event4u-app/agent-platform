@@ -73,7 +73,9 @@ export function decideLoad(r: { load: Load; target: TargetClass; entry?: Environ
     const { load, target, entry } = r;
     const gate = r.gate ?? DEFAULT_HARNESS_SETTINGS.loadGate;
     const ceiling = target === 'local' ? (r.localCeiling ?? LOCAL_LOAD_CEILING) : entry && entry.maxVisitors !== undefined && entry.maxSeconds !== undefined ? { maxVisitors: entry.maxVisitors, maxSeconds: entry.maxSeconds } : null;
-    const size = ceiling && load.visitors <= ceiling.maxVisitors && load.seconds <= ceiling.maxSeconds ? 'within' : 'over';
+    // CQ4: an arrival-rate load is sized only with its rate; without one the visitor count says nothing about it.
+    const unrated = load.model === 'open' && !(typeof load.ratePerSecond === 'number' && load.ratePerSecond > 0);
+    const size = !unrated && ceiling && load.visitors <= ceiling.maxVisitors && load.seconds <= ceiling.maxSeconds ? 'within' : 'over';
     const cell: LoadCell = { target, loadYes: entry?.load === true, size, writes: load.writes };
     const v = loadCell(cell);
     const card = describe(load);
@@ -94,6 +96,8 @@ export function decideLoad(r: { load: Load; target: TargetClass; entry?: Environ
                 ? `load on a ${target} target: asked every run`
                 : !cell.loadYes && target !== 'local'
                   ? `${entry?.name ?? 'the entry'} does not allow load`
-                  : 'load over the ceiling';
+                  : unrated
+                    ? 'an arrival-rate load without a rate'
+                    : 'load over the ceiling';
     return { verdict: v, reason: `${why}: ${card}`, ledger: true };
 }

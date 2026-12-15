@@ -129,6 +129,7 @@ each as a decision record with the options named here.
 - [~] **O9 Price range shown on the demand page** (2.2). The transcript's
       prices are unvalidated proposals.
 - [~] **O10 Floors of the demand gate** (2.3).
+      council 2026-12-15 (subscription seats, 2 of 2 present, neutral prompt; local record `agents/runtime/council/responses/q1215-gates.md` G1, prompt `agents/runtime/council/q1215-gates-prompt.md`): **split, stays open.** One seat takes the 2.3 proposal as written (25 accounts in 90 days, 3 organisations), with the owner-connected exclusion for M1 too, the 90 days counted from the page being linked where people see it (README, release notes), and the six-month lockout as a setting. The other seat asks for counting rules first (what a distinct account is, what counts as connected to the owner) and a reason for the numbers. No step is unblocked by it: 2.1–2.3 also wait for O1–O4 and O9, which are the owner's.
 - [x] **O11 Keep C1's small "now"**, or build the V3 plan's contract layer
       before demand is shown.
       arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim, no recommendation shown; ≥ 60 % decides; record `agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **keep C1's small "now", 16 of 16.** Reason: no contract layer before Phase 2

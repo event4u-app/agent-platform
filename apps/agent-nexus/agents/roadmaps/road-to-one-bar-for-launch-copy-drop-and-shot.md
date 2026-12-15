@@ -136,9 +136,10 @@ Owner decisions; nothing in the phase each gates starts before its answer.
       or if people lose copies the detector wrongly marked as credentials.
 - [~] **O5 Beyond own machines over SSH:** Apple Shortcut over SSH only, or
       a relay (waits for platform listener O6 and paid M1) or a phone app.
-- [~] **O6 Draft into a session on another machine** over SSH (no Enter,
+- [x] **O6 Draft into a session on another machine** over SSH (no Enter,
       lease respected), or inbox only.
       arena 2026-12-12 (council seats unanswered since 2026-12-07; 16 seats — 12 Claude over six profiles, 2 Codex, 2 Antigravity — each alone, neutral prompt, options verbatim; ≥ 60 % decides, a split stays the owner's; record `PL:agents/runtime/council/arena-2026-12-12/`, local; a default the owner can change): **split, 9 to 7** (draft behind an off setting / inbox only) — stays the owner's.
+      decided default (council, 2026-12-15), owner can overturn: **draft behind a setting, default off, built on top of the inbox** (subscription seats, 2 of 2 present, neutral prompt with the question and the earlier 9-to-7 split verbatim; local record `PL:agents/runtime/council/responses/q1215-splits.md` S1, prompt `PL:agents/runtime/council/q1215-splits-prompt.md`). Both seats choose this; with the setting off, delivery is inbox only. One seat (Codex) adds that the remote guarantees below must be shown to hold before the draft path is built. Conditions named by the seats: every clip is written to the remote inbox first, and the draft is an extra delivery, so a failed or misplaced draft never loses a clip. The lease is checked on the remote machine at the moment of typing. The draft goes only into an empty input prompt; when anything is uncertain, it is inbox only. The text is inserted so that newlines cannot submit it (for example a bracketed paste). The target machine and session are shown before sending, and the session shows a marker with the draft's source and time. Revisit if no-submit or the empty-input check cannot be guaranteed remotely, or if a draft ever submits itself or lands in a leased session.
 - [~] **O7 Own capture engine and recording.** Own engine with Screen
       Recording permission after spike 0.9, or OS capture only; recording
       (video/GIF): no, or its own roadmap.
@@ -400,6 +401,7 @@ on the owner's macOS (O4 is decided, arena 2026-12-12).
       contract § Devices and collection merge). No log compaction yet: over
       20,000 ops a sync is refused `too-large`.
 - [ ] **4.6 Draft into a remote session** only on O6.
+      O6 decided default (council 2026-12-15, above): a setting, default off, inbox first, with the listed conditions. Order: first a test against the real-sshd fixture of 4.5 (`clips-devices-sshd.test.ts`) showing that the remote insert cannot submit (newlines included), that the lease is checked remotely at typing time, and that a non-empty input falls back to the inbox; if any of these cannot be shown, 4.6 stays inbox only and records why. No question blocks it now.
 
 ## Phase 5 — The bar (on 0.13)
 
