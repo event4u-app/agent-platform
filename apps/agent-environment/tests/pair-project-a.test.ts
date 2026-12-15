@@ -16,7 +16,10 @@ import { dockerRun } from "./helpers.js";
 import { SKIP, addTree, aeHome, http, materialize, pairTemp } from "./pair.js";
 import { describe as describeDiff, differences, fingerprint } from "./tree-fingerprint.js";
 
-/** The driver's manifest for project A; nothing of it is in the fixture. */
+/**
+ * The driver's manifest for project A; nothing of it is in the fixture. Its checks name what only the right
+ * service prints: the frontend's own marker at `/`, the API's health row behind `/api/`.
+ */
 function manifestA(project: string, repo: string, files: readonly string[] = ["compose.yaml"]): string {
   return `version: 1
 project: ${project}
@@ -40,8 +43,13 @@ links:
   - { from: worker, to: db, probe: "pg_isready -h db -q", timeout: 180 }
 data: { class: synthetic }
 lifetime: { lifetime: 30m }
-`;
+${CHECKS_A}`;
 }
+
+const CHECKS_A = `checks:
+  - { path: /, text: "notes-web" }
+  - { path: /api/health, text: "notes-api" }
+`;
 
 /** The driver's check of project A's API: the health row of the notes API. */
 async function apiHealth(url: string): Promise<{ ok: boolean; status: number; setupRuns: number | null; detail: string }> {
@@ -85,6 +93,7 @@ test("0.3 project A starts from a worktree, answers, and leaves the checkout as 
   const up = await ae.run(["up", "--manifest", manifest, "--tree", "a", "--json"], tree);
   assert.equal(up.code, 0, up.out);
   assert.equal(up.result?.state, "ready", up.out);
+  assert.equal(up.result?.verified?.ok, true, `both checks pass on the working project: ${JSON.stringify(up.result?.verified)}`);
   const url = up.result?.url as string;
 
   const health = await apiHealth(url);
@@ -190,11 +199,15 @@ for (const variant of [
     assert.equal(health.ok, false, `the variant is wrong where the driver looks: ${health.status} ${health.detail}`);
     assert.equal(health.status, variant.file.includes("404") ? 404 : 200);
 
-    // Today the gateway probe takes any answer below 500 (src/probe.ts fetchProbe), so the start counts this
-    // variant as ready. road-to-an-environment-that-says-what-it-runs 2.2–2.3 add `verified`: for this variant it
-    // must be present and false (a required check red). Absent, as today, is not false.
-    await t.test("Agent Environment reports the variant as not verified", { todo: "road-to-an-environment-that-says-what-it-runs 2.2: a reachable answer is not a verified one" }, () => {
-      assert.equal(up.result?.verified, false, `state ${up.result?.state}, verified ${JSON.stringify(up.result?.verified)}`);
+    // The gateway probe takes any answer below 500 (src/probe.ts fetchProbe), so the variant is reachable; the
+    // required check on the API's health row is what tells it apart (road-to-an-environment-that-says-what-it-runs 2.2):
+    // the 404 fails on its status, the frontend's 200 on the missing `notes-api` marker.
+    await t.test("Agent Environment reports the variant as not verified", () => {
+      assert.equal(up.result?.state, "degraded", up.out);
+      assert.equal(up.result?.reachable?.ok, true, `reachable, yet not verified: ${JSON.stringify(up.result?.reachable)}`);
+      assert.equal(up.result?.verified?.ok, false, `verified ${JSON.stringify(up.result?.verified)}`);
+      const api = (up.result?.verified?.checks as { path: string; ok: boolean }[] | undefined)?.find((c) => c.path === "/api/health");
+      assert.equal(api?.ok, false, "the API's check is the one that failed");
     });
     await ae.run(["remove", id, "--data", "--json"], tree);
   });
