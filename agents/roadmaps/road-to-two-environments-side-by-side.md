@@ -172,6 +172,7 @@ against a real engine, then on two machines, then on a real project **left uncha
       engine; a mixed-load run of six previews and two active watch environments; eight fully
       active stacks qualified separately. Published as a table on the reading page. Which mix
       counts as "eight" is OQ-J5. No hardware upgrade is assumed.
+      council 2026-12-15 (subscription seats, 2 of 2 present, neutral prompt; local record `agents/runtime/council/responses/q1215-gates.md` G3, prompt `agents/runtime/council/q1215-gates-prompt.md`): **split.** One seat picks option 1 (six previews and two in `watch`, fixed before the data so the target is not fitted to the result); the other picks option 3 (decide after 4.1). The table's recommendation, 3, stays the working default; it does not block 4.1, which measures every mix either way. Revisit with 4.1's table.
 
 ## Acceptance criteria
 
