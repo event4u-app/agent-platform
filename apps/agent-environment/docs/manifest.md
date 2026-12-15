@@ -98,12 +98,19 @@ aliases (so services that met over it still meet, and nothing outside joins it),
 of nested repositories go to the tree of the most specific repository that holds
 them, whatever the order of `repositories`; Compose reads the files from the
 tree, so `./modules/shared` in the outer tree counts as that place in the outer
-main checkout and still reaches the nested repository's tree. A relative path
-that leaves the repository (`../other`) resolves against the tree at
-`<repo>/.worktrees/<name>`, which is no tree: a bind source or build context
-there is refused. The way out today is an absolute path, which is mounted as
-given and so shared by every environment; reaching the other repository's tree
-from a relative path is not built yet. Before the start the wiring is
+main checkout and still reaches the nested repository's tree. Paths resolve as
+in the developer's checkout: the names in `files` are taken from the compose
+repository's main checkout, and each file's relative paths from the main
+checkout of the repository that holds it, then mapped into the trees. So
+`../javascript` reaches the `javascript` repository's tree when `repositories`
+lists it (its main checkout, shared by every environment, when it does not),
+and a second repository's file (`files: [compose.yml, ../api/compose.yml]`)
+keeps its `./`, `env_file` and build context in its own tree. Env files and the
+files of secrets and configs move into the trees like bind sources. A path
+written with a variable (`${JS:-../javascript}:/workspace`, a secret's
+`file: ${KEY_FILE}`) takes its value from `compose.env` (which outranks a
+variable of the calling shell; else that variable, else the variable's
+default) and is then treated like any other path. Before the start the wiring is
 compared: every service that reached another by name in the project's model still
 does; a lost pair stops `up` with the pair and the network.
 

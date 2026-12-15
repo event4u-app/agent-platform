@@ -180,6 +180,15 @@ sibling repository bind, service-level secret file, `.env`, host-gateway proxy a
 transform gaps open as untouched 2.4: two repositories in one project, the sibling bind, the secret
 file's path.
 
+*Since untouched 2.4 (2026-12-15), on the same replica shape through the real `docker compose config`
+(`AE:tests/untouched-paths.test.ts`, each case red on the code before it):* the three transform gaps
+are closed. A file's relative paths resolve against its own repository's main checkout and are then
+mapped into the trees, so the API file's `./`, `env_file: .env` and build context land in the API's
+tree; `../javascript` reaches the sibling repository's tree when the manifest lists it (its main
+checkout, mounted as given, when it does not); a bind source or secret file written with a variable
+takes its value from the environment's `compose.env` (else the variable's default). The input side of
+the secret file (the key itself must exist on the machine) and of `.env` stays as stated above.
+
 ### 2.1 Gaps the engine spike (2.2) could close
 
 - Socket-mounting restarter: in a nested engine it sees only its own environment (consumer).
