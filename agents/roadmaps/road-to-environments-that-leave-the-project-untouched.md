@@ -173,7 +173,7 @@ named actions, the profile — lives outside the project.
       service reaches a network outside the environment. A difference stops `up` with the pair
       and the network.
       *Done: `compareWiring` runs inside the overlay, so `up` and `switch` stop before anything is created.*
-- [ ] **2.4 Paths resolve as in the developer's checkout.** Found by the re-read of
+- [x] **2.4 Paths resolve as in the developer's checkout.** Found by the re-read of
       `road-to-two-environments-side-by-side` 2.1 (2026-12-15, a replica through the real
       `docker compose config`; `PL:docs/evidence/environment-pair-reading.md` § 2.1 Consumer). The
       model is read with `--no-interpolate` and `--project-directory` = the compose repository's
@@ -190,6 +190,18 @@ named actions, the profile — lives outside the project.
       today; a path field with a variable is taken from a read with the environment's values.
       Acceptance: a regression test per case (a)–(d), each seen red on the code of 2026-12-15;
       fixtures A and B still pass on the engine.
+      done: `AE:src/compose.ts` `composeFiles` names each file from the compose repository's main checkout and gives it
+      its own repository's main checkout as the folder its paths resolve against; `readModel` reads once per such folder
+      and takes each bind source, build context, env file and secret or config file from the read of the last file that
+      sets it, and a path written with a variable from a read with `compose.env` interpolated; the overlay maps env files
+      and secret and config files into the trees like bind sources. Tests: `AE:tests/untouched-paths.test.ts` (a)–(d)
+      through the real `docker compose config`, each red on 2026-12-15's code first; sensitivity shown by neutralising
+      each part (project folder per repository → (a), (b); the valued read → (b), (c); the attribution → (d); env file
+      mapping → (a), (d); secret/config mapping → (a), (c)). Review (Codex, two passes): a later file that sets only
+      `build.args` or a resource's `labels` no longer takes the path from the earlier file, and `compose.env` outranks a
+      variable of the calling process in the valued read — each with its test, red first. Engine set on Docker
+      (tree-fingerprint, pair-project-a, pair-project-b, pair-matrix, cut-real-engine): 44 pass, 3 todo (the logins of 3.2).
+      Contract `AE:docs/contracts/environment.md` § The overlay, `AE:docs/manifest.md` § compose.
 
 ## Phase 3 — No way past the environment, and no project change to get there
 
