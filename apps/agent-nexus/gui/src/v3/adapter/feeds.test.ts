@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseChanges, parseEngine, parseHistory, parseHostList, parseLibrary, parseOpenTargets, parsePrStatus } from "./feeds.js";
+import { parseChanges, parseEngine, parseHistory, parseHostList, parseLibrary, parseOpenTargets, parsePrStatus, parseRemote } from "./feeds.js";
 
 const junk = [null, undefined, 3, "x", [], { unrelated: true }];
 
@@ -72,6 +72,12 @@ describe("feed parsers", () => {
 
   it("changes: only known statuses", () => {
     expect(parseChanges({ files: [{ status: "M", path: "a", added: 1, removed: 2 }, { status: "Z", path: "b" }] })).toEqual([{ status: "M", path: "a", added: 1, removed: 2 }]);
+  });
+
+  it("remote: drafts into sessions here only when the readout says true", () => {
+    expect(parseRemote({ clipDrafts: true }).clipDrafts).toBe(true);
+    expect(parseRemote({ clipDrafts: "yes" }).clipDrafts).toBe(false);
+    expect(parseRemote({}).clipDrafts).toBe(false);
   });
 
   it("history: rows need an id and a time", () => {

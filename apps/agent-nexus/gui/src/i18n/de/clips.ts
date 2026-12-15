@@ -78,4 +78,9 @@ export const clips: { readonly [K in keyof typeof en]: string } = {
   "clips.devices.err.other": "{host} hat nicht wie erwartet geantwortet.",
   "clips.devices.lacking": "Diese Agent-Nexus-CLI kann andere Rechner noch nicht erreichen. Aktualisiere sie, um das zu nutzen.",
   "clips.devices.readFailed": "Die gekoppelten Rechner konnten nicht gelesen werden: {error}",
+  "clips.devices.drafts.title": "Gekoppelte Rechner dürfen Entwürfe in Sitzungen hier setzen",
+  "clips.devices.drafts.hint": "Standardmäßig aus. Ein Clip, den ein gekoppelter Rechner schickt, landet immer zuerst in der Sammlung Inbox. Ist das an, wird er danach nur in eine leere Eingabezeile einer Sitzung getippt, die hier läuft, und nie abgeschickt; eine Chat-Sitzung, die im Fenster offen ist, bekommt nur die Inbox. Entspricht agent-nexus remote clip-drafts on.",
+  "clips.devices.drafts.failed": "Entwürfe von gekoppelten Rechnern konnten nicht umgestellt werden: {error}",
+  "clips.devices.drafts.lacking": "Diese Agent-Nexus-CLI kann noch keine Entwürfe von gekoppelten Rechnern annehmen. Aktualisiere sie, um das zu nutzen.",
+  "clips.devices.drafts.readFailed": "Es konnte nicht gelesen werden, ob gekoppelte Rechner hier Entwürfe setzen dürfen: {error}",
 };

@@ -15,6 +15,8 @@ function deps(over: Partial<DeviceDeps> = {}): DeviceDeps {
     set: vi.fn(async (action: "add" | "rm", host: string) => ({ ok: true as const, devices: action === "add" ? ["me@laptop", host] : [] })),
     show: vi.fn(async () => ({ ok: true as const, clips: rows })),
     sync: vi.fn(async () => ({ ok: true as const, opsIn: 3, clipsIn: 1, clipsOut: 2, refused: 0, missing: 0 })),
+    drafts: vi.fn(async () => false),
+    setDrafts: vi.fn(async () => {}),
     ...over,
   };
 }
@@ -94,6 +96,52 @@ describe("Settings › Clips › Other machines", () => {
   it("an older CLI shows that it cannot do this yet", async () => {
     render(<ClipDevices deps={deps({ list: vi.fn(async () => Promise.reject(new CliLacksCommand("clip devices list"))) })} />);
     expect(await screen.findByText("This Agent Nexus CLI cannot reach other machines yet. Update it to use this.")).toBeTruthy();
+  });
+
+  describe("drafts into sessions here", () => {
+    const LABEL = "Let paired machines put drafts into sessions here";
+
+    it("shows the state the remote readout has, off by default, with what it means", async () => {
+      render(<ClipDevices deps={deps()} />);
+      const sw = await screen.findByRole("switch", { name: LABEL });
+      await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("false"));
+      expect(screen.getByText(/always goes into the Inbox collection first/)).toBeTruthy();
+      expect(screen.getByText(/agent-nexus remote clip-drafts on/)).toBeTruthy();
+    });
+
+    it("shows on when the readout says on", async () => {
+      render(<ClipDevices deps={deps({ drafts: vi.fn(async () => true) })} />);
+      const sw = await screen.findByRole("switch", { name: LABEL });
+      await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+    });
+
+    it("turning it on asks the CLI and shows the new state", async () => {
+      const d = deps();
+      render(<ClipDevices deps={d} />);
+      const sw = await screen.findByRole("switch", { name: LABEL });
+      await waitFor(() => expect(d.drafts).toHaveBeenCalled());
+      fireEvent.click(sw);
+      await waitFor(() => expect(d.setDrafts).toHaveBeenCalledWith(true));
+      await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+    });
+
+    it("a refusal from the CLI is shown and the switch stays off", async () => {
+      const d = deps({ setDrafts: vi.fn(async () => Promise.reject(new Error("refused inside an agent session"))) });
+      render(<ClipDevices deps={d} />);
+      const sw = await screen.findByRole("switch", { name: LABEL });
+      await waitFor(() => expect(d.drafts).toHaveBeenCalled());
+      fireEvent.click(sw);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("refused inside an agent session");
+      expect(sw.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("speaks German", async () => {
+      setLangForTests("de");
+      render(<ClipDevices deps={deps()} />);
+      expect(await screen.findByRole("switch", { name: "Gekoppelte Rechner dürfen Entwürfe in Sitzungen hier setzen" })).toBeTruthy();
+      expect(screen.getByText(/landet immer zuerst in der Sammlung Inbox/)).toBeTruthy();
+    });
   });
 
   it("speaks German", async () => {
