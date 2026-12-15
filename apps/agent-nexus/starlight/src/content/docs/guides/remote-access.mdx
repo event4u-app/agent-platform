@@ -84,6 +84,26 @@ one clip you send moves. `agent-nexus remote clips off` stops both directions,
 also for a clip already on its way: the receiving side checks the switch again
 right before it keeps the clip.
 
+### A draft straight into a session there
+
+A clip can also go into a session on a paired machine as a draft you send
+yourself there. That machine has to allow it: `agent-nexus remote clip-drafts on`
+there (off by default; Settings › Clips › Paired machines has the same switch).
+
+```sh
+agent-nexus clip devices add devbox                         # once: drafts go only to paired machines
+agent-nexus clip send 42 devbox --draft codex/work/<session-id>
+```
+
+The clip always lands in devbox's Inbox first; the draft is a second step on
+top. devbox types it only into a session it hosts, takes that session's input
+itself at that moment, and only when the input line is empty: a half-written
+message, an open menu, someone typing in it, or a chat open in the window there
+all leave the clip in the Inbox and say why. It goes in as one bracketed paste
+with control characters and the final line breaks removed, so nothing is sent:
+you press Enter on devbox. The window's tmux status line there shows where the
+draft came from and when. `agent-nexus remote clip-drafts off` there turns it off.
+
 ### Paired machines and shared collections
 
 Your clip history stays on each machine. What you can do with a machine you
