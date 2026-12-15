@@ -916,9 +916,57 @@ the test releases the lock the reopen goes on (a copy the command finished is ch
 kept); with the reopen's clock two hours on, it refuses with the reason while the copy is
 held and runs nothing.
 
-Not covered (two-environments 1.6): a template build whose `docker compose run` client
-died while its seed container runs on — the client's record is gone and the seed connects
-over the network, so neither check sees it.
+### A seed whose client died (road-to-two-environments-side-by-side 1.6)
+
+A group kill (a terminal's interrupt) or a broken pipe ends the `docker compose run` client
+of a template build together with the start's process. The one-off container the client
+began keeps running: the engine owns it, not the client, and no signal of the client's death
+reaches it. Its command record is gone (the client's pid is no process), and the seed
+connects to the server over the network, so no client works in the server container: neither
+check above sees it, and the next build would drop the template under it.
+
+So the engine is asked, not the records. A running one-off container is one `docker ps`
+lists with Compose's label `com.docker.compose.oneoff=True` (then `docker inspect` for its
+name, labels, `Config.Env` and `State.StartedAt`); one that ends between the two calls no
+longer runs (docker answers `No such object: <id>` for it), while an answer that is not the
+list, or one that leaves a listed container out for any other reason, refuses with the reason. It is given 30 minutes from `State.StartedAt` (the time a build is given, and the
+longest a start gives a command), then refused on as above.
+
+- The template build, under the project's template lock, waits for a running one-off
+  container of the build service (`com.docker.compose.service=<build.service>`) that was given
+  `<database_key>=<template>`, in any Compose project (another environment of the project may
+  have begun the build), in the same wait as the commands left running: `waiting for the seed
+  container <name> of a template build that still runs on <template> (service <service>, begun
+  <time>); it was given until <time>, and nothing runs beside it`. `reset` refuses on it at
+  once (exit 3).
+- A start waits, before it acts at all (in the same `wait` as the commands left running), for
+  every running one-off container in its own Compose project: a seed of its own build named as
+  above, any other as `the one-off container <name> of service <service> that still runs in
+  <project> (begun <time>)`. Its `create` makes the project's network again (the deadline
+  label), which a container still on it refuses (`has active endpoints`). `stop`, `remove`,
+  `switch`, `repair`, `share`, `lifetime` and `reset` refuse on one at once (exit 3), with
+  `Let it finish, or end it (docker rm -f <name>)`. Named actions and ending a share are not
+  held back by it.
+- Past its time the start refuses with the reason (`wait:` or `data:`, as above, with
+  `docker rm -f <name>`). A listing that fails is not taken as "none": the build refuses with
+  the reason; before a start or an act, an engine that does not answer lists nothing there (the
+  act meets it in its own calls), any other failure refuses.
+
+Why the engine and not a record or the lock: the record goes with its client, the template
+lock is a pid file a next taker clears for a dead holder, and a SIGKILL of the parent never
+reaches a container; Compose's own labels mark the container for as long as it runs, whoever
+began it. The client's death is not checked: a live client (a build left running, 1.5) shows
+both its record and its container, and both are waited for, since ending one need not end the
+other. `remove --data` dropping the last environment's templates does not wait: the template
+store goes with them, so no build trusts what such a seed leaves, and a later build waits for
+the seed before it makes the template again. Proven on the FakeEngine, where a build cut off
+before it answers leaves its seed container running (`tests/left-running.test.ts`: another
+tree's start waits for it and builds once it ended; a reopen past its time refuses before it
+acts and stop and remove refuse; reset refuses), and on the real engine with the start's
+process and its `docker compose run` client killed while the seed waits on a user lock the test
+holds (`tests/cut-real-engine.test.ts`): the seed container runs on, a reopen two hours on
+refuses with the reason and runs nothing, a reopen waits, and once the test releases the lock it
+builds the template again and starts.
 
 ### Repair one part
 
