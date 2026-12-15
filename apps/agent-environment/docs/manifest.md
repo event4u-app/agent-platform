@@ -258,7 +258,10 @@ checks:
 
 Each check asks one path behind a gateway route, from this machine, once the
 environment is reachable; the checks run in parallel, each within its `timeout`
-(seconds, 1 to 300, default 10).
+(seconds, 1 to 300, default 10). An answer that says "not yet" — none at all, or
+a 502, 503 or 504 the check does not list in `status` — is asked again once a
+second until the timeout ends (a service still starting behind a gateway that
+already answers); the last answer decides.
 
 | Key | Default | Meaning |
 |---|---|---|

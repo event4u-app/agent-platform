@@ -738,7 +738,7 @@ async function probeAll(env: Env, deps: Deps, rec: EnvRecord, m: Manifest, t: Co
   if (m.checks.length) {
     if (!reachable.ok) verified = { ok: false, at, checks: [], detail: "not checked: the environment is not reachable" };
     else {
-      const checks = await runChecks(deps.check ?? fetchCheck, rec.url, m.checks);
+      const checks = await runChecks(deps.check ?? fetchCheck, rec.url, m.checks, clock);
       for (const c of checks) info(`check ${c.path}: ${c.ok ? c.detail : `failed (${c.detail})`}${c.required ? "" : " (optional)"}`);
       const red = checks.filter((c) => c.required && !c.ok);
       verified = { ok: red.length === 0, at: deps.now().toISOString(), checks, detail: red.length ? `failed: ${red.map((c) => `${c.path} (${c.detail})`).join(", ")}` : `${checks.filter((c) => c.required).length} required check(s) passed` };
