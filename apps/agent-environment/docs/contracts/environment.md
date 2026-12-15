@@ -721,23 +721,34 @@ answer or filed as such a hint.
 
 ## The overlay
 
-`docker compose -f <files> --env-file env/compose.env --project-directory <dir>
+`docker compose -f <files> --env-file env/compose.env --project-directory <main>
 config --format json --no-interpolate` reads the project's model; no value of a
-tree's `.env` reaches the home. The overlay is that whole model, changed:
+tree's `.env` reaches the home. Paths resolve as in the developer's checkout
+(untouched 2.4): `compose.files` are named from the compose repository's main
+checkout; each file belongs to the most specific repository that holds it, is
+read from that repository's tree (when `compose.repository` is set) and its
+relative paths resolve against that repository's main checkout — with files of
+several repositories the model is read once per main checkout and each bind
+source, build context, env file and secret or config file is taken from the read
+of the last file that sets it. A path written with a variable (`${JS:-../x}:/w`,
+`file: ${KEY_FILE}`) is taken from a second read with `env/compose.env`
+interpolated (its values outrank a variable of the calling process); nothing
+else of that read is kept. The overlay is that whole model, changed:
 `name` set to the Compose project; `container_name`, `ports`, `external_links`
 and `deploy.restart_policy` removed; `restart: "no"`; each external network
 becomes a network of the environment (no `external`, no `name`), and every
 service keeps its place and its aliases on it, so names that resolved before
 still resolve and nothing outside the environment is on it; an external network
 only one service of the environment joins (its peers lived outside the stack) is
-named in `plan` under `networks`; bind sources and build contexts under a
-repository's main checkout move to the tree of the most specific repository that
-holds them (two repositories with the same root are refused), and a path in a
+named in `plan` under `networks`; bind sources, build contexts, env files and the
+files of secrets and configs under a repository's main checkout move to the tree
+of the most specific repository that holds them (two repositories with the same
+root are refused), so `../javascript` reaches the sibling repository's tree when
+the manifest lists it and is mounted as given when it does not; a path in a
 tree stands for the same place in its repository's main checkout, so a nested
 repository's place in the outer tree reaches the nested repository's tree; a
 bind source or build context in a repository's `.worktrees/` folder but in no
-tree (a relative path that left the repository, resolved against the tree) is
-refused with the service and the path; the wiring is then
+tree is refused with the service and the path; the wiring is then
 compared with the project's model, and a pair of services that no longer reach
 each other, or a service on a network outside the environment, stops `up`
 before anything is created; the `name` of every network
