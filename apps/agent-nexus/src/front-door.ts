@@ -22,6 +22,7 @@ const ALIASES: Readonly<Record<string, readonly string[]>> = {
   ls: ["host", "list"],
   attach: ["host", "attach"],
   logs: ["timeline"],
+  stop: ["host", "interrupt"],
   end: ["host", "end"],
   chat: ["chat"],
 };
@@ -45,6 +46,7 @@ export const SHORT_HELP = `anx — Agent Nexus in the terminal: one session behi
   anx ls [--json]           the hosted sessions
   anx attach <session>      join one in this terminal; detaching leaves it running
   anx logs <session>        its history as events
+  anx stop <session>        stop its running turn (Esc); the session keeps running
   anx end <session>         end it, after asking; its transcript stays
   anx chat <session>|--new  a plain line view of one session
   anx app                   open the Agent Nexus app
@@ -58,10 +60,6 @@ export function frontDoor(argv: string[], hosting: Hosting): FrontPlan {
   if (first === "help" || first === "--help" || first === "-h") return { kind: "help" };
   if (first === "--version" || first === "-v" || first === "version") return { kind: "long", argv: ["--version"] };
   if (first === "app") return rest.length ? { kind: "refuse", message: "app takes nothing after it" } : { kind: "long", argv: ["gui"] };
-  if (first === "stop") {
-    // Reserved, so a later interrupt verb cannot change what `anx stop` means.
-    return { kind: "refuse", message: "stop is not built yet: no command interrupts a hosted turn. To end the session: anx end <session>; to interrupt a turn: anx attach <session> and press Esc." };
-  }
   if (first !== undefined && first in ALIASES) return { kind: "long", argv: [...ALIASES[first], ...rest] };
 
   const end = argv.indexOf("--");

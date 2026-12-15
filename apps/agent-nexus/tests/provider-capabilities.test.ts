@@ -23,16 +23,16 @@ test("the record's keys are the 5.1 questions, in one place (snapshot)", () => {
   assert.deepEqual([...PROVIDER_CAPABILITY_KEYS], [
     "usage", "liveSessions", "chat", "switchLive", "move", "takeover", "models", "signIn", "browserChoice",
     "terminalFocus", "preview", "trashUndo", "freeReset", "agentConfig", "remoteControl", "promptCache",
-    "hostWaits", "deliberation", "plainStart", "advisor",
+    "hostWaits", "deliberation", "plainStart", "advisor", "interrupt",
   ]);
 });
 
 test("each provider's record (snapshot): what it can do is true, everything else false", () => {
   assert.deepEqual(on(PROVIDER_CAPABILITIES.claude), [
-    "advisor", "agentConfig", "browserChoice", "chat", "deliberation", "freeReset", "hostWaits", "liveSessions", "models", "move",
+    "advisor", "agentConfig", "browserChoice", "chat", "deliberation", "freeReset", "hostWaits", "interrupt", "liveSessions", "models", "move",
     "plainStart", "preview", "promptCache", "remoteControl", "signIn", "switchLive", "takeover", "terminalFocus", "usage",
   ]);
-  assert.deepEqual(on(PROVIDER_CAPABILITIES.codex), ["chat", "models", "move", "plainStart", "signIn", "takeover", "trashUndo", "usage"]);
+  assert.deepEqual(on(PROVIDER_CAPABILITIES.codex), ["chat", "interrupt", "models", "move", "plainStart", "signIn", "takeover", "trashUndo", "usage"]);
   assert.deepEqual(on(PROVIDER_CAPABILITIES.antigravity), []);
   for (const id of PROVIDER_IDS) assert.deepEqual(Object.keys(PROVIDER_CAPABILITIES[id]), [...PROVIDER_CAPABILITY_KEYS], id);
 });

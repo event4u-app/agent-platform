@@ -70,6 +70,8 @@ test("each short verb is its long form", () => {
     [["attach", "abc", "--new-window"], ["host", "attach", "abc", "--new-window"]],
     [["logs", "abc", "--limit", "5"], ["timeline", "abc", "--limit", "5"]],
     [["end", "abc", "--yes"], ["host", "end", "abc", "--yes"]],
+    [["stop", "abc"], ["host", "interrupt", "abc"]],
+    [["stop", "abc", "--json"], ["host", "interrupt", "abc", "--json"]],
     [["app"], ["gui"]],
     [["chat", "abc"], ["chat", "abc"]],
     [["chat", "--new"], ["chat", "--new"]],
@@ -90,10 +92,9 @@ test("app takes nothing after it", () => {
   assert.equal(frontDoor(["app", "x"], HOSTED).kind, "refuse");
 });
 
-test("stop is reserved and refused until an interrupt exists; it never becomes a prompt", () => {
-  const p = frontDoor(["stop", "abc"], HOSTED);
-  assert.equal(p.kind, "refuse");
-  if (p.kind === "refuse") assert.match(p.message, /anx end/);
+test("stop is host interrupt, never a prompt, also without tmux", () => {
+  assert.deepEqual(frontDoor(["stop", "abc"], HERE), { kind: "long", argv: ["host", "interrupt", "abc"] });
+  assert.deepEqual(frontDoor(["stop"], HOSTED), { kind: "long", argv: ["host", "interrupt"] });
 });
 
 test("an unknown option is refused naming the long form, never passed to the tool", () => {
@@ -104,11 +105,11 @@ test("an unknown option is refused naming the long form, never passed to the too
 });
 
 test("the short help shows only the front door", () => {
-  for (const word of ["anx [prompt]", "--bg", "-c", "-r", "-p", "anx ls", "anx attach", "anx logs", "anx end", "anx app", "anx chat", "agent-nexus help"]) {
+  for (const word of ["anx [prompt]", "--bg", "-c", "-r", "-p", "anx ls", "anx attach", "anx logs", "anx stop", "anx end", "anx app", "anx chat", "agent-nexus help"]) {
     assert.ok(SHORT_HELP.includes(word), `short help lacks ${word}`);
   }
   // The long command list stays in agent-nexus help: no account, MCP or settings verbs here.
-  for (const word of ["accounts", "mcp ", "privacy", "uninstall", "anx stop"]) assert.ok(!SHORT_HELP.includes(word), `short help shows ${word}`);
+  for (const word of ["accounts", "mcp ", "privacy", "uninstall"]) assert.ok(!SHORT_HELP.includes(word), `short help shows ${word}`);
   assert.ok(SHORT_HELP.split("\n").length <= 30, "short help stays short");
 });
 
@@ -217,8 +218,10 @@ test("built: anx --help is the short help and exits 0", built, () => {
   assert.equal(String(a.stdout).replace(/\r\n/g, "\n"), `${SHORT_HELP}\n`);
 });
 
-test("built: anx stop refuses with exit 1 and starts nothing", built, () => {
-  const { a } = both(["stop"], ["--version"]);
-  assert.equal(a.status, 1);
-  assert.match(String(a.stderr), /anx end/);
+test("built: anx stop answers as agent-nexus host interrupt, and starts nothing", built, () => {
+  const { a, l } = both(["stop", "claude/work/none", "--json"], ["host", "interrupt", "claude/work/none", "--json"]);
+  assert.equal(a.status, l.status, String(a.stderr));
+  assert.notEqual(a.status, 0);
+  assert.equal(a.stdout, l.stdout);
+  assert.equal(String(a.stderr), String(l.stderr));
 });

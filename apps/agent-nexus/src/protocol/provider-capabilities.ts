@@ -52,6 +52,8 @@ export const PROVIDER_CAPABILITY_KEYS = [
   "plainStart",
   /** A second model can advise the main one at start (Claude Code's `--advisor <model>`). */
   "advisor",
+  /** A hosted session's running turn stops on a key its window names ("esc to interrupt": `host interrupt`). */
+  "interrupt",
 ] as const;
 
 export type ProviderCapability = (typeof PROVIDER_CAPABILITY_KEYS)[number];
@@ -68,9 +70,9 @@ export function providerCapabilities(on: readonly ProviderCapability[]): Provide
 export const PROVIDER_CAPABILITIES = {
   claude: providerCapabilities([
     "usage", "liveSessions", "chat", "switchLive", "move", "takeover", "models", "signIn", "browserChoice", "terminalFocus",
-    "preview", "freeReset", "agentConfig", "remoteControl", "promptCache", "hostWaits", "deliberation", "plainStart", "advisor",
+    "preview", "freeReset", "agentConfig", "remoteControl", "promptCache", "hostWaits", "deliberation", "plainStart", "advisor", "interrupt",
   ]),
-  codex: providerCapabilities(["usage", "chat", "move", "takeover", "models", "signIn", "trashUndo", "plainStart"]),
+  codex: providerCapabilities(["usage", "chat", "move", "takeover", "models", "signIn", "trashUndo", "plainStart", "interrupt"]),
   antigravity: providerCapabilities([]),
 } as const satisfies Record<string, ProviderCapabilities>;
 

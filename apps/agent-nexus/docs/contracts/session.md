@@ -68,7 +68,7 @@ the SSH door and MCP call the same core.
 | **resume** | `sessions resume <session> [--how continue\|fork\|account\|brief] --yes` (dry run without `--yes`); chat: `bridge <session>`; terminal: `run -c`, `run -r [<session>]`; headless: `run -p <prompt> -r <session>` (below) | `-c`, `-r`, refs (2.1–2.3); a running session is attached, never started twice (2.4) |
 | **send** | Chat window: the `send` / `steer` command on the bridge's stdin. From outside: `send <session> <text\|->` (below): a chat through its bridge inbox, between turns only; a hosted session typed through the input lease (`continue` does the same with a fixed text). | The SSH door, Voice and MCP through the same inbox (Phases 7, 8) |
 | **answer** | Chat window: `approve`, `deny`, `answer`. From outside (`answer <session> <id> allow\|deny [--reason]`, `needs allow\|deny`, `remote rpc` `approval.allow_once` / `approval.deny`): allow-once and deny only, through the inbox; a request older than 120 s expires. A question can only be skipped from outside. | Questions answered with their answers from outside; "always allow" stays in the app |
-| **interrupt** | Chat: `interrupt` on stdin (drops the queue; open approvals: see States) | From any door through the inbox (not built with 3.2) |
+| **interrupt** | Chat: `interrupt` on stdin (drops the queue; open approvals: see States). Hosted: `host interrupt <session> [--json]` (`anx stop`, MCP `session_interrupt`): Esc, pressed only while the window shows "esc to interrupt" and no prompt (Claude, Codex); refused between turns, at an open prompt (Esc would answer it: council 2026-12-15) and on a held lease; the session keeps running. `{v:1, op:"interrupt", key, via, status:"interrupted"\|"pressed"\|"refused", reason, code?}`, exit 0 pressed, 1 refused | A chat from outside its window through the inbox |
 | **end** | Hosted: `host end <session> [--yes]`. Chat: `close` on stdin, or closing its window. | `end` in the core (1.3) |
 | **list** | `sessions --json`, `host list --json`, `needs --json`, `launches --json`. The join across kinds (a hosted window and the transcript it writes are one row; a window before its first turn is a row of its own) is the core's `listAcross` / `matchHostedRows`; the ref resolver and `sessions` use it. | One `list` verb over that join that also carries needs and launches |
 | **stream** | Chat only: the bridge's stdout lines (below). History: `timeline <session> --json` pages of the same events. `chat <session>` (5.3) is the reference client: a plain line view over those lines, through the agent SDK copy only (no bridge import). | Unchanged; MCP gets a bounded `wait`, never a stream (S-D12) |
@@ -96,8 +96,8 @@ What the bridges offer in a chat's window, which this answer reports (from
 outside the window only `send` and, while an approval waits, `answer` go through
 the inbox (a waiting question can only be skipped from outside, so `answer` says so
 when the asker passes `waitingOn: "question"`); the rest is "held by the chat in Agent Nexus"; `answer` and
-`interrupt` need a waiting or running turn; a hosted session takes typed `send`
-and `end`, the rest in its terminal; a session in its own terminal, a headless
+`interrupt` need a waiting or running turn; a hosted session takes typed `send`,
+`interrupt` (Claude and Codex) and `end`, the rest in its terminal; a session in its own terminal, a headless
 turn, and one that is paused, ended or failed take nothing):
 
 | Command | Claude | Codex | ACP |

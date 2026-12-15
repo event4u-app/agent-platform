@@ -28,6 +28,10 @@ export const DRAFT_WAIT_MS = 60_000;
 const REFUSED = "nexus-clip-refused";
 /** What the server prints when its own screen search found a menu; the paste branch prints nothing. */
 const MENU_OPEN = "nexus-clip-menu";
+/** What the server prints from `pressInterrupt`'s one command: which branch it took. */
+const INTERRUPT_MENU = "nexus-interrupt-menu";
+const INTERRUPT_PRESSED = "nexus-interrupt-pressed";
+const INTERRUPT_NO_HINT = "nexus-interrupt-no-hint";
 
 /**
  * The menu `promptDraft` sees, as a search the tmux SERVER runs over the pane's visible lines (`#{C/r:…}`,
@@ -290,6 +294,37 @@ export class InputLeases {
       }
       tmux(["send-keys", "-t", window, "Enter"]);
     }
+  }
+
+  /**
+   * Press the interrupt key in a hosted session (`host interrupt`): only as the lease holder, and
+   * only while the program shows `hint` (its own "esc to interrupt") and no menu. Both are searched
+   * by the tmux SERVER in the same command as the key, so a turn that ended or a prompt that opened
+   * after any earlier read is still seen: Esc at a menu would answer it (council 2026-12-15).
+   * No wait for quiet as `type` has: the key types no text, and a stop that waits a minute is none.
+   * `hint` is a POSIX extended regex without `,` `}` `#` or `'`.
+   */
+  pressInterrupt(host: TmuxHost, key: string, holder: Holder, keyName: string, hint: string): "pressed" | "menu" | "no-hint" {
+    this.stillHolder(key, holder);
+    const window = host.windowOf(key);
+    if (!window) throw new Error(`no hosted session ${key}`);
+    const tmux = (args: string[]) => {
+      const r = host.run(args);
+      if (!r.ok) throw new TypeFailed(`pressing ${keyName} in ${key} failed: ${r.err.trim() || "tmux refused"}`);
+      return r.out;
+    };
+    const pane = tmux(["display-message", "-p", "-t", window, "#{pane_id}"]).trim();
+    if (!/^%\d+$/.test(pane)) throw new TypeFailed(`nothing was pressed: the pane of ${key} could not be found`);
+    if (!/^[A-Za-z0-9-]+$/.test(keyName)) throw new Error(`not a tmux key name: ${keyName}`);
+    const out = tmux([
+      "if-shell", "-F", "-t", pane, MENU_ON_SCREEN,
+      `display-message -p ${INTERRUPT_MENU}`,
+      `if-shell -F -t ${pane} '#{C/r:${hint}}' 'send-keys -t ${pane} ${keyName} ; display-message -p ${INTERRUPT_PRESSED}' 'display-message -p ${INTERRUPT_NO_HINT}'`,
+    ]);
+    const printed = out.split("\n").map((l) => l.trim());
+    if (printed.includes(INTERRUPT_MENU)) return "menu";
+    if (printed.includes(INTERRUPT_PRESSED)) return "pressed";
+    return "no-hint";
   }
 
   /**

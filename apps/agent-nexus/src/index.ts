@@ -329,8 +329,8 @@ async function main(): Promise<void> {
       return (await mod.needs()).cmdNeeds(positional[0], positional[1], flags, positional[2]);
     case "remote": return (await mod.remote()).cmdRemote(positional[0], positional[1], positional[2], flags);
     case "host": {
-      // attach, end and respawn name a hosted session; adopt one from the user's own terminal.
-      const hostedOnly = positional[0] === "attach" || positional[0] === "end" || positional[0] === "respawn";
+      // attach, end, interrupt and respawn name a hosted session; adopt one from the user's own terminal.
+      const hostedOnly = positional[0] === "attach" || positional[0] === "end" || positional[0] === "interrupt" || positional[0] === "respawn";
       const arg = hostedOnly || positional[0] === "adopt" ? await (await mod.sessionRef()).refToKey(positional[1], hostedOnly ? (c) => c.hosted === true : () => true, {}, { window: true }) : positional[1];
       return (await mod.host()).cmdHost(providerId, positional[0], arg, flags);
     }
