@@ -511,6 +511,56 @@ test("1.5 killed while its template build runs on the real engine: the reopen wa
   assert.match(stepOf(lines, "data", "done")[0]?.detail as string, /did not finish \(no record of it\); dropped it and built the template/);
 });
 
+// Two-environments 1.6: a group kill (a terminal's interrupt) or a broken pipe ends the build's `docker compose run`
+// client with the start's process. The seed container it began runs on in the engine, connected to the server over the
+// network: the client's record is gone (its pid is no process) and no client works in the server container.
+test("1.6 the template build's client killed with the start on the real engine: the seed container runs on, a late reopen refuses, a reopen waits for it and builds no second template beside it", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  let name = "";
+  const r = await setUp(t, { wait: (suffix) => (name = `aecut_hold_${suffix}`) });
+  const lock = await holdLock(`SELECT GET_LOCK('${name}', 0)`, `SELECT RELEASE_LOCK('${name}')`);
+  let held = true;
+  t.after(async () => void (held && (await lock.release().catch(() => undefined))));
+  const waitsOnLock = async (): Promise<string[]> => statementsOn(`GET_LOCK('${name}', 600)`);
+  const k = await upKilledWhileRunning(r, "build-running", async () => (await waitsOnLock()).some((x) => /^User lock \| /.test(x)));
+  const cut = assertCutOff(r, k.runner);
+  // What a group kill leaves: the client goes with the start's process.
+  process.kill(k.command, "SIGKILL");
+  await until("the build's client gone", () => !alive(k.command));
+  const seeds = async (): Promise<string[]> => (await engine.run(["ps", "-q", "--filter", `label=com.docker.compose.project=${cut.composeProject}`, "--filter", "label=com.docker.compose.oneoff=True"])).stdout.split(/\s+/).filter(Boolean);
+  // A seed container a failed assertion leaves is removed with the run (only this run's project).
+  t.after(async () => {
+    const all = (await engine.run(["ps", "-aq", "--filter", `label=com.docker.compose.project=${cut.composeProject}`, "--filter", "label=com.docker.compose.oneoff=True"])).stdout.split(/\s+/).filter(Boolean);
+    for (const id of all) await engine.run(["rm", "-f", "-v", id]);
+  });
+  assert.equal((await seeds()).length, 1, "the seed container outlived its client");
+  assert.equal((await waitsOnLock()).length, 1, "and still waits on the test's lock");
+  const name1 = (await engine.run(["inspect", "--format", "{{.Name}}", ...(await seeds())])).stdout.trim().replace(/^\//, "");
+  const seedLine = `the seed container ${name1} of a template build that still runs on aecut_${r.suffix}_[0-9a-f]{10} \\(service seed, begun \\S+\\)`;
+
+  // Two hours on: the thirty minutes the build was given are over, and its seed still runs.
+  const refused = r.live(["up", "--json"], 2 * 3_600_000);
+  assert.equal(await refused.done, 1, refused.out());
+  const result = refused.lines().at(-1);
+  assert.equal(result?.state, "failed");
+  assert.match(result?.reason as string, new RegExp(`^wait: ${r.id.replace(/\./g, "\\.")} is not started: ${seedLine} still runs past the time it was given \\(\\S+\\); no second command runs beside it\\. Let it finish, or end it \\(docker rm -f ${name1}\\), then start again$`));
+  assert.equal((await seeds()).length, 1, "the refused start ran no build");
+  assert.equal((await waitsOnLock()).length, 1, "and nothing beside the seed");
+
+  const live = r.live(["up", "--json"]);
+  // Before it acts at all: its create would make the Compose project's network again under the seed.
+  const line = await waitLine(live, "wait");
+  assert.match(line, new RegExp(`^waiting for ${seedLine}; it was given until \\S+, and nothing runs beside it$`));
+  assert.equal((await seeds()).length, 1, "one build runs: the seed left running");
+  assert.equal((await waitsOnLock()).length, 1, "one seed waits on the lock");
+  assert.equal(live.ended(), false);
+
+  await lock.release();
+  held = false;
+  const lines = await finished(r, live, cut);
+  assert.equal((await seeds()).length, 0);
+  assert.match(stepOf(lines, "data", "done")[0]?.detail as string, /did not finish \(no record of it\); dropped it and built the template/);
+});
+
 test("1.5 a copy still held past the time it was given on the real engine: the reopen refuses with the reason, runs nothing, and a later start keeps the copy", { skip: SKIP, timeout: 900_000 }, async (t) => {
   const r = await setUp(t);
   let lock: { release(): Promise<void> } | null = null;
