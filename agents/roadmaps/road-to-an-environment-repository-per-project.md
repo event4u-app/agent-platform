@@ -136,21 +136,51 @@ reaches every member's sessions.
 
 ## Phase 0 — Count and probe (no product code)
 
-- [ ] **0.1 Inventory** per project: every agents folder in each member, module and package, and
+- [x] **0.1 Inventory** per project: every agents folder in each member, module and package, and
       every other agent-related path (instruction files, `.agent-settings.yml`, `.worktreeinclude`,
       MCP configs), tracked or ignored, with size and reader. Names only. Includes the copies under
       `.tmp/` (T6), marked as candidates for deletion, never moved. → the move list for Phase 3.
-      blocked (2026-12-12): owner-run: it reads the owner's private project checkouts on his machine, and the result names private repositories (local evidence only); no lane reads them.
-- [ ] **0.2 What a provider reads.** Start Claude, Codex and Antigravity in a member below an
+      done (2026-12-15): run on the owner's machine during the owner's `/roadmap:process-full`, read-only (names, sizes,
+      `git ls-files` / `git status --ignored`), six repositories of consumer (api, web, javascript, gps, ui, image).
+      Per-path tables with type, class, Git state, files, bytes and reader are local in the owner's checkout
+      (`agents/runtime/envrepo-baseline/`, gitignored: they name private repositories). The counts and the move list's
+      groups are in `PL:docs/evidence/environment-repository-baseline-reading.md` § 0.1. Of the members' own
+      material (18 folders: 6 roots, 12 api modules), 11 move as Git holds them, 5 roots hold ignored or untracked files
+      and need a step of their own, 1 empty folder is created again, and 1 scripts-only module folder is the owner's
+      call. Never moved: 13 `.tmp/` copy trees, a Claude worktree copy, 9 `.workdir/` copies, 2 Augment folders and
+      2 code folders named `agents`, which were told apart by content, never by name. No member has a `CLAUDE.md`,
+      `.agent-settings.yml` or `.worktreeinclude` at any depth. Found risk: gps's `agents/` is untracked and not
+      ignored. Council (2 of 2, two rounds; prompts and verdicts in `agents/runtime/council/responses/envrepo-phase0-*`,
+      local): round 1 asked for ui, the Git states and the tool folders' instruction files; round 2 for image, zero
+      counts, nested files and a non-overlapping move list. All of these are on the page.
+- [x] **0.2 What a provider reads.** Start Claude, Codex and Antigravity in a member below an
       environment repository; record which instruction files each reads. `CLAUDE.md` and
       `AGENTS.md` stay in the members regardless (WQ-2); this probe only decides whether the
       environment repository needs instruction files of its own.
-      blocked (2026-12-12): needs real Claude, Codex and Antigravity sessions (paid accounts, the owner's machine); no lane or test starts a real agent.
+      done (2026-12-15, with a stated limit): real Claude Code 2.1.332, Codex 0.172.0 and Antigravity 1.5.29 sessions
+      on the owner's machine, each started in a member below a synthetic environment repository with marker
+      lines, tools off. Claude reads `CLAUDE.md` in the member **and** in the environment repository (its parent
+      walk passes the member's `.git`), reads `.claude/CLAUDE.md`, and does **not** read `AGENTS.md`. Codex reads only
+      the member's `AGENTS.md`, and Antigravity only the member's `AGENTS.md` and `GEMINI.md`. Decision: the
+      environment repository carries no instruction files for its members (one there would reach Claude only).
+      Limit: start-up loading of these versions in synthetic fixtures. Found: consumer's members have no `CLAUDE.md`,
+      so its Claude sessions get no project instructions today (an owner matter in the product repositories, not this
+      roadmap's). Reading page § 0.2. Council round 2: tick with this limit (2 of 2).
 - [ ] **0.3 Sibling references** under an environment repository: all 5 build-relevant ones
       resolve.
-      blocked (2026-12-12): needs the owner's checkouts arranged below an environment repository (the owner's machine) and the reader of 1.2.
+      progress (2026-12-15): measured below a `consumer-environment` built from local clones (reading page § 0.3).
+      All 5 references were found by name. The compose default (web → javascript) and the npm `file:` link
+      (web → ui) resolve, the second only with `consumer-ui` listed as a member. The Codespaces script (image →
+      itself by folder name) holds when the member's path is `image`. The two Composer `path` repositories exist
+      only on a stale, unmerged api feature branch (last commit 2025-09-01) and its second clone, and they point at a
+      packages folder that exists on no checkout here.
+      blocked (2026-12-15): rows 3–4 need the owner's decision. Either drop the stale branch, which rewords
+      "all 5" to the four that live, or make its packages folder a member, which makes them resolvable. The
+      council (2 of 2) kept the step open on exactly this.
 - [ ] **0.4 Reading page** `PL:docs/evidence/environment-repository-baseline-reading.md`.
-      blocked (2026-12-12): reads 0.1–0.3, all owner-run.
+      progress (2026-12-15): written, with 0.1, 0.2 and 0.3's measurements (`PL:docs/evidence/environment-repository-baseline-reading.md`).
+      blocked (2026-12-15): closes with 0.3. The page states 0.3's open rows; when the owner decides them, the page
+      gets that answer and this step is ticked.
 
 ## Phase 1 — The file and its reader
 
@@ -281,7 +311,8 @@ reaches every member's sessions.
 - [ ] **3.1 Move plan per member, module and package** from 0.1, owner-approved before anything
       moves: target path per § Mapping, what stays (files a build reads; `CLAUDE.md`,
       `AGENTS.md`), what is deleted (the `.tmp/` copies).
-      blocked (2026-12-12): needs 0.1's inventory (owner-run) and the owner's approval before anything moves.
+      blocked (2026-12-15): 0.1's inventory exists (local tables, groups on the reading page); what remains is the
+      owner's approval before anything moves, and the step for the five roots Git holds only partly or not at all.
 - [ ] **3.2 History**: moved files keep their history in the member; the environment repository's
       first commit names the source commit of each member. No cross-repository history rewrite.
       blocked (2026-12-12): needs 3.1 (owner-approved move plan).
