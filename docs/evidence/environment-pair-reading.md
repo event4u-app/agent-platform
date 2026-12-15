@@ -269,11 +269,12 @@ of memory and 343 MiB of disk per main container before the project's own stack 
 ## 2.4 — the matrix, automated
 
 `tests/pair-matrix.test.ts` (`AE_DOCKER_TESTS=1`, in the CI job beside the fixtures): two
-environments of one project, A and B, from two worktrees of one checkout.
+environments of one project, A and B, from two worktrees of one checkout. Re-read 2026-12-15
+on the owner's Mac (OrbStack, engine 29.8): 16 pass, 2 `todo` (the concurrent-login rows).
 
 | Row | Fixture | Today |
 |---|---|---|
-| routes: frontend and API answer in both | A | pass |
+| routes: frontend and API answer in both | A | pass; both environments are `verified` by the manifest's two checks (`/` → `notes-web`, `/api/health` → `notes-api`) |
 | test data with its own markers | A | pass: a note written in A is only in A and the other way round |
 | a job from A runs once, in A | A | pass: `runs = 1`, `done_by` is A's worker container, B's queue never has it |
 | a change only in A's tree shows only in A (edit, delete, rename) | A | pass: through the bind-mounted tree, no restart |
@@ -281,15 +282,36 @@ environments of one project, A and B, from two worktrees of one checkout.
 | restart (stop, start) | A | pass: data kept, B answers while A is stopped |
 | `remove A` while B runs | A | pass: nothing of A is left, B answers with its data |
 | connections: browser → web, browser → API, API → database, worker → database | A | pass |
-| connections: dev server → API, browser → web → login | B | dev server → API is F3 (U6, `todo` in `pair-project-b.test.ts`); the login row is the next line |
+| connections: dev server → API | B | pass: each environment's dev server (`/api/` → `http://backend:8080`) answers from its own tree's backend (a marker per tree) |
+| connections: API → cache | B | pass: one key written in both holds each environment's own value (`compose.services.yaml`: Redis `cache`) |
+| connections: API → queue → worker | B | pass: a job queued in A runs once, by A's worker; B's queue never has it (Redis `queue`, a PHP worker); project A's jobs table is the second queue row above |
+| connections: API → files | B | pass: a file uploaded in A is only in A's `uploads` volume, and the other way round |
+| connections: API → mail | B | pass: a mail sent from A reaches only A's catcher (Mailpit `mail`), and the other way round |
 | two logins in **one** browser context at the same time | B | **`todo`**, fails: both environments are `127.0.0.1` with different ports, a browser keeps one `PHPSESSID` for the host, and the second login (which issues a new session id, as frameworks do) replaces the first. Owed by untouched 3.2 (a cookie name per environment by a mounted setting) or the room file's host names |
 | logout in A leaves B | B | in one context: **`todo`**, asserted only together with the row above (alice was logged in, her logout ends her session alone). With a context per environment: pass (A logged in, A's logout ends A's session, B stays) |
-| a hand-started copy beside B is reported by the collision check | A | **`todo`**: a container started by hand on B's network with B's alias `api`; the case needs one `doctor --json` finding naming a collision, the alias `api` and B's network; there is none yet (untouched 3.3) |
-| one deliberately wrong connection fails `verified` | A | **`todo`** in `pair-project-a.test.ts`: project A's two variants are the wrong connections; the case needs `verified: false` in `up --json`, and `verified` does not exist yet (truth file 2.2) |
-| queue | A | the jobs table and its worker (the job row above) |
-| cache, files, mail connections | — | **missing**: neither fixture has these parts yet, so step 2.4 stays open |
+| a hand-started copy beside B is reported by the collision check | A | pass: a container started by hand on B's network with B's alias `api` gives one `doctor --json` finding naming the collision, the alias and B's network (untouched 3.3) |
+| one deliberately wrong connection fails `verified` | A | pass in `pair-project-a.test.ts`: with the same two checks, both broken variants (404 at the expected path, 200 from the wrong service) end `degraded`, reachable but `verified.ok: false`, the API's check the one that failed |
 
-Found on the way: with PHP's defaults (`session.use_strict_mode` off, no new id on login) two
+**Seen red first.** Each new row was run once with its isolation neutralised and failed for its
+own reason: the API check without its marker (`{ path: /api/health, status: [200, 404] }`) let
+both broken variants through as `verified`; with B's backend, dev server and worker wired to A's
+cache, queue, mail and backend by address (a desktop engine routes between bridge networks, F4)
+and one `uploads` volume shared, B's dev server answered from tree a, A read B's cache value, B
+saw A's job (`runs: 1`), A listed B's upload, and B's mail sat in A's catcher.
+
+**Found on the way: a check asked once.** On the working project A, the required
+`/api/health` check failed with HTTP 503: PostgREST still loads its schema when the gateway
+already answers, and a check was asked exactly once, so a healthy start ended `degraded`. Fixed:
+an answer that says "not yet" (none, or a 502/503/504 the check does not list) is asked again
+once a second within the check's own `timeout`; the last answer decides; a wrong service, a 404,
+a 500 or a listed 503 is judged at once (`tests/checks.test.ts`, red first; `docs/manifest.md`
+§ `checks`).
+
+The backing services sit in a file of their own (`project-b/compose.services.yaml`, merged by
+the matrix manifest), so the other project-B tests, the engine spike and the recorded runs of
+2.5 keep the fixture they were measured on.
+
+Found on the way earlier: with PHP's defaults (`session.use_strict_mode` off, no new id on login) two
 logins in one context **do** hold — the second environment adopts the first one's unknown session
 id and keeps its own store under it. A fixture that logs in without a new session id would hide
 the collision; project B's login issues a new id, as a framework does.
