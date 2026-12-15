@@ -1,8 +1,10 @@
 // The matrix of road-to-two-environments-side-by-side 2.4 on the real engine,
 // only with AE_DOCKER_TESTS=1: two environments of one project, A and B, from
 // two worktrees, side by side. Project A carries the data, job, tree, switch,
-// restart and removal rows; project B the concurrent-login row (two logins in
-// one browser context, cookies kept per host name as a browser keeps them).
+// restart and removal rows; project B the dev server's connection to its API,
+// the backing services (cache, queue, files, mail: compose.services.yaml) and
+// the concurrent-login row (two logins in one browser context, cookies kept per
+// host name as a browser keeps them).
 // Rows whose fix is owed elsewhere run as `todo` with the step that owes it.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -34,6 +36,9 @@ switches:
   worker: { default: on, services: [worker] }
 data: { class: synthetic }
 lifetime: { lifetime: 30m }
+checks:
+  - { path: /, text: "notes-web" }
+  - { path: /api/health, text: "notes-api" }
 `;
 
 const json = async (url: string): Promise<any> => JSON.parse((await http(url)).body);
@@ -59,6 +64,7 @@ test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal 
   for (const k of ["a", "b"] as const) {
     const up = await ae.run(["up", "--manifest", manifest, "--tree", k, "--json"], trees[k]);
     assert.equal(up.code, 0, up.out);
+    assert.equal(up.result?.verified?.ok, true, `${k} is verified by the project's own checks: ${JSON.stringify(up.result?.verified)}`);
     urls[k] = up.result?.url as string;
   }
   assert.notEqual(urls.a, urls.b, "two addresses");
@@ -156,8 +162,8 @@ test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal 
     }
   });
 
-  // The row "one deliberately wrong connection fails `verified`" is project A's two broken variants
-  // (pair-project-a.test.ts), a todo until road-to-an-environment-that-says-what-it-runs 2.2.
+  // The row "one deliberately wrong connection fails `verified`" is project A's two broken variants, with these
+  // same checks, in pair-project-a.test.ts (same CI job): each ends `degraded` with `verified.ok: false`.
 
   await t.test("remove A while B runs: B keeps answering with its data, nothing of A is left", async () => {
     assert.equal((await ae.run(["remove", ids.a, "--data", "--json"], trees.a)).code, 0);
@@ -168,7 +174,9 @@ test("2.4 matrix on project A: data, jobs, trees, a switch, restart and removal 
   await ae.run(["remove", ids.b, "--data", "--json"], trees.b);
 });
 
-test("2.4 matrix on project B: two logins in one browser context at the same time, logout in A leaves B", { skip: SKIP, timeout: 1_800_000 }, async (t) => {
+const form = (fields: Record<string, string>): RequestInit => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+
+test("2.4 matrix on project B: the dev server, cache, queue, files and mail stay in their own environment; two logins in one browser context, logout in A leaves B", { skip: SKIP, timeout: 1_800_000 }, async (t) => {
   const { suffix, portBase } = await dockerRun(2);
   const root = pairTemp(t, "aepair-l-");
   const shop = materialize("project-b", path.join(root, "shop"));
@@ -178,6 +186,8 @@ test("2.4 matrix on project B: two logins in one browser context at the same tim
   // The shared module is a required repository, so each environment's tree exists in it as well, as in pair-project-b.
   for (const k of ["a", "b"] as const) addTree(shared, k);
   for (const k of ["a", "b"] as const) fs.copyFileSync(path.join(shop, "config", "local.ini"), path.join(trees[k], "config", "local.ini"));
+  // Each tree's backend says which tree it runs from, so an answer names the environment it came from.
+  for (const k of ["a", "b"] as const) fs.writeFileSync(path.join(trees[k], "php", "public", "marker.txt"), `tree ${k}\n`);
   const profile = path.join(root, "profile");
   fs.mkdirSync(profile);
   const project = `shop-${suffix}`;
@@ -191,7 +201,7 @@ repositories:
   shared: { path: ${JSON.stringify(shared)} }
 compose:
   repository: app
-  files: [compose.yaml]
+  files: [compose.yaml, compose.services.yaml]
   env:
     values: { SHOP_SHARED_NETWORK: "pairtest-${suffix}" }
 gateway:
@@ -215,6 +225,49 @@ lifetime: { lifetime: 30m }
     urls[k] = up.result?.url as string;
   }
   assert.ok(await eventually(60, async () => (await http(`${urls.a}php/`)).status === 200 && (await http(`${urls.b}php/`)).status === 200));
+
+  await t.test("dev server → API: each environment's dev server reaches its own backend", async () => {
+    for (const k of ["a", "b"] as const) {
+      const r = await http(`${urls[k]}api/`);
+      assert.equal(r.status, 200, r.body);
+      assert.equal(JSON.parse(r.body).marker, `tree ${k}`, `${k}'s dev server answered from ${r.body}`);
+    }
+  });
+
+  await t.test("API → cache: one key cached in both holds each environment's own value", async () => {
+    for (const k of ["a", "b"] as const) assert.equal((await http(`${urls[k]}php/cache.php`, form({ key: "matrix", value: `cache-${k}-${suffix}` }))).status, 201);
+    for (const k of ["a", "b"] as const) assert.equal((await json(`${urls[k]}php/cache.php?key=matrix`)).value, `cache-${k}-${suffix}`);
+  });
+
+  await t.test("API → queue → worker: a job queued in A runs once, by A's worker; B's queue never has it", async () => {
+    const payload = `job-a-${suffix}`;
+    assert.equal((await http(`${urls.a}php/jobs.php`, form({ payload }))).status, 201);
+    assert.ok(await eventually(60, async () => (await json(`${urls.a}php/jobs.php?payload=${payload}`)).runs >= 1), "the job ran");
+    await new Promise((r) => setTimeout(r, 3000));
+    const job = await json(`${urls.a}php/jobs.php?payload=${payload}`);
+    const workerA = await containerOf(ae.engine, ids.a, "worker");
+    assert.equal(job.runs, 1, "exactly once");
+    assert.ok(workerA.startsWith(job.done_by) || job.done_by.startsWith(workerA), `run by A's worker (${workerA}), not ${job.done_by}`);
+    assert.deepEqual(await json(`${urls.b}php/jobs.php?payload=${payload}`), { payload, runs: 0, done_by: null }, "B never saw it");
+  });
+
+  await t.test("API → files: a file uploaded in A is only in A's volume, one uploaded in B only in B's", async () => {
+    for (const k of ["a", "b"] as const) assert.equal((await http(`${urls[k]}php/files.php`, form({ name: `upload-${k}.txt`, body: k }))).status, 201);
+    for (const k of ["a", "b"] as const) {
+      const other = k === "a" ? "b" : "a";
+      const files = (await json(`${urls[k]}php/files.php`)).files as string[];
+      assert.ok(files.includes(`upload-${k}.txt`) && !files.includes(`upload-${other}.txt`), `${k}: ${JSON.stringify(files)}`);
+    }
+  });
+
+  await t.test("API → mail: a mail sent from A reaches only A's mail catcher", async () => {
+    for (const k of ["a", "b"] as const) assert.equal((await http(`${urls[k]}php/mail.php`, form({ to: "customer@example.com", subject: `mail-${k}-${suffix}` }))).status, 201);
+    for (const k of ["a", "b"] as const) {
+      const other = k === "a" ? "b" : "a";
+      assert.ok(await eventually(30, async () => ((await json(`${urls[k]}php/mail.php`)).subjects as string[]).includes(`mail-${k}-${suffix}`)), `${k}'s mail arrived`);
+      assert.ok(!((await json(`${urls[k]}php/mail.php`)).subjects as string[]).includes(`mail-${other}-${suffix}`), `${other}'s mail is not in ${k}'s catcher`);
+    }
+  });
 
   const browser = new CookieJar();
   await browser.fetch(`${urls.a}php/login.php?user=alice`);

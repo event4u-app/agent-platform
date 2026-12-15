@@ -137,12 +137,31 @@ export function judgeCheck(c: Check, a: CheckAnswer, url: string): CheckResult {
   return { ...base, ok: true, detail: `HTTP ${a.status}` };
 }
 
-/** Runs every check against the gateway at `url`, in parallel, each within its own timeout. */
-export async function runChecks(probe: CheckProbe, url: string, checks: readonly Check[]): Promise<CheckResult[]> {
+/**
+ * An answer that says "not yet": none at all, or a 502, 503 or 504 the check does not list. A service that is
+ * still starting behind a gateway that already answers gives exactly these (PostgREST loading its schema: 503).
+ */
+function notYet(c: Check, a: CheckAnswer): boolean {
+  return a.status === null || ([502, 503, 504].includes(a.status) && !c.status.includes(a.status));
+}
+
+/**
+ * Runs every check against the gateway at `url`, in parallel, each within its own timeout. With a clock, an
+ * answer that says "not yet" is asked again once a second until the timeout ends; the last answer decides.
+ */
+export async function runChecks(probe: CheckProbe, url: string, checks: readonly Check[], clock?: ProbeClock): Promise<CheckResult[]> {
   return Promise.all(
     checks.map(async (c) => {
       const target = onGateway(url, c.path);
-      return judgeCheck(c, await probe(target, c.timeoutSec * 1000), target);
+      const end = (clock?.now().getTime() ?? 0) + c.timeoutSec * 1000;
+      let answer = await probe(target, c.timeoutSec * 1000);
+      while (clock && notYet(c, answer)) {
+        await clock.sleep(1000);
+        const left = end - clock.now().getTime();
+        if (left < 1000) break;
+        answer = await probe(target, left);
+      }
+      return judgeCheck(c, answer, target);
     }),
   );
 }

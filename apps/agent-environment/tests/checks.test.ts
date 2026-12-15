@@ -5,9 +5,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { parseManifest } from "../src/manifest.js";
+import { type Check, parseManifest } from "../src/manifest.js";
 import type { CheckAnswer } from "../src/probe.js";
-import { judgeCheck, onGateway, safeLocation } from "../src/probe.js";
+import { judgeCheck, onGateway, runChecks, safeLocation } from "../src/probe.js";
 import { cli, fixture, MANIFEST, mkTree } from "./helpers.js";
 
 const CHECKS = `checks:
@@ -133,4 +133,90 @@ test("review: a check never leaves the gateway, and a redirect's query never rea
   assert.doesNotMatch(r.detail, /SECRET/);
   const l = judgeCheck({ ...c, status: [302], location: "/login" }, { status: 302, location: "/oops?t=SECRET", body: "", detail: "" }, "http://127.0.0.1:1/");
   assert.doesNotMatch(l.detail, /SECRET/);
+});
+
+// Found by the side-by-side matrix (2.4) on the real engine: PostgREST answers 503 while it still loads its schema,
+// right after the gateway answered, so a check asked once turned a healthy start `degraded`.
+const warming = (answers: readonly CheckAnswer[]): { probe: (url: string, ms: number) => Promise<CheckAnswer>; asked: number[] } => {
+  const asked: number[] = [];
+  return {
+    asked,
+    probe: async (_url, ms) => {
+      asked.push(ms);
+      return answers[Math.min(asked.length - 1, answers.length - 1)] as CheckAnswer;
+    },
+  };
+};
+const fakeClock = (): { now(): Date; sleep(ms: number): Promise<void> } => {
+  let t = Date.parse("2026-12-15T09:00:00Z");
+  return { now: () => new Date(t), sleep: async (ms) => void (t += ms) };
+};
+const busy = (status: number): CheckAnswer => ({ status, location: null, body: "", detail: `HTTP ${status}` });
+const refused: CheckAnswer = { status: null, location: null, body: "", detail: "connect ECONNREFUSED 127.0.0.1:1" };
+
+test("2.4 matrix: a check that says 'not yet' (no answer, 502, 503, 504) is asked again within its timeout; the last answer decides", async () => {
+  const check = { path: "/api/health", status: [200], text: "notes-api", location: null, timeoutSec: 10, required: true };
+  for (const first of [busy(503), busy(502), busy(504), refused]) {
+    const w = warming([first, first, ok("[{\"service\":\"notes-api\"}]")]);
+    const [r] = await runChecks(w.probe, "http://127.0.0.1:1/", [check], fakeClock());
+    assert.equal(r?.ok, true, `after ${first.detail}: ${r?.detail}`);
+    assert.equal(w.asked.length, 3);
+  }
+  // Still warming when the timeout ends: the last answer is the verdict, and the time asked never exceeds the timeout.
+  const stuck = warming([busy(503)]);
+  const [late] = await runChecks(stuck.probe, "http://127.0.0.1:1/", [check], fakeClock());
+  assert.equal(late?.ok, false);
+  assert.match(late?.detail ?? "", /HTTP 503; expected 200/);
+  assert.ok(stuck.asked.length > 1 && stuck.asked.length <= 11, `asked ${stuck.asked.length} times`);
+  assert.ok(stuck.asked.every((ms) => ms <= 10_000 && ms >= 1000), JSON.stringify(stuck.asked));
+});
+
+test("2.4 matrix: the timeout is the whole budget — a request that hangs through it is not asked again, a slow answer within it passes", async () => {
+  const check = { path: "/api/health", status: [200], text: "notes-api", location: null, timeoutSec: 10, required: true };
+  const clock = fakeClock();
+  // The probe spends the time it was given (a hung request), then reports no answer.
+  const asked: number[] = [];
+  const hung = async (_url: string, ms: number): Promise<CheckAnswer> => {
+    asked.push(ms);
+    await clock.sleep(ms);
+    return { status: null, location: null, body: "", detail: "no answer" };
+  };
+  const [r] = await runChecks(hung, "http://127.0.0.1:1/", [check], clock);
+  assert.equal(r?.ok, false);
+  assert.deepEqual(asked, [10_000], "one request, given the whole timeout; no retry past it");
+  // A single answer that takes 7 of the 10 seconds still passes: an attempt is never cut shorter than the time left.
+  const slowClock = fakeClock();
+  const slow = async (_url: string, ms: number): Promise<CheckAnswer> => {
+    assert.equal(ms, 10_000);
+    await slowClock.sleep(7000);
+    return ok("notes-api");
+  };
+  assert.equal((await runChecks(slow, "http://127.0.0.1:1/", [check], slowClock))[0]?.ok, true);
+});
+
+test("2.4 matrix: a definite answer is judged at once — a wrong service, a 404, and a 503 the check lists", async () => {
+  const check = { path: "/api/health", status: [200], text: "notes-api", location: null, timeoutSec: 10, required: true };
+  const cases: [CheckAnswer, Check][] = [
+    [ok("<title>notes-web</title>"), check],
+    [busy(404), check],
+    [busy(500), check],
+    [busy(503), { ...check, status: [503], text: null }],
+  ];
+  for (const [answer, c] of cases) {
+    const w = warming([answer, ok("notes-api")]);
+    await runChecks(w.probe, "http://127.0.0.1:1/", [c], fakeClock());
+    assert.equal(w.asked.length, 1, `${answer.detail} was asked again`);
+  }
+});
+
+test("2.4 matrix: a start whose API is still warming up when the gateway answers ends ready and verified", async (t) => {
+  const f = fixture(t, MANIFEST + CHECKS);
+  f.engine.databases.add("shop_template");
+  let health = 0;
+  const check = async (url: string): Promise<CheckAnswer> => (new URL(url).pathname === "/api/health" && health++ < 2 ? busy(503) : answering(GOOD)(url));
+  const r = await cli(f, ["up", "--json"], { check });
+  assert.equal(r.code, 0, r.stderr);
+  const st = (await cli(f, ["status", "shop.main", "--json"])).json().environment;
+  assert.equal(st.state, "ready", st.reason);
+  assert.equal(st.verified.ok, true);
 });

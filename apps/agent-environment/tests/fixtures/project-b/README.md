@@ -18,5 +18,18 @@ docker compose up --build
 - `http://localhost:8081/` — the backend: `{"service":"shop-php", "shared": "...", "user": ...}`
 - `/login.php?user=<name>`, `/logout.php` — a login with PHP's default session cookie
 
+The backing services live in their own file:
+
+```bash
+docker compose -f compose.yaml -f compose.services.yaml up --build
+```
+
+- a cache and a job queue (one Redis each), a worker that takes jobs from the
+  queue, a volume for uploaded files and a mail catcher (`http://localhost:8025/`)
+- `/cache.php` (POST `key`, `value`; GET `?key=`), `/jobs.php` (POST `payload`;
+  GET `?payload=` says how often it ran and which host ran it), `/files.php`
+  (POST `name`, `body`; GET lists the files), `/mail.php` (POST `to`, `subject`;
+  GET lists the subjects the catcher holds)
+
 The project carries nothing for the tool that runs it in tests; the test
 driver and every expectation live outside this folder.
