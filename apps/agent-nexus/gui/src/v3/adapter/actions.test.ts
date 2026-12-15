@@ -842,6 +842,15 @@ describe("menuFor", () => {
     expect(menuFor(row("a", { provider: "codex" }), false, "persistent")).toContain("Take over here…");
   });
 
+  it("Stop turn only for a hosted Claude or Codex session whose turn is running", () => {
+    expect(menuFor(row("a"), true, "persistent", undefined, true)).toEqual(["Rename…", "Pin", "Move to another account…", "Hand off…", "Stop turn", "Compact", "End…"]);
+    expect(menuFor(row("a", { provider: "codex" }), true, "persistent", undefined, true)).toContain("Stop turn");
+    expect(menuFor(row("a", { provider: "antigravity" }), true, "persistent", undefined, true)).not.toContain("Stop turn");
+    expect(menuFor(row("a"), false, "persistent", undefined, true)).not.toContain("Stop turn");
+    expect(menuFor(row("a"), true, "persistent", undefined, false)).not.toContain("Stop turn");
+    expect(menuFor(row("a"), true, "persistent")).not.toContain("Stop turn");
+  });
+
   it("Take over is not offered without tmux: host adopt would refuse after the click", () => {
     expect(menuFor(row("a"), false, "ephemeral")).not.toContain("Take over here…");
     expect(canTakeOver(row("a", { provider: "codex" }), false, "ephemeral")).toBe(false);
@@ -1186,5 +1195,64 @@ describe("a screenshot request closed from Needs you (road-to-one-bar 9.2)", () 
     await dispatchV3({ type: "need-shot", id: SHOT, op: "dismiss" }, d);
     expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Could not close the screenshot request: no request 0123456789abcdef" });
     expect(d.refresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Stop turn (host interrupt)", () => {
+  type Answer = { v: 1; op: "interrupt"; key: string; via: "host" | null; status: "interrupted" | "pressed" | "refused"; reason: string; code?: "not_offered" | "not_running" | "waiting" | "lease_held" };
+  const answer = (status: Answer["status"], reason: string, code?: Answer["code"]): Answer => ({ v: 1, op: "interrupt", key: "claude/work/h", via: "host", status, reason, ...(code ? { code } : {}) });
+  const withInterrupt = (a: Answer | Error) => {
+    const d = deps();
+    const hostInterrupt = vi.fn(async (_key: string) => {
+      if (a instanceof Error) throw a;
+      return a;
+    });
+    return { ...d, ipc: { ...d.ipc, hostInterrupt } };
+  };
+
+  it("calls host interrupt with the session's key; a stopped turn says so", async () => {
+    const d = withInterrupt(answer("interrupted", "the turn in claude/work/h was interrupted; the session keeps running"));
+    await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, d);
+    expect(d.ipc.hostInterrupt).toHaveBeenCalledWith("claude/work/h");
+    expect(d.toast).toHaveBeenCalledWith({ tone: "info", text: "Turn stopped" });
+    expect(d.refresh).toHaveBeenCalled();
+  });
+
+  it("Esc pressed while the window still shows the turn: says it may still be ending", async () => {
+    const d = withInterrupt(answer("pressed", "Esc was pressed in claude/work/h, but its window still shows \"esc to interrupt\"; the turn may still be ending"));
+    await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "info", text: "Esc pressed; the turn may still be ending" });
+  });
+
+  it("a refusal shows the CLI's reason", async () => {
+    const d = withInterrupt(answer("refused", "no turn is running in claude/work/h", "not_running"));
+    await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: "Turn not stopped: no turn is running in claude/work/h" });
+  });
+
+  it("a failed call shows the failure", async () => {
+    const d = withInterrupt(new Error("tmux is gone"));
+    await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, d);
+    expect(d.toast).toHaveBeenCalledWith({ tone: "alert", text: expect.stringContaining("tmux is gone") });
+  });
+
+  it("without hostInterrupt the pick does nothing", async () => {
+    const d = deps();
+    await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, d);
+    expect(d.toast).not.toHaveBeenCalled();
+  });
+
+  it("German: the frame text is German, the CLI's reason stays as it came", async () => {
+    setLangForTests("de");
+    try {
+      const ok = withInterrupt(answer("interrupted", "x"));
+      await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, ok);
+      expect(ok.toast).toHaveBeenCalledWith({ tone: "info", text: "Antwort abgebrochen" });
+      const no = withInterrupt(answer("refused", "the session is waiting for you", "waiting"));
+      await dispatchV3({ type: "session-menu", key: "claude/work/h", item: "Stop turn" }, no);
+      expect(no.toast).toHaveBeenCalledWith({ tone: "alert", text: "Antwort nicht abgebrochen: the session is waiting for you" });
+    } finally {
+      setLangForTests("en");
+    }
   });
 });

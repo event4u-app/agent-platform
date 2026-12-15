@@ -54,6 +54,8 @@ export interface AdapterEnv {
   wantChanges: (key: string) => void;
   /** Sessions this window shows in the chat view (their bridges run here). */
   chats?: ReadonlySet<string>;
+  /** The window can stop a hosted session's running turn (`host interrupt`); absent: Stop turn is not offered. */
+  canInterrupt?: boolean;
   /** The view picked for a session in the user's own terminal (read-only; chat by default). */
   ownViews?: ReadonlyMap<string, "terminal" | "chat">;
   /** Chats with no session row yet (a new chat before the poll sees it): drawn from these. */
@@ -347,9 +349,11 @@ export function worktreeOf(r: SessionRow | undefined): (agentId: string) => stri
  *  outside the attached terminal view, which closing its tab already does;
  *  End and Compact reach only sessions Agent Nexus hosts; Take over only a
  *  session in the user's own terminal, and only with tmux (`host adopt`). Pure. */
-export function menuFor(row: SessionRow | undefined, hosted: boolean, hosting: "persistent" | "ephemeral", caps: (provider: string) => ProviderCapabilities = capabilitiesOf([])): SessionMenuItem[] {
+export function menuFor(row: SessionRow | undefined, hosted: boolean, hosting: "persistent" | "ephemeral", caps: (provider: string) => ProviderCapabilities = capabilitiesOf([]), working = false): SessionMenuItem[] {
   return SESSION_MENU.filter((item) => {
     if (item === "Detach") return false;
+    // `host interrupt` presses the key the provider's window names; the record says which provider has one.
+    if (item === "Stop turn") return working && hosted && !!row && caps(row.provider).interrupt;
     if (item === "End…" || item === "Compact") return hosted;
     if (item === "Take over here…") return canTakeOver(row, hosted, hosting);
     if (item === "Hand off…" || item === "Move to another account…") return !!row && caps(row.provider).move;
@@ -958,7 +962,12 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
       const n = r ? nextStep(r, waitingIn.has(key) && focusOk(r, key)) : null;
       return n && { text: n.text, action: n.prompt ? promptAction(canType(key)) : n.action };
     },
-    menu: (key) => menuFor(byKey.get(key), hosted.has(key), feeds.host?.mode ?? "ephemeral", capsOf),
+    menu: (key) => {
+      const r = byKey.get(key);
+      // Stop turn: a turn running in a tmux window this app hosts (a chat stops its own turn).
+      const working = !!env.canInterrupt && hosted.has(key) && !env.chats?.has(key) && !!r && sessionFromRow(r, env.now).state === "working";
+      return menuFor(r, hosted.has(key), feeds.host?.mode ?? "ephemeral", capsOf, working);
+    },
     // v3.1: "Commit…" opens the Review page, where staged changes are committed.
     commitAvailable: true,
   };

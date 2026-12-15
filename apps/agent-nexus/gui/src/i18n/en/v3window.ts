@@ -37,6 +37,7 @@ export const v3window = {
   "v3window.sessionMenu.move": "Move to another account…",
   "v3window.sessionMenu.takeOver": "Take over here…",
   "v3window.sessionMenu.handOff": "Hand off…",
+  "v3window.sessionMenu.stopTurn": "Stop turn",
   "v3window.sessionMenu.compact": "Compact",
   "v3window.sessionMenu.detach": "Detach",
   "v3window.sessionMenu.end": "End…",

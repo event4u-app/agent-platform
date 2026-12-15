@@ -188,3 +188,34 @@ describe("v3 IPC calls", () => {
     expect((await ipc.listNeeds()).history).toHaveLength(1);
   });
 });
+
+describe("hostInterrupt", () => {
+  beforeEach(() => {
+    create.mockClear();
+    execute.mockReset();
+  });
+  const line = (o: object) => JSON.stringify(o) + "\n";
+
+  it("runs host interrupt <key> --json and returns its answer", async () => {
+    const a = { v: 1, op: "interrupt", key: "claude/w/1", via: "host", status: "interrupted", reason: "the turn in claude/w/1 was interrupted; the session keeps running" };
+    execute.mockResolvedValue({ code: 0, stdout: line(a), stderr: "" });
+    await expect(ipc.hostInterrupt("claude/w/1")).resolves.toEqual(a);
+    expect(create).toHaveBeenCalledWith("agent-nexus", ["host", "interrupt", "claude/w/1", "--json"]);
+  });
+
+  it("a refusal exits 1 with its JSON on stdout: still the answer, not a throw", async () => {
+    const a = { v: 1, op: "interrupt", key: "claude/w/1", via: "host", status: "refused", reason: "no turn is running in claude/w/1", code: "not_running" };
+    execute.mockResolvedValue({ code: 1, stdout: line(a), stderr: "" });
+    await expect(ipc.hostInterrupt("claude/w/1")).resolves.toEqual(a);
+  });
+
+  it("no answer on stdout: throws the CLI's error text", async () => {
+    execute.mockResolvedValue({ code: 1, stdout: "", stderr: "agent-nexus: tmux is not running\n" });
+    await expect(ipc.hostInterrupt("claude/w/1")).rejects.toThrow("tmux is not running");
+  });
+
+  it("an answer of another shape is not taken for one", async () => {
+    execute.mockResolvedValue({ code: 0, stdout: line({ ok: true }), stderr: "" });
+    await expect(ipc.hostInterrupt("claude/w/1")).rejects.toThrow();
+  });
+});

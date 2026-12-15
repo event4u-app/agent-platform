@@ -38,6 +38,7 @@ export const v3window: { readonly [K in keyof typeof en]: string } = {
   "v3window.sessionMenu.move": "Auf ein anderes Konto verschieben …",
   "v3window.sessionMenu.takeOver": "Hier übernehmen …",
   "v3window.sessionMenu.handOff": "Abgeben …",
+  "v3window.sessionMenu.stopTurn": "Antwort abbrechen",
   "v3window.sessionMenu.compact": "Kompaktieren",
   "v3window.sessionMenu.detach": "Abkoppeln",
   "v3window.sessionMenu.end": "Beenden …",

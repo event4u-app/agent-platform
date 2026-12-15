@@ -297,6 +297,27 @@ describe("toV3Data", () => {
     expect(after.bar("claude/work/h1")).toMatchObject({ model: "Sonnet 5.5", thinking: "low" });
   });
 
+  it("Stop turn is offered only for a hosted Claude or Codex session whose turn is running, and only where the window can stop one", () => {
+    const rt = (state: "working" | "idle" | "needs-you") => ({ runtime: { state, source: "host" as const, observedAt: NOW } });
+    const vm = vmWith([account("work")], [
+      row("w", rt("working")),
+      row("cx", { provider: "codex", profile: "cx", ...rt("working") }),
+      row("ag", { provider: "antigravity", profile: "ag", ...rt("working") }),
+      row("idle", rt("idle")),
+      row("ask", rt("needs-you")),
+      row("chat1", rt("working")),
+      row("own", rt("working")),
+    ]);
+    const h = (provider: string, account: string, id: string) => ({ key: `${provider}/${account}/${id}`, provider, account, sessionId: id, cwd: "/r", startedAt: "", alive: true, parked: false });
+    const feeds: V3Feeds = { ...emptyFeeds(), host: { mode: "persistent", hosted: [h("claude", "work", "w"), h("codex", "cx", "cx"), h("antigravity", "ag", "ag"), h("claude", "work", "idle"), h("claude", "work", "ask"), h("claude", "work", "chat1")] } };
+    const d = toV3Data(vm, feeds, env({ chats: new Set(["claude/work/chat1"]), canInterrupt: true }));
+    expect(d.menu!("claude/work/w")).toContain("Stop turn");
+    expect(d.menu!("codex/cx/cx")).toContain("Stop turn");
+    for (const key of ["antigravity/ag/ag", "claude/work/idle", "claude/work/ask", "claude/work/chat1", "claude/work/own"]) expect(d.menu!(key), key).not.toContain("Stop turn");
+    // A window that cannot stop a turn (no hostInterrupt) does not offer it.
+    expect(toV3Data(vm, feeds, env()).menu!("claude/work/w")).not.toContain("Stop turn");
+  });
+
   it("the bar knows where a session runs: a hosted window can be attached; elsewhere it names the app watched", () => {
     const vm = vmWith([account("work")], [row("own"), row("h1"), row("desk", { surface: "desktop-app" }), row("chat1")]);
     const feeds: V3Feeds = { ...emptyFeeds(), host: { mode: "persistent", hosted: [{ key: "claude/work/h1", provider: "claude", account: "work", sessionId: "h1", cwd: "/r", startedAt: "", alive: true, parked: false }] } };
