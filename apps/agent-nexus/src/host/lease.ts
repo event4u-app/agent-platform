@@ -28,7 +28,7 @@ export const DRAFT_WAIT_MS = 60_000;
 const REFUSED = "nexus-clip-refused";
 /** What the server prints when its own screen search found a menu; the paste branch prints nothing. */
 const MENU_OPEN = "nexus-clip-menu";
-/** What the server prints from `pressInterrupt`'s one command: which branch it took. */
+/** What the server prints from `pressInterrupt`'s commands: which branch it took. */
 const INTERRUPT_MENU = "nexus-interrupt-menu";
 const INTERRUPT_PRESSED = "nexus-interrupt-pressed";
 const INTERRUPT_NO_HINT = "nexus-interrupt-no-hint";
@@ -316,15 +316,17 @@ export class InputLeases {
     const pane = tmux(["display-message", "-p", "-t", window, "#{pane_id}"]).trim();
     if (!/^%\d+$/.test(pane)) throw new TypeFailed(`nothing was pressed: the pane of ${key} could not be found`);
     if (!/^[A-Za-z0-9-]+$/.test(keyName)) throw new Error(`not a tmux key name: ${keyName}`);
-    const out = tmux([
-      "if-shell", "-F", "-t", pane, MENU_ON_SCREEN,
-      `display-message -p ${INTERRUPT_MENU}`,
-      `if-shell -F -t ${pane} '#{C/r:${hint}}' 'send-keys -t ${pane} ${keyName} ; display-message -p ${INTERRUPT_PRESSED}' 'display-message -p ${INTERRUPT_NO_HINT}'`,
+    // One condition, evaluated once, guards the key: no menu AND the hint. Nothing the program draws
+    // can land between the check and the key. Why nothing was pressed is asked afterwards: only
+    // the message depends on that second read.
+    const pressed = tmux([
+      "if-shell", "-F", "-t", pane, `#{?${MENU_ON_SCREEN},0,#{C/r:${hint}}}`,
+      `send-keys -t ${pane} ${keyName} ; display-message -p ${INTERRUPT_PRESSED}`,
+      `display-message -p ${INTERRUPT_NO_HINT}`,
     ]);
-    const printed = out.split("\n").map((l) => l.trim());
-    if (printed.includes(INTERRUPT_MENU)) return "menu";
-    if (printed.includes(INTERRUPT_PRESSED)) return "pressed";
-    return "no-hint";
+    if (pressed.split("\n").map((l) => l.trim()).includes(INTERRUPT_PRESSED)) return "pressed";
+    const why = tmux(["if-shell", "-F", "-t", pane, MENU_ON_SCREEN, `display-message -p ${INTERRUPT_MENU}`, `display-message -p ${INTERRUPT_NO_HINT}`]);
+    return why.split("\n").map((l) => l.trim()).includes(INTERRUPT_MENU) ? "menu" : "no-hint";
   }
 
   /**

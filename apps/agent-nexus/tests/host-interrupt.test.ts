@@ -233,3 +233,29 @@ test("without tmux (Windows, ephemeral hosting) it is refused and nothing is rea
   assert.equal(interruptHere("persistent", "claude/work/x", () => (called++, { v: 1, op: "interrupt", key: "claude/work/x", via: "host", status: "interrupted", reason: "" })).status, "interrupted");
   assert.equal(called, 1);
 });
+
+test("the key goes out under ONE server-side condition that holds both no-menu and the hint (Codex review 2026-12-15)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "asw-int-cond-"));
+  const calls: string[][] = [];
+  const host = {
+    root,
+    windowOf: () => "@1",
+    run: (args: string[]) => {
+      calls.push(args);
+      if (args[0] === "display-message") return { ok: true, out: "%3\n", err: "" };
+      return { ok: true, out: "nexus-interrupt-pressed\n", err: "" };
+    },
+  } as unknown as TmuxHost;
+  const leases = new InputLeases(root);
+  leases.acquire("claude/work/k", me);
+  assert.equal(leases.pressInterrupt(host, "claude/work/k", me, "Escape", "[Ee][Ss][Cc] to interrupt"), "pressed");
+  const withKey = calls.filter((a) => a.some((x) => x.includes("send-keys")));
+  assert.equal(withKey.length, 1, "one tmux call carries the key");
+  const [cmd, flag, t, pane, cond, yes] = withKey[0]!;
+  assert.deepEqual([cmd, flag, t, pane], ["if-shell", "-F", "-t", "%3"]);
+  assert.match(cond!, /\[Ee\]\[Ss\]\[Cc\] to interrupt/, "the hint is in the condition that guards the key");
+  assert.match(cond!, /\[0-9\]\+\\\./, "the menu search is in the same condition");
+  assert.match(yes!, /^send-keys -t %3 Escape\b/, "the key is the condition's own branch, not a nested one");
+  assert.ok(!yes!.includes("if-shell"), "no second condition between the check and the key");
+  leases.release("claude/work/k", me);
+});
