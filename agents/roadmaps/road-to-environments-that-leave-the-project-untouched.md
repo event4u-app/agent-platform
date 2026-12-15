@@ -213,11 +213,12 @@ named actions, the profile — lives outside the project.
       `environment_howto`. `howto` is no verb of the MCP contract and an implementer's exception
       would invite more; `environment_get` already names Nexus' tool for a session's
       environment; `environment_list` would read as a list of environments.*
-- [ ] **3.2 Session separation by mounts.** For two environments on one host name: a mounted
+- [x] **3.2 Session separation by mounts.** For two environments on one host name: a mounted
       setting gives each its own session cookie name. Documented for PHP (`session.name`,
       `session.use_strict_mode`) and for one Node framework; the matrix of
       `road-to-two-environments-side-by-side` checks two logins in one browser context.
       *Open: the PHP and Node examples are in `AE:docs/manifest.md` § Two environments on one host name; the check of two logins in one browser context belongs to the matrix of `road-to-two-environments-side-by-side`, whose fixture projects are not built yet.*
+      *Done (2026-12-15): the matrix's manifest for project B mounts the PHP example (`session.name = {{env.prefix}}_sess`, `session.use_strict_mode = 1`); two logins in one browser context, through each environment's dev server, hold and a logout in A leaves B logged in (`AE:tests/pair-matrix.test.ts`, plain assertions now, the context holding one `ae_<project>_<slot>_sess` cookie per environment; seen red with the setting mounted outside `conf.d`: bob's login replaced alice's; the context holds one `_sess` cookie per environment on the one host name). Reading page `PL:docs/evidence/environment-pair-reading.md` § 2.4. The Node example stays documentation: neither fixture has a Node login.*
 - [x] **3.3 Collision check, generic and read-only.** `doctor` reads the engine's networks and
       reports an alias present from more than one Compose project (U-D2), with project, service
       and network; shown in `doctor`, the window and Nexus's session card; off per project. No
