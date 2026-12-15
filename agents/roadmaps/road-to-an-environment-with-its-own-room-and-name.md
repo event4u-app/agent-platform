@@ -118,6 +118,7 @@ weeks either way. <!-- blocked-by: gate-hand -->
       `agents/runtime/council/responses/roomname-2-1-gate.md`, local): keep the box open (AC-1,
       stop rule 1); re-verify these tests when the gate opens and cite them in 2.2's commit.
       Whether a precondition step counts as a phase start stays an owner question.
+      council 2026-12-15 (subscription seats, 2 of 2 present, neutral prompt; local record `agents/runtime/council/responses/q1215-gates.md` G2, prompt `agents/runtime/council/q1215-gates-prompt.md`): both seats chose "a verify-only step may be ticked before the gate" — but that prompt did not carry AC-1 ("No phase starts without its gate's evidence named in the step's commit") or stop rule 1, which the 2026-12-14 council weighed. The better-informed 2026-12-14 verdict stands: the box stays open until gate-hand opens; nothing is lost, since 2.2 waits on the same gate. When the gate opens: re-run the cited tests, record commit and test in the tick (both seats).
 - [ ] **2.2 A wrapper outside the tree, not a Makefile.** One command on the `PATH` (for example
       `agent-env stack <args>`, or a shell function the person installs once) that resolves the
       environment from the working folder and sends the call there; nothing in the tree, nothing in
