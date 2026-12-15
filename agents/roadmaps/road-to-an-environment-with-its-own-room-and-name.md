@@ -86,6 +86,17 @@ Gate **G-name:** the concurrent-login row or another row of
 separation by mounts (`road-to-environments-that-leave-the-project-untouched` 3.2), or a named
 workflow needs a secure context. <!-- blocked-by: gate-name -->
 
+*Evidence note (2026-12-15, `main@ca145b0f01`; an annotation, not progress — the gate stays
+closed):* G-name did **not** fire. The concurrent-login row of 2.4 passes on the path profile with
+the session separation by mounts: #224 (`73f2115011`) removed the `todo` from "both logins hold at
+the same time" and "logout in A leaves B logged in" in `AE:tests/pair-matrix.test.ts`, and CI's
+`fixture projects on docker` job on that PR (run 49440541978, job 152188550707) shows both rows ✔
+and the docker suites at 47 pass, 0 fail, 0 todo. No `todo` row is left in that matrix; the only
+`todo` in the side-by-side tests is the named limit F4 in `AE:tests/pair-project-b.test.ts`
+(a desktop engine routes between bridge networks; the decoy row runs natively on Linux), which is
+not a cookie or path-profile row. No workflow needing a secure context has been named. The gate is
+re-read when a 2.4 row turns red again or such a workflow is named.
+
 - [ ] **1.1 `gateway.mode: host | path`.** In `host` mode every route gets its own name
       (`<env>.localhost`, `api.<env>.localhost`) on the same gateway; `path` stays the default.
 - [ ] **1.2 The tenant follows the name.** A manifest variable for the environment's host name is
