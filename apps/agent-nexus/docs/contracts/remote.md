@@ -31,7 +31,7 @@ A door lives in `<root>/remote.json` under `doors`:
   `<name>.<id>` and every request must match both, so a door removed and added
   again under the same name is a new door: the old key line, and a connection
   still open on it, are refused. An entry without a valid id is not a door.
-- **Scopes:** `view`, `later`, `answer`, `approve`, `send`, `start`. A new door has
+- **Scopes:** `view`, `later`, `answer`, `approve`, `interrupt`, `send`, `start`. A new door has
   `view` only; every other scope is named (`--scope view,later,answer`).
 - **Titles** (OQ-V4): off by default. Off, `needs.summary` answers counts only and
   `needs.list` answers ids, kinds and what an answer needs, never a session title,
@@ -66,6 +66,7 @@ a forced command, a device may also send one request as its SSH command
 | `approval.deny` | `answer` | `session`, `approval` | Deny once, through the chat's bridge |
 | `approval.allow_once` | `approve` | `session`, `approval` | Allow once. `answer` alone never allows |
 | `send` | `send` | `session`, `text` | Text into a running session: a chat gets a `{mode:"remote", seen:false}` turn; a hosted session gets it in its input line without Enter, so only your Enter submits it. Once per door and request id (below) |
+| `session.interrupt` | `interrupt` | `session` | Stops the running turn of a hosted session (`host interrupt`: Esc, only while its window shows "esc to interrupt" and no prompt) and keeps the session; refused between turns, at an open prompt and while someone else types there. A door with `send` does not have it: no door has `interrupt` until it is named |
 | `session.start` | `start` | `project`, `prompt`, `agent`?, `mode`? | Below |
 | `capacity.status` | `view` | none | The machine verdict, read only: what `agent-nexus capacity status --json` prints ([machine-capacity contract](../../../../docs/contracts/machine-capacity.md)) |
 | `environment.status` | `view` | none | Agent Environment's environments, read only (below) |

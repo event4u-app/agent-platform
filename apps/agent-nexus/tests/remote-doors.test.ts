@@ -98,6 +98,7 @@ function deps(settingsFile: string) {
     later: async (id) => (calls.push(`later ${id}`), { status: "applied", reason: "hidden until it changes" }),
     answerQuestion: async (key, q, option) => (calls.push(`question ${key} ${q} ${option}`), { status: "applied", reason: "answered" }),
     send: async (key, text, ctx) => (calls.push(`send ${key} ${ctx.door} ${text}`), { status: "applied", reason: "delivered" }),
+    interrupt: async (key, ctx) => (calls.push(`interrupt ${key} ${ctx.door}`), key.endsWith("idle") ? { status: "refused", reason: "no turn is running" } : { status: "applied", reason: "the turn was interrupted" }),
     start: (req, ctx) => remoteStart(req, ctx, readRemote(settingsFile).start!, sd),
     note: (n) => void notes.push(n),
   };
@@ -223,11 +224,12 @@ test("the door's method table: every method names its scope; allow-once needs `a
     "approval.deny": "answer",
     "approval.allow_once": "approve",
     send: "send",
+    "session.interrupt": "interrupt",
     "session.start": "start",
     "capacity.status": "view",
     "environment.status": "view",
   });
-  assert.deepEqual([...DOOR_SCOPES], ["view", "later", "answer", "approve", "send", "start"]);
+  assert.deepEqual([...DOOR_SCOPES], ["view", "later", "answer", "approve", "interrupt", "send", "start"]);
 });
 
 // ---------- (a) a stolen door key ----------
@@ -243,6 +245,7 @@ test("(a) a door answers only its scopes; nothing outside them reaches a depende
     ["approval.allow_once", { session: "claude/work/s1", approval: "ap-1" }],
     ["question.answer", { session: "claude/work/s2", question: "q-1", option: 1 }],
     ["send", { session: "claude/work/s1", text: "go on" }],
+    ["session.interrupt", { session: "claude/work/s1" }],
     ["session.start", { project: "Website", prompt: "fix it" }],
   ] as const) {
     const r = await call(f, req(m, m, p), d, ref(f));
@@ -922,3 +925,21 @@ test("(g) the reading behind environment.status is one `status --json --read-onl
 // Typed so the settings shape used above stays honest.
 const _shape: RemoteSettings = { remoteControlAccounts: [], ssh: false, clips: false };
 void _shape;
+
+test("session.interrupt needs its own scope (no door has it unless given), takes only a session, and says a refusal", async () => {
+  const send = doorFile(["view", "send"]);
+  const a = deps(send);
+  assert.equal(code(await call(send, req(1, "session.interrupt", { session: "claude/work/s1" }), a.d, ref(send))), "forbidden", "send does not include interrupt");
+  assert.deepEqual(a.calls, []);
+  const f = doorFile(["view", "interrupt"]);
+  const { d, calls } = deps(f);
+  const ok = await call(f, req(2, "session.interrupt", { session: "claude/work/s1" }), d, ref(f));
+  assert.equal(code(ok), "ok");
+  const idle = await call(f, req(3, "session.interrupt", { session: "claude/work/idle" }), d, ref(f));
+  assert.equal(code(idle), "rejected");
+  assert.match(!idle.ok ? idle.error.message : "", /no turn is running/);
+  for (const p of [{}, { session: "../etc" }, { session: "claude/work/s1", text: "x" }]) assert.equal(code(await call(f, req(4, "session.interrupt", p), d, ref(f))), "bad_request", JSON.stringify(p));
+  assert.deepEqual(calls, ["interrupt claude/work/s1 siri", "interrupt claude/work/idle siri"]);
+  // The owner's own login without a door: not among its methods.
+  assert.equal(code(await call(f, req(5, "session.interrupt", { session: "claude/work/s1" }), d)), "forbidden");
+});

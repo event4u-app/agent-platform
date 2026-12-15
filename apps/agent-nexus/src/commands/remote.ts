@@ -21,6 +21,9 @@ import * as readline from "node:readline";
 import { readPending } from "../bridge/pending.js";
 import { submitAnswer, takeBack, waitAck } from "../bridge/inbox.js";
 import { die, ROOT } from "../profiles.js";
+import { InputLeases } from "../host/lease.js";
+import { interruptHosted } from "../host/interrupt.js";
+import { HostUnavailable, TmuxHost, hostingMode } from "../host/tmux-host.js";
 import { addDoor, DOOR_SCOPES, environmentReading, forcedCommand, forcedRequest, markProduction, parseDoorRef, parseScopes, raiseGuard, readRemote, REMOTE_FILE, removeDoor, rpc, RPC_LINE_MAX, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, START_SWITCHES, type RemoteSettings, type RpcDeps, type StartSwitch } from "../remote.js";
 import { addNote, clearNotes, doorSendOnce, noteSentence, notesFile, readNotes, remoteStart } from "../remote-door.js";
 import { loadProjects, type Project } from "../projects.js";
@@ -50,6 +53,18 @@ async function laterItem(id: string): Promise<{ status: "applied" | "rejected"; 
   return { status: "applied", reason: "hidden until it changes" };
 }
 
+/** `session.interrupt` through a door: `host interrupt` as the door, its answer as the door's outcome. */
+function doorInterrupt(key: string, door: string): { status: "applied" | "refused"; reason: string } {
+  if (hostingMode(process.platform, TmuxHost.available()) === "ephemeral") return { status: "refused", reason: "nothing is hosted on this machine (no tmux)" };
+  try {
+    const r = interruptHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `door-${door}-${process.pid}`, pid: process.pid, kind: "door" });
+    return { status: r.status === "refused" ? "refused" : "applied", reason: r.reason };
+  } catch (err) {
+    if (err instanceof HostUnavailable) return { status: "refused", reason: err.message };
+    throw err;
+  }
+}
+
 /** What `remote rpc` acts through; `starters` is added per connection. */
 export const rpcDeps: RpcDeps = {
   needs: () => ({ items: buildQueue(gatherCandidates(), readAttention(attentionFile(ROOT))) }),
@@ -58,6 +73,7 @@ export const rpcDeps: RpcDeps = {
   // The bridge inbox carries approval answers, messages and drafts; a question's options are chosen in its chat.
   answerQuestion: async () => ({ status: "rejected", reason: "a question's options are chosen in its chat; from outside it can only be skipped (approval.deny with its id)" }),
   send: (key, text, ctx) => doorSendOnce(key, text, ctx),
+  interrupt: async (key, ctx) => doorInterrupt(key, ctx.door),
   start: (req, ctx) => remoteStart(req, ctx, readRemote().start!),
   capacity: async () => (await import("../capacity/index.js")).capacityStatus(),
   environments: () => environmentReading(),
