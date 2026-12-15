@@ -270,7 +270,8 @@ of memory and 343 MiB of disk per main container before the project's own stack 
 
 `tests/pair-matrix.test.ts` (`AE_DOCKER_TESTS=1`, in the CI job beside the fixtures): two
 environments of one project, A and B, from two worktrees of one checkout. Re-read 2026-12-15
-on the owner's Mac (OrbStack, engine 29.8): 16 pass, 2 `todo` (the concurrent-login rows).
+on the owner's Mac (OrbStack, engine 29.8): 16 pass, 2 `todo` (the concurrent-login rows);
+again the same day after untouched 3.2: 18 pass, no `todo`.
 
 | Row | Fixture | Today |
 |---|---|---|
@@ -287,9 +288,9 @@ on the owner's Mac (OrbStack, engine 29.8): 16 pass, 2 `todo` (the concurrent-lo
 | connections: API → queue → worker | B | pass: a job queued in A runs once, by A's worker; B's queue never has it (Redis `queue`, a PHP worker); project A's jobs table is the second queue row above |
 | connections: API → files | B | pass: a file uploaded in A is only in A's `uploads` volume, and the other way round |
 | connections: API → mail | B | pass: a mail sent from A reaches only A's catcher (Mailpit `mail`), and the other way round |
-| two logins in **one** browser context at the same time | B | **`todo`**, fails: both environments are `127.0.0.1` with different ports, a browser keeps one `PHPSESSID` for the host, and the second login (which issues a new session id, as frameworks do) replaces the first. Owed by untouched 3.2 (a cookie name per environment by a mounted setting) or the room file's host names |
-| logout in A leaves B | B | in one context: **`todo`**, asserted only together with the row above (alice was logged in, her logout ends her session alone). With a context per environment: pass (A logged in, A's logout ends A's session, B stays) |
-| a hand-started copy beside B is reported by the collision check | A | pass: a container started by hand on B's network with B's alias `api` gives one `doctor --json` finding naming the collision, the alias and B's network (untouched 3.3) |
+| two logins in **one** browser context at the same time | B | pass (untouched 3.2): both environments are `127.0.0.1` with different ports, and a browser keeps cookies per host name, so with PHP's `PHPSESSID` the second login (which issues a new session id, as frameworks do) replaced the first. The matrix manifest mounts `session.name = {{env.prefix}}_sess` and `session.use_strict_mode = 1` into each environment's PHP (`mounts`, nothing in the tree); the context then holds one `ae_<project>_<slot>_sess` cookie per environment on the one host name and both logins hold. The logins go browser → web → login: through each environment's dev server (`/api/login.php`), which now passes the backend's `Set-Cookie` back (the fixture dropped it, so a login through the frontend never held) |
+| logout in A leaves B | B | pass in one context (alice in A, bob in B; A's logout ends A's session alone), and with a context per environment (the control) |
+| a hand-started copy beside B is reported by the collision check | A | pass (the copy is of B's API service, started by hand beside the two environments; the roadmap's "a copy of B beside A"): a container started by hand on B's network with B's alias `api` gives one `doctor --json` finding naming the collision, the alias and B's network (untouched 3.3) |
 | one deliberately wrong connection fails `verified` | A | pass in `pair-project-a.test.ts`: with the same two checks, both broken variants (404 at the expected path, 200 from the wrong service) end `degraded`, reachable but `verified.ok: false`, the API's check the one that failed |
 
 **Seen red first.** Each new row was run once with its isolation neutralised and failed for its
@@ -297,7 +298,9 @@ own reason: the API check without its marker (`{ path: /api/health, status: [200
 both broken variants through as `verified`; with B's backend, dev server and worker wired to A's
 cache, queue, mail and backend by address (a desktop engine routes between bridge networks, F4)
 and one `uploads` volume shared, B's dev server answered from tree a, A read B's cache value, B
-saw A's job (`runs: 1`), A listed B's upload, and B's mail sat in A's catcher.
+saw A's job (`runs: 1`), A listed B's upload, and B's mail sat in A's catcher. The two login rows failed with the session setting mounted outside PHP's `conf.d`
+(PHP's default cookie again: bob's login replaced alice's), and again with the dev server not
+passing `Set-Cookie` back (no login through the frontend holds).
 
 **Found on the way: a check asked once.** On the working project A, the required
 `/api/health` check failed with HTTP 503: PostgREST still loads its schema when the gateway
