@@ -10,7 +10,7 @@ createServer(async (req, res) => {
   if (req.url?.startsWith("/api/")) {
     try {
       const r = await fetch(backend + req.url.slice(4), { headers: { cookie: req.headers.cookie ?? "" } });
-      res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "text/plain" });
+      res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "text/plain", "set-cookie": r.headers.getSetCookie() });
       res.end(await r.text());
     } catch (e) {
       res.writeHead(502, { "content-type": "text/plain" });

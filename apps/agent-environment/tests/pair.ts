@@ -200,4 +200,9 @@ export class CookieJar {
     this.jar.set(host, cookies);
     return { status: r.status, body: await r.text() };
   }
+
+  /** The cookie names this context holds, per host name. */
+  namesByHost(): Record<string, string[]> {
+    return Object.fromEntries([...this.jar].map(([host, c]) => [host, [...c.keys()]]));
+  }
 }
