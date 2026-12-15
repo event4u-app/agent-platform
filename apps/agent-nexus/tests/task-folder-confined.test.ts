@@ -2,7 +2,8 @@
 // info/exclude, the `.worktrees` folder, a task folder and the folders down to a
 // member's place. Each is asked to run while the folder it writes in is swapped for
 // a link (a junction on Windows) after every fs step in turn, and must leave the
-// link's target as it was: no file, no folder, no byte.
+// link's target as it was: no file, no folder, no byte. The git-driven step sweeps are in
+// task-folder-sweep-*.test.ts (two per file, so the test runner runs them side by side).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -13,6 +14,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { confinedAt, confineTaskFolders, copyIncluded, excludeTrees, hookDirect, newWorktree, plainFolderIn, removeEmptyConfined, removeWorktree, resolveBase, treesRootConfined, TREES_DIR, type MadeWorktree } from "../src/start-choice.js";
 import { reserveTaskFolder } from "../src/tree-set.js";
 import { nodeCp, nodeFs, openHandleSkip, realTmp, seedEmpty, snapshot, swapDuringGit, sweep, WIN } from "./step-sweep.js";
+import { appRepo, envWithMember, GIT_ID, taskTree, withTree } from "./task-folder-fixtures.js";
 
 function gitInit(dir: string): void {
   const r = spawnSync("git", ["init", "-q", dir], { encoding: "utf8" });
@@ -249,34 +251,6 @@ test("removeEmptyConfined: a folder with anything in it is never moved aside", (
 
 // ---- the git-driven writes (environment-repository 5.5): every git call is one step of the sweep ----
 
-const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
-
-/** A repository `<root>/app` with one commit, an ignored `.env`, `config/*.json` and a `.worktreeinclude` listing them. */
-function appRepo(root: string): string {
-  const repo = path.join(root, "app");
-  fs.mkdirSync(path.join(repo, "config"), { recursive: true });
-  const g = (...a: string[]) => assert.equal(spawnSync("git", ["-C", repo, ...GIT_ID, ...a], { encoding: "utf8" }).status, 0, a.join(" "));
-  g("init", "-q", "-b", "main");
-  fs.writeFileSync(path.join(repo, ".gitignore"), ".env\nconfig/*.json\n");
-  fs.writeFileSync(path.join(repo, ".worktreeinclude"), ".env\nconfig/*.json\n");
-  fs.writeFileSync(path.join(repo, "a.txt"), "a");
-  g("add", ".");
-  g("commit", "-qm", "init");
-  fs.writeFileSync(path.join(repo, ".env"), "ours env");
-  fs.writeFileSync(path.join(repo, "config", "local.json"), "{}");
-  fs.mkdirSync(path.join(repo, TREES_DIR));
-  return repo;
-}
-
-test("newWorktree: .worktrees swapped for a link before or after any step, git calls included, gets no tree behind it", () => {
-  const r = sweep(appRepo, (root) => path.join(root, "app", TREES_DIR), (root) => {
-    newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
-  }, seedEmpty("t1"));
-  assert.ok(r.steps >= 10, `${r.steps} steps`);
-  assert.ok(WIN || r.swaps === r.steps + 1, `${r.swaps} of ${r.steps + 1} swaps happened`);
-  assert.deepEqual(r.changes, []);
-});
-
 test("newWorktree: with no swap the tree is made at its name, registered there, on its branch, with the included files", () => {
   const root = realTmp("nx-tfc-root-");
   const repo = appRepo(root);
@@ -288,46 +262,6 @@ test("newWorktree: with no swap the tree is made at its name, registered there, 
   assert.match(list.replace(/\\/g, "/"), new RegExp(`worktree ${m.dir.replace(/\\/g, "/").replace(/[.*+?^${}()|[\]]/g, "\\$&")}\\n`));
   assert.equal(spawnSync("git", ["-C", m.dir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).stdout.trim(), "worktree-t1");
   assert.deepEqual(fs.readdirSync(path.join(repo, TREES_DIR)), ["t1"], "no staging folder left behind");
-});
-
-test("newWorktree: the repository folder swapped for a link before or after any step gets no tree behind it", () => {
-  const r = sweep(appRepo, (root) => path.join(root, "app"), (root) => {
-    newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
-  }, seedEmpty(path.join(TREES_DIR, "t1")));
-  assert.deepEqual(r.changes, []);
-});
-
-/**
- * The add's git-directory writes (environment-repository 5.5e): `<root>/app/.git` swapped for a link to a working copy
- * of itself before or after any step, so git behind the link would find a repository to write the branch, its reflog
- * and the `worktrees/<id>` entry into.
- */
-function gitDirSweep(op: (root: string) => void, setup: (root: string) => void = appRepo) {
-  let lastGit = "";
-  return sweep(
-    (root) => {
-      setup(root);
-      lastGit = path.join(root, "app", ".git");
-    },
-    (root) => path.join(root, "app", ".git"),
-    op,
-    (victim) => fs.cpSync(lastGit, victim, { recursive: true }),
-  );
-}
-
-test("newWorktree: the git directory swapped for a link before or after any step gets no branch, reflog or tree entry behind it", openHandleSkip, () => {
-  const r = gitDirSweep((root) => {
-    newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
-  });
-  assert.ok(r.steps >= 10, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
-});
-
-test("a task folder tree: the member's git directory swapped for a link before or after any step gets no branch, reflog or tree entry behind it", openHandleSkip, () => {
-  const r = gitDirSweep((root) => {
-    taskTree(root);
-  }, envWithMember);
-  assert.deepEqual(r.changes, []);
 });
 
 test("copyIncluded: the new tree swapped for a link before or after any step gets no included file behind it", () => {
@@ -364,40 +298,6 @@ test("copyIncluded: a folder inside the new tree swapped for a link before or af
       copyIncluded(made.get(root)!, path.join(root, "app", TREES_DIR, "t1"));
     },
   );
-  assert.deepEqual(r.changes, []);
-});
-
-/** A repository with a pristine tree `t1` made by newWorktree, for removeWorktree. */
-function withTree(made: Map<string, MadeWorktree>): (root: string) => void {
-  return (root) => {
-    const repo = appRepo(root);
-    fs.rmSync(path.join(repo, ".worktreeinclude"));
-    made.set(root, newWorktree(repo, "claude", { name: "t1", base: "here" }));
-  };
-}
-
-test("removeWorktree: .worktrees swapped for a link before or after any step deletes nothing behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => path.join(root, "app", TREES_DIR), (root) => {
-    removeWorktree(made.get(root)!);
-  }, (victim) => {
-    // A full copy of the tree, its .git file included, so a removal by path would find a clean tree to delete there.
-    fs.cpSync([...made.values()].at(-1)!.dir, path.join(victim, "t1"), { recursive: true });
-  });
-  assert.ok(r.steps >= 4, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
-});
-
-test("removeWorktree: the git directory swapped for a link before or after any step deletes no branch behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep(withTree(made), (root) => path.join(root, "app", ".git"), (root) => {
-    removeWorktree(made.get(root)!);
-  }, (victim) => {
-    // A full copy of the git directory: the same branch at the same commit, so a compare-and-delete by path would
-    // delete it there.
-    const m = [...made.values()].at(-1)!;
-    fs.cpSync(path.join(path.dirname(path.dirname(m.dir)), ".git"), victim, { recursive: true });
-  });
   assert.deepEqual(r.changes, []);
 });
 
@@ -448,22 +348,6 @@ test("resolveBase: the git directory swapped for a link before or after any step
   assert.deepEqual(r.changes, []);
 });
 
-/** An environment folder `<root>/env` with `.worktrees` and a member repository `<root>/app`. */
-function envWithMember(root: string): void {
-  appRepo(root);
-  fs.mkdirSync(path.join(root, "env", TREES_DIR), { recursive: true });
-}
-
-const taskTree = (root: string) => newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here", at: { root: path.join(root, "env"), memberPath: "apps/web" } });
-
-test("a task folder tree: .worktrees of the environment swapped for a link before or after any step gets no tree behind it", () => {
-  const r = sweep(envWithMember, (root) => path.join(root, "env", TREES_DIR), (root) => {
-    taskTree(root);
-  }, seedEmpty(path.join("t1", "apps")));
-  assert.ok(r.steps >= 10, `${r.steps} steps`);
-  assert.deepEqual(r.changes, []);
-});
-
 test("a task folder tree: with no swap it sits at its member path, registered there, and its removal takes it and its empty folders", () => {
   const root = realTmp("nx-tfc-root-");
   envWithMember(root);
@@ -473,20 +357,6 @@ test("a task folder tree: with no swap it sits at its member path, registered th
   assert.match(spawnSync("git", ["-C", path.join(root, "app"), "worktree", "list"], { encoding: "utf8" }).stdout.replace(/\\/g, "/"), /env\/\.worktrees\/t1\/apps\/web/);
   assert.deepEqual(removeWorktree(m), { removed: true });
   assert.deepEqual(fs.readdirSync(path.join(root, "env", TREES_DIR)), []);
-});
-
-test("a task folder tree: the member's place swapped for a link before or after any step of the removal deletes nothing behind it", () => {
-  const made = new Map<string, MadeWorktree>();
-  const r = sweep((root) => {
-    envWithMember(root);
-    made.set(root, taskTree(root));
-  }, (root) => path.join(root, "env", TREES_DIR, "t1", "apps"), (root) => {
-    removeWorktree(made.get(root)!);
-  }, (victim) => {
-    fs.cpSync([...made.values()].at(-1)!.dir, path.join(victim, "web"), { recursive: true });
-  });
-  assert.ok(WIN || r.swaps > r.steps / 2, `${r.swaps} of ${r.steps + 1} swaps happened`);
-  assert.deepEqual(r.changes, []);
 });
 
 test("removeWorktree: a file written into the tree right after its state was read keeps the tree (checked again right before the removal)", () => {
