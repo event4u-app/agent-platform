@@ -30,7 +30,7 @@ import { portOf, predictSlot, releaseSlot, reserveSlot, slotOf } from "./slots.j
 import type { SshTransport } from "./machine.js";
 import { type Weight, weightOfPlan, weightView } from "./weight.js";
 import { envId, type EnvRecord, type LinkResult, listStates, type Progress, mustState, readState, removeStateDir, RUNNING, writeState } from "./state.js";
-import { dataClassOf, dropTemplates, ensureTemplate } from "./template.js";
+import { dataClassOf, dropTemplates, ensureTemplate, oneOffsIn } from "./template.js";
 import { readMarkers } from "./assets.js";
 import { buildSources, gitHeads, type HeadReader, mountSources, movedHeads, repositorySources, type SourceRecord } from "./source-record.js";
 import { requireTrees, resolveTrees, treeRecord } from "./trees.js";
@@ -509,7 +509,9 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
     // 1.5: a docker command a killed process left running against this Compose project or a database of it is waited
     // for before anything here acts, and never run beside: no second command meets it.
     current = "wait";
-    await waitFor(id, () => leftWaiting(env, deps.now(), rec.composeProject, [...new Set([...dbs.map((d) => d.database), ...databasesOf(rec)])]), deps, (l) => event("wait", "info", l));
+    // 1.6: and a one-off container of the project whose `docker compose run` client died with it (a template build's
+    // seed): the engine still runs it on the project's network, which the create would make again under it.
+    await waitFor(id, async () => [...leftWaiting(env, deps.now(), rec.composeProject, [...new Set([...dbs.map((d) => d.database), ...databasesOf(rec)])]), ...(await oneOffsIn(deps.engine, rec.composeProject, m.data.template?.build ?? null))], deps, (l) => event("wait", "info", l));
     current = "load";
     const sw = resolveSwitches(m, { values: rec.switches, sources: rec.switchSources ?? {} }, rec.trees, {}, deps.changes ?? gitChanges);
     const dc = dataClassOf(m);
@@ -576,7 +578,7 @@ export async function runUp(env: Env, deps: Deps, id: string, opId: string, emit
       let key: string | null = null;
       let note = "";
       if (m.data.template) {
-        const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: p.t, password, envId: id, now: deps.now, guard: deps.guard, waitLeft: (db) => waitFor(id, () => leftWaiting(env, deps.now(), null, [db]), deps, (l) => step(current, "info", l)) });
+        const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: p.t, password, envId: id, now: deps.now, guard: deps.guard, waitLeft: (db, seeds) => waitFor(id, async () => [...leftWaiting(env, deps.now(), null, [db]), ...(await seeds())], deps, (l) => step(current, "info", l)) });
         source = e.database;
         key = e.key;
         const why = e.unfinished ? `an earlier build of ${e.database} did not finish (no record of it); dropped it and ` : "";
@@ -776,6 +778,8 @@ export async function underEnvLock<T>(env: Env, deps: Deps, id: string, fn: (rec
     if (running) throw busy(`${id} has operation ${running.id} (${running.kind}) running; agent-environment up ${id} follows it`);
     if (gate) {
       refuseLeftOn(id, leftWaiting(env, deps.now(), rec.composeProject, databasesOf(rec)));
+      // 1.6: a one-off container of the project whose client died (a template build's seed) still runs in the engine.
+      refuseLeftOn(id, await oneOffsIn(deps.engine, rec.composeProject, loadManifestOr(rec)?.data.template?.build ?? null));
       // A copy's client may work on in the server container after its docker exec died (review of 1.5).
       const server = loadManifestOr(rec)?.data.server;
       if (server) {
@@ -1038,7 +1042,7 @@ export async function resetEnv(env: Env, deps: Deps, id: string, caller: Caller)
     if (m.data.template) {
       if (!fs.existsSync(layout(home).overlay(id))) throw refused(`${id} is ${rec.state}; its template is built by its own containers, so start it first (agent-environment start ${id})`);
       for (const n of overlayNetworks(t.overlay, rec.composeProject)) await connectServer(deps.engine, server.container, n);
-      const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: t, password, envId: id, now: deps.now, guard: deps.guard, waitLeft: async (db) => refuseLeftOn(id, leftWaiting(env, deps.now(), null, [db])) });
+      const e = await ensureTemplate({ env, engine: deps.engine, manifest: m, trees: rec.trees, compose: t, password, envId: id, now: deps.now, guard: deps.guard, waitLeft: async (db, seeds) => refuseLeftOn(id, [...leftWaiting(env, deps.now(), null, [db]), ...(await seeds())]) });
       source = e.database;
       built = e.built;
       key = e.key;

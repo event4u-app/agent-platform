@@ -11,7 +11,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { leftRunning, names, sameProcess } from "../src/in-flight.js";
+import { leftRunning, names, runningOneOffs, sameProcess } from "../src/in-flight.js";
+import type { Engine, ExecResult } from "../src/engine.js";
 import { cli, type Clock, type Fixture, filesBelow, fixture, MANIFEST, mkTree, type Result, START, TEMPLATE } from "./helpers.js";
 
 const DEAD = 2147483646;
@@ -213,12 +214,14 @@ test("1.5 a template build left running by a killed start of one tree: another t
   assert.equal(f.engine.builds.length, 0, "the build was cut off before it answered");
   f.engine.calls = [];
 
-  const w = waitingClock(f, () => end(left));
+  // The client left running still runs its seed container (1.6): both end together here, as a seed that finishes ends its client.
+  const w = waitingClock(f, () => (f.engine.endSeeds(), end(left)));
   const other = await cli(f, ["up", "--tree", "feat", "--json"], { clock: w.clock });
   assert.equal(other.code, 0, other.stdout + other.stderr);
   const waits = stepOf(other, "data", "info").filter((l) => /^waiting for /.test(l.detail));
-  assert.equal(waits.length, 1, other.stdout);
+  assert.equal(waits.length, 2, other.stdout);
   assert.match(waits[0]?.detail, new RegExp(`^waiting for a docker command left running by process ${DEAD}, which is gone \\(process ${left.pid}: docker compose -p ${PROJECT} run --rm --no-deps -T -e DB_DATABASE=shop_template_[0-9a-f]{10}`));
+  assert.match(waits[1]?.detail, /^waiting for the seed container ae-shop-[0-9]+-api-run-[0-9a-f]{12} of a template build that still runs on shop_template_[0-9a-f]{10} /);
   const template = /DB_DATABASE=(shop_template_[0-9a-f]{10})/.exec(waits[0]?.detail)?.[1] as string;
   assert.deepEqual(w.before().filter((a) => touches(a, template, "no-such-project")), [], "the template was neither read nor dropped while the build ran");
   assert.match(stepOf(other, "data", "done")[0]?.detail, /did not finish \(no record of it\); dropped it and built the template/);
@@ -333,4 +336,96 @@ test("1.5 review: a record whose pid was never written is the process running ex
   assert.equal(fs.existsSync(path.join(dir, "1-never.json")), false, "one no process runs is gone at once, not waited for until its time ends");
   await end(running);
   assert.deepEqual(leftRunning(env, new Date(START), () => true), [], "once that process ended, the record is gone too");
+});
+
+// Two-environments 1.6: a group kill or a broken pipe ends the build's `docker compose run` client too. Its record is
+// gone then (the pid is no process), and the seed container it began runs on in the engine, connected over the
+// network; neither 1.5 check sees it. The FakeEngine leaves that container running where the build is cut off.
+const isBuild = (a: readonly string[]): boolean => a[0] === "compose" && a.includes("run") && a.some((x) => x.startsWith("DB_DATABASE="));
+const SEED = /the seed container (ae-shop-[0-9]+-api-run-[0-9a-f]{12}) of a template build that still runs on (shop_template_[0-9a-f]{10}) \(service api, begun 2026-12-12T09:00:00\.000Z\)/;
+
+test("1.6 a template build whose client died while its seed runs on: another tree's start waits for the seed container, then builds", async (t) => {
+  const f = project(t);
+  mkTree(f, "feat");
+  fs.cpSync(path.join(f.main, "database"), path.join(f.main, ".worktrees", "feat", "database"), { recursive: true });
+  f.engine.cutOff = { at: isBuild };
+  const first = cli(f, ["up", "--json"]);
+  await cutOff(f, first);
+  assert.equal(f.engine.builds.length, 0, "the build was cut off before it answered");
+  assert.equal([...f.engine.containers.values()].filter((c) => c.labels["com.docker.compose.oneoff"] === "True").length, 1, "its seed container runs on");
+  f.engine.calls = [];
+
+  const w = waitingClock(f, () => f.engine.endSeeds());
+  const other = await cli(f, ["up", "--tree", "feat", "--json"], { clock: w.clock });
+  assert.equal(other.code, 0, other.stdout + other.stderr);
+  const waits = stepOf(other, "data", "info").filter((l) => /^waiting for /.test(l.detail));
+  assert.equal(waits.length, 1, other.stdout);
+  const m = new RegExp(`^waiting for ${SEED.source}; it was given until 2026-12-12T09:30:00\\.000Z, and nothing runs beside it$`).exec(waits[0]?.detail);
+  assert.ok(m, waits[0]?.detail);
+  const template = m[2] as string;
+  assert.deepEqual(w.before().filter((a) => touches(a, template, "no-such-project")), [], "the template was neither read nor dropped while the seed ran");
+  assert.equal(f.engine.builds.length, 1, "one build: the reopen's, after the seed ended");
+  assert.match(stepOf(other, "data", "done")[0]?.detail, /did not finish \(no record of it\); dropped it and built the template/);
+});
+
+test("1.6 a seed container still running past the time the build was given: the start refuses with the reason and touches no template", async (t) => {
+  const f = project(t);
+  f.engine.cutOff = { at: isBuild };
+  const first = cli(f, ["up", "--json"]);
+  await cutOff(f, first);
+  f.engine.calls = [];
+
+  // The build was given thirty minutes from the moment its seed began; this reopen comes an hour later.
+  const late = await cli(f, ["up", "--json"], { clock: { t: START + 3_600_000 } });
+  assert.equal(late.code, 1, late.stdout + late.stderr);
+  const result = late.lines().at(-1);
+  assert.equal(result.state, "failed");
+  // Its own Compose project: the start waits before it acts at all (its create would make the project's network again under the seed).
+  const m = new RegExp(`^wait: ${ID.replace(".", "\\.")} is not started: ${SEED.source} still runs past the time it was given \\(2026-12-12T09:30:00\\.000Z\\); no second command runs beside it\\. Let it finish, or end it \\(docker rm -f (ae-shop-[0-9]+-api-run-[0-9a-f]{12})\\), then start again$`).exec(result.reason);
+  assert.ok(m, result.reason);
+  assert.equal(m[1], m[3], "the container it names is the one to end");
+  assert.deepEqual(f.engine.calls.map((c) => c.args).filter((a) => touches(a, m[2] as string, "no-such-project")), [], "the template was neither read nor dropped");
+  assert.equal(f.engine.builds.length, 0, "no second build");
+
+  // The acts refuse at once while it runs.
+  for (const act of [["stop", ID], ["remove", ID, "--data"]]) {
+    const r = await cli(f, [...act, "--json"], { tty: true });
+    assert.equal(r.code, 3, `${act[0]}: ${r.stdout}${r.stderr}`);
+    assert.match(r.json().error.message, new RegExp(`^${ID.replace(".", "\\.")}: ${SEED.source} still runs; no second command runs beside it\\. Let it finish, or end it \\(docker rm -f ${m[1]}\\); agent-environment up ${ID.replace(".", "\\.")} waits for it$`), act[0]);
+  }
+  assert.deepEqual(f.engine.calls.map((c) => c.args).filter((a) => touches(a, m[2] as string, PROJECT) && !(a[0] === "ps" || a[0] === "inspect")), [], "nothing ran against the template or the Compose project");
+});
+
+test("1.6 reset refuses at once while a seed container still runs on the template it would build", async (t) => {
+  const f = project(t);
+  mkTree(f, "feat");
+  fs.cpSync(path.join(f.main, "database"), path.join(f.main, ".worktrees", "feat", "database"), { recursive: true });
+  assert.equal((await cli(f, ["up", "--tree", "feat", "--json"])).code, 0, "the other tree runs on the template of the old seed");
+  // A new seed in the main tree; its start is cut off while the build's seed runs, with its client gone.
+  fs.writeFileSync(path.join(f.main, "database", "seed.sql"), "INSERT INTO users VALUES (2);\n");
+  f.engine.cutOff = { at: isBuild };
+  const first = cli(f, ["up", "--json"]);
+  await cutOff(f, first);
+  // The other tree takes the same new seed: its reset builds the template the seed container still works on.
+  fs.cpSync(path.join(f.main, "database"), path.join(f.main, ".worktrees", "feat", "database"), { recursive: true });
+  f.engine.calls = [];
+  const builds = f.engine.builds.length;
+
+  const r = await cli(f, ["reset", "shop.feat", "--json"], { tty: true });
+  assert.equal(r.code, 3, r.stdout + r.stderr);
+  const m = new RegExp(`^shop\\.feat: ${SEED.source} still runs; no second command runs beside it\\. Let it finish, or end it \\(docker rm -f (ae-shop-[0-9]+-api-run-[0-9a-f]{12})\\); agent-environment up shop\\.feat waits for it$`).exec(r.json().error.message);
+  assert.ok(m, r.json().error.message);
+  assert.deepEqual(f.engine.calls.map((c) => c.args).filter((a) => touches(a, m[2] as string, "no-such-project")), [], "the template was neither read nor dropped");
+  assert.equal(f.engine.builds.length, builds, "no second build");
+});
+
+test("1.6 review: a one-off listing whose inspect answer is malformed or leaves a container out unexplained refuses; one confirmed gone is not waited for", async () => {
+  const row = (id: string): object => ({ Id: id, Name: `/${id}`, Config: { Env: ["DB_DATABASE=t"], Labels: { "com.docker.compose.project": "p", "com.docker.compose.service": "seed" } }, State: { Running: true, StartedAt: "2026-12-12T09:00:00Z" } });
+  const engine = (inspect: ExecResult): Engine => ({ run: async (a) => (a[0] === "ps" ? { code: 0, stdout: "aaa\nbbb\n", stderr: "" } : inspect) });
+  await assert.rejects(runningOneOffs(engine({ code: 0, stdout: "not json", stderr: "" }), []), /could not be read/, "malformed output is not none");
+  await assert.rejects(runningOneOffs(engine({ code: 0, stdout: "", stderr: "" }), []), /could not be read/, "an empty answer for listed containers is not none");
+  await assert.rejects(runningOneOffs(engine({ code: 1, stdout: JSON.stringify([row("aaa")]), stderr: "permission denied" }), []), /could not be read/, "a container left out for another reason is not taken as gone");
+  const gone = await runningOneOffs(engine({ code: 1, stdout: JSON.stringify([row("aaa")]), stderr: "Error: No such object: bbb" }), []);
+  assert.deepEqual(gone?.map((c) => c.name), ["aaa"], "one that ended between the two calls is not waited for");
+  assert.deepEqual(await runningOneOffs(engine({ code: 1, stdout: "[]", stderr: "Error: No such object: aaa\nError: No such object: bbb" }), []), []);
 });
