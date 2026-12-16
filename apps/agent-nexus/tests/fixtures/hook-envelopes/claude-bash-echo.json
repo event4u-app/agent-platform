@@ -1,0 +1,20 @@
+{
+  "_recorded": "2026-12-16, claude 2.1.332 (haiku), probe agents/evidence/hook-envelope-probes-2026-12-16/probe.sh (local); ids replaced by placeholders",
+  "envelope": {
+    "session_id": "<session-id>",
+    "transcript_path": "~/.agent-switch/claude/<profile>/config/projects/-private-tmp-hookenv-XXXX-proj/<session-id>.jsonl",
+    "cwd": "/private/tmp/hookenv.XXXX/proj",
+    "prompt_id": "<prompt-id>",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo probe-ok",
+      "description": "Print probe-ok"
+    },
+    "tool_use_id": "<tool-use-id>"
+  }
+}
