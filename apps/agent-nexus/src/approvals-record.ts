@@ -259,7 +259,7 @@ export const gitStatus: StatusReader = (cwd, done) => {
   if (!fs.existsSync(cwd)) return done(null);
   execFile("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { timeout: 5000 }, (err, top) => {
     if (err) return done(null);
-    execFile("git", ["-C", cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored"], { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }, (err2, out) => {
+    execFile("git", ["-C", cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored"], { env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }, (err2, out) => {
       if (err2) return done(null);
       done({ top: top.trim(), out });
     });
