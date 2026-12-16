@@ -30,7 +30,7 @@ export const limits: { readonly [K in keyof typeof en]: string } = {
   "limits.pace.ahead": "{label} liegt vorn",
   "limits.pace.aheadDetail": "{used} % genutzt, {pace} % bis jetzt erwartet",
   "limits.pace.onPace": "Jedes Fenster liegt im Takt",
-  "limits.pace.legend": "Strich = gleichmäßiges Tempo · gelb ab {amber} %, rot ab {red} %",
+  "limits.pace.legend": "Strich = im Takt · gelb ab {amber} %, rot ab {red} %",
   "limits.popover.label": "Limits von {name}",
   "limits.checkedJustNow": "soeben geprüft",
   "limits.checkedAgo": "vor {age} geprüft",
