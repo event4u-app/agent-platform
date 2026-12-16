@@ -132,3 +132,13 @@ test("bridge: a clear's successor is spawned with its own minted id as the chat 
   assert.equal(r.spawns.length, 2);
   assert.equal(envOf(r.spawns[1])[CHAT_SESSION_ENV], "claude/work/sess-2222");
 });
+
+test("bridge (projects 2.3): the first agent and a clear's successor both reach the recorded folders (Claude drops them on resume)", async () => {
+  const r = rig({ addDirArgs: ["--add-dir", "/w/web"] });
+  r.b.start();
+  r.kids[0].stdout.write(init("sess-1111"));
+  await tick();
+  r.b.command({ cmd: "clear" });
+  assert.equal(r.spawns.length, 2);
+  for (const s of r.spawns) assert.deepEqual(s.args.filter((a, i) => a === "--add-dir" || s.args[i - 1] === "--add-dir"), ["--add-dir", "/w/web"]);
+});

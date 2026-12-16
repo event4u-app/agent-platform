@@ -29,6 +29,7 @@ import { existingSessionBrowserArgs, removeSessionBrowser } from "../agent-seat-
 import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.js";
 import { SESSION_ENV_ID, tmuxEnvironmentOverlay } from "../environment-session.js";
 import { codexMcpOffArgs } from "./codex-mcp.js";
+import { reachArgs } from "../reach-args.js";
 
 export const HOST_SESSION = "host";
 
@@ -685,6 +686,16 @@ export class TmuxHost {
     return codexPairMode(after("--sandbox"), after("--ask-for-approval"));
   }
 
+  /**
+   * `--add-dir` for each folder the recorded reach names beyond `cwd` (projects 2.3, probe 0.2), for a
+   * tool whose `addDir` is true: at the start, and again at every respawn, since Claude drops added
+   * folders when it resumes. A folder gone by now, or one `args` already names, is left out.
+   */
+  static reachFlags(provider: string, reach: HostedSession["reach"] | undefined, cwd: string, args: readonly string[]): string[] {
+    if (!reach) return [];
+    return reachArgs(provider, reach.reach.filter((d) => fs.existsSync(d)), cwd, args);
+  }
+
   /** The argv the window runs. Pure. */
   static programArgv(o: StartOptions, sessionId: string, settingsFile: string | null): string[] {
     const argv = [o.bin];
@@ -743,7 +754,9 @@ export class TmuxHost {
     // Fails closed: an MCP config that cannot be read, or a read-only file that cannot be written, stops the start here, before any window.
     const extra = TmuxHost.readOnlyExtraArgs(o.provider, o.readOnly === true, o.configDir, o.cwd);
     const settings = this.settingsFor(o.provider, o.readOnly === true, sessionId, o.cwd, hookBin);
-    const argv = TmuxHost.programArgv(extra.length ? { ...o, args: [...extra, ...(o.args ?? [])] } : o, sessionId, settings);
+    // The recorded reach, as the tool's own flags (projects 2.3): Claude and Antigravity, never Codex.
+    const reached = TmuxHost.reachFlags(o.provider, o.reach, o.cwd, o.args ?? []);
+    const argv = TmuxHost.programArgv(extra.length || reached.length ? { ...o, args: [...extra, ...reached, ...(o.args ?? [])] } : o, sessionId, settings);
     const name = windowName(o.account, sessionId);
     // Stamped before the window exists, so its first report is never older than its start.
     const startedAt = new Date().toISOString();
@@ -830,7 +843,9 @@ export class TmuxHost {
     // The session's own browser tool file (src/agent-seat-session.ts), if it has one, comes back
     // with every restart (a chat handing the window back, a model change, a takeover). Never to a read-only one.
     const browser = cur.provider === "claude" && !readOnly && !(o.args ?? []).some((a) => a.startsWith("--mcp-config")) ? existingSessionBrowserArgs(this.root, cur.sessionId) : [];
-    const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, readOnly, args: [...extra, ...browser, ...(o.args ?? [])] }, cur.sessionId, settings);
+    // Claude drops added folders on resume (probe 0.2): the session's recorded reach is passed again at every restart.
+    const reached = TmuxHost.reachFlags(cur.provider, cur.reach, o.cwd, o.args ?? []);
+    const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, readOnly, args: [...extra, ...browser, ...reached, ...(o.args ?? [])] }, cur.sessionId, settings);
     const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs(TmuxHost.withSessionEnvironment({ ...o, provider: cur.provider }, this.sessionEnvironment), nextKey), "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     // The window's name says its account: a rebuilt registry reads it, and must not file this window under the old one.

@@ -54,6 +54,8 @@ export const PROVIDER_CAPABILITY_KEYS = [
   "advisor",
   /** A hosted session's running turn stops on a key its window names ("esc to interrupt": `host interrupt`). */
   "interrupt",
+  /** A start can reach further folders (`--add-dir`): readable and writable, session id and hooks kept (0.2). */
+  "addDir",
 ] as const;
 
 export type ProviderCapability = (typeof PROVIDER_CAPABILITY_KEYS)[number];
@@ -70,10 +72,10 @@ export function providerCapabilities(on: readonly ProviderCapability[]): Provide
 export const PROVIDER_CAPABILITIES = {
   claude: providerCapabilities([
     "usage", "liveSessions", "chat", "switchLive", "move", "takeover", "models", "signIn", "browserChoice", "terminalFocus",
-    "preview", "freeReset", "agentConfig", "remoteControl", "promptCache", "hostWaits", "deliberation", "plainStart", "advisor", "interrupt",
+    "preview", "freeReset", "agentConfig", "remoteControl", "promptCache", "hostWaits", "deliberation", "plainStart", "advisor", "interrupt", "addDir",
   ]),
   codex: providerCapabilities(["usage", "chat", "move", "takeover", "models", "signIn", "trashUndo", "plainStart", "interrupt"]),
-  antigravity: providerCapabilities([]),
+  antigravity: providerCapabilities(["addDir"]),
 } as const satisfies Record<string, ProviderCapabilities>;
 
 /** A record as read from a readout: known keys only, `true` only when stated; null when it is not a record. Pure. */

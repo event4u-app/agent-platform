@@ -792,6 +792,7 @@ export function toV3Data(vmIn: ViewModel, feeds: V3Feeds, env: AdapterEnv): V3Da
     hosting: feeds.host?.mode ?? "persistent",
     thinkingLevels: THINKING_LEVELS,
     advisorTools: { claude: capsOf("claude").advisor, codex: capsOf("codex").advisor, antigravity: capsOf("antigravity").advisor },
+    addDirTools: { claude: capsOf("claude").addDir, codex: capsOf("codex").addDir, antigravity: capsOf("antigravity").addDir },
     models: { claude: CLAUDE_MODELS.map((m) => ({ id: m.id, label: m.label })), codex: [], antigravity: [] },
     folders: recentFolders(rows),
     home: env.home ?? null,
@@ -1033,6 +1034,8 @@ export function startChoice(p: NewSessionPlan): StartChoice {
     ...(THINKING_LEVELS[p.tool].includes(p.thinking) ? { effort: p.thinking } : {}),
     // Only for a tool whose capability record has an advisor (the built-in table: the same keys the CLI answers).
     ...(p.advisor && capsFromStatus(p.tool, undefined).advisor ? { advisor: p.advisor } : {}),
+    // Further members of the project the start reaches (J6): only a tool that takes added folders, only in a project.
+    ...(p.project && p.reach?.length && capsFromStatus(p.tool, undefined).addDir ? { reach: p.reach } : {}),
     // Only a choice that differs from the repository default it showed is sent; left at the default, nothing is,
     // and the CLI places the start itself (a folder that is a tree already stays the one: ADR-012 6).
     ...(p.treeDefault !== undefined && p.worktree === p.treeDefault ? {} : p.worktree ? { worktree: true } : p.treeDefault ? { noWorktree: true } : {}),

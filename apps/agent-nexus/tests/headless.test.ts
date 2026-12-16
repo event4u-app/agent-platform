@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { parseRun } from "../src/args.js";
 import { claudeTurn, codexTurn, findStart, keyHash, PRINT_EXIT, printExit, type StartRecord } from "../src/headless.js";
@@ -107,4 +110,19 @@ test("idempotency: a key inside the window answers with its first start; the rec
   assert.equal(findStart(rec, keyHash("job-7"), now + 25 * 3600_000), null, "outside the 24 h window");
   assert.doesNotMatch(JSON.stringify(rec), /job-7/);
   assert.match(keyHash("job-7"), /^[0-9a-f]{64}$/);
+});
+
+// ---- road-to-a-solved-task-at-the-bare-price 4.1 (probe 2026-12-16, codex-cli 0.172.0, low effort) ----
+
+test("captured codex exec 0.172.0: no cost on the wire, so costUsd is null; every token count it states is kept", () => {
+  const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/timeline/codex-exec-0.172.0.jsonl");
+  const wire = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(!JSON.stringify(wire).toLowerCase().includes("cost"), "the captured wire carries no cost field");
+  const t = codexTurn({ account: "work" });
+  const lines = [...t.start(), ...wire.flatMap((l) => t.line(l)), ...t.end(0)];
+  const ev = (ls: readonly unknown[], t: string) => ls.map((l) => (l as { event?: { t: string } }).event).find((e) => e?.t === t) as Record<string, unknown> | undefined;
+  assert.equal(ev(lines, "turn.end")?.costUsd, null);
+  assert.equal(t.result(0).costUsd, null);
+  const u = codexTurn({ account: "work" }).line({ type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 2, cache_write_input_tokens: 7, output_tokens: 3, reasoning_output_tokens: 1 } });
+  assert.deepEqual(ev(u, "usage"), { t: "usage", id: "turn-0", input: 10, output: 3, cacheRead: 2, cacheWrite: 7 });
 });

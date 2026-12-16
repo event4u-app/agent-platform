@@ -24,6 +24,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { ProviderId, PROVIDER_IDS, provider, resolveBinary } from "../providers.js";
+import { continuationReach } from "../continuation-reach.js";
 import { readProtection } from "../protection.js";
 import {
   POOL_PREFIX,
@@ -662,7 +663,8 @@ export function cmdResume(a: { providerId: ProviderId | null; id?: string; args:
       const n = guard.inspection.sessions.length;
       console.error(`agent-nexus: ${pid}/${name} already has ${n} live session${n === 1 ? "" : "s"} — starting another one on it.`);
     }
-    const resumeArgs = pid === "claude" ? ["--resume", id, ...a.args] : ["resume", id, ...a.args];
+    // Claude drops added folders on resume (probe 0.2): the session's own recorded reach is passed again.
+    const resumeArgs = pid === "claude" ? ["--resume", id, ...continuationReach(pid, name, id, process.cwd(), a.args), ...a.args] : ["resume", id, ...a.args];
     process.exit(admittedLaunch(pid, { name, identity: identity(pid, name) }, resumeArgs));
   }
   die(`no ${a.providerId ?? "claude or codex"} profile holds session ${id} — see what each holds with \`agent-nexus sessions\``);

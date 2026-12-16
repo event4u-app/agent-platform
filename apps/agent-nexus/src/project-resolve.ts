@@ -15,6 +15,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { normalizePath } from "./mappings.js";
+import { pickMember } from "./project-git.js";
+import { takesAddDir } from "./reach-args.js";
 import { checkoutOf, findProject, ProjectError, type Member, type Project } from "./projects.js";
 
 export type Resolution =
@@ -146,7 +148,35 @@ export function resolveStart(input: StartInput, projects: readonly Project[]): S
   return startTarget(input, projects, { explicit: true });
 }
 
-/** What a start in a stored project records beside its launch (2.3, J5/J6): today the start checkout only. */
-export function startReach(t: Pick<StartTarget, "project">, checkout: string): { projectId: string; projectRevision: number; reach: string[] } | null {
-  return t.project ? { projectId: t.project.id, projectRevision: t.project.revision, reach: [checkout] } : null;
+/**
+ * The further members a start reaches (2.3, J6 after probe 0.2): each `--reach` pick (a member's folder name,
+ * its path, or `main`) as its checkout, in order, once; the start's own member is never reached twice. Typed
+ * errors, and nothing starts: `reach-not-supported` for a tool that takes no added folder, `reach-no-project`
+ * for a start in no project, `reach-unknown-member` for a pick that is no member; a member that is gone is
+ * `root-unavailable`. No picks: [] for every tool (J6's default).
+ */
+export function reachMembers(t: Pick<StartTarget, "project" | "member" | "cwd">, picks: readonly string[], providerId: string): string[] {
+  if (!picks.length) return [];
+  if (!takesAddDir(providerId)) throw new ProjectError("reach-not-supported", `${providerId} takes no further folder; it reaches its start checkout only. Start a session of its own in the other member`);
+  if (!t.project) throw new ProjectError("reach-no-project", `${t.cwd} is in no project, so there is no member to reach; name one with --project`);
+  const own = new Set([t.member?.path, normalizePath(t.cwd)].filter((x): x is string => !!x));
+  const out: string[] = [];
+  for (const pick of picks) {
+    let m: Member;
+    try {
+      m = pickMember(t.project, pick);
+    } catch (e) {
+      if (e instanceof ProjectError && e.code === "no-member") throw new ProjectError("reach-unknown-member", e.message);
+      throw e;
+    }
+    if (own.has(m.path) || out.includes(m.path)) continue;
+    if (!fs.existsSync(m.path)) throw new ProjectError("root-unavailable", `the member ${m.path} of "${t.project.name}" is not there`);
+    out.push(m.path);
+  }
+  return out;
+}
+
+/** What a start in a stored project records beside its launch (2.3, J5/J6): the start checkout first, then each extra folder once. */
+export function startReach(t: Pick<StartTarget, "project">, checkout: string, extra: readonly string[] = []): { projectId: string; projectRevision: number; reach: string[] } | null {
+  return t.project ? { projectId: t.project.id, projectRevision: t.project.revision, reach: [...new Set([checkout, ...extra])] } : null;
 }

@@ -34,13 +34,14 @@ import { hasClaudeTranscript, resumeArgs } from "./view.js";
 import { ceilingHere, codexConfigMode, codexModeArgs, heldBelowOwn, keepModeArgs, startModeArgs } from "../start-mode.js";
 import { findTranscript, lastPermissionMode, settingsDefaultMode } from "../bridge/permission-mode.js";
 import { endRefusal } from "../vendor/agent-core/index.js";
-import { resolveStart, startReach } from "../project-resolve.js";
+import { reachMembers, resolveStart, startReach } from "../project-resolve.js";
+import { ownReach } from "../continuation-reach.js";
 import { startTrees, treeReach, type StartTrees } from "../tree-set.js";
 import { resolveTaskFolder } from "../task-folder.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 import { PUBLIC_LEG_SETTING, readPublicLeg, removeSessionBrowser, sessionBrowserArgs, STALE_SESSION_BROWSER_MS, sweepSessionBrowsers } from "../agent-seat-session.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--read-only] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | interrupt <session> [--json] | end <session|@window> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--reach R]… [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--read-only] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | interrupt <session> [--json] | end <session|@window> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -51,6 +52,8 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
                               inside a member folder the project is found without it. A folder in several projects
                               or a main repository that is gone stops the start (agent-nexus project resolve shows why)
       --repo R                the member to start in (with --project), or the folder (without)
+      --reach R               also reach that project member (Claude, Antigravity; repeatable): readable and writable,
+                              passed as --add-dir and again on every restart; Codex and a start in no project are refused
       --model M --effort E    the model and thinking level, as for run
       --advisor M             a second model that advises the main one (Claude only; refused for a tool without it)
       --worktree              in a new git worktree of the folder (taken back when the start fails before the agent runs and nothing is in it)
@@ -80,7 +83,7 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
   agent-nexus host end <session> [--yes]      stop it, after asking; its transcript stays
   agent-nexus host end <@window> [--yes]      stop an unregistered window`;
 
-export async function cmdHost(providerId: ProviderId, sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
+export async function cmdHost(providerId: ProviderId, sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, reachPicks: readonly string[] = []): Promise<void> {
   if (flags.help === true || sub === "-h" || sub === "help") {
     console.log(HOST_HELP);
     return;
@@ -93,6 +96,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     return;
   }
   if (!["start", "list", "end", "attach", "respawn", "adopt", "interrupt"].includes(action)) die(`usage: ${HOST_USAGE}`);
+  if (reachPicks.length && action !== "start") die(`--reach is for host start; a hosted session keeps the reach it started with`);
   const mode = hostingMode(process.platform, TmuxHost.available());
   if (action === "list" && flags.json && mode === "ephemeral") {
     console.log(JSON.stringify({ mode, hosted: [], legacy: [], unregistered: [] }));
@@ -116,11 +120,14 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // Projects (2.2): the same resolution as `run`; an ambiguous folder or a missing main repository stops here.
       let asked: string;
       let inProject: Project | null = null;
+      // Further members this start reaches (2.3, J6); the tool gets `--add-dir` for them from the recorded reach.
+      let reachExtra: string[] = [];
       try {
         if (typeof flags.repo === "string" && typeof flags.cwd === "string") die("--repo and --cwd both name the folder: give one");
         const t = resolveStart({ ...(typeof flags.project === "string" ? { project: flags.project } : {}), ...(typeof flags.repo === "string" ? { repo: flags.repo } : {}), ...(typeof flags.cwd === "string" ? { cwd: flags.cwd } : {}) }, readProjects().projects);
         asked = t.cwd;
         inProject = t.project;
+        reachExtra = reachMembers(t, reachPicks, providerId);
       } catch (e) {
         if (e instanceof ProjectError) die(`${e.code}: ${e.message}`);
         throw e;
@@ -167,7 +174,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // The account is routed by the folder asked for; the worktree is made last, and taken back when the start fails.
       let made: MadeWorktree | null = null;
       let trees: StartTrees | null = null;
-      const reachBefore = startReach({ project: inProject }, asked);
+      const reachBefore = startReach({ project: inProject }, asked, reachExtra);
       // Where it works (ADR-012 3): as asked, else the repository default (src/start-choice.ts `placeStart`).
       const placed = placeStart(asked, wanted);
       try {
@@ -219,7 +226,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       const args = [...remoteControlArgs(providerId, profile, flags["remote-control"] === true, typeof flags.title === "string" ? flags.title : path.basename(asked), readRemote()), ...choice, ...modeArgs, ...browserArgs, ...first];
       let s;
       try {
-        const reach = trees ? treeReach(reachBefore, trees) : startReach({ project: inProject }, cwd);
+        const reach = trees ? treeReach(reachBefore, trees) : startReach({ project: inProject }, cwd, reachExtra);
         s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}), ...(browserSessionId ? { sessionId: browserSessionId } : {}), ...(readOnly ? { readOnly: true } : {}) }, selfCommand());
       } catch (e) {
         // Taken back when the program never ran; a started one keeps it until its end or the next sweep.
@@ -395,7 +402,9 @@ function adoptDeps(host: TmuxHost): AdoptDeps {
     start: (o) => {
       const cfg = configDir(o.provider, o.account);
       if (o.provider === "claude") syncClaudeProfile(cfg);
-      return host.start({ provider: o.provider, account: o.account, configDir: cfg, cwd: o.cwd, bin: readBinaryPath(o.provider) ?? provider(o.provider).binary, env: sessionAgentConfigEnv(o.provider, o.account), sessionId: o.sessionId, args: o.args }, selfCommand());
+      // The session's own recorded reach comes with it: the host records it and passes it to the tool again (2.3).
+      const reach = ownReach(o.provider, o.account, o.sessionId);
+      return host.start({ provider: o.provider, account: o.account, configDir: cfg, cwd: o.cwd, bin: readBinaryPath(o.provider) ?? provider(o.provider).binary, env: sessionAgentConfigEnv(o.provider, o.account), sessionId: o.sessionId, args: o.args, ...(reach ? { reach } : {}) }, selfCommand());
     },
   };
 }

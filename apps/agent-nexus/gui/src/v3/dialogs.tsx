@@ -130,6 +130,8 @@ export interface NewSessionPlan {
   project?: { id: string; name: string };
   /** The member picked instead of the main one; absent: the main repository (or its start folder). */
   repo?: string;
+  /** Further members of the project this start reaches, by path (`--reach`, J6; a path, because two members may share a folder name); ticked per start, never remembered. Only for a tool whose capability says `addDir`. Absent: the start checkout only. */
+  reach?: string[];
   /** Prefilled from the project's start defaults (`startDefaults`), not from a last pick. */
   fromDefault?: true;
   /** The worktree box was set by a choice (a stored default), not by the repository default. */
@@ -157,6 +159,8 @@ export interface NewSessionFacts {
   thinkingLevels: Record<NewSessionPlan["tool"], string[]>;
   /** Which tools take an advisor model (the `advisor` capability); absent: none does, and the choice is not shown. */
   advisorTools?: Record<NewSessionPlan["tool"], boolean>;
+  /** Which tools take added folders (the `addDir` capability); absent: none does. */
+  addDirTools?: Record<NewSessionPlan["tool"], boolean>;
   /** The models each tool offers here; empty: the tool's own default only. */
   models: Record<NewSessionPlan["tool"], { id: string; label: string }[]>;
   /** Folders sessions ran in, newest first. */
@@ -194,6 +198,37 @@ function withoutAdvisor(p: NewSessionPlan, tools: NewSessionFacts["advisorTools"
   return rest;
 }
 
+/** The most members one start reaches beyond its own: the number of `--reach` the CLI allowlist accepts on a start. */
+export const REACH_MAX = 8;
+
+/** The member a plan in the project lands in: the picked one, else the main one; a picked one that left: none. Pure. */
+function landingMember(p: NewSessionPlan, project: ProjectChoice): ProjectChoice["members"][number] | null {
+  return (p.repo ? project.members.find((m) => m.path === p.repo) : mainMember(project)) ?? null;
+}
+
+/** The members a start could reach beyond its own (J6): there, and not the one it lands in. The dialog shows these and the start sends only these. Pure. */
+function reachableMembers(p: NewSessionPlan, project: ProjectChoice): ProjectChoice["members"] {
+  const landing = landingMember(p, project);
+  return project.members.filter((m) => m.present && m.path !== landing?.path);
+}
+
+/** The plan's reach kept to reachable members, each once, at most REACH_MAX; none → absent. Pure. */
+function keptReach(p: NewSessionPlan, project: ProjectChoice): NewSessionPlan {
+  const { reach, ...rest } = p;
+  if (!reach?.length) return p;
+  const open = new Set(reachableMembers(p, project).map((m) => m.path));
+  const kept = [...new Set(reach)].filter((r) => open.has(r)).slice(0, REACH_MAX);
+  return kept.length ? { ...rest, reach: kept } : rest;
+}
+
+/** The plan's reach as it can start: only for a tool that takes added folders and a start in a project. Pure. */
+function withReach(p: NewSessionPlan, project: ProjectChoice | null, tools: NewSessionFacts["addDirTools"]): NewSessionPlan {
+  if (!p.reach?.length) return p;
+  if (project && tools?.[p.tool]) return keptReach(p, project);
+  const { reach: _r, ...rest } = p;
+  return rest;
+}
+
 /** A project's main member (the first marked, else the first). Pure. */
 export function mainMember(p: Pick<ProjectChoice, "members">): ProjectChoice["members"][number] | null {
   return p.members.find((m) => m.main) ?? p.members[0] ?? null;
@@ -206,8 +241,9 @@ export function planInProject(plan: NewSessionPlan, p: ProjectChoice, repo?: str
   const d = defaults ? p.defaults : undefined;
   const wanted = repo ?? (d?.repo && p.members.some((m) => m.path === d.repo) ? d.repo : undefined);
   const at = wanted && wanted !== main?.path ? p.members.find((m) => m.path === wanted) : undefined;
-  const { repo: _r, fromDefault: _f, treeChosen: _c, ...rest } = plan;
-  const placed: NewSessionPlan = { ...rest, project: { id: p.id, name: p.name }, ...(at ? { repo: at.path } : {}), folder: at?.path ?? main?.path ?? plan.folder, gitState: null };
+  const { repo: _r, fromDefault: _f, treeChosen: _c, reach, ...rest } = plan;
+  // Ticks belong to the project they were ticked in; in the same project a member that became the landing one is no longer one to reach.
+  const placed: NewSessionPlan = keptReach({ ...rest, ...(reach && plan.project?.id === p.id ? { reach } : {}), project: { id: p.id, name: p.name }, ...(at ? { repo: at.path } : {}), folder: at?.path ?? main?.path ?? plan.folder, gitState: null }, p);
   if (!d || (!d.tool && !d.where && !d.repo && !Object.keys(d.tools).length)) return placed;
   const tool = d.tool ?? placed.tool;
   const c = d.tools[tool] ?? {};
@@ -289,6 +325,8 @@ export function NewSessionDialog({
     }
     // An advisor belongs to a tool that has one: another tool starts without it.
     if (patch.tool && !facts.advisorTools?.[patch.tool]) delete next.advisor;
+    // Reach belongs to a tool that takes added folders.
+    if (patch.tool && !facts.addDirTools?.[patch.tool]) delete next.reach;
     if (patch.account === undefined && "account" in patch) delete next.account;
     setP(next);
     onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
@@ -312,8 +350,14 @@ export function NewSessionDialog({
   const placement = usePlacement(swarming ? swarm!.place : undefined, folder, swarmMembers(draft, swarmOpts));
   // A start in a stored project (J4): the member it lands in must be there — a main repository that is gone blocks, never falls through.
   const project = !swarming && p.project ? (facts.projects ?? []).find((x) => x.id === p.project!.id) ?? null : null;
-  const landing = project ? (p.repo ? project.members.find((m) => m.path === p.repo) : mainMember(project)) ?? null : null;
+  const landing = project ? landingMember(p, project) : null;
   const blocked = project ? (!landing ? t("projects.error.no-member") : landing.present ? null : landing.main ? t("projects.error.missing-main") : t("projects.dialog.memberMissing")) : null;
+  // The members a start could reach beyond its own (J6); a member that is gone cannot be reached.
+  const otherMembers = project ? reachableMembers(p, project) : [];
+  // What the boxes show ticked is what the start sends.
+  const ticked = project ? (keptReach(p, project).reach ?? []) : [];
+  // Two members may share a folder name: then each box is named by its path.
+  const shared = new Set(otherMembers.map((m) => m.name).filter((n, i, all) => all.indexOf(n) !== i));
   const ready = swarming ? swarmReady(draft, hostable, folder) : (!asks || !!p.account) && !facts.noAccount && folder !== "~" && !blocked;
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
@@ -321,7 +365,7 @@ export function NewSessionDialog({
     if (!ready || mode === "crowd") return;
     const placed = { worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) };
     if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts), ...(draft.compare ? { compare: draft.compare } : {}) });
-    onStart({ ...withoutAdvisor(p, facts.advisorTools), ...placed, folder });
+    onStart({ ...withReach(withoutAdvisor(p, facts.advisorTools), project, facts.addDirTools), ...placed, folder });
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -402,7 +446,7 @@ export function NewSessionDialog({
                 onChange={(v) => {
                   const x = facts.projects!.find((y) => y.id === v);
                   if (x) return setPlan(planInProject(p, x));
-                  const { project: _p, repo: _r, ...rest } = p;
+                  const { project: _p, repo: _r, reach: _x, ...rest } = p;
                   setPlan(rest);
                 }}
                 options={[...facts.projects.map((x) => ({ value: x.id, label: x.name })), { value: NO_PROJECT, label: t("projects.dialog.noProject") }]}
@@ -430,6 +474,33 @@ export function NewSessionDialog({
               ) : (
                 <p className="mt-1 text-[11px] text-ac-muted">{t("projects.dialog.reach", { name: landing?.name ?? "" })}</p>
               )}
+              {!blocked && otherMembers.length > 0 && (facts.addDirTools?.[p.tool] ? (
+                <fieldset className="mt-2">
+                  <legend className="text-[11px] text-ac-muted">{t("projects.dialog.reachMore")}</legend>
+                  {otherMembers.map((m) => (
+                    <label key={m.path} className="mt-1 flex items-center gap-2 text-[12px] text-ac-text">
+                      <input
+                        type="checkbox"
+                        aria-label={shared.has(m.name) ? m.path : m.name}
+                        title={m.path}
+                        checked={ticked.includes(m.path)}
+                        disabled={!ticked.includes(m.path) && ticked.length >= REACH_MAX}
+                        onChange={(e) => {
+                          const on = new Set(ticked);
+                          if (e.target.checked) on.add(m.path);
+                          else on.delete(m.path);
+                          const reach = otherMembers.map((o) => o.path).filter((n) => on.has(n)).slice(0, REACH_MAX);
+                          set({ reach: reach.length ? reach : undefined });
+                        }}
+                      />
+                      <span>{m.name}</span>
+                    </label>
+                  ))}
+                  {otherMembers.length > REACH_MAX && <p className="mt-1 text-[11px] text-ac-muted">{tp("projects.dialog.reachMax", REACH_MAX)}</p>}
+                </fieldset>
+              ) : (
+                <p className="mt-1 text-[11px] text-ac-muted">{t("projects.dialog.reachOwnSession")}</p>
+              ))}
             </>
           ) : (
             <>

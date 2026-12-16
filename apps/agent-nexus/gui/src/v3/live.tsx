@@ -116,6 +116,7 @@ export interface ConversationStats {
   errors: number;
   /** Time the agent spent in its turns, where the transcript records it. */
   workMs: number | null;
+  /** The latest cost a host stated: Claude and ACP report the session's total so far, so it is never summed. */
   costUsd: number | null;
   /** Summed over the messages; null when the transcript reports none (Codex, an older one). */
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
@@ -142,7 +143,7 @@ export function conversationStats(events: readonly AsEvent[]): ConversationStats
     else if (e.t === "error") s.errors += 1;
     else if (e.t === "turn.end") {
       if (e.durationMs != null) s.workMs = (s.workMs ?? 0) + e.durationMs;
-      if (e.costUsd != null) s.costUsd = (s.costUsd ?? 0) + e.costUsd;
+      if (e.costUsd != null) s.costUsd = e.costUsd;
     } else if (e.t === "usage") {
       const t = (s.tokens ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
       t.input += e.input;

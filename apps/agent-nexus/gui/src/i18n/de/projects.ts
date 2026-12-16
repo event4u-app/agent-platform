@@ -22,7 +22,11 @@ export const projects = {
   "projects.default.saved": "Als Start-Vorgabe von {name} gespeichert",
   "projects.default.stale": "{name} hat sich geändert, seit der Dialog es gelesen hat. Es wurde neu gelesen; prüfe die Auswahl und setze die Vorgabe noch einmal.",
   "projects.default.failed": "Die Start-Vorgabe wurde nicht gespeichert: {reason}",
-  "projects.dialog.reach": "Die Sitzung erreicht {name}. Ein anderes Repository des Projekts braucht vorerst eine eigene Sitzung.",
+  "projects.dialog.reach": "Die Sitzung erreicht {name}.",
+  "projects.dialog.reachMore": "Zusätzlich erreichen",
+  "projects.dialog.reachOwnSession": "Dieses Werkzeug erreicht pro Sitzung ein Repository; die anderen Repositories brauchen eine eigene Sitzung.",
+  "projects.dialog.reachMax_one": "Höchstens {count} auf einmal.",
+  "projects.dialog.reachMax_other": "Höchstens {count} auf einmal.",
 
   "projects.stripe": "Projekte",
   "projects.page.title": "Projekte",

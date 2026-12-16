@@ -155,7 +155,7 @@ type PrintResult = {
   reason: string | null;               // a sentence for a person
   code: "approval_denied" | "agent_failed" | "guard" | "duplicate_start" | "held_elsewhere" | null;
   durationMs: number | null;
-  costUsd: number | null;              // Codex: null
+  costUsd: number | null;              // Claude: the session's total so far (after -r too); Codex: null
   input: { mode: "remote" | "mcp"; seen: false } | null; // the turn's label; null when refused before a turn
 };
 ```
@@ -324,7 +324,7 @@ that part when it pins a message or asks for its image.
 | `subagent.started` | `id`, `type`, `description` | |
 | `subagent.finished` | `id`, `ok`, `agentId?` | |
 | `limits` | `status`, `resetsAt` (ISO or null) | |
-| `turn.end` | `ok`, `durationMs` (or null), `costUsd` (or null) | `costUsd`: only what the host states — Claude's `total_cost_usd`; an ACP agent's `usage_update.cost` sent during the turn when its currency is USD (ACP: the session's cost so far). Null otherwise; never estimated, never converted. |
+| `turn.end` | `ok`, `durationMs` (or null), `costUsd` (or null) | `costUsd`: only what the host states — Claude's `total_cost_usd`; an ACP agent's `usage_update.cost` sent during the turn when its currency is USD. Both are the session's cost so far, not the turn's: Claude Code restores its total on `--resume`, and states it at list price (`costBasis: "list"`) on a subscription too. A reader shows the latest value and never adds turns up. Null otherwise; never estimated, never converted. |
 | `usage` | `id`, `input`, `output`, `cacheRead`, `cacheWrite` | Claude: once per assistant message. ACP: once per turn, from the prompt response's `usage` (`id`: the turn's), only when the agent reports `inputTokens` and `outputTokens`. |
 | `error` | `message` | An error the agent reported inside the conversation |
 | `notice` | `id`, `kind` (`task`\|`compacted`\|`cleared`\|`part-missing`), `text`, `carry?` | `task`, `compacted`: a line the agent's program adds in the user role. `cleared`, `part-missing`: written by `timeline` for a conversation across clears, never stored — `cleared` between two parts (the context was cleared there; `carry`, on this kind only: `{kind: handoff\|note\|none, pins?, automatic?}` from the recorded edge), `part-missing` in place of a part whose transcript is gone |

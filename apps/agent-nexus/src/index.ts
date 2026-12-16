@@ -15,7 +15,7 @@
 import { die, migrateLegacyLayout, ROOT } from "./profiles.js";
 import { fenceRefusal } from "./ownership.js";
 import { GUARD_REFUSED_EXIT } from "./single-load.js";
-import { parseArgs, parseExec, parseRun } from "./args.js";
+import { parseArgs, parseExec, parseRun, repeatedValues } from "./args.js";
 
 // Every other module loads when its command runs, never at start: a hook event,
 // the status line, the shell prompt's `dir` and the app's `--list --json` run
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
       try { r = parseRun(rest); } catch (e) { die((e as Error).message); }
       if (r.print) return (await mod.headless()).cmdPrint(r);
       if (r.pick) return (await mod.sessionRef()).cmdRunPick(r);
-      return (await mod.profiles()).cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, advisor: r.advisor, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName, project: r.project, repo: r.repo });
+      return (await mod.profiles()).cmdRun(r.providerId, r.name, r.args, r.cwd, { tmux: r.tmux, force: r.force, model: r.model, effort: r.effort, advisor: r.advisor, worktree: r.worktree, noWorktree: r.noWorktree, newWindow: r.newWindow, base: r.base, treeName: r.treeName, project: r.project, repo: r.repo, ...(r.reach ? { reach: r.reach } : {}) });
     }
     case "handoff": {
       if (positional[0] !== "extract") return (await mod.takeover()).cmdHandoff(providerId, positional[0], positional.slice(1), flags);
@@ -332,7 +332,9 @@ async function main(): Promise<void> {
       // attach, end, interrupt and respawn name a hosted session; adopt one from the user's own terminal.
       const hostedOnly = positional[0] === "attach" || positional[0] === "end" || positional[0] === "interrupt" || positional[0] === "respawn";
       const arg = hostedOnly || positional[0] === "adopt" ? await (await mod.sessionRef()).refToKey(positional[1], hostedOnly ? (c) => c.hosted === true : () => true, {}, { window: true }) : positional[1];
-      return (await mod.host()).cmdHost(providerId, positional[0], arg, flags);
+      let reach: string[] = [];
+      try { reach = repeatedValues(rest, "--reach"); } catch (e) { die((e as Error).message); }
+      return (await mod.host()).cmdHost(providerId, positional[0], arg, flags, reach);
     }
     case "carry": return (await mod.carry()).cmdCarry(await (await mod.sessionRef()).refToKey(positional[0]), flags);
     case "pin": return (await mod.pins()).cmdPin(await (await mod.sessionRef()).refToKey(positional[0]), positional[1], flags);

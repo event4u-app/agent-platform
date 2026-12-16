@@ -1188,13 +1188,15 @@ export interface StartChoice {
   effort?: string;
   /** `--advisor`: a second model that advises the main one (a tool whose capability record has `advisor`). */
   advisor?: string;
+  /** `--reach <member path>` once per member (the path, so two members sharing a folder name stay apart): the start reaches that member's checkout too (`--add-dir`; a tool whose capability record has `addDir`). */
+  reach?: string[];
   worktree?: boolean;
   /** `--no-worktree`: the folder itself, where the repository default would give a tree. */
   noWorktree?: boolean;
 }
 
 export function choiceFlags(c: StartChoice | undefined): string[] {
-  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.advisor ? ["--advisor", c.advisor] : []), ...(c?.worktree ? ["--worktree"] : c?.noWorktree ? ["--no-worktree"] : [])];
+  return [...(c?.model ? ["--model", c.model] : []), ...(c?.effort ? ["--effort", c.effort] : []), ...(c?.advisor ? ["--advisor", c.advisor] : []), ...(c?.reach ?? []).flatMap((m) => ["--reach", m]), ...(c?.worktree ? ["--worktree"] : c?.noWorktree ? ["--no-worktree"] : [])];
 }
 
 /** A live session already working in a folder's checkout (`worktree-default status --json`, `shared`). */

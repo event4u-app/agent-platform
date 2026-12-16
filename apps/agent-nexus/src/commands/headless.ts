@@ -38,6 +38,7 @@ import { effectiveAccount, runRefusal } from "../lease.js";
 import { withFileLockSync } from "../locks.js";
 import { appendPick } from "../picks.js";
 import { configDir, die, readBinaryPath, requireProfile, ROOT } from "../profiles.js";
+import { continuationReach } from "../continuation-reach.js";
 import { provider, resolveBinary, type ProviderId } from "../providers.js";
 import { ambiguousText, continueAction, isFullKey, resolveRef, type RefCandidate, type RefContext } from "../session-ref.js";
 import { choiceArgs } from "../start-choice.js";
@@ -252,7 +253,7 @@ export async function cmdPrint(r: RunArgs): Promise<void> {
   const turn = target.provider === "claude" ? claudeTurn({ account: target.account, sessionId: target.sessionId ?? minted!, resumed: !!target.sessionId, input }) : codexTurn({ account: target.account, ...(target.sessionId ? { threadId: target.sessionId } : {}), input });
   const args =
     target.provider === "claude"
-      ? ["-p", "--output-format", "stream-json", "--verbose", ...(target.sessionId ? ["--resume", target.sessionId] : ["--session-id", minted!]), ...choice, ...hint]
+      ? ["-p", "--output-format", "stream-json", "--verbose", ...(target.sessionId ? ["--resume", target.sessionId, ...continuationReach("claude", target.account, target.sessionId, target.cwd)] : ["--session-id", minted!]), ...choice, ...hint]
       : ["exec", "--json", ...choice, ...(target.sessionId ? ["resume", target.sessionId] : []), "-"];
 
   const file = startsFile();
