@@ -25,6 +25,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { beingReleased } from "./lock-wait.js";
+
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type Obj = { [k: string]: Json };
 export type SettingsObj = Obj;
@@ -272,6 +274,11 @@ export function withLock<T>(file: string, fn: () => T): T {
       fs.closeSync(fs.openSync(lock, "wx"));
       break;
     } catch (e) {
+      if (beingReleased(e)) {
+        if (waited >= 5_000) throw new Error(`${file} is being changed by another agent-switch process — try again`);
+        sleep(25);
+        continue;
+      }
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       try {
         if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) fs.unlinkSync(lock);

@@ -15,6 +15,7 @@ import * as path from "node:path";
 
 import { ownFolderPath, readSeatAt, seatFileIn, type Seat } from "./browser-seat.js";
 import { defaultBrowserDeps, isIsolatable, locateBrowser, nativeDataDir, ownFolderLaunchPlan, type BrowserDeps, type LaunchPlan } from "./browsers.js";
+import { beingReleased } from "./lock-wait.js";
 import { listAllProfiles, profileDir } from "./profiles.js";
 import type { ProviderId } from "./providers.js";
 
@@ -231,7 +232,7 @@ function readRaw(file: string): string | null {
   }
 }
 
-function withEditLock<T>(dir: string, work: () => T): T {
+export function withEditLock<T>(dir: string, work: () => T): T {
   const lock = agentSeatFileIn(dir) + AGENT_SEAT_EDIT_SUFFIX;
   const deadline = Date.now() + EDIT_WAIT_MS;
   for (;;) {
@@ -239,6 +240,11 @@ function withEditLock<T>(dir: string, work: () => T): T {
       fs.closeSync(fs.openSync(lock, "wx", 0o600));
       break;
     } catch (e) {
+      if (beingReleased(e)) {
+        if (Date.now() > deadline) throw new Error(`the agent seat record is being changed by another command (${lock}); try again`);
+        sleepSync(25);
+        continue;
+      }
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     let mtime: number | null = null;

@@ -45,6 +45,7 @@ import * as path from "node:path";
 import { MESSAGE_MAX } from "./bridge/inbox.js";
 import { callEnvironment, READ_TIMEOUT_MS, type EnvironmentDeps, type EnvironmentReply, type Unavailable } from "./environment.js";
 import { environmentsOf } from "./environment-session.js";
+import { beingReleased } from "./lock-wait.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { normalMode, type Starter } from "./start-mode.js";
 
@@ -178,7 +179,7 @@ export function replaceRetrying(tmp: string, file: string): void {
       fs.renameSync(tmp, file);
       return;
     } catch (e) {
-      if (!windowsBusy(e) || attempt >= 15) {
+      if (!beingReleased(e) || attempt >= 15) {
         fs.rmSync(tmp, { force: true });
         throw e;
       }
@@ -191,15 +192,6 @@ const LOCK_WAIT_MS = 5_000;
 /** A lock older than this is a writer that died without its `finally`; a write takes milliseconds. */
 const LOCK_STALE_MS = 10_000;
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/**
- * Windows answers EPERM/EACCES/EBUSY while a file is open elsewhere or deleted but not yet closed:
- * a lock the previous holder just unlinked refuses a new O_EXCL create with EPERM, not EEXIST.
- */
-export function windowsBusy(e: unknown, platform: NodeJS.Platform = process.platform): boolean {
-  const code = (e as NodeJS.ErrnoException)?.code;
-  return platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
-}
 
 /** The lock's holder is gone: its pid no longer runs, or the lock is older than any write takes. */
 function staleLock(lock: string): string | undefined {
@@ -234,7 +226,7 @@ export function withRemoteLock<T>(file: string, fn: () => T): T {
     try {
       fd = fs.openSync(lock, "wx", 0o600);
     } catch (e) {
-      if (windowsBusy(e)) {
+      if (beingReleased(e)) {
         if (Date.now() > deadline) throw new Error(`${path.basename(file)} is being changed by another agent-nexus; try again`);
         pause(2 + Math.floor(Math.random() * 8));
         continue;

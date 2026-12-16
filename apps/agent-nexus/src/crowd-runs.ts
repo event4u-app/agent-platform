@@ -31,6 +31,7 @@ import * as path from "node:path";
 import { generatorOf, type CrowdGenerator } from "./crowd-generator-record.js";
 import { targetMachineOf, type CrowdTargetMachine } from "./crowd-target-machine-record.js";
 import type { CrowdTimings } from "./crowd-stops.js";
+import { beingReleased } from "./lock-wait.js";
 import { STALENESS_MS } from "./locks.js";
 import { ROOT, ensureRoot } from "./profiles.js";
 import { cleanJson } from "./store-guard.js";
@@ -551,6 +552,11 @@ function acquireLock(file: string): { dir: string; token: string } {
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
     } catch (e) {
+      if (beingReleased(e)) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for the lock at ${dir}`);
+        Atomics.wait(nap, 0, 0, 10 + Math.floor(Math.random() * 15));
+        continue;
+      }
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       let stale = false;
       try {

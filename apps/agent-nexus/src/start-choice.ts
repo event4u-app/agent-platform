@@ -12,6 +12,7 @@ import * as path from "node:path";
 
 import { logDebug } from "./debug-log.js";
 import { classifyStart } from "./launches.js";
+import { beingReleased } from "./lock-wait.js";
 import { PROVIDER_CAPABILITIES } from "./protocol/provider-capabilities.js";
 import type { ProviderId } from "./providers.js";
 import { CODEX_SUBCOMMANDS } from "./terminal-sync.js";
@@ -633,7 +634,6 @@ export function newWorktree(cwd: string, providerId: ProviderId, o: TreeOptions 
 }
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const windowsBusy = (e: unknown) => process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
 
 /** A path as git writes it into a `.git` file or a `gitdir` file: forward slashes on Windows too. */
 const gitPathText = (p: string) => (process.platform === "win32" ? p.replace(/\\/g, "/") : p);
@@ -749,7 +749,7 @@ function addTreeHeld(parent: ConfinedDir, name: string, branch: string, start: s
           return true;
         } catch (e) {
           // Windows: an indexer or a virus scanner still has a file of the fresh checkout open.
-          if (!windowsBusy(e) || attempt >= 15) throw e;
+          if (!beingReleased(e) || attempt >= 15) throw e;
           pause(Math.min(20 * attempt, 100));
         }
       }
