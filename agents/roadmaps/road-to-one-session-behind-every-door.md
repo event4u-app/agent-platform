@@ -84,7 +84,8 @@ door can widen its own permission.
       owner: `switch_decide` as "never, pending 6.5"; "never (+)" proposes irreversible loss for the fixed class.
 - [ ] **0.2 Host matrix** for the owner's hosts (protocol version sent, annotations, lazy tool load, call timeout).
       verify: one dated row per host.
-      blocked: the owner's hosts, read on the owner's machine.
+      progress (2026-12-16, probe protocol, record `PL:agents/runtime/council/responses/2026-12-16-probe-runs-on-subscription.md` and arena `arena-2026-12-16-probe-runs/`, local): three CLI hosts measured, one dated row each in `PL:docs/contracts/mcp.md` § Host matrix and `PL:docs/evidence/mcp-host-matrix-2026-12-16.md` (stand-in server and raw runs `PL:agents/evidence/mcp-host-matrix/`, local; throwaway folders, server loaded for one session only, smallest model). Claude Code 2.1.332 and Antigravity CLI 1.5.31 send `server/discover` (draft `2026-07-28`) first, then `initialize` 2025-11-25 after `-32601`; Codex 0.172.0 sends `initialize` 2025-06-18. All three call `tools/list` once at start and keep the definitions out of the model's context until looked up. Claude Code and Antigravity ask before every tool (annotations change nothing); Codex asks only before `destructiveHint: true`. Call timeout: Claude Code none within 600 s, Codex 300 s, Antigravity 180 s (both send `notifications/cancelled`).
+      blocked: Cursor.app and Claude Desktop only — loading a server into either needs an entry in the owner's own configuration (no per-session flag found); they stay unmeasured until the owner loads the stand-in there.
 - [x] **0.3 Spikes:** a direct start along the `launch` path without the shell
       wrapper (bounded by road-to-terminal-sessions-in-sync Phase 3); one
       headless turn over `bridge --new` timed against `exec -- -p`.
@@ -190,11 +191,11 @@ door can widen its own permission.
 - [x] **6.2 Conformance test** run against Nexus, Switch and agent-config servers (handshake, `tools/list`, annotations, stdout only JSON-RPC, budget).
       verify: a missing annotation turns it red; agent-config tests stay green (after the writer freeze, OQ-S8).
       done: `tests/contract/mcp-conformance.test.mjs` with a fixture server planting each fault; agent-config's server skipped with its reason until its writer freeze.
-- [ ] **6.3 Protocol versions** per the 0.2 findings, still without an SDK.
-      blocked: needs the 0.2 host matrix.
-- [ ] **6.4 Standing cost** of the 7 existing tools per host class, measured with agent-config's method.
+- [x] **6.3 Protocol versions** per the 0.2 findings, still without an SDK.
+      done (2026-12-16): `2025-11-25` added as the newest of `PROTOCOLS` in Nexus, Switch, Space and Environment (an unknown version is answered with it); its one ask of a stdio tools-only server — a wrong argument is an `isError` answer, not a protocol error — was already met (checked on the four built servers; an unknown tool stays `-32602`). `server/discover` before `initialize` is answered `-32601`, the answer that makes Claude Code and Antigravity fall back. `PL:docs/contracts/mcp.md` § Protocol versions. Tests: `tests/contract/mcp-conformance.test.mjs` (every listed version echoed, an unknown one gets the newest, `server/discover` → `-32601`; each version's session also checked for exit status and stray stdout; a wrong argument answered `isError` on all four servers; planted faults `old-protocols`, `discover-answered`, `stray-on-newest` and `wrong-arg-protocol-error` turn it red — the last three from the lane's Codex review), `NX:tests/link-mcp.test.ts`, `SW:tests/link-mcp.test.ts`, `apps/agent-space/tests/mcp.test.ts`, `apps/agent-environment/tests/mcp.test.ts`.
+- [x] **6.4 Standing cost** of the 7 existing tools per host class, measured with agent-config's method.
       progress: `PL:docs/evidence/mcp-standing-cost-nexus.jsonl` (default door 8 tools, 5,297 bytes ≈ 1,322 tokens; every group and Switch recorded) and `NX:tests/mcp-standing-cost.test.ts` (drift red; every group in `GROUPS` measured); recorded as the upfront cost for eager hosts; which class each owner host is waits for 0.2.
-      blocked: the deferred-loading host class needs the 0.2 host matrix.
+      done (2026-12-16, probe protocol, same record as 0.2): every measured host is the deferred class. The built Nexus default door (8 tools) against no server, one trivial turn each: Claude Code +311 input tokens, Antigravity +416, Codex +62, against 1,322 eager; padding 80 tools cost ≈ 15 (Claude Code), ≈ 8 (Antigravity) and ≈ 0 (Codex) tokens a tool. `PL:docs/evidence/mcp-host-matrix-2026-12-16.md`; `PL:docs/contracts/mcp.md` § Budgets (the earlier "defers only above ~10 %" corrected: Claude Code 2.1.332 deferred three tools).
 - [x] **6.5 `switch_decide` audit:** who can call it, what a host does with
       the annotation (0.2), and whether it needs a trusted confirmation receipt.
       verify: the finding is recorded; any change keeps agent-config's contract (R10).
@@ -234,14 +235,15 @@ door can widen its own permission.
 ## Phase 9 — Private setups
 
 - [x] **9.1 `agent-nexus mcp config --host <h>`** prints the entry with tier and groups; Nexus writes no host configs.
-      done: `NX:src/link/host-config.ts`; hosts `claude|codex|cursor|ssh`, default tier 1; `NX:tests/host-config.test.ts` (no file created under a temp home; Windows paths with spaces in every format).
+      done: `NX:src/link/host-config.ts`; hosts `claude|codex|cursor|antigravity|ssh` (`antigravity` added 2026-12-16 from 0.2: the `agy mcp add` line with its `agy mcp remove`, or a project plugin `.agents/plugins/agent-nexus/mcp_config.json` beside a `plugin.json`, as measured; a Windows path with `!` is now refused for the shell forms like `%` and `"`, from the same review), default tier 1; `NX:tests/host-config.test.ts` (no file created under a temp home; Windows paths with spaces in every format).
 - [ ] **9.2 agent-config writes the entry** where it is installed.
       blocked: an edit under `apps/agent-config/`, which is writer-frozen (OQ-S8).
 - [x] **9.3 SSH variant** `ssh <host> agent-nexus mcp serve` with its own key and a forced command.
       done: `mcp config --host ssh` prints the `authorized_keys` line (`command=…`, `restrict`, no pty, no forwarding, a dedicated key) and the `ssh -i <key> -T` client entry; running it on a real server is 9.4's verify.
 - [ ] **9.4 One page per host** from the 0.2 matrix.
       verify: a host without a shell reads sessions over MCP in five minutes, locally and on a server.
-      blocked: needs the 0.2 host matrix and a real server of the owner's.
+      progress (2026-12-16): `NX:starlight/src/content/docs/guides/mcp-hosts.mdx` — one section per host (Claude Code, Codex, Antigravity from the 0.2 matrix; Cursor printed but unmeasured; the SSH door), each with its `mcp config` line, its way out, what the host asks, how it loads and how long it waits.
+      blocked: the verify — a person reading sessions over MCP in five minutes, locally and on a real server of the owner's.
 
 ## Phase 10 — dropped
 
@@ -441,7 +443,7 @@ Recommendation: 1.
 | The short-name collision | OQ-S1, install check |
 | Tiers are read as a sandbox | a sentence in the contract and help: an agent with a shell can call the CLI |
 | The catalog becomes a back door | 7.4 and 8.4 check the whole matrix; "never" is in code |
-| Hosts ignore annotations | enforcement in the server; 0.2 measures |
+| Hosts ignore annotations | enforcement in the server; 0.2 measured (2026-12-16): Claude Code and Antigravity ask before every tool alike, Codex runs every non-destructive tool unasked |
 | Standing cost grows | budget test (6.2) |
 | Foreign text in answers steers the caller | marking and caps (7.3) |
 | The contract freezes too early | version field and replay before any outward door (Phase 5 before 6) |
