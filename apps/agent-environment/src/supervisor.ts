@@ -76,8 +76,10 @@ export function elect(file: string, pid: number): boolean {
     try {
       fs.renameSync(file, aside);
       // The rename took a pid file another elector wrote after the read: it goes back unless a third one is there.
+      // The inode alone does not tell: a freed one is handed out again at once (ext4).
       const taken = fs.statSync(aside, { bigint: true });
-      if (taken.ino !== seen.ino || taken.dev !== seen.dev) {
+      const foreign = taken.ino !== seen.ino || taken.dev !== seen.dev || taken.mtimeNs !== seen.mtimeNs || fs.readFileSync(aside, "utf8") !== body;
+      if (foreign) {
         try {
           fs.linkSync(aside, file);
         } catch {

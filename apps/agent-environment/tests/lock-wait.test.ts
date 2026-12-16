@@ -95,33 +95,40 @@ test("a pid file still empty (its elector has not written it yet) is not taken o
   assert.equal(fs.readFileSync(pidFile, "utf8").trim(), String(process.pid));
 });
 
-test("taking over a dead supervisor's pid file never removes one a second elector wrote in between", (t) => {
-  const dir = tempDir(t);
-  const pidFile = path.join(dir, "supervisor.pid");
-  const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
-  fs.writeFileSync(pidFile, `${dead}\n`);
-  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-  t.after(() => holder.kill());
-  // Another elector removes the dead pid file and writes its own between this elector's read and its rename.
-  const orig = cjsFs.renameSync;
-  let raced = false;
-  (cjsFs as { renameSync: unknown }).renameSync = (from: unknown, to: unknown) => {
-    if (from === pidFile && !raced) {
-      raced = true;
-      orig.call(cjsFs, pidFile, `${pidFile}.other-aside`);
-      cjsFs.rmSync(`${pidFile}.other-aside`);
-      cjsFs.writeFileSync(pidFile, `${holder.pid}\n`, { flag: "wx" });
-    }
-    return orig.call(cjsFs, from as string, to as string);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    (cjsFs as { renameSync: unknown }).renameSync = orig;
+// The second elector's pid file either gets a new inode, or (as ext4 hands a freed inode out again at once) the same one.
+for (const reuse of [false, true]) {
+  test(`taking over a dead supervisor's pid file never removes one a second elector wrote in between${reuse ? " on the same inode" : ""}`, (t) => {
+    const dir = tempDir(t);
+    const pidFile = path.join(dir, "supervisor.pid");
+    const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+    fs.writeFileSync(pidFile, `${dead}\n`);
+    const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+    t.after(() => holder.kill());
+    // Another elector removes the dead pid file and writes its own between this elector's read and its rename.
+    const orig = cjsFs.renameSync;
+    let raced = false;
+    (cjsFs as { renameSync: unknown }).renameSync = (from: unknown, to: unknown) => {
+      if (from === pidFile && !raced) {
+        raced = true;
+        if (reuse) {
+          cjsFs.writeFileSync(pidFile, `${holder.pid}\n`);
+        } else {
+          orig.call(cjsFs, pidFile, `${pidFile}.other-aside`);
+          cjsFs.rmSync(`${pidFile}.other-aside`);
+          cjsFs.writeFileSync(pidFile, `${holder.pid}\n`, { flag: "wx" });
+        }
+      }
+      return orig.call(cjsFs, from as string, to as string);
+    };
     syncBuiltinESMExports();
+    t.after(() => {
+      (cjsFs as { renameSync: unknown }).renameSync = orig;
+      syncBuiltinESMExports();
+    });
+    assert.equal(elect(pidFile, process.pid), false, "the live second elector holds it");
+    assert.equal(fs.readFileSync(pidFile, "utf8").trim(), String(holder.pid), "its pid file is still in place");
   });
-  assert.equal(elect(pidFile, process.pid), false, "the live second elector holds it");
-  assert.equal(fs.readFileSync(pidFile, "utf8").trim(), String(holder.pid), "its pid file is still in place");
-});
+}
 
 test("the supervisor election throws EPERM where it is a real error (not Windows)", async (t) => {
   const f = fixture(t);
