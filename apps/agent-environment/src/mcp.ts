@@ -16,7 +16,7 @@ import { EXIT } from "./errors.js";
 import type { Env } from "./home.js";
 import { redactForWrite } from "./vendor/secret-guard/index.js";
 
-export const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 export const FIELD_FOREIGN_CHARS = 4000;
 export const ANSWER_FOREIGN_BYTES = 16 * 1024;
 const WITHHELD = "[withheld: the credential check is not working]";

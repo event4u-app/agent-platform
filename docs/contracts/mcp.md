@@ -114,7 +114,7 @@ server's life:
   counts as the per-setup choice of tier 2 for `switch_decide` (audit below,
   recommendation 2), so a server without switches offers exactly what it
   offered before the switches existed. A new entry names its tier:
-  `agent-nexus mcp config --host claude|codex|cursor|ssh [--tier N] [--groups …]
+  `agent-nexus mcp config --host claude|codex|cursor|antigravity|ssh [--tier N] [--groups …]
   [--scope <folder>] [--read-only] [--json]` (step 9.1) prints it for the host,
   at tier 1 unless told otherwise (a private setup offers tiers 0 and 1), and
   writes no file. `--host ssh` prints an `authorized_keys` line with a forced
@@ -652,22 +652,72 @@ measured against the table above before it ships.
 
 The Switch, Space and Environment rows are read from their built CLIs and held to the byte budget by the
 conformance test, not by the drift test. The figures are the upfront cost on a
-host that loads tool definitions eagerly; Claude Code defers them (Tool Search)
-only above about 10 % of the context window, which no row here comes near. Which
-class each of the owner's hosts is in is pending step 0.2's host matrix, and
-nothing here assumes it.
+host that loads tool definitions eagerly. None of the three hosts measured in
+§ Host matrix does (2026-12-16): Claude Code 2.1.332 deferred a server of three
+tools as well, so the standing cost there is the tool names (about 15 tokens a
+tool in Claude Code, about 8 in Antigravity, none measurable in Codex) and the
+`tools/list` bytes are paid only for the tools a turn looks up. Measured with
+the Nexus default door (8 tools) against no server, one turn each: Claude Code
++311 input tokens, Antigravity +416, Codex +62, against 1,322 for eager loading
+(`docs/evidence/mcp-host-matrix-2026-12-16.md`). The table stays the ceiling for
+an eager host and the budget the test holds.
 
 ## Protocol versions *(read by the test)*
 
-What the product servers answer today (`PROTOCOLS` in each
-`src/link/mcp.ts`, and in `apps/agent-space/src/mcp.ts` and `apps/agent-environment/src/mcp.ts`): the client's `protocolVersion` when it is one of
-`2025-06-18`, `2025-03-26`, `2024-11-05`; otherwise `2025-06-18`.
+What the product servers answer (`PROTOCOLS` in each `src/link/mcp.ts`, and in
+`apps/agent-space/src/mcp.ts` and `apps/agent-environment/src/mcp.ts`), newest
+first: the client's `protocolVersion` when it is one of `2025-11-25`,
+`2025-06-18`, `2025-03-26`, `2024-11-05`; otherwise the newest, `2025-11-25`.
+A request before `initialize` with a method the server does not know (a host's
+`server/discover` probe, § Host matrix) is answered `-32601`, which makes the
+host fall back to `initialize`.
 
-agent-config's server negotiates through the `@modelcontextprotocol/sdk`
-version it loads; what it sends is not measured here. Which versions the
-owner's hosts send, and which the servers should accept, is step 0.2's host
-matrix; step 6.3 updates this section from it, still without an SDK in the
-product servers.
+`2025-11-25` was added by step 6.3 after the host matrix: Claude Code and
+Antigravity ask for it, Codex asks for `2025-06-18`. Against `2025-06-18` it
+asks one thing of a stdio server that offers only tools — a wrong argument is a
+tool answer with `isError: true`, not a protocol error — which the servers
+already do (an unknown tool name stays `-32602`); the rest of that version
+(icons, tasks, elicitation and sampling changes, HTTP and authorization) is
+optional or concerns clients and other transports. Still no SDK in the product
+servers. agent-config's server negotiates through the
+`@modelcontextprotocol/sdk` version it loads; what it sends is not measured
+here.
+
+## Host matrix (step 0.2)
+
+Measured 2026-12-16 on macOS, one throwaway folder per run, the host's
+smallest model, the server loaded for that session only (Claude Code
+`--mcp-config … --strict-mcp-config`; Codex `-c mcp_servers.…` with
+`--ignore-user-config`; Antigravity a workspace plugin
+`.agents/plugins/<name>/mcp_config.json` in the throwaway folder), against a
+stand-in stdio server that logs every message. Probe protocol of 2026-12-16
+(the arena record cited at the roadmap step). Evidence:
+`docs/evidence/mcp-host-matrix-2026-12-16.md`.
+
+| | Claude Code 2.1.332 | Codex 0.172.0 | Antigravity CLI 1.5.31 |
+|---|---|---|---|
+| First request | `server/discover` (draft protocol dated 2026-07-28 in `_meta`), then `initialize` after `-32601` | `initialize` | `server/discover` as Claude Code, then `initialize` |
+| `initialize` asks for | 2025-11-25 | 2025-06-18 | 2025-11-25 |
+| Client capabilities | roots, elicitation (form, url) | elicitation (form, url), an experimental auth-change | roots, elicitation (form, url) |
+| `tools/list` | at start, once | at start, once | at start, once |
+| Tool definitions in the model's context | deferred behind its tool search: names only, about 15 tokens a tool (80 extra tools: +1,202 input tokens) | deferred: 80 extra tools added 2 input tokens | deferred behind one generic call tool: names only, about 8 tokens a tool (+631 for 80) |
+| Asks before a read-only tool (default mode) | yes (`-p` denies it) | no | yes (`-p` denies it) |
+| Asks before a non-destructive write | yes | no, also with `approval_policy` `on-request` | yes |
+| Asks before a `destructiveHint: true` tool | yes (as every tool) | yes (`exec` refuses: "requires approval, but approval policy is never") | yes (as every tool) |
+| Annotations change the ask | no | `destructiveHint` decides | no |
+| Other modes seen | `auto` (the owner's profile default) ran read and write without a prompt | — | a per-session allow rule `mcp(<plugin>_<server>/<tool>)` skips the ask for that tool |
+| Call timeout | none within 600 s (the call answered after 600 s) | 300 s, then `notifications/cancelled` | 180 s, then `notifications/cancelled` ("context deadline exceeded") |
+
+What follows for these servers: answer `-32601` to an unknown method before
+`initialize` (tested); accept 2025-11-25 (step 6.3); an annotation is never a
+control — Codex runs every non-destructive tool unasked, and Claude Code and
+Antigravity ask before every tool alike (enforcement stays in the server, the
+cap and the tier); a tool call that can take minutes returns a handle instead
+(S-D12: `session_wait` stays short-bounded, below Antigravity's 180 s). Not
+measured: Cursor and claude.ai (no session of the owner's to load a server into
+without touching the owner's configuration), interactive prompts (each host's
+headless mode shows a would-be ask as a denial), and MCP prompts, resources and
+apps (the stand-in offers tools only).
 
 ## Conformance test
 
@@ -757,8 +807,13 @@ or `bypassPermissions` skips the ask; whether `auto` mode and repeated calls
 after a session-wide approval ask is not documented; headless `-p` denies the
 call. agent-config's `lint_mcp_config_security` fails an allow entry for the
 tool or the whole server in `.mcp.json` and the project's
-`.claude/settings*.json`, not in user-global or managed settings. Other hosts
-are step 0.2.
+`.claude/settings*.json`, not in user-global or managed settings. Measured
+for three hosts (§ Host matrix, 2026-12-16): Claude Code in default mode asks
+before every tool, read-only or not, and `auto` mode ran a non-read-only tool
+without a prompt; Antigravity asks before every tool; **Codex asks only before
+a `destructiveHint: true` tool, so it runs `switch_decide` (`destructiveHint:
+false`) without asking**. All three announce elicitation (form and url), the
+surface recommendation 3 waits for.
 
 **Tier.** An approval makes the product act on the calling session's own
 account, so `switch_decide` is tier 2 — above the tiers 0 and 1 a private

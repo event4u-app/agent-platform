@@ -25,7 +25,7 @@ test("initialize and tools/list: eleven tools, every hint set, the server's name
   const s = server(f);
   const hello = (await s.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "1999-01-01" } }))?.result as any;
   assert.equal(hello.serverInfo.name, "agent-environment");
-  assert.equal(hello.protocolVersion, "2025-06-18");
+  assert.equal(hello.protocolVersion, "2025-11-25");
   assert.ok(Buffer.byteLength(hello.instructions) <= 1024);
   const tools = ((await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }))?.result as any).tools;
   assert.deepEqual(

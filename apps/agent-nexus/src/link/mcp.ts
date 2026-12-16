@@ -40,7 +40,7 @@ import { clipsDir, openClips } from "../clips-host.js";
 import { shotTools, type Ancestry } from "./shot-request.js";
 import { ShotRefused, ShotStore } from "./shots.js";
 
-export const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
 export interface McpDeps {
   version: string;

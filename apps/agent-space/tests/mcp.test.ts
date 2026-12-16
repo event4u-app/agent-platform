@@ -182,7 +182,7 @@ test("mcp serve: handshake, protocol versions, errors, and the catalog's annotat
   assert.equal(typeof hello.serverInfo.version, "string");
   assert.deepEqual(hello.capabilities, { tools: { listChanged: false } });
   assert.ok(Buffer.byteLength(hello.instructions) <= 1024);
-  assert.equal(s.byId(4).result.protocolVersion, "2025-06-18");
+  assert.equal(s.byId(4).result.protocolVersion, "2025-11-25");
   assert.equal(s.byId(3).error.code, -32601);
   assert.equal(s.byId(null).error.code, -32700);
   assert.equal(s.byId(5).error.code, -32602);

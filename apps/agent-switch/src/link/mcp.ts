@@ -23,7 +23,7 @@ import { listAccounts, pickAccount, type AccountsDeps } from "./accounts.js";
 import { redactSecrets } from "../activity.js";
 import { redactForWrite } from "../vendor/secret-guard/index.js";
 
-export const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
 export interface McpDeps {
   version: string;
