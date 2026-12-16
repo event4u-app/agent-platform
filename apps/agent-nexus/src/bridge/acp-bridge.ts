@@ -16,7 +16,8 @@ import { spawn as nodeSpawn } from "node:child_process";
 import type { TurnInput } from "../approvals.js";
 import { ApprovalInterposer } from "../approvals-record.js";
 import { countHunks, toolSummary, type AsEvent, type DiffHunk } from "../timeline/events.js";
-import { inputField, type BridgeCommand, type BridgeOutput, type OpenApproval } from "./claude-bridge.js";
+import { carriedMark, fileSig, fileSize, inputField, withPrefix, type BridgeCarry, type BridgeCommand, type BridgeOutput, type ClearRefusal, type OpenApproval, type Successor } from "./claude-bridge.js";
+import type { CarryMark } from "../hooks.js";
 import { AppServer } from "./codex-bridge.js";
 import { capabilitiesFromAcpInitialize, type ProviderCapabilities } from "../protocol/provider-capabilities.js";
 
@@ -185,6 +186,25 @@ export interface AcpBridgeOptions {
   onUnknown?: (counts: Record<string, number>) => void;
   /** What the agent's `initialize` answer says it can do, read from the answer alone. */
   onCapabilities?: (caps: ProviderCapabilities) => void;
+  /**
+   * A clear started a successor session: the caller moves what belongs to the session key (lease, launch record,
+   * the conversation edge) before the window is told. A throw means the hand-over did not happen: the clear
+   * fails and the chat stays on the old session (window roadmap D3).
+   */
+  onSuccessor?: (s: Successor) => void;
+  /** What refuses a clear the bridge cannot see itself (subagents, the input held elsewhere). */
+  clearGuard?: () => "subagents" | "lease" | null;
+}
+
+/** What the bridge holds while a clear runs (window roadmap D3: write before repoint). */
+interface Clearing {
+  carry: BridgeCarry | undefined;
+  /** `note`: the note turn runs on the old session; `new`: the successor's `session/new` is under way. */
+  stage: "note" | "new";
+  /** Typed during the clear: only in memory, for the successor (or the old session if it fails). */
+  held: { text: string; input?: TurnInput }[];
+  noteBefore?: string | null;
+  cancelled?: boolean;
 }
 
 interface OpenPermission {
@@ -206,9 +226,12 @@ export class AcpBridge {
   /** The USD cost the host stated during the running turn; null: none stated. */
   private cost: number | null = null;
   private readonly unknown = new Map<string, number>();
+  private clearing: Clearing | null = null;
+  /** The carry's prefix, for the first message to a successor. */
+  private prefix: string | null = null;
   canLoad = false;
 
-  constructor(private readonly o: AcpBridgeOptions) {
+  constructor(private o: AcpBridgeOptions) {
     this.sessionId = o.sessionId;
     this.ix = o.approvals === undefined ? new ApprovalInterposer({ agent: "acp", key: () => (this.sessionId ? `acp/${o.key.split("/")[1] ?? ""}/${this.sessionId}` : o.key), cwd: o.cwd, ...(o.roots?.length ? { roots: o.roots } : {}), echoes: true }) : o.approvals;
     this.messages = new Messages((e) => this.emit(e), () => this.loaded);
@@ -294,6 +317,12 @@ export class AcpBridge {
 
   private async turn(text: string, input?: TurnInput): Promise<void> {
     this.running = true;
+    // The successor's first message: the carry's pointer goes in front, once.
+    if (this.prefix) {
+      text = withPrefix(text, this.prefix) as string;
+      this.prefix = null;
+    }
+    let ok = false;
     const id = `local-${Date.now()}`;
     // Recorded at send time: only this turn counts as the owner's; the provider's echo or a replay does not (8.4).
     this.ix?.sent(id, input);
@@ -309,7 +338,8 @@ export class AcpBridge {
       const usage = promptUsage(id, r.usage);
       if (usage) this.emit(usage);
       // The cost as the host stated it (ACP: the session's cumulative cost); none stated → null, nothing estimated (2.1).
-      this.emit({ t: "turn.end", ok: STOP_OK.has(stop), durationMs: Date.now() - started, costUsd: this.cost });
+      ok = STOP_OK.has(stop);
+      this.emit({ t: "turn.end", ok, durationMs: Date.now() - started, costUsd: this.cost });
     } catch (e) {
       this.messages.flush();
       this.emit({ t: "error", message: e instanceof Error ? e.message : String(e) });
@@ -319,6 +349,7 @@ export class AcpBridge {
     this.tellUnknown();
     this.cancelOpen();
     this.running = false;
+    if (this.clearing?.stage === "note") return this.noteEnded(ok);
     const next = this.queue.shift();
     this.o.out({ bridge: "queued", count: this.queue.length });
     if (next !== undefined) void this.turn(next.text, next.input);
@@ -334,11 +365,105 @@ export class AcpBridge {
     if (this.pending.size) (this.pending.clear(), this.approvalsChanged());
   }
 
+  /** Why a clear cannot run now; null when it can. Never queued. */
+  private refusal(): ClearRefusal | null {
+    if (this.clearing) return "turn";
+    // Both mean a turn runs; the one the person can act on is named.
+    if (this.pending.size) return "approval";
+    if (this.running) return "turn";
+    if (this.queue.length) return "queued";
+    return this.o.clearGuard?.() ?? null;
+  }
+
+  private clear(carry: BridgeCarry | undefined): void {
+    const why = this.refusal();
+    if (why) return this.o.out({ bridge: "clear-refused", reason: why });
+    if (!this.sessionId) return this.o.out({ bridge: "error", message: "nothing to clear yet: the session has not started" });
+    this.clearing = { carry, stage: "new", held: [] };
+    if (carry?.kind === "note" && carry.notePrompt) {
+      // The note is written by the old session, in one turn the window shows; the clear follows its end.
+      this.clearing.stage = "note";
+      this.clearing.noteBefore = fileSig(carry.notePath);
+      void this.turn(carry.notePrompt);
+      return;
+    }
+    void this.successor();
+  }
+
+  private noteEnded(ok: boolean): void {
+    const c = this.clearing!;
+    if (c.cancelled) return this.failClear("the note turn was interrupted; the context was not cleared");
+    if (!ok) return this.failClear("the note turn failed; the context was not cleared");
+    // A note left from an earlier clear is not this one: carried only when this turn wrote it.
+    if (fileSig(c.carry?.notePath) === c.noteBefore) return this.failClear("the note was not written in this turn; the context was not cleared");
+    void this.successor();
+  }
+
+  /** The successor: `session/new` on the same connection. The old session is untouched until it answered. */
+  private async successor(): Promise<void> {
+    const c = this.clearing!;
+    c.stage = "new";
+    const mark: CarryMark = carriedMark(c.carry, fileSize);
+    // A note that was not used is not pointed to.
+    const prefix = c.carry?.firstPromptPrefix && mark.kind === (c.carry.kind ?? "none") ? c.carry.firstPromptPrefix : null;
+    let r: Json;
+    try {
+      r = await this.o.server.call("session/new", { cwd: this.o.cwd, mcpServers: [] });
+    } catch (e) {
+      return this.failClear(e instanceof Error ? e.message : String(e));
+    }
+    if (this.clearing !== c) return;
+    const id = str(r.sessionId);
+    if (!id) return this.failClear("the agent answered session/new without a session id");
+    const [, agent] = this.o.key.split("/");
+    const previousKey = `acp/${agent}/${this.sessionId}`;
+    const key = `acp/${agent}/${id}`;
+    try {
+      this.o.onSuccessor?.({ sessionId: id, key, previousKey, carry: mark, started: true, cwd: this.o.cwd });
+    } catch (err) {
+      return this.failClear(`the context was not cleared: ${(err as Error).message}`);
+    }
+    this.clearing = null;
+    this.o = { ...this.o, key, sessionId: id };
+    this.sessionId = id;
+    this.tools.clear();
+    this.prefix = prefix;
+    this.o.out({ bridge: "session", key, model: null, mode: str(obj(r.modes).currentModeId) || null, commands: [], clearedFrom: previousKey, carry: mark });
+    this.release(c.held);
+  }
+
+  /** The clear did not happen: the window stays on the old session, and what was typed goes there. */
+  private failClear(message: string): void {
+    const c = this.clearing;
+    if (!c) return;
+    this.clearing = null;
+    this.o.out({ bridge: "clear-failed", message });
+    this.release(c.held);
+  }
+
+  /** What was typed during a clear goes on in order: the first as a turn, the rest as a queue would. */
+  private release(held: Clearing["held"]): void {
+    if (!held.length) return;
+    this.queue.push(...held);
+    const first = this.queue.shift()!;
+    void this.turn(first.text, first.input);
+    this.o.out({ bridge: "queued", count: this.queue.length });
+  }
+
   command(c: BridgeCommand): void {
     switch (c.cmd) {
+      case "clear":
+        return this.clear(c.carry);
+      case "compact":
+        // ACP has no compaction method; the answer is the same in every state.
+        return this.o.out({ bridge: "compact-refused", reason: "unsupported" });
       case "send":
       case "steer":
-        if (this.running) {
+        if (this.clearing) {
+          // Held in memory for the successor (or the old session if the clear fails), never sent meanwhile.
+          this.clearing.held.push({ text: c.text, ...(c.input ? { input: c.input } : {}) });
+          this.o.out({ bridge: "queued", count: this.clearing.held.length });
+        } else if (this.running) {
           this.queue.push({ text: c.text, ...(c.input ? { input: c.input } : {}) });
           this.o.out({ bridge: "queued", count: this.queue.length });
         } else void this.turn(c.text, c.input);
@@ -361,6 +486,8 @@ export class AcpBridge {
       }
       case "interrupt":
         this.queue.length = 0;
+        // An interrupted note turn ends the clear with it.
+        if (this.clearing?.stage === "note") (this.clearing.cancelled = true), (this.clearing.held.length = 0);
         if (this.sessionId && this.running) this.o.server.send({ method: "session/cancel", params: { sessionId: this.sessionId } });
         this.cancelOpen();
         return;
@@ -381,6 +508,6 @@ export class AcpBridge {
   }
   /** A turn runs or waits in the queue: outside input waits for it (OQ-S4). */
   get isRunning(): boolean {
-    return this.running || this.queue.length > 0;
+    return this.running || this.queue.length > 0 || this.clearing !== null;
   }
 }

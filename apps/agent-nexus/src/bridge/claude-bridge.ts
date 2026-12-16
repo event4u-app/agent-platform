@@ -251,7 +251,7 @@ export function carriedMark(carry: BridgeCarry | undefined, noteSize: (p: string
 }
 
 /** A file's identity for "did this turn write it": size, modification time, inode. Null when there is none. */
-const fileSig = (p: string | undefined): string | null => {
+export const fileSig = (p: string | undefined): string | null => {
   if (!p) return null;
   try {
     const st = fs.statSync(p, { bigint: true });
@@ -261,7 +261,7 @@ const fileSig = (p: string | undefined): string | null => {
   }
 };
 
-const fileSize = (p: string): number | null => {
+export const fileSize = (p: string): number | null => {
   try {
     const st = fs.statSync(p);
     return st.isFile() ? st.size : null;
