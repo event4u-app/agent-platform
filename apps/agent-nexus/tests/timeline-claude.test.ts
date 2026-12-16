@@ -198,3 +198,31 @@ test("an assistant message's usage is told once, though the transcript repeats i
     [{ t: "usage", id: "msg_1", input: 3, output: 120, cacheRead: 9000, cacheWrite: 400 }],
   );
 });
+
+// Window roadmap probe 0.1: the live stream of `/clear` and `/compact` sent over `-p` stream-json,
+// recorded on Claude Code 2.1.105 (no in-process clear yet) and 2.1.332 (clear with `conversation_reset`).
+for (const v of ["2.1.105", "2.1.332"]) {
+  test(`live stream ${v}: a compaction is one notice, never the summary as a prompt; a reset line is no event`, () => {
+    const st = claudeState();
+    const events = fs
+      .readFileSync(path.join(FIX, `claude-clear-compact-${v}.jsonl`), "utf8")
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .flatMap((l) => fromClaudeLine(JSON.parse(l), st));
+    const prompts = events.filter((e) => e.t === "message" && e.role === "user");
+    assert.deepEqual(prompts, [], "the stream does not echo prompts; the summary is not one");
+    const notices = events.filter((e) => e.t === "notice");
+    assert.equal(notices.length, 1);
+    assert.equal((notices[0] as { kind: string }).kind, "compacted");
+    const unknown = events.filter((e) => e.t === "unknown").map((e) => (e as { kind: string }).kind);
+    assert.ok(!unknown.includes("conversation_reset"), "the successor's init says it; the reset line itself draws nothing");
+    assert.ok(!unknown.includes("system:compact_boundary"), "the boundary is the notice's cause, not a row of its own");
+    assert.equal(events.filter((e) => e.t === "turn").length, 0, "a compaction starts no turn");
+  });
+}
+
+test("live stream: a synthetic user line without a compaction before it stays what it was", () => {
+  const st = claudeState();
+  const ev = fromClaudeLine({ type: "user", isSynthetic: true, uuid: "s1", message: { role: "user", content: "hello" } }, st);
+  assert.equal(ev[0].t, "turn");
+});

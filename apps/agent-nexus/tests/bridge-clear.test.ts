@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 
 import { ClaudeBridge, type BridgeOutput, type ClaudeBridgeOptions, type Successor } from "../src/bridge/claude-bridge.js";
@@ -386,6 +387,44 @@ test("3.1 compact: the provider's /compact as a command, never a user message in
   await tick();
   assert.equal(sessionLines(r.out).length, 1, "a compaction keeps the id");
   assert.equal(r.b.isRunning, false);
+});
+
+test("probe 0.1 replay (Claude Code 2.1.332): an in-process /clear is a successor; /compact keeps the id and draws one notice", async () => {
+  const fix = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/timeline/claude-clear-compact-2.1.332.jsonl");
+  const lines = fs.readFileSync(fix, "utf8").split(/\r?\n/).filter(Boolean);
+  // Five turns on the stream, each ending with its `result`: one, /clear, two, /compact, three.
+  const segs: string[][] = [[]];
+  for (const l of lines) {
+    segs.at(-1)!.push(l);
+    if (JSON.parse(l).type === "result") segs.push([]);
+  }
+  assert.equal(segs.filter((x) => x.length).length, 5);
+  const first = "00000000-0000-4000-8000-000000000001";
+  const second = "00000000-0000-4000-8000-000000000002";
+  const r = await rig({ key: `claude/work/${first}`, sessionId: first }, false);
+  const feed = async (i: number) => (r.kids[0].stdout.write(segs[i].join("\n") + "\n"), await tick());
+  r.b.command({ cmd: "send", text: "Reply with exactly the word: one" });
+  await feed(0);
+  await feed(1);
+  const s = sessionLines(r.out);
+  assert.deepEqual(s.map((x) => [x.key, x.clearedFrom ?? null]), [[`claude/work/${first}`, null], [`claude/work/${second}`, `claude/work/${first}`]]);
+  assert.equal(r.successors.length, 1);
+  assert.equal(r.successors[0].started, false, "the agent moved on its own; nothing was respawned");
+  assert.equal(r.kids.length, 1);
+  r.b.command({ cmd: "send", text: "Reply with exactly the word: two" });
+  await feed(2);
+  r.b.command({ cmd: "compact" });
+  assert.equal(userText(r.kids[0].written.at(-1)!), "/compact");
+  await feed(3);
+  assert.equal(r.b.isRunning, false);
+  r.b.command({ cmd: "send", text: "Reply with exactly the word: three" });
+  await feed(4);
+  const events = r.out.filter((o): o is Extract<BridgeOutput, { event: unknown }> => "event" in o).map((o) => o.event);
+  const userMsgs = events.filter((e) => e.t === "message" && e.role === "user").map((e) => (e as { text: string }).text);
+  assert.deepEqual(userMsgs, ["Reply with exactly the word: one", "Reply with exactly the word: two", "Reply with exactly the word: three"], "the summary is not a prompt; /compact is a command");
+  assert.deepEqual(events.filter((e) => e.t === "notice").map((e) => (e as { kind: string }).kind), ["compacted"]);
+  assert.equal(events.some((e) => e.t === "unknown" && (e as { kind: string }).kind === "conversation_reset"), false);
+  assert.equal(sessionLines(r.out).length, 2, "a compaction keeps the id");
 });
 
 // ---------- 1.6: the cleared kind ----------
