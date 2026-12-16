@@ -24,7 +24,7 @@ export const realGit: GitProbe = {
   commitReachable: (d, sha) => spawnSync("git", ["-C", d, "cat-file", "-e", `${sha}^{commit}`], { timeout: PROBE_TIMEOUT_MS }).status === 0,
   // No answer is not "clean": resuming into unseen changes is the outcome this check exists to prevent.
   dirty: (d) => {
-    const r = spawnSync("git", ["-C", d, "status", "--porcelain"], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
+    const r = spawnSync("git", ["-C", d, "status", "--porcelain"], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
     return r.status !== 0 || (r.stdout ?? "").trim().length > 0;
   },
 };

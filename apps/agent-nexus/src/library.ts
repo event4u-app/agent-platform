@@ -342,6 +342,70 @@ export function vaultLockFile(store: Store, root: string, provider: string, acco
 const isBusy = (e: unknown) => (e as { errcode?: number }).errcode === 5 || /database is locked|SQLITE_BUSY/.test(String((e as Error)?.message));
 
 /**
+ * The mark of a lock file (environment-repository 5.5m). SQLite opens the lock by a path it builds from the held folder
+ * (`getcwd` and the name), so a folder swapped and put back within that open can leave the lock on another file. Each
+ * lock file therefore carries a mark in its SQLite header: `application_id` names it a vault lock, `user_version` is
+ * random per file. The mark is written once, through a descriptor of the plain file in the held folder checked against
+ * its entry, never through SQLite (a write through the connection would land in the other file in exactly that case).
+ * SQLite only reads it; a mark it reads that differs from the one at the entry is a lock on another file.
+ */
+const LOCK_APP_ID = 0x4e584c4b;
+const LOCK_PAGE = 4096;
+const SQLITE_MAGIC = Buffer.from("SQLite format 3\0", "latin1");
+
+/** A valid one-page, empty SQLite database whose header carries the mark `mark`. */
+function lockImage(mark: number): Buffer {
+  const b = Buffer.alloc(LOCK_PAGE);
+  SQLITE_MAGIC.copy(b, 0);
+  b.writeUInt16BE(LOCK_PAGE, 16);
+  b[18] = 1; // write and read format: rollback journal
+  b[19] = 1;
+  b[21] = 64; // payload fractions, fixed by the format
+  b[22] = 32;
+  b[23] = 32;
+  b.writeUInt32BE(1, 24); // change counter
+  b.writeUInt32BE(1, 28); // size in pages
+  b.writeUInt32BE(4, 44); // schema format
+  b.writeUInt32BE(1, 56); // UTF-8
+  b.writeInt32BE(mark, 60); // user_version
+  b.writeUInt32BE(LOCK_APP_ID, 68); // application_id
+  b.writeUInt32BE(1, 92); // the size above is valid for change 1
+  b.writeUInt32BE(3045000, 96);
+  b[100] = 0x0d; // page 1: an empty table leaf (sqlite_schema)
+  b.writeUInt16BE(LOCK_PAGE, 105);
+  return b;
+}
+
+/**
+ * In the held folder: the plain lock file `name`, made when missing, marked when empty (a lock file made before marks
+ * is empty: SQLite writes nothing for a lock), and its identity and mark. Throws when the name is not a plain file, or
+ * holds a file that is not a vault lock.
+ */
+function markedLock(name: string): { dev: bigint; ino: bigint; mark: number } {
+  const noFollow = fs.constants.O_NOFOLLOW ?? 0;
+  let fd: number;
+  try {
+    fd = fs.openSync(name, fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow, 0o600);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    fd = fs.openSync(name, fs.constants.O_RDWR | noFollow);
+  }
+  try {
+    const st = fs.fstatSync(fd, { bigint: true });
+    const at = fs.lstatSync(name, { bigint: true });
+    if (!st.isFile() || at.isSymbolicLink() || at.dev !== st.dev || at.ino !== st.ino) throw new Error(`the vault lock ${name} is not a plain file; nothing was done`);
+    if (st.size === 0n) fs.writeSync(fd, lockImage(crypto.randomBytes(4).readInt32BE(0)), 0, LOCK_PAGE, 0);
+    const head = Buffer.alloc(72);
+    if (fs.readSync(fd, head, 0, head.length, 0) !== head.length || !head.subarray(0, 16).equals(SQLITE_MAGIC) || head.readUInt32BE(68) !== LOCK_APP_ID) {
+      throw new Error(`${name} in the vault's locks is not a vault lock; nothing was done`);
+    }
+    return { dev: st.dev, ino: st.ino, mark: head.readInt32BE(60) };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
  * Runs `fn` holding one account's lock. Copy, restore, retention and clear of one account each act under it, so one
  * never sees another half done. Waits up to `waitMs`, then `VaultBusy`; an account this process is locking or holds (a
  * copy started from inside a clear, say) is `VaultBusy` at once, since this process cannot let go of it while it waits.
@@ -354,9 +418,10 @@ function withAccountLock<T>(store: Store, root: string, provider: string, accoun
   try {
     // A plain folder of the store's own (never a link), checked again once the lock is taken: a lock file reached through
     // a folder swapped meanwhile is not a lock of this account. SQLite opens it by a path it builds from the folder held as
-    // the working directory (environment-repository 5.5m names the instant of that open).
+    // the working directory; the mark checked once the lock is taken tells whether it opened this file (5.5m).
     const dir = confineDir(path.dirname(store.file), ["vault-locks"], (d, real) => `${d} is a link; the vault's locks are kept only inside ${real}`);
     const name = path.basename(file);
+    const mine = inConfined(dir, () => markedLock(name));
     const db = inConfined(dir, () => openDriverSync(name));
     try {
       // Our own short waits, as `Store.beginWrite` does: SQLite's busy handler answered early on Windows under load.
@@ -375,7 +440,10 @@ function withAccountLock<T>(store: Store, root: string, provider: string, accoun
       }
       try {
         const st = inConfined(dir, () => fs.lstatSync(name, { bigint: true }));
-        if (!st.isFile() || !stillConfined(dir)) throw new Error(`${dir.message} (the lock folder changed while the lock was taken; nothing was done)`);
+        if (!st.isFile() || st.dev !== mine.dev || st.ino !== mine.ino || !stillConfined(dir)) throw new Error(`${dir.message} (the lock folder changed while the lock was taken; nothing was done)`);
+        const held = db.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
+        const kind = db.get<{ application_id: number }>("PRAGMA application_id")?.application_id;
+        if (held !== mine.mark || kind !== LOCK_APP_ID) throw new Error(`the lock SQLite took is not on ${path.join(dir.dir, name)} (its folder changed while it was opened); nothing was done`);
         return fn();
       } finally {
         try {
