@@ -445,6 +445,7 @@ export function V3Frame({ theme }: { theme: ThemeState }) {
     nextTurn,
     projects: stored.projects,
     chats: chats.keys,
+    canInterrupt: typeof ipc.hostInterrupt === "function",
     ownViews,
     // A new chat that the CLI already lists under its real key needs no stand-in row.
     chatRows: chats.rows.filter((r) => {

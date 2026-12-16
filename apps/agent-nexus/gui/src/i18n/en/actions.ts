@@ -28,6 +28,7 @@ export const actions = {
   "actions.what.stash": "Stash",
   "actions.what.snapshot": "Snapshot",
   "actions.what.stashApply": "Apply stash",
+  "actions.what.stopTurn": "Stop turn",
   "actions.what.stashPop": "Pop stash",
   "actions.what.stashDrop": "Drop stash",
   "actions.what.unshelve": "Unshelve",
@@ -81,6 +82,9 @@ export const actions = {
   "actions.nowOn": "Now on {target} — type one message in its terminal to continue",
   "actions.leaseEnded": "{borrower} is back on its own account",
   "actions.onlyHosted": "Only sessions hosted in Agent Nexus can be ended here",
+  "actions.stopTurn.done": "Turn stopped",
+  "actions.stopTurn.pressed": "Esc pressed; the turn may still be ending",
+  "actions.stopTurn.refused": "Turn not stopped: {reason}",
   // Create PR
   "actions.pr.failed": "Create PR failed: {reason}",
   "actions.pr.existing": "PR #{number} is already open for {branch} — opened it",

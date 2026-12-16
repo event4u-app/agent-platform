@@ -7,7 +7,7 @@ import { accountId, accountIdFromMember, sessionFromRow } from "../../vm/build.j
 import { splitAccountId, type Actions } from "../../vm/actions.js";
 import { createElement } from "react";
 import { t, tp } from "../../i18n/index.js";
-import { CliLacksCommand, ProjectCliError, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
+import { CliLacksCommand, ProjectCliError, type HostInterruptJson, type ProjectDefaultChoice, type ProposalReceipt, type SwarmJson } from "../../ipc.js";
 import type { SwarmStart } from "../swarm.js";
 import { compactArgs, sessionArgs, ShipRefusedError, type BranchDeletion, type ChangesOpArgs, type CleanupJson, type PrConfirmJson, type PrPlanJson, type ShipConfirmJson, type ShipNext, type ShipPlanJson, type ShipSetAnswerJson, type ShipSetPlanJson, type StartChoice, type SwitchRequestRow } from "../../ipc.js";
 import { offerBranchDelete } from "./branch-offer.js";
@@ -65,6 +65,8 @@ export interface DispatchIpc {
   /** `swarm start …`: every member hosted with the message; absent: New swarm does nothing. */
   startSwarm?(o: SwarmStart): Promise<SwarmJson>;
   hostEnd(key: string): Promise<void>;
+  /** `host interrupt <session> --json`: stops a hosted session's running turn; absent: Stop turn is not offered. */
+  hostInterrupt?(key: string): Promise<HostInterruptJson>;
   hostRespawn(key: string, change: { model?: string; effort?: string }): Promise<void>;
   setLibraryFlag(key: string, flag: "pin" | "archive", on: boolean): Promise<void>;
   /** Hides a paused session the app started (`launches dismiss`); absent: the Paused rows have no Dismiss. */
@@ -690,6 +692,8 @@ function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Pr
       return;
     case "Hand off…":
       return deps.open(sessionSheet(key, deps, "handoff"));
+    case "Stop turn":
+      return stopTurn(key, deps);
     case "Compact":
       return deps.open({ kind: "terminal", run: { args: compactArgs(key), title: t("clearctx.compact") } });
     case "Detach":
@@ -697,6 +701,19 @@ function sessionMenu(key: string, item: SessionMenuItem, deps: DispatchDeps): Pr
     case "End…":
       // The window opens the End dialog (what stops with it, whether it is kept); its answer comes back as `end`.
       return;
+  }
+}
+/** Stop turn: Esc in the hosted window, and what came of it. A refusal names the CLI's own reason. */
+async function stopTurn(key: string, deps: DispatchDeps): Promise<void> {
+  if (!deps.ipc.hostInterrupt) return;
+  try {
+    const r = await deps.ipc.hostInterrupt(key);
+    if (r.status === "interrupted") deps.toast({ tone: "info", text: t("actions.stopTurn.done") });
+    else if (r.status === "pressed") deps.toast({ tone: "info", text: t("actions.stopTurn.pressed") });
+    else deps.toast({ tone: "alert", text: t("actions.stopTurn.refused", { reason: r.reason }) });
+    deps.refresh();
+  } catch (e) {
+    deps.toast({ tone: "alert", text: t("actions.failed", { what: t("actions.what.stopTurn"), reason: e instanceof Error ? e.message : String(e) }) });
   }
 }
 export function dispatchV3(a: V3Action, deps: DispatchDeps): Promise<void> | void {

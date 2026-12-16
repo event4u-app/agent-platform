@@ -157,6 +157,7 @@
     { "id": "host-start", "windows": ["main"], "args": ["host", "start", { "opt": [{ "v": "PROFILE" }] }, "--provider", { "v": "PROVIDER" }, "--cwd", { "v": "PATH" }, { "opt": ["--model", { "v": "MODEL" }] }, { "opt": ["--effort", { "v": "MODEL" }] }, { "opt": ["--advisor", { "v": "MODEL" }] }, { "opt": [{ "one": ["--worktree", "--no-worktree"] }] }, "--json"] },
     { "id": "run-new-window", "windows": ["main"], "args": ["run", { "opt": [{ "v": "PROFILE" }] }, "--provider", { "v": "PROVIDER" }, "--cwd", { "v": "PATH" }, { "opt": ["--model", { "v": "MODEL" }] }, { "opt": ["--effort", { "v": "MODEL" }] }, { "opt": ["--advisor", { "v": "MODEL" }] }, { "opt": [{ "one": ["--worktree", "--no-worktree"] }] }, "--new-window"] },
     { "id": "host-end", "windows": ["main"], "args": ["host", "end", { "v": "KEY" }, "--yes"] },
+    { "id": "host-interrupt", "windows": ["main"], "args": ["host", "interrupt", { "v": "KEY" }, "--json"] },
     { "id": "host-respawn", "windows": ["main"], "args": ["host", "respawn", { "v": "KEY" }, { "opt": ["--model", { "v": "MODEL_ID" }] }, { "opt": ["--effort", { "v": "MODEL" }] }] },
     { "id": "sessions-cleanup", "windows": ["main"], "args": ["sessions", "cleanup", { "rest": "KEY", "min": 0, "max": 10000 }, "--yes", "--json"] },
     { "id": "pr-create-plan", "windows": ["main"], "args": ["pr", "create", { "v": "KEY" }, { "opt": ["--base", { "v": "ID" }] }, "--json"] },

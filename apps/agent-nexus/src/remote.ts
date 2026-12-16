@@ -66,7 +66,7 @@ export interface RemoteSettings {
 }
 
 /** Ordered from least to most a door can do. `approve` is allow-once; `answer` is deny and question answers. */
-export const DOOR_SCOPES = ["view", "later", "answer", "approve", "send", "start"] as const;
+export const DOOR_SCOPES = ["view", "later", "answer", "approve", "interrupt", "send", "start"] as const;
 export type DoorScope = (typeof DOOR_SCOPES)[number];
 
 export interface Door {
@@ -499,6 +499,8 @@ export const RPC_METHODS = {
   "approval.deny": "answer",
   "approval.allow_once": "approve",
   send: "send",
+  // Esc in a hosted session's window (host interrupt): its own scope, so no door has it unless given (default off).
+  "session.interrupt": "interrupt",
   "session.start": "start",
   "capacity.status": "view",
   "environment.status": "view",
@@ -560,6 +562,8 @@ export interface RpcDeps {
   answerQuestion?: (key: string, questionId: string, option: number) => Promise<Outcome>;
   /** `ctx.ref` is the door's `<name>.<id>`: with the request id, the key that makes a replay answer the first result. */
   send?: (key: string, text: string, ctx: DoorCtx) => Promise<Outcome>;
+  /** Stop the running turn of a hosted session (`host interrupt`); never ends it. */
+  interrupt?: (key: string, ctx: DoorCtx) => Promise<Outcome>;
   start?: (req: DoorStartRequest, ctx: DoorCtx) => Promise<DoorStartResult>;
   /** Records a refused start where the owner sees it (Needs you, Settings › Remote). */
   note?: (n: { door: string; code: RemoteNoteCode; project?: string }) => void;
@@ -602,6 +606,7 @@ const PARAMS: Record<RpcMethod, Check> = {
   "approval.deny": (p) => only(p, ["session", "approval"]) ?? approvalIds(p),
   "approval.allow_once": (p) => only(p, ["session", "approval"]) ?? approvalIds(p),
   send: (p) => only(p, ["session", "text"]) ?? (typeof p.session === "string" && SESSION_KEY.test(p.session) ? null : "session must be a valid id") ?? (text(p.text, MESSAGE_MAX) ? null : `text must be 1 to ${MESSAGE_MAX} characters`),
+  "session.interrupt": (p) => only(p, ["session"]) ?? (typeof p.session === "string" && SESSION_KEY.test(p.session) ? null : "session must be a valid id"),
   "session.start": (p) =>
     only(p, ["project", "prompt", "agent", "mode"]) ??
     (typeof p.project === "string" && SPOKEN.test(p.project) ? null : "project must be one line of at most 200 characters") ??
@@ -777,6 +782,8 @@ export async function rpc(line: string, deps: RpcDeps, settings: RemoteSettings,
       return deps.answerQuestion ? outcome(await deps.answerQuestion(p.session as string, p.question as string, p.option as number)) : missing("question.answer");
     case "send":
       return deps.send ? outcome(await deps.send(p.session as string, p.text as string, ctx())) : missing("send");
+    case "session.interrupt":
+      return deps.interrupt ? outcome(await deps.interrupt(p.session as string, ctx())) : missing("session.interrupt");
     case "session.start": {
       if (!deps.start) return missing("session.start");
       const r = await deps.start({ project: p.project as string, prompt: p.prompt as string, ...(p.agent !== undefined ? { agent: p.agent as string } : {}), ...(p.mode !== undefined ? { mode: p.mode as string } : {}) }, ctx());

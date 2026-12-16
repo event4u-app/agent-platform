@@ -38,6 +38,7 @@ one, so the old line no longer opens anything.
 | `later` | Hide one item until it changes (`needs.later`) |
 | `answer` | Deny an approval (`approval.deny`); a question's options stay in its chat |
 | `approve` | Allow an approval once (`approval.allow_once`) |
+| `interrupt` | Stop the running turn of a session Agent Nexus hosts (`session.interrupt`, as `anx stop`); the session keeps running. Refused between turns and at an open prompt, which you answer in its window. A door with `send` does not have it |
 | `send` | Text into a running session, marked as sent from outside and never as seen by you; a terminal session gets it without Enter |
 | `start` | Start a session in a project you allowed (below) |
 

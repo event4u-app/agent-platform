@@ -214,6 +214,7 @@ const MAIN: (() => unknown)[] = [
   () => ipc.hostStart("claude", "/x", undefined, { noWorktree: true }),
   () => ipc.startInTerminal("claude", "/x", "work", { noWorktree: true }),
   () => ipc.hostEnd(KEY),
+  () => ipc.hostInterrupt(KEY),
   () => ipc.hostRespawn(KEY, { model: "sonnet" }),
   () => ipc.hostRespawn(KEY, { effort: "low" }),
   () => ipc.cleanupMerged(),

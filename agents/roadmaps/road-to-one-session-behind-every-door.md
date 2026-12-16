@@ -109,10 +109,10 @@ door can widen its own permission.
       verify: the app shows the session; closing the terminal does not end it;
       without tmux one line says it ends with the window.
       done (2026-12-15): as `anx [prompt]` = `host start [--prompt …] --json` then `host attach <key>` (a hosted session: the app lists it, detaching or closing the terminal leaves it running); `--bg` starts and prints how to join and end it; without tmux it runs `run` here after the line "…ends when the window closes", and `--bg` is refused. `NX:tests/front-door.test.ts` (plans, the start executor joining the key `host start` answered, a failed start joining nothing). The check in a real terminal is AC1's and still owed.
-- [ ] **1.3 `ls`, `attach`, `logs`, `stop`, `end`, `app`** as aliases and compositions.
+- [x] **1.3 `ls`, `attach`, `logs`, `stop`, `end`, `app`** as aliases and compositions.
       verify: a test shows alias and long form call the same function.
-      progress (2026-12-15): `ls` = `host list`, `attach` = `host attach`, `logs` = `timeline`, `end` = `host end`, `app` = `gui` (and `chat` = `chat`), each translated to its long form, so both run one function; `NX:tests/front-door.test.ts` (every alias → its long argv; built: `anx ls --json` and `host list --json` answer byte-identically). `anx stop` is reserved and refused, naming `anx end` and attach + Esc.
-      blocked: `stop` has no long form — no command interrupts a hosted turn. It needs a `host interrupt` verb with its own matrix row and tier (risk register: new verbs only with a row), and an answer for what an interrupt does while the session waits at a question.
+      progress (2026-12-15): `ls` = `host list`, `attach` = `host attach`, `logs` = `timeline`, `end` = `host end`, `app` = `gui` (and `chat` = `chat`), each translated to its long form, so both run one function; `NX:tests/front-door.test.ts` (every alias → its long argv; built: `anx ls --json` and `host list --json` answer byte-identically).
+      done (2026-12-15): `stop` = `host interrupt <session> [--json]` (`NX:src/host/interrupt.ts`), with its matrix row (H, tier 2/3) and the hosted `interrupt` op in the core's `whatWorks`. It presses Esc only while the window shows the program's own "esc to interrupt" (Claude Code 2.1.332, Codex 0.172.0, read from their binaries) and no menu, both searched by the tmux server in the same command as the key (`InputLeases.pressInterrupt`); refused between turns, on a held lease, for Antigravity (no known key) and without tmux. At an open prompt or question it is refused: Esc there would answer it (AI council 2026-12-15, both seats option 1 "refuse"; prompt and record `agents/runtime/council/responses/2026-12-15-host-interrupt*.md`, local). Exit 0 pressed (`interrupted`, or `pressed` while the hint still shows), 1 refused. Every door: MCP `session_interrupt` (act group, tier 2 own session, 3 in `--scope`), `remote rpc` `session.interrupt` behind a new door scope `interrupt` no door has until named, and the window's session menu. Tests: `NX:tests/host-interrupt.test.ts` (fake program on the test's own tmux socket; menu guard shown red when neutralised), `NX:tests/front-door.test.ts` (alias and built `anx stop` = `host interrupt`), `NX:tests/mcp-act.test.ts`, `NX:tests/remote-doors.test.ts`, `packages/agent-core/test/works.test.mjs`.
 - [x] **1.4 Short help** shows only the front door.
       done (2026-12-15): `anx --help` (`SHORT_HELP` in `NX:src/front-door.ts`, ≤ 30 lines, no account, MCP or settings verb); `agent-nexus help` gains one line pointing to it; `NX:tests/front-door.test.ts` short help.
 
@@ -316,7 +316,7 @@ prior mark; `anx` is free on PATH, Homebrew and npm bins, and keeps the bare sta
 and the short verbs. Dissent: none. Caveat: the prompt checked only `anx` (the
 option's own example), so the name is anchored on it. Reversible: `agent-nexus`
 stays, and dropping or renaming `anx` touches one `bin` entry and its docs. Built
-2026-12-15 (1.1, 1.2, 1.4; 1.3 without `stop`). Revisit if the owner names
+2026-12-15 (1.1–1.4; `stop` = `host interrupt`). Revisit if the owner names
 another short name, or a widely used `anx` appears on npm or Homebrew.
 
 **OQ-S2 — What runs in the terminal.**

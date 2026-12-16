@@ -19,6 +19,8 @@ import { provider, type ProviderId } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { adopt, AdoptRefused, withAdoptLock, type AdoptDeps } from "../host/adopt.js";
 import { HostUnavailable, ProgramStarted, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
+import { InputLeases } from "../host/lease.js";
+import { interruptExit, interruptHere, interruptHosted, type InterruptResult } from "../host/interrupt.js";
 import { codexSessionMeta, listSessions, locateCodexSession, locateSession, readSessionHeader } from "../sessions.js";
 import { stopBetweenTurns } from "./takeover.js";
 import { turnInFlight } from "../telemetry.js";
@@ -38,7 +40,7 @@ import { resolveTaskFolder } from "../task-folder.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 import { PUBLIC_LEG_SETTING, readPublicLeg, removeSessionBrowser, sessionBrowserArgs, STALE_SESSION_BROWSER_MS, sweepSessionBrowsers } from "../agent-seat-session.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | end <session|@window> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | interrupt <session> [--json] | end <session|@window> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -68,6 +70,9 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
       --stop-source           end a Claude source between turns first
       --force                 go past a running program that may be another session; never one that names this session
   agent-nexus host respawn <session> [--model M] [--effort E]   restart it in place on another model or thinking level, between turns (Claude)
+  agent-nexus host interrupt <session> [--json]   stop its running turn (Esc, Claude and Codex), keeping the session;
+                              refused between turns, at an open prompt (answer it in its window) and while someone else types there.
+                              Exit 0 when Esc was pressed, 1 when refused
   agent-nexus host end <session> [--yes]      stop it, after asking; its transcript stays
   agent-nexus host end <@window> [--yes]      stop an unregistered window`;
 
@@ -83,12 +88,13 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     setInterval(() => {}, 1 << 30);
     return;
   }
-  if (!["start", "list", "end", "attach", "respawn", "adopt"].includes(action)) die(`usage: ${HOST_USAGE}`);
+  if (!["start", "list", "end", "attach", "respawn", "adopt", "interrupt"].includes(action)) die(`usage: ${HOST_USAGE}`);
   const mode = hostingMode(process.platform, TmuxHost.available());
   if (action === "list" && flags.json && mode === "ephemeral") {
     console.log(JSON.stringify({ mode, hosted: [], legacy: [], unregistered: [] }));
     return;
   }
+  if (action === "interrupt") return interruptCommand(mode, arg, flags.json === true);
   if (mode === "ephemeral") {
     die(process.platform === "win32"
       ? "hosting needs tmux, which Windows does not have: a session started in the app there is ephemeral and ends when the app closes"
@@ -317,6 +323,25 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     for (const r of rows) console.log(`${r.alive ? "*" : " "} ${r.key}  ${r.cwd}  since ${r.startedAt}`);
     for (const u of unregistered) console.log(`${u.alive ? "*" : " "} ${u.window} ${u.name}  ${u.cwd}  (unregistered: Agent Nexus has no record of it; end it with: ${u.end})`);
     for (const l of legacy) console.log(`  ${l.name}  (2.x tmux session of ${l.provider}/${l.profile}, read-only)`);
+  } catch (err) {
+    if (err instanceof HostUnavailable) die(err.message);
+    throw err;
+  }
+}
+
+/** `host interrupt`: one answer, in text or `--json`, and its exit code; never throws for a refusal. */
+function interruptCommand(mode: ReturnType<typeof hostingMode>, key: string | undefined, json: boolean): void {
+  if (!key) die("usage: agent-nexus host interrupt <session> [--json]");
+  const r: InterruptResult = interruptHere(mode, key, () => interruptOrDie(key));
+  if (json) console.log(JSON.stringify(r));
+  else if (r.status === "refused") console.error(`Refused: ${r.reason}.`);
+  else console.log(`${r.reason[0]!.toUpperCase()}${r.reason.slice(1)}.`);
+  process.exitCode = interruptExit(r.status);
+}
+
+function interruptOrDie(key: string): InterruptResult {
+  try {
+    return interruptHosted(new TmuxHost(ROOT), new InputLeases(ROOT), key, { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" });
   } catch (err) {
     if (err instanceof HostUnavailable) die(err.message);
     throw err;

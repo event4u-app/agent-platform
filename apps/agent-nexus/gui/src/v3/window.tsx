@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils.js";
-import { Activity, BookMarked, Boxes, Container, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
+import { Activity, BookMarked, Boxes, Container, FolderGit2, Gauge, Network, ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Ellipsis, FileCode, FileText, Hand, Layers, Library, ListTree, ListX, Square, SquareX, Minimize2, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Send, Settings, SquareTerminal, Swords, Unplug, Users, Gavel, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "../ui/Button.js";
 import { Kbd } from "../ui/Typography.js";
 import type { ActivityEvent, IdentityColor, ToolEntry } from "../vm/types.js";
@@ -261,7 +261,7 @@ export type V3Action =
   | { type: "terminal-sync"; value: boolean }
   | { type: "restart-engine" };
 
-export const SESSION_MENU = ["Rename…", "Pin", "Move to another account…", "Take over here…", "Hand off…", "Compact", "Detach", "End…"] as const;
+export const SESSION_MENU = ["Rename…", "Pin", "Move to another account…", "Take over here…", "Hand off…", "Stop turn", "Compact", "Detach", "End…"] as const;
 export type SessionMenuItem = (typeof SESSION_MENU)[number];
 
 type Page = PageId | "sessions-table" | `review:${string}` | `board:${string}` | `file:${string}`;
@@ -365,6 +365,7 @@ const SESSION_ICON: Record<SessionMenuItem, ReactNode> = {
   "Move to another account…": <ArrowLeftRight />,
   "Take over here…": <Hand />,
   "Hand off…": <Send />,
+  "Stop turn": <Square />,
   Compact: <Minimize2 />,
   Detach: <Unplug />,
   "End…": <Power />,
@@ -376,6 +377,7 @@ const SESSION_MENU_KEY: Record<SessionMenuItem, TKey> = {
   "Move to another account…": "v3window.sessionMenu.move",
   "Take over here…": "v3window.sessionMenu.takeOver",
   "Hand off…": "v3window.sessionMenu.handOff",
+  "Stop turn": "v3window.sessionMenu.stopTurn",
   Compact: "v3window.sessionMenu.compact",
   Detach: "v3window.sessionMenu.detach",
   "End…": "v3window.sessionMenu.end",

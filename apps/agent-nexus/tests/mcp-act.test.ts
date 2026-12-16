@@ -42,7 +42,7 @@ type Fake = {
 };
 
 /** `killExits: false`: a kill signals the child but it has not exited yet (finish ends it). */
-function fake(opt: { killExits?: boolean } = {}): Fake {
+function fake(opt: { killExits?: boolean; verb?: (argv: string[]) => { status: number | null; stdout: string; stderr: string } } = {}): Fake {
   const f: Fake = { headless: [], verbs: [], delivered: [], children: [], runner: undefined as unknown as ActRunner };
   f.runner = {
     headless(argv, o): ActChild {
@@ -67,7 +67,7 @@ function fake(opt: { killExits?: boolean } = {}): Fake {
     },
     verb: async (argv) => {
       f.verbs.push(argv);
-      return { status: 0, stdout: "", stderr: "" };
+      return opt.verb ? opt.verb(argv) : { status: 0, stdout: "", stderr: "" };
     },
     deliver: async (key, text): Promise<DoorResult> => {
       f.delivered.push({ key, text });
@@ -137,7 +137,7 @@ const refused = (a: any, re?: RegExp) => {
   if (re) assert.match(a.error?.message ?? a.result.content[0].text, re);
 };
 
-const ACTING = ["session_start", "session_send", "session_wait", "session_stop", "nexus_act"];
+const ACTING = ["session_start", "session_send", "session_wait", "session_stop", "session_interrupt", "nexus_act"];
 const tick = () => new Promise((r) => setImmediate(r));
 
 test("8.1 a start answers with a handle within 2 s, runs one headless turn labelled mcp, in default mode", async () => {
@@ -584,4 +584,71 @@ test("finding 9: repeated short waits on one hung child add no listener each", a
   const before = s.f.children[0].thens;
   for (let i = 0; i < 30; i++) ok(await s.call("session_wait", { handle: a.handle, timeout_ms: 1 }));
   assert.ok(s.f.children[0].thens - before <= 1, `${s.f.children[0].thens - before} listeners for 30 waits`);
+});
+
+/** `host interrupt --json`'s one line, as the CLI prints it. */
+const interruptLine = (key: string, status: "interrupted" | "pressed" | "refused", reason: string, code?: string) =>
+  `${JSON.stringify({ v: 1, op: "interrupt", key, via: status === "refused" && code === "not_offered" ? null : "host", status, reason, ...(code ? { code } : {}) })}\n`;
+
+test("1.3 session_interrupt: tier 2 presses Esc in the caller's own session through host interrupt --json", async () => {
+  const f = fake({ verb: (argv) => ({ status: 0, stdout: interruptLine(argv[2]!, "interrupted", "the turn was interrupted; the session keeps running"), stderr: "" }) });
+  const s = server({ f });
+  const r = ok(await s.call("session_interrupt", { session: "claude/work/mine0001" }));
+  assert.deepEqual(s.f.verbs, [["host", "interrupt", "claude/work/mine0001", "--json"]]);
+  assert.equal(r.op, "interrupt");
+  assert.equal(r.key, "claude/work/mine0001");
+  assert.equal(r.status, "interrupted");
+  assert.equal(r.via, "host");
+});
+
+test("1.3 session_interrupt: another session is tier 3, refused at tier 2 and outside --scope, allowed inside it", async () => {
+  const dirs = folders();
+  const sessions: ReadSession[] = [
+    { key: "claude/home/in000001", provider: "claude", account: "home", cwd: dirs.proj, title: null, lastActiveMs: T0, live: true },
+    { key: "claude/home/out00001", provider: "claude", account: "home", cwd: dirs.outside, title: null, lastActiveMs: T0, live: true },
+  ];
+  const f = fake({ verb: (argv) => ({ status: 0, stdout: interruptLine(argv[2]!, "pressed", "Esc was pressed"), stderr: "" }) });
+  const two = server({ dirs, sessions, f });
+  refused(await two.call("session_interrupt", { session: "claude/home/in000001" }), /tier 3/);
+  const noScope = server({ dirs, sessions, f, door: { tier: 3, scope: null } });
+  refused(await noScope.call("session_interrupt", { session: "claude/home/in000001" }), /scope/);
+  const three = server({ dirs, sessions, f, door: { tier: 3, scope: dirs.home } });
+  refused(await three.call("session_interrupt", { session: "claude/home/out00001" }), /scope/);
+  assert.equal(f.verbs.length, 0);
+  const r = ok(await three.call("session_interrupt", { session: "claude/home/in000001" }));
+  assert.equal(r.status, "pressed");
+  assert.deepEqual(f.verbs, [["host", "interrupt", "claude/home/in000001", "--json"]]);
+});
+
+test("1.3 session_interrupt: a headless child's handle is refused (it has no window; session_stop ends it)", async () => {
+  const s = server();
+  const a = ok(await s.call("session_start", { cwd: s.dirs.proj, prompt: "x", idempotency_key: "int" }));
+  refused(await s.call("session_interrupt", { handle: a.handle }), /session_stop/);
+  refused(await s.call("session_interrupt", {}), /session/);
+  assert.equal(s.f.verbs.length, 0);
+  assert.equal(s.f.children[0].killed, false);
+});
+
+test("1.3 session_interrupt: a refused answer is a tool error naming the reason, never a JSON-RPC error", async () => {
+  const f = fake({ verb: (argv) => ({ status: 1, stdout: interruptLine(argv[2]!, "refused", "claude/work/mine0001 waits for you at a permission prompt; nothing was pressed", "waiting"), stderr: "" }) });
+  const s = server({ f });
+  const a = await s.call("session_interrupt", { session: "claude/work/mine0001" });
+  assert.equal(a.error, undefined);
+  assert.equal(a.result.isError, true);
+  assert.match(a.result.content[0].text, /waits for you at a permission prompt/);
+  // A CLI that prints no answer line fails with its error output.
+  const broken = server({ f: fake({ verb: () => ({ status: 2, stdout: "", stderr: "usage: agent-nexus host interrupt <session> [--json]" }) }) });
+  const b = await broken.call("session_interrupt", { session: "claude/work/mine0001" });
+  assert.equal(b.result.isError, true);
+  assert.match(b.result.content[0].text, /usage/);
+});
+
+test("1.3 session_interrupt: its annotations say it keeps the session and may be repeated", async () => {
+  const all = server({ door: { tier: 3, groups: ["act"] } });
+  const tools = ((await all.h({ jsonrpc: "2.0", id: 1, method: "tools/list" } as Rpc)) as any).result.tools as { name: string; annotations: any }[];
+  const t = tools.find((x) => x.name === "session_interrupt")!;
+  assert.deepEqual(
+    { r: t.annotations.readOnlyHint, d: t.annotations.destructiveHint, i: t.annotations.idempotentHint, o: t.annotations.openWorldHint },
+    { r: false, d: false, i: true, o: false },
+  );
 });

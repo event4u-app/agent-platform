@@ -123,7 +123,7 @@ test("nexus_read calls a read verb by name with its arguments and returns what t
 const WRITE_AND_NEVER = [
   "switch_request", "switch_decide", "nexus_propose", "proposal_decide", "nexus_act",
   "approval_answer", "account_add", "account_remove", "product_uninstall", "mail_send", "remote_set", "tier_set", "ship_act",
-  "session_start", "session_send", "session_stop", "send", "answer", "run", "host start", "needs accept", "mcp cap",
+  "session_start", "session_send", "session_stop", "session_interrupt", "send", "answer", "run", "host start", "needs accept", "mcp cap",
   "nexus_read", "nexus_find", "__proto__", "constructor", "toString", "", " ",
 ];
 

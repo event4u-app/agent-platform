@@ -54,14 +54,19 @@ test("from outside, a chat waiting on a question offers no answer (only a skip);
   assert.equal(inWindow.ops.answer, true, "in its own window a question is answered");
 });
 
-test("a hosted session: typed send and end; its approvals and commands stay in its terminal; a held lease refuses send", () => {
+test("a hosted session: typed send, interrupt and end; its approvals and commands stay in its terminal; a held lease refuses send and interrupt", () => {
   const key = "claude/work/h";
   const w = whatWorks({ key, kind: "hosted", state: "live", provider: "claude" });
-  assert.deepEqual(offered(w), ["end", "send"]);
+  assert.deepEqual(offered(w), ["end", "interrupt", "send"]);
   assert.equal(w.ops.answer, `a hosted session's approvals are answered in its terminal: agent-nexus host attach ${key}`);
   assert.match(w.ops.review, /agent-nexus host attach claude\/work\/h/);
-  assert.deepEqual(offered(whatWorks({ key, kind: "hosted", state: "unknown", provider: "codex" })), ["end", "send"]);
-  assert.match(whatWorks({ key, kind: "hosted", state: "live", provider: "claude", leaseHeldBy: "the app" }).ops.send, /input lease is held by the app/);
+  assert.deepEqual(offered(whatWorks({ key, kind: "hosted", state: "unknown", provider: "codex" })), ["end", "interrupt", "send"]);
+  const held = whatWorks({ key, kind: "hosted", state: "live", provider: "claude", leaseHeldBy: "the app" });
+  assert.match(held.ops.send, /input lease is held by the app/);
+  assert.match(held.ops.interrupt, /input lease is held by the app/);
+  // Antigravity names no interrupt key on its screen.
+  const agy = whatWorks({ key: "antigravity/work/h", kind: "hosted", state: "live", provider: "antigravity" });
+  assert.match(agy.ops.interrupt, /no known interrupt key/);
 });
 
 test("a session that is not running offers nothing and says how to go on", () => {

@@ -64,6 +64,7 @@ tiers bound what a door offers, not what a process on the machine can do.
 | Nexus | `session_send` | write | P C | 2 (own children, own session), 3 (in `--scope`) | Acting (8.1, 8.2): a child's next turn or a chat's inbox, labelled `mcp`; a hosted terminal is refused (no label) |
 | Nexus | `session_wait` | read | P | 2 | Acting (8.1): a child's state and result, at most 5 s; text foreign |
 | Nexus | `session_stop` | write, destructive | P H | 2 (own children, own session), 3 (in `--scope`) | Acting (8.1, 8.2): ends a child's turn, or `host end` |
+| Nexus | `session_interrupt` | write, idempotent | H | 2, 3 | Acting, `--groups act`: `host interrupt` (Esc) on a hosted session's running turn, keeping the session; 2 on own session, 3 in `--scope`; a child's handle is refused |
 | Nexus | `nexus_act` | write, destructive | H C T | 2 (`session_compact` on own session), 3 | Acting catalog (8.4): `session_compact`, `session_pin`, `session_unpin`, `session_archive`, `session_unarchive` by exact name; no never verb in its table |
 | agent-config | `chat_history_read`, `conformance_check`, `council_estimate`, `doctor_report`, `graph_area`, `graph_dead`, `graph_estate`, `graph_map_status`, `graph_node`, `graph_path`, `graph_query`, `graph_tests_for`, `lint_skills`, `list_commands`, `list_rules`, `list_skills`, `memory_get`, `memory_lookup`, `memory_status`, `read_resource_body`, `suggest_skill_for_task`, `telemetry_report` | read | — | 0 | `side_effect: ro` |
 | agent-config | `graph_impact` | write (`shell`), idempotent | — | 0 | It runs git read-only over a diff; its annotation says shell. agent-config decides (OQ-S8). |
@@ -95,6 +96,7 @@ command and no new MCP tool (non-goal; AC9).
 | `host attach` | — | — | H | never | Opens a terminal window: a desktop action, no MCP meaning |
 | `host adopt` | yes | — | T → H | 3 | Moves a typed session into hosting |
 | `host respawn` | — | — | H | 2, 3 | Restarts the program of a hosted session |
+| `host interrupt` | yes | — | H | 2, 3 | Stops the running turn with Esc and keeps the session; refused between turns, at an open prompt and on a held lease (`session_interrupt`) |
 | `host end` | — | — | H | 2, 3 | Ends a session (`session_stop`, 8.1) |
 | `view <session> chat\|terminal` | yes | — | H ↔ C | never | Switches a window's view; the chat belongs to its window (OQ-S4) |
 | `bridge` | stream | — | C | never as a tool | The chat's own stream; MCP never streams a session (S-D12) |
@@ -150,8 +152,7 @@ command and no new MCP tool (non-goal; AC9).
 and tier, and nothing new is reachable over MCP. `anx [prompt]` = `host start`
 (+ `host attach` without `--bg`), or `run` without tmux; `anx -c|-r|-p` = `run
 -c|-r|-p`; `ls` = `host list`; `attach` = `host attach`; `logs` = `timeline`;
-`end` = `host end`; `chat` = `chat`; `app` = `gui`. `anx stop` is reserved and
-refused until an interrupt verb has a row here.
+`stop` = `host interrupt`; `end` = `host end`; `chat` = `chat`; `app` = `gui`.
 
 ### Accounts and limits
 

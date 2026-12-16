@@ -73,7 +73,10 @@ export function whatWorks(f: WorkFacts): WhatWorks {
   if (f.kind === "chat") return answer(chatOps(f));
   if (f.kind === "hosted") {
     const terminal = `a hosted session takes this in its terminal: agent-nexus host attach ${f.key}`;
-    return answer({ ...all(terminal), send: f.leaseHeldBy ? `the input lease is held by ${f.leaseHeldBy}` : true, answer: hostedAnswerReason(f.key), end: true });
+    const held = f.leaseHeldBy ? `the input lease is held by ${f.leaseHeldBy}` : null;
+    // Esc, while the window shows "esc to interrupt" (agent-nexus host interrupt); Antigravity shows no key.
+    const interrupt = f.provider === "claude" || f.provider === "codex" ? (held ?? true) : `${f.provider} has no known interrupt key: ${terminal}`;
+    return answer({ ...all(terminal), send: held ?? true, interrupt, answer: hostedAnswerReason(f.key), end: true });
   }
   if (f.kind === "terminal") return answer(all(`${f.key} runs in its own terminal; host it first: agent-nexus host adopt ${f.key}`));
   return answer(all(`a headless run takes no input while its turn runs; continue it afterwards: agent-nexus run -p <prompt> -r ${f.key}`));

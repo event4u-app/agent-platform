@@ -1477,6 +1477,35 @@ export async function hostEnd(key: string): Promise<void> {
   await runCli(["host", "end", key, "--yes"]);
 }
 
+/** `host interrupt <session> --json`: what pressing Esc in a hosted session's running turn did. */
+export interface HostInterruptJson {
+  v: 1;
+  op: "interrupt";
+  key: string;
+  via: "host" | null;
+  status: "interrupted" | "pressed" | "refused";
+  /** The CLI's own sentence (English). */
+  reason: string;
+  code?: "not_offered" | "not_running" | "waiting" | "lease_held";
+}
+
+/** `host interrupt <session> --json`: stops the running turn, keeping the session. A refusal exits 1
+ *  with its answer still on stdout, so the answer decides, never the exit code; no answer throws. */
+export async function hostInterrupt(key: string): Promise<HostInterruptJson> {
+  const args = ["host", "interrupt", key, "--json"];
+  const out = await cli(args).execute();
+  let o: Partial<HostInterruptJson> | null = null;
+  try {
+    o = JSON.parse(lastLine(out.stdout)) as Partial<HostInterruptJson>;
+  } catch {
+    o = null;
+  }
+  if (o && o.op === "interrupt" && (o.status === "interrupted" || o.status === "pressed" || o.status === "refused") && typeof o.reason === "string") return o as HostInterruptJson;
+  const lacking = out.code !== 0 ? lacksCommand(out, args) : null;
+  if (lacking !== null) throw new CliLacksCommand(lacking);
+  throw new Error(out.stderr?.trim() || `agent-nexus ${args.join(" ")} failed`);
+}
+
 /** `host respawn <session> --model M | --effort E`: next-turn model or thinking. */
 export async function hostRespawn(key: string, change: { model?: string; effort?: string }): Promise<void> {
   await runCli(["host", "respawn", key, ...(change.model ? ["--model", change.model] : []), ...(change.effort ? ["--effort", change.effort] : [])]);
