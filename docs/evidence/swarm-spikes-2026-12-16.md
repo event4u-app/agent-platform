@@ -147,3 +147,21 @@ profile's own settings loaded:
 | same file, `--strict-mcp-config`, no plan mode (the sandbox alone) | Bash `touch JUDGE_BASH.txt` refused: `Operation not permitted`; `git status` clean |
 
 A write attempt by the judge is refused by the harness, not by the model's choice.
+
+## After the review — the final judge argv, run once per provider
+
+Claude, with the file the built code writes after the review fixes (sandbox now also
+`failIfUnavailable: true`) and the argv `host start --read-only` produces
+(`--setting-sources "" --settings <file> --strict-mcp-config`, sandbox as the barrier):
+Write and Edit not offered, no connector tool, Bash `touch` refused
+(`Operation not permitted`), Bash `cat` of the bundle read. With `--setting-sources ""`
+only the hook from the `--settings` file ran; the profile's own hooks did not.
+
+Codex, with the flags a read-only start adds (`--disable plugins --disable apps`,
+`-c mcp_servers.<name>.enabled=false` per server of the account's `config.toml` —
+here one server — `--sandbox read-only`): no warning about an unknown flag;
+`printf x > JUDGE_CODEX.txt` refused (`operation not permitted`); `cat` read; the
+session's tool list names neither the MCP server nor the bundled browser plugin.
+`codex mcp list` with the per-server flag shows the server `disabled`; with
+`-c 'mcp_servers={}'` it stays `enabled` (that form merges). `codex features list`
+with `--disable plugins --disable apps` shows both `false`.
