@@ -212,15 +212,27 @@ to show the deny rule holds. 0.11 and 0.16 were measured without a person
       (`gui/src/terminal.test.ts` "OSC 52 clipboard escape"). No handler was
       added: it would let any program in the terminal set the clipboard.
 - [ ] **0.6 Apple Shortcut over SSH** with a restricted key.
-- [ ] **0.7 Deny rule** in `--settings` keeps a hosted session out of the
+- [x] **0.7 Deny rule** in `--settings` keeps a hosted session out of the
       clips folder; residual paths listed.
       rule written (2026-12-09, C8): the hosted `--settings` file carries
       `Read`/`Edit` deny rules for `//<root>/clips/**` and its real path;
       residual paths (shell, MCP, hooks, Codex/Antigravity, sessions outside
       the host, other same-user programs) listed in `docs/contracts/clips.md`
       § Agents (`tests/tmux-host.test.ts`).
-      blocked: that the rule holds needs a real hosted Claude session reading
-      the folder and being refused; no test starts a real agent session.
+      done (2026-12-16, probe protocol: council split B/D, arena 13:1; record
+      `PL:agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`,
+      `responses/…`, `arena-2026-12-16-probe-runs/tally.md`, local): the file
+      `TmuxHost.ensureHookSettings` writes for a hosted session, for a throwaway
+      host root reached through a link (deny rules for both the link and the real
+      path), passed with `--settings` to one haiku Claude 2.1.332 session in a temp
+      project, Read tool only. Control file read; `<link>/clips/clip.txt` and
+      `<real>/clips/clip.txt` both refused ("File is in a directory that is denied
+      by your permission settings", two `permission_denials`); the clip's text is
+      nowhere in the output. The session ran `claude -p` with that file rather than
+      inside a tmux window: the rule rides on `--settings` either way. Hook entries
+      in the file pointed at a wrapper with its own state root. Script and raw run
+      `PL:agents/evidence/hook-envelope-probes-2026-12-16/` (local). Residual paths
+      unchanged (`docs/contracts/clips.md` § Agents).
 - [x] **0.8 Multi-line into tmux:** red test for T5 (three lines arrive as
       one paste, nothing submitted).
       done (tmux 3.7b): `send-keys -l` delivers the lines without paste

@@ -171,10 +171,24 @@ pattern of `swarms.json`; the harness kill switch (`:220`).
       timings, 0.65 for throughput; repeat on a quiet machine before tightening. Staging not run: no staging
       system is allowed for this lane.
 - [ ] **0.5 An explorer's pace** in requests per minute. verify: recorded.
-      blocked: needs real agent sessions with a browser (paid).
-- [ ] **0.6 What host hooks see** of a runner command line (harness 0.2).
+      blocked: a real browser tool driving a real browser (the host tool is BQ8 in the browser roadmap, open; a
+      Playwright browser download or the person's own Chrome is outside the probe protocol) and several explorer
+      runs for a pace — the protocol's one small run per step gives one sample (2026-12-16, screened under the
+      probe protocol, not run).
+- [x] **0.6 What host hooks see** of a runner command line (harness 0.2).
       verify: recorded envelopes.
-      blocked: needs real host sessions to record their hook envelopes (paid/real).
+      done (2026-12-16, probe protocol: council split B/D then arena 13:1, record `PL:agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`,
+      `responses/2026-12-16-probe-runs-on-subscription.md`, `arena-2026-12-16-probe-runs/tally.md`, local): one haiku run per case on a
+      flat seat, throwaway temp project, `--setting-sources project`, the recorder refusing so the line never ran.
+      Claude 2.1.332 and codex-cli 0.172.0 both hand a PreToolUse hook `tool_name: "Bash"` and the line the model wrote,
+      verbatim, in `tool_input.command` (Codex's own `/bin/zsh -lc '…'` wrapper is not in the envelope). The real crowd
+      seam (`buildCrowdSeamEntry`, its own state root) refused `k6 run --vus 20 …` in a live session on both hosts while
+      `echo probe-ok` passed. Codex ran the hook from a session `-c hooks.PreToolUse=…` only with
+      `--dangerously-bypass-hook-trust` (it otherwise wants the hook's trust persisted in the profile, which the probe
+      did not write); a project `.codex/hooks.json` is ignored in an untrusted project. Recorded envelopes, sanitized:
+      `NX:tests/fixtures/hook-envelopes/{claude,codex}-bash-{runner,echo}.json`, run through the seam in
+      `NX:tests/hook-envelopes.test.ts`. Not recorded: agy (Antigravity), no tool-call hook known there.
+      Probe script and raw runs: `PL:agents/evidence/hook-envelope-probes-2026-12-16/` (local).
 
 ## Phase 1 — Gate (in the harness roadmap)
 
@@ -255,7 +269,8 @@ blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository unt
   than block every write. The CLI refuses the window path below an agent too (`windowRefusal`, before the proof is used up).
   tests/crowd-seam.test.ts, tests/hooks.test.ts (install, migration, removal), tests/crowd-answerer.test.ts,
   tests/crowd-confirm.test.ts; three Codex passes (`agents/evidence/crowd-seam-2026-12-08/`, local only). Built on Claude's documented envelope; 0.6's recording on real hosts stays open.
-  Residual, stated: script files run later, encoded or built-up text, Codex and agy sessions (no hook that holds a
+  Residual, stated: script files run later, encoded or built-up text, Codex sessions (Codex 0.172 has a
+  PreToolUse hook that holds a tool call, 0.6, but no seam is installed there: 3.8), agy sessions (no hook that holds a
   tool call), profiles without Nexus hooks, a nested `claude` started with a trimmed PATH or an older CLI first on PATH, a Bash write through a symlink made
   earlier without naming the crowd files, and a re-parented process
   with a stripped environment. Only an OS
@@ -265,6 +280,16 @@ blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository unt
   declared before the run and checked by code after it.
 - [ ] **3.7 Comparison** against a baseline only with the same CD14 hash; a fix
   loop may change code, never the visit, size, conditions or evaluator.
+- [ ] **3.8 Codex seam** (Nexus side, after 0.6): the crowd seam as a Codex `PreToolUse` group in the profile's
+  `$CODEX_HOME/hooks.json`, beside the lifecycle hooks `NX:src/codex-hooks.ts` already installs, removed with them;
+  its trust shown like theirs (Codex runs it only once the person trusts it; Nexus never writes that approval).
+  verify: install, removal and trust tests; a recorded Codex envelope (`NX:tests/fixtures/hook-envelopes/`) refused
+  through the installed command. Recorded 2026-12-16 (0.6's probe): a Codex file write reaches the hook as
+  `tool_name: "apply_patch"` with the whole patch in `tool_input.command` (`*** Add File: crowd-confirm/probe.txt`,
+  path relative to `cwd`; `NX:tests/fixtures/hook-envelopes/codex-apply-patch.json`); the seam's write branch knows
+  only Claude's tool names, so the Codex seam needs a reader for the patch's `Add/Update/Delete File:` and `Move to:`
+  lines. Unmeasured: the trust hash Codex records for a `pre_tool_use` handler (`codexTrustHash` was measured on the
+  three lifecycle events only), so its trust state is shown only after that is recorded.
 
 ## Phase 4 — Explorers (owned with the swarm roadmap of the same round)
 
