@@ -95,9 +95,11 @@ test("a pid file still empty (its elector has not written it yet) is not taken o
   assert.equal(fs.readFileSync(pidFile, "utf8").trim(), String(process.pid));
 });
 
-// The second elector's pid file either gets a new inode, or (as ext4 hands a freed inode out again at once) the same one.
-for (const reuse of [false, true]) {
-  test(`taking over a dead supervisor's pid file never removes one a second elector wrote in between${reuse ? " on the same inode" : ""}`, (t) => {
+// The second elector's pid file is a new file, or keeps the inode (rewritten in place, as when ext4 hands a freed
+// inode out again at once); and the volume may refuse hard links.
+for (const [reuse, noLinks] of [[false, false], [true, false], [false, true]] as const) {
+  const label = reuse ? " (rewritten in place, inode kept)" : noLinks ? " on a volume without hard links" : "";
+  test(`taking over a dead supervisor's pid file never removes one a second elector wrote in between${label}`, (t) => {
     const dir = tempDir(t);
     const pidFile = path.join(dir, "supervisor.pid");
     const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
@@ -120,9 +122,16 @@ for (const reuse of [false, true]) {
       }
       return orig.call(cjsFs, from as string, to as string);
     };
+    const origLink = cjsFs.linkSync;
+    if (noLinks) {
+      (cjsFs as { linkSync: unknown }).linkSync = () => {
+        throw Object.assign(new Error("ENOTSUP: operation not supported, link"), { code: "ENOTSUP" });
+      };
+    }
     syncBuiltinESMExports();
     t.after(() => {
       (cjsFs as { renameSync: unknown }).renameSync = orig;
+      (cjsFs as { linkSync: unknown }).linkSync = origLink;
       syncBuiltinESMExports();
     });
     assert.equal(elect(pidFile, process.pid), false, "the live second elector holds it");

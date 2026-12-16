@@ -78,10 +78,12 @@ export function elect(file: string, pid: number): boolean {
       // The rename took a pid file another elector wrote after the read: it goes back unless a third one is there.
       // The inode alone does not tell: a freed one is handed out again at once (ext4).
       const taken = fs.statSync(aside, { bigint: true });
-      const foreign = taken.ino !== seen.ino || taken.dev !== seen.dev || taken.mtimeNs !== seen.mtimeNs || fs.readFileSync(aside, "utf8") !== body;
+      const takenBody = fs.readFileSync(aside, "utf8");
+      const foreign = taken.ino !== seen.ino || taken.dev !== seen.dev || taken.mtimeNs !== seen.mtimeNs || takenBody !== body;
       if (foreign) {
+        // Written back exclusively rather than hard-linked, so a volume without hard links keeps it too.
         try {
-          fs.linkSync(aside, file);
+          fs.writeFileSync(file, takenBody, { flag: "wx", mode: FILE_MODE });
         } catch {
           // a newer pid file stands
         }
