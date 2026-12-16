@@ -613,7 +613,7 @@ test("readOnlySettings: Write/Edit/NotebookEdit denied next to the clips rules, 
   for (const rule of base.permissions.deny) assert.ok(ro.permissions.deny.includes(rule), `clips rule ${rule} dropped`);
   assert.ok(base.permissions.deny.length > 0, "the base carries the clips rules");
   assert.deepEqual(ro.hooks, base.hooks);
-  assert.deepEqual(ro.sandbox, { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: ["/work/link", "/work/real"] } });
+  assert.deepEqual(ro.sandbox, { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: ["/work/link", "/work/real"] } });
   // The base is not changed: the shared hooks file never gets the judge's restrictions, nor the judge the shared file.
   assert.ok(!base.permissions.deny.includes("Write"));
   assert.deepEqual(TmuxHost.readOnlySettings(base, "/same", "/same").sandbox.filesystem.denyWrite, ["/same"]);
@@ -632,7 +632,7 @@ test("programArgv: a read-only Claude start runs on its own settings file only, 
   assert.deepEqual(TmuxHost.programArgv(o, "u-1", "/h.json"), ["claude", "--session-id", "u-1", "--settings", "/h.json"]);
   // Nothing a caller adds may undo it: a later --settings replaces the earlier one, an MCP file adds tools, a skip flag lifts every check.
   const loose = TmuxHost.programArgv({ ...o, readOnly: true, args: ["--settings", "/open.json", "--mcp-config", "/m.json", "--mcp-config=/n.json", "--setting-sources", "user", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--model", "opus"] }, "u-1", "/ro/u-1.json");
-  assert.deepEqual(loose, ["claude", "--session-id", "u-1", "--settings", "/ro/u-1.json", "--strict-mcp-config", "--permission-mode", "plan", "--model", "opus"]);
+  assert.deepEqual(loose, ["claude", "--session-id", "u-1", "--settings", "/ro/u-1.json", "--strict-mcp-config", "--setting-sources", "", "--permission-mode", "plan", "--model", "opus"]);
 });
 
 test("a read-only Claude start writes <root>/host/read-only/<id>.json (0600, folder 0700) and starts on it; host end removes it", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {
@@ -676,7 +676,7 @@ test("a read-only start of a tool that cannot be held read-only is refused; a Co
   assert.equal(t.calls().some((c) => c.includes("new-session") || c.includes("new-window")), false);
   const x = host.start({ provider: "codex", account: "work", configDir: "/cfg", cwd: root, bin: "codex", readOnly: true, args: ["--sandbox", "read-only", "--ask-for-approval", "never"] }, "agent-nexus");
   assert.equal(host.record(x.key)?.readOnly, true);
-  assert.equal(fs.existsSync(path.join(root, "host", "read-only", `${x.sessionId}.json`)), false, "Codex needs no file");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "host", "read-only", `${x.sessionId}.json`), "utf8")), { readOnly: true, provider: "codex" }, "Codex gets a marker, no settings");
 });
 
 test("a read-only session restarts read-only: its own file, --strict-mcp-config and plan again", { skip: process.platform === "win32" ? "the recording tmux stand-in is a shell script" : false }, () => {

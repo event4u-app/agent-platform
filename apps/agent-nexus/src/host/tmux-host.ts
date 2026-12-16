@@ -28,6 +28,7 @@ import { programStatusFile } from "../program-status.js";
 import { existingSessionBrowserArgs, removeSessionBrowser } from "../agent-seat-session.js";
 import { readTmuxRegistry, tmuxArg, tmuxDir, type TmuxRegistry } from "../tmux.js";
 import { SESSION_ENV_ID, tmuxEnvironmentOverlay } from "../environment-session.js";
+import { codexMcpOffArgs } from "./codex-mcp.js";
 
 export const HOST_SESSION = "host";
 
@@ -138,17 +139,27 @@ function isSession(v: unknown): v is HostedSession {
  * started here is named `<account>:<first 8 of the id>` and its argv carries the
  * id (`--session-id`, or `--resume` after a respawn), so its key is
  * `claude/<account>/<id>`. Codex and Antigravity argv name no session: those
- * windows are left out (and listed as unregistered). Pure.
+ * windows are left out (and listed as unregistered) — except a read-only Codex
+ * session, whose marker names its id. `readOnly` maps the ids of read-only
+ * sessions (their files under `host/read-only/`) to their tool: such an entry
+ * comes back read-only in plan, so no later restart reopens a judge (swarm 4.5). Pure.
  */
-export function rebuildRegistry(windows: readonly Pick<TmuxWindow, "window" | "name" | "cwd" | "command">[], now = new Date()): Record<string, HostedSession> {
+export function rebuildRegistry(windows: readonly Pick<TmuxWindow, "window" | "name" | "cwd" | "command">[], now = new Date(), readOnly: ReadonlyMap<string, string> = new Map()): Record<string, HostedSession> {
   const out: Record<string, HostedSession> = {};
+  const judge = { readOnly: true as const, startMode: "plan" };
   for (const w of windows) {
     const named = /^([^/:\s]+):([0-9a-f]{8})$/i.exec(w.name);
     if (!named) continue;
     const id = /(?:^|\s)--(?:session-id|resume)\s+([0-9a-f][0-9a-f-]{7,63})(?=\s|$)/i.exec(w.command)?.[1];
-    if (!id || !id.toLowerCase().startsWith(named[2]!.toLowerCase())) continue;
+    if (!id || !id.toLowerCase().startsWith(named[2]!.toLowerCase())) {
+      const codex = [...readOnly].filter(([rid, tool]) => tool === "codex" && rid.toLowerCase().startsWith(named[2]!.toLowerCase())).map(([rid]) => rid);
+      if (codex.length !== 1) continue;
+      const key = `codex/${named[1]}/${codex[0]}`;
+      out[key] = { key, provider: "codex", account: named[1]!, sessionId: codex[0]!, window: w.window, cwd: w.cwd, startedAt: now.toISOString(), ...judge };
+      continue;
+    }
     const key = `claude/${named[1]}/${id}`;
-    out[key] = { key, provider: "claude", account: named[1]!, sessionId: id, window: w.window, cwd: w.cwd, startedAt: now.toISOString() };
+    out[key] = { key, provider: "claude", account: named[1]!, sessionId: id, window: w.window, cwd: w.cwd, startedAt: now.toISOString(), ...(readOnly.has(id) ? judge : {}) };
   }
   return out;
 }
@@ -197,7 +208,7 @@ export interface HookSettings {
 
 /** {@link HookSettings} for a read-only (judge) session: one file, since two `--settings` do not merge. */
 export interface ReadOnlySettings extends HookSettings {
-  sandbox: { enabled: true; autoAllowBashIfSandboxed: true; allowUnsandboxedCommands: false; filesystem: { denyWrite: string[] } };
+  sandbox: { enabled: true; failIfUnavailable: true; autoAllowBashIfSandboxed: true; allowUnsandboxedCommands: false; filesystem: { denyWrite: string[] } };
 }
 
 /** The tools a read-only start can hold: Claude through its settings, Codex through its sandbox. */
@@ -368,7 +379,7 @@ export class TmuxHost {
     const prefix = `${path.basename(this.registryFile)}.unreadable-`;
     const old = fs.readdirSync(dir).filter((n) => n.startsWith(prefix)).sort();
     for (const n of old.slice(0, Math.max(0, old.length - KEEP_UNREADABLE))) fs.rmSync(path.join(dir, n), { force: true });
-    const reg = rebuildRegistry(windows);
+    const reg = rebuildRegistry(windows, new Date(), this.readOnlyMarks());
     this.writeRegistry(reg);
     const left = windows.length - Object.keys(reg).length;
     this.notice(
@@ -459,13 +470,14 @@ export class TmuxHost {
    * A read-only (judge) session's settings (swarm 4.5; spike 0.2b): the hooks
    * settings unchanged, plus Claude's write tools denied and Bash kept in a
    * sandbox that may not write the folder (its path and its real path) and never
-   * runs a command outside it. Plan mode alone does not stop a Bash write. Pure.
+   * runs a command outside it, and that refuses to start at all without a
+   * working sandbox (review H3). Plan mode alone does not stop a Bash write. Pure.
    */
   static readOnlySettings(base: HookSettings, cwd: string, realCwd: string): ReadOnlySettings {
     return {
       hooks: base.hooks,
       permissions: { deny: [...new Set([...base.permissions.deny, "Write", "Edit", "NotebookEdit"])] },
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [...new Set([cwd, realCwd])] } },
+      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [...new Set([cwd, realCwd])] } },
     };
   }
 
@@ -479,20 +491,14 @@ export class TmuxHost {
     return /^[0-9a-f-]{8,64}$/i.test(sessionId) ? path.join(this.readOnlyDir(), `${sessionId}.json`) : null;
   }
 
-  /** Writes a read-only session's settings file (temp file and rename, 0600 in a 0700 folder); throws when it cannot. */
-  private writeReadOnlySettings(sessionId: string, cwd: string, bin: string): string {
+  /** Writes a read-only session's file (temp file and rename, 0600 in a 0700 folder); throws when it cannot. */
+  private writeReadOnlyFile(sessionId: string, body: unknown): string {
     const file = this.readOnlySettingsFile(sessionId);
     if (!file) throw new Error("bad session id");
-    let real = cwd;
-    try {
-      real = fs.realpathSync.native(cwd);
-    } catch {
-      /* the folder is checked by the caller; its own path is fenced either way */
-    }
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     try {
-      fs.writeFileSync(tmp, JSON.stringify(TmuxHost.readOnlySettings(this.hookSettings(bin), cwd, real), null, 2) + "\n", { mode: 0o600 });
+      fs.writeFileSync(tmp, JSON.stringify(body, null, 2) + "\n", { mode: 0o600 });
       fs.renameSync(tmp, file);
     } catch (e) {
       fs.rmSync(tmp, { force: true });
@@ -501,7 +507,46 @@ export class TmuxHost {
     return file;
   }
 
-  /** Removes a read-only session's settings file (host end). */
+  /** Writes a read-only Claude session's settings file; throws when it cannot. */
+  private writeReadOnlySettings(sessionId: string, cwd: string, bin: string): string {
+    let real = cwd;
+    try {
+      real = fs.realpathSync.native(cwd);
+    } catch {
+      /* the folder is checked by the caller; its own path is fenced either way */
+    }
+    return this.writeReadOnlyFile(sessionId, TmuxHost.readOnlySettings(this.hookSettings(bin), cwd, real));
+  }
+
+  /**
+   * The ids of the read-only sessions with a file under `host/read-only/`, with their tool:
+   * a Codex marker says `"provider": "codex"`, anything else (a Claude settings file, one that
+   * cannot be read) counts as Claude — read-only either way. Only regular files; never a link.
+   */
+  private readOnlyMarks(): Map<string, string> {
+    const dir = this.readOnlyDir();
+    const out = new Map<string, string>();
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return out;
+    }
+    for (const n of names) {
+      const id = /^([0-9a-f-]{8,64})\.json$/i.exec(n)?.[1];
+      if (!id) continue;
+      try {
+        if (!fs.lstatSync(path.join(dir, n)).isFile()) continue;
+        const body = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8"));
+        out.set(id, body && body.provider === "codex" ? "codex" : "claude");
+      } catch {
+        out.set(id, "claude");
+      }
+    }
+    return out;
+  }
+
+  /** Removes a read-only session's settings file or marker (host end). */
   removeReadOnlySettings(sessionId: string): void {
     const file = this.readOnlySettingsFile(sessionId);
     if (file) fs.rmSync(file, { force: true });
@@ -521,26 +566,43 @@ export class TmuxHost {
       return [];
     }
     const keep = new Set([...live].map((id) => `${id}.json`));
-    const gone = names.filter((n) => {
+    // Only regular files, never followed through a link; an entry that cannot be read or removed is
+    // left: the sweep runs before every hosted start and must never stop one (review M5).
+    return names.filter((n) => {
       if (keep.has(n)) return false;
       try {
-        return now - fs.statSync(path.join(dir, n)).mtimeMs >= olderThanMs;
+        const st = fs.lstatSync(path.join(dir, n));
+        if (!st.isFile() || now - st.mtimeMs < olderThanMs) return false;
+        fs.rmSync(path.join(dir, n), { force: true });
+        return true;
       } catch {
         return false;
       }
     });
-    for (const n of gone) fs.rmSync(path.join(dir, n), { force: true });
-    return gone;
   }
 
   /**
    * The settings file a Claude (re)start runs on: a read-only session's own one
    * (written now; throws when it cannot be, never the shared file instead), else
-   * the shared hooks file; null for other tools.
+   * the shared hooks file; null for other tools. A read-only Codex (re)start
+   * leaves its marker under the same name, so a rebuilt registry still knows it
+   * is a judge (review H6); throws when it cannot be written.
    */
   private settingsFor(provider: string, readOnly: boolean, sessionId: string, cwd: string, bin: string): string | null {
+    if (provider === "codex" && readOnly) {
+      this.writeReadOnlyFile(sessionId, { readOnly: true, provider: "codex" });
+      return null;
+    }
     if (provider !== "claude") return null;
     return readOnly ? this.writeReadOnlySettings(sessionId, cwd, bin) : this.ensureHookSettings(bin);
+  }
+
+  /**
+   * A read-only Codex (re)start's MCP servers turned off (review H5), and its plugins and apps, whose tools are
+   * in neither config file (second review); [] for anything else. Throws to refuse it.
+   */
+  private static readOnlyExtraArgs(provider: string, readOnly: boolean, configDir: string, cwd: string): string[] {
+    return provider === "codex" && readOnly ? ["--disable", "plugins", "--disable", "apps", ...codexMcpOffArgs(configDir, cwd)] : [];
   }
 
   /** Refuses a read-only start a tool cannot hold: anything but Claude, or Codex not pinned at plan. */
@@ -636,7 +698,8 @@ export class TmuxHost {
     }
     let rest = o.args ?? [];
     if (o.readOnly && o.provider === "claude") {
-      // A judge (swarm 4.5): no MCP server but the ones named here, and plan; no other mode in front of the prompt.
+      // A judge (swarm 4.5): no MCP server but the ones named here, no account, project or local settings
+      // (their allow rules, sandbox exclusions and hooks; review H4), and plan; no other mode in front of the prompt.
       const end = rest.indexOf("--");
       const flags = end < 0 ? rest : rest.slice(0, end);
       // A later --settings replaces this one (two never merge), an MCP file adds tools, a skip flag lifts every check.
@@ -645,7 +708,7 @@ export class TmuxHost {
       const dropped = (a: string) => bare.includes(a) || valued.some((f) => a === f || a.startsWith(`${f}=`));
       const kept = flags.filter((a, i) => !dropped(a) && !(i > 0 && valued.includes(flags[i - 1]!)));
       rest = [...kept, ...(end < 0 ? [] : rest.slice(end))];
-      argv.push("--strict-mcp-config", "--permission-mode", "plan");
+      argv.push("--strict-mcp-config", "--setting-sources", "", "--permission-mode", "plan");
     }
     const program = [...argv, ...rest].map(tmuxArg);
     return o.envFile ? ["/bin/sh", "-c", WITH_ENV_FILE, "sh", o.envFile, ...program] : program;
@@ -677,9 +740,10 @@ export class TmuxHost {
     const key = `${o.provider}/${o.account}/${sessionId}`;
     const envArgs = TmuxHost.envArgs(TmuxHost.withSessionEnvironment(o, this.sessionEnvironment), key);
     if (o.readOnly) TmuxHost.checkReadOnly(o.provider, o.args ?? []);
-    // Fails closed: a read-only file that cannot be written stops the start here, before any window.
+    // Fails closed: an MCP config that cannot be read, or a read-only file that cannot be written, stops the start here, before any window.
+    const extra = TmuxHost.readOnlyExtraArgs(o.provider, o.readOnly === true, o.configDir, o.cwd);
     const settings = this.settingsFor(o.provider, o.readOnly === true, sessionId, o.cwd, hookBin);
-    const argv = TmuxHost.programArgv(o, sessionId, settings);
+    const argv = TmuxHost.programArgv(extra.length ? { ...o, args: [...extra, ...(o.args ?? [])] } : o, sessionId, settings);
     const name = windowName(o.account, sessionId);
     // Stamped before the window exists, so its first report is never older than its start.
     const startedAt = new Date().toISOString();
@@ -761,11 +825,12 @@ export class TmuxHost {
     // A read-only session stays read-only through every restart (swarm 4.5), whatever the caller passes.
     const readOnly = cur.readOnly === true || o.readOnly === true;
     if (readOnly) TmuxHost.checkReadOnly(cur.provider, cur.provider === "codex" ? (o.args ?? []) : []);
+    const extra = TmuxHost.readOnlyExtraArgs(cur.provider, readOnly, o.configDir, o.cwd);
     const settings = this.settingsFor(cur.provider, readOnly, cur.sessionId, o.cwd, hookBin);
     // The session's own browser tool file (src/agent-seat-session.ts), if it has one, comes back
     // with every restart (a chat handing the window back, a model change, a takeover). Never to a read-only one.
     const browser = cur.provider === "claude" && !readOnly && !(o.args ?? []).some((a) => a.startsWith("--mcp-config")) ? existingSessionBrowserArgs(this.root, cur.sessionId) : [];
-    const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, readOnly, args: [...browser, ...(o.args ?? [])] }, cur.sessionId, settings);
+    const argv = TmuxHost.programArgv({ ...o, provider: cur.provider, readOnly, args: [...extra, ...browser, ...(o.args ?? [])] }, cur.sessionId, settings);
     const r = this.tmux(["respawn-pane", "-k", "-t", cur.window, "-c", tmuxDir(o.cwd), ...TmuxHost.envArgs(TmuxHost.withSessionEnvironment({ ...o, provider: cur.provider }, this.sessionEnvironment), nextKey), "--", ...argv]);
     if (!r.ok) throw new Error(`tmux could not restart the session: ${r.err}`);
     // The window's name says its account: a rebuilt registry reads it, and must not file this window under the old one.
@@ -893,6 +958,11 @@ export class TmuxHost {
   /** The registry's record of a hosted session, or null; reads the file only, never tmux. */
   record(key: string): HostedSession | null {
     return this.readRegistry()[key] ?? null;
+  }
+
+  /** Every record in the registry, whether its window runs or not; reads the file only, never tmux (an unreadable one is recovered first). */
+  records(): HostedSession[] {
+    return Object.values(this.readRegistry());
   }
 
   /**

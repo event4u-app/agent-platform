@@ -34,6 +34,7 @@ import { appendEvent, bridgeLineage, childrenOf, clearedRecord, eventFile, lastH
 import { SUBAGENT_STALE_MS } from "../hook-intake.js";
 import { InputLeases, LeaseHeld, type Holder } from "../host/lease.js";
 import { TmuxHost, type HostedRow, type HostedSession } from "../host/tmux-host.js";
+import { judgeOf, JUDGE_STAYS } from "../host/judge.js";
 import { logDebug } from "../debug-log.js";
 import { inheritedMode } from "../bridge/permission-mode.js";
 import { restoreAfterChat } from "./view.js";
@@ -726,6 +727,10 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const found = resolveSession(arg) ? target(arg) : hostedTarget(arg, hosted);
     if (!found) return refuse(arg, `no Claude or Codex session ${arg}`);
     t = found;
+    // A judge's conversation (swarm 4.5) is never resumed in a chat, even once its program ended: the chat
+    // would run it without its read-only settings (review H8). The registry is read, not tmux.
+    const judge = judgeOf(t.key, new TmuxHost(ROOT).records(), resolveSession(t.key)?.conversation?.parts);
+    if (judge) return refuse(t.key, `${judge.key}: ${JUDGE_STAYS}`);
     // Its window in Agent Nexus runs the program (any provider): the chat starts only once the window is parked for it.
     if (terminalHolds(t.key, hosted, resolveSession(t.key)?.conversation?.parts)) return refuse(t.key, `${t.key} is open in its terminal in Agent Nexus; switch it to the chat there`);
     if (runsElsewhere(t)) return refuse(t.key, `${t.key} is running in a terminal; open it there, or take it over first`);

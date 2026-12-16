@@ -67,6 +67,9 @@ test("host start --read-only: Claude runs on its own settings file, --strict-mcp
     assert.equal(argv.filter((a) => a === "--settings").length, 1);
     assert.equal(argv[argv.indexOf("--settings") + 1], file);
     assert.ok(argv.includes("--strict-mcp-config"), argv.join(" "));
+    // H4: no account, project or local settings; the empty value reaches the program through tmux as one argument.
+    assert.equal(argv.filter((a) => a === "--setting-sources").length, 1);
+    assert.equal(argv[argv.indexOf("--setting-sources") + 1], "");
     assert.equal(argv[argv.indexOf("--permission-mode") + 1], "plan");
     assert.ok(!argv.some((a) => a.startsWith("--mcp-config")), argv.join(" "));
     assert.equal(s.readOnly, true);
@@ -88,7 +91,8 @@ test("host start --read-only: Codex runs in its read-only sandbox with approval 
     const argv = f.argvOnce();
     assert.equal(argv[argv.indexOf("--sandbox") + 1], "read-only");
     assert.equal(argv[argv.indexOf("--ask-for-approval") + 1], "never");
-    assert.equal(fs.existsSync(path.join(f.root, "host", "read-only")), false, "Codex needs no settings file");
+    // No settings file: a marker a rebuilt registry reads (review H6).
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.root, "host", "read-only", `${JSON.parse(r.stdout).sessionId}.json`), "utf8")), { readOnly: true, provider: "codex" });
 
     const agy = f.cli("host", "start", "work", "--provider", "antigravity", "--cwd", f.work, "--no-worktree", "--read-only", "--json");
     assert.notEqual(agy.status, 0);
