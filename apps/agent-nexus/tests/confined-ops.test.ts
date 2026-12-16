@@ -616,6 +616,78 @@ test("confineBelow: makes plain sub-folders; a link among them, or a moved paren
   assert.deepEqual(fs.readdirSync(elsewhere).filter((n) => n !== "linked"), []);
 });
 
+/** `fn` with `after` called once, right after the first `mkdirSync` of `name` (a plain name, as the held make uses). */
+function afterMkdir(name: string, after: () => void, fn: () => void): void {
+  const saved = nodeFs.mkdirSync;
+  let done = false;
+  (nodeFs as { mkdirSync: unknown }).mkdirSync = function (this: unknown, ...a: unknown[]) {
+    const r = (saved as (...x: unknown[]) => unknown).apply(this, a);
+    if (!done && String(a[0]) === name) {
+      done = true;
+      after();
+    }
+    return r;
+  };
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    (nodeFs as { mkdirSync: unknown }).mkdirSync = saved;
+    syncBuiltinESMExports();
+  }
+  assert.ok(done, `${name} was made`);
+}
+
+test("confineBelow (5.5s): a folder put at the name right after it was made is refused when it is not empty, and nothing is written into it", () => {
+  const root = realTmp("asw-ops-root-");
+  const c = confineDir(root, ["v"], msg);
+  const other = realTmp("asw-ops-other-");
+  fs.writeFileSync(path.join(other, "theirs"), "theirs");
+  afterMkdir("x", () => {
+    fs.rmdirSync(path.join(c.dir, "x"));
+    fs.renameSync(other, path.join(c.dir, "x"));
+  }, () => assert.throws(() => confineBelow(c, ["x", "y"], msg), /replaced right after it was made/));
+  assert.deepEqual(fs.readdirSync(path.join(c.dir, "x")), ["theirs"]);
+});
+
+test("confineBelow (5.5s): a parent swapped for another folder between its check and the make gets nothing made in it", { skip: process.platform === "win32" ? "Windows refuses to rename a folder held as the working directory" : false }, () => {
+  const root = realTmp("asw-ops-root-");
+  const c = confineDir(root, ["v"], msg);
+  const sub = confineBelow(c, ["x"], msg);
+  const foreign = realTmp("asw-ops-foreign-");
+  fs.writeFileSync(path.join(foreign, "theirs"), "theirs");
+  let swapped = false;
+  const saved = nodeFs.lstatSync;
+  // The parent `x` is checked (stillConfined: realpath, then lstat by path); right after that check it is swapped.
+  (nodeFs as { lstatSync: unknown }).lstatSync = function (this: unknown, ...a: unknown[]) {
+    const r = (saved as (...x: unknown[]) => unknown).apply(this, a);
+    if (!swapped && String(a[0]) === sub.dir) {
+      swapped = true;
+      fs.renameSync(sub.dir, path.join(root, "x-moved"));
+      fs.renameSync(foreign, sub.dir);
+    }
+    return r;
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => confineBelow(sub, ["y"], msg), /changed/);
+  } finally {
+    (nodeFs as { lstatSync: unknown }).lstatSync = saved;
+    syncBuiltinESMExports();
+  }
+  assert.ok(swapped);
+  assert.deepEqual(fs.readdirSync(sub.dir), ["theirs"], "nothing was made in the folder swapped in");
+});
+
+test("confineBelow (5.5s): fresh refuses a folder already at the last name", () => {
+  const root = realTmp("asw-ops-root-");
+  const c = confineDir(root, ["v"], msg);
+  fs.mkdirSync(path.join(c.dir, "x"));
+  assert.throws(() => confineBelow(c, ["x"], msg, { fresh: true }), /is taken/);
+  assert.equal(confineBelow(c, ["x"], msg).dir, path.join(c.dir, "x"));
+  assert.equal(confineBelow(c, ["y"], msg, { fresh: true }).dir, path.join(c.dir, "y"));
+});
+
 function sourceTree(): string {
   const src = path.join(realTmp("asw-ops-src-"), "session");
   fs.mkdirSync(path.join(src, "sub", "deeper"), { recursive: true });

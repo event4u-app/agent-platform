@@ -602,7 +602,8 @@ function copyHeld(
   if (unsettled(store, key)) throw new Error(`an earlier copy of ${key} is not settled yet (it is kept as it is); nothing was copied`);
   const tmpName = `${sessionId}.tmp-${process.pid}`;
   removeAside(acc, tmpName);
-  const tmp = confineBelow(acc, [tmpName], (d) => `${d} is a link; ${acc.message}`);
+  // Made by this copy (5.5s): a folder put at the staging name after the remove above is refused, never written into.
+  const tmp = confineBelow(acc, [tmpName], (d) => `${d} is a link; ${acc.message}`, { fresh: true });
   let bytes: number;
   let sha: string;
   // Once its publication is recorded, the staged copy is the settling's to finish or take back (5.5n), never this catch's:

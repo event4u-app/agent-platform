@@ -412,14 +412,8 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   in its removals (its bytes still count toward the size cap, as a kept copy's do), and a clear leaves its row, its folders and its record, names them in `left`, and
   releases no keep of a conversation one of whose parts it is. Its way out is the person removing the folder
   settling cannot place (the error names the conversation); the next operation then settles it.
-  Trusted (5.5r review, 5.5s): every step here is a look followed by an act by name, so a process of
-  the same user that swaps an entry between the two gets its entry acted on: between
-  `renameConfined`'s first look and first rename, between its identity check of the aside name and
-  its second rename (or rollback), between `retire`'s look at the committed copy and its removal of
-  the old one (or a stop at the old copy's removal followed by the committed copy taken away), between
-  `published`'s look and the row's upsert, between a pass's look and its record drop, and between
-  `accountGone`'s looks down the path; Node has no rename, remove or lookup bound to an identity or a
-  held descriptor. A row written before 5.5r carries no folder identity, so its old copy is still
+  Every step here is a look followed by an act by name; how a replaced entry between the two stays a
+  safe failure is the protocol below (5.5s). A row written before 5.5r carries no folder identity, so its old copy is still
   recognised by its transcript's hash and size. A clear's auto-keep opt-out of a conversation is
   written for the part it cleared even when another part is unsettled: it records the person's clear. A Nexus of 5.5p running at the same time as this one settles a 5.5r record by its own rules
   (publishing the staged copy, stranding the old one under its own name); versions are not run side
@@ -472,6 +466,53 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   can both go on), unchanged. Tests: `NX:tests/plain-read.test.ts` (the folder swapped after every
   step of taking, holding and releasing, a stale lock of the same name seeded behind the link; a
   lock taken over while held left to its taker).
+- **The vault's looks and acts — the protocol** (environment-repository 5.5s, 2026-12-16). Every
+  vault step looks at an entry by its plain name in the held account folder (its identity: device
+  and inode) and then acts by that name. Node binds no act to the entry looked at, and `renameat`,
+  `unlinkat` and `fstatat` would not either (they bind the folder a name is looked up in, not the
+  entry), so a process of the same user can replace the entry between the look and the act. The
+  protocol does not close that moment; it makes an act that lands on a replaced entry a safe
+  failure. Each act is one of four kinds, each with its rule:
+  - *Remove*: through the aside rename. The entry is moved to a fresh aside name and its identity is
+    checked there before anything is removed; a recursive remove checks each folder again as it
+    holds it. A replaced entry is put back under its name (or left under the aside name, which
+    `recoverAsides` finishes only for the inode its tag records), never removed.
+  - *Rename onto a vault name*: a rename never replaces a folder with content, and what arrived at
+    the name is checked by its identity before anything names it — `published`'s look inside the
+    row's write transaction, settling's next pass. A replaced entry that arrived is moved back to the
+    staging name by its identity, or stays with the publication recorded; no row names it.
+  - *Make* (the staging folder and the folders below it, `confineBelow`): each folder is made and
+    looked at by its plain name inside its parent held, so a parent swapped meanwhile gets nothing
+    made in it; a folder this call made is taken only while it is empty when looked at, and the
+    staging folder must be one this call made (`fresh`). A folder with content put at the name
+    between the make and the look is refused, never written into. (New in 5.5s: before, the make
+    and the look were by full path, and a sweep wrote a copy's files into a folder swapped in there.)
+  - *Row write*: the row names its folder by the identity recorded when the copy was built, and every
+    later reader (restore, `retire`, settling, `isRowFolder`) compares that identity. An entry
+    replaced after the upsert is refused by the reader, never served as the copy.
+
+  What each operation guarantees: on success the act reached the entry looked at and every identity
+  check passed. On a replaced entry the operation throws, or settling leaves the publication
+  recorded; the foreign entry is never removed (unless the vault looked at it at one of its own
+  names, below) and never written, and no row or record names it. On interruption (a crash, a
+  kill) the publication record (5.5n) and `recoverAsides` hold what was under way, and the
+  account's next operation settles it from fresh looks.
+
+  Trusted, named rather than closed: the vault's names are its own (5.5r), so an entry the vault
+  *looked at* there that is no copy of it — a link, a file, an unknown folder — is removed by the
+  identity seen; a replaced entry may be *moved* inside the account folder by a rename back (moved,
+  not lost); an *empty* folder put at a name between its make and its look is taken (it cannot be
+  told from the one made and holds nothing); and `accountGone` decides "not there" only on ENOENT,
+  which drops records and rows whose folders are gone, never a folder. Tests:
+  `NX:tests/vault-look-act.test.ts` (a copy replacing the copy, a first copy, a restore, retention
+  and a clear: after every fs and store step each entry of the account folder is replaced by a
+  foreign folder, the entry moved out of the vault; the foreign folder is never removed without
+  being looked at, never written, never named by a row or record, after the operation and after
+  the next settle; red on the copy and the first copy with the earlier `confineBelow`),
+  `NX:tests/confined-ops.test.ts` (`confineBelow`: a folder with content put at the name right after
+  the make, a parent swapped between its check and the make, `fresh`; each red with the earlier one).
+  On Windows a held folder cannot be renamed, so fewer swaps happen there; the sweep runs on all three
+  CI platforms.
 
 ## A removal claims the tree first (tree 4.7, 2026-12-13)
 

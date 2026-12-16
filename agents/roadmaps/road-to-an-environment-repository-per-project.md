@@ -498,6 +498,8 @@ reaches every member's sessions.
       back only if a measurement of `/proc/self/fd`, macOS `/.vol` and Windows handle pinning fails where the store is
       in reach, and then as an in-process addon for the vault alone that fails closed. Record (gitignored):
       `agents/runtime/council/responses/native-helper-5-5.md`.
+      progress (2026-12-16): 5.5s done by the protocol the council asked for (below); what remains is 5.5f's writes and
+      5.5m's store database and held-lock residue.
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
@@ -1061,7 +1063,7 @@ reaches every member's sessions.
       row identity, retire guard, account walk, conversation parts, crash-sweep classification) or recorded (the aside
       rename's second step, a 5.5p process alongside, an unrelated aside holding the account); pass 2 fixed the restore
       identity, the pre-record removal and the rollback over an arrived entry; the remaining look-then-act windows are 5.5s.
-- [ ] **5.5s The vault's looks and acts by name** (from 5.5r's Codex review, both passes): every vault step is a look
+- [x] **5.5s The vault's looks and acts by name** (from 5.5r's Codex review, both passes): every vault step is a look
       followed by an act by plain name in the held account folder, so a process of the same user that swaps an entry in
       between gets its entry acted on: `renameConfined`'s first look and first rename, its aside check and second rename
       (or rollback), `retire`'s look at the committed copy and its removal of the old one (and a stop at that removal
@@ -1077,6 +1079,18 @@ reaches every member's sessions.
       it was replaced in between (on Windows a rename or delete on an open handle binds the entry itself), stated for
       success, failure and interruption, and proven by a sweep that replaces the entry between each look and its act on
       every platform. No primitive counts as closing it before that protocol exists.
+      done (2026-12-16): the protocol is ADR-012 § The vault's looks and acts — the protocol. It does not bind an act to
+      the entry; each of the four act kinds (remove through the aside rename, rename onto a vault name checked by
+      identity before anything names it, make by plain name in the held parent and taken only empty, row write naming
+      the built folder's identity that every reader compares) makes an act on a replaced entry a safe failure, stated
+      for success, a replaced entry and interruption, with what stays trusted named there. The sweep found one hole and
+      it is closed: `confineBelow` (`packages/app-support`, vendored) made and looked at a folder by its full path, so a
+      staging folder (or its parent) replaced around the make had the copy's files written into the foreign folder; it
+      now makes and looks by plain name in the held parent, takes a made folder only while empty, and the staging
+      folder is `fresh`. Tests: `NX:tests/vault-look-act.test.ts` (copy replacing, first copy, restore, retention,
+      clear; every account entry replaced by a foreign folder after every fs and store step; never removed unlooked,
+      never written, never named, also after the next settle; 2 of 5 red before the fix), `NX:tests/confined-ops.test.ts`
+      (three `confineBelow` cases, each red with the earlier one); CI runs them on macOS, Linux and Windows.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
