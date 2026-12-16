@@ -37,14 +37,18 @@ function facts(key: string): { chat: boolean; hosted: boolean } {
   const leases = new InputLeases(ROOT);
   const lease = leases.read(key);
   let hosted = false;
+  let parked = false;
   if (TmuxHost.available()) {
     try {
-      hosted = !!new TmuxHost(ROOT).windowOf(key);
+      const host = new TmuxHost(ROOT);
+      hosted = !!host.windowOf(key);
+      // Parked for the chat view: its window shows a notice, so the chat owns it even while its lease is gone.
+      parked = hosted && !!host.list().find((r) => r.key === key)?.parked;
     } catch (err) {
       if (!(err instanceof HostUnavailable)) throw err;
     }
   }
-  return { chat: holdsChat(lease, lease ? leases.stale(lease) : true), hosted };
+  return { chat: parked || holdsChat(lease, lease ? leases.stale(lease) : true), hosted };
 }
 
 function report(r: DoorResult, json: boolean): void {
@@ -127,7 +131,7 @@ export async function deliver(
  * answer; a sentence it would not.
  */
 const CHOICE = /^(?:\d{1,3}|\p{L}|yes|no|ja|nein)$/iu;
-function picksAnOption(text: string): boolean {
+export function picksAnOption(text: string): boolean {
   return CHOICE.test(text.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, ""));
 }
 

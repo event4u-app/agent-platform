@@ -17,7 +17,12 @@ import { promptDraft } from "./prompt.js";
 import { parseTmuxVersion, type TmuxHost } from "./tmux-host.js";
 
 /** Typing into a hosted window did not happen; the message says why. */
-export class TypeFailed extends Error {}
+/** `code` tells a caller that must not guess from the sentence why nothing was typed (a remote draft answers it). */
+export class TypeFailed extends Error {
+  constructor(message: string, readonly code: "not-empty" | "menu" | "typing" | "no-multiline" | "failed" = "failed") {
+    super(message);
+  }
+}
 
 /** A person who typed in an attached view this recently is still typing (G3). */
 export const DRAFT_QUIET_MS = 3_000;
@@ -241,7 +246,7 @@ export class InputLeases {
     const giveUp = this.now() + DRAFT_WAIT_MS;
     let seen = lastKey();
     while (this.now() - seen < DRAFT_QUIET_MS) {
-      if (this.now() >= giveUp) throw new TypeFailed(`nothing was sent: someone is typing in it (${key}); it is left for you`);
+      if (this.now() >= giveUp) throw new TypeFailed(`nothing was sent: someone is typing in it (${key}); it is left for you`, "typing");
       this.sleep(250);
       // The wait can outlast LEASE_TTL_MS: renew while waiting, and stop at once if the lease moved.
       this.stillHolder(key, holder);
@@ -308,7 +313,7 @@ export class InputLeases {
     const [pane = "", serverVersion = ""] = tmux(["display-message", "-p", "-t", window, "#{pane_id} #{version}"]).trim().split(/\s+/);
     if (!/^%\d+$/.test(pane)) throw new TypeFailed(`nothing was sent: the pane of ${key} could not be found; copy the clip instead`);
     if (clean.includes("\n") && !bracketFlagKnown(serverVersion)) {
-      throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead (needs tmux 3.7 or later)`);
+      throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead (needs tmux 3.7 or later)`, "no-multiline");
     }
     const buffer = `nexus-clip-${crypto.randomBytes(8).toString("hex")}`;
     // On stdin, never in argv: tmux would read `;` and key names in an argument.
@@ -316,13 +321,13 @@ export class InputLeases {
     try {
       // Every check that is not the screen read runs before it, so the read and the paste are consecutive tmux calls.
       this.stillHolder(key, holder);
-      if (opts.emptyInput && lastKey() > seen) throw new TypeFailed(`nothing was sent: someone typed in it while it was being sent (${key}); it is left for you`);
+      if (opts.emptyInput && lastKey() > seen) throw new TypeFailed(`nothing was sent: someone typed in it while it was being sent (${key}); it is left for you`, "typing");
       // Read last, after the G3 wait and the load: a menu can open during either.
       const input = promptDraft(tmux(["capture-pane", "-p", "-e", "-J", "-t", pane]));
-      if (input.menu) throw new TypeFailed(MENU_SENTENCE(key));
+      if (input.menu) throw new TypeFailed(MENU_SENTENCE(key), "menu");
       if (opts.emptyInput) {
-        if (!input.found) throw new TypeFailed(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`);
-        if (input.draft) throw new TypeFailed(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`);
+        if (!input.found) throw new TypeFailed(`nothing was sent: ${key} shows no input line to type into right now; type it in its window`, "not-empty");
+        if (input.draft) throw new TypeFailed(`nothing was sent: your draft is in the way in ${key} ("${input.draft.length > 40 ? `${input.draft.slice(0, 39)}…` : input.draft}"); send or clear it there first`, "not-empty");
       }
       // -p bracketed (one paste, however many lines), -r keeps \n (tmux would turn it into \r), -d deletes the buffer.
       const paste = `paste-buffer -p -r -d -b ${buffer} -t ${pane}`;
@@ -337,8 +342,8 @@ export class InputLeases {
         pasteChecked,
       ]);
       const printed = out.split("\n").map((l) => l.trim());
-      if (printed.includes(MENU_OPEN)) throw new TypeFailed(MENU_SENTENCE(key));
-      if (printed.includes(REFUSED)) throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead`);
+      if (printed.includes(MENU_OPEN)) throw new TypeFailed(MENU_SENTENCE(key), "menu");
+      if (printed.includes(REFUSED)) throw new TypeFailed(`nothing was sent: ${key} does not take a multi-line paste; copy the clip instead`, "no-multiline");
     } catch (err) {
       host.run(["delete-buffer", "-b", buffer]);
       throw err;

@@ -400,8 +400,26 @@ on the owner's macOS (O4 is decided, arena 2026-12-12).
       `gui/src/v3/settings-clip-devices.test.tsx`, `cli-allowlist.test.ts`;
       contract § Devices and collection merge). No log compaction yet: over
       20,000 ops a sync is refused `too-large`.
-- [ ] **4.6 Draft into a remote session** only on O6.
+- [x] **4.6 Draft into a remote session** only on O6.
       O6 decided default (council 2026-12-15, above): a setting, default off, inbox first, with the listed conditions. Order: first a test against the real-sshd fixture of 4.5 (`clips-devices-sshd.test.ts`) showing that the remote insert cannot submit (newlines included), that the lease is checked remotely at typing time, and that a non-empty input falls back to the inbox; if any of these cannot be shown, 4.6 stays inbox only and records why. No question blocks it now.
+      done (2026-12-15): `clip send <ID> <HOST> --draft <SESSION>` (paired hosts only, a session key only, both checked
+      before anything is sent) puts the clip into the far Inbox exactly as 4.4, then a second `ssh … clip
+      draft-receive --json` names that Inbox clip; the far side alone decides behind `remote clip-drafts on|off`
+      (default off, a raise; Settings › Clips › Paired machines in English and German, allowlist
+      `remote-clip-drafts`): only a `remote:ssh` text clip in Inbox with the sent sha-256, never a chat (`chat-open`:
+      the window alone knows if its box is empty), the input lease taken there at typing time, `InputLeases.paste`
+      with `emptyInput` (control characters and CR removed, bracketed paste, no menu, no bare choice, never Enter), a
+      tmux `@nexus-draft` marker and status line with source and time. Shown on a real sshd and a real tmux
+      (`tests/clips-draft-sshd.test.ts`, fixture of 4.4/4.5 extended with the far tmux socket): CR, ETX and an early
+      paste end arrive as one bracketed paste without CR; a held far lease, a half-written input, an unhosted session,
+      a bare choice and the switch off all leave the clip in the Inbox and type nothing; the switch and the
+      empty-input check were each neutralised once and their tests went red. Unit tests on every platform
+      (`tests/clips-draft.test.ts`), window (`gui/src/v3/settings-clip-devices.test.tsx`, `feeds.test.ts`,
+      `cli-allowlist.cases.json`); contract § Draft into a session on another machine (O6), threat-model rows.
+      Review (Codex, two passes): a session parked for the chat view with its bridge lease gone was typed into
+      (red on a real tmux, now `chat-open`); the same lease-only check sat in local `clip paste --into` and `send`,
+      fixed there too (`tests/parked-local-input.test.ts`); a failure after the paste no longer turns into a
+      refusal that a retry would type twice.
 
 ## Phase 5 — The bar (on 0.13)
 

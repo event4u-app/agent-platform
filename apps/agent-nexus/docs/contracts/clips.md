@@ -479,7 +479,8 @@ the other side is `agent-nexus clip receive`, started by the owner's sshd.
   `agent-nexus` is not on the PATH a command run over ssh gets), `timeout`,
   `bad-reply`.
 - **Receiving runs nothing else:** no paste, no send into a session, no model.
-  History is not replicated; only the one clip moves.
+  History is not replicated; only the one clip moves. Typing into a session is
+  the separate, opt-in call of § Draft into a session on another machine.
 - **Way out:** `agent-nexus remote clips off` on a machine stops it sending
   and receiving clips; received clips go as above; `uninstall --force`
   removes `remote.json` with the root.
@@ -487,6 +488,69 @@ the other side is `agent-nexus clip receive`, started by the owner's sshd.
   `clip receive` is a narrow convenience, not a sandbox. The receiver trusts
   nothing in the frame but checks it as above; the sender trusts the reply only
   for the id it names.
+
+## Draft into a session on another machine (O6)
+
+`agent-nexus clip send <ID|ALIAS> <HOST> --draft <SESSION>` (`src/commands/clip-draft.ts`)
+puts the clip into a hosted session on the other machine as a draft that is
+sent from there by hand. Decided default (council 2026-12-15, roadmap O6): a setting,
+off by default, built on top of the Inbox.
+
+- **Switch:** `agent-nexus remote clip-drafts on|off` on the machine that is
+  typed into (`remote.json` `clipDrafts`, default `false`, shown by `remote
+  status` and `remote --json`; Settings › Clips › Paired machines has the same
+  switch). Turning it on is a raise (`docs/contracts/remote.md`): refused from
+  inside an agent session and where the process table cannot be read. It needs
+  `remote clips on` on both sides as well.
+- **Before anything is sent:** SESSION must be a hosted session key,
+  `^[a-z][a-z0-9-]{0,31}/[A-Za-z0-9._@+-]{1,64}/[A-Za-z0-9-]{8,64}$`
+  (`bad-session`), and HOST must be in this machine's paired list (`clip devices
+  add`, else `not-paired`). The sender writes the target to stderr before it dials.
+- **Inbox first:** the clip goes exactly as in § To another machine. Only once
+  the receiver answers that the clip is in Inbox does a second call run: `ssh -o
+  BatchMode=yes -o ConnectTimeout=15 -- <HOST> agent-nexus clip draft-receive
+  --json`, with one JSON line on stdin `{v:1, clip, sha256, session, from}`
+  (`clip` the Inbox id the receiver named, `from` this machine's host name cut to
+  `[A-Za-z0-9_-]`, else `another-machine`). A file or image clip, or a clip the
+  receiver could not file in Inbox, is not drafted (`not-text`, `not-in-inbox`).
+  A failed draft never loses the clip: it is in the Inbox either way.
+- **The far side decides alone**, in this order, each refusal answering a reason
+  and typing nothing: `remote clips` off (`off`), `clip-drafts` off
+  (`drafts-off`, before stdin is read), clips off; a frame at most 4 KiB, strict
+  (unknown field, version, pattern → `bad-input`); both switches read again; the
+  clip must be a text clip in Inbox with the source `remote:ssh` whose UTF-8
+  bytes hash to `sha256` (`not-found` otherwise: never any other clip there); the
+  guard again (`secret`); a bare menu choice such as `1` or `y` (`choice`); a
+  session whose input a chat bridge holds (`chat-open`: the window alone knows
+  whether its message box is empty, so it is the Inbox only); a session tmux
+  does not host there (`not-hosted`).
+- **Typing:** the far side takes the session's input lease itself at that
+  moment (holder `remote-draft-<pid>`, kind `remote`); a live holder refuses it
+  `lease-held`, and a lease that moves while it waits too. Then
+  `InputLeases.paste` with `emptyInput` (§ Into a hosted terminal): the G3 wait
+  for a person typing (`typing`), an empty input line only (`not-empty` for a
+  draft there or no input line), no open menu, looked for in the screen read and
+  by the server in the same command as the paste (`menu`), control characters
+  stripped, carriage returns turned into line feeds, final line feeds dropped,
+  one bracketed paste, a multi-line clip only where the pane's
+  `bracket_paste_flag` is on (`no-multiline`), never Enter. The lease is released
+  afterwards.
+- **Marker:** the window gets the tmux option `@nexus-draft` = `draft from <from>
+  at <ISO time>, not sent`, and the same line as a status message for 8 s to
+  clients attached at that moment.
+- **Replies:** the far side answers `{v:1, ok:true, session}` or `{v:1,
+  ok:false, reason, message}` (exit 2); the sender accepts success only for the
+  session it named (`bad-reply`). `clip send` keeps exit 0 once the clip arrived
+  and adds `draft: {ok:true, host, session}` or `draft: {ok:false, reason,
+  message}`.
+- **Way out:** `agent-nexus remote clip-drafts off` there (or `remote clips off`
+  on either side, or `clip devices rm <HOST>` here).
+- **Stated limits:** the empty-input check reads the screen (Claude Code and
+  Codex prompt marks, `src/host/prompt.ts`); a program that draws no such line is
+  refused, never guessed. The status message reaches only clients attached at
+  that moment; the window option stays until the window closes. An ssh login is
+  the owner (§ To another machine): the narrow command limits what this path
+  does, not what an ssh login can do.
 
 ## Devices and collection merge (C9)
 
@@ -659,7 +723,10 @@ there and presses Send.
 
 - **Route.** A chat that holds the session wins, as for `send` (`routeOf`): the
   draft path. Otherwise a hosted session takes the terminal path above,
-  unchanged. Otherwise refused, nothing written: `no-bridge` ("open the chat in
+  unchanged, unless the host registry marks it parked for the chat view: its
+  window shows a notice then, so it is `no-bridge` even when the bridge's lease
+  is gone or stale (`send` routes such a session to its chat the same way;
+  `tests/parked-local-input.test.ts`). Otherwise refused, nothing written: `no-bridge` ("open the chat in
   the window first") when a bridge's lease is left behind or the library knows
   the session as a chat; `not-hosted` for anything else. The route is decided
   before the clip's kind: an image clip into a closed chat is `no-bridge`, and
@@ -797,6 +864,10 @@ there and presses Send.
 | Another local user reads the store | disk | folder 0700, files 0600 (POSIX) | `clips-store.test.ts` |
 | Two writers corrupt the store, or both take over a stale lock | concurrency | SQLite `BEGIN IMMEDIATE` (WAL) is the one-writer lock (released by the OS when a process dies); blob writes inside it, blob unlinks in a sweep under it | `clips-store.test.ts` |
 | A clip steers a hosted session (escape sequences, ending the bracketed paste, a carriage return) | terminal send | control characters stripped, bracketed paste, never Enter | `clips-terminal.test.ts`, real tmux test (0.8) |
+| A remote draft lands in the wrong session or on a machine not the owner's | remote draft | exact session key pattern, paired hosts only, ssh BatchMode and known hosts, the far `clip-drafts` switch (off by default, a raise), the target named before dialing, a marker in the far window | `clips-draft.test.ts`, `clips-draft-sshd.test.ts` (real sshd) |
+| A remote draft submits itself or picks a menu option | remote draft | `emptyInput` paste: control characters and carriage returns removed, bracketed paste, never Enter, no menu, no bare choice | `clips-draft-sshd.test.ts` (real sshd and tmux: CR, ETX and an early paste end in the clip arrive as one bracketed paste without CR) |
+| A remote draft races a person or another holder | remote draft | the far side takes the lease at typing time; a live holder or a person typing refuses; the clip stays in Inbox | `clips-draft-sshd.test.ts` |
+| A remote draft names a clip the far machine had for itself | remote draft | only a `remote:ssh` text clip in Inbox with the sent sha-256 (`not-found`) | `clips-draft.test.ts` |
 | A clip's line feeds submit lines in a pane without bracketed paste | terminal send | final line feeds dropped; a multi-line clip is pasted only through one server-side `if-shell -F '#{bracket_paste_flag}'` command, so the check and the paste cannot be split; refused (and the buffer deleted by the server) when the flag is empty or `0`; on a tmux server older than 3.7 (no flag, so an environment variable of that name could answer) or of unknown version a multi-line clip is refused before any buffer — the server's `#{version}` decides, never the client's `tmux -V`; residual: a mode switch the program wrote that tmux has not read yet | `clips-terminal.test.ts`, real tmux tests (0.8 / H1, and a no-terminal server test) |
 | The window's active pane changes between resolving it and the paste | terminal send | the pane id is resolved once; the server-side flag check and `paste-buffer` aim at that `%id`; an unreadable id refuses before any buffer; residual: a server restarted on the same socket (see "What the store does not defend against") | `clips-terminal.test.ts` |
 | `get --out --force` truncates the store through a hard link | `get --out` | after the open the fd is checked: a file with more than one link is refused (`linked`) before its mode or length changes; a FILE ending in a separator is refused (`bad-path`) | `clips-cli.test.ts` |
@@ -997,7 +1068,9 @@ there exits 1, a usage error exits 2.
   window first) or `not-hosted`. A clip is marked used only once it went in.
 - `send <ID|ALIAS> <HOST> [--yes]` and `receive`: § "To another machine (C9)";
   `--yes` lets a picture text recognition did not check go (§ "Text in
-  pictures"). Not run by the app (no allowlist entry).
+  pictures"). Not run by the app (no allowlist entry). `--draft SESSION` and
+  `draft-receive`: § "Draft into a session on another machine (O6)"; the app runs
+  only `remote clip-drafts on|off` (allowlist `remote-clip-drafts`).
 - `devices [list]`, `devices add|rm <HOST>`, `devices show <HOST> [--limit N]`,
   `devices sync <HOST> [--yes]` (`--yes`: § "Text in pictures"); on the far side `remote-list [--limit N]` and `sync`:
   § "Devices and collection merge (C9)". The app runs `devices list`, `devices

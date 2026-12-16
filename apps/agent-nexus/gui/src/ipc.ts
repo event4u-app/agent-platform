@@ -693,6 +693,11 @@ export async function setRemoteSsh(on: boolean): Promise<void> {
   await runCli(["remote", "ssh", on ? "on" : "off"]);
 }
 
+/** `remote clip-drafts on|off`; turning it on is refused inside an agent session, and that refusal is thrown. */
+export async function setClipDrafts(on: boolean): Promise<void> {
+  await runCli(["remote", "clip-drafts", on ? "on" : "off"]);
+}
+
 /** `remote door rm <name>`: the door's key is refused from its next request. */
 export async function removeRemoteDoor(name: string): Promise<void> {
   await runCli(["remote", "door", "rm", name]);

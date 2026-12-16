@@ -133,7 +133,7 @@ test("an approval answered from outside the chat: needs deny, then remote rpc ov
   if (viewRefused) assert.equal(res[0].error.code, "forbidden");
   else assert.equal(res[0].ok, true);
   assert.deepEqual(res[1].error.code, "not_implemented");
-  assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true, clips: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false }, notes: [] });
+  assert.deepEqual(JSON.parse(run("remote", "--json").stdout), { remoteControlAccounts: [], ssh: true, clips: false, clipDrafts: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false }, notes: [] });
 });
 
 test("capabilities in the readouts (5.2): built-ins from their provider, an ACP agent from its initialize answer", gate, async () => {

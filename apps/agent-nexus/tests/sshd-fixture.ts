@@ -81,7 +81,8 @@ function keygen(file: string): void {
   assert.equal(r.status, 0, r.stderr);
 }
 
-export async function startSshd(prefix = "nx-sshd-"): Promise<Sshd> {
+/** `farEnv`: more variables the far side's commands get (a test's own tmux socket); `farPath`: more directories on its PATH. */
+export async function startSshd(prefix = "nx-sshd-", o: { farEnv?: Record<string, string>; farPath?: string[] } = {}): Promise<Sshd> {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const keys = path.join(base, "keys");
   const bin = path.join(base, "bin");
@@ -109,7 +110,7 @@ export async function startSshd(prefix = "nx-sshd-"): Promise<Sshd> {
       "PubkeyAuthentication yes",
       "UsePAM no",
       "PermitUserEnvironment no",
-      `SetEnv ${cfgQuote(`PATH=${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`)} ${cfgQuote(`HOME=${recvHome}`)} ${cfgQuote(`AGENT_SWITCH_HOME=${recvHome}`)}`,
+      `SetEnv ${cfgQuote(`PATH=${[bin, path.dirname(process.execPath), ...(o.farPath ?? []), "/usr/bin", "/bin"].join(":")}`)} ${cfgQuote(`HOME=${recvHome}`)} ${cfgQuote(`AGENT_SWITCH_HOME=${recvHome}`)}${Object.entries(o.farEnv ?? {}).map(([k, v]) => ` ${cfgQuote(`${k}=${v}`)}`).join("")}`,
       "",
     ].join("\n"),
   );
@@ -146,7 +147,7 @@ export async function startSshd(prefix = "nx-sshd-"): Promise<Sshd> {
   return {
     base,
     sendEnv: { ...clean, PATH: `${sbin}${path.delimiter}${process.env.PATH ?? ""}`, AGENT_SWITCH_HOME: sendHome, HOME: sendHome, NO_COLOR: "1" },
-    recvEnv: { ...clean, AGENT_SWITCH_HOME: recvHome, HOME: recvHome, NO_COLOR: "1" },
+    recvEnv: { ...clean, AGENT_SWITCH_HOME: recvHome, HOME: recvHome, NO_COLOR: "1", ...(o.farEnv ?? {}) },
     log: () => sshdLog,
     stop: () => {
       sshd.kill("SIGTERM");

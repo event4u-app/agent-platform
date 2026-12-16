@@ -16,9 +16,9 @@ import { InputLeases, LeaseHeld, NotHolder, TypeFailed, type Holder } from "../h
 import { TmuxHost } from "../host/tmux-host.js";
 import { ROOT } from "../profiles.js";
 
-const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--yes] | send <ID|ALIAS> <HOST> [--yes] | receive [--json] | devices [list] | devices add|rm <HOST> | devices sync <HOST> [--yes] | devices show <HOST> [--limit N] | remote-list [--limit N] | sync [--json]`;
+const USAGE = `agent-nexus clip add [TEXT] [--stdin] [--file PATH] [--name N] [--from-app ID] [--marker M]... | list [--limit N] [--starred] [--collection NAME] | get <ID|ALIAS> [--out FILE [--force]] | search <QUERY> | star <ID> [--off] | rm <ID> | prune | purge --yes | on | off | settings [set <KEY> <VALUE>] | collection list|create|rename|delete|add|remove | alias list|set|rm | stack list|push|next|clear | marks get|set|clear <ID|ALIAS> [--stdin] | transforms | transform <ID|ALIAS> <TRANSFORM> [--sep S] | paste <ID|ALIAS> --into <SESSION> [--yes] | send <ID|ALIAS> <HOST> [--draft SESSION] [--yes] | receive [--json] | draft-receive [--json] | devices [list] | devices add|rm <HOST> | devices sync <HOST> [--yes] | devices show <HOST> [--limit N] | remote-list [--limit N] | sync [--json]`;
 
-const VALUE_FLAGS = new Set(["file", "name", "from-app", "marker", "out", "limit", "collection", "into", "sep"]);
+const VALUE_FLAGS = new Set(["file", "name", "from-app", "marker", "out", "limit", "collection", "into", "sep", "draft"]);
 
 interface Args {
   pos: string[];
@@ -524,6 +524,8 @@ async function paste(a: Args, store: ClipStore | null): Promise<void> {
     hosted = false;
   }
   if (!hosted) return notHosted();
+  // Parked for the chat view: the window shows a notice, not the program; only the chat may take the clip.
+  if (host.list().find((r) => r.key === key)?.parked) return fail(a, "no-bridge", `${key} is open in a chat in the window, but its chat is not answering; open the chat in the window again`);
   if (c.kind !== "text") return fail(a, "not-text", `clip ${c.id} is a ${c.kind}; only text clips paste into a terminal`);
   const leases = new InputLeases(ROOT);
   const holder: Holder = { id: `cli-${process.pid}`, pid: process.pid, kind: "cli" };
@@ -661,7 +663,14 @@ async function run(a: Args): Promise<void> {
     case "send":
     case "receive": {
       const remote = await import("./clip-remote.js");
-      const r = sub === "send" ? await remote.clipSend(a.pos.slice(1), reader, ref, { confirmUnchecked: has(a, "yes") }) : await remote.clipReceive(reader);
+      const draft = flag(a, "draft");
+      const r = sub === "send" ? await remote.clipSend(a.pos.slice(1), reader, ref, { confirmUnchecked: has(a, "yes"), ...(draft !== undefined ? { draft } : {}) }) : await remote.clipReceive(reader);
+      return emit(a, r.body, r.human, r.code);
+    }
+    case "draft-receive": {
+      const { clipDraftReceive } = await import("./clip-draft.js");
+      const { liveRemote } = await import("../remote.js");
+      const r = await clipDraftReceive(reader, liveRemote(), ROOT);
       return emit(a, r.body, r.human, r.code);
     }
     case "devices":
