@@ -66,6 +66,8 @@ export function fromCodexItem(item: unknown, at: string | null = null): AsEvent[
     case "collabAgentToolCall":
     case "subAgentActivity":
       return [{ t: "subagent.started", id, type: str(i.kind) || str(i.tool) || "agent", description: short(str(i.prompt) || str(i.agentPath), 80) }];
+    case "contextCompaction":
+      return [{ t: "notice", id, kind: "compacted", text: "Conversation compacted here" }];
     default:
       return [{ t: "unknown", kind: `codex:${str(i.type) || "item"}` }];
   }

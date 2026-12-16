@@ -30,6 +30,13 @@ test("ladder: agent-config's generator first, then the note, none always last an
   assert.equal(l.ladder[0]!.cost, undefined);
 });
 
+test("ladder: a Codex chat carries a note; agent-config's handoff is out until it is known to reach a thread the window starts", () => {
+  const l = carryLadder({ ...facts, provider: "codex" });
+  assert.equal(l.chosen, "note");
+  assert.deepEqual(l.ladder.map((s) => [s.kind, s.available, s.code]), [["handoff", false, "handoff.unprobed"], ["note", true, "note.available"], ["none", true, "none.available"]]);
+  assert.match(l.ladder[0]!.reason, /Codex thread/);
+});
+
 test("ladder: without agent-config the note is chosen and the reason says why the handoff is out", () => {
   const l = carryLadder({ ...facts, agentConfig: false });
   assert.equal(l.chosen, "note");

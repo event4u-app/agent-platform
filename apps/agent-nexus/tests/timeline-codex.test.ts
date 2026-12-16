@@ -31,3 +31,10 @@ test("codex items: in-progress tools have no result yet; unknown items pass thro
   assert.deepEqual(fromCodexItem(null), [{ t: "unknown", kind: "codex:item" }]);
   assert.deepEqual(fromCodexThread({}), []);
 });
+
+test("codex contextCompaction: the same compacted notice as Claude's, live and from thread/read", () => {
+  const notice = { t: "notice", id: "id-0009", kind: "compacted", text: "Conversation compacted here" };
+  assert.deepEqual(fromCodexItem({ type: "contextCompaction", id: "id-0009", startedAtMs: 1, completedAtMs: 2 }), [notice]);
+  const history = fromCodexThread({ thread: { turns: [{ id: "id-0008", status: "completed", items: [{ type: "contextCompaction", id: "id-0009" }] }] } });
+  assert.deepEqual(history, [notice, { t: "turn.end", ok: true, durationMs: null, costUsd: null }], "no user message, no unknown row");
+});

@@ -559,6 +559,37 @@ export function acpTarget(arg: string | undefined, flags: Record<string, string 
   return { agent, sessionId: parts.sessionId, cwd: s.cwd, key: s.key };
 }
 
+/**
+ * A clear's successor in an ACP chat (write before repoint): its input lease, the conversation edge in the
+ * agent's event ring, the session record — each undone if a later one fails, with a sentence for a person —
+ * and only then the old input is let go. The hook-ring subagent part of `clearGuard` has nothing to read for
+ * ACP (no hooks write that ring), so only its lease part applies.
+ */
+export function acpHandOver(o: { root: string; leases: InputLeases; holder: Holder; agent: string; sessionsFile?: string }, s: Successor): void {
+  try {
+    o.leases.acquire(s.key, o.holder);
+  } catch (err) {
+    throw new Error(`the input of ${s.key} is held elsewhere (${(err as Error).message})`);
+  }
+  try {
+    const lineage = bridgeLineage(s.previousKey, "cleared", s.carry);
+    let written: string | null = null;
+    try {
+      written = lineage ? appendEvent(eventFile(o.root, "acp", o.agent), clearedRecord(s.sessionId, lineage, s.cwd || undefined, new Date().toISOString())) : null;
+    } catch {
+      written = null;
+    }
+    if (written === null) throw new Error(`the conversation edge to ${s.key} could not be recorded`);
+    if (o.sessionsFile) recordAcpSession(o.agent, s.sessionId, s.cwd, o.sessionsFile);
+    else recordAcpSession(o.agent, s.sessionId, s.cwd);
+  } catch (err) {
+    o.leases.release(s.key, o.holder);
+    throw err;
+  }
+  keeperFor(o.root).clear(s.previousKey);
+  o.leases.release(s.previousKey, o.holder);
+}
+
 async function cmdAcpBridge(arg: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   const t = acpTarget(arg, flags);
   const out = (o: BridgeOutput) => process.stdout.write(JSON.stringify(o) + "\n");
@@ -601,6 +632,12 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
           /* a brand-new id: nobody else can hold it */
         }
       },
+      onSuccessor: (s) => {
+        acpHandOver({ root: ROOT, leases, holder, agent: t.agent.id }, s);
+        // The inbox and the lease renewal follow the chat from here on.
+        key = s.key;
+      },
+      clearGuard: () => clearGuard({ root: ROOT, leases, holder, key }),
       onApprovals: (items) => {
         const since = new Date().toISOString();
         const prev = new Map(pendingNow.map((i) => [i.id, i.since]));
@@ -627,7 +664,6 @@ async function cmdAcpBridge(arg: string | undefined, flags: Record<string, strin
     } catch {
       return out({ bridge: "error", message: "not a JSON command" });
     }
-    if (c?.cmd === "clear" || c?.cmd === "compact") return out(unsupportedLine("acp", c.cmd));
     try {
       send(c);
     } catch {
@@ -836,10 +872,10 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     const server = AppServer.spawn(readBinaryPath("codex") ?? providerOf("codex").binary, configDir("codex", t.account), undefined, sessionEnvironmentOverlay(t.cwd));
     spawned(server.pid ?? undefined);
     finished = new Promise((res) => {
-      const b = new CodexBridge({ key: t.key, threadId: t.sessionId, cwd: t.cwd, ...(roots.length ? { roots } : {}), server, out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()), onSession: (id) => sessionNamed(id), onApprovals: (items) => approvals(items) });
+      const b = new CodexBridge({ key: t.key, threadId: t.sessionId, cwd: t.cwd, ...(roots.length ? { roots } : {}), server, out: (o) => (out(o), "bridge" in o && o.bridge === "exit" && res()), onSession: (id) => sessionNamed(id), onSuccessor: (s) => successor(s), clearGuard: () => clearGuard({ root: ROOT, leases, holder, key: t.key }), onApprovals: (items) => approvals(items) });
       send = (c) => b.command(c);
       openNow = () => b.openApprovals;
-      busy = () => b.isRunning;
+      busy = () => b.isRunning || b.isClearing;
       b.start().catch((e: unknown) => {
         const message = e instanceof Error ? e.message : String(e);
         if (resumed && launch && Date.now() - spawnedAt < RESUME_GRACE_MS) recordResumeError(file, launch.id, message);
@@ -913,8 +949,8 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
     } catch {
       return out({ bridge: "error", message: "not a JSON command" });
     }
-    // Codex and ACP clear and compact after their probes (window roadmap 0.2): said, never sent as text.
-    if ((c?.cmd === "clear" || c?.cmd === "compact") && t.provider !== "claude") return out(unsupportedLine(t.provider, c.cmd));
+    // Claude and Codex clear and compact in their bridges; any other agent says so, never sends it as text.
+    if ((c?.cmd === "clear" || c?.cmd === "compact") && t.provider !== "claude" && t.provider !== "codex") return out(unsupportedLine(t.provider, c.cmd));
     if (c?.cmd === "send" && !firstPrompt) {
       firstPrompt = true;
       launch?.write({ firstPromptAt: new Date().toISOString() });

@@ -198,8 +198,8 @@ type Command =
   | { cmd: "set-model"; model: string }
   | { cmd: "set-mode"; mode: "default" | "acceptEdits" | "plan" | "auto" }
   | { cmd: "close"; reason?: "user" }                             // "user": closed on purpose, reads as done
-  | { cmd: "clear"; carry?: BridgeCarry }                          // Claude only; a new session goes on the conversation
-  | { cmd: "compact" };                                            // Claude only: the agent's own /compact
+  | { cmd: "clear"; carry?: BridgeCarry }                          // Claude, Codex, ACP; a new session goes on the conversation
+  | { cmd: "compact" };                                            // Claude, Codex (ACP: compact-refused, unsupported)
 
 interface BridgeCarry {
   kind: "handoff" | "note" | "none";
@@ -235,8 +235,28 @@ until the first message, and says so with `clear-waiting`; the window shows a li
 another bridge takes that part's lease.
 **Compact** sends the agent's own `/compact` as a command: it runs as a turn, with no
 user message in the timeline, and keeps the session id. Refused the same way, as
-`compact-refused`. Codex and ACP answer a clear with an `error` and a compaction with
-`compact-refused`, reason `unsupported` (not available yet).
+`compact-refused`.
+**Codex** (probe 0.2, codex-cli 0.172.0): a clear is refused the same way, runs the
+note turn first the same way, then starts the successor with `thread/start` on the
+same app-server (the old thread stays loaded and untouched); the lease, launch and
+edge move before `session` is written, as for Claude, and a refused `thread/start` or
+a failed hand-over answers `clear-failed`. There is no grace and no `clear-waiting`:
+the thread exists when `thread/start` answers. A compaction is `thread/compact/start`,
+which runs as a turn of its own and draws one `compacted` notice.
+**ACP** (probe 0.2, Antigravity `agy acp` 1.5.31): a clear is `session/new` on the open
+connection, with the same refusals, note turn, order and `clear-failed`; the edge goes
+to the agent's own event ring (`acp/<agent>`). ACP has no compaction:
+`compact-refused`, reason `unsupported`. Any other agent answers both with
+`unsupported`.
+The Claude bridge clears by starting a successor under a minted id even though Claude
+Code's own `/clear` works over `-p` stream-json from 2.1.128 on (probe 0.1: absent at
+2.1.105, versions between unmeasured): an in-process clear drops the old context before
+the new id is known, so it cannot keep "write before repoint" (D3), and the respawn
+works on every version. A `/clear` that reaches the agent some other way is still
+followed: its second `init` is a successor (`conversation_reset`, sent by 2.1.332, draws
+nothing). `/compact` over stream-json works on every version probed (2.1.0 to 2.1.332);
+the summary that follows arrives as a synthetic user line and is drawn as the
+`compacted` notice, never as a prompt.
 
 A line that is not JSON answers `{bridge:"error", message:"not a JSON command"}`.
 
@@ -261,11 +281,11 @@ Every line may carry `v`, the contract's major version.
 | Line | When | Fields |
 |---|---|---|
 | `{bridge:"ready", key, mode}` | The agent is started. Claude: first line. Codex, ACP: after the history and after `session` for a new thread. | `key`: the key it started under; `mode`: the permission mode (`default` for Codex and ACP) |
-| `{bridge:"session", key, model, mode, commands, clearedFrom?, carry?}` | The agent named the session: Claude at its first `init`; the same id again (a resume, a compaction) writes nothing. Claude again when the session is followed by another — a clear the bridge started, or a new id the agent named itself. Codex and ACP for a new session only. A resumed Codex or ACP session gets none. | `model`, `mode`: string or null; `commands`: the agent's slash commands (Claude), else `[]`; `clearedFrom`: the key of the session before (a successor only); `carry`: `{kind: handoff\|note\|none, pins?, automatic?}`, what a clear carried (a clear the bridge started only) |
+| `{bridge:"session", key, model, mode, commands, clearedFrom?, carry?}` | The agent named the session: Claude at its first `init`; the same id again (a resume, a compaction) writes nothing. Claude again when the session is followed by another — a clear the bridge started, or a new id the agent named itself. Codex and ACP for a new session, and for a clear the bridge started. A resumed Codex or ACP session gets none. | `model`, `mode`: string or null; `commands`: the agent's slash commands (Claude), else `[]`; `clearedFrom`: the key of the session before (a successor only); `carry`: `{kind: handoff\|note\|none, pins?, automatic?}`, what a clear carried (a clear the bridge started only) |
 | `{bridge:"clear-refused", reason}` | A `clear` cannot run now; nothing was queued | `reason`: `turn`, `approval`, `question`, `queued`, `subagents` or `lease` |
 | `{bridge:"clear-failed", message}` | The successor of a `clear` did not start, was not confirmed, or could not be handed over; the chat stays on the session it had | `message`: a sentence for a person |
 | `{bridge:"clear-waiting"}` | The successor of a `clear` stood up and nothing was typed after it: the clear waits for the first message. Once per clear; ends with `session` or `clear-failed` | |
-| `{bridge:"compact-refused", reason}` | A `compact` cannot run now; nothing was queued | `reason`: a `clear-refused` reason, or `unsupported` (an agent whose chat has no compaction yet) |
+| `{bridge:"compact-refused", reason}` | A `compact` cannot run now; nothing was queued | `reason`: a `clear-refused` reason, or `unsupported` (an agent whose chat has no compaction: ACP, and any agent without a clear) |
 | `{bridge:"queued", count}` | A message waits for the turn to end, or the queue changed after a turn | `count`: whole number ≥ 0 |
 | `{bridge:"suggestion", text}` | Claude predicted the next prompt (`--prompt-suggestions`); shown greyed, never stored | |
 | `{bridge:"draft", text, attachments}` | The bridge took a `draft` from its inbox (`clip paste --into`, clips C7): the window appends `text` to what is typed and adds each attachment as an image chip; nothing is sent | `text`: string (may be empty); `attachments`: `[{path, name}]`, each the real path of a stored clip blob `<real root>/clips/blobs/<sha256>`, built and checked by the bridge from the request's digest (the request itself carries `{sha256, name}`, never a path) |

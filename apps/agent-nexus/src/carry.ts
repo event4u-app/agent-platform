@@ -47,7 +47,7 @@ export const DEFAULT_NOTE_BYTES = 12_288;
 // ---------- the ladder (4.1) ----------
 
 /** What a ladder step's state is, for the window to translate; `reason`/`cost` stay the CLI's English text. */
-export type LadderCode = "handoff.available" | "handoff.no-agent-config" | "handoff.no-folder" | "handoff.not-claude" | "note.available" | "note.not-claude" | "none.available";
+export type LadderCode = "handoff.available" | "handoff.no-agent-config" | "handoff.no-folder" | "handoff.not-claude" | "handoff.unprobed" | "note.available" | "note.not-claude" | "none.available";
 
 export interface LadderStep {
   kind: CarryKind;
@@ -70,7 +70,9 @@ export function carryLadder(f: LadderFacts): { ladder: LadderStep[]; chosen: Car
   const chat = f.provider === "claude" || f.provider === "codex";
   const handoff: LadderStep = !chat
     ? { kind: "handoff", available: false, code: "handoff.not-claude", reason: `a ${f.provider} session cannot be cleared from the window` }
-    : !f.agentConfig
+    : f.provider === "codex"
+      ? { kind: "handoff", available: false, code: "handoff.unprobed", reason: "agent-config's handoff is not known to reach a new Codex thread the window starts; the note carries instead" }
+      : !f.agentConfig
       ? { kind: "handoff", available: false, code: "handoff.no-agent-config", reason: "agent-config is not installed, so its handoff generator is not there" }
       : !f.cwd
         ? { kind: "handoff", available: false, code: "handoff.no-folder", reason: "the session names no folder to run agent-config's generator in" }

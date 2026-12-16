@@ -564,3 +564,23 @@ test("installHooks repairs a crowd seam that names another binary even when ever
   assert.match(after[0].hooks[0].command, /^b=agent-nexus;/);
   assert.equal(installHooks(cfg, "agent-nexus").changed, false);
 });
+
+test("probe 0.1 (Claude Code 2.1.332): SessionStart(clear) carries CLAUDE_PID, so the clear links to the session before it", async () => {
+  const { clearedFrom, pidFrom, recordFromPayload } = await import("../src/hooks.js");
+  const fix = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/timeline/claude-clear-hooks-2.1.332.jsonl");
+  const recs = fs
+    .readFileSync(fix, "utf8")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l, i) => {
+      const h = JSON.parse(l) as { stdin: unknown; CLAUDE_PID: string | null };
+      const rec = recordFromPayload(h.stdin, new Date(Date.UTC(2026, 11, 16, 7, 0, i)).toISOString());
+      const pid = pidFrom(h.CLAUDE_PID ?? undefined);
+      if (pid) rec.hostPid = pid;
+      return rec;
+    });
+  assert.deepEqual(recs.map((r) => r.source), ["startup", "clear", "compact"]);
+  assert.ok(recs.every((r) => r.hostPid === 4242), "every SessionStart names the same Claude process");
+  assert.equal(clearedFrom(recs[1], recs.slice(0, 1)), "00000000-0000-4000-8000-000000000001");
+  assert.equal(clearedFrom(recs[2], recs.slice(0, 2)), undefined, "a compaction keeps its id and is no clear");
+});

@@ -38,7 +38,7 @@ export interface Hint {
   tone: "info" | "warn";
   text: string;
   action: { kind: HintAction; label: string } | null;
-  /** Every action the text names, in the order it names them (Clear, then Compact); absent: just `action`. Clear is Claude's (D9). */
+  /** Every action the text names, in the order it names them (Clear, then Compact); absent: just `action`. Clear is for chats whose bridge takes it (D9). */
   actions?: { kind: HintAction; label: string }[];
   /** Same key = same situation: a dismissed hint stays away until this changes. */
   stateKey: string;
@@ -46,12 +46,17 @@ export interface Hint {
 
 const pct = (n: number) => `${Math.round(n)}%`;
 
-/** The providers whose chat bridge takes `clear` and `compact` (D9: Claude first; Codex and ACP once their probes are in).
+/** The providers whose chat bridge takes `clear` and `compact` (D9; Codex since probe 0.2: `thread/start`, `thread/compact/start`).
  *  A table that grows by a line, not a comparison of a provider's name. */
-const CLEARS_CONTEXT: readonly string[] = ["claude"];
+const CLEARS_CONTEXT: readonly string[] = ["claude", "codex"];
 export const clearsContext = (tool: string | undefined): boolean => CLEARS_CONTEXT.includes(tool ?? "");
 
-/** The buttons for a hint that names /clear and /compact. Clear only for Claude chats; the window decides where it can run. */
+/** The providers whose hosted terminal the window offers Clear for (`compact <key> --clear`): Claude, as before the Codex chat
+ *  clear; a hosted Codex terminal's own `/clear` was not probed (window roadmap 0.2 probed the app-server only). */
+const CLEARS_IN_TERMINAL: readonly string[] = ["claude"];
+export const clearsInTerminal = (tool: string | undefined): boolean => CLEARS_IN_TERMINAL.includes(tool ?? "");
+
+/** The buttons for a hint that names /clear and /compact. Clear only where a chat bridge takes it; the window decides where it can run. */
 const contextActions = (tool: string): { kind: HintAction; label: string }[] => [...(clearsContext(tool) ? [{ kind: "clear" as const, label: t("clearctx.clear") }] : []), { kind: "compact" as const, label: t("clearctx.compact") }];
 
 /** The hints for one session, most pressing first. */

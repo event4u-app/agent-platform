@@ -24,6 +24,8 @@ export interface ClaudeState {
   sidechain?: boolean;
   /** Message ids whose usage was told: the transcript repeats it on every content block's line. */
   usage?: Set<string>;
+  /** Live: a `compact_boundary` came; the synthetic user line after it is the summary, not a prompt. */
+  compacted?: boolean;
 }
 
 export const claudeState = (): ClaudeState => ({ tools: new Map(), liveMessage: null, version: null });
@@ -147,6 +149,10 @@ function userLine(e: Json, st: ClaudeState): AsEvent[] {
   const msg = obj(e.message);
   const out: AsEvent[] = [];
   const id = str(e.uuid) || str(msg.id) || `u${st.tools.size}`;
+  // The live stream marks the summary only as synthetic (the transcript says `isCompactSummary`).
+  const afterBoundary = st.compacted === true;
+  st.compacted = false;
+  if (afterBoundary && e.isSynthetic === true) return [{ t: "notice", id, kind: "compacted", text: "Conversation compacted here" }];
   const hasResult = arr(msg.content).some((b) => obj(b).type === "tool_result");
   const injected = hasResult ? null : injectedNotice(e, typeof msg.content === "string" ? msg.content : arr(msg.content).map(obj).filter((b) => b.type === "text").map((b) => str(b.text)).join("\n"));
   // The agent answers a notification in a turn of its own; a compaction starts none.
@@ -261,6 +267,10 @@ export function fromClaudeLine(line: unknown, st: ClaudeState): AsEvent[] {
     return out;
   }
   if (type === "system" && e.subtype === "init") return [];
+  // Live: the summary follows as a synthetic user line, which becomes the notice.
+  if (type === "system" && e.subtype === "compact_boundary") return (st.compacted = true), [];
+  // Live, after `/clear`: the successor's own `init` names the new session.
+  if (type === "conversation_reset") return [];
   // The transcript's own record that a turn ended (a stream says it with `result`).
   if (type === "system" && e.subtype === "turn_duration") return [{ t: "turn.end", ok: true, durationMs: typeof e.durationMs === "number" ? e.durationMs : null, costUsd: null }];
   return [{ t: "unknown", kind: type ? `${type}${e.subtype ? `:${str(e.subtype)}` : ""}` : "line" }];

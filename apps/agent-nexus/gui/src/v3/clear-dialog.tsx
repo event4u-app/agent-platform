@@ -33,7 +33,7 @@ export function tokensLine(f: Pick<ClearFacts, "contextTokens" | "windowTokens">
   return f.windowTokens ? t("clearctx.chip.tokens", { used: formatTokensK(f.contextTokens), window: formatTokensK(f.windowTokens) }) : t("clearctx.chip.tokensOnly", { used: formatTokensK(f.contextTokens) });
 }
 
-const STEP_CODES: readonly string[] = ["handoff.available", "handoff.no-agent-config", "handoff.not-claude", "handoff.no-folder", "note.available", "note.not-claude", "none.available"];
+const STEP_CODES: readonly string[] = ["handoff.available", "handoff.no-agent-config", "handoff.not-claude", "handoff.unprobed", "handoff.no-folder", "note.available", "note.not-claude", "none.available"];
 
 /** A ladder step's reason and cost in the current language, by the CLI's code; an unknown code keeps the CLI's English. Pure. */
 export function stepWords(r: ipc.CarryStep): { reason: string; cost?: string } {

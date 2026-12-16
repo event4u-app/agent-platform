@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 const { carryPlan, carryPrepare } = vi.hoisted(() => ({ carryPlan: vi.fn(), carryPrepare: vi.fn() }));
 vi.mock("../ipc.js", async (orig) => ({ ...(await orig<typeof import("../ipc.js")>()), carryPlan, carryPrepare }));
 
-import { ClearDialog, ClearDialogHost, tokensLine, type PlanState } from "./clear-dialog.js";
+import { ClearDialog, ClearDialogHost, stepWords, tokensLine, type PlanState } from "./clear-dialog.js";
 import { ContextChip, contextOffers } from "./context-chip.js";
 import { closeClearDialog, forgetChats, publishChat, requestClearDialog, type ChatHandle } from "./clear-context.js";
 import type { CarryPlan } from "../ipc.js";
@@ -79,6 +79,11 @@ describe("the Clear context dialog (3.3)", () => {
     expect(screen.getByText(/the agent writes the note itself/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear context" }));
     expect(onConfirm).toHaveBeenCalledWith("note");
+  });
+
+  it("a Codex chat's handoff rung says, in the window's language, why the note carries instead", () => {
+    const r = stepWords({ kind: "handoff", available: false, code: "handoff.unprobed", reason: "agent-config's handoff is not known to reach a new Codex thread the window starts; the note carries instead" } as never);
+    expect(r.reason).toBe("agent-config's handoff is not yet known to reach a new Codex thread, so the agent writes the note");
   });
 
   it("pins: the count with its token budget, and the ones that do not fit are named, never dropped silently", () => {
@@ -262,7 +267,9 @@ describe("the context chip (D6)", () => {
   });
 
   it("other providers: the clear entry is disabled with a reason (D9); a session in the user's own terminal is read-only", () => {
-    expect(contextOffers({ hosted: true, tool: "codex" }, handle(), false).clear).toMatch(/Claude chats/);
+    expect(contextOffers({ hosted: true, tool: "codex" }, handle(), false)).toEqual({ compact: null, clear: null });
+    expect(contextOffers({ hosted: true, tool: "codex" }, null, true).clear, "a hosted Codex terminal keeps the earlier gate: only its app-server clear was probed").toMatch(/Claude and Codex chats/);
+    expect(contextOffers({ hosted: true, tool: "antigravity" }, handle(), false).clear).toMatch(/Claude and Codex chats/);
     expect(contextOffers({ hosted: false, tool: "claude" }, null, false)).toEqual({ compact: expect.stringMatching(/your own terminal/), clear: expect.stringMatching(/your own terminal/) });
     expect(contextOffers({ hosted: true, tool: "claude" }, null, true)).toEqual({ compact: null, clear: null });
     expect(contextOffers({ hosted: true, tool: "claude" }, handle(idle, false), true).clear).toMatch(/not connected/);

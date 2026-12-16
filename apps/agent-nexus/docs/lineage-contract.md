@@ -50,7 +50,8 @@ is no link. A clear from the chat window starts the successor in the bridge, whi
 records the edge itself ("via bridge"). `cleared` is not an
 `AGENT_SWITCH_PARENT_KIND` value: a process that only inherited variables cannot
 claim to be a clear, and reads as `other`. The kind is open to every provider's
-bridge; today only the Claude bridge clears (Codex and ACP after their probes).
+bridge; the Claude, Codex and ACP bridges record it for a clear they started
+(an ACP edge goes to the agent's own ring, `acp/<agent>`, which no list reads yet).
 
 ## Where it shows
 

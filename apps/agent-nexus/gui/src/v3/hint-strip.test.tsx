@@ -54,7 +54,7 @@ describe("HintStrip (6.2)", () => {
   });
 
   it("where Clear cannot run (a session in the user's terminal, another tool) only Compact is offered, or nothing", () => {
-    render(<HintStrip s={bar({ tool: "codex" })} dismissed={new Set()} onDismiss={() => {}} onAction={() => {}} />);
+    render(<HintStrip s={bar({ tool: "antigravity" })} dismissed={new Set()} onDismiss={() => {}} onAction={() => {}} />);
     expect(screen.queryByRole("button", { name: "Clear context…" })).toBeNull();
     cleanup();
     render(<HintStrip s={bar()} dismissed={new Set()} onDismiss={() => {}} onAction={() => {}} canClear={false} canCompact={false} />);
