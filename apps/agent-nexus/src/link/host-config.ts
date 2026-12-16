@@ -89,8 +89,19 @@ export interface HostConfig {
 export function hostConfig(host: Host, s: ConfigSwitches): HostConfig {
   const args = serveArgs(s);
   const snippets: HostConfig["snippets"] = [];
+  /** The terminal command, or null when an argument has no faithful shell form; the entry beside it is printed either way. */
+  let noShell: string | null = null;
+  const shellOr = (make: () => string): string | null => {
+    try {
+      return make();
+    } catch (e) {
+      noShell = (e as Error).message;
+      return null;
+    }
+  };
   if (host === "claude") {
-    snippets.push({ label: "command", where: "run in a terminal", text: `claude mcp add ${SERVER_NAME} -- ${SERVER_NAME} ${shellJoin(args)}` });
+    const command = shellOr(() => `claude mcp add ${SERVER_NAME} -- ${SERVER_NAME} ${shellJoin(args)}`);
+    if (command) snippets.push({ label: "command", where: "run in a terminal", text: command });
     snippets.push({ label: "mcpServers entry", where: ".mcp.json in a project, or the mcpServers of ~/.claude.json", text: jsonEntry(SERVER_NAME, args) });
   } else if (host === "codex") {
     snippets.push({ label: "table", where: "~/.codex/config.toml", text: `[mcp_servers.${SERVER_NAME}]\ncommand = ${tomlString(SERVER_NAME)}\nargs = [${args.map(tomlString).join(", ")}]` });
@@ -99,7 +110,8 @@ export function hostConfig(host: Host, s: ConfigSwitches): HostConfig {
   } else if (host === "antigravity") {
     // Host matrix 2026-12-16 (docs/contracts/mcp.md § Host matrix): Antigravity CLI 1.5.31 loads a workspace
     // plugin's mcp_config.json, names its server `<plugin>_<server>`, and asks before every tool.
-    snippets.push({ label: "command", where: `run in a terminal; it adds the server to your own Antigravity config, and agy mcp remove ${SERVER_NAME} takes it out`, text: `agy mcp add ${SERVER_NAME} -- ${SERVER_NAME} ${shellJoin(args)}` });
+    const command = shellOr(() => `agy mcp add ${SERVER_NAME} -- ${SERVER_NAME} ${shellJoin(args)}`);
+    if (command) snippets.push({ label: "command", where: `run in a terminal; it adds the server to your own Antigravity config, and agy mcp remove ${SERVER_NAME} takes it out`, text: command });
     snippets.push({
       label: "mcpServers entry",
       where: `.agents/plugins/${SERVER_NAME}/mcp_config.json in a project, for that project only; Antigravity asks before each tool unless an allow rule mcp(${SERVER_NAME}_${SERVER_NAME}/<tool>) says otherwise`,
@@ -119,7 +131,8 @@ export function hostConfig(host: Host, s: ConfigSwitches): HostConfig {
       text: jsonEntry("ssh", ["-i", KEY_FILE_PLACEHOLDER, "-T", TARGET_PLACEHOLDER]),
     });
   }
-  const summary = `Tier ${s.tier}, groups ${s.groups.join(", ")}${s.readOnly ? ", read-only" : ""}${s.scope ? `, scope ${s.scope}` : ""}. Agent Nexus wrote nothing to any ${host === "ssh" ? "ssh or host" : "host"} config; the entry is yours to add.`;
+  const skipped = noShell ? ` No terminal command: ${String(noShell).replace(/; use the JSON or TOML entry, or a path without those characters$/, "")}; use the entry above.` : "";
+  const summary = `Tier ${s.tier}, groups ${s.groups.join(", ")}${s.readOnly ? ", read-only" : ""}${s.scope ? `, scope ${s.scope}` : ""}. Agent Nexus wrote nothing to any ${host === "ssh" ? "ssh or host" : "host"} config; the entry is yours to add.${skipped}`;
   return { host, switches: s, snippets, summary };
 }
 

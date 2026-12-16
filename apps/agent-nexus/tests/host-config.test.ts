@@ -95,11 +95,17 @@ test("quoting: a Windows path with %, ! or \" is refused for the shell-command f
   // `!` too: cmd with delayed expansion (/V:ON) expands !NAME! inside double quotes.
   for (const scope of ["C:\\Users\\%TEMP%\\x", 'C:\\a"b', "C:\\work\\!DATA!"]) {
     assert.throws(() => shellWord(scope), /cannot be written into a shell command/);
-    assert.throws(() => cfg("claude", { scope }), /cannot be written into a shell command/);
+    // ssh has no form without a shell (the authorized_keys line): refused.
     assert.throws(() => cfg("ssh", { scope }), /cannot be written into a shell command/);
+    // claude and antigravity drop only the terminal command and still print their entry, exact.
+    for (const host of ["claude", "antigravity"]) {
+      const out = cfg(host, { scope });
+      assert.doesNotMatch(out, /^command \(/m, host);
+      assert.deepEqual(JSON.parse(/\{\n {2}"mcpServers"[\s\S]*?\n\}/.exec(out)![0]).mcpServers["agent-nexus"].args.at(-1), scope, host);
+      assert.match(out, /cannot be written into a shell command faithfully; use the entry above/, host);
+    }
     assert.ok(cfg("codex", { scope }).includes(tomlString(scope)));
     assert.deepEqual(JSON.parse(/\{\n {2}"mcpServers"[\s\S]*?\n\}/.exec(cfg("cursor", { scope }))![0]).mcpServers["agent-nexus"].args.at(-1), scope);
-    assert.throws(() => cfg("antigravity", { scope }), /cannot be written into a shell command/);
   }
 });
 
@@ -175,12 +181,16 @@ test("built: mcp config on a fresh legacy-looking state creates, changes and rem
   assert.equal(r.stderr, "");
 });
 
-test("built: a Windows scope with % exits 1 with a sentence and writes nothing", built, async () => {
+test("built: a Windows scope with % prints claude's JSON entry without the command; ssh exits 1; nothing is written", built, async () => {
   const { spawnSync } = await import("node:child_process");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "nx-hostcfg-"));
   const env = { ...process.env, HOME: home, USERPROFILE: home, AGENT_SWITCH_HOME: path.join(home, "state"), CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" };
   const r = spawnSync(process.execPath, [CLI, "mcp", "config", "--host", "claude", "--scope", "C:\\x\\%TEMP%"], { env, encoding: "utf8" });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /cannot be written into a shell command/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /"C:\\\\x\\\\%TEMP%"/);
+  assert.match(r.stdout, /cannot be written into a shell command faithfully; use the entry above/);
+  const s = spawnSync(process.execPath, [CLI, "mcp", "config", "--host", "ssh", "--scope", "C:\\x\\%TEMP%"], { env, encoding: "utf8" });
+  assert.equal(s.status, 1);
+  assert.match(s.stderr, /cannot be written into a shell command/);
   assert.deepEqual(files(home), []);
 });

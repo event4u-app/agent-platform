@@ -235,7 +235,7 @@ door can widen its own permission.
 ## Phase 9 — Private setups
 
 - [x] **9.1 `agent-nexus mcp config --host <h>`** prints the entry with tier and groups; Nexus writes no host configs.
-      done: `NX:src/link/host-config.ts`; hosts `claude|codex|cursor|antigravity|ssh` (`antigravity` added 2026-12-16 from 0.2: the `agy mcp add` line with its `agy mcp remove`, or a project plugin `.agents/plugins/agent-nexus/mcp_config.json` beside a `plugin.json`, as measured; a Windows path with `!` is now refused for the shell forms like `%` and `"`, from the same review), default tier 1; `NX:tests/host-config.test.ts` (no file created under a temp home; Windows paths with spaces in every format).
+      done: `NX:src/link/host-config.ts`; hosts `claude|codex|cursor|antigravity|ssh` (`antigravity` added 2026-12-16 from 0.2: the `agy mcp add` line with its `agy mcp remove`, or a project plugin `.agents/plugins/agent-nexus/mcp_config.json` beside a `plugin.json`, as measured; a Windows path with `!` is now refused for the shell forms like `%` and `"`, from the same review; a second review pass found that the refusal dropped the JSON entry too, so `claude` and `antigravity` now print their entry without the terminal command and say why, while `ssh`, which has no form without a shell, still refuses), default tier 1; `NX:tests/host-config.test.ts` (no file created under a temp home; Windows paths with spaces in every format).
 - [ ] **9.2 agent-config writes the entry** where it is installed.
       blocked: an edit under `apps/agent-config/`, which is writer-frozen (OQ-S8).
 - [x] **9.3 SSH variant** `ssh <host> agent-nexus mcp serve` with its own key and a forced command.
