@@ -344,15 +344,68 @@ describe("2.3 reach: the other members of the project, ticked per start (J6)", (
     }
   });
 
-  it("ticking two members puts both on the plan, by name; unticking one takes it off", () => {
+  it("ticking two members puts both on the plan, by path; unticking one takes it off, unticking all leaves no reach", () => {
     const onStart = open(planInProject(base, TRIO));
-    for (const n of ["docs", "web", "docs", "docs"]) fireEvent.click(screen.getByRole("checkbox", { name: n }));
-    expect((screen.getByRole("checkbox", { name: "web" }) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByRole("checkbox", { name: "docs" }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "web" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "web" }));
+    const box = (n: string) => screen.getByRole("checkbox", { name: n }) as HTMLInputElement;
+    for (const n of ["docs", "web", "docs", "docs"]) fireEvent.click(box(n));
+    expect(box("web").checked).toBe(true);
+    expect(box("docs").checked).toBe(true);
+    fireEvent.click(box("web"));
+    fireEvent.click(box("web"));
     fireEvent.click(startButton());
-    expect(onStart.mock.calls[0][0].reach).toEqual(["web", "docs"]);
+    expect(onStart.mock.calls[0][0].reach).toEqual([WEB, DOCS]);
+    // One unticked: only the other goes.
+    fireEvent.click(box("web"));
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[1][0].reach).toEqual([DOCS]);
+    // All unticked: no reach at all.
+    fireEvent.click(box("docs"));
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[2][0].reach).toBeUndefined();
+  });
+
+  it("two members with the same folder name tick apart, are told apart by their path, and go by path (review2 2)", () => {
+    const twins: ProjectChoice = { ...SHOP, members: [SHOP.members[0]!, { path: "/a/web", name: "web", main: false, present: true }, { path: "/b/web", name: "web", main: false, present: true }] };
+    const onStart = open(planInProject(base, twins), addDirFacts({ projects: [twins] }));
+    const a = screen.getByRole("checkbox", { name: "/a/web" }) as HTMLInputElement;
+    const b = screen.getByRole("checkbox", { name: "/b/web" }) as HTMLInputElement;
+    // The visible label stays the name.
+    expect(screen.getAllByText("web", { selector: "span" })).toHaveLength(2);
+    fireEvent.click(a);
+    expect([a.checked, b.checked]).toEqual([true, false]);
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toEqual(["/a/web"]);
+  });
+
+  it("a project switch drops the ticks; a member that is not there is never sent; the plan's reach is deduplicated and capped (review2 1, 4)", () => {
+    const other: ProjectChoice = { ...TRIO, id: "p-other", name: "Other" };
+    expect(planInProject({ ...planInProject(base, TRIO), reach: [WEB] }, other).reach).toBeUndefined();
+    expect(planInProject({ ...planInProject(base, TRIO), reach: [WEB] }, TRIO).reach).toEqual([WEB]);
+    const away: ProjectChoice = { ...TRIO, members: [TRIO.members[0]!, { ...TRIO.members[1]!, present: false }, TRIO.members[2]!] };
+    const onStart = open({ ...planInProject(base, away), reach: [WEB, DOCS] }, addDirFacts({ projects: [away] }));
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toEqual([DOCS]);
+    cleanup();
+    const many: ProjectChoice = { ...SHOP, members: [...SHOP.members, ...Array.from({ length: 10 }, (_, i) => ({ path: `/code/m${i}`, name: `m${i}`, main: false, present: true }))] };
+    const paths = many.members.slice(1).map((m) => m.path);
+    const o2 = open({ ...planInProject(base, many), reach: [WEB, WEB, ...paths] }, addDirFacts({ projects: [many] }));
+    fireEvent.click(startButton());
+    expect(o2.mock.calls[0][0].reach).toEqual(paths.slice(0, REACH_MAX));
+  });
+
+  it("the landing repository switched to a ticked member drops it from the ticks, so it no longer counts toward the most (review2 3)", () => {
+    const many: ProjectChoice = { ...SHOP, members: [...SHOP.members, ...Array.from({ length: 10 }, (_, i) => ({ path: `/code/m${i}`, name: `m${i}`, main: false, present: true }))] };
+    const onStart = open(planInProject(base, many), addDirFacts({ projects: [many] }));
+    const names = ["web", ...Array.from({ length: 10 }, (_, i) => `m${i}`)];
+    for (const n of names.slice(0, REACH_MAX)) fireEvent.click(screen.getByRole("checkbox", { name: n }));
+    expect((screen.getByRole("checkbox", { name: names[REACH_MAX]! }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("combobox", { name: t("projects.dialog.repository") }));
+    fireEvent.click(screen.getByRole("option", { name: /^web/ }));
+    expect(screen.queryByRole("checkbox", { name: "web" })).toBeNull();
+    expect((screen.getByRole("checkbox", { name: names[REACH_MAX]! }) as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).not.toContain(WEB);
+    expect(onStart.mock.calls[0][0].reach).toHaveLength(REACH_MAX - 1);
   });
 
   it("a tool without addDir (Codex): one sentence says the others need their own session, and there are no checkboxes", () => {
@@ -373,31 +426,42 @@ describe("2.3 reach: the other members of the project, ticked per start (J6)", (
     expect(screen.queryAllByRole("checkbox", { name: /^(web|docs)$/ })).toHaveLength(0);
   });
 
-  it("switching to a tool without addDir drops the ticks; a tick of a member that left the project is never passed", () => {
-    const onStart = open({ ...planInProject(base, TRIO), reach: ["web", "gone"] });
+  it("switching to a tool without addDir drops the ticks, and switching back does not bring them back", () => {
+    const onStart = open(planInProject(base, TRIO));
+    fireEvent.click(screen.getByRole("checkbox", { name: "web" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+    expect(screen.queryAllByRole("checkbox", { name: /^(web|docs)$/ })).toHaveLength(0);
+    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    expect((screen.getByRole("checkbox", { name: "web" }) as HTMLInputElement).checked).toBe(false);
     fireEvent.click(startButton());
-    expect(onStart.mock.calls[0][0].reach).toEqual(["web"]);
+    expect(onStart.mock.calls[0][0].reach).toBeUndefined();
+  });
+
+  it("a tick of a member that left the project is never passed; a plan on Codex never passes reach", () => {
+    const onStart = open({ ...planInProject(base, TRIO), reach: [WEB, "/code/gone"] });
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toEqual([WEB]);
     cleanup();
-    const o2 = open({ ...planInProject(base, TRIO), tool: "codex", model: "", reach: ["web"] });
+    const o2 = open({ ...planInProject(base, TRIO), tool: "codex", model: "", reach: [WEB] });
     fireEvent.click(startButton());
     expect(o2.mock.calls[0][0].reach).toBeUndefined();
   });
 
   it("the start passes one --reach per ticked member, on both the hosted and the terminal call", async () => {
     const { d, hostStart, startInTerminal } = deps(async () => ({ cwd: API }));
-    const plan = { ...planInProject(base, TRIO), reach: ["web", "docs"] };
+    const plan = { ...planInProject(base, TRIO), reach: [WEB, DOCS] };
     await dispatchV3({ type: "start", plan }, d);
-    expect((hostStart.mock.calls[0] as unknown[])[3]).toEqual(expect.objectContaining({ reach: ["web", "docs"] }));
+    expect((hostStart.mock.calls[0] as unknown[])[3]).toEqual(expect.objectContaining({ reach: [WEB, DOCS] }));
     await dispatchV3({ type: "start", plan: { ...plan, where: "terminal" } }, d);
-    expect((startInTerminal.mock.calls[0] as unknown[])[3]).toEqual(expect.objectContaining({ reach: ["web", "docs"] }));
-    expect(choiceFlags({ reach: ["web", "docs"] })).toEqual(["--reach", "web", "--reach", "docs"]);
+    expect((startInTerminal.mock.calls[0] as unknown[])[3]).toEqual(expect.objectContaining({ reach: [WEB, DOCS] }));
+    expect(choiceFlags({ reach: [WEB, DOCS] })).toEqual(["--reach", WEB, "--reach", DOCS]);
   });
 
   it("a plain start passes no reach, a tool without addDir never passes it, and the preview shows the flags", () => {
     expect(startChoice(planInProject(base, TRIO)).reach).toBeUndefined();
-    expect(startChoice({ ...planInProject(base, TRIO), tool: "codex", reach: ["web"] }).reach).toBeUndefined();
-    expect(startChoice({ ...planInProject(base, TRIO), reach: ["web"] }).reach).toEqual(["web"]);
-    expect(startCommand({ ...planInProject(base, TRIO), reach: ["web"] }, null)).toContain("--reach web");
+    expect(startChoice({ ...planInProject(base, TRIO), tool: "codex", reach: [WEB] }).reach).toBeUndefined();
+    expect(startChoice({ ...planInProject(base, TRIO), reach: [WEB] }).reach).toEqual([WEB]);
+    expect(startCommand({ ...planInProject(base, TRIO), reach: [WEB] }, null)).toContain(`--reach ${WEB}`);
   });
 
   it("German: the checkboxes' label and the Codex sentence are German", () => {
@@ -408,5 +472,6 @@ describe("2.3 reach: the other members of the project, ticked per start (J6)", (
     cleanup();
     open({ ...planInProject(base, TRIO), tool: "codex", model: "" });
     expect(screen.getByText(t("projects.dialog.reachOwnSession"))).toBeTruthy();
+    expect(t("projects.dialog.reachOwnSession")).not.toBe("This tool reaches one repository per session; the other repositories need a session of their own.");
   });
 });

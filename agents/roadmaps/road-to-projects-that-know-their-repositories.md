@@ -323,7 +323,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       `run -c|-r` and `run … -- --resume` (runLaunch), `resume`, takeover, `run -p -r`, `host respawn` / back from the
       chat / in-place handoff (`TmuxHost.respawn`), `host adopt`, and every chat agent including a `/clear` successor
       (`ClaudeBridge` `addDirArgs`). A carried lineage never widens reach (2.4's precedent). Window: the new-session
-      dialog lists the other members as checkboxes for a tool with `addDir`, none ticked, at most 8 (the allowlist's
+      dialog lists the other present members as checkboxes for a tool with `addDir` (keyed and sent by path, so two members of one folder name stay apart; a project or landing switch drops ticks that no longer apply), none ticked, at most 8 (the allowlist's
       `--reach` count, pinned by a test; a hint past that), a gone member dropped, nothing remembered; for Codex one
       sentence says the others need a session of their own (en, de); allowlist `host-start` / `run-new-window` take
       `--reach`. Docs: `NX:docs/contracts/project.md` § Reach, help, CLI snapshots, `cli.mdx`. Tests:

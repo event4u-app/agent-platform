@@ -1188,7 +1188,7 @@ export interface StartChoice {
   effort?: string;
   /** `--advisor`: a second model that advises the main one (a tool whose capability record has `advisor`). */
   advisor?: string;
-  /** `--reach <member>` once per member: the start reaches that member's checkout too (`--add-dir`; a tool whose capability record has `addDir`). */
+  /** `--reach <member path>` once per member (the path, so two members sharing a folder name stay apart): the start reaches that member's checkout too (`--add-dir`; a tool whose capability record has `addDir`). */
   reach?: string[];
   worktree?: boolean;
   /** `--no-worktree`: the folder itself, where the repository default would give a tree. */
