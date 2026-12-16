@@ -197,12 +197,20 @@ test("swarm evaluate (2.3): refuses while a member works, naming it; --partial s
   assert.deepEqual(findSwarm(s.id)!.evaluations[0]!.missing, [1]);
 });
 
-test("swarm evaluate: a start that fails is recorded with its reason and refused", async () => {
+test("swarm evaluate: a start that fails is refused with its reason; the stored record holds a fixed word, no text of the child (M4)", async () => {
   fresh();
   const s = started();
-  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? { ok: false, out: "", err: "hosting needs tmux" } : answers(args));
+  const marker = "SECRET-PROMPT-MARKER /Users/someone/private";
+  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? { ok: false, out: "", err: `hosting needs tmux ${marker}` } : answers(args));
   assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "codex" }, self, undefined, offered)), /did not start: hosting needs tmux/);
-  assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "hosting needs tmux");
+  assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "start-failed");
+  const stored = fs.readFileSync(SWARMS_FILE, "utf8");
+  for (const part of ["SECRET-PROMPT-MARKER", "/Users/someone", "hosting needs tmux"]) assert.ok(!stored.includes(part), `${part} stored`);
+  // A record written before (with the child's text) reads as the fixed word: no reader shows that text again.
+  const raw = JSON.parse(stored);
+  raw.swarms[0].evaluations[0].error = `old ${marker}`;
+  fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+  assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "start-failed");
 });
 
 test("swarm evaluate: refuses an unknown mode, a swarm with nothing started, and a folder that is gone", async () => {
@@ -537,7 +545,8 @@ test("swarm evaluate (4.5): the judge starts with --read-only for either provide
     const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: `${provider}/work/eval` }), err: "" }) : answers(args));
     await output(() => cmdSwarm("evaluate", s.id, { mode: "council", provider, json: true }, self, undefined, offered));
     const args = asked[0]!;
-    assert.deepEqual(args.slice(0, args.indexOf("--prompt")), ["host", "start", "--provider", provider, "--cwd", folder, "--read-only"]);
+    // M2: in the swarm's own folder, never a fresh tree (where the ignored bundle is missing and nothing cleans up).
+    assert.deepEqual(args.slice(0, args.indexOf("--prompt")), ["host", "start", "--provider", provider, "--cwd", folder, "--no-worktree", "--read-only"]);
     assert.equal(args.at(-1), "--json");
     assert.equal(findSwarm(s.id)!.evaluations[0]!.judgeFamily, family);
   }

@@ -751,7 +751,7 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
                     <Icon aria-hidden className="size-3.5 shrink-0 text-ac-muted" />
                     <span className="shrink-0 text-ac-text">{modeLabel(e.mode)}</span>
                     <span className="min-w-0 flex-1 truncate text-ac-muted">
-                      {e.error ? t("swarm.page.evalFailed", { error: e.error }) : (e.note ?? "")}
+                      {e.error ? t("swarm.page.evalFailed") : (e.note ?? "")}
                       {Number.isFinite(when) ? ` · ${ago(when, nowMs)}` : ""}
                     </span>
                     {e.key && exists(e.key) && (

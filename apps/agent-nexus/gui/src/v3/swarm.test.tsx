@@ -181,9 +181,11 @@ describe("Swarms page", () => {
 
   it("shows earlier comparisons and opens their session", () => {
     const open = vi.fn();
-    render(<SwarmsPage swarms={[swarm({ evaluations: [{ mode: "council", note: "be strict", at: "2026-12-02T10:30:00Z", key: "claude/work/9" }, { mode: "panel", note: "", at: "2026-12-02T10:40:00Z", error: "tmux is gone" }] })]} nowMs={0} open={open} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    render(<SwarmsPage swarms={[swarm({ evaluations: [{ mode: "council", note: "be strict", at: "2026-12-02T10:30:00Z", key: "claude/work/9" }, { mode: "panel", note: "", at: "2026-12-02T10:40:00Z", error: "start-failed" }] })]} nowMs={0} open={open} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
     expect(screen.getByText(/be strict/)).toBeTruthy();
-    expect(screen.getByText(/Did not start: tmux is gone/)).toBeTruthy();
+    // The store holds a fixed word for a failed start, never the child's text (swarm 4.5 review M4).
+    expect(screen.getAllByText(/^Did not start/).length).toBe(2);
+    expect(screen.queryByText(/start-failed/)).toBeNull();
     fireEvent.click(screen.getByTitle("Open the session that runs this comparison"));
     expect(open).toHaveBeenCalledWith("claude/work/9");
   });

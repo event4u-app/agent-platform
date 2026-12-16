@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 import { tmuxArg, tmuxDir } from "../src/tmux.js";
 import { TmuxHost } from "../src/host/tmux-host.js";
 import { parseArgs } from "../src/args.js";
-import type { HookEventRecord } from "../src/hooks.js";
+import { eventFile, readEvents, type HookEventRecord } from "../src/hooks.js";
+import { takeInHook } from "../src/hook-intake.js";
+import { swarmLineageEnv } from "../src/commands/host.js";
 
 /** Compares with tests/fixtures/swarm-prompts/<name>.txt; UPDATE_SWARM_SNAPSHOTS=1 writes it. */
 function snapshot(name: string, actual: string): void {
@@ -206,7 +208,7 @@ test("codexThread: the row the host linked, else the first rollout in the member
   const m = { key: "codex/cx/host-1", cwd: "/r", startedAt: "2026-12-02T10:00:00Z" };
   assert.equal(codexThread(rows, m, new Set()), "t1");
   assert.equal(codexThread(rows, m, new Set(["t1"])), "t2");
-  assert.equal(codexThread([...rows, { sessionId: "linked", cwd: "/r", birthtimeMs: 0, hostKey: "codex/cx/host-1" }], m, new Set()), "linked");
+  assert.equal(codexThread([...rows, { sessionId: "linked", cwd: "/r", birthtimeMs: Date.parse("2026-12-02T10:00:00.500Z"), hostKey: "codex/cx/host-1" }], m, new Set()), "linked");
   assert.equal(codexThread(rows, { key: "k", cwd: "/r" }, new Set()), null);
 });
 
@@ -614,4 +616,49 @@ test("parseMembers (review 2.7): the same check as a plain start — a long mode
   assert.equal(parseMembers(`claude:${long}`, isProviderId)[0]!.model, long);
   assert.equal(parseMembers("claude:opus@HIGH", isProviderId)[0]!.effort, "HIGH");
   assert.throws(() => parseMembers("claude:-x", isProviderId), /model/);
+});
+
+test("memberConversations (2.5): the SessionStart a real member start writes (parent-swarm env + hosting window) binds both members", () => {
+  const { s, self } = twoCodex();
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-hook-")));
+  const home = path.join(root, "codex", "cx", "config");
+  fs.mkdirSync(home, { recursive: true });
+  const lineage = swarmLineageEnv({ "parent-swarm": "sw-20261202-abcdef", "parent-label": "swarm" });
+  const start = (key: string, thread: string, at: string) => {
+    const payload = { session_id: thread, transcript_path: path.join(home, "sessions", `rollout-${thread}.jsonl`), cwd: "/r", hook_event_name: "SessionStart", model: "m", permission_mode: "bypassPermissions", source: "startup" };
+    assert.equal(takeInHook(payload, { CODEX_HOME: home, AGENT_SWITCH_HOST_PANE: key, ...lineage }, root, new Date(at))?.provider, "codex");
+  };
+  start("codex/cx/win-2", "thread-of-2", "2026-12-02T10:00:03Z");
+  start("codex/cx/win-1", "thread-of-1", "2026-12-02T10:00:05Z");
+  const ringOf = (account: string) => readEvents(eventFile(root, "codex", account));
+  const remembered: [number, string][] = [];
+  const c = memberConversations(s, self, (i, t) => remembered.push([i, t]), ringOf);
+  assert.deepEqual(c, [{ conversation: "codex/cx/thread-of-1", binding: "bound" }, { conversation: "codex/cx/thread-of-2", binding: "bound" }]);
+  assert.deepEqual(remembered, [[0, "codex/cx/thread-of-1"], [1, "codex/cx/thread-of-2"]]);
+  // The lineage is still the swarm's: the window is recorded beside it, not instead of it.
+  const first = ringOf("cx")[0]!;
+  assert.equal(first.lineage?.source, "lineage");
+  assert.equal(first.hostPane, "codex/cx/win-2");
+});
+
+test("takeInHook: a malformed or non-SessionStart host pane is not recorded", () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-hook-")));
+  const home = path.join(root, "codex", "cx", "config");
+  fs.mkdirSync(home, { recursive: true });
+  const payload = (event: string) => ({ session_id: "abcd-1234", transcript_path: path.join(home, "s", "r.jsonl"), cwd: "/r", hook_event_name: event, source: "startup" });
+  takeInHook(payload("SessionStart"), { CODEX_HOME: home, AGENT_SWITCH_HOST_PANE: "no-slash-here" }, root);
+  takeInHook(payload("Stop"), { CODEX_HOME: home, AGENT_SWITCH_HOST_PANE: "codex/cx/win-1" }, root);
+  assert.deepEqual(readEvents(eventFile(root, "codex", "cx")).map((e) => e.hostPane), [undefined, undefined]);
+});
+
+test("codexThread: a linked rollout is taken only inside the start window and only when unclaimed", () => {
+  const start = Date.parse(GUESS_START);
+  const m = { key: "codex/cx/host-1", cwd: "/r", startedAt: GUESS_START };
+  const linked = (birthtimeMs: number) => ({ sessionId: "linked", cwd: "/r", birthtimeMs, hostKey: "codex/cx/host-1" });
+  assert.equal(codexThread([linked(start + 1_000)], m, new Set()), "linked");
+  assert.equal(codexThread([linked(start + GUESS_BOUND_MS + 1)], m, new Set()), null, "a late linked rollout is not taken");
+  assert.equal(codexThread([linked(start - 6_000)], m, new Set()), null, "nor one born before the window");
+  assert.equal(codexThread([linked(start + 1_000)], m, new Set(["linked"])), null, "a claimed one is not given to a second member");
+  // Falls through to the normal guess when the linked row is out.
+  assert.equal(codexThread([linked(start + GUESS_BOUND_MS + 1), { sessionId: "own", cwd: "/r", birthtimeMs: start + 2_000 }], m, new Set()), "own");
 });

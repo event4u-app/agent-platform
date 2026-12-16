@@ -584,16 +584,18 @@ export const GUESS_BOUND_MS = MEMBER_START_TIMEOUT_MS;
 /**
  * The Codex thread a member's window writes, guessed. Codex names its thread
  * itself, so the window's key finds nothing: the row the host already linked
- * (`hostKey`) wins, else the first rollout of the account in the member's folder
+ * (`hostKey`, inside the same window, unclaimed) wins, else the first rollout of the account in the member's folder
  * born at or after its window started (5 s of clock lag allowed) and at most
  * `GUESS_BOUND_MS` after it, not claimed by another member. Pure.
  */
 export function codexThread(rows: readonly CodexRow[], m: { key: string; cwd: string; startedAt?: string }, claimed: ReadonlySet<string>): string | null {
-  const linked = rows.find((r) => r.hostKey === m.key);
-  if (linked) return linked.sessionId;
   const start = m.startedAt ? Date.parse(m.startedAt) : NaN;
   if (!Number.isFinite(start)) return null;
-  const free = rows.filter((r) => r.cwd === m.cwd && !claimed.has(r.sessionId) && r.birthtimeMs >= start - 5_000 && r.birthtimeMs <= start + GUESS_BOUND_MS).sort((a, b) => a.birthtimeMs - b.birthtimeMs);
+  const inWindow = (r: CodexRow) => r.birthtimeMs >= start - 5_000 && r.birthtimeMs <= start + GUESS_BOUND_MS;
+  // The host's own link is itself a folder/time join: it is taken under the same bound and claim as any guess.
+  const linked = rows.find((r) => r.hostKey === m.key && !claimed.has(r.sessionId) && inWindow(r));
+  if (linked) return linked.sessionId;
+  const free = rows.filter((r) => r.cwd === m.cwd && !claimed.has(r.sessionId) && inWindow(r)).sort((a, b) => a.birthtimeMs - b.birthtimeMs);
   return free[0]?.sessionId ?? null;
 }
 
@@ -608,7 +610,7 @@ export function codexBinding(events: readonly HookEventRecord[], m: { key: strin
   if (!Number.isFinite(start)) return null;
   let best: { at: number; thread: string } | null = null;
   for (const e of events) {
-    if (e.event !== "SessionStart" || !e.sessionId || e.lineage?.parent !== m.key || e.lineage.source !== "host") continue;
+    if (e.event !== "SessionStart" || !e.sessionId || (e.hostPane ?? (e.lineage?.source === "host" ? e.lineage.parent : undefined)) !== m.key) continue;
     if (e.source !== undefined && e.source !== "startup") continue;
     const at = Date.parse(e.at);
     if (!Number.isFinite(at) || at < start - 5_000) continue;
@@ -947,9 +949,9 @@ export function bundleSwarm(s: Swarm, deps: BundleDeps): { swarm: Swarm; dir: st
   const entries: BundleEntry[] = order.map((idx, k) => {
     const m = s.members[idx]!;
     const r = reads[idx]!;
-    // A member's own folder, worktree branch and ids are what would name it in text it wrote.
+    // A member's own folder, worktree branch and ids are what would name it in text it wrote — the conversation resolved for this read too, which a guess or a fresh bind has not stored.
     const br = s.worktree ? branch(m.cwd) : null;
-    const hidden = [m.cwd, s.folder, m.key, m.key?.split("/")[2], m.thread, m.thread?.split("/")[2], br && br.startsWith(TREE_BRANCH_PREFIX) ? br : null];
+    const hidden = [m.cwd, s.folder, m.key, m.key?.split("/")[2], m.thread, m.thread?.split("/")[2], r.conversation, r.conversation?.split("/")[2], br && br.startsWith(TREE_BRANCH_PREFIX) ? br : null];
     let patch: string | null = null;
     let why: string | undefined;
     if (only) why = "the members shared one folder, so their changes cannot be told apart";
@@ -1373,7 +1375,8 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     const prompt = evaluationPrompt(b.swarm, mode, note, { resultsCommand: `${selfCommand()} swarm results ${s.id} --blind`, bundleDir, labels: b.labels, missing });
     // The account the modes were probed on is the one the judge starts on, so it runs where its command was found.
     // 4.5: read-only (plan mode; Claude on its own settings and sandbox, Codex in its read-only sandbox): the judge cannot write.
-    const r = self(["host", "start", ...(checked.account ? [checked.account] : []), "--provider", tool, "--cwd", s.folder, "--read-only", "--prompt", prompt, "--json"], { timeoutMs: MEMBER_START_TIMEOUT_MS });
+    // M2: in the swarm's own folder, where the bundle is: never a fresh tree (the ignored bundle is not in it, and nothing cleans it up).
+    const r = self(["host", "start", ...(checked.account ? [checked.account] : []), "--provider", tool, "--cwd", s.folder, "--no-worktree", "--read-only", "--prompt", prompt, "--json"], { timeoutMs: MEMBER_START_TIMEOUT_MS });
     let key: string | undefined;
     try {
       const k = (JSON.parse(r.out) as { key?: unknown }).key;
@@ -1383,9 +1386,10 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     }
     const at = new Date().toISOString();
     const missingMembers = st.gate.waiting.map((w) => w.n);
-    // The note went into the comparing session's prompt; it is never stored (1.1).
-    updateSwarm(s.id, (x) => ({ ...x, evaluations: [{ mode, at, judgeFamily: judge.family, ...(missingMembers.length ? { missing: missingMembers } : {}), ...(key ? { key } : { error: r.err || "the start named no session" }) }, ...x.evaluations] }));
-    if (!key) die(`the comparison did not start: ${r.err}`);
+    // The note went into the comparing session's prompt; it is never stored (1.1). Nor is the child's own text on a
+    // failure (it may carry the prompt or a path, M4): a fixed word is stored, the reason goes to the console only.
+    updateSwarm(s.id, (x) => ({ ...x, evaluations: [{ mode, at, judgeFamily: judge.family, ...(missingMembers.length ? { missing: missingMembers } : {}), ...(key ? { key } : { error: "start-failed" as const }) }, ...x.evaluations] }));
+    if (!key) die(`the comparison did not start: ${r.err || "the start named no session"}`);
     if (flags.json) return void console.log(JSON.stringify({ key, labels: b.labels, ...(missing.length ? { missing } : {}) }));
     return void console.log(`Comparing in ${key}.`);
   }

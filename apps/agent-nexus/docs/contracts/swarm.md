@@ -99,12 +99,14 @@ Read now, never stored.
 folder (`textOnly`) or no start commit was recorded. `gate.ready`: every started
 member is `done` or `gone`. `label`: its label in the current bundle, else null.
 `binding` (Codex members only): `bound` when the Codex SessionStart hook named the
-member's thread (a record of the account's hook ring whose lineage names the
-member's window key, from the host, at the start; the earliest one at or after
-the member's start, 5 s of clock lag allowed) — only a bound thread is stored
+member's thread (a record of the account's hook ring whose `hostPane` names the
+member's window key — the intake records the hosting window beside the lineage,
+which for a swarm member is the swarm — at the start; the earliest one at or
+after the member's start, 5 s of clock lag allowed) — only a bound thread is stored
 (`threadBy: hook`); `guessed` when no such record exists and the thread was
 matched by folder and start time (the first unclaimed rollout of the account in
-the member's folder born from 5 s before to 120 s after its window started) —
+the member's folder, or the one the host linked to the window, born from 5 s
+before to 120 s after its window started) —
 never stored, read again on every status. Not in the bundle or the blind
 results.
 `modes`: per comparison mode `advisory` or `unavailable` (nothing is `enforced`
@@ -172,26 +174,57 @@ of members not done). A mode that is `unavailable` for the evaluating profile is
 refused with its reason before anything is written: no bundle, no session, no
 stored evaluation. The session starts on the account the modes were probed for
 (`host start <account> --provider <tool>`), so it runs where its command was
-found.
+found, and in the swarm's folder itself (`--no-worktree`): a fresh tree would not
+hold the ignored bundle, and nothing would clean it up. A start that fails is
+refused with the child's first error line on the console; the stored evaluation
+holds only `"error": "start-failed"`, never that line (it may carry the prompt or
+a path), and an older record's text reads as that word too.
 
 **The judge cannot write** (4.5; measured in `docs/evidence/swarm-spikes-2026-12-16.md` (b)).
 It starts with `host start … --read-only`, which implies plan mode:
 
 - **Codex**: `--sandbox read-only --ask-for-approval never`. The sandbox refuses every
-  write, from the shell and from `apply_patch`.
+  write, from the shell and from `apply_patch`. An MCP server runs in its own process,
+  outside that sandbox, so every server named by a `[mcp_servers.<name>]` table (or a
+  sub-table of it) in the account's `config.toml` or the folder's `.codex/config.toml`
+  is turned off with `-c mcp_servers.<name>.enabled=false` (`-c 'mcp_servers={}'`
+  merges and removes nothing). Fails closed: a file that exists but cannot be read, or
+  an entry that names a server in any form but a bare name (`[A-Za-z0-9_-]+`; a quoted
+  name, a bare `[mcp_servers]` table, a dotted or inline `mcp_servers` key, an array
+  table), refuses the start with the reason. Plugins and apps, whose tools are in
+  neither file, are turned off with `--disable plugins --disable apps` (Codex feature
+  switches, per invocation; measured on codex-cli 0.172.0). The start leaves a marker
+  `<root>/host/read-only/<session>.json` (`{"readOnly":true,"provider":"codex"}`).
 - **Claude**: plan mode alone does not stop a Bash write, so the session runs on its own
   settings file `<root>/host/read-only/<session>.json` (folder 0700, file 0600) and no
   other: Agent Nexus's hooks and clips deny rules, plus `Write`, `Edit` and
-  `NotebookEdit` denied, plus a sandbox (`enabled`, `autoAllowBashIfSandboxed`,
-  `allowUnsandboxedCommands: false`) whose `filesystem.denyWrite` names the folder and
-  its real path. Two `--settings` flags do not merge, so it is one file. The command
-  line adds `--strict-mcp-config` (no MCP server) and `--permission-mode plan`; a
+  `NotebookEdit` denied, plus a sandbox (`enabled`, `failIfUnavailable`, so a machine
+  without a working sandbox refuses to start the judge instead of running it
+  unsandboxed, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false`) whose
+  `filesystem.denyWrite` names the folder and its real path. Two `--settings` flags do
+  not merge, so it is one file. The command line adds `--strict-mcp-config` (no MCP
+  server), `--setting-sources ""` (no account, project or local settings: none of their
+  allow rules, sandbox exclusions or hooks apply; sign-in still works, and Agent
+  Nexus's hooks come from the judge's own file) and `--permission-mode plan`; a
   `--settings`, `--mcp-config`, `--setting-sources`, other mode or skip flag a caller
   passes is dropped, and no browser tool is added. A restart keeps all of it. If the
   file cannot be written, the start fails; it never falls back to the shared hooks file.
   The file goes at `host end`, or at the next `host start` once the registry no longer
-  knows its session (and it is older than ten minutes).
+  knows its session (and it is older than ten minutes); that sweep looks at regular
+  files only, never follows a link, and skips an entry it cannot remove, so it never
+  stops a start. Codex markers go the same way.
+- **Claude's temporary folder**: its sandbox may still let the judge write its own temp
+  folder. The project and the members' trees are outside what it can write: a write
+  outside the folder was refused (evidence § (b)).
 - Any other tool is refused with `--read-only`: nothing keeps it from writing.
+- **It stays a judge.** A rebuilt registry (an unreadable `sessions.json`) reads the
+  files under `<root>/host/read-only/`: a judge's entry comes back `readOnly` with
+  `startMode: plan`, a Codex judge included, so no later restart reopens it. A judge
+  cannot be taken over or moved (`takeover`, in place or not, for Claude and Codex) or
+  switched to the chat (`view <key> chat`, and `bridge <key>` even once its program
+  ended); each refuses with "a judge's window stays read-only; end it and evaluate
+  again" before anything is stopped, parked or moved. `host list --json` carries
+  `readOnly: true` on its row.
 
 **Not a contestant where avoidable.** Without `--provider`, the judge runs on a family
 (Claude or Codex) that no started member used, when an account resolves for it and its

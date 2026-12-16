@@ -3696,7 +3696,7 @@ export interface SwarmJson {
   target?: SwarmTargetJson;
   members: SwarmMemberJson[];
   /** `note`: schema 1 only, never sent since 1.1. `missing`: members (1-based) not done when a --partial comparison started. */
-  evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string; judgeFamily?: "outside" | "competed" }[];
+  evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: "start-failed"; judgeFamily?: "outside" | "competed" }[];
   /** 4.5: the started members cover both Claude and Codex, so no judge could come from outside. Absent when the CLI predates it. */
   everyFamilyCompeted?: boolean;
   /** Set by `swarm end --yes`. */

@@ -234,3 +234,30 @@ test("bundleSwarm (2.5): how a Codex member's conversation was found never reach
     assert.doesNotMatch(JSON.stringify(readResults(findSwarm(s.id)!, true) ?? {}), /binding|guessed|bound/);
   }
 });
+
+test("swarm bundle (M1): a guessed, never stored Codex thread id and its full key are scrubbed from the answer and the patch", () => {
+  const { dir } = repo();
+  const wt = newWorktree(dir, "codex", { name: "m3", base: "here" });
+  const start = headOf(dir)!;
+  const thread = "guess0000-aaaa-bbbb-cccc-123456789abc";
+  const conv = `codex/side/${thread}`;
+  fs.writeFileSync(path.join(wt.cwd, "cache.ts"), `// from ${conv} and ${thread}\nexport const ttl = 300;\n`);
+  const startedAt = new Date().toISOString();
+  const s = addSwarm({
+    folder: dir,
+    task: TASK,
+    worktree: true,
+    members: [{ tool: "codex", model: "gpt-5", effort: "", account: "side", state: "started", key: "codex/side/host-win-1", cwd: wt.cwd, startSha: start, startedAt }],
+  });
+  const self: Self = (args) => {
+    if (args[0] === "host" && args[1] === "list") return { ok: true, out: JSON.stringify({ hosted: [{ key: "codex/side/host-win-1", alive: true }] }), err: "" };
+    if (args[0] === "sessions") return { ok: true, out: JSON.stringify([{ sessionId: thread, cwd: wt.cwd, birthtimeMs: Date.now() }]), err: "" };
+    if (args[0] === "timeline" && args[1] === conv) return { ok: true, out: JSON.stringify({ events: [{ t: "message", role: "user", text: TASK }, { t: "message", role: "assistant", text: `Done, see ${conv} (thread ${thread}).` }, { t: "turn.end", ok: true }] }), err: "" };
+    return { ok: false, out: "", err: "unexpected" };
+  };
+  const b = bundleSwarm(s, { self, report: () => null, seed: "seed-one", remember: () => {}, ringOf: () => [] });
+  const text = allText(b.dir);
+  assert.ok(!text.includes(thread), "no thread id anywhere in the bundle");
+  assert.ok(text.includes("<hidden>"));
+  assert.match(fs.readFileSync(path.join(b.dir, "A", "change.patch"), "utf8"), /\+export const ttl = 300;/);
+});

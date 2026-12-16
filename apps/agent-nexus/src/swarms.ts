@@ -69,7 +69,8 @@ export interface SwarmEvaluation {
   key?: string;
   /** Started with `--partial`: the members (1-based) that were not done or gone. */
   missing?: number[];
-  error?: string;
+  /** The start failed. Only this fixed word is stored, never the child's text (it may carry the prompt or a path). */
+  error?: "start-failed";
   /** Swarm 4.5: whether a started member ran on the judge's tool (`competed`) or none did (`outside`). Absent before 4.5. */
   judgeFamily?: "outside" | "competed";
 }
@@ -182,7 +183,7 @@ function startOf(v: any): SwarmStartChoices | undefined {
 function evaluationOf(v: any): SwarmEvaluation | null {
   if (!v || typeof v !== "object" || !MODES.includes(v.mode)) return null;
   const missing = Array.isArray(v.missing) ? v.missing.filter((n: unknown) => Number.isInteger(n) && (n as number) > 0) : [];
-  return { mode: v.mode, at: str(v.at), ...(typeof v.key === "string" ? { key: v.key } : {}), ...(missing.length ? { missing } : {}), ...(typeof v.error === "string" ? { error: v.error } : {}), ...(v.judgeFamily === "outside" || v.judgeFamily === "competed" ? { judgeFamily: v.judgeFamily } : {}) };
+  return { mode: v.mode, at: str(v.at), ...(typeof v.key === "string" ? { key: v.key } : {}), ...(missing.length ? { missing } : {}), ...(typeof v.error === "string" ? { error: "start-failed" as const } : {}), ...(v.judgeFamily === "outside" || v.judgeFamily === "competed" ? { judgeFamily: v.judgeFamily } : {}) };
 }
 
 function bundleOf(v: any, members: number): SwarmBundleKey | undefined {

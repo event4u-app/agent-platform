@@ -74,7 +74,7 @@ export const swarm = {
   "swarm.page.evaluations": "Vergleiche",
   "swarm.page.evalOpen": "Öffnen",
   "swarm.page.evalOpenTip": "Die Sitzung öffnen, in der dieser Vergleich läuft",
-  "swarm.page.evalFailed": "Nicht gestartet: {error}",
+  "swarm.page.evalFailed": "Nicht gestartet",
   "swarm.page.judgeCompeted": "Die Familie des Richters war auch im Wettbewerb",
   "swarm.page.everyFamilyCompeted": "Jede Familie war im Wettbewerb",
   "swarm.page.remove": "Aus der Liste entfernen",
