@@ -11,6 +11,7 @@ import { guardCheck, type GuardInput } from "./guard.js";
 import { assertNotLink, atomicWrite, confine, DIR_MODE, type Env, exists, FILE_MODE, plainPath } from "./home.js";
 import { canonicalRepos, checkId, checkSetKey, DEVICE_NAME, KINDS, newId, REQUIRED_KEYS, validate } from "./model.js";
 import { readableVault, type Vault, writableVault, ZONES, type Zone } from "./vault.js";
+import { beingReleased } from "./vendor/app-support/lock-wait.js";
 
 export { guardCheck, type GuardInput };
 
@@ -279,6 +280,7 @@ export function takeLock(root: string, file: string, id: string, waitMs = LOCK_W
     try {
       fs.mkdirSync(lock, { mode: DIR_MODE });
     } catch (e) {
+      if (beingReleased(e)) continue;
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       let held: { token: string | null; age: number };
       try {
