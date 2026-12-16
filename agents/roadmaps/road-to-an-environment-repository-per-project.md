@@ -166,21 +166,19 @@ reaches every member's sessions.
       Limit: start-up loading of these versions in synthetic fixtures. Found: consumer's members have no `CLAUDE.md`,
       so its Claude sessions get no project instructions today (an owner matter in the product repositories, not this
       roadmap's). Reading page § 0.2. Council round 2: tick with this limit (2 of 2).
-- [ ] **0.3 Sibling references** under an environment repository: all 5 build-relevant ones
-      resolve.
+- [x] **0.3 Sibling references** under an environment repository: the 3 live build-relevant ones
+      resolve (owner decision 2026-12-16: the stale Composer branch is dropped; ADR-012 counted 5).
       progress (2026-12-15): measured below a `consumer-environment` built from local clones (reading page § 0.3).
       All 5 references were found by name. The compose default (web → javascript) and the npm `file:` link
       (web → ui) resolve, the second only with `consumer-ui` listed as a member. The Codespaces script (image →
       itself by folder name) holds when the member's path is `image`. The two Composer `path` repositories exist
       only on a stale, unmerged api feature branch (last commit 2025-09-01) and its second clone, and they point at a
       packages folder that exists on no checkout here.
-      blocked (2026-12-15): rows 3–4 need the owner's decision. Either drop the stale branch, which rewords
-      "all 5" to the four that live, or make its packages folder a member, which makes them resolvable. The
-      council (2 of 2) kept the step open on exactly this.
-- [ ] **0.4 Reading page** `PL:docs/evidence/environment-repository-baseline-reading.md`.
-      progress (2026-12-15): written, with 0.1, 0.2 and 0.3's measurements (`PL:docs/evidence/environment-repository-baseline-reading.md`).
-      blocked (2026-12-15): closes with 0.3. The page states 0.3's open rows; when the owner decides them, the page
-      gets that answer and this step is ticked.
+      done (2026-12-16): the owner dropped the stale branch, so rows 3–4 leave the count and the criterion reads
+      "the 3 live ones" (rows 1, 2 and 5; the earlier note said "four", a miscount). All 3 resolve below the environment repository: rows 1 and 2 (row 2 with `consumer-ui` a
+      member), row 5 with `consumer-image` at the path `image`. Reading page § 0.3, "Owner decision".
+- [x] **0.4 Reading page** `PL:docs/evidence/environment-repository-baseline-reading.md`.
+      done (2026-12-16): written with 0.1, 0.2 and 0.3's measurements, and carries the owner's decision on rows 3–4.
 
 ## Phase 1 — The file and its reader
 

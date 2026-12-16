@@ -147,6 +147,12 @@ layout the owner keeps by hand today. Nothing was installed or built. The 2026-1
 table no longer exists, so rows 3–5 are matched to the ADR's kinds by search, not by its table.
 Only row 5 is the single Codespaces script the search found.
 
+**Owner decision (2026-12-16):** the stale Composer branch is dropped. Rows 3–4 leave the count,
+and 0.3's criterion reads "the 3 live build-relevant references resolve". They do: rows 1, 2 and
+5, with `consumer-ui` a member and `consumer-image` at the path `image`. Should the branch come
+back, its packages folder becomes a member first; until then nothing in the environment
+repository refers to it.
+
 ## Where Phase 0 leaves the roadmap
 
 - **3.1:** can be drafted from 0.1's local tables. Its owner approval is still the gate, and five
@@ -155,5 +161,5 @@ Only row 5 is the single Codespaces script the search found.
   consumer's Claude sessions get no project instructions today goes to the owner as a finding.
 - **`consumer-ui` and `consumer-image`:** `consumer-ui` is a required member of
   `consumer-environment` (0.3 row 2), and `consumer-image` is placed at the path `image` (row 5).
-- **3.1 starts with the owner's decision on the stale Composer branch (rows 3–4):** drop it, or
-  add its packages folder as a member.
+- **The stale Composer branch (rows 3–4):** dropped by the owner on 2026-12-16. 3.1 does not
+  place its packages folder.
