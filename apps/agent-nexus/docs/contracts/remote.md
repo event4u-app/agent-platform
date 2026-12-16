@@ -177,7 +177,7 @@ until the table can be read: a local agent could otherwise reach them through
 The management commands follow one rule: a change that opens more needs a caller
 that is not an agent session, and is refused where the process table cannot be
 read; a change that closes works for every caller. Opening: `remote ssh on`,
-`remote clips on`, `remote rc on`, `door add`, `door set` adding a scope or
+`remote clips on`, `remote clip-drafts on`, `remote rc on`, `door add`, `door set` adding a scope or
 `--titles`, `start allow` of a project not yet allowed, `start
 production|unknown|elevated on`, `start unmark`. Closing: every `off`, `door rm`,
 `door set` narrowing or `--no-titles`, `start deny`, `start allow --production` of

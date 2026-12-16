@@ -19,7 +19,7 @@ test("windowsBusy: a lock deleted but not yet closed (EPERM) waits on Windows, a
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "as-remote-")), "remote.json");
 
 test("everything is off until turned on", () => {
-  assert.deepEqual(readRemote(file()), { remoteControlAccounts: [], ssh: false, clips: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false } });
+  assert.deepEqual(readRemote(file()), { remoteControlAccounts: [], ssh: false, clips: false, clipDrafts: false, doors: [], start: { projects: [], productionProjects: [], production: false, unknown: false, elevated: false } });
 });
 
 test("R1: --remote-control only for Claude, per session or per account, never a permission mode", () => {

@@ -319,6 +319,8 @@ export interface RemoteStartState {
 export interface RemoteState {
   remoteControlAccounts: string[];
   ssh: boolean;
+  /** A paired machine's clip may be typed as a draft into an empty input line of a session hosted here. */
+  clipDrafts: boolean;
   doors: RemoteDoor[];
   start: RemoteStartState;
   /** How many remote requests were refused since the notes were cleared. */
@@ -338,6 +340,7 @@ export function parseRemote(v: unknown): RemoteState {
   return {
     remoteControlAccounts: strings(o.remoteControlAccounts),
     ssh: o.ssh === true,
+    clipDrafts: o.clipDrafts === true,
     doors,
     start: { projects: strings(st.projects), productionProjects: strings(st.productionProjects), production: st.production === true, unknown: st.unknown === true, elevated: st.elevated === true },
     refused: arr(o.notes).length,

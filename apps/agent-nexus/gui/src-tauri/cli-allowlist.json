@@ -87,6 +87,7 @@
     { "id": "clip-devices-show", "windows": ["main"], "args": ["clip", "devices", "show", { "v": "HOST" }, "--limit", { "v": "NUM" }, "--json"] },
     { "id": "clip-devices-sync", "windows": ["main"], "args": ["clip", "devices", "sync", { "v": "HOST" }, "--json"] },
     { "id": "remote-ssh", "windows": ["main"], "args": ["remote", "ssh", { "one": ["on", "off"] }] },
+    { "id": "remote-clip-drafts", "windows": ["main"], "args": ["remote", "clip-drafts", { "one": ["on", "off"] }] },
     { "id": "remote-door-rm", "windows": ["main"], "args": ["remote", "door", "rm", { "v": "DOOR" }] },
     { "id": "remote-door-titles", "windows": ["main"], "args": ["remote", "door", "set", { "v": "DOOR" }, { "one": ["--titles", "--no-titles"] }] },
     { "id": "remote-start-project", "windows": ["main"], "args": ["remote", "start", { "one": ["allow", "deny"] }, { "v": "PROJECT" }] },

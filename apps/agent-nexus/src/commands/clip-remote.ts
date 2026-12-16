@@ -403,22 +403,44 @@ export interface Outcome {
 export const refusal = (r: Refusal, code = 2): Outcome => ({ body: { v: 1, ok: false, reason: r.reason, message: r.message, ...(r.categories ? { categories: r.categories } : {}) }, human: r.message, code });
 
 /** `clip send <ID|ALIAS> <HOST>`; `find` resolves a clip ref in the store `open` gives. */
-export async function clipSend(pos: string[], open: () => ClipStore | null, find: (s: ClipStore, ref: string) => Clip | undefined, opts: { confirmUnchecked?: boolean } = {}): Promise<Outcome> {
+export async function clipSend(pos: string[], open: () => ClipStore | null, find: (s: ClipStore, ref: string) => Clip | undefined, opts: { confirmUnchecked?: boolean; draft?: string; devices?: () => string[] } = {}): Promise<Outcome> {
   const [ref, host] = pos;
-  if (!ref || !host || pos.length > 2) return { body: { v: 1, ok: false, reason: "usage", message: "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--yes] [--json]" }, human: "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--yes] [--json]", code: 2 };
+  const usage = "usage: agent-nexus clip send <ID|ALIAS> <HOST> [--draft SESSION] [--yes] [--json]";
+  if (!ref || !host || pos.length > 2) return { body: { v: 1, ok: false, reason: "usage", message: usage }, human: usage, code: 2 };
   const remote = liveRemote();
   const pre = precheck(host, remote);
   if (pre) return refusal(pre);
+  const draft = opts.draft;
+  if (draft !== undefined) {
+    const { validSession } = await import("./clip-draft.js");
+    if (!validSession(draft)) return refusal({ ok: false, reason: "bad-session", message: "--draft takes a hosted session's key, provider/account/session-id (agent-nexus host list shows them); nothing was sent" });
+    // Typing into a session goes only to a machine the owner paired by name (clip devices add): never to any host ssh reaches.
+    const paired = opts.devices ? opts.devices() : (await import("./clip-devices.js")).readDevices();
+    if (!paired.includes(host)) return refusal({ ok: false, reason: "not-paired", message: `${host} is not a paired machine; a draft goes only to one you paired with \`agent-nexus clip devices add ${host}\`; nothing was sent` });
+  }
   const store = open();
   try {
     const clip = store ? find(store, ref) : undefined;
     if (!store || !clip) return refusal({ ok: false, reason: "not-found", message: `no clip ${ref}` }, 1);
+    if (draft !== undefined) process.stderr.write(`agent-nexus: clip ${clip.id} goes into the Inbox on ${host} first, then as a draft into ${draft} there (never sent)\n`);
     const r = await sendClip({ store, clip, host, remote, confirmUnchecked: opts.confirmUnchecked === true });
     if (!r.ok) return refusal(r);
-    return { body: { v: 1, ...r }, human: `Sent clip ${r.clip} to ${host}; it is clip ${r.remote.id} ${r.remote.collection ? `in ${r.remote.collection}` : "outside Inbox"} there.`, code: 0 };
+    const sent = `Sent clip ${r.clip} to ${host}; it is clip ${r.remote.id} ${r.remote.collection ? `in ${r.remote.collection}` : "outside Inbox"} there.`;
+    if (draft === undefined) return { body: { v: 1, ...r }, human: sent, code: 0 };
+    const d = await draftInto(host, draft, clip, r);
+    const line = d.ok ? `Put it into ${draft} on ${host} as a draft, not sent; press Enter there to send it.` : `Not typed into ${draft}: ${d.message}`;
+    return { body: { v: 1, ...r, draft: d.ok ? d : { ok: false, reason: d.reason, message: d.message } }, human: `${sent}\n${line}`, code: 0 };
   } finally {
     store?.close();
   }
+}
+
+/** The draft after the Inbox: only a text clip that arrived in Inbox, and only the clip the far side named. */
+async function draftInto(host: string, session: string, clip: Clip, r: Sent) {
+  if (clip.kind !== "text") return { ok: false as const, reason: "not-text", message: `clip ${clip.id} is a ${clip.kind}; only a text clip goes into a terminal, it is in the Inbox there` };
+  if (r.remote.collection !== INBOX) return { ok: false as const, reason: "not-in-inbox", message: "the clip arrived but could not be put into the Inbox there, so it is not typed anywhere" };
+  const { draftRemote, senderLabel } = await import("./clip-draft.js");
+  return draftRemote({ host, frame: { clip: r.remote.id, sha256: r.remote.sha256, session, from: senderLabel() } });
 }
 
 /** `clip receive`: what `ssh <host> agent-nexus clip receive --json` runs on this side. */

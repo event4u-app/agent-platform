@@ -4,6 +4,7 @@
  *   start with Claude Remote Control.
  * `remote ssh on|off` — R2: let `remote rpc` answer (doors included).
  * `remote clips on|off` — let `clip send` dial and `clip receive` take a clip.
+ * `remote clip-drafts on|off` — let a paired machine's `clip send --draft` type a received clip into an empty input here.
  * `remote rpc [--door <name>.<id>]` — JSON lines on stdin/stdout for `ssh <host> agent-nexus remote rpc`;
  *   with `--door`, the methods that door's scopes name (the forced command of its key).
  * `remote door add <name> [--scope a,b] [--titles] | door list | door set <name> [--scope a,b] [--titles|--no-titles] | door rm <name>`.
@@ -24,7 +25,7 @@ import { die, ROOT } from "../profiles.js";
 import { InputLeases } from "../host/lease.js";
 import { interruptHosted } from "../host/interrupt.js";
 import { HostUnavailable, TmuxHost, hostingMode } from "../host/tmux-host.js";
-import { addDoor, DOOR_SCOPES, environmentReading, forcedCommand, forcedRequest, markProduction, parseDoorRef, parseScopes, raiseGuard, readRemote, REMOTE_FILE, removeDoor, rpc, RPC_LINE_MAX, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, START_SWITCHES, type RemoteSettings, type RpcDeps, type StartSwitch } from "../remote.js";
+import { addDoor, DOOR_SCOPES, environmentReading, forcedCommand, forcedRequest, markProduction, parseDoorRef, parseScopes, raiseGuard, readRemote, REMOTE_FILE, removeDoor, rpc, RPC_LINE_MAX, setClipDrafts, setClips, setDoor, setRemoteControl, setSsh, setStartProject, setStartSwitch, START_SWITCHES, type RemoteSettings, type RpcDeps, type StartSwitch } from "../remote.js";
 import { addNote, clearNotes, doorSendOnce, noteSentence, notesFile, readNotes, remoteStart } from "../remote-door.js";
 import { loadProjects, type Project } from "../projects.js";
 import type { Starter } from "../start-mode.js";
@@ -149,7 +150,7 @@ function projectsSafe(c: Cli): Project[] {
 
 const onOff = (v: string | undefined): v is "on" | "off" => v === "on" || v === "off";
 const USAGE =
-  "usage: agent-nexus remote [status] [--json] | remote rc on|off <account> | remote ssh on|off | remote clips on|off | remote rpc [--door <name>.<id>] | remote door add <name> [--scope a,b] [--titles] | remote door list [--json] | remote door set <name> [--scope a,b] [--titles|--no-titles] | remote door rm <name> | remote start allow|deny <project> [--production] | remote start unmark <project> | remote start production|unknown|elevated on|off | remote notes [--json] | remote notes clear";
+  "usage: agent-nexus remote [status] [--json] | remote rc on|off <account> | remote ssh on|off | remote clips on|off | remote clip-drafts on|off | remote rpc [--door <name>.<id>] | remote door add <name> [--scope a,b] [--titles] | remote door list [--json] | remote door set <name> [--scope a,b] [--titles|--no-titles] | remote door rm <name> | remote start allow|deny <project> [--production] | remote start unmark <project> | remote start production|unknown|elevated on|off | remote notes [--json] | remote notes clear";
 
 async function cmdDoor(c: Cli, op: string | undefined, name: string | undefined, flags: Record<string, string | boolean>): Promise<void> {
   const scopes = typeof flags.scope === "string" ? parseScopes(flags.scope) : flags.scope === true ? c.fail(`--scope needs a list (${DOOR_SCOPES.join(",")})`) : undefined;
@@ -230,6 +231,7 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         c.print(`R2 SSH (agent-nexus remote rpc): ${s.ssh ? "on" : "off"} — an SSH login is the owner`);
         c.print("R3 end-to-end relay: not available");
         c.print(`Clips over SSH (clip send/receive): ${s.clips ? "on" : "off"} — your own ssh, nothing listens`);
+        c.print(`Drafts from paired machines (clip send --draft): ${s.clipDrafts ? "on" : "off"} — only into an empty input of a hosted session, never sent`);
         for (const l of statusLines(c, s)) c.print(l);
         const notes = readNotes(c.notes);
         if (notes.length) c.print(`Refused remote requests: ${notes.length} (agent-nexus remote notes)`);
@@ -247,6 +249,10 @@ export async function cmdRemote(sub: string | undefined, a: string | undefined, 
         if (a !== "on" && a !== "off") c.fail("usage: agent-nexus remote clips on|off");
         setClips(a === "on", c.file, guard);
         return void c.print(`clip send and clip receive over SSH ${a}`);
+      case "clip-drafts":
+        if (a !== "on" && a !== "off") c.fail("usage: agent-nexus remote clip-drafts on|off");
+        setClipDrafts(a === "on", c.file, guard);
+        return void c.print(`drafts from paired machines into sessions here ${a}`);
       case "rpc": {
         const door = flags.door;
         if (door !== undefined && (typeof door !== "string" || !parseDoorRef(door))) {

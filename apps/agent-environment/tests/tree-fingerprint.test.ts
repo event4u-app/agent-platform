@@ -21,6 +21,10 @@ function repo(t: { after: (fn: () => void) => void }): string {
   fs.writeFileSync(path.join(dir, "config", "local.ini.example"), "a = 1\n");
   fs.writeFileSync(path.join(dir, "app.txt"), "app\n");
   git(dir, "init", "-q", "-b", "main");
+  // A commit may start git's automatic maintenance in the background; its lock file in
+  // .git/objects comes and goes while the fingerprint walks .git (ENOENT on CI, main@ca145b0f01).
+  git(dir, "config", "gc.auto", "0");
+  git(dir, "config", "maintenance.auto", "false");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "start");
   fs.writeFileSync(path.join(dir, "config", "local.ini"), "a = 2\n"); // local config, ignored

@@ -3,6 +3,7 @@
 // road-to-one-platform-repo.md, step 6.3). The products import the modules
 // directly through their vendored copy; this entry is for the package's own use.
 // plain-dir and plain-read both name a `removeConfined`, so they come as namespaces.
+export * from './cache-words.js';
 export * from './keep-unknown.js';
 export * from './notify.js';
 export * from './release-notes.js';

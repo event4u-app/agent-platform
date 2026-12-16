@@ -7,6 +7,7 @@ import * as ipc from "../ipc.js";
 import type { ClipDeviceSynced, ClipRefusal, RemoteClipRow } from "../ipc.js";
 import { Button } from "../ui/Button.js";
 import { SettingGroup, SettingRow } from "../ui/Setting.js";
+import { Switch } from "../ui/Switch.js";
 
 const INPUT = "h-8 rounded-md border border-ac-line2 bg-ac-raise px-2 text-[13px] text-ac-text";
 
@@ -15,9 +16,16 @@ export interface DeviceDeps {
   set: (action: "add" | "rm", host: string) => Promise<{ ok: true; devices: string[] } | ClipRefusal>;
   show: (host: string) => Promise<{ ok: true; clips: RemoteClipRow[] } | ClipRefusal>;
   sync: (host: string) => Promise<ClipDeviceSynced | ClipRefusal>;
+  /** Whether a paired machine may type a clip as a draft into a session hosted here (`remote --json` clipDrafts). */
+  drafts: () => Promise<boolean>;
+  /** `remote clip-drafts on|off`; a refusal is thrown with the CLI's words. */
+  setDrafts: (on: boolean) => Promise<void>;
 }
 
-const realDeps: DeviceDeps = { list: ipc.clipDevices, set: ipc.setClipDevice, show: (h) => ipc.showClipDevice(h), sync: ipc.syncClipDevice };
+const realDeps: DeviceDeps = { list: ipc.clipDevices, set: ipc.setClipDevice, show: (h) => ipc.showClipDevice(h), sync: ipc.syncClipDevice,
+  drafts: async () => (await ipc.remoteStatus()).clipDrafts,
+  setDrafts: ipc.setClipDrafts,
+};
 
 /** A CLI refusal in words; the CLI's own text beside it. */
 function refusalText(r: ClipRefusal, host: string): ReactNode {
@@ -49,12 +57,25 @@ export function ClipDevices({ deps = realDeps }: { deps?: DeviceDeps }) {
   const [error, setError] = useState<ReactNode | null>(null);
   const [draft, setDraft] = useState("");
   const [view, setView] = useState<View | null>(null);
+  const [drafts, setDrafts] = useState<boolean | null>(null);
+  const [draftsBusy, setDraftsBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
     deps.list().then(
       (d) => live && setDevices(d),
       (e: unknown) => live && (e instanceof ipc.CliLacksCommand ? setLacking(true) : setError(t("clips.devices.readFailed", { error: e instanceof Error ? e.message : String(e) }))),
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps]);
+
+  useEffect(() => {
+    let live = true;
+    deps.drafts().then(
+      (on) => live && setDrafts(on),
+      (e: unknown) => live && setError(t("clips.devices.drafts.readFailed", { error: e instanceof Error ? e.message : String(e) })),
     );
     return () => {
       live = false;
@@ -96,6 +117,19 @@ export function ClipDevices({ deps = realDeps }: { deps?: DeviceDeps }) {
     }
   };
 
+  const toggleDrafts = async (on: boolean) => {
+    setDraftsBusy(true);
+    try {
+      await deps.setDrafts(on);
+      setError(null);
+      setDrafts(on);
+    } catch (e) {
+      setError(e instanceof ipc.CliLacksCommand ? t("clips.devices.drafts.lacking") : t("clips.devices.drafts.failed", { error: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setDraftsBusy(false);
+    }
+  };
+
   const busy = view !== null && "busy" in view;
   const pair = () => void change("add", draft.trim());
 
@@ -128,6 +162,11 @@ export function ClipDevices({ deps = realDeps }: { deps?: DeviceDeps }) {
           <Button size="sm" onClick={pair}>
             {t("clips.devices.add")}
           </Button>
+        </SettingRow>
+      </SettingGroup>
+      <SettingGroup>
+        <SettingRow title={t("clips.devices.drafts.title")} detail={t("clips.devices.drafts.hint")}>
+          <Switch checked={drafts === true} disabled={drafts === null || draftsBusy} onChange={(v) => void toggleDrafts(v)} label={t("clips.devices.drafts.title")} />
         </SettingRow>
       </SettingGroup>
       {error && (

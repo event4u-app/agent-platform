@@ -65,6 +65,8 @@ const MAIN: (() => unknown)[] = [
   () => ipc.setTerminalSync(true),
   () => ipc.setTerminalSync(false),
   () => ipc.setRemoteSsh(true),
+  () => ipc.setClipDrafts(true),
+  () => ipc.setClipDrafts(false),
   () => ipc.removeRemoteDoor("siri"),
   () => ipc.setRemoteDoorTitles("home-assistant", true),
   () => ipc.setRemoteDoorTitles("siri", false),

@@ -1018,6 +1018,12 @@ export class ClipStore {
     });
   }
 
+  /** Whether `clip` is a member of `collection`. */
+  inCollection(collection: number, clip: number): boolean {
+    this.open();
+    return !!this.db.get("SELECT 1 AS x FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip);
+  }
+
   removeFromCollection(collection: number, clip: number): boolean {
     return this.write(() => {
       if (!this.db.get("SELECT 1 AS x FROM collection_clips WHERE collection_id = ? AND clip_id = ?", collection, clip)) return false;

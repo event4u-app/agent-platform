@@ -76,4 +76,9 @@ export const clips = {
   "clips.devices.err.other": "{host} did not answer as expected.",
   "clips.devices.lacking": "This Agent Nexus CLI cannot reach other machines yet. Update it to use this.",
   "clips.devices.readFailed": "Couldn't read the paired machines: {error}",
+  "clips.devices.drafts.title": "Let paired machines put drafts into sessions here",
+  "clips.devices.drafts.hint": "Off by default. A clip a paired machine sends always goes into the Inbox collection first. With this on, it is then typed only into an empty input line of a session hosted here, and never sent; a chat session open in the window gets the Inbox only. Same as agent-nexus remote clip-drafts on.",
+  "clips.devices.drafts.failed": "Couldn't change drafts from paired machines: {error}",
+  "clips.devices.drafts.lacking": "This Agent Nexus CLI cannot take drafts from paired machines yet. Update it to use this.",
+  "clips.devices.drafts.readFailed": "Couldn't read whether paired machines may put drafts here: {error}",
 } as const;
