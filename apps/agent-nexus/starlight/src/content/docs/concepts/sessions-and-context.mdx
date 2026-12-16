@@ -109,7 +109,12 @@ folder, never what you or Codex wrote. Codex runs a hook only after you approved
 it: the next time you start `codex` for that account, it asks, and you choose
 "Trust all and continue" or review them. Agent Nexus never approves hooks for
 you; `hooks status --provider codex` tells you whether they run yet. A relay
-added or removed later changes the hooks, so Codex asks once more.
+added or removed later changes the hooks, so Codex asks once more. Codex gets
+the crowd seam too, as a `PreToolUse` hook on its shell and on `apply_patch`,
+its way of writing files; like the others it runs only once you approved it,
+and `hooks status` adds it to an account whose hooks came before it (Codex then
+asks once more). `hooks uninstall --provider codex` removes it with the rest.
+Not on Windows: there Codex accounts get the lifecycle hooks only.
 
 ## Compacting from outside <Badge text="macOS & Linux" variant="caution" />
 

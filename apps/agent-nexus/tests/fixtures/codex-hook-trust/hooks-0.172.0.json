@@ -1,0 +1,1 @@
+{"hooks":{"PreToolUse":[{"matcher":"Bash|apply_patch","hooks":[{"type":"command","command":"b=agent-nexus; true","timeout":10,"async":false}]}],"Stop":[{"hooks":[{"type":"command","command":"agent-nexus __hook-event","timeout":10,"async":true}]}]}}
