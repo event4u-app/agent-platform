@@ -493,6 +493,13 @@ reaches every member's sessions.
       return or `rmdir` relative to a descriptor; needs a Node change), 5.5m (SQLite opens a file by a path it builds; needs
       a descriptor-relative open in `node:sqlite`) and 5.5s (the vault's looks and acts by name; needs identity-bound
       rename, remove and lookup in Node).
+      decided (2026-12-16, council: anthropic and openai, 2 rounds, both "partial, no native helper now"): a native
+      helper closes none of the four as asked. It cannot reach 5.5f (the window is inside git's own run), and `renameat`,
+      `unlinkat` and `fstatat` bind the folder an entry is looked up in, not the entry, so they would not close 5.5s
+      either. Done without native code: 5.5g, the git reads (5.5f) and the vault locks (5.5m), below. Native code comes
+      back only if a measurement of `/proc/self/fd`, macOS `/.vol` and Windows handle pinning fails where the store is
+      in reach, and then as an in-process addon for the vault alone that fails closed. Record (gitignored):
+      `agents/runtime/council/responses/native-helper-5-5.md`.
 - [x] **5.5a The root's identity** (from 5.5's verdict): pin the device and inode of an environment repository's root
       where it is registered (Agent Environment) and refuse a mismatch, with the way back (re-pin after a real move,
       or removal); for a plain tree's repository say in ADR-012 what is trusted. Closes when a root swapped before its
@@ -582,6 +589,17 @@ reaches every member's sessions.
       `tests/workflows.test.mjs` ("the git lock watch"). Re-measured by dispatch, run 49303707160: `runner` git
       2.56.1 yes, `latest-tag` v2.56.1 (`03b41523c5`) yes, `master` `effcdde351` (reports 2.98.0-rc1) yes; 9 / 9
       swaps each, every lock commit or rollback after the swap absolute, none relative or by descriptor.
+      progress (2026-12-16, council decision under 5.5): the window is now in git calls that write only. Every `git
+      status` reader runs with `GIT_OPTIONAL_LOCKS=0` (added to resume's dirty probe, the approvals status reader and
+      the `changes`, `diff` and `shelf` helpers in Nexus, and Agent Environment's change check). Porcelain `git diff`
+      rewrites a stale index even with `GIT_OPTIONAL_LOCKS=0` or `--no-optional-locks` (measured on git 2.39), so Nexus
+      `changes` and Agent Environment's change check read with `diff-index --numstat` (by content, never writing the
+      index; `--name-only` would name files whose only change is a newer mtime). Tests, each seen red against main:
+      `NX:tests/optional-locks.test.ts`, `apps/agent-environment/tests/units.test.ts` ("a dev server watches only
+      when…"). Not done: moving the git directories of trees the platform makes out of an agent's reach. A linked
+      tree's git directory already lives in its repository's `.git/worktrees/<id>`, outside the tree, and the held calls
+      pass `GIT_DIR` explicitly (5.5c, 5.5e); a separate git directory per tree would change how every tree is made and
+      is not taken up here. Recorded in ADR-012 § The tree add's git directory and git's lock files.
 - [x] **5.5c The same writes outside start-choice** (found by 5.5's defect search): `git worktree remove` in
       `NX:src/worktrees.ts:464` (`worktrees remove`), the project fetch in `NX:src/project-git.ts:122` and Agent
       Environment's member fetch (`apps/agent-environment/src/setup.ts:336`) act by path as 5.5's sites did. Closes
@@ -681,7 +699,7 @@ reaches every member's sessions.
       during the branch delete is said; a lost name race whose half-made tree stayed stops the start, named; Environment's
       origin and clean checks read the held `.git` and its own parent, and its undo removes a member and a stranded
       removing entry by the held walk (it used `rmSync` by path, the same defect as (1)).
-- [ ] **5.5g What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
+- [x] **5.5g What Node cannot hold** (from 5.5d, recorded in ADR-012 § The confined removal and the hold): (1) on macOS
       and Windows the return from a hold is by the earlier folder's path (Node has no `fchdir`; macOS refuses
       `chdir("/dev/fd/N")`): a path swapped meanwhile ends at the file system's root instead of the folder left; (2) the
       instant between the `lstat` of a now empty folder of a removed tree and its `rmdir` by name, in which an empty
@@ -691,6 +709,19 @@ reaches every member's sessions.
       path on macOS) or `rmdir` relative to a descriptor and the hold uses it, with
       `NX:tests/confined-held.test.ts`'s return test asserting the folder left on every platform; re-check on each Node
       major.
+      done (2026-12-16, without native code, council decision under 5.5; the owner chose it): the step closes on what
+      reaches outside the held folder, which is what 5.5 guards. (1) The return never acts in another folder: it lands
+      in the folder left (Linux, by `/proc/self/fd`) or, when the path now reaches another one, at the root, and a hold
+      inside a hold stops there instead of going on; no caller relies on the working directory after a hold, since every
+      path it passes is absolute (`NX:tests/confined-held.test.ts` "5.5d 3", "5.5d review 7"). Landing in the folder
+      left on macOS and Windows too is not part of the closure: it needs an `fchdir`. (2) The `rmdir` of an emptied
+      folder by its name never follows a link put there between its check and the `rmdir` (POSIX refuses it, Windows
+      removes the link itself): new test "5.5g 2", seen red with the `rmdir` neutralised to follow the link; what stays
+      is that an empty folder put at that name inside the removed tree is removed instead, an entry of the held tree.
+      (3) The Windows retry makes a read-only file writable through a descriptor opened by its name and checked to be
+      the file seen (`fchmod`), never by the name (`packages/app-support/src/plain-dir.ts` `unlinkHeld`, vendored into
+      the three products): new test "5.5g 3" (Windows, skipped where libuv's unlink removes a read-only file itself).
+      Recorded in ADR-012 § The confined removal and the hold.
 - [x] **5.5h `worktrees remove`'s checks bound to the tree it removes** (from 5.5d's Codex review): `removeTree`
       (`NX:src/worktrees.ts`) decides on the listed HEAD (merged) and the ignored files by path before
       `removeLinkedTree` takes the tree's and its registration's identity, so another linked tree of the same repository
@@ -870,6 +901,21 @@ reaches every member's sessions.
       make a new one. Closes when the lock (and the store) is opened relative to a held descriptor and the opened file's
       identity is checked against the held folder's entry (and while held), with a sweep that swaps the folder and the
       file around the open; needs a SQLite open that Node's `node:sqlite` does not offer today.
+      progress (2026-12-16, council decision under 5.5): the vault locks are bound to their file without a new open. Each
+      lock file carries a mark in its SQLite header (`application_id` a fixed value, `user_version` random per file),
+      written once through a descriptor of the plain name in the held folder (`O_NOFOLLOW`, checked against its entry;
+      a lock file made before marks is empty and is marked on its next use) and only read by SQLite. Once the lock is
+      taken it counts only when the entry is still that file and SQLite reads that mark (`NX:src/library.ts`
+      `markedLock`, `withAccountLock`). The council's own proposal wrote a nonce through the connection; that write
+      lands in the other file in exactly the case it detects (another SQLite database of the person's included), so the
+      mark goes through the descriptor instead. Measured first: a lock left by today's code is 0 bytes, and a hand-made
+      one-page header passes `PRAGMA integrity_check` and stays byte-identical under `BEGIN IMMEDIATE`. Closed by it: a
+      lock left on another file by a swap around the open, and a link or another file at `<hash>.db` (refused before
+      SQLite opens it, never written). Tests: `NX:tests/vault-lock-mark.test.ts` (another database swapped in for the
+      open and the lock file put back before the check: refused, that database byte-identical; seen red with the mark
+      check neutralised; a foreign file at the name; an empty lock file marked). Still open: the store's own database
+      (`agent-switch.db`, WAL, opened by its full path), the store folder swapped before `vault-locks` is made, and a
+      lock file renamed or removed while held.
 - [x] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
       `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
       written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's
@@ -1027,6 +1073,12 @@ reaches every member's sessions.
       held descriptor), with a sweep that swaps the entry between each look and its act.
       blocked (2026-12-14): needs a rename, remove and lookup bound to an identity or a descriptor in Node (`renameat`,
       `unlinkat`, `fstatat`), as 5.5g; Node has none.
+      blocked (2026-12-16, corrected by the council decision under 5.5): `renameat`, `unlinkat` and `fstatat` bind the
+      folder a name is looked up in, not the entry, so a look followed by an act stays two steps with them too. What
+      closes this first is a protocol per vault operation that either acts on the entry looked at or fails safely when
+      it was replaced in between (on Windows a rename or delete on an open handle binds the entry itself), stated for
+      success, failure and interruption, and proven by a sweep that replaces the entry between each look and its act on
+      every platform. No primitive counts as closing it before that protocol exists.
 
 ## Phase 6 — The agents folder, reorganised (agent-config, handover W-H3)
 
