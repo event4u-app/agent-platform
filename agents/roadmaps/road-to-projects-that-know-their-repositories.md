@@ -158,8 +158,32 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       whether a folder can be added mid-session.
       verify: a capability row per provider in the capability map
       (`NX: road-to-parts-that-say-what-they-can-do`).
-      blocked: needs real Claude, Codex and Antigravity sessions started with `--add-dir` (paid accounts,
-      the owner's machine); no test may start a real agent (AC8). Re-checked 2026-12-07.
+      progress: 2026-12-16 — run under the probe protocol (council split B/D, arena 13:1 for B, 2026-12-16; record
+      `agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`,
+      `agents/runtime/council/responses/2026-12-16-probe-runs-on-subscription.md`,
+      `agents/runtime/council/arena-2026-12-16-probe-runs/`); throwaway project + added folder under `mktemp`, hooks only
+      in the throwaway project, existing profiles. Note `agents/evidence/added-folders-probe-2026-12-16.md` (local).
+      **Claude Code 2.1.332** (`-p` stream-json, haiku): `--session-id` kept (init and every hook carry it); the
+      project's `PostToolUse` hook fired for a `Write` in the added folder with the same `session_id`; **resume drops the
+      folders** (`--resume` without `--add-dir`: a `Read` there is a permission denial; with it re-passed it reads) —
+      a continuation must pass reach again; the added folder's `CLAUDE.md` loads only with
+      `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` (asked for a codeword: NONE without, the codeword with); no
+      read-only grant (one flag, "More directories Claude can access"); `/add-dir` in a stream-json session answers
+      "/add-dir isn't available in this environment" — no mid-session add for a chat. **Codex 0.172.0** (`exec`, low
+      effort, seat lock): the thread id stays through `exec resume`; `--add-dir` adds a writable root (a write there
+      passes, a write to a folder never added is blocked — control run with `/tmp` and `$TMPDIR` excluded from the
+      sandbox); **`exec resume` keeps the root** without re-passing it; reading is never limited by the sandbox, so
+      "reached" means writable; the added folder's `AGENTS.md` is not loaded (NONE); app-server `turn/start` takes
+      `sandboxPolicy.writableRoots` per turn (schema), so a root can be added mid-thread. **Antigravity 1.5.32** (`agy
+      acp`, `session/new` `additionalDirectories`): the session id stays; reads inside the added folder need no
+      approval, outside they ask; every edit asks, in the start folder too (its default mode); both `AGENTS.md` and
+      `GEMINI.md` of the added folder load with no flag; `session/resume` keeps the folder (a never-read file in it is
+      read without asking) and `session/resume` with a longer list adds a folder; Nexus installs no Antigravity hooks.
+      blocked: two halves need trust that only the owner's profile can hold: Codex hooks with `--add-dir` (Codex runs a
+      project or user hook only after its trust is stored in the profile's `config.toml`; `-c` overrides for project and
+      hook trust were tried and ignored — "Untrusted project-local configuration is disabled"); Claude's status line and
+      `/add-dir` in a hosted (terminal) session (the interactive start asks for workspace trust, stored in the profile).
+      Until the Codex half is seen, Codex gets no reach (stop rule).
 - [x] **0.3 Store audit.** Launch record: schema bump with a column migration vs a side table
       keyed by launch id (G18); old binaries reading a newer store (they refuse today,
       `store.ts:196-198`). `projects.json`: atomic replace, revision check, crash between
@@ -268,7 +292,7 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       same answer. Shared fixture `NX:tests/fixtures/projects/start-cases.json` (8 cases) run against the resolver,
       `project resolve --start --json`, `cmdRun` with a fake agent and the built `host start` (own tmux socket):
       `NX:tests/project-start.test.ts` (9). Help, snapshots, `cli.mdx` (`run`, `host start`, `project resolve`).
-- [ ] **2.3** Reach per provider as 0.2 found (J6); project id, revision and reach on the
+- [x] **2.3** Reach per provider as 0.2 found (J6); project id, revision and reach on the
       launch record per 0.3 (J5); continuations keep them.
       verify: AC3; a clear and a handoff keep reach (window 1.x fixture).
       progress: 2026-12-07 — reach is the start checkout only (J6's default; per-provider `--add-dir` waits for 0.2).
@@ -289,8 +313,23 @@ Where the two consolidations (ChatGPT v6, Claude master) disagree, and what this
       roots may only narrow what is outside, so a successor's roots stay its own (none) — stricter, never wider.
       Tests: `NX:tests/launch-carry.test.ts` (16, incl. the caller tests, each seen red with its carry line reverted),
       `NX:tests/hooks.test.ts` (rotation keeps a recorded takeover).
-      blocked: per-provider reach (the `--add-dir` half of J6) waits for 0.2 (real Claude, Codex and Antigravity
-      sessions on the owner's machine); the continuation half above is done.
+      done (2026-12-16, after 0.2's probes): capability `addDir` (`NX:src/protocol/provider-capabilities.ts`: Claude,
+      Antigravity; Codex false until 0.2's Codex hook half is seen — stop rule). `run` and `host start` take `--reach
+      <member>` (repeatable; a member of the start's project; typed errors `reach-no-project`, `reach-unknown-member`,
+      `reach-not-supported`, all starting nothing); the launch record and host registry hold [start checkout, members];
+      the tool gets `--add-dir` per extra folder (`NX:src/reach-args.ts`); with `--worktree` each reached member gets its
+      tree (J8) and `--add-dir` names the trees. Claude drops added folders on resume (0.2), so every continuation
+      re-passes them from the session's **own** record, folders that are gone left out (`NX:src/continuation-reach.ts`):
+      `run -c|-r` and `run … -- --resume` (runLaunch), `resume`, takeover, `run -p -r`, `host respawn` / back from the
+      chat / in-place handoff (`TmuxHost.respawn`), `host adopt`, and every chat agent including a `/clear` successor
+      (`ClaudeBridge` `addDirArgs`). A carried lineage never widens reach (2.4's precedent). Window: the new-session
+      dialog lists the other members as checkboxes for a tool with `addDir`, none ticked, at most 8 (the allowlist's
+      `--reach` count, pinned by a test; a hint past that), a gone member dropped, nothing remembered; for Codex one
+      sentence says the others need a session of their own (en, de); allowlist `host-start` / `run-new-window` take
+      `--reach`. Docs: `NX:docs/contracts/project.md` § Reach, help, CLI snapshots, `cli.mdx`. Tests:
+      `NX:tests/project-reach.test.ts` (14), `continuation-reach-routes.test.ts` (4, each route seen red with its site
+      neutralised), `provider-capabilities.test.ts`, `chat-session-env.test.ts`, `NX:gui/src/v3/projects-start.test.tsx`
+      (reach cases incl. the cap, seen red), allowlist cases.
 - [x] **2.4** The harness context takes the reached checkouts (J7): `NX:src/approvals.ts`
       passes them; `packages/harness` accepts a list of roots and keeps class C outside it.
       verify: AC6; mixed-effect fixture takes the strictest class.
