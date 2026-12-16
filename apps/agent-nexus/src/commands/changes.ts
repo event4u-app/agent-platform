@@ -64,7 +64,7 @@ export function parseNumstatZ(out: string): Map<string, { added: number; removed
 }
 
 function git(cwd: string, args: string[]): string | null {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: GIT_MS, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: GIT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
   return r.status === 0 ? r.stdout : null;
 }
 
@@ -86,7 +86,7 @@ export const byPath = (a: { path: string }, b: { path: string }) => a.path.local
 export function changeInventory(toplevel: string): { files: ChangedFile[]; more: number } | null {
   const st = git(toplevel, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
   if (st === null) return null;
-  const counts = parseNumstatZ(git(toplevel, ["diff", "HEAD", "--numstat", "-z"]) ?? "");
+  const counts = parseNumstatZ(git(toplevel, ["diff-index", "--numstat", "-z", "HEAD"]) ?? "");
   const root = path.resolve(toplevel);
   const all = parsePorcelainZ(st)
     .filter((f) => {

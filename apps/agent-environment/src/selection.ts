@@ -42,14 +42,17 @@ export interface ChangeReader {
   (treeDir: string, mainDir: string, paths: readonly string[]): { changed: boolean; detail: string };
 }
 
-const git = (cwd: string, args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000, windowsHide: true });
+const git = (cwd: string, args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
 
 const under = (file: string, p: string): boolean => file === p || file.startsWith(`${p}/`);
 
 /**
- * `git diff --name-only <base>` in the tree (committed and uncommitted changes)
+ * The files that differ from <base> in the tree (committed and uncommitted changes)
  * plus its untracked files, where base is the merge base of the tree's HEAD and
- * the main checkout's HEAD.
+ * the main checkout's HEAD. Read with `diff-index --numstat`, which compares
+ * content and never writes the index: porcelain `git diff` rewrites a stale index
+ * even with GIT_OPTIONAL_LOCKS=0, a lock taken by its full path (5.5f), and
+ * `--name-only` names files whose only change is a newer modification time.
  */
 export const gitChanges: ChangeReader = (treeDir, mainDir, paths) => {
   try {
@@ -60,7 +63,7 @@ export const gitChanges: ChangeReader = (treeDir, mainDir, paths) => {
     } catch {
       // unrelated histories: compare with the main checkout's HEAD itself
     }
-    const files = [...git(treeDir, ["diff", "--name-only", base]).split(/\r?\n/), ...git(treeDir, ["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/)]
+    const files = [...git(treeDir, ["diff-index", "--numstat", "-z", base]).split("\0").map((r) => r.split("\t").slice(2).join("\t")), ...git(treeDir, ["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/)]
       .map((f) => f.trim())
       .filter(Boolean);
     const hits = files.filter((f) => paths.some((p) => under(f, p)));

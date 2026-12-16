@@ -299,6 +299,19 @@ test("a dev server watches only when the tree changed its front-end paths agains
   assert.equal(c.changed, true, "an untracked front-end file counts");
   assert.match(c.detail, /resources\/js\/new\.js/);
   assert.equal(gitChanges(path.join(root, "nowhere"), main, ["resources/js"]).changed, false);
+  // 5.5f: the read takes no lock in the tree's git directory. A front-end file whose only change is a newer mtime leaves
+  // the stale index as it is and counts as no change; a tracked front-end edit counts.
+  fs.rmSync(path.join(tree, "resources", "js", "new.js"));
+  const later = new Date(Date.now() + 120_000);
+  fs.utimesSync(path.join(tree, "resources", "js", "app.js"), later, later);
+  const index = g(tree, "rev-parse", "--path-format=absolute", "--git-path", "index").trim();
+  const before = `${fs.statSync(index).mtimeMs}:${fs.readFileSync(index).toString("base64")}`;
+  assert.equal(gitChanges(tree, main, ["resources/js"]).changed, false, "a newer mtime alone is no change");
+  assert.equal(`${fs.statSync(index).mtimeMs}:${fs.readFileSync(index).toString("base64")}`, before, "the read rewrote the tree's index");
+  fs.writeFileSync(path.join(tree, "resources", "js", "app.js"), "2\n");
+  const edited = gitChanges(tree, main, ["resources/js"]);
+  assert.equal(edited.changed, true, "a tracked front-end edit counts");
+  assert.match(edited.detail, /resources\/js\/app\.js/);
 
   const m = parseManifest(`${MANIFEST}${SWITCHES}`.replace("repository: main", "repository: main"), FILE);
   const resolved = resolveSwitches(m, null, { main: { dir: "/p/shop/.worktrees/feat" } }, {}, () => ({ changed: true, detail: "changed" }));
