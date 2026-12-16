@@ -24,7 +24,11 @@ export const projects = {
   "projects.default.saved": "Saved as the start default of {name}",
   "projects.default.stale": "{name} changed since the dialog read it. It was read again; look at the choices and set the default once more.",
   "projects.default.failed": "The start default was not saved: {reason}",
-  "projects.dialog.reach": "The session reaches {name}. Another repository of the project needs a session of its own for now.",
+  "projects.dialog.reach": "The session reaches {name}.",
+  "projects.dialog.reachMore": "Also reach",
+  "projects.dialog.reachOwnSession": "This tool reaches one repository per session; the other repositories need a session of their own.",
+  "projects.dialog.reachMax_one": "Up to {count} at a time.",
+  "projects.dialog.reachMax_other": "Up to {count} at a time.",
 
   "projects.stripe": "Projects",
   "projects.page.title": "Projects",

@@ -60,6 +60,8 @@ import { readClearedEdges } from "../conversation-edges.js";
 import { chainEvents, type ChainPart } from "../timeline/chain.js";
 import type { Conversation } from "../vendor/agent-core/index.js";
 import { resolveDir } from "./routing.js";
+import { ownReach } from "../continuation-reach.js";
+import { reachArgs } from "../reach-args.js";
 import { bindSession, moveLaunch, unbindSession, defaultLivenessDeps, deleteLaunch, deriveStatus, findLaunch, gatherLiveness, LaunchWriter, REACH_ENV, reachFromEnv, reachRoots, recordResumeError, refreshLaunch } from "../launches.js";
 import { launchFile, pruneLaunches, transcriptOf } from "./launches.js";
 import { askedTree, madeLine, newWorktree, placeStart, treeOptions } from "../start-choice.js";
@@ -771,6 +773,10 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
   // Projects 2.4: the approval card counts the other checkouts the launch reaches as inside (J7).
   const roots = launch ? reachRoots({ cwd: launch.base.cwd, reach: launch.base.reach?.reach ?? [launch.base.cwd] }) : [];
   const resumed = !flags.new && launch !== null;
+  // Projects 2.3: every agent this chat starts reaches what its start reached (Claude drops added folders on
+  // resume, probe 0.2) — from this launch's own record, or a hosted session's registry entry; never a carried one.
+  const reachedList = launch?.base.reach?.reach ?? (t.sessionId ? ownReach(t.provider, t.account, t.sessionId)?.reach : undefined) ?? [];
+  const addDirArgs = reachArgs(t.provider, reachedList.filter((d) => fs.existsSync(d)), t.cwd);
   let spawnedAt = Date.now();
   let exitCode: number | null | undefined;
   let closedByUser = false;
@@ -898,6 +904,7 @@ export async function cmdBridge(providerId: ProviderId, arg: string | undefined,
         ...(roots.length ? { roots } : {}),
         sessionId: t.sessionId,
         fresh: !!t.sessionId && !t.transcript,
+        ...(addDirArgs.length ? { addDirArgs } : {}),
         mode,
         model,
         suggestions: readPromptSuggestions(),

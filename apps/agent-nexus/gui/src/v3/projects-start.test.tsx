@@ -7,11 +7,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { setLangForTests, t } from "../i18n/index.js";
-import { ProjectCliError } from "../ipc.js";
-import { NewSessionDialog, planInProject, type NewSessionFacts, type NewSessionPlan, type ProjectChoice } from "./dialogs.js";
+import { setLangForTests, t, tp } from "../i18n/index.js";
+import { choiceFlags, ProjectCliError } from "../ipc.js";
+import { NewSessionDialog, REACH_MAX, planInProject, type NewSessionFacts, type NewSessionPlan, type ProjectChoice } from "./dialogs.js";
 import { dispatchV3, within, type DispatchDeps } from "./adapter/actions.js";
-import { projectChoice, startProjectFor } from "./adapter/data.js";
+import { projectChoice, startChoice, startCommand, startProjectFor } from "./adapter/data.js";
 
 afterEach(() => (cleanup(), setLangForTests("en")));
 
@@ -172,6 +172,7 @@ describe("J4 the dialog's default project", () => {
 });
 
 import casesJson from "../../../tests/fixtures/projects/start-cases.json?raw";
+import allowlistJson from "../../src-tauri/cli-allowlist.json?raw";
 
 describe("2.2 shared fixture: the dialog asks the resolution what the CLI is asked", () => {
   type Case = { name: string; input: { project?: string; repo?: string; cwd?: string }; expect: { folder?: string; project?: string | null; error?: string } };
@@ -299,5 +300,113 @@ describe("2.1 start defaults in the project record (`project set-default`)", () 
     render(<NewSessionDialog initial={planInProject(base, withDefaults)} facts={factsD()} onStart={vi.fn()} onSetDefault={onSetDefault} onClose={vi.fn()} />);
     fireEvent.click(screen.getByText(/Start in Terminal.app/).closest("button")!);
     expect(onSetDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe("2.3 reach: the other members of the project, ticked per start (J6)", () => {
+  const DOCS = "/code/docs";
+  const TRIO: ProjectChoice = { ...SHOP, members: [...SHOP.members, { path: DOCS, name: "docs", main: false, present: true }] };
+  const addDirFacts = (over: Partial<NewSessionFacts> = {}) => facts({ projects: [TRIO], addDirTools: { claude: true, codex: false, antigravity: true }, ...over });
+  const open = (plan: NewSessionPlan, f = addDirFacts()) => {
+    const onStart = vi.fn();
+    render(<NewSessionDialog initial={plan} facts={f} onStart={onStart} onClose={vi.fn()} />);
+    return onStart;
+  };
+
+  it("a tool with addDir and a project of several members: the other members are checkboxes, none ticked, the start's own member is not one", () => {
+    const onStart = open(planInProject(base, TRIO));
+    const boxes = screen.getAllByRole("checkbox", { name: /^(web|docs)$/ }) as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([false, false]);
+    expect(screen.queryByRole("checkbox", { name: "api" })).toBeNull();
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toBeUndefined();
+  });
+
+  it("at most REACH_MAX members can be ticked, the number the CLI allowlist accepts; the rest wait, with a hint (review 2026-12-16)", () => {
+    const many: ProjectChoice = { ...SHOP, members: [...SHOP.members, ...Array.from({ length: 10 }, (_, i) => ({ path: `/code/m${i}`, name: `m${i}`, main: false, present: true }))] };
+    const onStart = open(planInProject(base, many), addDirFacts({ projects: [many] }));
+    const names = ["web", ...Array.from({ length: 10 }, (_, i) => `m${i}`)];
+    for (const n of names.slice(0, REACH_MAX)) fireEvent.click(screen.getByRole("checkbox", { name: n }));
+    const box = (n: string) => screen.getByRole("checkbox", { name: n }) as HTMLInputElement;
+    expect(names.slice(0, REACH_MAX).every((n) => box(n).checked && !box(n).disabled)).toBe(true);
+    expect(names.slice(REACH_MAX).every((n) => box(n).disabled)).toBe(true);
+    // Unticking one frees a place again.
+    fireEvent.click(box("web"));
+    expect(box(names[REACH_MAX]!).disabled).toBe(false);
+    fireEvent.click(box("web"));
+    expect(screen.getByText(tp("projects.dialog.reachMax", REACH_MAX))).toBeTruthy();
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toHaveLength(REACH_MAX);
+    const allow = JSON.parse(allowlistJson) as { commands: { id: string; args: unknown[] }[] };
+    for (const id of ["host-start", "run-new-window"]) {
+      const shape = allow.commands.find((c) => c.id === id)!;
+      expect(JSON.stringify(shape.args).split('"--reach"').length - 1, id).toBe(REACH_MAX);
+    }
+  });
+
+  it("ticking two members puts both on the plan, by name; unticking one takes it off", () => {
+    const onStart = open(planInProject(base, TRIO));
+    for (const n of ["docs", "web", "docs", "docs"]) fireEvent.click(screen.getByRole("checkbox", { name: n }));
+    expect((screen.getByRole("checkbox", { name: "web" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "docs" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "web" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "web" }));
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toEqual(["web", "docs"]);
+  });
+
+  it("a tool without addDir (Codex): one sentence says the others need their own session, and there are no checkboxes", () => {
+    const onStart = open({ ...planInProject(base, TRIO), tool: "codex", model: "" });
+    expect(screen.queryAllByRole("checkbox", { name: /^(web|docs)$/ })).toHaveLength(0);
+    expect(screen.getByText(t("projects.dialog.reachOwnSession"))).toBeTruthy();
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toBeUndefined();
+  });
+
+  it("a project of one member offers nothing to reach, and a start with no project none either", () => {
+    const solo: ProjectChoice = { ...SHOP, members: [SHOP.members[0]!] };
+    open(planInProject(base, solo), addDirFacts({ projects: [solo] }));
+    expect(screen.queryAllByRole("checkbox", { name: /^(web|docs)$/ })).toHaveLength(0);
+    expect(screen.queryByText(t("projects.dialog.reachOwnSession"))).toBeNull();
+    cleanup();
+    open(base);
+    expect(screen.queryAllByRole("checkbox", { name: /^(web|docs)$/ })).toHaveLength(0);
+  });
+
+  it("switching to a tool without addDir drops the ticks; a tick of a member that left the project is never passed", () => {
+    const onStart = open({ ...planInProject(base, TRIO), reach: ["web", "gone"] });
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0][0].reach).toEqual(["web"]);
+    cleanup();
+    const o2 = open({ ...planInProject(base, TRIO), tool: "codex", model: "", reach: ["web"] });
+    fireEvent.click(startButton());
+    expect(o2.mock.calls[0][0].reach).toBeUndefined();
+  });
+
+  it("the start passes one --reach per ticked member, on both the hosted and the terminal call", async () => {
+    const { d, hostStart, startInTerminal } = deps(async () => ({ cwd: API }));
+    const plan = { ...planInProject(base, TRIO), reach: ["web", "docs"] };
+    await dispatchV3({ type: "start", plan }, d);
+    expect((hostStart.mock.calls[0] as unknown[])[3]).toEqual(expect.objectContaining({ reach: ["web", "docs"] }));
+    await dispatchV3({ type: "start", plan: { ...plan, where: "terminal" } }, d);
+    expect((startInTerminal.mock.calls[0] as unknown[])[3]).toEqual(expect.objectContaining({ reach: ["web", "docs"] }));
+    expect(choiceFlags({ reach: ["web", "docs"] })).toEqual(["--reach", "web", "--reach", "docs"]);
+  });
+
+  it("a plain start passes no reach, a tool without addDir never passes it, and the preview shows the flags", () => {
+    expect(startChoice(planInProject(base, TRIO)).reach).toBeUndefined();
+    expect(startChoice({ ...planInProject(base, TRIO), tool: "codex", reach: ["web"] }).reach).toBeUndefined();
+    expect(startChoice({ ...planInProject(base, TRIO), reach: ["web"] }).reach).toEqual(["web"]);
+    expect(startCommand({ ...planInProject(base, TRIO), reach: ["web"] }, null)).toContain("--reach web");
+  });
+
+  it("German: the checkboxes' label and the Codex sentence are German", () => {
+    setLangForTests("de");
+    open(planInProject(base, TRIO));
+    expect(screen.getByText(t("projects.dialog.reachMore"))).toBeTruthy();
+    expect(t("projects.dialog.reachMore")).not.toBe("Also reach");
+    cleanup();
+    open({ ...planInProject(base, TRIO), tool: "codex", model: "" });
+    expect(screen.getByText(t("projects.dialog.reachOwnSession"))).toBeTruthy();
   });
 });

@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { sessionAgentConfigEnv } from "../agent-config-root.js";
 import { HostUnavailable, TmuxHost, type HostedSession, type StartOptions } from "../host/tmux-host.js";
 import { configDir, identity, isDisabled, listProfiles, readBinaryPath, readTerminalSync, ROOT } from "../profiles.js";
+import { ownReach } from "../continuation-reach.js";
 import { provider as providerOf } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { CHAT_SESSION_ENV } from "../chat-session-env.js";
@@ -173,7 +174,9 @@ export function realLaunchDeps(): LaunchDeps {
     host: {
       start: (o) => {
         if (o.provider === "claude") syncClaudeProfile(o.configDir);
-        return host.start(o, selfCommand());
+        // A resume brings the session's own recorded reach: the host records it and passes it to the tool again (2.3).
+        const reach = !o.reach && o.sessionId && o.args?.includes("--resume") ? ownReach(o.provider, o.account, o.sessionId) : null;
+        return host.start(reach ? { ...o, reach } : o, selfCommand());
       },
       view: (key, viewer) => host.view(key, viewer),
       paneState: (key) => host.paneState(key),

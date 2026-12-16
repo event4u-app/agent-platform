@@ -189,7 +189,23 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   remote: new Set(["door"]),
   // `worktrees delete-branch <main> <branch> --tip <sha>`: the tip the branch must still point at (second pass 3.4).
   worktrees: new Set(["tip"]),
+  // `host start --reach <member>`, repeatable (projects 2.3; every value read with `repeatedValues`).
+  host: new Set(["reach"]),
 };
+
+/** Every value of a flag that repeats, in order (the general parser keeps only the last). A flag without a value throws. */
+export function repeatedValues(argv: readonly string[], flag: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--") break;
+    if (argv[i] !== flag) continue;
+    const v = argv[i + 1];
+    if (v === undefined || v === "--" || v.startsWith("--")) throw new Error(`${flag} needs a value`);
+    out.push(v);
+    i++;
+  }
+  return out;
+}
 
 export function parseArgs(argv: string[]): ParsedArgs {
   const [cmd, ...all] = argv;
@@ -297,6 +313,8 @@ export interface RunArgs {
   project?: string;
   /** `--repo R`: the member (or, without `--project`, the folder) to start in. */
   repo?: string;
+  /** `--reach R`, repeatable: further members of the start's project it reaches (projects 2.3, J6). */
+  reach?: string[];
 }
 
 export interface HeadlessArgs {
@@ -394,6 +412,14 @@ export function parseRun(rest: string[]): RunArgs {
     args.splice(i, 2);
   }
   if (where.repo !== undefined && cwd !== undefined) throw new Error("--repo and --cwd both name the folder: give one");
+  const reach: string[] = [];
+  for (let i = own("--reach"); i >= 0; i = own("--reach")) {
+    const v = args[i + 1];
+    if (!v || v === "--" || v.startsWith("--")) throw new Error("--reach needs a value");
+    reach.push(v);
+    args.splice(i, 2);
+  }
+  const reached = reach.length ? { reach } : {};
   const choice: Pick<RunArgs, "model" | "effort" | "advisor"> = {};
   for (const flag of ["--model", "--effort", "--advisor"] as const) {
     const i = own(flag);
@@ -429,7 +455,7 @@ export function parseRun(rest: string[]): RunArgs {
       throw new Error("run -p runs one turn in this process, here; --tmux, --worktree, --no-worktree, --base, --name and --new-window do not apply");
     }
     if (headless.print.pick && providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
-    if (where.project !== undefined || where.repo !== undefined) throw new Error("run -p runs one turn here; --project and --repo apply to an interactive start");
+    if (where.project !== undefined || where.repo !== undefined || reach.length) throw new Error("run -p runs one turn here; --project, --repo and --reach apply to an interactive start");
     const parsed: RunArgs = { providerId, args: [], print: headless.print, ...(headless.account !== undefined ? { name: headless.account } : {}), ...(cwd !== undefined ? { cwd } : {}) };
     return { ...parsed, ...choice, ...(switches.force ? { force: true } : {}) };
   }
@@ -438,7 +464,7 @@ export function parseRun(rest: string[]): RunArgs {
     if (switches.worktree || switches.noWorktree || switches.newWindow || tree.base !== undefined || tree.treeName !== undefined) {
       throw new Error("-c and -r continue where the session ran; --worktree, --no-worktree, --base, --name and --new-window do not apply");
     }
-    if (where.project !== undefined || where.repo !== undefined) throw new Error("-c and -r continue where the session ran, in its project; --project and --repo do not apply");
+    if (where.project !== undefined || where.repo !== undefined || reach.length) throw new Error("-c and -r continue where the session ran, in its project, with its reach; --project, --repo and --reach do not apply");
     if (providerNamed) throw new Error("-c and -r look across accounts and providers; the session decides both, so --provider does not apply");
     const parsed: RunArgs = { providerId, args: pick.passthrough ?? [], ...(cwd !== undefined ? { cwd } : {}) };
     const { passthrough: _p, ...own } = pick;
@@ -452,5 +478,5 @@ export function parseRun(rest: string[]): RunArgs {
   if ((tree.base !== undefined || tree.treeName !== undefined) && !switches.worktree) throw new Error("--base and --name need --worktree");
   if (switches.worktree && switches.noWorktree) throw new Error("--worktree and --no-worktree cannot both be given");
   const parsed: RunArgs = cwd === undefined ? { providerId, name, args } : { providerId, name, args, cwd };
-  return { ...parsed, ...choice, ...tree, ...switches, ...where };
+  return { ...parsed, ...choice, ...tree, ...switches, ...where, ...reached };
 }

@@ -139,7 +139,13 @@ export type ProjectErrorCode =
   | "environment-absent"
   | "environment-refused"
   /** Agent Environment refused: the environment repository is not the folder it pinned (environment-repository 5.5a). */
-  | "environment-pin-mismatch";
+  | "environment-pin-mismatch"
+  /** `--reach` without a project: there are no members to reach (projects 2.3, J6). */
+  | "reach-no-project"
+  /** `--reach` names no member of the start's project. */
+  | "reach-unknown-member"
+  /** `--reach` for a tool that takes no added folder (its capability `addDir` is false, e.g. Codex). */
+  | "reach-not-supported";
 
 export class ProjectError extends Error {
   constructor(readonly code: ProjectErrorCode, message: string) {

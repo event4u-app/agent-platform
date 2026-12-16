@@ -136,6 +136,34 @@ rules, `worktree-default.json`, the start choice) stay in their own stores (J1,
   member that is gone is `missing-main` and blocks; a start folder that is gone
   is `root-unavailable`. Neither falls through to another folder.
 
+## Reach (J5, J6, step 2.3)
+
+A start reaches its start checkout. `run` and `host start` take `--reach <member>`
+(repeatable) for further members of the start's project: a member's folder name,
+its path, or `main` (`reachMembers` in `src/project-resolve.ts`). Reached means
+readable and writable; nothing is offered read-only.
+
+- **Per provider**, from the capability record's `addDir`
+  (`src/protocol/provider-capabilities.ts`), never from a provider's name: Claude
+  and Antigravity get `--add-dir <folder>` once per reached folder beyond the one
+  they run in (`reachArgs` in `src/reach-args.ts`); probe 0.2 found the session id
+  and hooks kept. Codex's `addDir` is false: its hook half was not observed, so it
+  reaches its start checkout only.
+- **Errors**, each printed `error: <code>: <sentence>`, and nothing starts:
+  `reach-no-project` (the start is in no project), `reach-unknown-member` (the name
+  is no member), `reach-not-supported` (the tool's `addDir` is false). A member that
+  is gone is `root-unavailable`. Naming the start checkout itself adds nothing.
+- **Recorded once** on the launch (`launch_reach`) or the host registry: the start
+  checkout first, then each reached checkout once; with a tree, each reached
+  repository's tree (J8). `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` is never set.
+- **Continuations pass it again for Claude**, which drops added folders on resume:
+  `run -c`/`-r`, `run … -- --resume`, `resume`, `run -p -r`, a takeover, a hosted
+  respawn (model change, in-place handoff, back from the chat), a terminal resume
+  that lands hosted, `host adopt`, and every agent a chat starts (a clear's successor
+  too). The folders come from the session's own record only — its launch record, or
+  its host registry entry — never from a carried lineage, and a folder that is gone
+  by then is left out.
+
 ## agent-config reads it (J15, step 5.1)
 
 agent-config keeps working without Agent Nexus, and Agent Nexus without

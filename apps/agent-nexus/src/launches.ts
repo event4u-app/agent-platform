@@ -62,9 +62,9 @@ export interface LaunchRecord {
 
 /**
  * What a start in a project wrote beside its launch (J5 as amended by 0.3: the
- * `launch_reach` side table, written once with the launch row). Reach today is
- * the start checkout only (J6's default); a provider that keeps added folders
- * (probe 0.2) adds its further checkouts here.
+ * `launch_reach` side table, written once with the launch row): the start
+ * checkout, then each member a `--reach` named (J6; only for a tool whose
+ * `addDir` is true, probe 0.2).
  */
 export interface LaunchReach {
   projectId: string | null;

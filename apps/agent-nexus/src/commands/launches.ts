@@ -28,6 +28,7 @@ import {
   type LaunchRecord,
 } from "../launches.js";
 import { carriedLaunch, defaultCarryDeps } from "../launch-carry.js";
+import { continuationReach } from "../continuation-reach.js";
 import { configDir, die, listProfiles, ROOT } from "../profiles.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers.js";
 import { listCodexSessions, listSessions, locateSession } from "../sessions.js";
@@ -148,6 +149,8 @@ export function runLaunch(account: string, args: string[], env: NodeJS.ProcessEn
       // `run` blocks in its spawn and cannot beat: alive is written here and at the end only.
       writer.write({ pid: process.pid, lastAliveAt: now });
     } else if (kind.existing) {
+      // Claude drops added folders on resume (probe 0.2): the session's own recorded reach is passed again.
+      args = [...continuationReach("claude", account, kind.existing, process.cwd(), args, { launchFile: file }), ...args];
       const rec = findLaunch(file, "claude", account, kind.existing);
       if (rec && refreshLaunch(file, rec.id, { pid: process.pid })) {
         writer = new LaunchWriter(file, LaunchWriter.continuing(rec));

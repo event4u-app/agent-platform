@@ -35,6 +35,7 @@ import {
   tmuxSessionName,
 } from "../tmux.js";
 import { cmdRun } from "./profiles.js";
+import { continuationReach } from "../continuation-reach.js";
 import { cacheForRow, desktopScan, launch, sameOrganization, tildePath } from "./shared.js";
 import { moveCacheLine } from "../cache-words.js";
 import { eventFile, readEvents } from "../hooks.js";
@@ -319,7 +320,9 @@ export function cmdTakeover(
     }
   }
 
-  const resumeArgs = ["--resume", sessionId, ...(keepSource ? ["--fork-session"] : []), ...(prompt ? [prompt] : []), ...mode.args];
+  // The source session's own recorded reach goes with it (Claude drops added folders on resume, probe 0.2).
+  const reached = continuationReach("claude", source, sessionId, readSessionHeader(loc.jsonl).cwd ?? process.cwd(), mode.args);
+  const resumeArgs = ["--resume", sessionId, ...(keepSource ? ["--fork-session"] : []), ...reached, ...(prompt ? [prompt] : []), ...mode.args];
   const resumeCommand = `agent-nexus run ${target} -- ${resumeArgs.map(shellQuote).join(" ")}`;
   // The resumed session reports where it came from (docs/lineage-contract.md).
   const continued = { AGENT_SWITCH_PARENT_SESSION: `claude/${source}/${sessionId}`, AGENT_SWITCH_PARENT_KIND: "continued_from" };

@@ -130,6 +130,8 @@ export interface NewSessionPlan {
   project?: { id: string; name: string };
   /** The member picked instead of the main one; absent: the main repository (or its start folder). */
   repo?: string;
+  /** Further members of the project this start reaches, by name (`--reach`, J6); ticked per start, never remembered. Only for a tool whose capability says `addDir`. Absent: the start checkout only. */
+  reach?: string[];
   /** Prefilled from the project's start defaults (`startDefaults`), not from a last pick. */
   fromDefault?: true;
   /** The worktree box was set by a choice (a stored default), not by the repository default. */
@@ -157,6 +159,8 @@ export interface NewSessionFacts {
   thinkingLevels: Record<NewSessionPlan["tool"], string[]>;
   /** Which tools take an advisor model (the `advisor` capability); absent: none does, and the choice is not shown. */
   advisorTools?: Record<NewSessionPlan["tool"], boolean>;
+  /** Which tools take added folders (the `addDir` capability); absent: none does. */
+  addDirTools?: Record<NewSessionPlan["tool"], boolean>;
   /** The models each tool offers here; empty: the tool's own default only. */
   models: Record<NewSessionPlan["tool"], { id: string; label: string }[]>;
   /** Folders sessions ran in, newest first. */
@@ -192,6 +196,17 @@ function withoutAdvisor(p: NewSessionPlan, tools: NewSessionFacts["advisorTools"
   if (p.advisor === undefined || tools?.[p.tool]) return p;
   const { advisor: _a, ...rest } = p;
   return rest;
+}
+
+/** The most members one start reaches beyond its own: the number of `--reach` the CLI allowlist accepts on a start. */
+export const REACH_MAX = 8;
+
+/** The plan's reach as it can start: only members still in the project (not the one it starts in), only for a tool that takes added folders, none → absent. Pure. */
+function withReach(p: NewSessionPlan, project: ProjectChoice | null, tools: NewSessionFacts["addDirTools"]): NewSessionPlan {
+  const { reach, ...rest } = p;
+  if (!reach?.length) return p;
+  const kept = project && tools?.[p.tool] ? reach.filter((n) => project.members.some((m) => m.name === n && m.path !== p.folder && m.path !== (p.repo ?? mainMember(project)?.path))) : [];
+  return kept.length ? { ...rest, reach: kept } : rest;
 }
 
 /** A project's main member (the first marked, else the first). Pure. */
@@ -289,6 +304,8 @@ export function NewSessionDialog({
     }
     // An advisor belongs to a tool that has one: another tool starts without it.
     if (patch.tool && !facts.advisorTools?.[patch.tool]) delete next.advisor;
+    // Reach belongs to a tool that takes added folders.
+    if (patch.tool && !facts.addDirTools?.[patch.tool]) delete next.reach;
     if (patch.account === undefined && "account" in patch) delete next.account;
     setP(next);
     onChange?.(hostable || next.where !== "hosted" ? next : { ...next, where: "terminal" });
@@ -314,6 +331,8 @@ export function NewSessionDialog({
   const project = !swarming && p.project ? (facts.projects ?? []).find((x) => x.id === p.project!.id) ?? null : null;
   const landing = project ? (p.repo ? project.members.find((m) => m.path === p.repo) : mainMember(project)) ?? null : null;
   const blocked = project ? (!landing ? t("projects.error.no-member") : landing.present ? null : landing.main ? t("projects.error.missing-main") : t("projects.dialog.memberMissing")) : null;
+  // The members a start could reach beyond its own (J6); a member that is gone cannot be reached.
+  const otherMembers = project ? project.members.filter((m) => m.present && m.path !== landing?.path) : [];
   const ready = swarming ? swarmReady(draft, hostable, folder) : (!asks || !!p.account) && !facts.noAccount && folder !== "~" && !blocked;
   // ⌘↵ starts right away (the subtitle promises it).
   const start = useRef(() => onStart(p));
@@ -321,7 +340,7 @@ export function NewSessionDialog({
     if (!ready || mode === "crowd") return;
     const placed = { worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}) };
     if (swarming) return swarm!.onStart({ folder, worktree, ...(treeRead ? { treeDefault: treeRead.on } : {}), prompt: draft.prompt.trim(), members: swarmMembers(draft, swarmOpts), ...(draft.compare ? { compare: draft.compare } : {}) });
-    onStart({ ...withoutAdvisor(p, facts.advisorTools), ...placed, folder });
+    onStart({ ...withReach(withoutAdvisor(p, facts.advisorTools), project, facts.addDirTools), ...placed, folder });
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -430,6 +449,32 @@ export function NewSessionDialog({
               ) : (
                 <p className="mt-1 text-[11px] text-ac-muted">{t("projects.dialog.reach", { name: landing?.name ?? "" })}</p>
               )}
+              {!blocked && otherMembers.length > 0 && (facts.addDirTools?.[p.tool] ? (
+                <fieldset className="mt-2">
+                  <legend className="text-[11px] text-ac-muted">{t("projects.dialog.reachMore")}</legend>
+                  {otherMembers.map((m) => (
+                    <label key={m.path} className="mt-1 flex items-center gap-2 text-[12px] text-ac-text">
+                      <input
+                        type="checkbox"
+                        aria-label={m.name}
+                        checked={(p.reach ?? []).includes(m.name)}
+                        disabled={!(p.reach ?? []).includes(m.name) && (p.reach ?? []).length >= REACH_MAX}
+                        onChange={(e) => {
+                          const on = new Set(p.reach ?? []);
+                          if (e.target.checked) on.add(m.name);
+                          else on.delete(m.name);
+                          const reach = otherMembers.map((o) => o.name).filter((n) => on.has(n));
+                          set({ reach: reach.length ? reach : undefined });
+                        }}
+                      />
+                      <span>{m.name}</span>
+                    </label>
+                  ))}
+                  {otherMembers.length > REACH_MAX && <p className="mt-1 text-[11px] text-ac-muted">{tp("projects.dialog.reachMax", REACH_MAX)}</p>}
+                </fieldset>
+              ) : (
+                <p className="mt-1 text-[11px] text-ac-muted">{t("projects.dialog.reachOwnSession")}</p>
+              ))}
             </>
           ) : (
             <>

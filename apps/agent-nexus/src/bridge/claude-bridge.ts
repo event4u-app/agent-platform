@@ -121,6 +121,11 @@ export interface ClaudeBridgeOptions {
   sessionId: string | null;
   /** The session id is reserved but has no conversation yet (a hosted session before its first turn): start it under that id instead of resuming. */
   fresh?: boolean;
+  /**
+   * `--add-dir` pairs for the folders the session's start reached (projects 2.3): on every agent this
+   * bridge starts — the first, a resume and a clear's successor — since Claude drops them on resume.
+   */
+  addDirArgs?: string[];
   mode: PermissionMode;
   model?: string;
   /** Ask for a predicted next prompt after each turn (`--prompt-suggestions`, Settings › Chat). */
@@ -183,7 +188,7 @@ export interface OpenApproval {
 /** A turn's input field, only when the owner did not type it: a typed turn stays byte-identical (8.4). */
 export const inputField = (input: TurnInput | undefined): { input?: TurnInput } => (input && input.mode !== "typed" ? { input } : {});
 
-export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model" | "suggestions" | "mcpConfig">): string[] {
+export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | "mode" | "model" | "suggestions" | "mcpConfig" | "addDirArgs">): string[] {
   if (!PERMISSION_MODES.includes(o.mode)) throw new Error(`permission mode ${String(o.mode)} is not offered in the client`);
   return [
     "-p",
@@ -198,6 +203,7 @@ export function claudeArgs(o: Pick<ClaudeBridgeOptions, "sessionId" | "fresh" | 
     ...(o.suggestions ? ["--prompt-suggestions"] : []),
     // The `=` form: `--mcp-config` takes several values.
     ...(o.mcpConfig ? [`--mcp-config=${o.mcpConfig}`] : []),
+    ...(o.addDirArgs ?? []),
   ];
 }
 
@@ -324,7 +330,7 @@ export class ClaudeBridge {
     delete env[CHAT_SESSION_ENV];
     const [provider, account] = this.o.key.split("/");
     if (sessionId) env[CHAT_SESSION_ENV] = `${provider}/${account}/${sessionId}`;
-    const child = spawn(this.o.bin, claudeArgs({ sessionId, fresh, mode: this.mode, model: this.o.model, suggestions: this.o.suggestions, mcpConfig: this.o.mcpConfig }), {
+    const child = spawn(this.o.bin, claudeArgs({ sessionId, fresh, mode: this.mode, model: this.o.model, suggestions: this.o.suggestions, mcpConfig: this.o.mcpConfig, ...(this.o.addDirArgs ? { addDirArgs: this.o.addDirArgs } : {}) }), {
       cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],
