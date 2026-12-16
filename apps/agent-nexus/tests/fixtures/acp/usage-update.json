@@ -1,5 +1,5 @@
 {
-  "$comment": "Built, not captured: no ACP host capture with usage_update exists yet (bare price 4.1 is open). Shapes follow the ACP schema bundled in @google/gemini-cli 0.50.0 (zUsageUpdate: used, size, cost?{amount, currency}; zPromptResponse.usage: inputTokens, outputTokens, cachedReadTokens?, cachedWriteTokens?, thoughtTokens?, totalTokens). Replace with a captured line when 4.1 lands.",
+  "$comment": "Built, not captured: the edge cases no host sent (another currency, no cost). Real captures since bare price 4.1 (2026-12-16): acp-usage-claude-agent-acp-0.118.0.jsonl (cost stated, the session's total so far) and acp-usage-agy-1.5.32.jsonl (no cost). Shapes follow the ACP schema (UsageUpdate: used, size, cost?{amount, currency}; PromptResponse.usage: inputTokens, outputTokens, cachedReadTokens?, cachedWriteTokens?, thoughtTokens?, totalTokens).",
   "withCost": {
     "updates": [
       { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "done" } },

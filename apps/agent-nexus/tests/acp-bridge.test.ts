@@ -328,3 +328,39 @@ test("an ACP 'always' that would fall back to allow-once is refused with its rea
   await tick();
   assert.equal(answer!.result.outcome.optionId, "once");
 });
+
+// ---- road-to-a-solved-task-at-the-bare-price 4.1 (probe 2026-12-16): captured ACP wires ----
+
+/** A recorded wire → one scripted turn per `session/prompt`: the updates sent before its answer, and the answer. */
+function capturedTurns(file: string): { updates: Json[]; response: Json }[] {
+  const wire = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/fixtures/acp", file), "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { dir: string; m: Json });
+  const prompts = new Set(wire.filter((w) => w.dir === "out" && w.m.method === "session/prompt").map((w) => w.m.id));
+  const turns: { updates: Json[]; response: Json }[] = [];
+  let updates: Json[] = [];
+  let open = false;
+  for (const { dir, m } of wire) {
+    if (dir === "out" && m.method === "session/prompt") (open = true), (updates = []);
+    else if (open && dir === "in" && m.method === "session/update") updates.push((m.params as Json).update as Json);
+    else if (open && dir === "in" && prompts.has(m.id)) turns.push({ updates, response: m.result as Json }), (open = false);
+  }
+  return turns;
+}
+
+test("captured claude-agent-acp 0.118.0: usage_update states a USD cost, the session's total so far", async () => {
+  const turns = capturedTurns("acp-usage-claude-agent-acp-0.118.0.jsonl");
+  assert.equal(turns.length, 2);
+  const per = await oneTurn(turns);
+  const costs = per.map((ev) => (ev.at(-1) as Extract<AsEvent, { t: "turn.end" }>).costUsd);
+  assert.deepEqual(costs, turns.map((t) => (t.updates.find((u) => (u as Json).cost) as { cost: { amount: number } }).cost.amount));
+  assert.ok(costs[1]! > costs[0]!, "the second turn's figure includes the first");
+  const usage = per[1]!.find((e) => e.t === "usage") as Extract<AsEvent, { t: "usage" }>;
+  assert.equal(usage.output, (turns[1]!.response.usage as Json).outputTokens, "tokens stay the turn's own");
+});
+
+test("captured Antigravity 1.5.32: usage_update carries no cost, so costUsd stays null; the answer's tokens become usage", async () => {
+  const [ev] = await oneTurn(capturedTurns("acp-usage-agy-1.5.32.jsonl"));
+  assert.equal((ev!.at(-1) as Extract<AsEvent, { t: "turn.end" }>).costUsd, null);
+  assert.equal(ev!.filter((e) => e.t === "usage").length, 1);
+  // The title update is not mapped yet; usage_update is understood.
+  assert.deepEqual(ev!.filter((e) => e.t === "unknown").map((e) => (e as Extract<AsEvent, { t: "unknown" }>).kind), ["acp:session_info_update"]);
+});

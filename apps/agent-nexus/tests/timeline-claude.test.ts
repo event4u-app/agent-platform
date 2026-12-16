@@ -226,3 +226,23 @@ test("live stream: a synthetic user line without a compaction before it stays wh
   const ev = fromClaudeLine({ type: "user", isSynthetic: true, uuid: "s1", message: { role: "user", content: "hello" } }, st);
   assert.equal(ev[0].t, "turn");
 });
+
+// ---- road-to-a-solved-task-at-the-bare-price 4.1 (probe 2026-12-16, Claude Code 2.1.332, haiku) ----
+
+test("captured results: turn.end.costUsd is Claude's stated total for the session so far, kept across --resume", () => {
+  const lines = fs.readFileSync(path.join(FIX, "claude-cost-2.1.332.jsonl"), "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+  const st = claudeState();
+  const ends = lines.flatMap((l) => fromClaudeLine(l, st)).filter((e): e is Extract<AsEvent, { t: "turn.end" }> => e.t === "turn.end");
+  assert.deepEqual(ends.map((e) => e.costUsd), lines.filter((l) => l.type === "result").map((l) => l.total_cost_usd));
+  const [first, second, resumed] = ends.map((e) => e.costUsd!);
+  assert.ok(first! < second! && second! < resumed!, "each total includes the turns before it");
+  // The second result's tokens contain the first turn's: a running total, not the turn's own.
+  const usage = (i: number) => Object.values(lines[i].modelUsage as Record<string, { cacheReadInputTokens: number }>)[0]!.cacheReadInputTokens;
+  assert.equal(usage(1), usage(0) + lines[1].usage.cache_read_input_tokens);
+});
+
+test("captured transcript: the cost-state line is not a turn end (a transcript states no per-turn cost)", () => {
+  const line = fs.readFileSync(path.join(FIX, "claude-cost-2.1.332.jsonl"), "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.type === "cost-state");
+  assert.equal(typeof line.totalCostUSD, "number");
+  assert.ok(!fromClaudeLine(line, claudeState()).some((e) => e.t === "turn.end"));
+});

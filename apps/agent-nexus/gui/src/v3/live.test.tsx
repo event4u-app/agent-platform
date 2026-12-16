@@ -46,6 +46,14 @@ describe("liveCards / conversationStats", () => {
     expect(conversationStats(events)).toEqual({ prompts: 2, replies: 1, tools: 2, toolsFailed: 1, files: 1, added: 3, removed: 1, subagents: 0, compactions: 1, errors: 0, workMs: 90_000, costUsd: null, tokens: { input: 15, output: 300, cacheRead: 11_000, cacheWrite: 300 } });
     expect(conversationStats([]).tokens).toBeNull();
   });
+  it("cost is the latest total a host stated, never a sum: Claude and ACP report the session's cost so far (probe 4.1, 2026-12-16)", () => {
+    // Captured: Claude 2.1.332 `result.total_cost_usd` 0.00847 then 0.03627 in one session, 0.04969 after `--resume`.
+    const turn = (costUsd: number | null): AsEvent => ({ t: "turn.end", ok: true, durationMs: 1_000, costUsd });
+    expect(conversationStats([turn(0.00847), turn(0.03627)]).costUsd).toBe(0.03627);
+    expect(conversationStats([turn(0.00847), turn(0.03627), turn(0.04969)]).costUsd).toBe(0.04969);
+    expect(conversationStats([turn(0.03627), turn(null)]).costUsd).toBe(0.03627);
+    expect(conversationStats([turn(null), turn(null)]).costUsd).toBeNull();
+  });
   it("context warns past 80 %, alerts past 92 %", () => {
     expect([contextTone(null), contextTone(50), contextTone(85), contextTone(95)]).toEqual(["none", "ok", "warn", "alert"]);
   });

@@ -187,7 +187,7 @@ export function codexTurn(o: { account: string; threadId?: string; input?: TurnI
           s.ok = true;
           s.durationMs = Date.now() - t0;
           const u = obj(e.usage);
-          return [ev({ t: "usage", id: `turn-${turns}`, input: num(u.input_tokens) ?? 0, output: num(u.output_tokens) ?? 0, cacheRead: num(u.cached_input_tokens) ?? 0, cacheWrite: 0 }), ev({ t: "turn.end", ok: true, durationMs: s.durationMs, costUsd: null })];
+          return [ev({ t: "usage", id: `turn-${turns}`, input: num(u.input_tokens) ?? 0, output: num(u.output_tokens) ?? 0, cacheRead: num(u.cached_input_tokens) ?? 0, cacheWrite: num(u.cache_write_input_tokens) ?? 0 }), ev({ t: "turn.end", ok: true, durationMs: s.durationMs, costUsd: null })];
         }
         case "turn.failed": {
           s.ended = true;
