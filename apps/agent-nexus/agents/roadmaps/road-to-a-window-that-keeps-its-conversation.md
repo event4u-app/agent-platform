@@ -92,19 +92,19 @@ one control at the context chip.
 
 ## Phase 0 — Probes, change nothing
 
-- [ ] **0.1** Claude over `-p` stream-json: send `/clear`; record whether a
+- [x] **0.1** Claude over `-p` stream-json: send `/clear`; record whether a
       second `system/init` arrives with a new id, whether `SessionStart(clear)`
       reaches the hook with `CLAUDE_PID`, and the lowest Claude Code version.
       verify: a fixture under `NX:tests/fixtures/timeline`.
-      blocked: needs a real Claude session (paid run).
-- [ ] **0.2** Codex app-server: `thread/start` beside an idle thread; whether
+      done (2026-12-16, run under the probe protocol (council split B/D, arena 13:1 for B, 2026-12-16; record `agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`, `agents/runtime/council/responses/2026-12-16-probe-runs-on-subscription.md`, `agents/runtime/council/arena-2026-12-16-probe-runs/`); haiku, throwaway project, `--setting-sources project`, one profile): on Claude Code 2.1.332 `/clear` answers with a `conversation_reset` line, `SessionStart` source `clear` (its hook sees the same `CLAUDE_PID` as the startup one), a second `init` with a new id at once (no turn needed) and a `result` with no turns; `/compact` runs over stream-json (`status: compacting`, `SessionStart` source `compact`, `compact_boundary`, the summary as a synthetic user line, same id). Version floor, bounded bisection of six versions in temp prefixes (auto-updater off): the in-process `/clear` is absent at 2.1.0, 2.1.85, 2.1.105 ("Unknown slash command/skill: clear") and present at 2.1.128, 2.1.170, 2.1.332; 2.1.107–2.1.126 are unmeasured, so the known floor is 2.1.128. `conversation_reset` is absent at 2.1.170 and present at 2.1.332. `/compact` over stream-json works on every version tried (2.1.0 up). Fixtures: `tests/fixtures/timeline/claude-clear-compact-2.1.332.jsonl`, `claude-clear-compact-2.1.105.jsonl`, `claude-clear-hooks-2.1.332.jsonl` (sanitized: ids, paths). Tests: `tests/timeline-claude.test.ts` ("live stream 2.1.105/2.1.332: a compaction is one notice …"), `tests/bridge-clear.test.ts` ("probe 0.1 replay …"), `tests/hooks.test.ts` ("probe 0.1 … SessionStart(clear) carries CLAUDE_PID …"). Found by the replay and fixed: after a live `/compact` the summary was drawn as a user prompt (the live line is only `isSynthetic`, never `isCompactSummary`); now it is the `compacted` notice.
+- [x] **0.2** Codex app-server: `thread/start` beside an idle thread; whether
       `thread/compact/start` is in the pinned schema. ACP: `session/new` on an
       open connection. verify: one fixture each.
-      blocked: needs a real Codex app-server and an ACP agent session.
+      done (2026-12-16, run under the probe protocol (council split B/D, arena 13:1 for B, 2026-12-16; record `agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`, `agents/runtime/council/responses/2026-12-16-probe-runs-on-subscription.md`, `agents/runtime/council/arena-2026-12-16-probe-runs/`)): Codex (codex-cli 0.172.0, one seat under its lock, low effort, read-only sandbox, throwaway folder): `thread/start` on the same app-server beside an idle thread gives a second thread; both stay loaded (`thread/loaded/list`) and the first answers a turn afterwards. No schema is pinned in the tree; `codex app-server generate-json-schema` of 0.172.0 has `thread/compact/start` (params `{threadId}`, result `{}`); live it runs as a turn of its own (`turn/started`, a `contextCompaction` item, `turn/completed`). ACP (Antigravity `agy acp` 1.5.31, its existing profile): `session/new` on the open connection gives a distinct id while the first session stays usable. Fixtures: `tests/fixtures/timeline/codex-thread-start-compact-0.172.0.jsonl`, `tests/fixtures/acp/acp-session-new-agy-1.5.31.jsonl` (sanitized: ids, paths, host name, plan tier; `account/*` lines dropped).
 - [ ] **0.3** agent-config end to end in a Nexus chat: `agent-config handoff
       --session <id>`, then a clear; the next turn sees the pointer; two chats in
       one checkout keep apart (its peer gate).
-      blocked: needs a real Nexus chat with agent-config installed.
+      blocked (narrowed 2026-12-16): a headless Nexus chat needs Nexus' state root, which is the owner's `~/.agent-switch` (a temp `AGENT_SWITCH_HOME` would need the profile's credentials copied in), and agent-config's injection hook comes from `agent-config init`, which writes user-level tool configuration; both are owner state under the probe protocol. Partial evidence (code, not a run): the window's clear starts the successor under a minted id, so agent-config's hook sees source `startup`, not `clear`, and injects the full handoff body rather than the pointer form it keeps for `clear` (`AC:src/scripts/handoff_context_hook.ts` `recordDelivery`, `INJECTING_SOURCES`).
 - [ ] **0.4** Five real sessions above 60 % context, each three ways: compact,
       clear with the agent-config handoff, clear with an agent-written note;
       record next-turn input tokens, cache state, files read again. The result
@@ -154,11 +154,11 @@ one control at the context chip.
 
 ## Phase 3 — Clear and compact from the window
 
-- [ ] **3.1** Bridge commands `clear` and `compact` (Claude: the provider's command
+- [x] **3.1** Bridge commands `clear` and `compact` (Claude: the provider's command
       or a respawn with a minted id, decided by 0.1; Codex: `thread/start`, and
       `thread/compact/start` if 0.2 finds it).
       Claude part done (2026-12-08) on fixtures: `clear` via the respawn path with a minted id, `compact` sends `/compact`; tests `tests/bridge-clear.test.ts`, `tests/bridge-clear-confirm.test.ts`.
-      blocked: the Codex/ACP parts (`thread/start`, `thread/compact/start`, `session/new`) need probe 0.2; whether `/compact` runs over stream-json and the Claude version floor need probe 0.1.
+      done (2026-12-16, after probes 0.1 and 0.2): Claude — decided by 0.1: the respawn stays (an in-process `/clear`, floor 2.1.128, drops the old context before the new id is known, so it cannot keep D3; the respawn works on every version); `/compact` over stream-json is confirmed back to 2.1.0, and its live summary is now the `compacted` notice. Codex — `clear` is `thread/start` on the same app-server, `compact` is `thread/compact/start` (running until its own `turn/completed`; `contextCompaction` → `compacted` notice, live and from `thread/read`), same refusals, note turn, held text, prefix and D3 order as Claude, wired in `NX:src/commands/bridge.ts` with `onSuccessor`/`clearGuard`; a rejected `turn/start` no longer leaves the bridge busy. ACP — `clear` is `session/new` on the open connection (lease, edge in `acp/<agent>`, session record, each undone on failure: `acpHandOver`); `compact` answers `unsupported`. Window: Clear and Compact for Codex chats (chip, composer `/clear` `/compact`, hint strip; hosted terminals keep the Claude-only gate, a hosted Codex terminal's own `/clear` was not probed); the carry ladder gives Codex chats the note (`handoff.unprobed`: agent-config's handoff is not known to reach a thread the window starts); en and de. Tests: `tests/bridge-clear-codex.test.ts` (12, one replaying the 0.2 fixture), `tests/bridge-clear-acp.test.ts` (one pinning the 0.2 fixture), `tests/timeline-codex.test.ts`, `tests/carry.test.ts` ("ladder: a Codex chat carries a note …"), `gui/src/v3/clear-wiring.test.tsx` ("a Codex chat runs /clear and /compact …"), `clear-dialog.test.tsx`, `hints.test.ts`, `hint-strip.test.tsx`. Docs: `docs/contracts/session.md` (Clear / Compact), `docs/lineage-contract.md`, `reference/cli.mdx` (`carry`).
 - [x] **3.2** `/clear` and `/compact` typed in the composer run 3.1, never sent as
       text. Refused with one sentence each: turn running, approval or question
       open, messages queued, subagents running, input held elsewhere. A clear is
@@ -290,6 +290,9 @@ one control at the context chip.
   outside; its proxy shape (it reads all traffic, some hosts need its own certificate)
   is not taken — the reading tool over the window's own transcript stays the form.
 - The same chain for a conversation moved to another account (`continued_from`).
+- Compact for an ACP chat: the bridge answers `unsupported`, but `agy acp` 1.5.31 lists a
+  `compact` command in its `available_commands_update` (probe 0.2 fixture). Whether sending it as
+  a prompt compacts the session, and what the stream says then, is not probed.
 
 ## Owner decisions
 
