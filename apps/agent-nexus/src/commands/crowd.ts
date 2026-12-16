@@ -48,7 +48,8 @@
  * does when it runs later, a command whose names are encoded or built so they
  * never appear, a symlink made earlier without naming the crowd files and written
  * through later by a Bash command (symlinks are followed for the write tools
- * only), Codex and agy sessions (no hook there holds a tool call), a Claude
+ * only), Codex sessions (no seam installed there, though Codex 0.172's PreToolUse
+ * hook could hold the call), agy sessions (no hook there holds a tool call), a Claude
  * profile without Agent Nexus's hooks, or a session whose hook cannot run the
  * seam (not on PATH, an older CLI: the call goes through); and a same-user process that
  * strips its environment and re-parents away from every agent can pass for the

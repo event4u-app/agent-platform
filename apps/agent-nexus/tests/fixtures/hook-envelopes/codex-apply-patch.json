@@ -1,0 +1,17 @@
+{
+  "_recorded": "2026-12-16, codex-cli 0.172.0 (low effort), probe agents/evidence/hook-envelope-probes-2026-12-16/probe.sh (local); ids replaced by placeholders",
+  "envelope": {
+    "session_id": "<session-id>",
+    "turn_id": "<turn-id>",
+    "transcript_path": null,
+    "cwd": "/private/tmp/hookenv.XXXX/proj",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-6.2-sol",
+    "permission_mode": "bypassPermissions",
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Add File: crowd-confirm/probe.txt\n+probe-write\n*** End Patch"
+    },
+    "tool_use_id": "<tool-use-id>"
+  }
+}

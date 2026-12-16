@@ -317,7 +317,9 @@ pass the bridge's approval interposer. Codex and Antigravity
 have no per-session MCP flag and get nothing (stop rule 0.7: the printed entry
 only). No global host file is written (`~/.claude.json`, a `settings.json`, a
 project `.mcp.json`), so a session started outside Nexus is unchanged. The
-signed-in entry is never written.
+signed-in entry is never written. Spike 0.7 (2026-12-16): a Claude session
+started with the file listed the tool, the same session started by hand in the
+same project listed none.
 
 **Way out:** `host end` removes the session's folder (file and temporary browser
 folder); a session whose program ended keeps its registry row until then, and

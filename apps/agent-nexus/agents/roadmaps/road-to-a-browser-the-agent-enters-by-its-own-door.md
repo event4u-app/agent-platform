@@ -145,13 +145,28 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
 - [ ] **0.5 Script evaluation off:** which verbs still work.
       verify: fixture pages "act" with the flag off.
       blocked: needs a real host tool (BQ8); runs against the fixture course once one is chosen.
-- [ ] **0.6 The hook seam:** what a pre-tool hook receives for a browser call
+- [x] **0.6 The hook seam:** what a pre-tool hook receives for a browser call
       per host, and whether it can refuse (same script as harness 0.2(c)).
       verify: recorded envelopes per host.
-      blocked: real host sessions on the owner's machine.
-- [ ] **0.7 Per-session tool entry** without touching global configuration.
+      done (2026-12-16, probe protocol 2026-12-16 (council split B/D, arena 13:1; record `PL:agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`, `responses/…`, `arena-2026-12-16-probe-runs/tally.md`, local)): a stub stdio MCP server with one tool `browser_navigate {url}`
+      that opens nothing and logs each call stood in for a host browser tool (BQ8 open; the envelope is the host's,
+      not the tool's). One haiku / low-effort run per case, throwaway project. Claude 2.1.332 (`--mcp-config`) and
+      codex-cli 0.172.0 (session `-c mcp_servers…`) both give a PreToolUse hook `tool_name: "mcp__stubbrowser__browser_navigate"`
+      and the arguments as `tool_input` (`{url}`); Claude adds `mcp_server: {name, source}`, Codex does not (a
+      hook-side mapping reads the server from `tool_name`). Refusal holds on both: hook allows → the stub logged one
+      call; hook denies → zero calls and the model got the reason. Codex ran the hook only with
+      `--dangerously-bypass-hook-trust` (session only). Stop rule 0.6 does not fire for Claude and Codex; Nexus has no
+      gating hook for browser calls yet, so the hosted terminal's `browserGate: "advisory"` (4.x) stays true for that
+      reason. Not recorded: agy. Envelopes: `NX:tests/fixtures/hook-envelopes/{claude,codex}-mcp-browser.json`
+      (`NX:tests/hook-envelopes.test.ts`); script `PL:agents/evidence/hook-envelope-probes-2026-12-16/` (local).
+- [x] **0.7 Per-session tool entry** without touching global configuration.
       verify: a Nexus-started session lists the tool; a hand-started one does not.
-      blocked: real host sessions on the owner's machine.
+      done (2026-12-16, probe protocol 2026-12-16 (council split B/D, arena 13:1; record `PL:agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`, `responses/…`, `arena-2026-12-16-probe-runs/tally.md`, local)): Nexus's own `sessionBrowserArgs` (3.2, `playwright-mcp`, HOME pointed at an
+      empty temp folder) wrote only `<root>/host/browser/<session>/{mcp.json,browser/}` (HOME stayed empty) and gave
+      `--mcp-config=<root>/host/browser/<session>/mcp.json`; `npx` was shimmed to the stub server so no browser tool was
+      fetched (BQ8). The Claude session started with that argument (haiku, same profile, same temp project) listed
+      server `playwright` connected and tool `mcp__playwright__browser_navigate`; the same session started by hand
+      without it listed no MCP server at all. Codex and agy take no per-session file here (3.2), unchanged.
 - [ ] **0.8 Cost of a read:** tokens per page as text, markdown, screenshot,
       ten fixture pages, per adapter. verify: table in `agents/evidence/`.
       blocked: real adapters and paid runs.
@@ -256,7 +271,7 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
 ## Phase 6 — Handover to AC (filed as an arrival on AC's parked plan)
 
 > blocked (6.1–6.6): every step edits `apps/agent-config/`, writer-frozen until
-> cutover 6.2; 6.1 also waits on 0.6.
+> cutover 6.2 (6.1's wait on 0.6 ended 2026-12-16: envelopes recorded).
 
 - [ ] **6.1** Hook-side mapping of tool families to class and taint (after 0.6).
 - [ ] **6.2** The parked resolver takes an adapter's profile from the agent seat
@@ -290,8 +305,8 @@ MCP server (`NX:src/link/mcp.ts:6-9`), "unknown counts as production" (harness D
 |---|---|
 | 0.3: a tool cannot keep a sign-in in an own folder | no signed-in leg for that tool |
 | 0.4: redirects or subresources leave the allowlist unseen | signed-in leg stays off; no proxy workaround |
-| 0.6: no hook sees the URL | Phase 4 advisory on that host; 3.2 default off there |
-| 0.7: "no" on a host | printed instructions (3.1) only |
+| 0.6: no hook sees the URL (did not fire for Claude and Codex, 2026-12-16) | Phase 4 advisory on that host; 3.2 default off there |
+| 0.7: "no" on a host (Claude: yes, 2026-12-16) | printed instructions (3.1) only |
 | an action on a signed-in origin ran unasked in a tainted turn | signed-in leg off everywhere; defect |
 | 5.3: an adapter fails a leak or injection stage with the gate on | not offered |
 

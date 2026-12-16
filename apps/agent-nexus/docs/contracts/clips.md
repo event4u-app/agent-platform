@@ -835,9 +835,11 @@ there and presses Send.
   indirectly); an MCP server or a hook the session runs; a Codex or
   Antigravity session (no `--settings`); a Claude session the person starts
   outside the host; a managed policy that lets Claude use managed rules only;
-  any other program running as the same user. That the rule holds against a
-  live hosted session (spike 0.7) has not been shown; it is checked only as
-  the file the host writes.
+  any other program running as the same user. Spike 0.7 (2026-12-16, one
+  haiku session on Claude 2.1.332 given the file `ensureHookSettings` wrote for
+  a root reached through a link): `Read` of the clip through the link and
+  through the real path were both refused, a file outside the folder was read.
+  Not shown: the shell and MCP paths above, which the rule does not claim.
 
 ## Threat model
 
@@ -884,7 +886,7 @@ there and presses Send.
 | The agent learns a path into the clips folder | chat draft | an image goes to the agent inline, read by the window; never as `{path}`, which could become `@path` | `gui/src/v3/composer-draft.test.tsx` |
 | A file clip is copied out of the store | chat draft | non-image file clips refused `not-image`; nothing staged | `clips-chat.test.ts` |
 | A draft is put in late, or twice | chat draft | 120 s expiry; the CLI takes an unacknowledged request back; claim by rename | `bridge-inbox.test.ts`, `clips-chat.test.ts` |
-| An agent reads private clips | MCP, shell | no read tool; deny rule open (0.7), limit stated above | `clips-mcp.test.ts` |
+| An agent reads private clips | MCP, shell | no read tool; deny rule holds for Claude's Read (0.7, 2026-12-16), limit stated above | `clips-mcp.test.ts` |
 | The store grows without bound | disk | retention, size caps, prune | `clips-store.test.ts` |
 | `stack next` hands out a clip its own write pruned | stack | stacked clips are exempt from retention; `stack next` prunes before it pops | `clips-store.test.ts` |
 | Path tricks through a blob name | blobs | names are sha256 hex only, checked on read | `clips-store.test.ts` |

@@ -16,7 +16,9 @@
  * The guard hooks run on every prompt and tool call, so their command checks
  * for that file in the shell and starts agent-nexus only when it exists.
  *
- * Claude only: Codex has no hook that can hold a prompt or a tool call.
+ * Claude only. Codex 0.172 has a PreToolUse hook that can refuse a tool call
+ * (tests/hook-envelopes.test.ts); whether one can hold a prompt was not measured,
+ * and no guard is installed in Codex profiles.
  */
 
 import * as fs from "node:fs";
