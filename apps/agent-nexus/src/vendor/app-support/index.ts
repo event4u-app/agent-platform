@@ -5,6 +5,7 @@
 // plain-dir and plain-read both name a `removeConfined`, so they come as namespaces.
 export * from './cache-words.js';
 export * from './keep-unknown.js';
+export * from './lock-wait.js';
 export * from './notify.js';
 export * from './release-notes.js';
 export * as plainDir from './plain-dir.js';

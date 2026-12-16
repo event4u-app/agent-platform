@@ -13,6 +13,7 @@ import type { Notifier } from "./notify.js";
 import { warningLead } from "./settings.js";
 import { listStates, RUNNING } from "./state.js";
 import { sweep, type SweepAction } from "./sweep.js";
+import { beingReleased } from "./vendor/app-support/lock-wait.js";
 import { openSurfaces, type Warning, warningsOf } from "./warnings.js";
 
 export const SUPERVISE_INTERVAL_MS = 60_000;
@@ -40,26 +41,53 @@ export function ensureSupervisor(env: Env, deps: Deps): number | null {
 }
 
 /** Takes the pid file for `pid`; false when another live supervisor holds it. */
-function elect(file: string, pid: number): boolean {
+export function elect(file: string, pid: number): boolean {
   ensureDir(path.dirname(file));
+  const until = Date.now() + 2_000;
   for (let i = 0; i < 20; i++) {
     try {
       fs.writeFileSync(file, `${pid}\n`, { flag: "wx", mode: FILE_MODE });
       return true;
     } catch (e) {
+      // A delete still pending is waited out on its own deadline, so it does not use up the tries for a live holder.
+      if (beingReleased(e)) {
+        // A delete that outlasts the wait: stand down like for a live holder; the next start elects again.
+        if (Date.now() >= until) return false;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 + Math.floor(Math.random() * 15));
+        i--;
+        continue;
+      }
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
-    let holder = 0;
+    let body: string;
+    let seen: fs.BigIntStats;
     try {
-      holder = Number(fs.readFileSync(file, "utf8").trim());
+      body = fs.readFileSync(file, "utf8");
+      seen = fs.statSync(file, { bigint: true });
+      // Created but not written yet: its elector is between open and write. Only an old one is a crash.
+      if (!body.trim() && Date.now() - Number(seen.mtimeMs) < 5_000) return false;
     } catch {
       continue;
     }
+    const holder = Number(body.trim());
     if (holder === pid) return true;
     if (alive(holder)) return false;
     const aside = `${file}.stale-${randomBytes(4).toString("hex")}`;
     try {
       fs.renameSync(file, aside);
+      // The rename took a pid file another elector wrote after the read: it goes back unless a third one is there.
+      // The inode alone does not tell: a freed one is handed out again at once (ext4).
+      const taken = fs.statSync(aside, { bigint: true });
+      const takenBody = fs.readFileSync(aside, "utf8");
+      const foreign = taken.ino !== seen.ino || taken.dev !== seen.dev || taken.mtimeNs !== seen.mtimeNs || takenBody !== body;
+      if (foreign) {
+        // Written back exclusively rather than hard-linked, so a volume without hard links keeps it too.
+        try {
+          fs.writeFileSync(file, takenBody, { flag: "wx", mode: FILE_MODE });
+        } catch {
+          // a newer pid file stands
+        }
+      }
       fs.rmSync(aside, { force: true });
     } catch {
       // another taker won the rename

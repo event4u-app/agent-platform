@@ -9,6 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { beingReleased } from "./lock-wait.js";
 import { asideConfined, inConfined, stillConfined, type ConfinedDir } from "./plain-dir.js";
 
 const plainName = (n: string): boolean => !!n && n === path.basename(n) && n !== "." && n !== "..";
@@ -159,8 +160,7 @@ export function withConfinedLock<T>(c: ConfinedDir, name: string, fn: () => T, t
         fs.mkdirSync(lock);
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
-        // Windows answers EPERM while another process is removing the lock folder.
-        if (process.platform === "win32" && code === "EPERM") return { busy: "removing" };
+        if (beingReleased(err)) return { busy: "removing" };
         if (code !== "EEXIST") throw err;
         try {
           if (Date.now() - fs.statSync(lock).mtimeMs <= LOCK_STALE_MS) return { busy: "taken" };

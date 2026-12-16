@@ -17,8 +17,11 @@ export const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..",
 /** Where each copy lands, and which source files it holds (null = every .ts file). */
 export const TARGETS = [
   { dir: path.join("src", "vendor", "app-support"), only: null },
-  { dir: path.join("gui", "src", "vendor", "app-support"), only: ["release-notes.ts"] },
+  { dir: path.join("gui", "src", "vendor", "app-support"), only: ["release-notes.ts"], gui: true },
 ];
+
+/** The targets a product has: a CLI-only product (no gui/ folder, like Agent Space) gets no GUI copy. */
+export const targetsOf = (dir) => TARGETS.filter((t) => !t.gui || fs.existsSync(path.join(dir, "gui")));
 export const HEADER = "// Generated from packages/app-support by its bin/vendor.mjs. Do not edit; change the package and re-run.\n";
 
 /** Git may check files out with CRLF (core.autocrlf on Windows); drift compares content, not line endings. */
@@ -38,7 +41,7 @@ export const expected = (target) =>
 /** Names of files in `dir`'s copies that are missing, extra or different, prefixed with the target. */
 export function drift(dir) {
   const bad = [];
-  for (const target of TARGETS) {
+  for (const target of targetsOf(dir)) {
     const out = path.join(dir, target.dir);
     const want = new Map(expected(target));
     const have = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith(".ts")) : [];
@@ -49,7 +52,7 @@ export function drift(dir) {
 }
 
 export function write(dir) {
-  for (const target of TARGETS) {
+  for (const target of targetsOf(dir)) {
     const out = path.join(dir, target.dir);
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });
@@ -73,6 +76,6 @@ if (isMain) {
     console.log(`${dir} matches packages/app-support`);
   } else {
     write(dir);
-    console.log(`wrote ${TARGETS.map((t) => path.join(dir, t.dir)).join(" and ")}`);
+    console.log(`wrote ${targetsOf(dir).map((t) => path.join(dir, t.dir)).join(" and ")}`);
   }
 }

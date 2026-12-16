@@ -15,13 +15,18 @@ import { drift, TARGETS, vendored, write } from "../packages/app-support/bin/ven
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMERS = ["apps/agent-nexus", "apps/agent-switch"];
-/** Products that import the copies where they use them, with no src/<module>.ts re-export (Agent Environment keeps its own notify). */
-const DIRECT = ["apps/agent-environment"];
-const MODULES = ["cache-words", "keep-unknown", "notify", "plain-dir", "plain-read", "release-notes"];
+/** Products that import the copies where they use them, with no src/<module>.ts re-export (Agent Environment keeps its own notify; Agent Space uses only lock-wait). */
+const DIRECT = ["apps/agent-environment", "apps/agent-space"];
+const MODULES = ["cache-words", "keep-unknown", "lock-wait", "notify", "plain-dir", "plain-read", "release-notes"];
 const [CLI, GUI] = TARGETS.map((t) => t.dir);
 
 const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
+/** A scratch product with a GUI (a gui/ folder), like Agent Switch and Agent Nexus. */
+const tmp = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
+  fs.mkdirSync(path.join(dir, "gui"));
+  return dir;
+};
 const code = (file) => read(file).split("\n").filter((line) => line.trim() !== "" && !line.trim().startsWith("//"));
 
 test("every product's copies of the app modules match the package", () => {
@@ -90,6 +95,15 @@ test("a hand edit, a missing file and an extra file in each target are drift", (
   const cliDir = CLI.split(path.sep).join("/");
   const guiDir = GUI.split(path.sep).join("/");
   assert.deepEqual(drift(dir), [`${cliDir}/extra.ts`, `${cliDir}/keep-unknown.ts`, `${cliDir}/notify.ts`, `${guiDir}/notify.ts`, `${guiDir}/release-notes.ts`]);
+});
+
+test("a product without a gui/ folder gets the CLI copy only, and that is not drift", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
+  write(dir);
+  assert.equal(fs.existsSync(path.join(dir, "gui")), false);
+  assert.deepEqual(fs.readdirSync(path.join(dir, CLI)).sort(), [...MODULES.map((m) => `${m}.ts`), "index.ts"].sort());
+  assert.deepEqual(drift(dir), []);
+  assert.equal(fs.existsSync(path.join(ROOT, "apps/agent-space/gui")), false, "Agent Space has no window of its own");
 });
 
 test("a missing GUI copy is drift", () => {

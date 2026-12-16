@@ -31,6 +31,12 @@ function lockDirFor(target: string): string {
   return path.join(path.dirname(target), path.basename(target) + ".lock");
 }
 
+/** Windows refuses the mkdir of a lock folder another process is deleting with EPERM, EACCES or EBUSY, not EEXIST: wait. */
+function beingReleased(e: unknown): boolean {
+  const code = typeof e === "object" && e !== null ? (e as NodeJS.ErrnoException).code : undefined;
+  return process.platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -49,6 +55,16 @@ export async function withProperLock<T>(
       fs.mkdirSync(lockDir); // atomic acquire
       break;
     } catch (err: any) {
+      if (beingReleased(err)) {
+        if (Date.now() > deadline) {
+          throw new Error(
+            `timed out waiting for Claude Code's lock at ${lockDir} — ` +
+              `a running session may be mid-refresh; retry in a moment`,
+          );
+        }
+        await sleep(10 + Math.floor(Math.random() * 15));
+        continue;
+      }
       if (err?.code !== "EEXIST") throw err;
       // Held — take over if stale, else wait.
       let stale = false;
@@ -113,14 +129,12 @@ export function withFileLockSync<T>(target: string, fn: () => T, timeoutMs = DEF
       fs.mkdirSync(lockDir);
       break;
     } catch (err: any) {
-      // Windows answers EPERM while another process is removing the lock dir.
-      const busy = err?.code === "EEXIST" || (process.platform === "win32" && err?.code === "EPERM");
-      if (!busy) throw err;
-      if (err.code === "EPERM") {
-        if (Date.now() > deadline) throw err;
+      if (beingReleased(err)) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for the lock at ${lockDir}`);
         Atomics.wait(nap, 0, 0, 10);
         continue;
       }
+      if (err?.code !== "EEXIST") throw err;
       let stale = false;
       try {
         stale = Date.now() - fs.statSync(lockDir).mtimeMs > STALENESS_MS;
