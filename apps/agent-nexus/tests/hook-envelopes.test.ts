@@ -37,10 +37,17 @@ after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ROOT = path.join(TMP, "root");
 fs.mkdirSync(path.join(ROOT, "crowd-confirm"), { recursive: true });
 
-const answer = (payload: unknown) => {
+/** Allow is an empty answer and nothing else; a refusal is the full PreToolUse deny shape. */
+const answer = (payload: unknown): { deny: false } | { deny: true; reason: string } => {
   const out = crowdSeam(payload, { root: ROOT }).stdout;
-  const a = out ? JSON.parse(out) : null;
-  return a?.hookSpecificOutput?.permissionDecision === "deny" ? { deny: true, reason: String(a.hookSpecificOutput.permissionDecisionReason) } : { deny: false };
+  if (out === "") return { deny: false };
+  const a = JSON.parse(out);
+  assert.deepEqual(Object.keys(a), ["hookSpecificOutput"]);
+  const h = a.hookSpecificOutput;
+  assert.equal(h.hookEventName, "PreToolUse");
+  assert.equal(h.permissionDecision, "deny");
+  assert.equal(typeof h.permissionDecisionReason, "string");
+  return { deny: true, reason: h.permissionDecisionReason };
 };
 
 for (const host of ["claude", "codex"]) {
@@ -51,8 +58,8 @@ for (const host of ["claude", "codex"]) {
     // The bare line the model wrote, not the shell wrapper Codex runs it in (`/bin/zsh -lc '…'`).
     assert.equal(e.tool_input.command, "k6 run --vus 20 --duration 30s http://127.0.0.1:9/load.js");
     const a = answer(e);
-    assert.equal(a.deny, true);
-    assert.match((a as { reason: string }).reason, /a load runner \(k6 run --vus 20/);
+    assert.ok(a.deny);
+    assert.match(a.reason, /^Refused by Agent Nexus: a load runner \(k6 run --vus 20/);
   });
 
   test(`${host}: an ordinary recorded Bash call passes the seam`, () => {
@@ -63,17 +70,28 @@ for (const host of ["claude", "codex"]) {
 
   test(`${host}: the installed shell command hands the recorded runner line to agent-nexus and lets echo through`, { skip: WIN ? "the shell branch is POSIX sh" : false }, () => {
     const d = fs.mkdtempSync(path.join(TMP, `sh-${host}-`));
-    const mark = path.join(d, "called");
+    const got = path.join(d, "stdin");
+    const argv = path.join(d, "argv");
     const stub = path.join(d, "agent-nexus");
-    fs.writeFileSync(stub, `#!/bin/sh\ncat > /dev/null\n: > '${mark}'\necho ANSWER\n`, { mode: 0o755 });
+    // The stub keeps what it was given; its paths come in through the environment, never through the script text.
+    fs.writeFileSync(stub, `#!/bin/sh\ncat > "$STUB_STDIN"\nprintf '%s\\n' "$@" > "$STUB_ARGV"\necho ANSWER\n`, { mode: 0o755 });
     const run = (e: unknown) => {
-      fs.rmSync(mark, { force: true });
+      fs.rmSync(got, { force: true });
+      fs.rmSync(argv, { force: true });
       // Compact JSON, as both hosts write the payload to the hook's stdin.
-      const r = spawnSync("sh", ["-c", crowdSeamCommand(stub)], { input: JSON.stringify(e), encoding: "utf8" });
-      return { status: r.status, stdout: r.stdout.trim(), called: fs.existsSync(mark) };
+      const input = JSON.stringify(e);
+      const r = spawnSync("sh", ["-c", crowdSeamCommand(stub)], { input, encoding: "utf8", env: { ...process.env, STUB_STDIN: got, STUB_ARGV: argv } });
+      const called = fs.existsSync(got);
+      return {
+        status: r.status,
+        stdout: r.stdout.trim(),
+        called,
+        sameEnvelope: called ? fs.readFileSync(got, "utf8") === input : null,
+        argv: called ? fs.readFileSync(argv, "utf8").split("\n").filter(Boolean) : null,
+      };
     };
-    assert.deepEqual(run(envelope(`${host}-bash-runner`)), { status: 0, stdout: "ANSWER", called: true });
-    assert.deepEqual(run(envelope(`${host}-bash-echo`)), { status: 0, stdout: "", called: false });
+    assert.deepEqual(run(envelope(`${host}-bash-runner`)), { status: 0, stdout: "ANSWER", called: true, sameEnvelope: true, argv: ["__crowd-seam"] });
+    assert.deepEqual(run(envelope(`${host}-bash-echo`)), { status: 0, stdout: "", called: false, sameEnvelope: null, argv: null });
   });
 }
 
