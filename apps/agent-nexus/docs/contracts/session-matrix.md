@@ -144,6 +144,15 @@ command and no new MCP tool (non-goal; AC9).
 | `worktree-default` | yes | — | — | 3 | A repository preference |
 | `desktop` | yes | yes | — | 0 | |
 
+### The short front door `anx` (1.1–1.4)
+
+`anx` adds no verb: each form is one row above, so it has that row's json, kinds
+and tier, and nothing new is reachable over MCP. `anx [prompt]` = `host start`
+(+ `host attach` without `--bg`), or `run` without tmux; `anx -c|-r|-p` = `run
+-c|-r|-p`; `ls` = `host list`; `attach` = `host attach`; `logs` = `timeline`;
+`end` = `host end`; `chat` = `chat`; `app` = `gui`. `anx stop` is reserved and
+refused until an interrupt verb has a row here.
+
 ### Accounts and limits
 
 | Verb | json | Switch | Kinds | Tier | Reason |

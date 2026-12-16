@@ -198,6 +198,36 @@ A disabled account keeps its login, history and settings. It is never the
 preferred account, `use` refuses it, folder rules and pools skip it, and the
 background service stops checking its usage.
 
+## `anx`: the short front door
+
+The package installs a second command, `anx`, beside `agent-nexus`. It is the
+same program with a short front door for sessions in the current folder, the
+way `claude` starts one. Every `anx` form is one `agent-nexus` command, so the
+two always behave the same; `agent-nexus` is unchanged.
+
+| `anx` | Runs | What it does |
+| --- | --- | --- |
+| `anx [prompt]` | `host start [--prompt …]`, then `host attach` | Start a session in this folder on the account its folder rule picks. It is hosted, so it keeps running when you close the terminal and the app shows it. Without tmux (and on Windows) it runs like `run` in this window, and says first that it ends when the window closes. |
+| `anx --bg [prompt]` | `host start [--prompt …]` | Start it hosted and come back to the prompt; prints how to join and end it. Refused without tmux. |
+| `--provider P`, `--model M`, `--effort E` | the same flags | Passed on to the start. Any other option is refused and names the long form. After `--` every word is prompt. |
+| `anx -c`, `anx -r [<session>]`, `anx -p <prompt\|->` | `run -c`, `run -r`, `run -p` | Continue, resume, or one headless turn, with all of `run`'s options. |
+| `anx ls [--json]` | `host list` | The hosted sessions. |
+| `anx attach <session>` | `host attach` | Join one in this terminal; detaching leaves it running. |
+| `anx logs <session>` | `timeline` | Its history as events. |
+| `anx end <session>` | `host end` | End it, after asking; its transcript stays. |
+| `anx chat <session>\|--new` | `chat` | A plain line view of one session. |
+| `anx app` | `gui` | Open the app. |
+| `anx --help`, `anx --version` | | The short help (only the forms above) and the version. |
+
+`anx stop` is reserved: interrupting a hosted turn has no command yet, so it is
+refused and points to `anx end` and to `anx attach` plus <kbd>Esc</kbd>.
+
+After a global npm install `anx` is linked next to `agent-nexus`; npm refuses
+to link it over another npm package's `anx`. Another `anx` earlier on your PATH
+(Homebrew, a script of your own) is named once after the install and by
+`doctor`; `agent-nexus` keeps working either way. `npm uninstall -g
+@event4u/agent-nexus` removes both commands.
+
 ## Starting sessions & routing
 
 | Command | What it does |
@@ -983,6 +1013,7 @@ of your enabled Claude and Codex accounts about every 5 minutes.
 ### `doctor` checks
 
 - `agent-nexus` is on your PATH;
+- `anx` on your PATH is Agent Nexus's, not another program's;
 - the shell integration is loaded from a startup file;
 - the desktop app starts at login;
 - no API key in your environment overrides the account logins;

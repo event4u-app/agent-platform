@@ -2,6 +2,7 @@ agent-nexus â€” switch accounts for Claude Code, Codex, and Antigravity (macOS Â
 
 Provider defaults to claude; pass --provider codex|antigravity for the others.
 Run with no command to launch the tray/menubar GUI (single-instance).
+anx is the short front door for sessions in this folder (anx --help); it runs these same commands.
 
   agent-nexus add [--provider P] <name> [--browser B]   create a profile and sign it in
   agent-nexus login [--provider P] <name> [--browser <id>] [--window browser] [--mail-link|--no-mail-link]   sign an existing profile in again (after a sign-out / expired login); --browser opens the Claude sign-in in that browser; from the app it opens in Agent Nexus's sign-in window unless --window browser; from a plain terminal it hands the sign-in to the app (running, or installed and started) and waits for the outcome (AGENT_NEXUS_APP_SIGNIN=off keeps it in the terminal); the login mail's link opens by itself when a login mailbox is set up (--mail-link: say why when none is; --no-mail-link: never)

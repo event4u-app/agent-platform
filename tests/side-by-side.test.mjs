@@ -24,7 +24,8 @@ test("Switch looks for the package and command Nexus ships", () => {
   const bridge = read("apps", "agent-switch", "src", "nexus-bridge.ts");
   const nexus = json("apps", "agent-nexus", "package.json");
   assert.match(bridge, new RegExp(`export const NEXUS_PACKAGE = "${nexus.name.replace("/", "\\/")}";`));
-  assert.deepEqual(Object.keys(nexus.bin), ["agent-nexus"]);
+  // anx: the short front door (road-to-one-session-behind-every-door 1.1); Switch looks only for the long name.
+  assert.deepEqual(Object.keys(nexus.bin), ["agent-nexus", "anx"]);
   assert.match(bridge, /export const NEXUS_COMMAND = "agent-nexus";/);
 });
 

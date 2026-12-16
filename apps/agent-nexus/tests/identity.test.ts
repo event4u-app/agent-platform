@@ -24,8 +24,9 @@ test("npm name is @event4u/agent-nexus in the manifest and the code", () => {
   assert.match(read("gui", "src", "updates.ts"), /export const NPM_PACKAGE = "@event4u\/agent-nexus";/);
 });
 
-test("the one command is agent-nexus, and the app calls nothing else", () => {
-  assert.deepEqual(json("package.json").bin, { "agent-nexus": "dist/index.js" });
+test("the command is agent-nexus, anx its short front door, and the app calls nothing else", () => {
+  // anx: road-to-one-session-behind-every-door 1.1 (OQ-S1); the app never calls it.
+  assert.deepEqual(json("package.json").bin, { "agent-nexus": "dist/index.js", anx: "dist/anx.js" });
   assert.match(read("gui", "src-tauri", "src", "pty.rs"), /const BIN: &str = "agent-nexus";/);
   assert.match(read("gui", "src-tauri", "src", "cli.rs"), /const DEFAULT_PROGRAM: &str = "agent-nexus";/);
   assert.match(read("gui", "src", "cli-command.ts"), /export type CliProgram = "agent-nexus" \| "agent-config";/);
