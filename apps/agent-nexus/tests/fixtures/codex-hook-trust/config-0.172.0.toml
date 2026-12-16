@@ -1,0 +1,10 @@
+[tui]
+screen_reader_detection_done = true
+
+[hooks.state]
+
+[hooks.state."<CODEX_HOME>/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:0f524b84dc23d11dc52993955fd8297fc030494bf809767b17601600e98578b7"
+
+[hooks.state."<CODEX_HOME>/hooks.json:stop:0:0"]
+trusted_hash = "sha256:f94a55d24ab61c6d9c0475e71db92f953417ac5bd35344a7566b22343bfcfc84"
