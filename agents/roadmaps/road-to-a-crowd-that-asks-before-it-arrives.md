@@ -269,8 +269,8 @@ blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository unt
   than block every write. The CLI refuses the window path below an agent too (`windowRefusal`, before the proof is used up).
   tests/crowd-seam.test.ts, tests/hooks.test.ts (install, migration, removal), tests/crowd-answerer.test.ts,
   tests/crowd-confirm.test.ts; three Codex passes (`agents/evidence/crowd-seam-2026-12-08/`, local only). Built on Claude's documented envelope; 0.6's recording on real hosts stays open.
-  Residual, stated: script files run later, encoded or built-up text, Codex sessions (Codex 0.172 has a
-  PreToolUse hook that holds a tool call, 0.6, but no seam is installed there: 3.8), agy sessions (no hook that holds a
+  Residual, stated: script files run later, encoded or built-up text, Codex sessions (installed
+  since 3.8; until the person approves it in Codex, and not on Windows), agy sessions (no hook that holds a
   tool call), profiles without Nexus hooks, a nested `claude` started with a trimmed PATH or an older CLI first on PATH, a Bash write through a symlink made
   earlier without naming the crowd files, and a re-parented process
   with a stripped environment. Only an OS
@@ -280,7 +280,7 @@ blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository unt
   declared before the run and checked by code after it.
 - [ ] **3.7 Comparison** against a baseline only with the same CD14 hash; a fix
   loop may change code, never the visit, size, conditions or evaluator.
-- [ ] **3.8 Codex seam** (Nexus side, after 0.6): the crowd seam as a Codex `PreToolUse` group in the profile's
+- [x] **3.8 Codex seam** (Nexus side, after 0.6): the crowd seam as a Codex `PreToolUse` group in the profile's
   `$CODEX_HOME/hooks.json`, beside the lifecycle hooks `NX:src/codex-hooks.ts` already installs, removed with them;
   its trust shown like theirs (Codex runs it only once the person trusts it; Nexus never writes that approval).
   verify: install, removal and trust tests; a recorded Codex envelope (`NX:tests/fixtures/hook-envelopes/`) refused
@@ -290,6 +290,24 @@ blocked (3.1–3.4, 3.6, 3.7): edits in `AC:` (agent-config's own repository unt
   only Claude's tool names, so the Codex seam needs a reader for the patch's `Add/Update/Delete File:` and `Move to:`
   lines. Unmeasured: the trust hash Codex records for a `pre_tool_use` handler (`codexTrustHash` was measured on the
   three lifecycle events only), so its trust state is shown only after that is recorded.
+  done (2026-12-16): `NX:src/codex-hooks.ts` installs the seam as one synchronous `PreToolUse` group
+  (`matcher: "Bash|apply_patch"`, `{type, command, timeout: 10, async: false}`, the same shell command as Claude's,
+  running `agent-nexus` itself, never the relay) beside the lifecycle hooks; known by its command (`isSeamCommand`), as
+  `hooks.json` carries no marker. `hooks install|uninstall --provider codex` add and remove it with the rest; `hooks status`
+  and a relay move bring an install from before 3.8 up to date (Codex then asks once more). Trust is counted like the
+  lifecycle hooks'. `NX:src/crowd-seam.ts` `patchPaths` reads `*** Add File:`, `Update File:`, `Delete File:` and
+  `Move to:` (blanks and a here-document around the patch allowed); every path is decided as a write tool's path (symlinks,
+  case folding, cwd), and a patch with no file line, an empty path or an unknown header in the first column is refused.
+  Decision (lane): no Codex seam on Windows (`codexSeamCommand` → null; the seam is POSIX sh and Codex's hook shell
+  and failure handling there are unmeasured), stated in the docs as not closed. Trust hash measured (probe protocol,
+  record `PL:agents/runtime/council/2026-12-16-probe-runs-on-subscription.prompt.md`, `responses/…`,
+  `arena-2026-12-16-probe-runs/tally.md`, local): codex-cli 0.172.0 on a throwaway `CODEX_HOME` (dummy API key, no login,
+  no model call), "Trust all and continue" wrote `<hooks.json>:pre_tool_use:0:0` with the hash `codexTrustHash("pre_tool_use",
+  handler, matcher)` computes (`NX:tests/fixtures/codex-hook-trust/`). tests/crowd-seam-codex.test.ts (reader, decisions,
+  the recorded envelope refused through the installed command and the seam's CLI entry), tests/codex-hooks.test.ts
+  (install, migration, removal, Windows, the measured trust hash, trust states, CLI install/uninstall). Not covered: a
+  live Codex session refusing through the installed and approved group (0.6 showed the same command refusing with
+  `--dangerously-bypass-hook-trust`), Codex on Windows.
 
 ## Phase 4 — Explorers (owned with the swarm roadmap of the same round)
 
