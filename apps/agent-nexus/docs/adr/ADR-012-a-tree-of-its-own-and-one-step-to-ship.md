@@ -221,6 +221,12 @@ own repository, at that moment. *Revisit-if:* git gains a way to
 name lock files relative to the working directory or a descriptor, or Nexus stops driving git for
 these writes. Roadmap step 5.5f keeps this open until then.
 
+Reads take no lock. `git status` runs with `GIT_OPTIONAL_LOCKS=0` or `--no-optional-locks`, so it
+writes no refreshed index. Porcelain `git diff` rewrites a stale index even then (measured on git
+2.39, `NX:tests/optional-locks.test.ts`), so the readers compare with `diff-index --numstat`, which
+reads content and never writes the index (Nexus `changes`, Agent Environment's change check). The
+window above is therefore in the git calls that write only (environment-repository 5.5f, 2026-12-16).
+
 ## The confined removal and the hold (environment-repository 5.5d, 2026-12-13)
 
 Node has `chdir` but no `fchdir`, `openat`, `unlinkat` or `mkdirat`. The writes around a tree
@@ -240,17 +246,24 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   is kept and reported. A file whose name is not UTF-8 is removed by its bytes; a folder so named
   stops the walk (`process.chdir` takes only a string). A hold inside a hold that cannot get back to
   the outer folder stops the outer one.
-  Trusted: the instant between the `lstat` of a now empty folder and its `rmdir` by name, in which
-  an empty folder put at that name inside the removed, aside-named tree would be removed instead
-  (environment-repository 5.5g), and on Windows the instant between that re-check and the `chmod` (not reached on windows-latest with Node
-  22.17 or 24, whose unlink removes a read-only file itself).
+  Its `chmod` goes through a descriptor opened by that name and checked to be that file
+  (`fchmod`), so a link put at the name after the re-check is opened at most, its target never
+  changed (environment-repository 5.5g; the retry is not reached on windows-latest with Node 22.17
+  or 24, whose unlink removes a read-only file itself). The `rmdir` of a now empty folder by its
+  name never follows a link put there (POSIX refuses it, Windows removes the link itself; measured
+  by `NX:tests/confined-held.test.ts` "5.5g 2"). Trusted: in the instant between that folder's
+  `lstat` and its `rmdir`, an empty folder put at its name inside the removed, aside-named tree is
+  removed instead, an entry of the held tree and nothing outside it.
 - **The way back from a hold.** On Linux the folder left is held open and returned to through
   `/proc/self/fd/<fd>`. On macOS `chdir("/dev/fd/<fd>")` is refused (`ENOTDIR`, measured with Node
   26 on macOS 26) and Windows has no such path, so there the return is by the folder's path and its
   identity is checked after: a path that now reaches another folder (the earlier one swapped for a
   link while the hold ran) makes the file system's root the working directory, never that folder.
-  Trusted there: nothing is done in the earlier folder after the return; the cost is that a process
-  whose working directory was swapped ends at `/` (or the drive's root) (environment-repository 5.5g). Windows refuses to rename
+  Nothing is done in the earlier folder after the return, and a hold inside a hold stops instead of
+  going on at the root; the cost is that a process whose working directory was swapped ends at `/`
+  (or the drive's root), which no caller relies on since every path it passes is absolute
+  (environment-repository 5.5g, closed on that: landing in the folder left there too needs an
+  `fchdir`, which Node lacks). Windows refuses to rename
   the held folder and the folders above it, so a swap during the hold itself cannot happen there.
 - **Bound to what was checked.** A remove may be given the identity the caller checked
   (`removeConfined(…, {expect})`); the tree and its `worktrees/<id>` entry are removed only while
@@ -302,8 +315,12 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   right before that mkdir gets the lock behind the link, which the 5.5j sweeps see) and taken over
   by age; not the store's own write lock, which event ingest waits on. `vault-locks` is a plain
   folder of the store's (never a link), held as the working directory while SQLite opens the file
-  and checked again once the lock is taken; the instant of SQLite's own open, by a path it builds,
-  is 5.5m. A clear locks every account in its scope, folders and rows alike (an account with rows
+  and checked again once the lock is taken. SQLite opens it by a path it builds (`getcwd` and the
+  name), so each lock file carries a mark in its SQLite header (`application_id` a fixed value,
+  `user_version` random per file), written once through a descriptor of the plain file checked
+  against its entry and only ever read by SQLite: the lock counts only when the entry is still that
+  file and SQLite reads that mark, so a folder swapped and put back within the open, or another file
+  at the name, is refused and never written (5.5m, `NX:tests/vault-lock-mark.test.ts`). A clear locks every account in its scope, folders and rows alike (an account with rows
   and no folder too), reads what it acts on once inside the locks and acts only on accounts it
   locked; an account that appeared meanwhile is taken on a next pass. An account this process is
   locking or holds is refused at once (`VaultBusy`), so a copy started from inside a clear never

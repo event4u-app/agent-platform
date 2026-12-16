@@ -1150,7 +1150,16 @@ function unlinkHeld(name: string | Buffer, st: fs.BigIntStats, walk: Walk): void
     if (c === "EPERM" || c === "EACCES") {
       const now = fs.lstatSync(name, { bigint: true });
       if (!st.isFile() || now.isSymbolicLink() || !now.isFile() || now.dev !== st.dev || now.ino !== st.ino) throw e;
-      fs.chmodSync(name, 0o666);
+      // Made writable through a descriptor checked to be that file, never by the name (environment-repository 5.5g 3):
+      // a link or another file put at the name after the check is opened at most, its target never changed.
+      const fd = fs.openSync(name, "r");
+      try {
+        const f = fs.fstatSync(fd, { bigint: true });
+        if (!f.isFile() || f.dev !== st.dev || f.ino !== st.ino) throw e;
+        fs.fchmodSync(fd, 0o666);
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.unlinkSync(name);
       walk.removed = true;
       return;
