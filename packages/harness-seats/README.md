@@ -20,7 +20,7 @@ the machine verdict file (read only) once, before the first seat call.
 | `src/packet.ts` | `SeatPacket`, `buildPacket`, `validatePacket`, `verifyOwnerTurns`, `packetHash`, `renderSeatPrompt`, and the caps (`SEAT_PACKET_MAX_BYTES` and others) | 4.3, D6 |
 | `src/texts.ts` | `TEXTS`, the frozen registry of byte-pinned texts (`seat-v1`, `seat-v2`, `brief-v1`, `brief-v2`), `CURRENT_TEXT` (`seat-v2`, `brief-v2`), `textFor` | 4.3, 6.4, m4 I6 |
 | `src/verdict.ts` | `parseSeatVerdict`: exactly `{"verdict":"run"\|"ask-owner","reason":"..."}`, no key twice (`duplicateKey`) | 4.3 |
-| `src/runner.ts` | `SeatRunner` (injectable), `commandRunner` (argv, no shell, allowlisted environment, prompt on stdin, timeout, capped output; a timeout settles at once and kills the seat's process group on POSIX), `SEAT_COMMANDS` (unverified, disabled) | 4.3 |
+| `src/runner.ts` | `SeatRunner` (injectable), `commandRunner` (argv, no shell, allowlisted environment, prompt on stdin, timeout, capped output; a timeout settles at once and kills the seat's process group on POSIX; refuses a CLI whose `--version` is not `verifiedWith`), `SEAT_COMMANDS` (verified by spike 0.2 a/b, disabled) | 4.3, 0.2 |
 | `src/converge.ts` | `convene` (D5), `SeatBreaker`, `SEAT_BREAKER_CONSECUTIVE`, `THIRD_SEAT_BREAKS_TIES` (the defaults of the harness setting) | 4.3 |
 | `src/record.ts` | `createRecorder` (append-only, schema-checked), `fileSink`, `readRecords`; the status per net (D18) | 4.3 |
 | `src/closer.ts` | `meaningOfLine`, `resultStateHash`, `ReviewBook` (fresh closer, no verdict shopping; a close names the finding) | 6.4, D17 |
@@ -80,10 +80,16 @@ Both come from the harness setting (`packages/harness/src/settings.ts`):
 | `seats.machineHold` | false | `convene({ machineHold, machine })`. Off: the machine is never read. On: once before the first seat call, `machine('verify')` (default: `machineHold` of `packages/capacity` on the verdict file) is asked; a hold returns `held` (decision and status) without calling the seat, without a breaker failure; an unknown, stale or unreadable verdict never holds. Code-decided cases (schema, owner history, class R, production) decide first |
 | `seats.thirdSeatBreaksTies` | false | `convene({ thirdSeatBreaksTies })`. Off: every split (seat one runs, the second vendor asks) asks the owner. On: a seat whose vendor differs from both decides the split; its failure, or no such seat, asks the owner. Production, unknown and class R reach no seat either way |
 
-## Not verified yet
+## Verified, off by default
 
-`SEAT_COMMANDS.claude` and `SEAT_COMMANDS.codex` are hypotheses for spikes
-0.2(a) and 0.2(b), which have not run. Both are `enabled: false, verified:
-false`, and `commandRunner` refuses either until the spike's output is recorded
-and the configuration changed. Tests use a fake node script in a temp dir; none
-starts a real client.
+`SEAT_COMMANDS.claude` and `SEAT_COMMANDS.codex` carry the argv spikes 0.2(a)
+and 0.2(b) measured on 2026-12-16 (Claude Code 2.1.332, codex-cli 0.172.0): no
+tool, no MCP server, no hook, no user setting, model calls only, the bare
+verdict object on stdout. Codex needs every tool feature disabled; a read-only
+sandbox alone still runs commands. Both are `verified: true` with
+`verifiedWith` and `enabled: false`: a person enables a seat and sets its
+config dir (`CLAUDE_CONFIG_DIR` / `CODEX_HOME` of an existing account; an empty
+dir of its own is not logged in). `commandRunner` refuses a configuration whose
+`verifiedWith` differs from the installed `--version`, so a CLI update means the
+spike runs again first. Tests use a fake node script in a temp dir; none starts
+a real client.
