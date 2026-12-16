@@ -19,10 +19,12 @@ answer or a comparison note:
   value is dropped on read), `taken` (`{ member, at }`, see `swarm take`), and
   `endedAt` after `swarm end --yes`;
 - per member: `tool`, `model`, `effort`, `account`, `state`
-  (`planned`/`started`/`failed`), `key`, `cwd`, `startedAt`, `thread` (Codex),
-  `startSha` (the commit its folder was on when it started), `error`;
-- per evaluation: `mode`, `at`, `key` or `error`, and `missing` (1-based members
-  not done when a `--partial` comparison started).
+  (`planned`/`started`/`failed`), `key`, `cwd`, `startedAt`, `thread` (Codex) with `threadBy` (`hook` only: the thread
+  came from the hook's own record; any other value is dropped on read and a
+  thread without it is read again), `startSha` (the commit its folder was on when it started), `error`;
+- per evaluation: `mode`, `at`, `key` or `error`, `missing` (1-based members
+  not done when a `--partial` comparison started), and `judgeFamily`
+  (`outside`/`competed`, see `swarm evaluate`; any other value is dropped on read).
 
 The task is read back from a member's transcript (its first user message whose
 sha matches). A schema-1 file, which held the prompt and the notes, is rewritten
@@ -74,7 +76,8 @@ Read now, never stored.
   "members": [
     { "n": 1, "tool": "claude", "model": "opus", "effort": "high", "account": "work",
       "key": "claude/work/…", "cwd": "/repo/.worktrees/…", "state": "working",
-      "why": "timeline: its turn is running", "change": "patch", "label": "B" }
+      "why": "timeline: its turn is running", "change": "patch", "label": "B" },
+    { "n": 2, "tool": "codex", "account": "side", "state": "working", "binding": "bound", "…": "…" }
   ],
   "gate": { "ready": false, "waiting": [{ "n": 1, "state": "working" }] },
   "modes": { "council": "advisory", "arena": "unavailable", "panel": "advisory" },
@@ -95,6 +98,15 @@ Read now, never stored.
 `why` names the fact. `change`: `unavailable` when several members share one
 folder (`textOnly`) or no start commit was recorded. `gate.ready`: every started
 member is `done` or `gone`. `label`: its label in the current bundle, else null.
+`binding` (Codex members only): `bound` when the Codex SessionStart hook named the
+member's thread (a record of the account's hook ring whose lineage names the
+member's window key, from the host, at the start; the earliest one at or after
+the member's start, 5 s of clock lag allowed) — only a bound thread is stored
+(`threadBy: hook`); `guessed` when no such record exists and the thread was
+matched by folder and start time (the first unclaimed rollout of the account in
+the member's folder born from 5 s before to 120 s after its window started) —
+never stored, read again on every status. Not in the bundle or the blind
+results.
 `modes`: per comparison mode `advisory` or `unavailable` (nothing is `enforced`
 yet). The capability probe (`src/swarm-modes.ts`) looks for the command each mode
 needs in the config folder of the profile `swarm evaluate` would start, which is
@@ -161,6 +173,36 @@ refused with its reason before anything is written: no bundle, no session, no
 stored evaluation. The session starts on the account the modes were probed for
 (`host start <account> --provider <tool>`), so it runs where its command was
 found.
+
+**The judge cannot write** (4.5; measured in `docs/evidence/swarm-spikes-2026-12-16.md` (b)).
+It starts with `host start … --read-only`, which implies plan mode:
+
+- **Codex**: `--sandbox read-only --ask-for-approval never`. The sandbox refuses every
+  write, from the shell and from `apply_patch`.
+- **Claude**: plan mode alone does not stop a Bash write, so the session runs on its own
+  settings file `<root>/host/read-only/<session>.json` (folder 0700, file 0600) and no
+  other: Agent Nexus's hooks and clips deny rules, plus `Write`, `Edit` and
+  `NotebookEdit` denied, plus a sandbox (`enabled`, `autoAllowBashIfSandboxed`,
+  `allowUnsandboxedCommands: false`) whose `filesystem.denyWrite` names the folder and
+  its real path. Two `--settings` flags do not merge, so it is one file. The command
+  line adds `--strict-mcp-config` (no MCP server) and `--permission-mode plan`; a
+  `--settings`, `--mcp-config`, `--setting-sources`, other mode or skip flag a caller
+  passes is dropped, and no browser tool is added. A restart keeps all of it. If the
+  file cannot be written, the start fails; it never falls back to the shared hooks file.
+  The file goes at `host end`, or at the next `host start` once the registry no longer
+  knows its session (and it is older than ten minutes).
+- Any other tool is refused with `--read-only`: nothing keeps it from writing.
+
+**Not a contestant where avoidable.** Without `--provider`, the judge runs on a family
+(Claude or Codex) that no started member used, when an account resolves for it and its
+probe offers the mode; otherwise Claude when an account resolves, else Codex, as before.
+`--provider` always wins. The evaluation stores `judgeFamily`: `competed` when a started
+member ran on the judge's tool, else `outside`. `swarm list --json` carries it on each
+stored evaluation and adds `everyFamilyCompeted` per swarm (`true` when the started
+members cover both Claude and Codex, so no judge could come from outside);
+`swarm status --json` carries `everyFamilyCompeted` and `judgeFamily` (the newest
+evaluation's, `null` before one ran). The window says "The judge's family also competed",
+or "Every family competed" when that is why.
 
 ## `swarm end <id> [--yes] [--keep N] [--json]`
 

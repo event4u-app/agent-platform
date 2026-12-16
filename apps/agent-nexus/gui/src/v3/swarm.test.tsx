@@ -340,6 +340,23 @@ describe("Swarms page › member states (swarm roadmap 2.2)", () => {
     expect(rows[3]!.querySelector("[title='why turn-failed']")).toBeTruthy();
   });
 
+  it("a Codex member whose conversation was guessed says so in its tooltip, in English and German; a bound one does not", () => {
+    const base = status().members[0]!;
+    const st = status({ members: [{ ...base, n: 1, key: "codex/cx/1", state: "working", why: "why one", binding: "guessed" }, { ...base, n: 2, key: "codex/cx/2", state: "working", why: "why two", binding: "bound" }] });
+    const sw = schema2({ members: [{ ...swarm().members[0]!, key: "codex/cx/1" }, { ...swarm().members[0]!, key: "codex/cx/2" }] });
+    const tips = () => Array.from(document.querySelectorAll(`[data-swarm="${sw.id}"] [data-member-state] [title]`)).map((e) => e.getAttribute("title"));
+    const { unmount } = render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: st }} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(tips()).toEqual(expect.arrayContaining(["why one. Its conversation is matched by folder and start time, not by its hook.", "why two"]));
+    unmount();
+    setLangForTests("de");
+    try {
+      render(<SwarmsPage swarms={[sw]} status={{ [sw.id]: st }} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+      expect(tips()).toEqual(expect.arrayContaining(["why one. Seine Unterhaltung wird über Ordner und Startzeit zugeordnet, nicht über seinen Hook.", "why two"]));
+    } finally {
+      setLangForTests("en");
+    }
+  });
+
   it("a waiting member is a Needs-you item on the page; opening it opens its session", () => {
     const open = vi.fn();
     const sw = schema2();
@@ -1051,6 +1068,37 @@ describe("Swarm target and roles", () => {
     try {
       show(withTarget(true));
       expect(document.querySelector("[data-swarm-target]")!.textContent).toContain("von dir bestätigt");
+    } finally {
+      setLangForTests("en");
+    }
+  });
+});
+
+describe("Swarms page › whose family judged (4.5)", () => {
+  const judged = (judgeFamily: "outside" | "competed" | undefined, everyFamilyCompeted?: boolean) =>
+    swarm({ ...(everyFamilyCompeted !== undefined ? { everyFamilyCompeted } : {}), evaluations: [{ mode: "council", at: "2026-12-02T10:30:00Z", key: "claude/work/9", ...(judgeFamily ? { judgeFamily } : {}) }] });
+
+  it("says the judge's family also competed; with every family in the swarm it says that instead; an outside judge or an older CLI says nothing", () => {
+    const { rerender } = render(<SwarmsPage swarms={[judged("competed", false)]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    const line = screen.getByText("The judge's family also competed");
+    expect(line.className).toMatch(/text-\[11px\]/);
+    expect(screen.queryByText("Every family competed")).toBeNull();
+    rerender(<SwarmsPage swarms={[judged("competed", true)]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.getByText("Every family competed")).toBeTruthy();
+    expect(screen.queryByText("The judge's family also competed")).toBeNull();
+    rerender(<SwarmsPage swarms={[judged("outside", false)]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.queryByText(/competed/)).toBeNull();
+    rerender(<SwarmsPage swarms={[judged(undefined)]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.queryByText(/competed/)).toBeNull();
+  });
+
+  it("in German", () => {
+    setLangForTests("de");
+    try {
+      const { rerender } = render(<SwarmsPage swarms={[judged("competed", false)]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+      expect(screen.getByText("Die Familie des Richters war auch im Wettbewerb")).toBeTruthy();
+      rerender(<SwarmsPage swarms={[judged("competed", true)]} nowMs={0} open={vi.fn()} onNew={vi.fn()} onCompare={vi.fn()} onRemove={vi.fn()} />);
+      expect(screen.getByText("Jede Familie war im Wettbewerb")).toBeTruthy();
     } finally {
       setLangForTests("en");
     }

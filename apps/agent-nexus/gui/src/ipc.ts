@@ -3696,7 +3696,9 @@ export interface SwarmJson {
   target?: SwarmTargetJson;
   members: SwarmMemberJson[];
   /** `note`: schema 1 only, never sent since 1.1. `missing`: members (1-based) not done when a --partial comparison started. */
-  evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string }[];
+  evaluations: { mode: SwarmMode; note?: string; at: string; key?: string; missing?: number[]; error?: string; judgeFamily?: "outside" | "competed" }[];
+  /** 4.5: the started members cover both Claude and Codex, so no judge could come from outside. Absent when the CLI predates it. */
+  everyFamilyCompeted?: boolean;
   /** Set by `swarm end --yes`. */
   endedAt?: string;
   /** The member the owner took (`swarm take`; 1-based). Absent when the CLI predates it (older-cli.ts). */
@@ -3783,6 +3785,8 @@ export interface SwarmStatusJson {
   textOnly: boolean;
   endedAt: string | null;
   members: { n: number; tool: "claude" | "codex"; model: string; effort: string; account: string | null; key: string | null; cwd: string | null; state: SwarmLiveState; why: string; change: "patch" | "unavailable"; label: string | null;
+    /** A Codex member only: `bound` when its hook named its conversation, `guessed` when it was matched by folder and start time. Absent for other members and for a CLI that predates it (older-cli.ts). */
+    binding?: "bound" | "guessed";
     /** `waiting` only: why the machine holds this start (a stable code: memory-low, load-high, …) and since when. */
     waitReason?: string; waitingSince?: string }[];
   /** A comparison may start when `ready`; `waiting` names the members (1-based) that are not done or gone. */

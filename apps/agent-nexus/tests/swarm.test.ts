@@ -7,11 +7,12 @@ import * as path from "node:path";
 import { isProviderId, type ProviderId } from "../src/providers.js";
 import { modelWeight, parseMembers, placeMembers, promptArgs, type Resolve, type SwarmMember } from "../src/swarm-plan.js";
 import { addSwarm, kept, migrateSwarms, readSwarms, removeSwarm, SWARMS_CEILING, SWARMS_KEPT, SwarmStoreUnreadable, taskSha, updateSwarm, type Swarm, type SwarmMemberRecord } from "../src/swarms.js";
-import { codexThread, evaluationPrompt, lastAnswer, liveState, memberConversations, memberStartArgs, resultsMarkdown, runSelf, startSwarm, swarmStatus, textOnly, type OwnerResults, type Self } from "../src/commands/swarm.js";
+import { codexBinding, codexThread, GUESS_BOUND_MS, MEMBER_START_TIMEOUT_MS, evaluationPrompt, lastAnswer, liveState, memberConversations, memberStartArgs, resultsMarkdown, runSelf, startSwarm, swarmStatus, textOnly, type OwnerResults, type Self } from "../src/commands/swarm.js";
 import { fileURLToPath } from "node:url";
 import { tmuxArg, tmuxDir } from "../src/tmux.js";
 import { TmuxHost } from "../src/host/tmux-host.js";
 import { parseArgs } from "../src/args.js";
+import type { HookEventRecord } from "../src/hooks.js";
 
 /** Compares with tests/fixtures/swarm-prompts/<name>.txt; UPDATE_SWARM_SNAPSHOTS=1 writes it. */
 function snapshot(name: string, actual: string): void {
@@ -209,13 +210,102 @@ test("codexThread: the row the host linked, else the first rollout in the member
   assert.equal(codexThread(rows, { key: "k", cwd: "/r" }, new Set()), null);
 });
 
-test("memberConversations: a Codex member is read through its own thread, which is remembered", () => {
+test("memberConversations: a Codex member with no hook record is read through a guessed thread, which is never remembered", () => {
   const s = swarm({ members: [{ tool: "codex", model: "", effort: "", account: "cx", state: "started", key: "codex/cx/host-1", cwd: "/r", startedAt: "2026-12-02T10:00:00Z" }, { tool: "claude", model: "", effort: "", account: null, state: "failed", error: "no claude account" }] });
   const self: Self = (args) => (args[0] === "sessions" ? { ok: true, out: JSON.stringify([{ sessionId: "thread-9", cwd: "/r", birthtimeMs: Date.parse("2026-12-02T10:00:01Z") }]), err: "" } : { ok: false, out: "", err: "unexpected" });
   const remembered: [number, string][] = [];
-  const c = memberConversations(s, self, (i, t) => remembered.push([i, t]));
-  assert.deepEqual(c, [{ conversation: "codex/cx/thread-9" }, { note: "did not start: no claude account" }]);
-  assert.deepEqual(remembered, [[0, "codex/cx/thread-9"]]);
+  const c = memberConversations(s, self, (i, t) => remembered.push([i, t]), () => []);
+  assert.deepEqual(c, [{ conversation: "codex/cx/thread-9", binding: "guessed" }, { note: "did not start: no claude account" }]);
+  assert.deepEqual(remembered, []);
+});
+
+const GUESS_START = "2026-12-02T10:00:00Z";
+/** A SessionStart the way the intake stores it for a hosted Codex window (spike 0.2a). */
+const sessionStart = (key: string, thread: string, at: string, over: Partial<HookEventRecord> = {}): HookEventRecord => ({ event: "SessionStart", source: "startup", sessionId: thread, cwd: "/r", lineage: { parent: key, kind: "started_by", source: "host" }, at, ...over });
+
+test("codexBinding: the SessionStart the host linked to the window, earliest after its start; nothing else binds", () => {
+  const m = { key: "codex/cx/host-1", startedAt: GUESS_START };
+  const ok = sessionStart("codex/cx/host-1", "t-late", "2026-12-02T10:00:09Z");
+  assert.equal(codexBinding([ok], m), "t-late");
+  assert.equal(codexBinding([ok, sessionStart("codex/cx/host-1", "t-early", "2026-12-02T10:00:04Z")], m), "t-early", "the earliest after start");
+  assert.equal(codexBinding([sessionStart("codex/cx/host-1", "t", "2026-12-02T09:59:56Z")], m), "t", "5 s of clock lag");
+  assert.equal(codexBinding([sessionStart("codex/cx/host-1", "t", "2026-12-02T09:59:50Z")], m), null, "before the window");
+  assert.equal(codexBinding([sessionStart("codex/cx/host-2", "t", "2026-12-02T10:00:04Z")], m), null, "another window");
+  assert.equal(codexBinding([sessionStart("codex/cx/host-1", "t", "2026-12-02T10:00:04Z", { lineage: { parent: "codex/cx/host-1", kind: "started_by", source: "lineage" } })], m), null, "not from the host");
+  assert.equal(codexBinding([sessionStart("codex/cx/host-1", "t", "2026-12-02T10:00:04Z", { source: "resume" })], m), null, "a resume is not its start");
+  assert.equal(codexBinding([sessionStart("codex/cx/host-1", "t", "2026-12-02T10:00:04Z", { event: "Stop" })], m), null);
+  assert.equal(codexBinding([sessionStart("codex/cx/host-1", "x", "2026-12-02T10:00:04Z", { sessionId: undefined })], m), null, "no thread id");
+  assert.equal(codexBinding([ok], { key: "codex/cx/host-1" }), null, "no start time");
+});
+
+test("codexThread: a rollout born later than the bound after the window started is never taken", () => {
+  assert.equal(GUESS_BOUND_MS, MEMBER_START_TIMEOUT_MS);
+  const start = Date.parse(GUESS_START);
+  const m = { key: "codex/cx/host-1", cwd: "/r", startedAt: GUESS_START };
+  assert.equal(codexThread([{ sessionId: "edge", cwd: "/r", birthtimeMs: start + GUESS_BOUND_MS }], m, new Set()), "edge");
+  assert.equal(codexThread([{ sessionId: "late", cwd: "/r", birthtimeMs: start + GUESS_BOUND_MS + 1 }], m, new Set()), null);
+  const s = swarm({ members: [{ tool: "codex", model: "", effort: "", account: "cx", state: "started", key: "codex/cx/host-1", cwd: "/r", startedAt: GUESS_START }] });
+  const self: Self = (args) => (args[0] === "sessions" ? { ok: true, out: JSON.stringify([{ sessionId: "late", cwd: "/r", birthtimeMs: start + GUESS_BOUND_MS + 5_000 }]), err: "" } : { ok: false, out: "", err: "unexpected" });
+  assert.deepEqual(memberConversations(s, self, () => {}, () => []), [{ note: "its Codex conversation was not found yet" }]);
+});
+
+/** Two Codex members of one account in one folder, started 1 s apart, whose rollouts were born in the swapped order. */
+function twoCodex(stored: Partial<SwarmMemberRecord> = {}): { s: Swarm; self: Self; ring: HookEventRecord[] } {
+  const mem = (n: number, at: string, extra: Partial<SwarmMemberRecord> = {}): SwarmMemberRecord => ({ tool: "codex", model: "", effort: "", account: "cx", state: "started", key: `codex/cx/win-${n}`, cwd: "/r", startedAt: at, ...extra });
+  const s = swarm({ members: [mem(1, "2026-12-02T10:00:00Z", stored), mem(2, "2026-12-02T10:00:01Z")] });
+  // Member 2's thread was born first (its window was slower to start, or the other's was): a guess crosses them.
+  const rows = [{ sessionId: "thread-of-2", cwd: "/r", birthtimeMs: Date.parse("2026-12-02T10:00:03Z") }, { sessionId: "thread-of-1", cwd: "/r", birthtimeMs: Date.parse("2026-12-02T10:00:05Z") }];
+  const self: Self = (args) => (args[0] === "sessions" ? { ok: true, out: JSON.stringify(rows), err: "" } : { ok: false, out: "", err: "unexpected" });
+  const ring = [sessionStart("codex/cx/win-1", "thread-of-1", "2026-12-02T10:00:05Z"), sessionStart("codex/cx/win-2", "thread-of-2", "2026-12-02T10:00:03Z")];
+  return { s, self, ring };
+}
+
+test("memberConversations (2.5): hooks on both members bind each to its own thread; both are remembered as hook-bound", () => {
+  const { s, self, ring } = twoCodex();
+  const remembered: [number, string][] = [];
+  const asked: string[] = [];
+  const c = memberConversations(s, self, (i, t) => remembered.push([i, t]), (account) => (asked.push(account), ring));
+  assert.deepEqual(c, [{ conversation: "codex/cx/thread-of-1", binding: "bound" }, { conversation: "codex/cx/thread-of-2", binding: "bound" }]);
+  assert.deepEqual(remembered, [[0, "codex/cx/thread-of-1"], [1, "codex/cx/thread-of-2"]]);
+  assert.deepEqual(asked, ["cx"], "the ring is read once per account");
+});
+
+test("memberConversations (2.5): hooks off on both members, both are guessed (and cross), and nothing is remembered", () => {
+  const { s, self } = twoCodex();
+  const remembered: [number, string][] = [];
+  const c = memberConversations(s, self, (i, t) => remembered.push([i, t]), () => []);
+  assert.deepEqual(c, [{ conversation: "codex/cx/thread-of-2", binding: "guessed" }, { conversation: "codex/cx/thread-of-1", binding: "guessed" }]);
+  assert.deepEqual(remembered, []);
+});
+
+test("memberConversations (2.5): a stored thread is trusted only with threadBy hook; a legacy one is re-derived and the hook wins", () => {
+  const legacy = twoCodex({ thread: "codex/cx/thread-of-2" });
+  const remembered: [number, string][] = [];
+  const c = memberConversations(legacy.s, legacy.self, (i, t) => remembered.push([i, t]), () => legacy.ring);
+  assert.deepEqual(c[0], { conversation: "codex/cx/thread-of-1", binding: "bound" }, "the remembered guess is replaced");
+  assert.deepEqual(remembered, [[0, "codex/cx/thread-of-1"], [1, "codex/cx/thread-of-2"]]);
+  // Without a hook record the legacy thread is not trusted either: it is guessed anew, not remembered.
+  const none: [number, string][] = [];
+  const g = memberConversations(legacy.s, legacy.self, (i, t) => none.push([i, t]), () => []);
+  assert.deepEqual(g[0], { conversation: "codex/cx/thread-of-2", binding: "guessed" });
+  assert.deepEqual(none, []);
+  // A hook-bound stored thread is taken as it is, without reading the ring.
+  const kept = twoCodex({ thread: "codex/cx/thread-of-1", threadBy: "hook" });
+  const again: [number, string][] = [];
+  assert.deepEqual(memberConversations(kept.s, kept.self, (i, t) => again.push([i, t]), () => [])[0], { conversation: "codex/cx/thread-of-1", binding: "bound" });
+  assert.deepEqual(again, [], "an already bound member is not remembered again");
+});
+
+test("swarmStatus (2.5): a Codex member carries binding bound or guessed, other members none; the status names no guess in its other fields", () => {
+  const { s, self, ring } = twoCodex();
+  const withClaude = swarm({ members: [...s.members, started(3)] });
+  const cliSelf: Self = (args, o) => (args[0] === "sessions" ? self(args, o) : args[0] === "host" ? { ok: true, out: JSON.stringify({ hosted: [] }), err: "" } : { ok: false, out: "", err: "no" });
+  const modes = { tool: "claude" as const, account: "a", modes: { council: "advisory" as const, arena: "advisory" as const, panel: "advisory" as const }, modeReasons: {}, modeMissing: {} };
+  const bound = swarmStatus(withClaude, { self: cliSelf, report: () => null, modes, ringOf: () => ring });
+  assert.deepEqual(bound.members.map((m) => m.binding), ["bound", "bound", undefined]);
+  const guessed = swarmStatus(withClaude, { self: cliSelf, report: () => null, modes, ringOf: () => [] });
+  assert.deepEqual(guessed.members.map((m) => m.binding), ["guessed", "guessed", undefined]);
+  assert.equal("binding" in JSON.parse(JSON.stringify(guessed)).members[2], false);
 });
 
 const swarm = (over: Partial<Swarm> = {}): Swarm => ({ id: "sw-20261202-abcdef", createdAt: "2026-12-02T10:00:00.000Z", folder: "/repo", taskSha: taskSha("Plan the cache"), worktree: true, members: [], evaluations: [], ...over });

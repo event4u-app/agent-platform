@@ -48,6 +48,8 @@ export interface SwarmMemberRecord {
   startedAt?: string;
   /** A Codex member's own conversation (`codex/<account>/<thread>`): Codex names its thread itself, so `key` is the window's. */
   thread?: string;
+  /** How `thread` was found: `hook` is the host's own SessionStart record. A thread without it is an older guess and is read again. */
+  threadBy?: "hook";
   /** The commit its folder was on when it started (3.1): its change is the patch against this. */
   startSha?: string;
   error?: string;
@@ -68,6 +70,8 @@ export interface SwarmEvaluation {
   /** Started with `--partial`: the members (1-based) that were not done or gone. */
   missing?: number[];
   error?: string;
+  /** Swarm 4.5: whether a started member ran on the judge's tool (`competed`) or none did (`outside`). Absent before 4.5. */
+  judgeFamily?: "outside" | "competed";
 }
 
 /** Where a swarm's bundle is and how its labels map to members (3.2): `order[k]` is the member index behind label k. */
@@ -154,6 +158,7 @@ function memberOf(v: any): SwarmMemberRecord | null {
     ...(typeof v.cwd === "string" ? { cwd: v.cwd } : {}),
     ...(typeof v.startedAt === "string" ? { startedAt: v.startedAt } : {}),
     ...(typeof v.thread === "string" ? { thread: v.thread } : {}),
+    ...(v.threadBy === "hook" ? { threadBy: "hook" as const } : {}),
     ...(typeof v.startSha === "string" && SHA.test(v.startSha) ? { startSha: v.startSha } : {}),
     ...(typeof v.error === "string" ? { error: v.error } : {}),
     ...(typeof v.waitReason === "string" && REASON.test(v.waitReason) ? { waitReason: v.waitReason } : {}),
@@ -177,7 +182,7 @@ function startOf(v: any): SwarmStartChoices | undefined {
 function evaluationOf(v: any): SwarmEvaluation | null {
   if (!v || typeof v !== "object" || !MODES.includes(v.mode)) return null;
   const missing = Array.isArray(v.missing) ? v.missing.filter((n: unknown) => Number.isInteger(n) && (n as number) > 0) : [];
-  return { mode: v.mode, at: str(v.at), ...(typeof v.key === "string" ? { key: v.key } : {}), ...(missing.length ? { missing } : {}), ...(typeof v.error === "string" ? { error: v.error } : {}) };
+  return { mode: v.mode, at: str(v.at), ...(typeof v.key === "string" ? { key: v.key } : {}), ...(missing.length ? { missing } : {}), ...(typeof v.error === "string" ? { error: v.error } : {}), ...(v.judgeFamily === "outside" || v.judgeFamily === "competed" ? { judgeFamily: v.judgeFamily } : {}) };
 }
 
 function bundleOf(v: any, members: number): SwarmBundleKey | undefined {
