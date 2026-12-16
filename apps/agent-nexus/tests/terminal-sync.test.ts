@@ -34,6 +34,10 @@ test("anything that is not an interactive session runs as before, and says why",
   assert.equal(plain([], { insideHost: true }), "inside-host");
   for (const argv of [["-p", "hi"], ["--print", "hi"], ["hi", "--output-format", "json"], ["--input-format", "stream-json"], ["-v"], ["--version"], ["-h"], ["--help"]]) assert.equal(plain(argv), "not-interactive", argv.join(" "));
   for (const sub of ["mcp", "config", "doctor", "update", "install", "setup-token", "plugin", "migrate-installer", "agents"]) assert.equal(plain([sub, "list"]), "subcommand", sub);
+  // Claude's own background sessions run in its own daemon, not in a terminal (spike
+  // road-to-one-session-behind-every-door 0.4): hosted, `--bg` got an id it ignores and the window died at once.
+  for (const argv of [["--bg", "fix it"], ["--background", "fix it"], ["--model", "haiku", "--bg", "fix it"]]) assert.equal(plain(argv), "not-interactive", argv.join(" "));
+  for (const sub of ["attach", "logs", "stop", "kill", "rm", "respawn", "auth", "auto-mode", "gateway", "import", "purge"]) assert.equal(plain([sub, "0481f5a2"]), "subcommand", sub);
   // A bare resume opens the picker; a fork makes an id nobody knows yet.
   assert.equal(plain(["--resume"]), "picker");
   assert.equal(plain(["-r", "--model", "opus"]), "picker");

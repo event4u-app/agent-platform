@@ -85,14 +85,16 @@ door can widen its own permission.
 - [ ] **0.2 Host matrix** for the owner's hosts (protocol version sent, annotations, lazy tool load, call timeout).
       verify: one dated row per host.
       blocked: the owner's hosts, read on the owner's machine.
-- [ ] **0.3 Spikes:** a direct start along the `launch` path without the shell
+- [x] **0.3 Spikes:** a direct start along the `launch` path without the shell
       wrapper (bounded by road-to-terminal-sessions-in-sync Phase 3); one
       headless turn over `bridge --new` timed against `exec -- -p`.
       verify: findings recorded at the step.
-      blocked: real agent sessions on the owner's machine (paid turns).
-- [ ] **0.4 Claude's own background sessions** (`claude --bg`, attach) against the tmux host.
+      done (2026-12-16, probe protocol, record `PL:agents/runtime/council/responses/2026-12-16-probe-runs-on-subscription.md` and arena `arena-2026-12-16-probe-runs/`, local; Claude Code 2.1.332, one profile, haiku, temp folders, throwaway tmux servers and host root; evidence `PL:agents/evidence/session-spikes/`, local):
+      (1) `launch()` called directly, no wrapper: hosted window in 25 ms, the view attached in the calling terminal, TUI ready ~2.3 s after the folder-trust answer, `/exit` returned the program's status 0 at 4.9 s, registry empty and env file removed afterwards. Preconditions seen: a TTY on both ends, and `AGENT_SWITCH_HOST_PANE` unset — from inside a hosted window the plan is `plain` (`inside-host`, exit 87), by design. In a new folder Claude 2.1.332's trust dialog defaults to "No, exit"; answered No, the program exits 1 and `launch` returns that 1.
+      (2) One headless turn, 2 runs each, wall time: bare `claude -p` 4.3/5.1 s, `agent-nexus exec -- -p` 4.2/4.1 s, `agent-nexus run -p` (the bridge path) 4.1/4.2 s — the bridge adds no measurable cost; model time 0.9–2.3 s of it, the rest is CLI start. `run -p --output-format json` reported `durationMs` 1.0–1.1 s and `costUsd` 0.0086.
+- [x] **0.4 Claude's own background sessions** (`claude --bg`, attach) against the tmux host.
       verify: collision or no collision, recorded.
-      blocked: a real `claude --bg` session on the owner's machine.
+      done (2026-12-16, same protocol and record as 0.3; evidence `PL:agents/evidence/session-spikes/0.4-*`, local): no collision on tmux — `claude --bg` starts its own detached service (`claude daemon run --origin transient`, parent pid 1, own process group, pty hosts under `/tmp/cc-daemon-<uid>/`), never a tmux server; the service ends when its last session is removed; ending or killing a Nexus window never ends a bg session. One collision on the launch path, fixed here: `--bg`/`--background` and `attach`, `logs`, `stop`/`kill`, `rm`, `respawn` (plus `auth`, `auto-mode`, `gateway`, `import`, `purge`) were not in the plain lists, so the wrapper hosted them: `claude --bg` got Nexus' minted `--session-id` ("--bg manages the session id; ignoring --session-id") and its window died after 1.3 s; `claude attach <id>` ran as a view inside a Nexus window. Now they run plain (`NX:src/terminal-sync.ts`; `NX:tests/terminal-sync.test.ts`; reference `NX:starlight/…/reference/cli.mdx`). Naming overlap left as is: `anx --bg`/`anx attach` are Nexus' own (hosted, Nexus keys), Claude's take its 8-hex ids — different refs, same words. `--bg` needs a trusted folder ("Workspace not trusted").
 - [ ] **0.5 Billing check** for `claude -p` on a subscription, read and dated on the day.
       verify: a dated quote; headless depends on it.
       blocked: read and dated by the owner on the day (account terms).

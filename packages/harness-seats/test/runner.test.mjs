@@ -134,13 +134,51 @@ test("configurations are checked: argv, timeout, variable names", () => {
   assert.match(validateSeatCommand(seatConfig(SCRIPT, "run", { shell: true })).join("\n"), /not part of the schema/);
 });
 
-test("the shipped Claude and Codex configurations are unverified and not enabled (spike 0.2 a/b not run)", () => {
+test("the shipped Claude and Codex configurations carry what spike 0.2 a/b measured, and stay off by default", () => {
   assert.ok(Object.keys(SEAT_COMMANDS).length >= 2);
   for (const [name, cfg] of Object.entries(SEAT_COMMANDS)) {
     assert.equal(cfg.enabled, false, `${name} must not be enabled by default`);
-    assert.equal(cfg.verified, false, `${name} is unverified until its spike is recorded`);
-    assert.match(cfg.note, /unverified/i);
+    assert.equal(cfg.verified, true, `${name} was verified by its spike`);
+    assert.match(cfg.verifiedWith ?? "", /\d+\.\d+\.\d+/, `${name} names the CLI version it was verified with`);
     assert.deepEqual(validateSeatCommand(cfg), [], name);
-    assert.throws(() => commandRunner(cfg), /disabled|unverified/);
+    assert.throws(() => commandRunner(cfg), /disabled/);
+    // macOS keychain logins need USER; HOME without the parent agent's markers logged the seat out (spike a).
+    assert.ok(cfg.inheritEnv.includes("USER"), `${name} inherits USER`);
+    assert.ok(!cfg.inheritEnv.includes("HOME"), `${name} does not inherit HOME`);
   }
+  const claude = SEAT_COMMANDS.claude.argv;
+  for (const flag of ["-p", "--tools", "--strict-mcp-config", "--setting-sources", "--no-session-persistence"]) assert.ok(claude.includes(flag), `claude seat: ${flag}`);
+  assert.equal(claude[claude.indexOf("--tools") + 1], "", "claude seat: an empty tool list");
+  assert.equal(claude[claude.indexOf("--setting-sources") + 1], "", "claude seat: no setting sources");
+  const codex = SEAT_COMMANDS.codex.argv;
+  for (const flag of ["--sandbox", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check"]) assert.ok(codex.includes(flag), `codex seat: ${flag}`);
+  // A read-only sandbox alone still let the model run a command and read a file (spike b); every tool feature is off.
+  const disabled = codex.flatMap((a, i) => (a === "--disable" ? [codex[i + 1]] : []));
+  for (const f of ["shell_tool", "unified_exec", "apps", "plugins", "browser_use", "in_app_browser", "image_generation", "view_image", "hooks"]) assert.ok(disabled.includes(f), `codex seat disables ${f}`);
+  assert.equal(codex.at(-1), "-", "codex seat reads the prompt on stdin");
+});
+
+test("a seat verified with one CLI version does not run on another; the installed version is read once", async () => {
+  const calls = [];
+  const reader = (v) => (program) => {
+    calls.push(program);
+    return v;
+  };
+  const cfg = seatConfig(SCRIPT, "run", { verifiedWith: "1.2.3 (Fake CLI)" });
+  const env = { PATH: process.env.PATH ?? "" };
+  assert.throws(() => commandRunner(cfg, { sourceEnv: env, installedVersion: reader("1.2.4 (Fake CLI)\n") }), /verified with 1\.2\.3 \(Fake CLI\).*1\.2\.4 \(Fake CLI\)/);
+  assert.throws(() => commandRunner(cfg, { sourceEnv: env, installedVersion: reader(null) }), /verified with 1\.2\.3.*could not be read/);
+  calls.length = 0;
+  const r = await commandRunner(cfg, { sourceEnv: env, installedVersion: reader("1.2.3 (Fake CLI)\n") })(REQ);
+  assert.equal(r.kind, "output");
+  assert.deepEqual(calls, [process.execPath]);
+  // Without verifiedWith nothing is read (configurations a host supplies itself).
+  calls.length = 0;
+  commandRunner(seatConfig(SCRIPT, "run"), { sourceEnv: env, installedVersion: reader("anything") });
+  assert.deepEqual(calls, []);
+});
+
+test("verifiedWith is a plain string when present", () => {
+  assert.match(validateSeatCommand(seatConfig(SCRIPT, "run", { verifiedWith: 3 })).join("\n"), /verifiedWith/);
+  assert.deepEqual(validateSeatCommand(seatConfig(SCRIPT, "run", { verifiedWith: "2.1.332 (Claude Code)" })), []);
 });

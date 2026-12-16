@@ -4,7 +4,7 @@
 // capped output; stderr is discarded, it is tool output and never reaches a
 // verdict. The only module here that may spawn.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { arr, bool, num, obj, opt, record, type Schema, str } from '../../harness/src/schema.ts';
 
 export interface SeatRequest {
@@ -33,6 +33,8 @@ export interface SeatCommand {
     enabled: boolean;
     /** True only once the spike for this argv is recorded (0.2 a/b). */
     verified: boolean;
+    /** The CLI version the spike verified this argv with (`--version` output). */
+    verifiedWith?: string;
     note?: string;
 }
 
@@ -58,38 +60,48 @@ const SeatCommandSchema: Schema = obj({
     timeoutMs: timeout,
     enabled: bool,
     verified: bool,
+    verifiedWith: opt(str({ min: 1 })),
     note: opt(str()),
 });
 
 export const validateSeatCommand = (c: unknown): string[] => SeatCommandSchema(c, 'seat');
 
 /**
- * The headless clients, as configuration. UNVERIFIED: spike 0.2 (a) and (b) have
- * not run, so neither argv is known to give a tool-less, MCP-less,
- * settings-less seat on the installed CLI, and their output is not known to be
- * the bare verdict object (a JSON envelope around it would be malformed here).
- * Both stay disabled until the spike's recorded output says otherwise.
+ * The headless clients, as configuration, as spike 0.2 (a) and (b) measured them on
+ * 2026-12-16 (evidence `agents/evidence/harness-spikes/`, local): with these argv the
+ * seat saw no tool, no MCP server, no hook and no user setting, made model calls only,
+ * and answered the bare verdict object. Off by default: a person enables a seat. The
+ * seat's config dir (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`) is an existing account's, set
+ * in `setEnv` where it is enabled: an empty dir of its own is not logged in (spike a).
  */
 export const SEAT_COMMANDS: Readonly<Record<string, SeatCommand>> = Object.freeze({
     claude: Object.freeze({
         id: 'claude-headless',
         vendor: 'anthropic',
-        argv: ['claude', '-p', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--output-format', 'text'],
-        inheritEnv: ['PATH', 'SystemRoot', 'LANG'],
+        argv: ['claude', '-p', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--output-format', 'text'],
+        // USER: the macOS keychain login needs it. Not HOME: with HOME and without the parent agent's
+        // own markers the CLI reported "Not logged in" (spike a; cause not established).
+        inheritEnv: ['PATH', 'SystemRoot', 'LANG', 'USER'],
         timeoutMs: 120_000,
         enabled: false,
-        verified: false,
-        note: 'unverified hypothesis for spike 0.2(a): empty tool list, empty MCP config, no setting sources; needs its own config dir in setEnv and a pinned CLI version',
+        verified: true,
+        verifiedWith: '2.1.332 (Claude Code)',
+        note: 'spike 0.2(a) 2026-12-16: tools [], mcp_servers [], no hook events, no tool calls, bare verdict JSON; --bare is unusable (it never reads the subscription login)',
     }),
     codex: Object.freeze({
         id: 'codex-headless',
         vendor: 'openai',
-        argv: ['codex', 'exec', '--sandbox', 'read-only', '-'],
-        inheritEnv: ['PATH', 'SystemRoot', 'LANG'],
+        argv: [
+            'codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
+            ...['shell_tool', 'unified_exec', 'apps', 'plugins', 'browser_use', 'browser_use_external', 'in_app_browser', 'image_generation', 'view_image', 'hooks', 'sleep_tool', 'tool_suggest', 'skill_search', 'skill_mcp_dependency_install', 'remote_plugin'].flatMap((f) => ['--disable', f]),
+            '-c', 'web_search="disabled"', '-',
+        ],
+        inheritEnv: ['PATH', 'SystemRoot', 'LANG', 'USER'],
         timeoutMs: 120_000,
         enabled: false,
-        verified: false,
-        note: 'unverified hypothesis for spike 0.2(b): no tools, read-only sandbox, prompt on stdin; flags not checked against the installed CLI',
+        verified: true,
+        verifiedWith: 'codex-cli 0.172.0',
+        note: 'spike 0.2(b) 2026-12-16: with only --sandbox read-only the model ran a command and read a planted file; with every tool feature disabled it made no tool call and answered the bare verdict JSON',
     }),
 });
 
@@ -116,8 +128,21 @@ function killTree(child: ReturnType<typeof spawn>): void {
     }
 }
 
-/** A runner for one command. Refuses a disabled or unverified configuration outright. */
-export function commandRunner(config: SeatCommand, opts: { sourceEnv?: Record<string, string | undefined> } = {}): SeatRunner {
+/** `<program> --version`, first line, with the seat's own environment; null when it cannot be read. */
+function readInstalledVersion(program: string, env: Record<string, string>): string | null {
+    const r = spawnSync(program, ['--version'], { shell: false, env, encoding: 'utf8', timeout: 15_000, windowsHide: true });
+    return r.status === 0 && typeof r.stdout === 'string' ? r.stdout : null;
+}
+
+/**
+ * A runner for one command. Refuses a disabled or unverified configuration outright,
+ * and one whose `verifiedWith` is not the installed CLI's version: a newer CLI may
+ * read the same flags differently, so its spike has to be run again first.
+ */
+export function commandRunner(
+    config: SeatCommand,
+    opts: { sourceEnv?: Record<string, string | undefined>; installedVersion?: (program: string, env: Record<string, string>) => string | null } = {},
+): SeatRunner {
     const errors = validateSeatCommand(config);
     if (errors.length) throw new Error(`seat command ${config?.id}: ${errors.join('; ')}`);
     if (!config.enabled) throw new Error(`seat command ${config.id} is disabled; enable it in its configuration once it is verified`);
@@ -130,6 +155,11 @@ export function commandRunner(config: SeatCommand, opts: { sourceEnv?: Record<st
     }
     Object.assign(env, config.setEnv ?? {});
     const [program, ...args] = config.argv;
+    if (config.verifiedWith !== undefined) {
+        const installed = (opts.installedVersion ?? readInstalledVersion)(program, env)?.split(/\r?\n/)[0]?.trim() || null;
+        if (installed === null) throw new Error(`seat command ${config.id} was verified with ${config.verifiedWith}; the installed version could not be read`);
+        if (installed !== config.verifiedWith) throw new Error(`seat command ${config.id} was verified with ${config.verifiedWith}, installed is ${installed}; run its spike (0.2 a/b) again first`);
+    }
 
     return (req) =>
         new Promise<SeatRaw>((resolve) => {

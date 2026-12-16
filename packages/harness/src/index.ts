@@ -18,5 +18,6 @@ export * from './loadcmd.ts';
 export * from './later.ts';
 export * from './hints.ts';
 export * from './hostrules.ts';
+export * from './automode.ts';
 export * from './settings.ts';
 export * from './capacity.ts';
