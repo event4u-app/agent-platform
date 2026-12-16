@@ -17,12 +17,21 @@
  *
  * Our entries carry no marker field — `hooks.json` is Codex's own schema — so
  * ours are the handlers whose command ends in `__hook-event`.
+ *
+ * The crowd seam (road-to-a-crowd-that-asks-before-it-arrives 3.8) rides along:
+ * one synchronous PreToolUse group on Codex's shell and patch tools, the same
+ * shell command crowd-seam.ts gives Claude, known by that command. It is
+ * installed, migrated and removed with the lifecycle hooks, and counted in their
+ * trust: Codex runs it only once the person approved it, like the others.
+ * Its trust hash (event `pre_tool_use`, with the matcher) was checked against
+ * one Codex 0.172.0 wrote (tests/fixtures/codex-hook-trust/).
  */
 
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { CODEX_SEAM_MATCHER, crowdSeamCommand, isSeamCommand } from "./crowd-seam.js";
 import { hookCommand } from "./hooks.js";
 
 export const CODEX_HOOK_EVENTS = ["SessionStart", "Stop", "SessionEnd"] as const;
@@ -30,16 +39,39 @@ type CodexHookEvent = (typeof CODEX_HOOK_EVENTS)[number];
 
 /** Codex's own key labels for the events (`config.toml` `[hooks.state]` keys and the trust hash). */
 const EVENT_LABEL: Record<CodexHookEvent, string> = { SessionStart: "session_start", Stop: "stop", SessionEnd: "session_end" };
+const SEAM_LABEL = "pre_tool_use";
 
 /** Codex runs SessionEnd synchronously and caps it at 3 s; the relay answers in ms, its CLI fallback well inside that. */
 export function codexHandler(event: CodexHookEvent, command: string): { type: "command"; command: string; timeout: number; async: boolean } {
   return event === "SessionEnd" ? { type: "command", command, timeout: 3, async: false } : { type: "command", command, timeout: 10, async: true };
 }
 
+/** The seam must answer before the tool runs: only a synchronous hook can refuse. */
+export function codexSeamHandler(command: string): { type: "command"; command: string; timeout: number; async: boolean } {
+  return { type: "command", command, timeout: 10, async: false };
+}
+
+const SEAM_EVENT = "PreToolUse";
+
+/**
+ * The seam's command for `bin`, or null where it is not installed: on Windows.
+ * The seam is POSIX sh; Claude runs hooks through Git Bash there, but which
+ * shell Codex uses for a hook on Windows, and whether a hook that fails to run
+ * holds the call, is not measured. Installing it could stop every shell call and
+ * file write in those accounts, so Windows Codex accounts stay without the seam
+ * (stated in the docs as not closed).
+ */
+export function codexSeamCommand(bin = "agent-nexus", platform: NodeJS.Platform = process.platform): string | null {
+  return platform === "win32" ? null : crowdSeamCommand(bin);
+}
+
 type HooksFile = { hooks?: Record<string, any[]>; [k: string]: unknown };
 
 const isOurHandler = (h: any) => h?.type === "command" && typeof h.command === "string" && /(^|\s)__hook-event$/.test(h.command);
 const isOurGroup = (g: any) => Array.isArray(g?.hooks) && g.hooks.length > 0 && g.hooks.every(isOurHandler);
+const isSeamGroup = (g: any) => Array.isArray(g?.hooks) && g.hooks.length > 0 && g.hooks.every((h: any) => h?.type === "command" && isSeamCommand(h.command));
+/** Any group of ours on any event: a lifecycle group or the crowd seam. */
+const isAnyOurs = (g: any) => isOurGroup(g) || isSeamGroup(g);
 
 export function codexHooksFile(codexHome: string): string {
   return path.join(codexHome, "hooks.json");
@@ -54,23 +86,40 @@ export function readCodexHooks(codexHome: string): HooksFile {
   }
 }
 
-/** Every event has exactly one group of ours, with exactly the handler `command` would install. Pure. */
-export function codexHooksInstalled(file: HooksFile, command: string): boolean {
-  return CODEX_HOOK_EVENTS.every((ev) => {
+/**
+ * Every event has exactly one group of ours, with exactly the handler `command`
+ * would install, and PreToolUse exactly one seam group with `seam`'s command on
+ * the seam's matcher. Pure.
+ */
+export function codexHooksInstalled(file: HooksFile, command: string, seam: string | null = codexSeamCommand()): boolean {
+  const lifecycle = CODEX_HOOK_EVENTS.every((ev) => {
     const ours = (file.hooks?.[ev] ?? []).filter(isOurGroup);
     return ours.length === 1 && ours[0].hooks.length === 1 && JSON.stringify(ours[0].hooks[0]) === JSON.stringify(codexHandler(ev, command)) && ours[0].matcher === undefined;
   });
+  const seams = Object.values(file.hooks ?? {}).flatMap((arr) => (Array.isArray(arr) ? arr.filter(isSeamGroup) : []));
+  const mine = (file.hooks?.[SEAM_EVENT] ?? []).filter(isSeamGroup);
+  if (seam === null) return lifecycle && seams.length === 0;
+  return (
+    lifecycle &&
+    seams.length === 1 &&
+    mine.length === 1 &&
+    mine[0].matcher === CODEX_SEAM_MATCHER &&
+    mine[0].hooks.length === 1 &&
+    JSON.stringify(mine[0].hooks[0]) === JSON.stringify(codexSeamHandler(seam))
+  );
 }
 
-/** Some group of ours is present, but not the current one (another command, a relay that came or went). */
-export function codexHooksNeedMigration(file: HooksFile, command: string): boolean {
-  const anyOurs = Object.values(file.hooks ?? {}).some((arr) => Array.isArray(arr) && arr.some(isOurGroup));
-  return anyOurs && !codexHooksInstalled(file, command);
+/** Some group of ours is present, but not the current set (another command, a relay that came or went, an install from before the seam). */
+export function codexHooksNeedMigration(file: HooksFile, command: string, seam: string | null = codexSeamCommand()): boolean {
+  const anyOurs = Object.values(file.hooks ?? {}).some((arr) => Array.isArray(arr) && arr.some(isAnyOurs));
+  return anyOurs && !codexHooksInstalled(file, command, seam);
 }
 
 /** A NEW file with our groups added or brought current, in place; every other group stays as it is. Pure. */
-export function withCodexHooksInstalled(file: HooksFile, command: string): HooksFile {
-  const hooks: Record<string, any[]> = { ...(file.hooks ?? {}) };
+export function withCodexHooksInstalled(file: HooksFile, command: string, seam: string | null = codexSeamCommand()): HooksFile {
+  const hooks: Record<string, any[]> = {};
+  // A seam group on another event (edited by hand) goes; the one on PreToolUse is placed below.
+  for (const [ev, arr] of Object.entries(file.hooks ?? {})) hooks[ev] = Array.isArray(arr) && ev !== SEAM_EVENT ? arr.filter((g) => !isSeamGroup(g)) : arr;
   for (const ev of CODEX_HOOK_EVENTS) {
     const out: any[] = [];
     let placed = false;
@@ -84,6 +133,18 @@ export function withCodexHooksInstalled(file: HooksFile, command: string): Hooks
     if (!placed) out.push({ hooks: [codexHandler(ev, command)] });
     hooks[ev] = out;
   }
+  const pre: any[] = [];
+  let placed = false;
+  for (const g of Array.isArray(hooks[SEAM_EVENT]) ? hooks[SEAM_EVENT] : []) {
+    if (!isSeamGroup(g)) pre.push(g);
+    else if (seam !== null && !placed) {
+      pre.push({ matcher: CODEX_SEAM_MATCHER, hooks: [codexSeamHandler(seam)] });
+      placed = true;
+    }
+  }
+  if (seam !== null && !placed) pre.push({ matcher: CODEX_SEAM_MATCHER, hooks: [codexSeamHandler(seam)] });
+  hooks[SEAM_EVENT] = pre;
+  for (const [ev, arr] of Object.entries(hooks)) if (Array.isArray(arr) && arr.length === 0 && !(file.hooks && Array.isArray(file.hooks[ev]) && file.hooks[ev].length === 0)) delete hooks[ev];
   return { ...file, hooks };
 }
 
@@ -91,7 +152,7 @@ export function withCodexHooksInstalled(file: HooksFile, command: string): Hooks
 export function withCodexHooksRemoved(file: HooksFile): HooksFile {
   const hooks: Record<string, any[]> = {};
   for (const [ev, arr] of Object.entries(file.hooks ?? {})) {
-    const kept = Array.isArray(arr) ? arr.filter((g) => !isOurGroup(g)) : arr;
+    const kept = Array.isArray(arr) ? arr.filter((g) => !isAnyOurs(g)) : arr;
     if (!Array.isArray(kept) || kept.length > 0) hooks[ev] = kept;
   }
   const next: HooksFile = { ...file };
@@ -113,8 +174,10 @@ function writeCodexHooks(codexHome: string, file: HooksFile): void {
 export function installCodexHooks(codexHome: string, bin = "agent-nexus", relay?: string | null): { changed: boolean } {
   const before = readCodexHooks(codexHome);
   const command = hookCommand(bin, relay);
-  if (codexHooksInstalled(before, command)) return { changed: false };
-  writeCodexHooks(codexHome, withCodexHooksInstalled(before, command));
+  // The seam runs `bin` itself, never the relay: the relay only forwards lifecycle events (as for Claude, hooks.ts).
+  const seam = codexSeamCommand(bin);
+  if (codexHooksInstalled(before, command, seam)) return { changed: false };
+  writeCodexHooks(codexHome, withCodexHooksInstalled(before, command, seam));
   return { changed: true };
 }
 
@@ -198,13 +261,22 @@ export function codexHooksTrust(file: HooksFile, toml: string, paths: string[]):
       });
     });
   }
+  (file.hooks?.[SEAM_EVENT] ?? []).forEach((g: any, gi: number) => {
+    if (!isSeamGroup(g)) return;
+    g.hooks.forEach((h: any, hi: number) => {
+      const state = paths.map((p) => states.get(`${p}:${SEAM_LABEL}:${gi}:${hi}`)).find(Boolean);
+      if (state?.enabled === false) disabled = true;
+      else if (!state?.trustedHash) awaiting = true;
+      else if (state.trustedHash !== codexTrustHash(SEAM_LABEL, h, g.matcher)) changed = true;
+    });
+  });
   return disabled ? "disabled" : changed ? "changed" : awaiting ? "awaiting" : "approved";
 }
 
 /** The trust state of one Codex home's hooks; null when none of ours are installed. */
 export function codexHomeTrust(codexHome: string): CodexTrust | null {
   const file = readCodexHooks(codexHome);
-  if (!Object.values(file.hooks ?? {}).some((arr) => Array.isArray(arr) && arr.some(isOurGroup))) return null;
+  if (!Object.values(file.hooks ?? {}).some((arr) => Array.isArray(arr) && arr.some(isAnyOurs))) return null;
   let toml = "";
   try {
     toml = fs.readFileSync(path.join(codexHome, "config.toml"), "utf8");

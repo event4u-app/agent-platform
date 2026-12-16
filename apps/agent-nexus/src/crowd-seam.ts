@@ -21,14 +21,17 @@
  *    The same decision runs on every line the command runs inside itself
  *    (`sh -c '…'`, `bash.exe -c '…'`, `eval '…'`, three levels deep), and a
  *    runner started as `k6.exe` or `autocannon.cmd` counts as the runner.
+ * In Codex a file write is `apply_patch` with the whole patch as its command:
+ * every path the patch adds, updates, deletes or moves a file to is decided as a
+ * write tool's path, and a patch the seam cannot read with certainty is refused.
  * A crowd run goes through `crowd ask`; the person starts it.
  *
  * What it cannot see, stated rather than hidden: what a script file does when it
  * runs later, text built or encoded so the names never appear (base64, string
- * building, globs), Codex sessions (Codex 0.172's PreToolUse hook can refuse a
- * call and sees the same envelope, tests/hook-envelopes.test.ts, but no seam is
- * installed there yet), agy sessions (no hook there can hold a tool call),
- * Claude profiles without Agent Nexus hooks, and a process that left every
+ * building, globs), Codex sessions whose hooks the person has not approved in
+ * Codex (codex-hooks.ts installs this seam there on `Bash` and `apply_patch`,
+ * crowd 3.8; Codex runs it only once approved), agy sessions (no hook there can
+ * hold a tool call), Claude and Codex profiles without Agent Nexus hooks, and a process that left every
  * agent's tree with a stripped environment. Symlinks are followed for the
  * file-writing tools only; a Bash command is checked on its text, so a link made
  * earlier without naming the crowd files (from a glob, say) and written through
@@ -49,6 +52,8 @@ import { classify, decideLoad, lex, LOAD_RUNNERS, LOCAL_LOAD_CEILING, recognizeL
 
 export const SEAM_MARKER = "asw_crowd_seam";
 export const SEAM_MATCHER = "Bash|Write|Edit|MultiEdit|NotebookEdit";
+/** Codex's tool names for the same calls (0.6, codex-cli 0.172.0): its shell is `Bash`, every file write is `apply_patch`. */
+export const CODEX_SEAM_MATCHER = "Bash|apply_patch";
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
 /** The harness's visitor flags (loadcmd.ts keeps them private); a test holds the two lists equal. */
@@ -117,8 +122,8 @@ const isSeam = (e: any): boolean => !!e && typeof e === "object" && e[SEAM_MARKE
 
 type Settings = Record<string, any>;
 
-/** Is `command` the seam's command for some bin (for `bin`, when given)? */
-function isSeamCommand(command: unknown, bin?: string): boolean {
+/** Is `command` the seam's command for some bin (for `bin`, when given)? Codex's hooks.json carries no marker, so codex-hooks.ts knows its seam group by this. */
+export function isSeamCommand(command: unknown, bin?: string): boolean {
   if (typeof command !== "string") return false;
   if (bin !== undefined) return command === crowdSeamCommand(bin);
   return command.length > SEAM_HEAD.length + SEAM_TAIL.length && command.startsWith(SEAM_HEAD) && command.endsWith(SEAM_TAIL);
@@ -203,20 +208,69 @@ function protectedFile(file: string, roots: string[], P: path.PlatformPath, fold
   });
 }
 
-function writeDecision(tool: string, input: Record<string, unknown>, cwd: string | undefined, ctx: SeamContext): HookAnswer {
+/** Why writing `raw` (as `tool` names it, relative to `cwd`) is refused, or null when it is not a crowd store. */
+function pathRefusal(tool: string, raw: unknown, cwd: string | undefined, ctx: SeamContext): string | null {
   const platform = ctx.platform ?? process.platform;
   const P = pathFor(platform);
   const realpath = ctx.realpath ?? ((p: string) => fs.realpathSync.native(p));
-  const raw = tool === "NotebookEdit" ? input.notebook_path : input.file_path;
-  if (typeof raw !== "string" || raw === "") return deny(`${tool} without a path the crowd seam can check`);
-  if (!P.isAbsolute(raw) && !(cwd && P.isAbsolute(cwd))) return deny(`${tool} of a relative path without a folder to resolve it in`);
+  if (typeof raw !== "string" || raw === "") return `${tool} without a path the crowd seam can check`;
+  if (!P.isAbsolute(raw) && !(cwd && P.isAbsolute(cwd))) return `${tool} of a relative path without a folder to resolve it in`;
   const file = P.resolve(cwd ?? "", raw);
   const linked = viaLinks(file, P, realpath);
   const rootLinked = viaLinks(P.resolve(ctx.root), P, realpath);
   const roots = [P.resolve(ctx.root), ...(rootLinked ? [rootLinked] : [])];
   const fold = platform === "darwin" || platform === "win32";
   const hit = [file, ...(linked ? [linked] : [])].some((f) => protectedFile(f, roots, P, fold));
-  return hit ? deny(`${tool} of ${raw}, a crowd file only Agent Nexus writes (the window's confirmation or the crowd store)`) : ALLOW;
+  return hit ? `${tool} of ${raw}, a crowd file only Agent Nexus writes (the window's confirmation or the crowd store)` : null;
+}
+
+function writeDecision(tool: string, input: Record<string, unknown>, cwd: string | undefined, ctx: SeamContext): HookAnswer {
+  const why = pathRefusal(tool, tool === "NotebookEdit" ? input.notebook_path : input.file_path, cwd, ctx);
+  return why ? deny(why) : ALLOW;
+}
+
+/** A patch file line: the paths Codex's `apply_patch` adds, updates, deletes or moves a file to. */
+const PATCH_FILE_LINE = /^\*\*\* (Add File|Update File|Delete File|Move to): (.*)$/;
+/** The patch's own markers, which name no file. */
+const PATCH_MARKER = /^\*\*\* (Begin Patch|End Patch|End of File)$/;
+
+/**
+ * Every path a Codex patch writes, in order: `*** Add File:`, `*** Update
+ * File:`, `*** Delete File:` and the target of `*** Move to:` (the source of a
+ * move is its Update line). Paths are as the patch names them, relative to the
+ * call's `cwd` unless absolute. A header is read with blanks around it, so a
+ * patch wrapped in a here-document reads the same. Null when the seam cannot
+ * read the patch with certainty: no file line, an empty path, or a line that
+ * starts like a header (`***` in the first column) the seam does not know
+ * (another case, a missing space, a header Codex may add later). A context line
+ * that only quotes a header is read as one more path, which can only add a
+ * refusal.
+ */
+export function patchPaths(text: string): string[] | null {
+  const paths: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const t = raw.trim();
+    const m = PATCH_FILE_LINE.exec(t);
+    if (m) {
+      const p = m[2]!.trim();
+      if (p === "") return null;
+      paths.push(p);
+      continue;
+    }
+    if (raw.startsWith("***") && !PATCH_MARKER.test(t)) return null;
+  }
+  return paths.length > 0 ? paths : null;
+}
+
+function patchDecision(input: Record<string, unknown>, cwd: string | undefined, ctx: SeamContext): HookAnswer {
+  if (typeof input.command !== "string") return deny("apply_patch without a patch the crowd seam can read");
+  const paths = patchPaths(input.command);
+  if (!paths) return deny("apply_patch the crowd seam cannot read with certainty (no file line it knows, an empty path or an unknown header)");
+  for (const raw of paths) {
+    const why = pathRefusal("apply_patch", raw, cwd, ctx);
+    if (why) return deny(why);
+  }
+  return ALLOW;
 }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"]);
@@ -448,6 +502,7 @@ function decideCall(payload: unknown, ctx: SeamContext): HookAnswer {
   const input = p.tool_input && typeof p.tool_input === "object" ? (p.tool_input as Record<string, unknown>) : {};
   const cwd = typeof p.cwd === "string" && p.cwd !== "" ? p.cwd : undefined;
   if (WRITE_TOOLS.has(p.tool_name)) return writeDecision(p.tool_name, input, cwd, ctx);
+  if (p.tool_name === "apply_patch") return patchDecision(input, cwd, ctx);
   if (p.tool_name === "Bash") {
     if (typeof input.command !== "string") return deny("a Bash call without a command the crowd seam can read");
     return bashDecision(input.command, cwd, ctx.root);
