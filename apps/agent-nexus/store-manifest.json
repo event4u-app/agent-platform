@@ -1805,6 +1805,30 @@
       ]
     },
     {
+      "name": "host-read-only-settings",
+      "path": ".agent-switch/host/read-only/<sid>.json",
+      "root": "home",
+      "format": "json (0600, folder 0700)",
+      "writer": [
+        "src/host/tmux-host.ts"
+      ],
+      "readers": [
+        "src/host/tmux-host.ts"
+      ],
+      "privacy": "public",
+      "owner": "machine",
+      "delete_path": "src/host/tmux-host.ts end (host end); the next host start sweeps files of sessions the registry no longer knows (TmuxHost.sweepReadOnlySettings, called from src/commands/host.ts); uninstall --force removes the whole root",
+      "hosts": "all",
+      "status": "active",
+      "guard": {
+        "reason": "the hooks settings plus fixed deny rules and a sandbox block naming the session's own folder (swarm 4.5, a read-only judge); no free text from a person or a session"
+      },
+      "markers": [
+        "read-only"
+      ],
+      "note": "Handed to a read-only hosted Claude session as its only --settings file (two do not merge)."
+    },
+    {
       "name": "host-env",
       "path": ".agent-switch/host/env/<uuid>.sh",
       "root": "home",

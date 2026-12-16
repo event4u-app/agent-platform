@@ -18,7 +18,7 @@ import { configDir, die, listProfiles, readBinaryPath, requireProfile, ROOT } fr
 import { provider, type ProviderId } from "../providers.js";
 import { readRemote, remoteControlArgs } from "../remote.js";
 import { adopt, AdoptRefused, withAdoptLock, type AdoptDeps } from "../host/adopt.js";
-import { HostUnavailable, ProgramStarted, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
+import { HostUnavailable, ProgramStarted, STALE_READ_ONLY_MS, TmuxHost, hostingMode, type HostedSession } from "../host/tmux-host.js";
 import { InputLeases } from "../host/lease.js";
 import { interruptExit, interruptHere, interruptHosted, type InterruptResult } from "../host/interrupt.js";
 import { codexSessionMeta, listSessions, locateCodexSession, locateSession, readSessionHeader } from "../sessions.js";
@@ -31,7 +31,7 @@ import { sessionsSharing, sharedLine } from "./worktree-default.js";
 import { selfCommand, syncClaudeProfile } from "./shared.js";
 import { promptArgs } from "../swarm-plan.js";
 import { hasClaudeTranscript, resumeArgs } from "./view.js";
-import { ceilingHere, codexConfigMode, heldBelowOwn, keepModeArgs, startModeArgs } from "../start-mode.js";
+import { ceilingHere, codexConfigMode, codexModeArgs, heldBelowOwn, keepModeArgs, startModeArgs } from "../start-mode.js";
 import { findTranscript, lastPermissionMode, settingsDefaultMode } from "../bridge/permission-mode.js";
 import { endRefusal } from "../vendor/agent-core/index.js";
 import { resolveStart, startReach } from "../project-resolve.js";
@@ -40,7 +40,7 @@ import { resolveTaskFolder } from "../task-folder.js";
 import { ProjectError, readProjects, type Project } from "../projects.js";
 import { PUBLIC_LEG_SETTING, readPublicLeg, removeSessionBrowser, sessionBrowserArgs, STALE_SESSION_BROWSER_MS, sweepSessionBrowsers } from "../agent-seat-session.js";
 
-const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | interrupt <session> [--json] | end <session|@window> [--yes]";
+const HOST_USAGE = "agent-nexus host start [profile] [--provider P] [--cwd DIR | --project P [--repo R] | --repo R] [--model M] [--effort E] [--advisor M] [--worktree [--base fresh|here] [--name N] | --no-worktree] [--prompt TEXT] [--permission-mode M] [--read-only] [--remote-control] [--title T] [--parent-swarm ID [--parent-label T]] | list [--json] | attach <session> [--new-window] | adopt <session> [--stop-source] [--force] [--json] | respawn <session> [--model M] [--effort E] | interrupt <session> [--json] | end <session|@window> [--yes]";
 
 const HOST_HELP = `usage: ${HOST_USAGE}
 
@@ -62,6 +62,10 @@ Sessions hosted in Agent Nexus's own tmux server keep running when the window cl
                               above it; under it a Claude or Codex start is always pinned at or below that mode.
                               A process that strips its environment and runs outside every pane and agent process
                               cannot be told from the person, and gets no limit
+      --read-only             it cannot write (a swarm's judge): plan mode, and for Claude its own settings file that denies
+                              Write, Edit and NotebookEdit and keeps Bash in a sandbox that may not write the folder, with
+                              no MCP server; Codex runs in its read-only sandbox. Antigravity is refused; so is another
+                              --permission-mode. The file goes at host end (or the next start, once its session is gone)
       --remote-control        Claude Remote Control for this session; --title T names it
   agent-nexus host list [--json]              the hosted sessions, and windows it has no record of (unregistered)
   agent-nexus host attach <session>           join it in this terminal; detaching leaves it running
@@ -105,6 +109,10 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
     if (action === "start") {
       // Antigravity is terminal-only: it runs hosted, but AS cannot read its sessions yet.
       if (providerId !== "claude" && providerId !== "codex" && providerId !== "antigravity") die(`hosting supports claude, codex and antigravity`);
+      // Swarm 4.5: a judge that cannot write. Only Claude (its settings and sandbox) and Codex (its sandbox) can be held to it.
+      const readOnly = flags["read-only"] === true;
+      if (readOnly && providerId !== "claude" && providerId !== "codex") die(`${providerId} cannot be started read-only: nothing keeps it from writing`);
+      if (readOnly && typeof flags["permission-mode"] === "string" && flags["permission-mode"] !== "plan") die(`--read-only runs in plan mode; --permission-mode ${flags["permission-mode"]} cannot go with it`);
       // Projects (2.2): the same resolution as `run`; an ambiguous folder or a missing main repository stops here.
       let asked: string;
       let inProject: Project | null = null;
@@ -141,7 +149,8 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       let modeArgs: string[] = [];
       try {
         const own = () => (providerId === "codex" ? codexConfigMode(configDir(providerId, profile)) : providerId === "claude" ? settingsDefaultMode(configDir(providerId, profile)) : null);
-        modeArgs = startModeArgs(providerId, typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined, ceilingHere(), own);
+        // Plan is the lowest mode: under any starter's ceiling.
+        modeArgs = readOnly ? (providerId === "codex" ? codexModeArgs("plan") : ["--permission-mode", "plan"]) : startModeArgs(providerId, typeof flags["permission-mode"] === "string" ? flags["permission-mode"] : undefined, ceilingHere(), own);
       } catch (e) {
         die((e as Error).message);
       }
@@ -185,8 +194,12 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       // goes at `host end`, and folders of sessions the registry no longer knows go here.
       // Written last, after the worktree, so nothing before the session registers can leave it behind (a
       // failed start below takes it back).
-      sweepSessionBrowsers(ROOT, new Set(host.list().map((h) => h.sessionId)), STALE_SESSION_BROWSER_MS);
-      const browserTool = providerId === "claude" ? readPublicLeg(path.join(ROOT, PUBLIC_LEG_SETTING)) : null;
+      const liveIds = new Set(host.list().map((h) => h.sessionId));
+      sweepSessionBrowsers(ROOT, liveIds, STALE_SESSION_BROWSER_MS);
+      // Read-only settings files (swarm 4.5) of sessions the registry no longer knows go here too.
+      host.sweepReadOnlySettings(liveIds, STALE_READ_ONLY_MS);
+      // A read-only session gets no browser tool: it would be an MCP server the judge was not meant to have.
+      const browserTool = providerId === "claude" && !readOnly ? readPublicLeg(path.join(ROOT, PUBLIC_LEG_SETTING)) : null;
       const browserSessionId = browserTool ? crypto.randomUUID() : undefined;
       let browserArgs: string[] = [];
       if (browserSessionId) {
@@ -207,7 +220,7 @@ export async function cmdHost(providerId: ProviderId, sub: string | undefined, a
       let s;
       try {
         const reach = trees ? treeReach(reachBefore, trees) : startReach({ project: inProject }, cwd);
-        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}), ...(browserSessionId ? { sessionId: browserSessionId } : {}) }, selfCommand());
+        s = host.start({ provider: providerId, account: profile, configDir: configDir(providerId, profile), cwd, bin, env: { ...sessionAgentConfigEnv(providerId, profile), ...lineageEnv }, ...(args.length ? { args } : {}), ...(reach ? { reach } : {}), ...(browserSessionId ? { sessionId: browserSessionId } : {}), ...(readOnly ? { readOnly: true } : {}) }, selfCommand());
       } catch (e) {
         // Taken back when the program never ran; a started one keeps it until its end or the next sweep.
         if (browserSessionId && !(e instanceof ProgramStarted)) removeSessionBrowser(ROOT, browserSessionId);
