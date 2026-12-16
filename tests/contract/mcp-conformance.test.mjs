@@ -109,12 +109,14 @@ function session(spawn, lines) {
 
 const init = (id, protocolVersion) => ({ jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion, capabilities: {}, clientInfo: { name: "conformance", version: "1" } } });
 const INITIALIZED = { jsonrpc: "2.0", method: "notifications/initialized" };
+const DISCOVER = { jsonrpc: "2.0", id: "discover", method: "server/discover", params: {} };
 
 /** Every way `spawn`'s server breaks the contract, as sentences; [] when it keeps it. */
 function audit(spawn) {
   const problems = [];
   const facts = {};
-  const a = session(spawn, [init(1, "2025-06-18"), INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { jsonrpc: "2.0", id: 3, method: "no/such" }, "not json"]);
+  // A host may probe with `server/discover` before `initialize` (§ Protocol versions); -32601 lets it fall back.
+  const a = session(spawn, [DISCOVER, init(1, "2025-06-18"), INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { jsonrpc: "2.0", id: 3, method: "no/such" }, "not json"]);
   if (a.status !== 0) problems.push(`exited ${a.status}: ${a.stderr.slice(0, 300)}`);
   for (const line of a.stray) problems.push(`stdout carries a non-JSON-RPC line: ${line.slice(0, 120)}`);
 
@@ -125,6 +127,7 @@ function audit(spawn) {
   if (hello.instructions !== undefined && Buffer.byteLength(hello.instructions) > MAX_INSTRUCTIONS)
     problems.push(`initialize: instructions are ${Buffer.byteLength(hello.instructions)} bytes, budget ${MAX_INSTRUCTIONS}`);
   if (a.byId(3)?.error?.code !== -32601) problems.push("an unknown method is not answered -32601");
+  if (a.byId("discover")?.error?.code !== -32601) problems.push("server/discover before initialize is not answered -32601");
   if (!a.answers.some((m) => m.id === null && m.error?.code === -32700)) problems.push("an unparseable line is not answered -32700");
 
   const listed = a.byId(2)?.result?.tools;
@@ -167,7 +170,15 @@ function audit(spawn) {
   const b = session(spawn, [init(1, "1999-01-01"), INITIALIZED, ...reads.map((name, i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name, arguments: {} } }))]);
   for (const line of b.stray) problems.push(`stdout carries a non-JSON-RPC line: ${line.slice(0, 120)}`);
   const v = b.byId(1)?.result?.protocolVersion;
-  if (!PROTOCOLS.includes(v)) problems.push(`initialize: an unknown version is answered ${v}, not one of ${PROTOCOLS.join(", ")}`);
+  if (v !== PROTOCOLS[0]) problems.push(`initialize: an unknown version is answered ${v}, not the newest listed (${PROTOCOLS[0]})`);
+  // Every listed version is answered as asked.
+  for (const asked of PROTOCOLS) {
+    const c = session(spawn, [init(1, asked)]);
+    if (c.status !== 0) problems.push(`initialize ${asked}: exited ${c.status}: ${c.stderr.slice(0, 300)}`);
+    for (const line of c.stray) problems.push(`initialize ${asked}: stdout carries a non-JSON-RPC line: ${line.slice(0, 120)}`);
+    const got = c.byId(1)?.result?.protocolVersion;
+    if (got !== asked) problems.push(`initialize: asked ${asked}, got ${got}`);
+  }
   reads.forEach((name, i) => {
     const r = b.byId(10 + i)?.result;
     const shaped =
@@ -184,12 +195,24 @@ function audit(spawn) {
   return Object.assign(problems, { facts });
 }
 
+/**
+ * § Protocol versions: a wrong argument is a tool answer with `isError: true`, never a JSON-RPC error.
+ * `tool` is called with `args` that its schema refuses.
+ */
+function wrongArgProblems(spawn, tool, args) {
+  const s = session(spawn, [init(1, PROTOCOLS[0]), INITIALIZED, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: args } }]);
+  const r = s.byId(2);
+  if (r?.error) return [`${tool}: a wrong argument is answered as a protocol error (${r.error.code}), not isError`];
+  if (r?.result?.isError !== true) return [`${tool}: a wrong argument is not answered isError: true`];
+  return [];
+}
+
 // ---- the planted faults turn it red ------------------------------------------------
 
 const fixture = (fault) => (input) => spawnSync(process.execPath, [FIXTURE, fault], { input, encoding: "utf8", timeout: 15_000 });
 
 test("the check passes a server that keeps the contract", () => {
-  assert.deepEqual([...audit(fixture("ok"))], []);
+  assert.deepEqual([...audit(fixture("ok")), ...wrongArgProblems(fixture("ok"), "link_status", { id: 42 })], []);
 });
 
 for (const [fault, expected] of [
@@ -200,9 +223,13 @@ for (const [fault, expected] of [
   ["foreign-uncapped", /link_status: a foreign field holds 5000 characters, cap 4000/],
   ["too-many", /tools\/list: 13 tools in group link, budget 12/],
   ["detail-uncapped", /link_status: outcome.detail holds 5000 characters unmarked, cap 4000/],
+  ["old-protocols", /initialize: asked 2025-11-25, got 2025-06-18/],
+  ["discover-answered", /server\/discover before initialize is not answered -32601/],
+  ["stray-on-newest", /initialize 2025-11-25: stdout carries a non-JSON-RPC line: fixture: newest/],
+  ["wrong-arg-protocol-error", /link_status: a wrong argument is answered as a protocol error \(-32602\), not isError/],
 ]) {
   test(`the check fails a planted fault: ${fault}`, () => {
-    const problems = audit(fixture(fault));
+    const problems = [...audit(fixture(fault)), ...wrongArgProblems(fixture(fault), "link_status", { id: 42 })];
     assert.ok(problems.some((p) => expected.test(p)), problems.join("\n") || "no problem found");
   });
 }
@@ -255,6 +282,13 @@ for (const module of MODULES) {
       assert.deepEqual(net, [], "mcp serve opened no network connection");
     });
   }
+
+  // § Protocol versions: a wrong argument is an isError answer. Each server's first served tool that validates an argument.
+  const WRONG_ARG = { "agent-switch": ["switch_decide", { id: 42 }], "agent-nexus": ["switch_decide", { id: 42 }], "agent-space": ["space_read", { id: 42 }], "agent-environment": ["logs_read", { service: 42 }] };
+  test(`${module}: a wrong argument is answered isError, not a protocol error`, () => {
+    const [tool, args] = WRONG_ARG[module];
+    assert.deepEqual(wrongArgProblems(serve([]), tool, args), []);
+  });
 
   if (module === "agent-space") {
     test("agent-space: mcp serve with mcp.agent_write on keeps docs/contracts/mcp.md and offers space_add", () => {

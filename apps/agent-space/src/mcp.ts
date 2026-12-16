@@ -22,7 +22,7 @@ import { DEFAULT_VAULT } from "./vault.js";
 import { setting } from "./settings.js";
 import type { Value } from "./entry.js";
 
-export const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 export const FIELD_FOREIGN_CHARS = 4000;
 export const ANSWER_FOREIGN_BYTES = 16 * 1024;
 export const AGENT_WRITE = "mcp.agent_write";

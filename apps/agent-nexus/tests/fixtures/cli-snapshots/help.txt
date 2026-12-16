@@ -154,7 +154,7 @@ anx is the short front door for sessions in this folder (anx --help); it runs th
   agent-nexus link executor [app|service]      who carries out a move answered in the app (default app)
   agent-nexus pace [on|off|status] [--json]    suggest a switch when accounts run at different paces (default on)
   agent-nexus mcp serve [--tier 0-3] [--groups link,sessions,catalog,act,clips,shot] [--read-only] [--scope <folder>]   the local MCP server agent-config starts over stdio
-  agent-nexus mcp config --host claude|codex|cursor|ssh [--tier 0-3] [--groups link,sessions,catalog,act,clips,shot] [--scope <folder>] [--read-only] [--json]   print the entry a host takes for `mcp serve` (default tier 1); writes nothing
+  agent-nexus mcp config --host claude|codex|cursor|antigravity|ssh [--tier 0-3] [--groups link,sessions,catalog,act,clips,shot] [--scope <folder>] [--read-only] [--json]   print the entry a host takes for `mcp serve` (default tier 1); writes nothing
   agent-nexus mcp status [--json] | cap [0|1|2|3|off]   the cap on every MCP server (read on each call), recent servers and their audit counts
   agent-nexus rename <old> <new> [--provider P]                               rename a profile (name & keep its tag)
   agent-nexus providers enable|disable|status [--provider P] [--surface cli|ui]   enable/disable a provider (default: Claude + Codex)

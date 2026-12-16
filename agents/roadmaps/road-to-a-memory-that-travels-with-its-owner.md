@@ -251,8 +251,19 @@ No product code.
       and not a host number. Found for 4.1:
       the verb `add` is not in mcp.md's verb list (add it with the tool, or use
       `space_propose`), and mcp.md's register has no `space` rows.
-      blocked: the per-host part needs the owner's host clients (real sessions), and the
-      SSH spike needs the owner's server.
+      progress 2026-12-16 (per-host half, probe protocol, record `PL:agents/runtime/council/responses/2026-12-16-probe-runs-on-subscription.md` and arena `arena-2026-12-16-probe-runs/`, local): the
+      stand-in in Space mode (`space_list` read-only, `space_add` not) loaded for one session
+      in each CLI host of the owner's, ten runs each of "call `space_list` once", the read
+      allowed for that session only. Tools visible in all three. First answer (host start to
+      the server answering), median of 10: Claude Code 2.1.332 2.9 s (2.5–3.8), Codex 0.172.0
+      8.2 s (7.2–10.5), Antigravity CLI 1.5.31 7.1 s (5.1–146; two slow runs spent the time in
+      the model's own steps, the server was up at 1.4–2.0 s). Asks before a read and before a
+      write: Claude Code yes / yes, Antigravity yes / yes, Codex no / no (Codex asks only before
+      `destructiveHint: true`) — so `space_add` behind `mcp.agent_write` off stays the control,
+      not the host's ask. Evidence `PL:docs/evidence/mcp-host-matrix-2026-12-16.md` § Space
+      stand-in; raw runs `PL:agents/evidence/mcp-host-matrix/`, local.
+      blocked: the SSH spike (`ssh <host> agent-config mcp-server`) needs the owner's server;
+      Cursor.app and Claude Desktop need an entry in the owner's own configuration.
 - [x] **0.7 Patterns taken from outside, re-checked** (chat.txt:368-370).
       Adopt: one store per audience (separate shared Git repository beside
       the personal one); Markdown canonical, any index derived and outside

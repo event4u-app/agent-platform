@@ -45,7 +45,12 @@ test("initialize echoes a supported protocol version and names the server", () =
   assert.deepEqual(r.result.serverInfo, { name: "agent-switch", version: "9.9.9" });
   assert.ok(r.result.capabilities.tools);
   const unknown = h({ jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "1999-01-01" } }) as any;
-  assert.equal(unknown.result.protocolVersion, "2025-06-18");
+  assert.equal(unknown.result.protocolVersion, "2025-11-25");
+  // Claude Code 2.1.332 and Antigravity 1.5.31 ask for 2025-11-25, after a server/discover probe that must fail (mcp.md § Host matrix).
+  const current = h({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "2025-11-25" } }) as any;
+  assert.equal(current.result.protocolVersion, "2025-11-25");
+  const discover = h({ jsonrpc: "2.0", id: 4, method: "server/discover", params: {} }) as any;
+  assert.equal(discover.error.code, -32601);
 });
 
 test("notifications get no answer; unknown methods get -32601", () => {
