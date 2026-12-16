@@ -25,7 +25,9 @@
  *
  * What it cannot see, stated rather than hidden: what a script file does when it
  * runs later, text built or encoded so the names never appear (base64, string
- * building, globs), Codex and agy sessions (no hook there can hold a tool call),
+ * building, globs), Codex sessions (Codex 0.172's PreToolUse hook can refuse a
+ * call and sees the same envelope, tests/hook-envelopes.test.ts, but no seam is
+ * installed there yet), agy sessions (no hook there can hold a tool call),
  * Claude profiles without Agent Nexus hooks, and a process that left every
  * agent's tree with a stripped environment. Symlinks are followed for the
  * file-writing tools only; a Bash command is checked on its text, so a link made
