@@ -48,6 +48,7 @@ import { parseMembers, placeMembers, type SwarmMember } from "../swarm-plan.js";
 import { addSwarm, adoptInterrupted, claimEnd, claimMember, ENDED_WHILE_STARTING, failDeadClaims, findSwarm, holdMembers, landMember, migrateSwarms, releaseMember, readSwarms, removeSwarm, SwarmNotSaved, taskSha, updateSwarm, type EvaluationMode, type Swarm, type SwarmMemberRecord, type SwarmStarter } from "../swarms.js";
 import { defaultCapacity, type SwarmCapacity } from "../swarm-capacity.js";
 import { bundleRoot, labelOf, memberPatch, newSeed, patchSize, readBundle, removeBundle, scrub, shuffleOrder, writeBundle, type BundleEntry, type GitRun, git as gitRun } from "../swarm-bundle.js";
+import { eventFile, readEvents, type HookEventRecord } from "../hooks.js";
 import { programStatusFile, readProgramStatus, type ProgramState } from "../program-status.js";
 import { resolveDir } from "./routing.js";
 import { selfCommand } from "./shared.js";
@@ -56,7 +57,7 @@ import { removeTree, type RemoveResult } from "../worktrees.js";
 import { removeDeps } from "./worktrees.js";
 import { CEILING_ENV, ceilingHere, startModeArgs, type Ceiling } from "../start-mode.js";
 import { pidAlive, processStart, supervisorGone } from "../crowd-runs.js";
-import { evaluatingProfile, probeModes, type ModeCheck, type ModeMissing } from "../swarm-modes.js";
+import { evaluatingProfile, everyFamilyCompeted, judgingProfile, probeModes, type JudgeFamily, type ModeCheck, type ModeMissing } from "../swarm-modes.js";
 import { lineupName, readLineups, removeLineup, saveLineup } from "../swarm-lineups.js";
 import { answererFactsHere, type AnswererFacts } from "../crowd-answerer.js";
 import { assignRoles, ceilingRefusal, EXPLORER_CEILING_MAX, EXPLORER_NOUN, explorerPreamble, hostMembers, parseRoles, readExplorerSettings, resetExplorerSettings, resolveSwarmTarget, stripPreamble, writeExplorerSettings, type SwarmTarget } from "../swarm-target.js";
@@ -577,31 +578,65 @@ export interface CodexRow {
   hostKey?: string;
 }
 
+/** How long after its window started a member's rollout may be born and still be guessed: one member start may take this long. */
+export const GUESS_BOUND_MS = MEMBER_START_TIMEOUT_MS;
+
 /**
- * The Codex thread a member's window writes. Codex names its thread itself, so
- * the window's key finds nothing: the row the host already linked (`hostKey`)
- * wins, else the first rollout of the account in the member's folder born at or
- * after its window started (5 s of clock lag allowed), not claimed by another
- * member. Pure.
+ * The Codex thread a member's window writes, guessed. Codex names its thread
+ * itself, so the window's key finds nothing: the row the host already linked
+ * (`hostKey`, inside the same window, unclaimed) wins, else the first rollout of the account in the member's folder
+ * born at or after its window started (5 s of clock lag allowed) and at most
+ * `GUESS_BOUND_MS` after it, not claimed by another member. Pure.
  */
 export function codexThread(rows: readonly CodexRow[], m: { key: string; cwd: string; startedAt?: string }, claimed: ReadonlySet<string>): string | null {
-  const linked = rows.find((r) => r.hostKey === m.key);
-  if (linked) return linked.sessionId;
   const start = m.startedAt ? Date.parse(m.startedAt) : NaN;
   if (!Number.isFinite(start)) return null;
-  const free = rows.filter((r) => r.cwd === m.cwd && !claimed.has(r.sessionId) && r.birthtimeMs >= start - 5_000).sort((a, b) => a.birthtimeMs - b.birthtimeMs);
+  const inWindow = (r: CodexRow) => r.birthtimeMs >= start - 5_000 && r.birthtimeMs <= start + GUESS_BOUND_MS;
+  // The host's own link is itself a folder/time join: it is taken under the same bound and claim as any guess.
+  const linked = rows.find((r) => r.hostKey === m.key && !claimed.has(r.sessionId) && inWindow(r));
+  if (linked) return linked.sessionId;
+  const free = rows.filter((r) => r.cwd === m.cwd && !claimed.has(r.sessionId) && inWindow(r)).sort((a, b) => a.birthtimeMs - b.birthtimeMs);
   return free[0]?.sessionId ?? null;
 }
 
-/** A member's conversation key, or why there is none yet. */
-export type Conversation = { conversation: string } | { note: string };
+/**
+ * The thread the Codex hook named for a member's window (2.5): the SessionStart
+ * record whose lineage names the window's key, from the host, at the program's
+ * start, at or after the member's start (5 s of clock lag allowed) — the earliest
+ * such one. Never a guess: no record, no thread. Pure.
+ */
+export function codexBinding(events: readonly HookEventRecord[], m: { key: string; startedAt?: string }): string | null {
+  const start = m.startedAt ? Date.parse(m.startedAt) : NaN;
+  if (!Number.isFinite(start)) return null;
+  let best: { at: number; thread: string } | null = null;
+  for (const e of events) {
+    if (e.event !== "SessionStart" || !e.sessionId || (e.hostPane ?? (e.lineage?.source === "host" ? e.lineage.parent : undefined)) !== m.key) continue;
+    if (e.source !== undefined && e.source !== "startup") continue;
+    const at = Date.parse(e.at);
+    if (!Number.isFinite(at) || at < start - 5_000) continue;
+    if (!best || at < best.at) best = { at, thread: e.sessionId };
+  }
+  return best?.thread ?? null;
+}
+
+/** How a Codex member's conversation was found: `bound` by the hook's own record, `guessed` from folder and start time. */
+export type Binding = "bound" | "guessed";
+
+/** A member's conversation key, or why there is none yet. `binding` is set for Codex members only. */
+export type Conversation = { conversation: string; binding?: Binding } | { note: string };
+
+/** The account's hook ring, from the events file the hook intake writes. */
+const ringFromDisk = (account: string): HookEventRecord[] => readEvents(eventFile(ROOT, "codex", account));
 
 /**
- * Each member's conversation. A Codex member's own thread is looked up once and
- * handed to `remember`, so the next read goes straight to it.
+ * Each member's conversation. A Codex member is bound first, by the thread its
+ * hook named (2.5); only a bound thread is handed to `remember` and stored. With
+ * no hook record the thread is guessed, and a guess is read again every time,
+ * never stored. A stored thread counts only with `threadBy: "hook"`.
  */
-export function memberConversations(s: Swarm, self: Self, remember: (index: number, thread: string) => void = () => {}): Conversation[] {
-  const claimed = new Set(s.members.flatMap((m) => (m.thread ? [m.thread.split("/")[2]!] : [])));
+export function memberConversations(s: Swarm, self: Self, remember: (index: number, thread: string) => void = () => {}, ringOf: (account: string) => HookEventRecord[] = ringFromDisk): Conversation[] {
+  const trusted = (m: SwarmMemberRecord): boolean => !!m.thread && (m.threadBy === "hook" || m.tool !== "codex");
+  const claimed = new Set(s.members.flatMap((m) => (m.thread && trusted(m) ? [m.thread.split("/")[2]!] : [])));
   const codexRows = new Map<string, CodexRow[]>();
   const rowsOf = (account: string): CodexRow[] => {
     if (!codexRows.has(account)) {
@@ -616,18 +651,32 @@ export function memberConversations(s: Swarm, self: Self, remember: (index: numb
     }
     return codexRows.get(account)!;
   };
-  return s.members.map((m, i) => {
+  const rings = new Map<string, HookEventRecord[]>();
+  const ring = (account: string): HookEventRecord[] => {
+    if (!rings.has(account)) rings.set(account, ringOf(account));
+    return rings.get(account)!;
+  };
+  const out: (Conversation | null)[] = s.members.map((m, i) => {
     if (m.state !== "started" || !m.key) return { note: `did not start: ${m.error ?? "unknown reason"}` };
-    if (m.thread) return { conversation: m.thread };
+    if (m.thread && trusted(m)) return m.tool === "codex" ? { conversation: m.thread, binding: "bound" as const } : { conversation: m.thread };
     if (m.tool === "codex" && m.account) {
-      const thread = codexThread(rowsOf(m.account), { key: m.key, cwd: m.cwd ?? s.folder, ...(m.startedAt ? { startedAt: m.startedAt } : {}) }, claimed);
-      if (!thread) return { note: "its Codex conversation was not found yet" };
+      const thread = codexBinding(ring(m.account), { key: m.key, ...(m.startedAt ? { startedAt: m.startedAt } : {}) });
+      if (!thread) return null;
       claimed.add(thread);
       const conversation = `codex/${m.account}/${thread}`;
       remember(i, conversation);
-      return { conversation };
+      return { conversation, binding: "bound" as const };
     }
     return { conversation: m.key };
+  });
+  // The members the hook did not bind are guessed, after the bound ones have claimed theirs.
+  return out.map((c, i) => {
+    if (c) return c;
+    const m = s.members[i]!;
+    const thread = codexThread(rowsOf(m.account!), { key: m.key!, cwd: m.cwd ?? s.folder, ...(m.startedAt ? { startedAt: m.startedAt } : {}) }, claimed);
+    if (!thread) return { note: "its Codex conversation was not found yet" };
+    claimed.add(thread);
+    return { conversation: `codex/${m.account}/${thread}`, binding: "guessed" as const };
   });
 }
 
@@ -689,6 +738,8 @@ export interface ReadDeps {
   /** The program's own report for a hosted session key. */
   report?: (key: string) => ProgramState | null;
   remember?: (index: number, thread: string) => void;
+  /** A Codex account's hook ring (2.5); the events file by default. */
+  ringOf?: (account: string) => HookEventRecord[];
 }
 
 const programReport = (key: string): ProgramState | null => {
@@ -700,6 +751,8 @@ const programReport = (key: string): ProgramState | null => {
 interface MemberRead {
   conversation: string | null;
   note: string | null;
+  /** A Codex member's: how its conversation was found. Read for the status only, never for the bundle. */
+  binding: Binding | null;
   tail: Ev[] | null;
   live: { state: LiveState; why: string };
 }
@@ -713,7 +766,7 @@ function readMembers(s: Swarm, deps: ReadDeps): MemberRead[] {
   } catch {
     rows = null;
   }
-  const convs = memberConversations(s, deps.self, deps.remember);
+  const convs = memberConversations(s, deps.self, deps.remember, deps.ringOf);
   return s.members.map((m, i) => {
     const c = convs[i]!;
     const conversation = "conversation" in c ? c.conversation : null;
@@ -726,7 +779,7 @@ function readMembers(s: Swarm, deps: ReadDeps): MemberRead[] {
     }
     const row = rows?.find((r) => r.key === m.key) ?? null;
     const live = rows === null && m.state === "started" && tail === null ? { state: "gone" as const, why: "host: its list could not be read" } : liveState(m, row, m.key ? report(m.key) : null, tail);
-    return { conversation, note, tail, live };
+    return { conversation, note, binding: "conversation" in c && c.binding ? c.binding : null, tail, live };
   });
 }
 
@@ -744,6 +797,8 @@ export interface MemberStatus {
   change: "patch" | "unavailable";
   /** Its label in the current bundle, when it has one. */
   label: string | null;
+  /** A Codex member's: `bound` when its hook named the conversation, `guessed` when it was matched by folder and start time (2.5). */
+  binding?: Binding;
   /** `waiting` only (spawn roadmap 3.3): the verdict's reason code and since when (ISO). */
   waitReason?: string;
   waitingSince?: string;
@@ -766,6 +821,10 @@ export interface SwarmStatus {
   modeMissing: Partial<Record<EvaluationMode, ModeMissing>>;
   taken: { member: number; at: string } | null;
   bundle: { dir: string; at: string } | null;
+  /** 4.5: the started members cover both judge families, so no judge could come from outside. */
+  everyFamilyCompeted: boolean;
+  /** 4.5: the newest comparison's judge, whether its family also competed; null before one ran (or before 4.5). */
+  judgeFamily: JudgeFamily | null;
 }
 
 /** The modes of the profile `swarm evaluate` would start from this folder (4.1). */
@@ -777,6 +836,9 @@ function modesFor(folder: string, provider: unknown, probe: ProbeFn): ModeCheck 
 type ProbeFn = (tool: ProviderId, account: string | null) => ModeCheck;
 
 const labelsOf = (s: Swarm): Map<number, string> => new Map((s.bundle?.order ?? []).map((idx, k) => [idx, labelOf(k)]));
+
+/** The tools of the members that started (4.5): the families that competed. */
+const startedTools = (s: Swarm): string[] => s.members.filter((m) => m.state === "started").map((m) => m.tool);
 
 /** `swarm status <id> --json`: every member's state as read now, the comparison gate and the modes' status. */
 export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, reads: MemberRead[] = readMembers(s, deps)): SwarmStatus {
@@ -803,6 +865,7 @@ export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, re
       why: reads[i]!.live.why,
       change: only || !m.startSha ? "unavailable" : "patch",
       label: labels.get(i) ?? null,
+      ...(reads[i]!.binding ? { binding: reads[i]!.binding! } : {}),
       ...(m.state === "waiting" ? { ...(m.waitReason ? { waitReason: m.waitReason } : {}), ...(m.waitingSince ? { waitingSince: m.waitingSince } : {}) } : {}),
     })),
     gate: comparisonGate(s, reads.map((r) => r.live)),
@@ -811,6 +874,8 @@ export function swarmStatus(s: Swarm, deps: ReadDeps & { modes?: ModeCheck }, re
     modeMissing: { ...modes.modeMissing },
     taken: s.taken ?? null,
     bundle: s.bundle ? { dir: s.bundle.dir, at: s.bundle.at } : null,
+    everyFamilyCompeted: everyFamilyCompeted(startedTools(s)),
+    judgeFamily: s.evaluations[0]?.judgeFamily ?? null,
   };
 }
 
@@ -884,9 +949,9 @@ export function bundleSwarm(s: Swarm, deps: BundleDeps): { swarm: Swarm; dir: st
   const entries: BundleEntry[] = order.map((idx, k) => {
     const m = s.members[idx]!;
     const r = reads[idx]!;
-    // A member's own folder, worktree branch and ids are what would name it in text it wrote.
+    // A member's own folder, worktree branch and ids are what would name it in text it wrote — the conversation resolved for this read too, which a guess or a fresh bind has not stored.
     const br = s.worktree ? branch(m.cwd) : null;
-    const hidden = [m.cwd, s.folder, m.key, m.key?.split("/")[2], m.thread, m.thread?.split("/")[2], br && br.startsWith(TREE_BRANCH_PREFIX) ? br : null];
+    const hidden = [m.cwd, s.folder, m.key, m.key?.split("/")[2], m.thread, m.thread?.split("/")[2], r.conversation, r.conversation?.split("/")[2], br && br.startsWith(TREE_BRANCH_PREFIX) ? br : null];
     let patch: string | null = null;
     let why: string | undefined;
     if (only) why = "the members shared one folder, so their changes cannot be told apart";
@@ -1116,7 +1181,7 @@ export function endSwarmNow(id: string, keep: number | undefined, deps: { end: (
   return res;
 }
 
-export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = [], capacity: SwarmCapacity = defaultCapacity(), facts: () => AnswererFacts = answererFactsHere): void | Promise<void> {
+export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags: Record<string, string | boolean>, self: Self = runSelf, canHost: () => boolean = hostable, probe: ProbeFn = probeModes, rest: string[] = [], capacity: SwarmCapacity = defaultCapacity(), facts: () => AnswererFacts = answererFactsHere, resolve: typeof resolveDir = resolveDir): void | Promise<void> {
   // A schema-1 file still holds the prompt and the notes; any swarm command strips them first (1.1).
   try {
     migrateSwarms();
@@ -1126,9 +1191,9 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
   }
   const rememberIn = (id: string) => (index: number, thread: string) => {
     try {
-      updateSwarm(id, (x) => ({ ...x, members: x.members.map((m, j) => (j === index ? { ...m, thread } : m)) }));
+      updateSwarm(id, (x) => ({ ...x, members: x.members.map((m, j) => (j === index ? { ...m, thread, threadBy: "hook" as const } : m)) }));
     } catch (e) {
-      // The thread is a cache the next read finds again; showing the results does not depend on it.
+      // The thread is a cache the next read binds again; showing the results does not depend on it.
       if (!(e instanceof SwarmNotSaved)) throw e;
     }
   };
@@ -1140,7 +1205,7 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     const swarms = readSwarms();
     if (flags.json) {
       const here = modesFor(process.cwd(), undefined, probe);
-      return void console.log(JSON.stringify({ hostable: canHost(), modes: here.modes, modeReasons: here.modeReasons, modeMissing: here.modeMissing, swarms }));
+      return void console.log(JSON.stringify({ hostable: canHost(), modes: here.modes, modeReasons: here.modeReasons, modeMissing: here.modeMissing, swarms: swarms.map((x) => ({ ...x, everyFamilyCompeted: everyFamilyCompeted(startedTools(x)) })) }));
     }
     if (!swarms.length) return void console.log("No swarms yet.");
     for (const s of swarms) console.log(`${s.id}  ${s.createdAt}  ${s.members.length} member(s)  ${s.folder}${s.endedAt ? "  (ended)" : ""}`);
@@ -1292,7 +1357,10 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     if (!isDir(s.folder)) die(`the swarm's folder is gone: ${s.folder}`);
     // 4.1: a mode the evaluating profile has no command for is refused before anything is written or started.
     // Claude runs the comparison unless asked otherwise; with no Claude account to start on, Codex does.
-    const checked = modesFor(s.folder, flags.provider, probe);
+    // 4.5: without --provider, a family no started member uses judges when it can run the mode, so the judge
+    // is not a contestant where that is avoidable; the evaluation records whether its family competed.
+    const judge = judgingProfile(s.folder, flags.provider, resolve, startedTools(s), (t, a) => probe(t, a).modes[mode] !== "unavailable");
+    const checked = probe(judge.tool, judge.account);
     if (checked.modes[mode] === "unavailable") die(`the ${mode} comparison is unavailable: ${checked.modeReasons[mode] ?? "its command is missing"}`);
     // 2.3: a comparison is over finished work; --partial starts it anyway and says who is missing.
     const st = swarmStatus(s, { self, remember: rememberIn(s.id), modes: checked });
@@ -1306,7 +1374,9 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     const bundleDir = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : b.dir;
     const prompt = evaluationPrompt(b.swarm, mode, note, { resultsCommand: `${selfCommand()} swarm results ${s.id} --blind`, bundleDir, labels: b.labels, missing });
     // The account the modes were probed on is the one the judge starts on, so it runs where its command was found.
-    const r = self(["host", "start", ...(checked.account ? [checked.account] : []), "--provider", tool, "--cwd", s.folder, "--prompt", prompt, "--json"], { timeoutMs: MEMBER_START_TIMEOUT_MS });
+    // 4.5: read-only (plan mode; Claude on its own settings and sandbox, Codex in its read-only sandbox): the judge cannot write.
+    // M2: in the swarm's own folder, where the bundle is: never a fresh tree (the ignored bundle is not in it, and nothing cleans it up).
+    const r = self(["host", "start", ...(checked.account ? [checked.account] : []), "--provider", tool, "--cwd", s.folder, "--no-worktree", "--read-only", "--prompt", prompt, "--json"], { timeoutMs: MEMBER_START_TIMEOUT_MS });
     let key: string | undefined;
     try {
       const k = (JSON.parse(r.out) as { key?: unknown }).key;
@@ -1316,9 +1386,10 @@ export function cmdSwarm(sub: string | undefined, arg: string | undefined, flags
     }
     const at = new Date().toISOString();
     const missingMembers = st.gate.waiting.map((w) => w.n);
-    // The note went into the comparing session's prompt; it is never stored (1.1).
-    updateSwarm(s.id, (x) => ({ ...x, evaluations: [{ mode, at, ...(missingMembers.length ? { missing: missingMembers } : {}), ...(key ? { key } : { error: r.err || "the start named no session" }) }, ...x.evaluations] }));
-    if (!key) die(`the comparison did not start: ${r.err}`);
+    // The note went into the comparing session's prompt; it is never stored (1.1). Nor is the child's own text on a
+    // failure (it may carry the prompt or a path, M4): a fixed word is stored, the reason goes to the console only.
+    updateSwarm(s.id, (x) => ({ ...x, evaluations: [{ mode, at, judgeFamily: judge.family, ...(missingMembers.length ? { missing: missingMembers } : {}), ...(key ? { key } : { error: "start-failed" as const }) }, ...x.evaluations] }));
+    if (!key) die(`the comparison did not start: ${r.err || "the start named no session"}`);
     if (flags.json) return void console.log(JSON.stringify({ key, labels: b.labels, ...(missing.length ? { missing } : {}) }));
     return void console.log(`Comparing in ${key}.`);
   }

@@ -197,12 +197,20 @@ test("swarm evaluate (2.3): refuses while a member works, naming it; --partial s
   assert.deepEqual(findSwarm(s.id)!.evaluations[0]!.missing, [1]);
 });
 
-test("swarm evaluate: a start that fails is recorded with its reason and refused", async () => {
+test("swarm evaluate: a start that fails is refused with its reason; the stored record holds a fixed word, no text of the child (M4)", async () => {
   fresh();
   const s = started();
-  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? { ok: false, out: "", err: "hosting needs tmux" } : answers(args));
+  const marker = "SECRET-PROMPT-MARKER /Users/someone/private";
+  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? { ok: false, out: "", err: `hosting needs tmux ${marker}` } : answers(args));
   assert.match(await refused(() => cmdSwarm("evaluate", s.id, { mode: "council", provider: "codex" }, self, undefined, offered)), /did not start: hosting needs tmux/);
-  assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "hosting needs tmux");
+  assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "start-failed");
+  const stored = fs.readFileSync(SWARMS_FILE, "utf8");
+  for (const part of ["SECRET-PROMPT-MARKER", "/Users/someone", "hosting needs tmux"]) assert.ok(!stored.includes(part), `${part} stored`);
+  // A record written before (with the child's text) reads as the fixed word: no reader shows that text again.
+  const raw = JSON.parse(stored);
+  raw.swarms[0].evaluations[0].error = `old ${marker}`;
+  fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+  assert.equal(findSwarm(s.id)!.evaluations[0]!.error, "start-failed");
 });
 
 test("swarm evaluate: refuses an unknown mode, a swarm with nothing started, and a folder that is gone", async () => {
@@ -509,4 +517,105 @@ test("swarms.json (review 2.5): a stored model or thinking level that is no toke
   const m = findSwarm(s.id)!.members[0]!;
   assert.equal(m.model, "");
   assert.equal(m.effort, "");
+});
+
+test("swarms.json (2.5): threadBy is kept only as the word hook; any other value is dropped, so the thread is not trusted", () => {
+  fresh();
+  const s = started();
+  const raw = JSON.parse(fs.readFileSync(SWARMS_FILE, "utf8"));
+  raw.swarms[0].members[0].thread = "codex/cx/t-1";
+  raw.swarms[0].members[0].threadBy = "hook";
+  fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+  assert.equal(findSwarm(s.id)!.members[0]!.threadBy, "hook");
+  for (const bad of ["guess", "Hook", "hook ", 1, null, { by: "hook" }]) {
+    raw.swarms[0].members[0].threadBy = bad;
+    fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+    const m = findSwarm(s.id)!.members[0]!;
+    assert.equal("threadBy" in m, false, `dropped: ${JSON.stringify(bad)}`);
+    assert.equal(m.thread, "codex/cx/t-1", "the thread itself is read; trusting it is the reader's call");
+  }
+});
+
+// Swarm 4.5: the judge cannot write, and is not a contestant where avoidable.
+test("swarm evaluate (4.5): the judge starts with --read-only for either provider, and the evaluation says whether its family competed", async () => {
+  for (const [provider, family] of [["claude", "competed"], ["codex", "outside"]] as const) {
+    fresh();
+    const s = started();
+    const asked: string[][] = [];
+    const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: `${provider}/work/eval` }), err: "" }) : answers(args));
+    await output(() => cmdSwarm("evaluate", s.id, { mode: "council", provider, json: true }, self, undefined, offered));
+    const args = asked[0]!;
+    // M2: in the swarm's own folder, never a fresh tree (where the ignored bundle is missing and nothing cleans up).
+    assert.deepEqual(args.slice(0, args.indexOf("--prompt")), ["host", "start", "--provider", provider, "--cwd", folder, "--no-worktree", "--read-only"]);
+    assert.equal(args.at(-1), "--json");
+    assert.equal(findSwarm(s.id)!.evaluations[0]!.judgeFamily, family);
+  }
+});
+
+test("swarm evaluate (4.5): a Claude-only swarm with a Codex account whose probe offers the mode is judged by Codex, from outside", async () => {
+  fresh();
+  const s = started();
+  const asked: string[][] = [];
+  const self: Self = (args) => (args[0] === "host" && args[1] === "start" ? (asked.push(args), { ok: true, out: JSON.stringify({ key: "codex/cx/eval" }), err: "" }) : answers(args));
+  const resolve = ((tool: string) => ({ name: tool === "claude" ? "work" : "cx", why: [] })) as never;
+  await output(() => cmdSwarm("evaluate", s.id, { mode: "council", json: true }, self, undefined, offered, [], undefined, undefined, resolve));
+  assert.deepEqual(asked[0]!.slice(0, 7), ["host", "start", "cx", "--provider", "codex", "--cwd", folder]);
+  assert.ok(asked[0]!.includes("--read-only"));
+  assert.equal(findSwarm(s.id)!.evaluations[0]!.judgeFamily, "outside");
+  // The Codex probe does not offer the mode: Claude judges, and it competed.
+  fresh();
+  const t = started();
+  asked.length = 0;
+  const claudeOnly: typeof offered = (tool, account) => (tool === "codex" ? bare(tool, account) : offered(tool, account));
+  await output(() => cmdSwarm("evaluate", t.id, { mode: "council", json: true }, self, undefined, claudeOnly, [], undefined, undefined, resolve));
+  assert.deepEqual(asked[0]!.slice(0, 5), ["host", "start", "work", "--provider", "claude"]);
+  assert.equal(findSwarm(t.id)!.evaluations[0]!.judgeFamily, "competed");
+});
+
+test("swarm evaluate (4.5): a Claude+Codex swarm is judged by a family that competed; list --json says every family competed", async () => {
+  fresh();
+  const s = addSwarm({
+    folder,
+    task: "Plan the cache",
+    worktree: false,
+    members: [
+      { tool: "claude", model: "opus", effort: "high", account: "work", state: "started", key: "claude/work/1" },
+      { tool: "codex", model: "", effort: "", account: "cx", state: "started", key: "codex/cx/2" },
+    ],
+  });
+  const self: Self = (args) =>
+    args[0] === "host" && args[1] === "start"
+      ? { ok: true, out: JSON.stringify({ key: "claude/work/eval" }), err: "" }
+      : args[0] === "host" && args[1] === "list"
+        ? { ok: true, out: JSON.stringify({ mode: "persistent", hosted: [{ key: "claude/work/1", alive: true }, { key: "codex/cx/2", alive: true }], legacy: [] }), err: "" }
+        : answers(args);
+  const resolve = ((tool: string) => ({ name: tool === "claude" ? "work" : "cx", why: [] })) as never;
+  await output(() => cmdSwarm("evaluate", s.id, { mode: "council", partial: true, json: true }, self, undefined, offered, [], undefined, undefined, resolve));
+  assert.equal(findSwarm(s.id)!.evaluations[0]!.judgeFamily, "competed");
+  const listed = JSON.parse(await output(() => cmdSwarm("list", undefined, { json: true }, self, undefined, offered)));
+  const row = listed.swarms.find((x: { id: string }) => x.id === s.id);
+  assert.equal(row.everyFamilyCompeted, true);
+  assert.equal(row.evaluations[0].judgeFamily, "competed");
+  const status = JSON.parse(await output(() => cmdSwarm("status", s.id, { json: true }, self, undefined, offered)));
+  assert.equal(status.everyFamilyCompeted, true);
+  assert.equal(status.judgeFamily, "competed");
+  // A swarm where one family did not start does not say so.
+  fresh();
+  const one = started();
+  const again = JSON.parse(await output(() => cmdSwarm("list", undefined, { json: true }, self, undefined, offered)));
+  assert.equal(again.swarms.find((x: { id: string }) => x.id === one.id).everyFamilyCompeted, false);
+});
+
+test("swarm store (4.5): judgeFamily is read back only as outside or competed; anything else is dropped", () => {
+  fresh();
+  const s = started();
+  const raw = JSON.parse(fs.readFileSync(SWARMS_FILE, "utf8"));
+  raw.swarms[0].evaluations = [
+    { mode: "council", at: "2026-12-16T00:00:00.000Z", key: "k1", judgeFamily: "outside" },
+    { mode: "council", at: "2026-12-16T00:00:00.000Z", key: "k2", judgeFamily: "the judge was nice" },
+  ];
+  fs.writeFileSync(SWARMS_FILE, JSON.stringify(raw));
+  const got = findSwarm(s.id)!.evaluations;
+  assert.equal(got[0]!.judgeFamily, "outside");
+  assert.equal("judgeFamily" in got[1]!, false);
 });

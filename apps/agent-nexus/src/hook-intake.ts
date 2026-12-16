@@ -23,6 +23,7 @@ import {
   clearedFrom,
   eventFile,
   hookNotice,
+  hostPaneFromEnv,
   lineageFromEnv,
   pidFrom,
   profileFromConfigDir,
@@ -139,6 +140,9 @@ export function takeInHook(payload: unknown, env: Record<string, string | undefi
       ? ({ parent: `${who.provider}/${who.profile}/${cleared}`, kind: "cleared", source: "hook" } as const)
       : lineageFromEnv(env, rec.sessionId, rec.sessionId ? `${who.provider}/${who.profile}/${rec.sessionId}` : undefined);
     if (lineage) rec.lineage = lineage;
+    // The hosting window, kept apart from lineage: a swarm member's lineage is the swarm, its window is what binds its thread.
+    const pane = hostPaneFromEnv(env);
+    if (pane) rec.hostPane = pane;
   }
   const line = appendEvent(file, rec);
   // Session awareness: each turn is a distinct moment, so never deduplicated.

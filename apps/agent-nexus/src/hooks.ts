@@ -234,6 +234,8 @@ export interface HookEventRecord {
   lineage?: Lineage;
   /** SessionStart: the Claude process (`CLAUDE_PID`), to tell a `/clear` in the same process from a new start. */
   hostPid?: number;
+  /** SessionStart: the key of the AS-hosted window that started this session (`AGENT_SWITCH_HOST_PANE`), beside the lineage, never instead of it. An id, never text. */
+  hostPane?: string;
   at: string; // ISO
 }
 
@@ -332,6 +334,12 @@ export function lineageFromEnv(env: Record<string, string | undefined>, ownSessi
   const h = env.AGENT_SWITCH_HOST_PANE;
   if (h && PARENT_RE.test(h) && h.includes("/") && !own(h)) return { parent: h, kind: "started_by", source: "host" };
   return undefined;
+}
+
+/** The key of the AS-hosted window this process runs in, when `AGENT_SWITCH_HOST_PANE` is a well-formed full key. Pure. */
+export function hostPaneFromEnv(env: Record<string, string | undefined>): string | undefined {
+  const h = env.AGENT_SWITCH_HOST_PANE;
+  return h && PARENT_RE.test(h) && h.includes("/") ? h : undefined;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);

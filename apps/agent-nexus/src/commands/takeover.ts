@@ -39,6 +39,7 @@ import { cacheForRow, desktopScan, launch, sameOrganization, tildePath } from ".
 import { moveCacheLine } from "../cache-words.js";
 import { eventFile, readEvents } from "../hooks.js";
 import { TmuxHost } from "../host/tmux-host.js";
+import { judgeTakeoverRefusal } from "../host/judge.js";
 import { openSettingsFile, readOpenSettings, realEnv } from "../open-in.js";
 import { commandPlan, terminalName } from "../terminals.js";
 import { ceilingHere, codexConfigMode, heldBelowOwn, keepModeArgs, type Ceiling } from "../start-mode.js";
@@ -230,6 +231,14 @@ export function cmdTakeover(
         "       (list candidates with: agent-nexus sessions)",
     );
   }
+  // A judge (swarm 4.5) is never taken over or moved: every path (in place, a new terminal, a direct launch,
+  // a shared account, a printed resume) would resume it without its read-only settings (review H7).
+  // Settled before anything is resolved, stopped or moved.
+  const judge = judgeTakeoverRefusal(providerId, sessionId, new TmuxHost(ROOT).records(), {
+    ...(typeof flags.hosted === "string" ? { hosted: flags.hosted } : {}),
+    ...(flags["in-place"] && process.env.AGENT_SWITCH_HOST_PANE ? { pane: process.env.AGENT_SWITCH_HOST_PANE } : {}),
+  });
+  if (judge) die(judge);
   const target = requireProfile(providerId, flags.to, "takeover --to");
   const keepSource = !!flags["keep-source"];
   const printOnly = !!flags["print-only"];

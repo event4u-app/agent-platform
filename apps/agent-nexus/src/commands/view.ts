@@ -21,6 +21,7 @@ const PERSON: Ceiling = { mode: null, why: "started by the person" };
 import { KEY_RE, logDebug } from "../debug-log.js";
 import { alive as pidAlive, InputLeases } from "../host/lease.js";
 import { TmuxHost, type HostedSession } from "../host/tmux-host.js";
+import { JUDGE_STAYS } from "../host/judge.js";
 import { turnInFlight } from "../telemetry.js";
 import { listSessions } from "../sessions.js";
 import { readClearedEdges } from "../conversation-edges.js";
@@ -116,6 +117,8 @@ function writerOf(d: ViewDeps, s: HostedSession, except?: string): { key: string
  *  was the last view): a bridge still holding it from before is handed over, so a new one can start. */
 export function toChat(d: ViewDeps, key: string): HostedSession {
   const s = hosted(d, key);
+  // A judge (swarm 4.5): the chat's bridge would resume it without its read-only settings (review H8).
+  if (s.readOnly) throw new ViewRefused(`${s.key}: ${JUDGE_STAYS}`);
   if (s.parked) {
     const w = writerOf(d, s);
     if (!w) return s;

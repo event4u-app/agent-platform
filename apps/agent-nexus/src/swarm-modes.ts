@@ -69,6 +69,37 @@ export function evaluatingProfile(folder: string, provider: unknown, resolve: Re
   return { tool, account: resolve(tool, false, folder).name };
 }
 
+/** Whether the judge's family also ran as a member (swarm 4.5): `competed` when a started member's tool is the judge's. */
+export type JudgeFamily = "outside" | "competed";
+
+/** The families a judge can come from; only these can be held read-only (src/host/tmux-host.ts). */
+const JUDGE_TOOLS: readonly ProviderId[] = ["claude", "codex"];
+
+/**
+ * The profile `swarm evaluate` starts its judge on (swarm 4.5): `--provider`
+ * when given; else a family no started member uses, when an account resolves
+ * for it and its probe offers the mode (`offers`), so the judge is not a
+ * contestant where that is avoidable; else {@link evaluatingProfile}. Pure over
+ * its arguments.
+ */
+export function judgingProfile(folder: string, provider: unknown, resolve: Resolver, startedTools: readonly string[], offers: (tool: ProviderId, account: string) => boolean): EvaluatingProfile & { family: JudgeFamily } {
+  const family = (tool: ProviderId): JudgeFamily => (startedTools.includes(tool) ? "competed" : "outside");
+  if (provider !== "codex" && provider !== "claude") {
+    for (const tool of JUDGE_TOOLS) {
+      if (startedTools.includes(tool)) continue;
+      const account = resolve(tool, false, folder).name;
+      if (account && offers(tool, account)) return { tool, account, family: "outside" };
+    }
+  }
+  const p = evaluatingProfile(folder, provider, resolve);
+  return { ...p, family: family(p.tool) };
+}
+
+/** The started members cover both judge families (swarm 4.5): no judge could have come from outside. */
+export function everyFamilyCompeted(startedTools: readonly string[]): boolean {
+  return JUDGE_TOOLS.every((t) => startedTools.includes(t));
+}
+
 /**
  * Which modes the profile can run. A found command keeps `advisory`; a missing
  * one is `unavailable`, naming the file and the profile. Never throws: a name

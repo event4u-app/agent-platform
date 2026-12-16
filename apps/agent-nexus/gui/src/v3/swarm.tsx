@@ -643,7 +643,7 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
                 </span>
               ) : null}
               <span className="w-[120px] shrink-0 truncate text-ac-soft">{m.account ?? t("swarm.page.noAccount")}</span>
-              <span className={cn("min-w-0 flex-1 truncate", m.state === "failed" || now?.state === "turn-failed" ? "text-ac-alert-text" : now?.state === "needs-you" || held ? "text-ac-warn-text" : "text-ac-muted")} title={now?.why ?? m.error ?? m.cwd}>
+              <span className={cn("min-w-0 flex-1 truncate", m.state === "failed" || now?.state === "turn-failed" ? "text-ac-alert-text" : now?.state === "needs-you" || held ? "text-ac-warn-text" : "text-ac-muted")} title={now?.binding === "guessed" ? `${now.why}. ${t("swarm.page.guessed")}` : (now?.why ?? m.error ?? m.cwd)}>
                 {held && m.state !== "failed" ? waitLine(held, nowMs) : now && m.state !== "failed" ? LIVE_LABEL[now.state]() : stateLabel(m.state)}
                 {m.state === "failed" && m.error ? ` · ${m.error}` : m.cwd && s.worktree ? ` · ${m.cwd}` : ""}
               </span>
@@ -736,6 +736,12 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
         {s.evaluations.length > 0 && (
           <div className="mt-3">
             <Label>{t("swarm.page.evaluations")}</Label>
+            {/* 4.5: the newest comparison's judge ran on a tool a member also ran on. */}
+            {s.evaluations[0]?.judgeFamily === "competed" && (
+              <p data-judge-family="competed" className="mb-1 text-[11px] text-ac-muted">
+                {s.everyFamilyCompeted ? t("swarm.page.everyFamilyCompeted") : t("swarm.page.judgeCompeted")}
+              </p>
+            )}
             <ul className="space-y-1">
               {s.evaluations.map((e, i) => {
                 const Icon = MODE_ICON[e.mode];
@@ -745,7 +751,7 @@ function SwarmCard({ s, live, task, nowMs, open, exists, onCompare, onRemove, mo
                     <Icon aria-hidden className="size-3.5 shrink-0 text-ac-muted" />
                     <span className="shrink-0 text-ac-text">{modeLabel(e.mode)}</span>
                     <span className="min-w-0 flex-1 truncate text-ac-muted">
-                      {e.error ? t("swarm.page.evalFailed", { error: e.error }) : (e.note ?? "")}
+                      {e.error ? t("swarm.page.evalFailed") : (e.note ?? "")}
                       {Number.isFinite(when) ? ` · ${ago(when, nowMs)}` : ""}
                     </span>
                     {e.key && exists(e.key) && (

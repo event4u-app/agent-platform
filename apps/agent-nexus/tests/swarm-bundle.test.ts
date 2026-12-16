@@ -110,7 +110,7 @@ function worktreeSwarm(): { s: Swarm; dir: string; claude: ReturnType<typeof new
     worktree: true,
     members: [
       { tool: "claude", model: "opus", effort: "high", account: "work", state: "started", key: "claude/work/aaaa1111-2222", cwd: claude.cwd, startSha: start },
-      { tool: "codex", model: "gpt-5", effort: "", account: "side", state: "started", key: "codex/side/bbbb3333-4444", thread: "codex/side/bbbb3333-4444", cwd: codex.cwd, startSha: start },
+      { tool: "codex", model: "gpt-5", effort: "", account: "side", state: "started", key: "codex/side/bbbb3333-4444", thread: "codex/side/bbbb3333-4444", threadBy: "hook", cwd: codex.cwd, startSha: start },
       { tool: "claude", model: "", effort: "", account: null, state: "failed", error: "no claude account" },
     ],
   });
@@ -217,4 +217,47 @@ test("the stored task sha matches the task a member's transcript holds", () => {
   const s = addSwarm({ folder: "/x", task: TASK, worktree: false, members: [] });
   assert.equal(s.taskSha, taskSha(TASK));
   assert.equal(updateSwarm(s.id, (x) => x)!.taskSha, taskSha(TASK));
+});
+
+test("bundleSwarm (2.5): how a Codex member's conversation was found never reaches the bundle or the blind results", () => {
+  const { dir } = repo();
+  const start = headOf(dir)!;
+  const key = "codex/b/win-1";
+  const s = addSwarm({ folder: dir, task: TASK, worktree: false, members: [{ tool: "codex", model: "", effort: "", account: "b", state: "started", key, cwd: dir, startSha: start, startedAt: new Date().toISOString() }] });
+  const hook = { event: "SessionStart", source: "startup", sessionId: "thread-1", at: new Date(Date.now() + 1000).toISOString(), lineage: { parent: key, kind: "started_by" as const, source: "host" as const } };
+  const self: Self = (args) => (args[0] === "timeline" && args[1] === "codex/b/thread-1" ? cli({ "codex/b/thread-1": "done" })(args) : args[0] === "host" ? { ok: true, out: JSON.stringify({ hosted: [{ key, alive: true }] }), err: "" } : { ok: false, out: "", err: "unexpected" });
+  for (const ring of [[hook], []]) {
+    const b = bundleSwarm(s, { self, report: () => null, seed: "s", remember: () => {}, ringOf: () => ring });
+    const files = fs.readdirSync(b.dir, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(b.dir, f)).isFile());
+    assert.ok(files.length > 0);
+    for (const f of files) assert.doesNotMatch(fs.readFileSync(path.join(b.dir, f), "utf8"), /binding|guessed|"bound"/, f);
+    assert.doesNotMatch(JSON.stringify(readResults(findSwarm(s.id)!, true) ?? {}), /binding|guessed|bound/);
+  }
+});
+
+test("swarm bundle (M1): a guessed, never stored Codex thread id and its full key are scrubbed from the answer and the patch", () => {
+  const { dir } = repo();
+  const wt = newWorktree(dir, "codex", { name: "m3", base: "here" });
+  const start = headOf(dir)!;
+  const thread = "guess0000-aaaa-bbbb-cccc-123456789abc";
+  const conv = `codex/side/${thread}`;
+  fs.writeFileSync(path.join(wt.cwd, "cache.ts"), `// from ${conv} and ${thread}\nexport const ttl = 300;\n`);
+  const startedAt = new Date().toISOString();
+  const s = addSwarm({
+    folder: dir,
+    task: TASK,
+    worktree: true,
+    members: [{ tool: "codex", model: "gpt-5", effort: "", account: "side", state: "started", key: "codex/side/host-win-1", cwd: wt.cwd, startSha: start, startedAt }],
+  });
+  const self: Self = (args) => {
+    if (args[0] === "host" && args[1] === "list") return { ok: true, out: JSON.stringify({ hosted: [{ key: "codex/side/host-win-1", alive: true }] }), err: "" };
+    if (args[0] === "sessions") return { ok: true, out: JSON.stringify([{ sessionId: thread, cwd: wt.cwd, birthtimeMs: Date.now() }]), err: "" };
+    if (args[0] === "timeline" && args[1] === conv) return { ok: true, out: JSON.stringify({ events: [{ t: "message", role: "user", text: TASK }, { t: "message", role: "assistant", text: `Done, see ${conv} (thread ${thread}).` }, { t: "turn.end", ok: true }] }), err: "" };
+    return { ok: false, out: "", err: "unexpected" };
+  };
+  const b = bundleSwarm(s, { self, report: () => null, seed: "seed-one", remember: () => {}, ringOf: () => [] });
+  const text = allText(b.dir);
+  assert.ok(!text.includes(thread), "no thread id anywhere in the bundle");
+  assert.ok(text.includes("<hidden>"));
+  assert.match(fs.readFileSync(path.join(b.dir, "A", "change.patch"), "utf8"), /\+export const ttl = 300;/);
 });
