@@ -42,6 +42,17 @@ describe("language tables", () => {
       for (const k of ones) expect(table[k.replace(/_one$/, "_other")], k).toBeTypeOf("string");
     }
   });
+
+  it("a · between two parts has a space on each side, in every language", () => {
+    const { en, de } = tables();
+    const tight = /\S·|·\S/;
+    const bad = Object.entries({ en, de }).flatMap(([lang, table]) =>
+      Object.entries(table)
+        .filter(([, v]) => tight.test(v))
+        .map(([k, v]) => `${lang} ${k}: ${v}`),
+    );
+    expect(bad).toEqual([]);
+  });
 });
 
 describe("resolveLanguage", () => {

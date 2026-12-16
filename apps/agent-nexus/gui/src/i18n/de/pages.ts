@@ -11,7 +11,7 @@ export const pages: { readonly [K in keyof typeof en]: string } = {
   "pages.head.last": "Zuletzt",
   "pages.head.kept": "Gesichert?",
   "pages.head.usedIn": "Genutzt in",
-  "pages.head.windows": "Fenster · Strich = gleichmäßiges Tempo",
+  "pages.head.windows": "Fenster · Strich = im Takt",
   "pages.head.protect": "Schutz",
   "pages.filter": "Filter",
   "pages.filter.placeholder": "Filtern…",
