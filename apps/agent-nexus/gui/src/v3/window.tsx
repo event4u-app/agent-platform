@@ -67,6 +67,7 @@ import { stopTurn } from "./turn-stop.js";
 import { setMoveOpener } from "./brake.js";
 import { Switcher } from "./overlays.js";
 import { DEFAULT_GROUP, GROUP_LABEL, SORT_LABEL, liveOrder, type GroupBy, type SortBy } from "./sessions.js";
+import { clearsInTerminal } from "./hints.js";
 
 
 /** A session quiet up to this long still counts as Current in the Sessions window (owner, 2026-11-29). */
@@ -1349,7 +1350,7 @@ export function V3Window({
             dismissed={hintsDismissed}
             onDismiss={(k) => setHintsDismissed((d) => new Set([...d, k]))}
             canCompact={(data.menu ? data.menu(activeSession) : SESSION_MENU).includes("Compact")}
-            canClear={!!activeHandle || bar.hosted}
+            canClear={!!activeHandle || (bar.hosted && clearsInTerminal(bar.tool))}
             actionWhy={(h) => (h.action?.kind === "switch" ? moveWhy(activeSession) : activeHandle && refusalOf(activeHandle.work) ? refusalText(refusalOf(activeHandle.work)!) : null)}
             onAction={(h, kind) =>
               h.action?.kind === "switch"

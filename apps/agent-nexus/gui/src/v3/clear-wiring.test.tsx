@@ -148,12 +148,14 @@ describe("/clear and /compact in the chat composer (3.2)", () => {
     expect(screen.getByLabelText("Message")).toBeTruthy();
   });
 
-  it("a Codex chat keeps /clear as text: clearing is Claude's for now", () => {
-    const c = chat({ session: { key: "codex/work/t1", model: "gpt-5", commands: [] }, command: vi.fn() });
+  it("a Codex chat runs /clear and /compact like a Claude chat (probe 0.2): never sent as text", () => {
+    const command = vi.fn();
+    const c = chat({ session: { key: "codex/work/t1", model: "gpt-5", commands: [] }, command });
     render(<ChatView b={c} sessionKey="codex/work/t1" />);
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "/clear ", selectionStart: 7 } });
-    fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Enter" });
-    expect(c.send).toHaveBeenCalledWith("/clear", []);
+    enter("/compact");
+    expect(command).toHaveBeenCalledWith({ cmd: "compact" });
+    enter("/clear");
+    expect(c.send).not.toHaveBeenCalled();
   });
 
   it("publishes its handle by key for the chip, withdraws it when the chat goes", () => {

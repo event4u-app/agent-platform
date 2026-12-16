@@ -26,6 +26,7 @@ import { cn } from "../lib/utils.js";
 import { imagesIn, shotSent } from "./shot-link.js";
 import * as ipc from "../ipc.js";
 import { t } from "../i18n/index.js";
+import { clearsContext } from "./hints.js";
 
 /** Messages sent from this window with their images' data URLs; the timeline only counts images. */
 interface Sent {
@@ -306,7 +307,7 @@ export function ChatView({ b, sessionKey, tab, findFiles, worktreeOf, stopKbd, t
         nextPrompt={running ? null : b.suggestion}
         attachRef={attach}
         onOpenImage={openChip}
-        onSlash={agent === "Claude" && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
+        onSlash={clearsContext(agent.toLowerCase()) && chatKey ? (name) => runSlash(chatKey, name, handle) : undefined}
         drafts={b.drafts}
         onDraftsTaken={b.takeDrafts}
         sessionKey={sessionKey ?? null}

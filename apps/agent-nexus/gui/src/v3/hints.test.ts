@@ -29,7 +29,7 @@ describe("sessionHints (6.1)", () => {
     expect(ids({ contextPct: 90, contextTokens: CONTEXT_HINT_MIN_TOKENS - 1 })).toEqual([]);
   });
 
-  it("the hints that name both /clear and /compact carry both actions, Clear first, for Claude only (F4)", () => {
+  it("the hints that name both /clear and /compact carry both actions, Clear first, for the chats whose bridge clears (Claude, Codex; F4)", () => {
     const cold = { state: "cold" as const, ttl: null, lastResponseAt: "2026-11-05T08:00:00Z", expiresAt: null, resendTokens: 240_000, source: "transcript" as const };
     for (const h of [sessionHints(base({ contextPct: 70, contextTokens: 400_000 }))[0]!, sessionHints(base({ cache: cold }))[0]!]) {
       expect(h.text).toContain("/clear");
@@ -37,7 +37,8 @@ describe("sessionHints (6.1)", () => {
       expect(h.actions?.map((a) => a.kind)).toEqual(["clear", "compact"]);
       expect(h.action).toMatchObject({ kind: "compact" });
     }
-    expect(sessionHints(base({ tool: "codex", contextPct: 70, contextTokens: 400_000 }))[0]!.actions?.map((a) => a.kind)).toEqual(["compact"]);
+    expect(sessionHints(base({ tool: "codex", contextPct: 70, contextTokens: 400_000 }))[0]!.actions?.map((a) => a.kind)).toEqual(["clear", "compact"]);
+    expect(sessionHints(base({ tool: "antigravity", contextPct: 70, contextTokens: 400_000 }))[0]!.actions?.map((a) => a.kind)).toEqual(["compact"]);
     expect(sessionHints(base({ account: { name: "work", fiveH: 99, protect: 95 } }))[0]!.actions).toBeUndefined();
   });
 

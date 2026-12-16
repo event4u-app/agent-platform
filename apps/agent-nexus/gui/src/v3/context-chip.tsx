@@ -1,7 +1,7 @@
 /**
  * The context chip (road-to-a-window-that-keeps-its-conversation D6, 3.3): the share the context is full, with a popover
  * that says tokens and cache and offers "Compact" and "Clear context…" — the same actions `/compact`, `/clear` and the
- * hint strip run. Clearing is Claude's for now (D9); a session in the user's own terminal is read-only.
+ * hint strip run. Clearing is for Claude and Codex chats (D9), and a hosted Claude terminal; a session in the user's own terminal is read-only.
  */
 
 import { useState, type CSSProperties } from "react";
@@ -15,7 +15,7 @@ import { inShell } from "./kit.js";
 import { Anchored, Menu, POPOVER_TRIGGER, type MenuItem } from "./menus.js";
 import { contextAction, refusalOf, refusalText, useChatHandle, type ChatHandle } from "./clear-context.js";
 import { tokensLine } from "./clear-dialog.js";
-import { clearsContext } from "./hints.js";
+import { clearsContext, clearsInTerminal } from "./hints.js";
 
 export interface ChipSession {
   key: string;
@@ -29,16 +29,17 @@ export interface ChipSession {
 
 /** What each of the two actions can do now, and why not: the popover's two rows. Pure. */
 export function contextOffers(s: Pick<ChipSession, "hosted" | "tool">, h: ChatHandle | null, hasTerminal: boolean): { compact: string | null; clear: string | null } {
-  const claude = clearsContext(s.tool ?? "claude");
+  const chat = clearsContext(s.tool ?? "claude");
+  const terminal = clearsInTerminal(s.tool ?? "claude");
   const open = h ? refusalOf(h.work) : null;
   const busy = open ? refusalText(open) : null;
   // A chat: its bridge runs both, and refuses what is open. A hosted terminal: the terminal sheet runs them.
   if (h) {
     if (!h.ready) return { compact: t("clearctx.off.notReady"), clear: t("clearctx.off.notReady") };
-    return { compact: claude ? busy : t("clearctx.off.compactProvider"), clear: claude ? busy : t("clearctx.off.provider") };
+    return { compact: chat ? busy : t("clearctx.off.compactProvider"), clear: chat ? busy : t("clearctx.off.provider") };
   }
-  if (s.hosted && hasTerminal) return { compact: null, clear: claude ? null : t("clearctx.off.provider") };
-  return { compact: t("clearctx.off.terminal"), clear: claude ? t("clearctx.off.terminal") : t("clearctx.off.provider") };
+  if (s.hosted && hasTerminal) return { compact: null, clear: terminal ? null : t("clearctx.off.provider") };
+  return { compact: t("clearctx.off.terminal"), clear: terminal ? t("clearctx.off.terminal") : t("clearctx.off.provider") };
 }
 
 export function ContextChip({ s, moved, onTerminal }: { s: ChipSession; /** The chip left the bar (it did not fit): ⋯ offers it instead. */ moved?: boolean; /** A hosted terminal session runs the action in its terminal sheet; absent: no such road. */ onTerminal?: (kind: "clear" | "compact") => void }) {

@@ -95,8 +95,11 @@ export function cacheIsCold(c: SessionCache | null | undefined, now: number): bo
  * Whether the window clears this chat on its own now: the global setting is on, the cache is cold, the context is above
  * the hint threshold and nothing is open (the same gate a click meets). Claude chats only. Pure.
  */
+/** The chats the global setting may clear on its own: Claude's, where 5.2 was decided; a Codex chat is cleared only by a person. */
+const AUTO_CLEARS: readonly string[] = ["claude"];
+
 export function autoClearDue(setting: boolean, s: AutoClearSession, now: number): boolean {
-  if (!setting || !clearsContext(s.tool)) return false;
+  if (!setting || !clearsContext(s.tool) || !AUTO_CLEARS.includes(s.tool ?? "")) return false;
   if (!cacheIsCold(s.cache, now)) return false;
   if ((s.contextPct ?? 0) < CONTEXT_HINT_PCT || (s.contextTokens ?? 0) < CONTEXT_HINT_MIN_TOKENS) return false;
   return refusalOf(s.work) === null;
