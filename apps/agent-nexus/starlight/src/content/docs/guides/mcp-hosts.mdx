@@ -1,0 +1,100 @@
+---
+title: Agent Nexus in your own MCP host
+description: Let Claude Code, Codex, Antigravity or Cursor read your sessions over MCP — what each host asks before a call, how long it waits, and the one command that prints its entry.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Agent Nexus is an MCP server you start on demand: `agent-nexus mcp serve`, over
+stdio, no port. Your host starts it from an entry in the host's own config.
+Agent Nexus never writes that entry for you —
+`agent-nexus mcp config --host <host>` prints it, you add it, and you remove it
+the same way.
+
+A new entry starts at **tier 1** (read, and propose for you to accept) with the
+`link` group. Add `--groups sessions` to read your sessions and their history,
+`--tier 0` to read only, `--scope <folder>` to bind it to one project. What each
+tier and group allows is in
+[the MCP contract](https://github.com/event4u-app/agent-platform/blob/main/docs/contracts/mcp.md).
+
+<Aside type="caution">
+A host's "ask before a tool" is the host's choice, not a protection. Agent Nexus
+enforces tier, cap and scope itself on every call; turn the whole door off with
+`agent-nexus link off`, or lower it with `agent-nexus mcp cap 0`.
+</Aside>
+
+What follows was measured on 2026-12-16 (Claude Code 2.1.332, Codex 0.172.0,
+Antigravity CLI 1.5.31). A newer host version may behave differently.
+
+## Claude Code
+
+```bash
+agent-nexus mcp config --host claude --groups link,sessions
+```
+
+It prints a `claude mcp add …` line and the same entry as JSON for a project's
+`.mcp.json`. `claude mcp remove agent-nexus` takes it out.
+
+- **Asks** before every Agent Nexus tool in the default mode, read-only or not.
+  A run with `-p` refuses the call instead of asking; allow a tool with
+  `--allowedTools mcp__agent-nexus__sessions_list`. In `auto` mode it ran tools
+  without asking.
+- **Loads lazily:** only the tool names are in the conversation until the
+  model looks a tool up (about 300 tokens for the default door).
+- **Waits** for a tool as long as it takes (no limit seen within 10 minutes).
+
+## Codex
+
+```bash
+agent-nexus mcp config --host codex --groups link,sessions
+```
+
+It prints a `[mcp_servers.agent-nexus]` table for `~/.codex/config.toml`;
+deleting the table takes it out.
+
+- **Asks** only before a tool marked destructive. Every other Agent Nexus tool,
+  `switch_decide` included, runs without a question — keep the tier low (1, or 0
+  for reading) when you register Codex.
+- **Loads lazily:** the tools cost almost nothing until one is used.
+- **Waits** 300 seconds for a tool, then cancels the call.
+
+## Antigravity
+
+```bash
+agent-nexus mcp config --host antigravity --groups link,sessions
+```
+
+It prints an `agy mcp add …` line for your own Antigravity config
+(`agy mcp remove agent-nexus` takes it out), or, for one project only, a
+plugin: `.agents/plugins/agent-nexus/mcp_config.json` beside a `plugin.json`.
+Deleting that folder takes it out.
+
+- **Asks** before every tool. A run with `-p` refuses instead; an allow rule
+  `mcp(agent-nexus_agent-nexus/<tool>)` in the session's settings lets that one
+  tool through (Antigravity names a plugin's server `<plugin>_<server>`).
+- **Loads lazily**, through one generic tool call.
+- **Waits** 180 seconds for a tool, then cancels the call.
+
+## Cursor
+
+```bash
+agent-nexus mcp config --host cursor --groups link,sessions
+```
+
+It prints the `mcpServers` entry for `.cursor/mcp.json` in a project or
+`~/.cursor/mcp.json`; removing the entry takes it out. Cursor's asking, loading
+and timeout were not measured.
+
+## From another machine
+
+`agent-nexus mcp config --host ssh` prints an `authorized_keys` line with a
+forced command and the host entry that reaches it over SSH with a dedicated
+key. Deleting the `authorized_keys` line takes the door away. See
+[Doors for your devices](/agent-platform/agent-nexus/guides/remote-doors/) for the same pattern
+with device keys.
+
+## Check it
+
+In the host, ask: "List my Agent Nexus sessions." With `--groups sessions` the
+host calls `sessions_list`; session text comes back marked as foreign and
+capped. `agent-nexus mcp status` shows each call in the audit log.

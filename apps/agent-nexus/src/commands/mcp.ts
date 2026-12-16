@@ -142,7 +142,7 @@ export function cmdMcp(sub: string | undefined, arg: string | undefined, flags: 
     if (!flags.json) console.log(`Revealed ${a.configFile}.`);
     return;
   }
-  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp config --host claude|codex|cursor|ssh · mcp serve · mcp status · mcp cap");
+  if (sub) die("usage: agent-nexus mcp [--json] · mcp open <provider/account> · mcp config --host claude|codex|cursor|antigravity|ssh · mcp serve · mcp status · mcp cap");
   if (flags.json) return void console.log(JSON.stringify(all));
   for (const a of all) {
     console.log(`${a.key}  ${a.configFile}`);

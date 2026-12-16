@@ -95,6 +95,7 @@ export default defineConfig({
 						{ slug: 'guides/remote-access' },
 						{ slug: 'guides/remote-doors' },
 						{ slug: 'guides/agent-config' },
+						{ slug: 'guides/mcp-hosts' },
 						{ slug: 'guides/desktop-app' },
 						{ slug: 'guides/updates-and-releases' },
 						{ slug: 'guides/notifications-and-pet' },

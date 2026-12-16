@@ -8,7 +8,7 @@
 
 import { GROUPS, parseDoor, type Group, type Tier } from "./door.js";
 
-export const HOSTS = ["claude", "codex", "cursor", "ssh"] as const;
+export const HOSTS = ["claude", "codex", "cursor", "antigravity", "ssh"] as const;
 export type Host = (typeof HOSTS)[number];
 
 /** A private setup offers tiers 0 and 1 (docs/contracts/mcp.md § Tiers). */
@@ -53,13 +53,13 @@ const looksWindows = (v: string): boolean => /^[A-Za-z]:[\\/]/.test(v) || v.star
  * One shell word. Bare when plain; a Windows path in double quotes (cmd and PowerShell
  * both read them), a trailing run of backslashes doubled so the closing quote survives
  * native argument parsing; every other value in single quotes, where nothing expands.
- * A Windows path with `%` (cmd expands it even inside quotes) or `"` has no faithful
+ * A Windows path with `%` or `!` (cmd expands them even inside quotes; `!` under delayed expansion) or `"` has no faithful
  * shell form: throws a sentence. The JSON and TOML forms have no shell and stay exact.
  */
 export function shellWord(v: string): string {
   if (/^[A-Za-z0-9_\/.:=@+,-]+$/.test(v)) return v;
   if (looksWindows(v)) {
-    if (/[%"]/.test(v)) throw new Error(`the path ${v} contains % or " and cannot be written into a shell command faithfully; use the JSON or TOML entry, or a path without those characters`);
+    if (/[%!"]/.test(v)) throw new Error(`the path ${v} contains %, ! or " and cannot be written into a shell command faithfully; use the JSON or TOML entry, or a path without those characters`);
     return `"${v.replace(/\\+$/, (run) => run + run)}"`;
   }
   return `'${v.replaceAll("'", `'\\''`)}'`;
@@ -96,6 +96,16 @@ export function hostConfig(host: Host, s: ConfigSwitches): HostConfig {
     snippets.push({ label: "table", where: "~/.codex/config.toml", text: `[mcp_servers.${SERVER_NAME}]\ncommand = ${tomlString(SERVER_NAME)}\nargs = [${args.map(tomlString).join(", ")}]` });
   } else if (host === "cursor") {
     snippets.push({ label: "mcpServers entry", where: ".cursor/mcp.json in a project, or ~/.cursor/mcp.json", text: jsonEntry(SERVER_NAME, args) });
+  } else if (host === "antigravity") {
+    // Host matrix 2026-12-16 (docs/contracts/mcp.md § Host matrix): Antigravity CLI 1.5.31 loads a workspace
+    // plugin's mcp_config.json, names its server `<plugin>_<server>`, and asks before every tool.
+    snippets.push({ label: "command", where: `run in a terminal; it adds the server to your own Antigravity config, and agy mcp remove ${SERVER_NAME} takes it out`, text: `agy mcp add ${SERVER_NAME} -- ${SERVER_NAME} ${shellJoin(args)}` });
+    snippets.push({
+      label: "mcpServers entry",
+      where: `.agents/plugins/${SERVER_NAME}/mcp_config.json in a project, for that project only; Antigravity asks before each tool unless an allow rule mcp(${SERVER_NAME}_${SERVER_NAME}/<tool>) says otherwise`,
+      text: jsonEntry(SERVER_NAME, args),
+    });
+    snippets.push({ label: "plugin.json", where: `.agents/plugins/${SERVER_NAME}/plugin.json, beside it`, text: JSON.stringify({ name: SERVER_NAME }) });
   } else {
     const forced = `${SERVER_NAME} ${shellJoin(args)}`;
     snippets.push({

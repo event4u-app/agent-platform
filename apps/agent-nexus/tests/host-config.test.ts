@@ -38,6 +38,19 @@ test("cursor: the .cursor/mcp.json mcpServers entry", () => {
   assert.deepEqual(JSON.parse(/\{\n {2}"mcpServers"[\s\S]*?\n\}/.exec(out)![0]).mcpServers["agent-nexus"].args, ["mcp", "serve", "--tier", "2", "--groups", "catalog"]);
 });
 
+test("antigravity: the `agy mcp add` line, and a workspace plugin's mcp_config.json beside its plugin.json (host matrix 2026-12-16)", () => {
+  const out = cfg("antigravity", { tier: "0", groups: "sessions" });
+  assert.match(out, /^command \(run in a terminal; [^)]*agy mcp remove agent-nexus takes it out\):\nagy mcp add agent-nexus -- agent-nexus mcp serve --tier 0 --groups sessions\n/);
+  assert.match(out, /mcpServers entry \(\.agents\/plugins\/agent-nexus\/mcp_config\.json in a project/);
+  const json = JSON.parse(/\{\n {2}"mcpServers"[\s\S]*?\n\}/.exec(out)![0]);
+  assert.deepEqual(json, { mcpServers: { "agent-nexus": { command: "agent-nexus", args: ["mcp", "serve", "--tier", "0", "--groups", "sessions"] } } });
+  const plugin = /plugin\.json \([^)]*\):\n(\{.*\})/.exec(out);
+  assert.ok(plugin, out);
+  assert.deepEqual(JSON.parse(plugin![1]), { name: "agent-nexus" });
+  assert.match(out, /mcp\(agent-nexus_agent-nexus\/<tool>\)/, "names the allow rule Antigravity reads for a plugin's server");
+  assert.match(out, /Agent Nexus wrote nothing to any host config/);
+});
+
 test("ssh: the forced-command authorized_keys line with a key placeholder, and the client entry without a remote command", () => {
   const out = cfg("ssh", { tier: "0", groups: "link,sessions" });
   const line = out.split("\n").find((l) => l.startsWith("command="))!;
@@ -78,13 +91,15 @@ test("quoting: a Windows path ending in a backslash keeps its closing quote", ()
   assert.equal(shellWord("\\\\server\\share name\\"), '"\\\\server\\share name\\\\"');
 });
 
-test("quoting: a Windows path with % or \" is refused for the shell-command form with a sentence; the no-shell forms stay exact", () => {
-  for (const scope of ["C:\\Users\\%TEMP%\\x", 'C:\\a"b']) {
+test("quoting: a Windows path with %, ! or \" is refused for the shell-command form with a sentence; the no-shell forms stay exact", () => {
+  // `!` too: cmd with delayed expansion (/V:ON) expands !NAME! inside double quotes.
+  for (const scope of ["C:\\Users\\%TEMP%\\x", 'C:\\a"b', "C:\\work\\!DATA!"]) {
     assert.throws(() => shellWord(scope), /cannot be written into a shell command/);
     assert.throws(() => cfg("claude", { scope }), /cannot be written into a shell command/);
     assert.throws(() => cfg("ssh", { scope }), /cannot be written into a shell command/);
     assert.ok(cfg("codex", { scope }).includes(tomlString(scope)));
     assert.deepEqual(JSON.parse(/\{\n {2}"mcpServers"[\s\S]*?\n\}/.exec(cfg("cursor", { scope }))![0]).mcpServers["agent-nexus"].args.at(-1), scope);
+    assert.throws(() => cfg("antigravity", { scope }), /cannot be written into a shell command/);
   }
 });
 
@@ -120,7 +135,7 @@ test("built: every host prints and creates no file anywhere under HOME or the st
   // Any command lays down the state folder's own layout marker; the baseline is that, so only what `mcp config` adds shows.
   spawnSync(process.execPath, [CLI, "mcp", "--json"], { env, encoding: "utf8" });
   const before = files(home);
-  for (const host of ["claude", "codex", "cursor", "ssh"]) {
+  for (const host of ["claude", "codex", "cursor", "antigravity", "ssh"]) {
     const r = spawnSync(process.execPath, [CLI, "mcp", "config", "--host", host, "--groups", "link,sessions", "--tier", "0"], { env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /agent-nexus mcp serve --tier 0 --groups link,sessions|--tier",\s*"0"|"--tier", "0"/, host);
