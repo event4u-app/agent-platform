@@ -2091,7 +2091,7 @@
       "name": "vault-locks",
       "path": ".agent-switch/store/vault-locks/<hash>.db",
       "root": "home",
-      "format": "sqlite, empty (only its lock is used)",
+      "format": "sqlite, one page and no rows: its header carries the lock's mark (environment-repository 5.5m); only its lock is used",
       "writer": [
         "src/library.ts"
       ],
@@ -2100,11 +2100,11 @@
       ],
       "privacy": "public",
       "owner": "machine",
-      "delete_path": "kept by design, one empty file per vault account ever copied, cleared or restored: removing one while another process waits on it would let two in at once (src/library.ts vaultLockFile); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
+      "delete_path": "kept by design, one small file per vault account ever copied, cleared or restored: removing one while another process waits on it would let two in at once (src/library.ts vaultLockFile); uninstall --force removes the whole root (src/commands/system.ts rmSync(ROOT))",
       "hosts": "all",
       "status": "active",
       "guard": {
-        "reason": "holds no data: an empty SQLite file whose name is a hash of the vault's path and the account, opened only to hold BEGIN IMMEDIATE while a vault copy, restore, retention or clear of that account runs (environment-repository 5.5k); the OS lets go of it when its holder ends"
+        "reason": "holds no data: a SQLite file with no rows (its header carries a random mark that tells it from any other file, 5.5m) whose name is a hash of the vault's path and the account, opened only to hold BEGIN IMMEDIATE while a vault copy, restore, retention or clear of that account runs (environment-repository 5.5k); the OS lets go of it when its holder ends"
       },
       "markers": [
         "vault-locks"

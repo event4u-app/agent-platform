@@ -95,7 +95,7 @@ export function gitFailure(r: { status: number | null; signal: NodeJS.Signals | 
 }
 
 function git(cwd: string, args: string[], input?: string): { ok: boolean; out: string; err: string } {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: GIT_MS, maxBuffer: GIT_MAX_BUFFER, input });
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: GIT_MS, maxBuffer: GIT_MAX_BUFFER, input, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
   const failed = gitFailure(r);
   return { ok: failed === null, out: r.stdout ?? "", err: failed ?? "" };
 }

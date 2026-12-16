@@ -575,6 +575,97 @@ test("removeConfined recursive on Windows (5.5d review 6): a read-only file swap
   assert.equal(fs.statSync(far).mode & 0o200, 0, "the link's target was made writable");
 });
 
+test("removeConfined recursive (5.5g 2): an emptied folder swapped for a link between its check and its rmdir leaves the link's target", () => {
+  const root = realTmp("nx-held-");
+  const c = confineDir(root, ["s"], msg);
+  fs.mkdirSync(path.join(c.dir, "task", "empty"), { recursive: true });
+  fs.writeFileSync(path.join(c.dir, "task", "empty", "f"), "ours");
+  // The worst target for an rmdir: an empty folder, which an rmdir through the link would take.
+  const victim = path.join(realTmp("nx-held-victim-"), "keep");
+  fs.mkdirSync(victim);
+  const real = nodeFs.rmdirSync;
+  let swapped = "no" as "yes" | "no-link" | "no";
+  (nodeFs as { rmdirSync: unknown }).rmdirSync = function (this: unknown, p: fs.PathLike, ...rest: unknown[]) {
+    // Right after the walk checked `empty` is the folder it emptied, right before its rmdir by that name.
+    if (swapped === "no" && String(p) === "empty") {
+      fs.renameSync("empty", "empty.moved");
+      try {
+        fs.symlinkSync(victim, "empty", "junction");
+        swapped = "yes";
+      } catch {
+        swapped = "no-link";
+      }
+    }
+    return (real as (...a: unknown[]) => unknown).call(this, p, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    try {
+      removeConfined(c, "task", { recursive: true });
+    } catch {
+      /* a refusal is a fine outcome */
+    }
+  } finally {
+    nodeFs.rmdirSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(swapped, "yes", "the rmdir of the emptied folder was never reached");
+  assert.ok(fs.lstatSync(victim).isDirectory(), "the link's target was removed");
+});
+
+test("removeConfined recursive on Windows (5.5g 3): a read-only file swapped for a link after its re-check is never made writable", { skip: WIN ? false : "Windows only: the chmod retry exists there" }, (t) => {
+  const root = realTmp("nx-held-");
+  const probe = path.join(root, "probe");
+  fs.writeFileSync(probe, "x");
+  fs.chmodSync(probe, 0o444);
+  try {
+    fs.unlinkSync(probe);
+    return t.skip("this Windows removes a read-only file with unlink itself (libuv): the chmod retry is never reached");
+  } catch {
+    fs.chmodSync(probe, 0o666);
+    fs.unlinkSync(probe);
+  }
+  const c = confineDir(root, ["s"], msg);
+  fs.mkdirSync(path.join(c.dir, "task"));
+  fs.writeFileSync(path.join(c.dir, "task", "ro"), "x");
+  fs.chmodSync(path.join(c.dir, "task", "ro"), 0o444);
+  const far = path.join(realTmp("nx-held-far-"), "theirs");
+  fs.writeFileSync(far, "theirs");
+  fs.chmodSync(far, 0o444);
+  // The swap right after the retry's re-check (the second lstat of `ro`), before the file is made writable.
+  const real = nodeFs.lstatSync;
+  let looks = 0;
+  let swapped = "no" as "yes" | "no-symlink" | "no";
+  (nodeFs as { lstatSync: unknown }).lstatSync = function (this: unknown, p: fs.PathLike, ...rest: unknown[]) {
+    const out = (real as (...a: unknown[]) => unknown).call(this, p, ...rest);
+    if (swapped === "no" && String(p) === "ro" && ++looks === 2) {
+      fs.chmodSync("ro", 0o666);
+      fs.unlinkSync("ro");
+      try {
+        fs.symlinkSync(far, "ro", "file");
+        swapped = "yes";
+      } catch {
+        swapped = "no-symlink";
+      }
+    }
+    return out;
+  };
+  syncBuiltinESMExports();
+  try {
+    try {
+      removeConfined(c, "task", { recursive: true });
+    } catch {
+      /* a refusal is a fine outcome */
+    }
+  } finally {
+    (nodeFs as { lstatSync: unknown }).lstatSync = real;
+    syncBuiltinESMExports();
+  }
+  if (swapped === "no-symlink") return t.skip("file links need a privilege this runner does not have");
+  assert.equal(swapped, "yes", "the retry's re-check was never reached");
+  assert.equal(fs.statSync(far).mode & 0o200, 0, "the link's target was made writable");
+});
+
 test("recoverAsides (5.5d review 4): a removing entry whose tag records another inode is never removed", () => {
   const root = realTmp("nx-held-");
   const c = confineDir(root, ["s"], msg);
