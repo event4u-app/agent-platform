@@ -1241,24 +1241,67 @@ function removeTreeHeldTop(c: ConfinedDir, name: string, walk: Walk, expect?: En
   }
 }
 
+export interface ConfineBelowOptions {
+  /** The last part must be made by this call: a folder already at its name is refused (EEXIST), never taken. */
+  fresh?: boolean;
+}
+
 /**
  * `<c.dir>/<parts…>`, every part made a plain folder, after `c` was checked to
  * be still the folder it was. As `confineDir`, but rooted at a checked folder
  * instead of a real path read fresh, so a swapped parent stops it.
+ *
+ * Each part is made and looked at by its plain name inside its parent held
+ * (`inConfined`, environment-repository 5.5s): a parent swapped meanwhile gets
+ * no folder made in it. A part this call made is taken only while it is empty
+ * when looked at, so a folder put at the name between the make and the look is
+ * refused, never written into (one put there empty is indistinguishable from the
+ * one made and holds nothing of anyone's). `fresh`: the last part must be one this
+ * call made.
  */
-export function confineBelow(c: ConfinedDir, parts: readonly string[], message: (dir: string, realRoot: string) => string): ConfinedDir {
+export function confineBelow(c: ConfinedDir, parts: readonly string[], message: (dir: string, realRoot: string) => string, opts: ConfineBelowOptions = {}): ConfinedDir {
   const moved = () => new Error(`${c.message} (the folder changed before a folder was made below it)`);
   for (const part of parts) plainName(part, "folder name");
   if (!stillConfined(c)) throw moved();
-  let dir = c.dir;
-  for (const part of parts) {
-    dir = path.join(dir, part);
-    makePlainDir(dir, message(dir, c.dir));
+  let cur: ConfinedDir = c;
+  parts.forEach((part, i) => {
+    const dir = path.join(cur.dir, part);
+    const msg = message(dir, c.dir);
+    const last = i === parts.length - 1;
+    const st = inConfined(cur, () => madeHere(part, dir, msg, !!opts.fresh && last), moved);
+    const sub: ConfinedDir = { dir, message: msg, dev: st.dev, ino: st.ino };
+    if (st.made && !inConfined(sub, () => fs.readdirSync(".").length === 0, moved)) {
+      throw new Error(`${dir} was replaced right after it was made (it is not empty); nothing was written into it`);
+    }
+    cur = sub;
+  });
+  if (!stillConfined(c) || !stillConfined(cur)) throw moved();
+  return cur;
+}
+
+/** `name` made a plain folder in the held folder (or the one there taken, unless `fresh`), with its identity and whether this call made it. */
+function madeHere(name: string, dir: string, symlinkMessage: string, fresh: boolean): { dev: bigint; ino: bigint; made: boolean } {
+  for (let attempt = 0; ; attempt++) {
+    let made = false;
+    try {
+      fs.mkdirSync(name, { mode: 0o700 });
+      made = true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      if (fresh) throw Object.assign(new Error(`${dir} is taken; a folder of this call's own was expected there`), { code: "EEXIST" });
+    }
+    let st: fs.BigIntStats;
+    try {
+      st = fs.lstatSync(name, { bigint: true });
+    } catch (e) {
+      // Gone between the make and the look: bounded, as something appearing and vanishing there is no race to wait out.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && attempt < 2) continue;
+      throw e;
+    }
+    if (st.isSymbolicLink()) throw new Error(symlinkMessage);
+    if (!st.isDirectory()) throw new Error(`${dir} is not a folder`);
+    return { dev: st.dev, ino: st.ino, made };
   }
-  const st = fs.lstatSync(dir, { bigint: true });
-  const sub: ConfinedDir = { dir, message: message(dir, c.dir), dev: st.dev, ino: st.ino };
-  if (!stillConfined(c) || !stillConfined(sub)) throw moved();
-  return sub;
 }
 
 export interface CopyTreeOptions {
