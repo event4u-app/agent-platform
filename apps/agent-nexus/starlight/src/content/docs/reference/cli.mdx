@@ -356,7 +356,9 @@ start to `launch`, so account, folder rules, `ask` and the guard work as above.
   seconds, at most a minute, and never sends Enter after a key someone typed
   in between.
 - **Not hosted, exactly as before:** `-p`/`--print`, `--output-format`,
-  `--version`, `--help`, subcommands (`claude mcp`, `codex exec`, …), the
+  `--version`, `--help`, subcommands (`claude mcp`, `codex exec`, …), Claude's
+  own background sessions (`claude --bg` and `claude attach`, `logs`, `stop`,
+  `rm`, `respawn`: they run in Claude's own background service), the
   `--resume` picker, `--fork-session`, a pipe instead of a terminal, Windows,
   no tmux, and a start inside an Agent Nexus window. `agent-nexus
   terminal-sync off` turns it off; so does Settings › Open in.

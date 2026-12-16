@@ -30,8 +30,10 @@ export type StartPlan =
   /** `sessionId`: the id the session keeps (a resume, or one the user chose); `continue`: resume the folder's newest. */
   | { kind: "hosted"; args: string[]; sessionId?: string; continue?: true };
 
-const NOT_INTERACTIVE = new Set(["-p", "--print", "--output-format", "--input-format", "-v", "--version", "-h", "--help"]);
-const CLAUDE_SUBCOMMANDS = new Set(["mcp", "config", "doctor", "update", "upgrade", "install", "setup-token", "plugin", "plugins", "migrate-installer", "agents", "remote-control"]);
+// `--bg`/`--background` and the verbs on Claude's background sessions run in Claude's own daemon, not in a
+// terminal: hosted, `--bg` ignores the host's session id and the window dies at once (road-to-one-session-behind-every-door 0.4).
+const NOT_INTERACTIVE = new Set(["-p", "--print", "--output-format", "--input-format", "-v", "--version", "-h", "--help", "--bg", "--background"]);
+const CLAUDE_SUBCOMMANDS = new Set(["mcp", "config", "doctor", "update", "upgrade", "install", "setup-token", "plugin", "plugins", "migrate-installer", "agents", "remote-control", "attach", "logs", "stop", "kill", "rm", "respawn", "auth", "auto-mode", "gateway", "import", "purge"]);
 export const CODEX_SUBCOMMANDS = new Set(["exec", "e", "review", "login", "logout", "mcp", "mcp-server", "app-server", "completion", "sandbox", "debug", "apply", "a", "resume", "fork", "cloud", "features", "help", "proto"]);
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
