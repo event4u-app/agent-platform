@@ -68,7 +68,10 @@ test("5.5m: a file at the lock's name that is not a vault lock is refused and le
   });
 });
 
-test("5.5m: SQLite holding another file than the checked entry (swapped in for the open, put back after) is refused; that file is never written", { skip }, async () => {
+// Windows: SQLite opens without FILE_SHARE_DELETE, so the file it holds cannot be renamed away and this swap cannot happen.
+const swapSkip = skip || (process.platform === "win32" ? "Windows refuses to rename a file SQLite holds open" : false);
+
+test("5.5m: SQLite holding another file than the checked entry (swapped in for the open, put back after) is refused; that file is never written", { skip: swapSkip }, async () => {
   await withStore((store) => {
     const root = realTmp("nx-vmark-swap-");
     const files = seeded(store, root);
