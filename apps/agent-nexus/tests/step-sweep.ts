@@ -112,7 +112,7 @@ export function swapForLink(folder: string, elsewhere: string): boolean {
  * every later step, not only at the end: a file or folder that was there for a moment and taken back counts. Returns
  * every observation in which the victim differed from what it was before.
  */
-export function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}, opts: StepOptions = {}): { steps: number; acted: number[]; changes: string[]; swaps: number } {
+export function sweep(setup: (root: string) => void, swapped: (root: string) => string, op: (root: string) => void, victimSeed: (victim: string) => void = () => {}, opts: StepOptions = {}): { steps: number; acted: number[]; changes: string[]; swaps: number; missed: string[] } {
   // One run first, not counted: the first run in a process does once what later runs do not (the state folder made, a
   // module loaded), and the count has to match the runs that swap, or the swaps after the last steps never happen.
   const warmRoot = realTmp("nx-tfc-root-");
@@ -124,52 +124,65 @@ export function sweep(setup: (root: string) => void, swapped: (root: string) => 
   const acted: number[] = [];
   const changes: string[] = [];
   let swaps = 0;
+  const missed: string[] = [];
   for (let k = 0; k <= steps; k++) {
-    const root = realTmp("nx-tfc-root-");
-    const victim = realTmp("nx-tfc-victim-");
-    setup(root);
-    fs.writeFileSync(path.join(victim, "theirs"), "theirs");
-    victimSeed(victim);
-    const before = snapshot(victim);
-    let did = false;
-    let swapFailed: unknown = null;
-    const look = (when: string) => {
-      const now = snapshot(victim);
-      if (now !== before) {
-        if (!acted.includes(k)) acted.push(k);
-        // Only what differs: `-` an entry gone or changed, `+` an entry new or changed.
-        const was = new Set(before.split("|"));
-        const is = new Set(now.split("|"));
-        const diff = [...[...was].filter((e) => !is.has(e)).map((e) => `-${e.slice(0, 120)}`), ...[...is].filter((e) => !was.has(e)).map((e) => `+${e.slice(0, 120)}`)];
-        changes.push(`${k} (${when}): ${diff.join(" ")}`);
+    // A run that ends before step k with nothing swapped never tested k (a git call timed out on a loaded runner, say):
+    // it is run again, at most twice, and one that keeps ending early is named in `missed` with its error.
+    for (let attempt = 1; ; attempt++) {
+      const root = realTmp("nx-tfc-root-");
+      const victim = realTmp("nx-tfc-victim-");
+      setup(root);
+      fs.writeFileSync(path.join(victim, "theirs"), "theirs");
+      victimSeed(victim);
+      const before = snapshot(victim);
+      let did = false;
+      let swapFailed: unknown = null;
+      let failed: unknown = null;
+      const look = (when: string) => {
+        const now = snapshot(victim);
+        if (now !== before) {
+          if (!acted.includes(k)) acted.push(k);
+          // Only what differs: `-` an entry gone or changed, `+` an entry new or changed.
+          const was = new Set(before.split("|"));
+          const is = new Set(now.split("|"));
+          const diff = [...[...was].filter((e) => !is.has(e)).map((e) => `-${e.slice(0, 120)}`), ...[...is].filter((e) => !was.has(e)).map((e) => `+${e.slice(0, 120)}`)];
+          changes.push(`${k} (${when}): ${diff.join(" ")}`);
+        }
+      };
+      const swap = () => {
+        try {
+          did = swapForLink(swapped(root), victim);
+        } catch (e) {
+          // Recorded, not thrown: thrown here it would reach the operation, which may catch it as a refusal.
+          swapFailed = e;
+        }
+      };
+      if (k === 0) swap();
+      const ran = stepped((i) => {
+        if (i === k) swap();
+        if (did) look(`step ${i}`);
+      }, () => {
+        try {
+          op(root);
+        } catch (e) {
+          /* a refusal is a fine outcome; the victim folder decides */
+          failed = e;
+        }
+      }, opts);
+      assert.equal(swapFailed, null, `the swap after step ${k} failed: ${String(swapFailed)}`);
+      if (did) {
+        swaps++;
+        look("the end");
+        break;
       }
-    };
-    const swap = () => {
-      try {
-        did = swapForLink(swapped(root), victim);
-      } catch (e) {
-        // Recorded, not thrown: thrown here it would reach the operation, which may catch it as a refusal.
-        swapFailed = e;
+      if (ran >= k) break;
+      if (attempt === 3) {
+        missed.push(`${k}: ended after ${ran} of ${steps} steps (${failed instanceof Error ? failed.message : String(failed)})`);
+        break;
       }
-    };
-    if (k === 0) swap();
-    stepped((i) => {
-      if (i === k) swap();
-      if (did) look(`step ${i}`);
-    }, () => {
-      try {
-        op(root);
-      } catch {
-        /* a refusal is a fine outcome; the victim folder decides */
-      }
-    }, opts);
-    assert.equal(swapFailed, null, `the swap after step ${k} failed: ${String(swapFailed)}`);
-    if (did) {
-      swaps++;
-      look("the end");
     }
   }
-  return { steps, acted, changes, swaps };
+  return { steps, acted, changes, swaps, missed };
 }
 
 /** Empty folders named like what the operations make, so a take-back that removes by name would show. */
