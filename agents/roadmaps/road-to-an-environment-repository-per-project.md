@@ -916,6 +916,14 @@ reaches every member's sessions.
       check neutralised; a foreign file at the name; an empty lock file marked). Still open: the store's own database
       (`agent-switch.db`, WAL, opened by its full path), the store folder swapped before `vault-locks` is made, and a
       lock file renamed or removed while held.
+      progress (2026-12-17): the store folder swapped before `vault-locks` is made is closed. `Store.open` keeps the real
+      folder it opened the store in, by its identity from before the open and checked again after it (`Store.folder`),
+      and `withAccountLock` makes `vault-locks` below that folder with `confineBelow` instead of resolving the store's
+      path again (`NX:src/store/store.ts`, `NX:src/library.ts`). A store folder swapped for a link after the open is
+      refused with nothing made behind the link; a store opened through a linked folder keeps its locks in the folder
+      it was opened in, as before. Test: `NX:tests/vault-lock-folder.test.ts`, seen red against main (the copy ran and
+      made `vault-locks` behind the link). Still open: the store's own database (`agent-switch.db`, opened by its full
+      path, which a folder swapped before the open redirects) and a lock file renamed or removed while held.
 - [x] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
       `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
       written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's
