@@ -13,7 +13,7 @@ test("newWorktree: .worktrees swapped for a link before or after any step, git c
     newWorktree(path.join(root, "app"), "claude", { name: "t1", base: "here" });
   }, seedEmpty("t1"));
   assert.ok(r.steps >= 10, `${r.steps} steps`);
-  assert.ok(WIN || r.swaps === r.steps + 1, `${r.swaps} of ${r.steps + 1} swaps happened`);
+  assert.ok(WIN || r.swaps === r.steps + 1, `${r.swaps} of ${r.steps + 1} swaps happened; ended early: ${r.missed.join("; ")}`);
   assert.deepEqual(r.changes, []);
 });
 
