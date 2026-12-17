@@ -924,6 +924,14 @@ reaches every member's sessions.
       it was opened in, as before. Test: `NX:tests/vault-lock-folder.test.ts`, seen red against main (the copy ran and
       made `vault-locks` behind the link). Still open: the store's own database (`agent-switch.db`, opened by its full
       path, which a folder swapped before the open redirects) and a lock file renamed or removed while held.
+      progress (2026-12-17): a lock file removed while held is closed for Nexus itself. The only remover,
+      `uninstall --force`, first takes every vault lock without waiting (`NX:src/library.ts` `holdEveryVaultLock`,
+      `NX:src/commands/system.ts`): one held elsewhere stops it with nothing removed and every lock it took let go; the
+      rest are held through the removal (on Windows, which cannot remove an open file, let go right before it). A link
+      at a lock's name is not opened. Tests: `NX:tests/vault-lock-uninstall.test.ts`, `NX:tests/cli-e2e.test.ts`
+      ("`uninstall --force` stops, removing nothing…"), each seen red with the hold neutralised. Still open: the
+      store's own database (`agent-switch.db`, opened by its full path; needs a SQLite open relative to a held
+      descriptor, which `node:sqlite` does not offer) and a lock file renamed or removed by something outside Nexus.
 - [x] **5.5n A vault copy stopped between its swap-in and its row** (from 5.5k's second Codex review; pre-existing): a
       `vaultCopy` that dies after it removed the old copy, or after it renamed the new one in and before the row is
       written (a crash, or a failed row write), leaves no folder under an old row, or a new folder under the old row's

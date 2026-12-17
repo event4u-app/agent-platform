@@ -349,9 +349,12 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   the lock (`sessions vault <session> restore` reads the copy's manifest then), so a copy republished
   from another project folder before the lock goes back where that copy came from. An emptied account, provider or vault folder is tidied by one `rmdir`
   of its plain name in the held parent (a plain folder only: Windows' `rmdir` would remove a
-  junction), never moved aside, so a copy another account published into it meanwhile stays. Trusted: the lock is held on the file SQLite opened, so a lock file
-  renamed or removed while held (nothing in Nexus does that; `uninstall --force` does) lets
-  another opener make a new one (5.5m). A copy's publication is recoverable (5.5n): before the old
+  junction), never moved aside, so a copy another account published into it meanwhile stays. The lock is held on the file SQLite opened, so a lock file
+  renamed or removed while held would let another opener make a new one (5.5m); the one thing in
+  Nexus that removes lock files, `uninstall --force`, first takes every vault lock without waiting
+  (`holdEveryVaultLock`), stops with nothing removed when one is held elsewhere, and holds them
+  through the removal (on Windows, which cannot remove an open file, it lets go right before;
+  `NX:tests/vault-lock-uninstall.test.ts`). Trusted: nothing outside Nexus renames or removes them. A copy's publication is recoverable (5.5n): before the old
   copy goes, `vaultCopy` records the row it will write, its staging folder and a random publication
   name that is also written into the staged copy's manifest (`vault_publishing` in the store, made
   on first use); the row and the record's removal are one store transaction, and once the record is

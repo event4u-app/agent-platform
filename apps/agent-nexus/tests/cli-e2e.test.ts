@@ -160,6 +160,24 @@ test("`uninstall --force` removes all agent-nexus data", gate, () => {
   }
 });
 
+test("`uninstall --force` stops, removing nothing, while a vault step holds its account's lock (5.5m)", gate, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
+  const { openDriverSync } = await import("../src/store/driver.js");
+  fs.mkdirSync(path.join(home, "store", "vault-locks"), { recursive: true });
+  const held = openDriverSync(path.join(home, "store", "vault-locks", "a.db"));
+  try {
+    seed(home, "claude", "work");
+    held.exec("BEGIN IMMEDIATE");
+    const r = spawnSync("node", [CLI, "uninstall", "--force"], { env: { ...process.env, AGENT_SWITCH_HOME: home }, encoding: "utf8" });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /a vault copy, restore, retention or clear is running/);
+    assert.equal(fs.existsSync(path.join(home, "claude", "work")), true, "nothing was removed");
+  } finally {
+    held.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("`uninstall` without --force does not delete anything", gate, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "asw-e2e-"));
   try {

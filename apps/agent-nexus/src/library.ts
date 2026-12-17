@@ -463,6 +463,56 @@ function withAccountLock<T>(store: Store, root: string, provider: string, accoun
 }
 
 /**
+ * Takes every vault lock in `<storeFolder>/vault-locks` without waiting, for `uninstall --force` before it removes them:
+ * a lock is held on the file SQLite opened, so one removed while a vault step holds it lets another opener make a new
+ * one and two steps of one account run at once (environment-repository 5.5m). A lock held elsewhere throws `VaultBusy`
+ * with every lock taken so far let go; a link or anything else that is not a plain file at a lock's name is not opened.
+ * Returns the release.
+ */
+export function holdEveryVaultLock(storeFolder: string): () => void {
+  const dir = path.join(storeFolder, "vault-locks");
+  const held: { close(): void; exec(sql: string): void }[] = [];
+  const release = () => {
+    for (const db of held.splice(0)) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* closing lets go of it too */
+      }
+      db.close();
+    }
+  };
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".db")).sort();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return release;
+    throw e;
+  }
+  try {
+    for (const name of names) {
+      const file = path.join(dir, name);
+      if (!fs.lstatSync(file).isFile()) continue;
+      const db = openDriverSync(file);
+      held.push(db);
+      db.exec("PRAGMA busy_timeout = 0");
+      try {
+        db.exec("BEGIN IMMEDIATE");
+      } catch (e) {
+        if (!isBusy(e)) throw e;
+        held.pop();
+        db.close();
+        throw new VaultBusy(`a vault copy, restore, retention or clear is running (${file} is held); nothing was removed, try again once it is done`);
+      }
+    }
+  } catch (e) {
+    release();
+    throw e;
+  }
+  return release;
+}
+
+/**
  * `withAccountLock` over several accounts, each lock once (two spellings of one account are one lock), taken in the
  * order of their lock files so two callers never cross.
  */
