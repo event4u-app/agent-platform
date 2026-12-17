@@ -20,6 +20,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { stillConfined, type ConfinedDir } from "../plain-dir.js";
 import { cleanJson } from "../store-guard.js";
 import { openDriver, type Driver } from "./driver.js";
 
@@ -198,7 +199,12 @@ export interface StoredEdge {
 }
 
 export class Store {
-  private constructor(readonly db: Driver, readonly file: string) {}
+  /**
+   * `folder` is the real folder the store was opened in, by its identity at the open: files kept beside the database
+   * (the vault's locks) are made below it, never below whatever the store's path names later (environment-repository
+   * 5.5m).
+   */
+  private constructor(readonly db: Driver, readonly file: string, readonly folder: ConfinedDir) {}
 
   /**
    * Open (or create) the store. A store at a lower schema version is copied to
@@ -210,8 +216,15 @@ export class Store {
   static async open(file: string, opts: { schemaVersion?: number } = {}): Promise<Store> {
     const target = opts.schemaVersion ?? STORE_SCHEMA_VERSION;
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    const real = fs.realpathSync.native(path.dirname(file));
+    const st = fs.lstatSync(real, { bigint: true });
+    const folder: ConfinedDir = { dir: real, message: `the store's folder ${real} changed since the store was opened`, dev: st.dev, ino: st.ino };
     const existed = fs.existsSync(file) && fs.statSync(file).size > 0;
     const db = await openDriver(file);
+    if (!stillConfined(folder)) {
+      db.close();
+      throw new Error(`${folder.message} (while it was opened); nothing was written`);
+    }
     try {
       fs.chmodSync(file, 0o600);
     } catch {
@@ -238,7 +251,7 @@ export class Store {
     }
     db.exec(SCHEMA);
     if (user_version < target) db.exec(`PRAGMA user_version = ${target}`);
-    return new Store(db, file);
+    return new Store(db, file, folder);
   }
 
   close(): void {

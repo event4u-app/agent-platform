@@ -416,10 +416,12 @@ function withAccountLock<T>(store: Store, root: string, provider: string, accoun
   if (lockedHere.has(file)) throw busy("this process");
   lockedHere.add(file);
   try {
-    // A plain folder of the store's own (never a link), checked again once the lock is taken: a lock file reached through
-    // a folder swapped meanwhile is not a lock of this account. SQLite opens it by a path it builds from the folder held as
-    // the working directory; the mark checked once the lock is taken tells whether it opened this file (5.5m).
-    const dir = confineDir(path.dirname(store.file), ["vault-locks"], (d, real) => `${d} is a link; the vault's locks are kept only inside ${real}`);
+    // A plain folder (never a link) made below the folder the store was opened in, by its identity at the open, so a store
+    // folder swapped for a link since gets nothing made behind the link; checked again once the lock is taken: a lock file
+    // reached through a folder swapped meanwhile is not a lock of this account. SQLite opens it by a path it builds from
+    // the folder held as the working directory; the mark checked once the lock is taken tells whether it opened this
+    // file (5.5m).
+    const dir = confineBelow(store.folder, ["vault-locks"], (d, real) => `${d} is a link; the vault's locks are kept only inside ${real}`);
     const name = path.basename(file);
     const mine = inConfined(dir, () => markedLock(name));
     const db = inConfined(dir, () => openDriverSync(name));

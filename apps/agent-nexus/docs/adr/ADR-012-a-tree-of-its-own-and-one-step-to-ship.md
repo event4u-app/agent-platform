@@ -314,7 +314,9 @@ reach a folder only as the process's working directory (`inConfined`, 5.5); what
   whose lock folder is made by its full path in the folder it guards (an account folder swapped
   right before that mkdir gets the lock behind the link, which the 5.5j sweeps see) and taken over
   by age; not the store's own write lock, which event ingest waits on. `vault-locks` is a plain
-  folder of the store's (never a link), held as the working directory while SQLite opens the file
+  folder of the store's (never a link), made below the real folder the store was opened in, held
+  by its identity from that open (`Store.folder`), so a store folder swapped for a link since gets
+  nothing made behind the link (5.5m, `NX:tests/vault-lock-folder.test.ts`); it is held as the working directory while SQLite opens the file
   and checked again once the lock is taken. SQLite opens it by a path it builds (`getcwd` and the
   name), so each lock file carries a mark in its SQLite header (`application_id` a fixed value,
   `user_version` random per file), written once through a descriptor of the plain file checked
