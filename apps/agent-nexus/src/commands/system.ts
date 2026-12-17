@@ -4,6 +4,7 @@
  */
 
 import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   HOME,
   configDir,
@@ -47,6 +48,8 @@ import { readMailConfig, vaultService } from "../mail/mailboxes.js";
 import { defaultSignEnv, removeFromSearchList } from "../mac-signing.js";
 import { ownershipFor, type Ownership } from "../statusline.js";
 import { parseKeep, sweepAutostart, sweepClaude, sweepKeychain, sweepShell, sweepWebview, type KeepPart } from "../uninstall-sweep.js";
+import { holdEveryVaultLock } from "../library.js";
+import { storeFile } from "../store/store.js";
 
 /**
  * Enable/disable a provider's surfaces (cli / ui), or show the current setting.
@@ -149,6 +152,16 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
     return;
   }
 
+  // Every vault lock first, before anything changes: one removed while a vault step holds it lets a second step of that
+  // account start (environment-repository 5.5m). Held through the removal, except on Windows, which cannot remove an
+  // open file and so cannot have this race; there they are let go right before it.
+  let releaseVaultLocks: () => void;
+  try {
+    releaseVaultLocks = holdEveryVaultLock(path.dirname(storeFile(ROOT)));
+  } catch (e) {
+    die((e as Error).message);
+  }
+
   // Stop + uninstall the background service, and kill a manually-started daemon.
   try {
     serviceUninstall();
@@ -188,7 +201,12 @@ export function cmdUninstall(flags: Record<string, string | boolean> = {}): void
 
   // Launchers live in ~/Applications, outside ROOT, and are listed in its manifest.
   const removedLaunchers = removeAllLaunchers();
-  fs.rmSync(ROOT, { recursive: true, force: true });
+  if (process.platform === "win32") releaseVaultLocks();
+  try {
+    fs.rmSync(ROOT, { recursive: true, force: true });
+  } finally {
+    releaseVaultLocks();
+  }
 
   const outside: string[] = [];
   const problems: string[] = [];
